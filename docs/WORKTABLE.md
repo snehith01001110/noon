@@ -40,6 +40,21 @@ below pass. No readiness percentage or date.
   (`build/PL18b/`); one fresh review found two majors (rows' click area; the
   live switch untested), repaired and confirmed. The live switches are the
   user's (checklist, PL18b row). Opus 5.5 (untagged).
+- **Workspace Cleanup frees workspaces holding Xcode's package clones**
+  (the user's report, November 19: "too many worktrees" with everything
+  cleaned that could be). The project sat at iso-code's fixed 20 worktrees,
+  and Cleanup kept every workspace whose ignored folder held another Git
+  repository outside `.build`/`node_modules`: each build of the app leaves
+  `build/…/SourcePackages/checkouts/Sparkle/.git`. `SourcePackages` is now
+  a package-manager cache too, for the check and the removal. Automatic
+  freeing widens only for a recognised ignored `DerivedData/` holding such
+  clones (the review's note; within PL13's rules). Also removed: the
+  leftover `~/Developer/atlas-rc` worktree (evidence in
+  `build/FromWorktrees/atlas-rc/`). Checks (`build/CleanupPackages/exits.txt`):
+  the unit tests, the four cleanup suites, fast and private Debug exit 0;
+  one fresh review, no blockers or majors. Fable 5.2 (untagged; session
+  metadata), reviewer Opus 5.5 at high effort.
+
 - **Effort, skills in the task box, shorter notifications** (the user's
   request, November 17; plan `~/.claude/plans/create-a-plan-to-proud-cat.md`):
   **EF1** Effort beside Model and Mode (New Task and the composer's agent
@@ -320,32 +335,6 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-0. **Paused (November 19): Workspace Cleanup frees workspaces holding
-   Xcode's package clones** (the user's report: "too many worktrees" though
-   they had cleaned up all they could). Cause: the project sat at iso-code's
-   fixed 20 worktrees (18 task workspaces, `atlas-play`, `atlas-rc`), and
-   Cleanup keeps a workspace whose ignored folder holds another Git
-   repository outside `.build`/`node_modules`: every task that builds the
-   app leaves `build/…/SourcePackages/checkouts/Sparkle/.git`. Done:
-   `~/Developer/atlas-rc` (RC12's source, clean, its commit in `main`) is
-   removed, its evidence folders kept in `build/FromWorktrees/atlas-rc/`,
-   so one slot is free. Branch `cleanup-xcode-packages`, worktree
-   `~/Developer/atlas-cleanup-packages` (remove it when landed), all
-   uncommitted, written by the paused chat (Fable 5.2, untagged), so it
-   needs its fresh review: `Runtime/src/workspace_cleanup_files.rs`
-   (`CACHE_FOLDERS` gains `SourcePackages`; the unit test covers it, the
-   file stays at 1,413 lines), `scripts/test_workspace_cleanup_preview.py`
-   (ready with a clone in `build/DerivedData/SourcePackages`, still refused
-   and named in `build/fixtures/repo`), `scripts/test_workspace_cleanup_full.py`
-   (the clone is removed with the workspace), `docs/PROTOCOL.md` and
-   `docs/NOON_HELP.md` (the cache named). Passed (`build/CleanupPackages/`):
-   `cargo fmt --check`, the 11 `workspace_cleanup_files` unit tests
-   (`unit.log`), the debug build. Interrupted, so not run: the four
-   `scripts/test_workspace_cleanup_*.py` suites (rerun all, with the task
-   environment cleaned as usual). Not yet run: `verify.sh fast`, a private
-   Debug build, the review. Then merge, push, update Play, remove the
-   worktree, and tell the user which workspaces Cleanup can now free
-   (`4fa584f1`, `50f8d7f5`, `715c65e5`, `7b84fb1c`, `edcb9134`).
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
    Status): PL18c, the last of PL18: the title bar and toolbar as one
    compact row, and a smaller minimum window than 1120 × 720 with the
@@ -606,16 +595,18 @@ In the order that unblocks the most:
 - **Rust pinning (P0.10):** whether to pin Rust locally with
   `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
   before the next build, Play's included).
-- **The 20-worktree limit, two things for you** (November 19; Next, item
-  0): three merged workspaces stay kept after the paused fix because test
-  runs left fixture repositories in their ignored `build/`: delete
-  `build/test-fixtures` in `0509844a` and `9e5034bf`, and `build/RC13/fixtures`
-  in `55e5f9d2`, then Check Again. Four more (`024253ca`, `362d2387`,
-  `854c6da4`, `cbf1fca9`) are merged and clean but sit on a branch the agent
-  made itself, which Cleanup doesn't accept (not investigated further). And
-  a decision: the limit of 20 is fixed inside iso-code and counts every
-  worktree of the project, yours included; raising it means a change in
-  ISO-Framework and a push there, which waits for your word.
+- **The 20-worktree limit, yours to do or decide** (November 19): from
+  Play, Workspace Cleanup can now free `4fa584f1`, `50f8d7f5`, `715c65e5`,
+  `7b84fb1c` and `edcb9134` (merged, clean, only Xcode's package clones in
+  the way). Three more merged ones stay kept because test runs left fixture
+  repositories in their ignored `build/`: delete `build/test-fixtures` in
+  `0509844a` and `9e5034bf`, and `build/RC13/fixtures` in `55e5f9d2`, then
+  Check Again. Four (`024253ca`, `362d2387`, `854c6da4`, `cbf1fca9`) are
+  merged and clean but sit on a branch the agent made itself, which Cleanup
+  doesn't accept (not investigated further). A decision: the limit of 20 is
+  fixed inside iso-code and counts every worktree of the project, yours
+  included; raising it means a change in ISO-Framework and a push there,
+  which waits for your word.
 - **Noon's own task workspaces in this repository** (28 GB in the real
   data folder; agents never touch it): most task branches are merged into
   `main`; free them with Workspace Cleanup in Noon. Kept until you decide:
