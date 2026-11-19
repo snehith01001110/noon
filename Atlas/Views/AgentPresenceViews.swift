@@ -92,6 +92,7 @@ struct TokenHitShape: Shape {
 }
 
 struct AgentTokenView: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let session: SessionRecord
     let identity: AgentIdentity?
     let width: Double
@@ -159,7 +160,7 @@ struct AgentTokenView: View {
     /// MZ9: the agent far out: its colour in a ring on the map's background, glowing
     /// while it works, ringed brighter when selected.
     private var compactDot: some View {
-        Circle().fill(AtlasTheme.background.opacity(0.94))
+        Circle().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency)))
             .overlay(Circle().strokeBorder(color, lineWidth: selected ? 2.5 : 2))
             .overlay(Circle().fill(color).padding(3.5))
             .background {
@@ -188,7 +189,7 @@ struct AgentTokenView: View {
         }
         .padding(.horizontal, 7 * scale)
         .frame(maxWidth: .infinity, minHeight: ArchitectureTokenPlacement.height * scale, maxHeight: ArchitectureTokenPlacement.height * scale)
-        .background(Capsule().fill(AtlasTheme.background.opacity(0.94)))
+        .background(Capsule().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency))))
         .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
         // Working: a steady glow and an outline that grows from the edge and fades. UI9:
         // the glow is a soft ring, not a blurred shadow (an offscreen pass per busy token,

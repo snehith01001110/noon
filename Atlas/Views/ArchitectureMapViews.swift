@@ -204,6 +204,7 @@ struct ArchitectureCardView: View {
 /// files that two agents both changed, changed files, observed reads and edits, and
 /// the sessions whose requested context it is.
 struct ArchitectureAgentBadge: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @EnvironmentObject private var store: AtlasStore
     let badge: ArchitectureNodeBadge
     var scale: Double = 1
@@ -236,7 +237,7 @@ struct ArchitectureAgentBadge: View {
         .labelStyle(ArchitectureMapLabelStyle(scale: scale))
         .font(.system(size: 10 * scale, weight: .medium)).padding(.horizontal, 6 * scale).padding(.vertical, 2 * scale)
         .foregroundStyle(badge.attention ? AtlasTheme.amber : AtlasTheme.working)
-        .background(AtlasTheme.background.opacity(0.9), in: Capsule())
+        .background(AtlasTheme.background.opacity(AtlasTheme.floating(0.9, reduce: reduceTransparency)), in: Capsule())
         .help(Self.describe(badge, store: store)).accessibilityElement(children: .ignore).accessibilityLabel(Self.describe(badge, store: store))
     }
 

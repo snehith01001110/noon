@@ -95,7 +95,7 @@ struct GraphInspector: View {
                         AgentNameLabel(sessionID: session.id)
                         Text(session.headline).lineLimit(2)
                         Text("\(session.provider) · \(session.statusLabel)").foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPanel()
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPaneSection()
                 }.buttonStyle(.plain).accessibilityLabel("Requested by \(store.agent(session.id)?.displayName ?? "an agent"), \(session.headline), \(session.provider) · \(session.statusLabel)")
             }
         }
@@ -112,7 +112,7 @@ struct GraphInspector: View {
                         Text(activity.summary).foregroundStyle(AtlasTheme.working)
                     }
                     Text("\(attached[session.id]?.count ?? 0) changed files").foregroundStyle(AtlasTheme.muted)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPanel()
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPaneSection()
             }.buttonStyle(.plain)
         }
         if let overlaps = attribution?.potentialOverlaps, !overlaps.isEmpty {
@@ -230,7 +230,7 @@ struct GraphInspector: View {
                 if let module = record.targetModule, let manifest = record.moduleEvidenceFileID {
                     Text("Target \(module) · files listed in \(displayPath(manifest))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                 }
-            }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading).atlasPanel()
+            }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading).atlasPaneSection()
         }
         if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Try Again") { store.inspections(forProject: projectID).retryEvidence() } }
         else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections(forProject: projectID).loadMoreEvidence() } }
@@ -297,7 +297,7 @@ struct GraphCoverageContent: View {
                                     .accessibilityLabel("\(scope.path), \(language.name), \(Plural.count(language.fileCount, "file")), \(language.statusLabel), \(language.verifiedReferenceCount) located references")
                             }
                         }
-                    }.padding(AtlasTheme.Space.m).atlasPanel()
+                    }.padding(AtlasTheme.Space.m).atlasPaneSection()
                 }
             } else {
                 Text(graph.coverage == .inventoryOnly ? "File inventory only" : "Analysis for a supported subset").fontWeight(.medium)

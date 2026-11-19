@@ -112,14 +112,11 @@ struct SessionInspector: View {
             Text(session.headline).font(.system(size: AtlasTheme.TextSize.body)).foregroundStyle(AtlasTheme.text.opacity(0.92))
                 .lineLimit(2).help(session.instructionsTruncated == true ? session.title + "…" : session.title).textSelection(.enabled)
         }
-        // The agent's color: a solid bar along the top and a wash fading down from it, so
-        // the focused agent is clear at a glance.
+        // PL18: the agent's color as the header's top edge, not a wash, so the focused
+        // agent is clear at a glance on the pane's own surface.
         .background(alignment: .top) {
             let color = store.agent(session.id).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted
-            ZStack(alignment: .top) {
-                LinearGradient(colors: [color.opacity(0.22), color.opacity(0)], startPoint: .top, endPoint: .bottom)
-                Rectangle().fill(color).frame(height: 3)
-            }
+            Rectangle().fill(color).frame(height: 3).accessibilityHidden(true)
         }
     }
 

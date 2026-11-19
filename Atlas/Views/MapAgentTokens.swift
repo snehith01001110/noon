@@ -310,6 +310,7 @@ struct KeepsScreenSize: ViewModifier {
 
 /// MZ9: each row's "+N" agents past its four dots.
 struct AgentDotCounts: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let more: [ArchitectureTokenPlacement.Compact.More]
     let camera: WorkspaceCanvasView.CameraMove?
     let viewSize: GraphSize
@@ -318,7 +319,7 @@ struct AgentDotCounts: View {
             let more = more[index]
             Text("+\(more.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                 .frame(width: more.rect.size.width, height: more.rect.size.height)
-                .background(AtlasTheme.background.opacity(0.94), in: Capsule())
+                .background(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency)), in: Capsule())
                 .modifier(KeepsScreenSize(camera: camera, viewSize: viewSize))
                 .offset(x: more.rect.minX, y: more.rect.minY).allowsHitTesting(false)
                 .accessibilityLabel("\(more.count) more agents here")

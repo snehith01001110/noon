@@ -26,6 +26,8 @@ private struct Options {
     var data = URL(fileURLWithPath: NSTemporaryDirectory())
     var check = false
     var only: Set<String> = []
+    /// PL18: draw as under Increase Contrast and Reduce Transparency.
+    var accessibility = false
     init() throws {
         var arguments = CommandLine.arguments.dropFirst().makeIterator()
         while let argument = arguments.next() {
@@ -35,6 +37,7 @@ private struct Options {
             case "--data": data = URL(fileURLWithPath: arguments.next() ?? "")
             case "--only": only.formUnion((arguments.next() ?? "").split(separator: ",").map(String.init))
             case "--check": check = true
+            case "--accessibility": accessibility = true
             default: throw RenderFailure(description: "unknown argument \(argument)")
             }
         }
@@ -301,6 +304,8 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
     /// True when `--check` fails.
     @MainActor static func run() async throws -> Bool {
         let options = try Options()
+        AtlasTheme.forceIncreasedContrast = options.accessibility
+        AtlasTheme.forceReducedTransparency = options.accessibility
         fixturePath = options.fixture
         NSApplication.shared.setActivationPolicy(.prohibited)
         try FileManager.default.createDirectory(at: options.out, withIntermediateDirectories: true)

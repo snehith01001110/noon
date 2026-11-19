@@ -18,15 +18,43 @@ enum AtlasTheme {
     static let panel = hex(0x181511)        // elevated_surface.background
     static let raised = hex(0x211d18)       // element.hover
     static let text = hex(0xebdbb2)         // text
-    static let muted = hex(0xa89984)        // text.muted
-    /// The theme's border (#332f29) over the editor background, and readable on raised surfaces too.
-    static let line = text.opacity(0.16)
+    /// Secondary text. PL18: brighter under Increase Contrast.
+    static let muted = contrasting(0xa89984, 1, increased: 0xd0c2a8, 1)      // text.muted
+    /// The theme's border (#332f29) over the editor background, and readable on raised
+    /// surfaces too. PL18: hairlines read as lines under Increase Contrast.
+    static let line = contrasting(0xebdbb2, 0.16, increased: 0xebdbb2, 0.4)
     static let success = hex(0xa9b665)      // created
     static let danger = hex(0xea6962)       // error
     /// What failed: an error, a refused operation, a failed merge (UI3: never amber).
     static let failure = danger
     /// A selected row in a list: neutral, so it never reads as waiting (UI3).
-    static let selection = text.opacity(0.11)
+    static let selection = contrasting(0xebdbb2, 0.11, increased: 0xebdbb2, 0.22)
+
+    // PL18: Increase Contrast and Reduce Transparency.
+    /// Draws as under Increase Contrast whatever the system says (the screens' renders).
+    nonisolated(unsafe) static var forceIncreasedContrast = false
+    /// Draws as under Reduce Transparency whatever the system says (the screens' renders).
+    nonisolated(unsafe) static var forceReducedTransparency = false
+    /// A colour with a second value under Increase Contrast: the system then gives the
+    /// window a high-contrast appearance, which re-resolves it.
+    private static func contrasting(_ value: UInt32, _ alpha: CGFloat, increased: UInt32, _ increasedAlpha: CGFloat) -> Color {
+        let normal = srgb(value, alpha), strong = srgb(increased, increasedAlpha)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            forceIncreasedContrast || isHighContrast(appearance) ? strong : normal
+        })
+    }
+    static func isHighContrast(_ appearance: NSAppearance) -> Bool {
+        let match = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
+        return match == .accessibilityHighContrastDarkAqua || match == .accessibilityHighContrastAqua
+    }
+    private static func srgb(_ value: UInt32, _ alpha: CGFloat) -> NSColor {
+        NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: alpha)
+    }
+    /// The opacity of a surface floating over the map or a list (a token's name, a
+    /// legend): solid under Reduce Transparency.
+    static func floating(_ opacity: Double, reduce: Bool) -> Double {
+        reduce || forceReducedTransparency ? 1 : opacity
+    }
     /// Questions, approvals, warnings and modified files.
     static let amber = hex(0xd8a657)        // warning, text.accent
     /// What's selected, focused or primary. Amber is the brand's colour, and the theme's.
@@ -189,6 +217,17 @@ struct EmptyState: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity).padding(AtlasTheme.Space.xxxl)
         }
     }
+}
+
+/// PL18: a section inside a pane that is already a surface: no card, a hairline under it.
+struct PaneSectionStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) { Rectangle().fill(AtlasTheme.line).frame(height: AtlasTheme.Space.hairline) }
+    }
+}
+
+extension View {
+    func atlasPaneSection() -> some View { modifier(PaneSectionStyle()) }
 }
 
 struct PanelStyle: ViewModifier {

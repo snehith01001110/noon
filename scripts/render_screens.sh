@@ -1,12 +1,13 @@
 #!/bin/bash
 # PL0: the window's screens, drawn off screen from made-up data (docs/LAUNCH_SPRINT.md).
-# Usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check]
+# Usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility]
 # Writes DIR/<screen>-<width>x<height>.png and DIR/report.json (default build/PL0/screens).
 # Links the objects of a private Debug build: $ATLAS_PRIVATE_BUILD, else build/PrivateDebug
 # (built here when missing, never Play's or build/Current). No app is launched, nothing is
 # put on screen or captured from the display; the store talks to a stand-in runtime
 # (scripts/render_screens_runtime.py) answering from scripts/fixtures/screens/.
 # --check exits 1 when a screen fails to draw, is blank or takes over 10 s.
+# --accessibility draws as under Increase Contrast and Reduce Transparency (PL18).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=build/PL0/screens
@@ -15,8 +16,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --out) out="$2"; shift 2 ;;
         --only) args+=("$1" "$2"); shift 2 ;;
-        --check) args+=("$1"); shift ;;
-        *) echo "usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check]" >&2; exit 2 ;;
+        --check|--accessibility) args+=("$1"); shift ;;
+        *) echo "usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility]" >&2; exit 2 ;;
     esac
 done
 build="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}"

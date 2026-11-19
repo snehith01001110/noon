@@ -88,6 +88,7 @@ struct ArchitectureFileOverflowView: View {
 
 /// An opened folder whose files aren't drawn yet: listing them, or why not.
 struct ArchitectureFolderFilesStatus: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let listing: EntityFilesListing?
     let available: Bool
     let retry: () -> Void
@@ -106,7 +107,7 @@ struct ArchitectureFolderFilesStatus: View {
             }
         }
         .font(.callout).padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
-        .background(AtlasTheme.background.opacity(0.9), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+        .background(AtlasTheme.background.opacity(AtlasTheme.floating(0.9, reduce: reduceTransparency)), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
         .frame(maxWidth: 420, alignment: .leading).fixedSize(horizontal: false, vertical: true)
     }
 }

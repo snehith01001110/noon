@@ -291,7 +291,8 @@ struct MergeOrderNote: View {
         }
         .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+        // PL18: a section of its pane, not a card on it.
+        .atlasPaneSection()
         .accessibilityElement(children: .combine)
     }
 }
