@@ -30,6 +30,14 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   and `EmptyState` with a compact form for lists. Before and after in
   `build/PL19/`; one fresh Opus review, a blocker (harness file lists) and
   three majors repaired and confirmed.
+- **PL20:** one sheet layout (`AtlasSheetLayout`: title, padding, buttons at the
+  bottom right) for the form sheets (Add Host Project keeps its Cancel at the top:
+  its setup step embeds Project Setup's buttons); one amber primary per group beside
+  `AtlasSecondaryButtonStyle` (`RepositoryActionButtonStyle` folded in; Merge… and
+  Stage All secondary); one `ReconnectButton`; one `InspectorHeader` for the
+  Session, Project, Graph, Architecture and File inspectors. Before and after in
+  `build/PL20/`; one fresh review, no blockers or majors. To check by hand: Tab
+  focus on the sheets' buttons with Full Keyboard Access (custom button styles).
 - **PL18 (part):** one tab look (`AtlasTabBar`: flat text, the current one on a
   thin amber line) for the sidebar's Projects/Tasks/Explorer, Changes' project
   switch, a task's Terminal/Changes and the document tabs (their line moved to the

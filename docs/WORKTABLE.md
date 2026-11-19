@@ -311,7 +311,8 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 override), merge, push, then update the Play checkout without launching it.
 
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
-   Status): PL20, PL18's remainder. Any release waits for the user's word; PL28 is the
+   Status): PL18's remainder (PL20 is on `main`, November 19; its visual and
+   keyboard acceptance is the user's). Any release waits for the user's word; PL28 is the
    user's own walk-through.
 2. **Codex's upstream review from 0.162.1 to 0.169.0**
    (`scripts/check_codex_hooks_upstream.py`; the installed check already
