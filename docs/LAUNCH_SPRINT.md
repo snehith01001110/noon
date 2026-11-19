@@ -48,8 +48,11 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   `044f5082`): the header's agent colour as a top edge, no cards inside panes
   (the details pane's blocks, the merge order), Increase Contrast and Reduce
   Transparency (`render_screens.sh --accessibility`; `build/PL18b/`); one
-  fresh review, two majors repaired and confirmed. Not done (PL18c): the title
-  bar and toolbar as one compact row, a smaller minimum window.
+  fresh review, two majors repaired and confirmed. PL18c (November 19,
+  `6b21e2b6`, `0e714093`): the title bar and toolbar as one compact row; a
+  760 × 600 minimum window whose sidebar steps aside below 852 pt with the
+  details open (renders at 760 × 600 too; `build/PL18c/`); one fresh review,
+  two majors and a borderline repaired and confirmed. PL18 is complete.
 - **PL25:** Workspace Cleanup's proof on a Git without the `git var` names it used
   (before 2.42; Debian 12 ships 2.39): Noon pins its own superset of the files Git
   reads by default (the system's at `/etc` and at Git's own prefix, the user's, and

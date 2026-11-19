@@ -1435,7 +1435,8 @@ and on 14 a pane divider shows no resize cursor; both are expected.
   menu says Show/Hide to match what is on screen. From Focus Map or Focus
   Details one press shows it. All Tasks…, Reveal Task in Explorer and the
   guide's steps show the sidebar there too; choosing a task in it then
-  opens its details and the sidebar steps aside again. New Task with
+  opens its details and the sidebar steps aside again (a task started
+  there shows its terminal once you choose it). New Task with
   Systems open and Workspace Cleanup fit inside the smallest window.
 - [ ] **Panes:** the sidebar and inspector dividers drag; on 15 the pointer
   becomes a resize cursor over them.

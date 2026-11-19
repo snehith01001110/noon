@@ -9,6 +9,17 @@ map tickets.
 
 ## Open follow-ups
 
+- From PL18c's review (the 760 × 600 window, November 19): in a window
+  restored below 852 pt with a task's details open, the guide's first step at
+  launch can run `showTasks()` before `WorkspaceModel.navigatorNarrow` is
+  copied from `PaneLayout.narrow`, so the Tasks list stays crowded out and the
+  callout falls back to the map's corner (seed `navigatorNarrow` from the
+  window's first width, or rerun the step's `showTasks` when `narrow`
+  changes). Crossing the 852 pt line calls no `onPresentationChange`, so the
+  Explorer's reads start or stop at the coordinator's next pass. In a narrow
+  window, All Tasks and starting a task save `detailsVisible = false` (by
+  design; the checklist's PL18c row says what to expect).
+
 - From Codex's upstream review to 0.169.0 (November 19), new hook capabilities:
   `PreModelRequest`/`PostModelRequest` (no matcher; session, turn, model) could
   show an agent thinking between tool calls (one more trust prompt: the hook

@@ -30,6 +30,18 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **PL18c, the last of PL18** (`6b21e2b6`, repair `0e714093`): the title
+  bar and toolbar are one compact row; the minimum window is 760 × 600 (was
+  1120 × 720); below 852 pt with a task's details open the sidebar closes
+  itself, saved layout unchanged, and every way of showing it (⌘0, its
+  button, All Tasks, Reveal in Explorer, the guide) makes room by hiding the
+  details; New Task's fields and Workspace Cleanup fit the smallest window.
+  Core pane tests (13), renders at three sizes and `--accessibility`,
+  test_panes, test_workbench, test_layout_workspace, spacing, sizes and
+  private Debug exit 0 (`build/PL18c/`); one fresh review found two majors
+  (focus modes, other show paths) and a borderline (New Task's cap),
+  repaired and confirmed; minors in FOLLOW_UPS.md. Visual acceptance is the
+  user's (checklist, PL18c row). Opus 5.5 (untagged).
 - **PL18b, the window edge to edge, part two** (`ceb37c3c`, repair
   `044f5082`): a task's header keeps its agent's colour as a top edge (no
   wash); the details pane's blocks and the suggested merge order are
@@ -128,8 +140,8 @@ below pass. No readiness percentage or date.
   0 (`build/Chain2/`; earlier tips' in `build/Chain/`), private Debug exit 0;
   per-ticket evidence in `build/PL7/`–`build/PL25/`. Not done or held:
   **PL19** (one row everywhere) is on `main` (`7c730b0b`…`40743e88`) and in
-  0.4.1; **PL20** and **PL18b** are on `main` (November 19); **PL18c**'s
-  compact title row and smaller window are not done; **PL28** is the user's. **PL26** was redesigned after its first review (the
+  0.4.1; **PL20** and **PL18** (PL18b, PL18c) are on `main` (November 19);
+  **PL28** is the user's. **PL26** was redesigned after its first review (the
   next index copied into the served one by SQLite's online backup in one
   transaction, no rename; deltas kept on the served index; stamps from the next
   one; queued projects marked updating), reviewed again with one major
@@ -336,11 +348,9 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 override), merge, push, then update the Play checkout without launching it.
 
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
-   Status): PL18c, the last of PL18: the title bar and toolbar as one
-   compact row, and a smaller minimum window than 1120 × 720 with the
-   sidebar closing itself below it (decide from the renders; add the
-   smaller size to `render_screens.swift`'s window sizes). PL18b and PL20 are
-   on `main`; their visual and keyboard acceptance is the user's. Any release waits for the user's word; PL28 is the
+   Status): every agent ticket is on `main` (PL18 complete with PL18b and
+   PL18c, November 19); visual and keyboard acceptance of PL18–PL20 is the
+   user's. Any release waits for the user's word; PL28 is the
    user's own walk-through.
 2. **Codex's upstream review is done through 0.169.0** (November 19:
    nothing Noon reads changed; `build/CodexUpstream/review.md`). Next, the follow-ups the across-projects sprint left
