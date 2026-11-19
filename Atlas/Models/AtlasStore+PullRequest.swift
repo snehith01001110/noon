@@ -44,7 +44,7 @@ import Foundation
                         break
                     }
                     if mergeFlows.pushes[sessionID] == .running {
-                        mergeFlows.pushes[sessionID] = .failed("The push is still running; the Repository tab shows when it ends.")
+                        mergeFlows.pushes[sessionID] = .failed("Still pushing. The Repository tab shows when it’s done.")
                     }
                 }
             } catch {

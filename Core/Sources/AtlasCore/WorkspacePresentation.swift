@@ -114,7 +114,7 @@ public struct WorkspacePaneWidths: Equatable, Sendable {
 
 public enum WorkspacePresentationStorageError: Error, LocalizedError {
     case invalidPreferences
-    public var errorDescription: String? { "Saved workspace preferences are invalid or unsupported. Defaults are in use; Reset Layout can replace them." }
+    public var errorDescription: String? { "Noon couldn’t read your saved layout, so it’s using the default." }
 }
 
 /// Separate from graph-layout-v1 so older layout readers retain their original geometry contract.

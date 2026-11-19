@@ -39,7 +39,7 @@ import Foundation
         }
     }
     private static func defaultManager(_ host: SSHHost, _ directory: URL, _ callbacks: Callbacks) throws -> HostConnection {
-        guard let resources = Bundle.main.resourceURL else { throw RuntimeFailure("Noon's helper is missing from this copy.") }
+        guard let resources = Bundle.main.resourceURL else { throw RuntimeFailure("Noon is missing a part it needs. Reinstall Noon.") }
         return try HostConnection(host: host, dataDirectory: directory,
             bundle: RemoteRuntimeBundle(directory: resources.appendingPathComponent("remote")),
             terminalFactory: { SSHAuthenticationTransport() }, output: callbacks.output, changed: callbacks.changed)
@@ -75,7 +75,7 @@ import Foundation
                 do { try await persist(before.values.sorted { $0.alias < $1.alias }, directory) }
                 catch {
                     store.hostRecords = records; store.hostAliases = records.mapValues(\.alias)
-                    store.runtimeError = "SSH was cancelled, but Noon couldn't forget the saved computer. Remove it from the computer's menu."
+                    store.runtimeError = "Couldn’t forget this computer. Remove it from its menu."
                     throw error
                 }
                 throw CancellationError()
@@ -131,7 +131,7 @@ import Foundation
         }
         if store.hosts[host.id]?.ready == true { return }
         guard store.hostsLoaded, let directory = store.runtimeLocation?.directory else {
-            throw RuntimeFailure("Wait for Noon to finish starting, then try connecting again.")
+            throw RuntimeFailure("Noon is still starting. Try again in a moment.")
         }
         let alreadySaved = store.hostRecords[host.id] != nil
         var published: HostConnection?
@@ -157,7 +157,7 @@ import Foundation
             if let published, store.hostManagers[host.id] === published { await disconnectOwned(host.id) }
             if !current(), !alreadySaved, store.hostRecords[host.id] == host {
                 do { try await mutateHosts(directory) { if $0[host.id] == host { $0[host.id] = nil } } }
-                catch { store.runtimeError = "SSH was cancelled, but Noon couldn't forget the saved computer. Remove it from the computer's menu." }
+                catch { store.runtimeError = "Couldn’t forget this computer. Remove it from its menu." }
             }
             throw error
         }
@@ -204,7 +204,7 @@ import Foundation
     private func stopOwned(_ id: HostID) async throws {
         guard let manager = store.hostManagers[id] else { throw RuntimeFailure("Connect to this computer first.") }
         try await manager.stopHelper()
-        await store.hosts[id]?.suspend(reason: "Noon's helper was stopped on \(store.hostAliases[id] ?? id).")
+        await store.hosts[id]?.suspend(reason: "Noon’s helper was stopped on \(store.hostAliases[id] ?? id).")
         store.hostStates[id] = .idle
     }
     func remove(_ id: HostID, removeFiles: Bool = false) async throws {
@@ -214,12 +214,12 @@ import Foundation
         try await run(id) { try await self.removeOwned(id, removeFiles: removeFiles) }
     }
     private func removeOwned(_ id: HostID, removeFiles: Bool) async throws {
-        guard let directory = store.runtimeLocation?.directory else { throw RuntimeFailure("Noon's saved computers aren't available yet.") }
+        guard let directory = store.runtimeLocation?.directory else { throw RuntimeFailure("Noon is still starting. Try again in a moment.") }
         if let connection = store.hosts[id], connection.ready { try await connection.refresh() }
         let snapshot = store.hosts[id]?.snapshot
         guard snapshot?.projects.isEmpty != false, snapshot?.sessions.contains(where: { $0.state.isActive }) != true else {
             let count = snapshot?.sessions.activeTaskCount ?? 0
-            throw RuntimeFailure("Remove this computer's projects and finish its \(count) active task\(count == 1 ? "" : "s") first.")
+            throw RuntimeFailure("Remove this computer’s projects and finish its \(Plural.count(count, "task")) first.")
         }
         let previous = store.hosts[id]?.client
         if removeFiles {
@@ -250,16 +250,16 @@ import Foundation
         case .idle: "Disconnected"
         case .connecting(.master): "Connecting to \(alias)…"
         case .connecting(.probe): "Checking \(alias)…"
-        case .connecting(.install): "Installing Noon's helper…"
+        case .connecting(.install): "Installing Noon’s helper…"
         case .connecting(.attach): "Opening \(alias)…"
         case .connected(let build, let update):
             switch update {
             case .current: "Connected"
             case .waiting(let tasks) where tasks > 0:
-                "Noon's helper on \(alias) is from \(build); it updates when its \(tasks) task\(tasks == 1 ? "" : "s") \(tasks == 1 ? "ends" : "end")."
-            case .waiting: "Noon's helper on \(alias) is from \(build); it updates when this computer is idle."
-            case .newer: "Noon's helper on \(alias) is newer (\(build)). Update Noon to match."
-            case .manual: "Noon's helper on \(alias) is from \(build). Finish its tasks, then Stop Helper and reconnect to update."
+                "Noon’s helper on \(alias) updates when \(tasks == 1 ? "its task ends" : "its \(tasks) tasks end")."
+            case .waiting: "Noon’s helper on \(alias) updates when it’s idle."
+            case .newer: "Noon’s helper on \(alias) is newer (\(build)). Update Noon."
+            case .manual: "Noon’s helper on \(alias) is out of date. Finish its tasks, then stop the helper and reconnect."
             }
         case .reconnecting: "Reconnecting to \(alias)…"
         case .connectedElsewhere: "Connected elsewhere"

@@ -7,7 +7,7 @@ import Testing
     #expect(TaskInstructions.problem(atBound) == nil)
     let over = atBound + "x"
     let problem = TaskInstructions.problem(over)
-    #expect(problem == "Instructions can be up to 32 KB; these are 33 KB. Shorten them, or commit the details to a file in the project and refer to it.")
+    #expect(problem == "Instructions can be up to 32 KB; these are 33 KB. Shorten them, or put the details in a file and refer to it.")
     #expect(TaskInstructions.problem(String(repeating: "a", count: 41 * 1024))?.contains("these are 41 KB") == true)
     #expect(TaskInstructions.problem("") == nil, "an empty composer is disabled, not over the limit")
 }

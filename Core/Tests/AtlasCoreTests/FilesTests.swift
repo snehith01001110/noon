@@ -145,7 +145,7 @@ private func entry(_ path: String, dir: Bool = false) -> FileEntry {
     #expect(FilesText.binary(size: 2048).hasPrefix("Binary file · ") && FilesText.binary(size: nil) == "Binary file")
     #expect(FilesText.symlink(target: "../x") == "Link to ../x")
     #expect(FilesText.truncatedListing(2000) == "Showing the first 2000 entries")
-    #expect(FilesText.tooLargeText == "This file is larger than 2 MiB; the first 2 MiB are shown.")
+    #expect(FilesText.tooLargeText == "Only the first 2 MB of this file is shown.")
     #expect(FilesText.error("File not found; refresh the list") == FilesText.notFound)
     #expect(FilesText.error("Folder not found; refresh the list") == FilesText.folderNotFound)
     #expect(FilesText.error("Git inspection timed out; refresh to try again").contains("took too long"))

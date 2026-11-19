@@ -589,10 +589,10 @@ extension AtlasSheetLayout where Leading == EmptyView {
 struct InspectorHeader<Title: View, Accessory: View, Detail: View>: View {
     /// Whether the details fill the window (Focus Details).
     let expanded: Bool
-    /// "Focus task details (⌘⇧Return)"; Restore's help is shared.
-    var focusHelp = "Focus details (⌘⇧Return)"
+    /// Focus Details' help; Restore's help is shared.
+    var focusHelp = "Expand (⌘⇧Return)"
     /// The Hide button's VoiceOver name.
-    var hideLabel = "Hide details"
+    var hideLabel = "Close"
     let toggleExpanded: () -> Void
     let hide: () -> Void
     @ViewBuilder var title: () -> Title
@@ -609,9 +609,9 @@ struct InspectorHeader<Title: View, Accessory: View, Detail: View>: View {
                     Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }.buttonStyle(AtlasIconButtonStyle())
                     .accessibilityLabel(expanded ? "Restore Workspace" : "Focus Details")
-                    .help(expanded ? "Restore workspace panes (⌘⇧Return)" : focusHelp)
+                    .help(expanded ? "Restore (⌘⇧Return)" : focusHelp)
                 Button(action: hide) { Image(systemName: "xmark") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel(hideLabel).help("Hide details (⌘⇧W)")
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel(hideLabel).help("Close (⌘⇧W)")
             }
             detail()
         }
@@ -621,7 +621,7 @@ struct InspectorHeader<Title: View, Accessory: View, Detail: View>: View {
 }
 
 extension InspectorHeader where Accessory == EmptyView {
-    init(expanded: Bool, focusHelp: String = "Focus details (⌘⇧Return)", hideLabel: String = "Hide details",
+    init(expanded: Bool, focusHelp: String = "Expand (⌘⇧Return)", hideLabel: String = "Close",
          toggleExpanded: @escaping () -> Void, hide: @escaping () -> Void,
          @ViewBuilder title: @escaping () -> Title, @ViewBuilder detail: @escaping () -> Detail) {
         self.init(expanded: expanded, focusHelp: focusHelp, hideLabel: hideLabel, toggleExpanded: toggleExpanded, hide: hide,
@@ -637,7 +637,7 @@ struct ReconnectButton: View {
     /// In the toolbar, the toolbar's label.
     var toolbar = false
     let action: () -> Void
-    static let help = "Noon lost its task service. Reconnect starts it again; your tasks and files are kept."
+    static let help = "Connect to Noon again"
 
     var body: some View {
         let title = reconnecting ? "Reconnecting…" : "Reconnect"

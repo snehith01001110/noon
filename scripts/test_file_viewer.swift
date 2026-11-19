@@ -1013,7 +1013,7 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
 
     // Refusals: a sentence, the text kept and dirty, nothing read back.
     let readsAtRefusals = await io.reads
-    for (reason, sentence) in [(FileWriteResult.Reason.agentWorking, "The agent is working; wait until it stops, or stop the task."),
+    for (reason, sentence) in [(FileWriteResult.Reason.agentWorking, "The agent is working. Wait until it stops, or stop the task."),
                                (.readOnly, FileWriteText.refusal(.readOnly, detail: "locked")), (.caseConflict, FileWriteText.refusal(.caseConflict, detail: nil))] {
         editor.type("r", at: 0)
         await io.setMode(.refuse(reason, reason == .readOnly ? "locked" : nil))

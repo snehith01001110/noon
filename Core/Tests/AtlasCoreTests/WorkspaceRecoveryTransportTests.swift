@@ -50,7 +50,7 @@ private func delayedWorkspaceFixture() throws -> (URL, RuntimeClient) {
         do {
             _ = try await client.request("session.workspace.inspect", params: .object(["id": .string(recoverySessionA)]), timeout: 0.05)
             Issue.record("Delayed workspace inspection did not time out")
-        } catch { #expect(error.localizedDescription.contains("timed out")) }
+        } catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
         let during = try await client.request("session.input", params: .object(["id": .string(recoverySessionB)]))
         #expect(during["pid"] == before["pid"] && during["workspace_count"] == .number(1))
         for _ in 0..<40 {

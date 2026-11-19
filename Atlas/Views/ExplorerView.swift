@@ -126,15 +126,16 @@ struct ExplorerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
-            RailHeader(title: "Explorer") {
-                if showsIgnored {
-                    Text("Ignored shown").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                }
-            }.padding(.bottom, AtlasTheme.Space.s)
-            TextField("Filter loaded files", text: $filter)
+            // The tab names the rail; the header row says only that ignored files show.
+            if showsIgnored {
+                RailHeader {
+                    Text("Ignored files shown").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                }.padding(.bottom, AtlasTheme.Space.s)
+            }
+            TextField("Filter", text: $filter)
                 .textFieldStyle(.roundedBorder).controlSize(.small).font(.system(size: AtlasTheme.TextSize.caption))
-                .padding(.horizontal, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
-                .accessibilityLabel("Filter loaded files by name")
+                .padding(.horizontal, AtlasTheme.Space.l).padding(.top, showsIgnored ? 0 : AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
+                .accessibilityLabel("Filter files by name")
             Rectangle().fill(AtlasTheme.line).frame(height: 1)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -208,7 +209,7 @@ struct ExplorerView: View {
             } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .foregroundStyle(AtlasTheme.muted)
-                .accessibilityLabel("\(section.title) options").help("Show ignored files, refresh, collapse all")
+                .accessibilityLabel("\(section.title) options").help("Options")
         }
         .padding(.leading, AtlasTheme.Space.xs).padding(.trailing, AtlasTheme.Space.s)
         .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
@@ -289,11 +290,14 @@ struct NavigatorTabPicker: View {
 /// UI6: the one header the three sidebar rails share (Tasks, Projects, Explorer): its
 /// title, then trailing controls, at the same size, inset and height under the tab picker.
 struct RailHeader<Trailing: View>: View {
-    let title: String
+    /// Empty: no title (the rail's tab already names it), the buttons kept at the right.
+    var title: String = ""
     @ViewBuilder let trailing: () -> Trailing
     var body: some View {
         HStack(spacing: AtlasTheme.Space.s) {
-            Text(title).font(.system(size: AtlasTheme.TextSize.small, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            if !title.isEmpty {
+                Text(title).font(.system(size: AtlasTheme.TextSize.small, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            }
             Spacer(minLength: 4)
             trailing()
         }.frame(minHeight: 28).padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.xxs)

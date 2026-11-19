@@ -17,7 +17,7 @@ public struct AgentMapActivity: Equatable, Sendable {
         if unmappedReads > 0 { parts.append("Read (unmapped)") }
         if unmappedEdits > 0 { parts.append("Edited (unmapped)") }
         if searches > 0 { parts.append("\(searches) \(searches == 1 ? "search" : "searches")") }
-        return parts.isEmpty ? "No file activity observed" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "No file activity yet" : parts.joined(separator: " · ")
     }
 
     public static func observed(_ events: [ActivityObservation], sessions: [SessionRecord],

@@ -23,7 +23,7 @@ struct TaskSetupTests {
         let json = #"{"projects":[],"drafts":[],"sessions":[],"setup":{"a":{"state":"failed","exit_code":3},"b":{"state":"failed","timed_out":true},"c":7}}"#
         let snapshot = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(json.utf8))
         #expect(snapshot.setup?.count == 2)
-        #expect(snapshot.setup?["a"]?.message == "The setup command failed with exit status 3. Its output is in the terminal.")
+        #expect(snapshot.setup?["a"]?.message == "The setup command failed (exit status 3). See the terminal.")
         #expect(snapshot.setup?["b"]?.message.contains("10 minutes") == true)
     }
 }

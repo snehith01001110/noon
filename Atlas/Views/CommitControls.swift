@@ -140,7 +140,7 @@ struct CommitForm: View {
         Button("Stage All", systemImage: "plus.circle") { model.stageAll(sessionID: sessionID, fileIDs: summary.stageAllIDs) }
             .controlSize(.small).fixedSize().buttonStyle(.atlasSecondary)
             .disabled(running || summary.stageAllIDs.isEmpty)
-            .help("git add every unstaged and untracked file listed")
+            .help("Stage every listed file")
     }
     private var skipHooksToggle: some View {
         Toggle("Skip hooks", isOn: Binding(get: { model.skipsHooks(sessionID) }, set: { model.setSkipHooks($0, sessionID: sessionID) }))
@@ -157,7 +157,7 @@ struct CommitForm: View {
             .keyboardShortcut(messageFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
             .help(!summary.staged ? "Stage files to commit them"
                   : draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Write a commit message"
-                  : "git commit what is staged, with the repository's hooks (⌘↩)")
+                  : "Commit staged files (⌘↩)")
     }
 }
 
@@ -239,7 +239,7 @@ struct GitOutputPopover: View {
                 }.controlSize(.small)
             }
             ReadOnlyOutputText(text: output)
-            if truncated { Text("Output shortened; the end is kept.").font(.caption).foregroundStyle(AtlasTheme.muted) }
+            if truncated { Text("Output shortened.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
         .padding(AtlasTheme.Space.l)
         .frame(width: 560, height: 340)

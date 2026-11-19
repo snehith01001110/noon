@@ -50,9 +50,9 @@ public struct TaskSetupFailure: Decodable, Equatable, Sendable {
 
     /// What the task's banner says.
     public var message: String {
-        if timedOut { return "The setup command took more than 10 minutes. Its output is in the terminal." }
-        if let exitCode { return "The setup command failed with exit status \(exitCode). Its output is in the terminal." }
-        return "Setting up this workspace failed. The reason is in the terminal."
+        if timedOut { return "The setup command took over 10 minutes. See the terminal." }
+        if let exitCode { return "The setup command failed (exit status \(exitCode)). See the terminal." }
+        return "Setting up this workspace failed. See the terminal."
     }
 }
 

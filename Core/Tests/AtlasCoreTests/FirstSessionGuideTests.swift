@@ -49,7 +49,7 @@ struct FirstSessionGuideTests {
         #expect(guide.step == .readMap)
         guide.advance(Facts(hasAgent: true, projects: 0))
         #expect(guide.step == .readMap)
-        #expect(FirstSessionGuideText.title(.readMap, facts: Facts(mapReady: false)) == "Your project's map is building")
+        #expect(FirstSessionGuideText.title(.readMap, facts: Facts(mapReady: false)) == "Building your project’s map")
     }
 
     @Test func anExistingInstallNeverSeesIt() {

@@ -127,7 +127,7 @@ import Foundation
         try await loadTools(client: client, epoch: generation)
     }
     func refresh() async throws {
-        guard let client else { throw RuntimeFailure(endpoint.hostID.map { "Reconnecting to \($0)…" } ?? "Noon isn't connected.") }
+        guard let client else { throw RuntimeFailure(endpoint.hostID.map { "Reconnecting to \($0)…" } ?? "Noon isn’t connected.") }
         try await refresh(client: client, epoch: generation)
     }
     private func refresh(client: RuntimeClient, epoch: Int) async throws {

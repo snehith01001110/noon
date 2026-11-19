@@ -68,7 +68,7 @@ struct CoordinationTests {
             "Merging with C is predicted to conflict in 2 files",
             "A file deleted by this task or B and changed by the other",
             "2 more warnings not shown",
-            "What it has in common with 2 other tasks isn't listed (too many to list)",
+            "Overlaps with 2 other tasks aren’t listed",
             "Not every import was followed",
         ])
         #expect(CoordinationNote(uncheckedOf: a).lines(names: names).count == 3)
@@ -113,7 +113,7 @@ struct CoordinationTests {
         #expect(value?.task("a")?.edgesUnresolved == 476 && value?.task("c")?.edgesUnresolved == 0)
         let a = CoordinationNote(session: "a", partners: [:], coordination: value)
         #expect(a.unchecked && !a.warns && a.lines(names: names)
-                == ["The imports of 476 changed files weren't followed"])
+                == ["The imports of 476 changed files weren’t followed"])
         let b = CoordinationNote(session: "b", partners: [:], coordination: value)
         #expect(b.lines(names: names) == ["Not every import was followed"])
         #expect(CoordinationNote(session: "c", partners: [:], coordination: value).isEmpty, "no changes of its own")
@@ -203,7 +203,7 @@ struct CoordinationForecastTests {
         #expect(Coordination.Forecast.conflicts(count: 0, paths: [], truncated: false).text == "Predicted to conflict")
         #expect(Coordination.Forecast.unavailable(reason: "merge_driver_configured").text
                 == "Not forecast: the repository configures a merge driver")
-        #expect(Coordination.Forecast.unavailable(reason: "merge_failed: x").text == "Not forecast: Git couldn't compute it")
+        #expect(Coordination.Forecast.unavailable(reason: "merge_failed: x").text == "Not forecast: Git couldn’t compute it")
         #expect(Coordination.Forecast.unavailable(reason: "new_reason").text == "Not forecast: unavailable")
     }
 

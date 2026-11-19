@@ -93,7 +93,7 @@ private func member(_ path: Data) throws -> GraphFile {
         fields["agent_state"] = .string("connecting")
         let waiting = try JSONValue.object(fields).decode(SessionRecord.self)
         #expect(waiting.statusLabel == "Waiting for \(name)")
-        #expect(waiting.statusHelp?.contains("See its terminal") == true && waiting.statusHelp?.contains(name) == true)
+        #expect(waiting.statusHelp?.contains("Check its terminal") == true && waiting.statusHelp?.contains(name) == true)
         fields["agent_state"] = .string("ready")
         let ready = try JSONValue.object(fields).decode(SessionRecord.self)
         #expect(ready.statusLabel == "\(name) ready" && ready.statusHelp == nil)

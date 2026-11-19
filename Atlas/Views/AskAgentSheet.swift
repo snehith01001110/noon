@@ -15,7 +15,7 @@ struct AskAgentSheet: View {
 
     var body: some View {
         AtlasSheetLayout("Ask Agent to Resolve") {
-            Text("Noon pastes this into the agent's input in its terminal. Read it there and press Return to send it; Noon doesn't send it for you.")
+            Text("Noon pastes this into the agent’s terminal. Press Return there to send it.")
                 .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $message)
                 .font(.system(size: AtlasTheme.TextSize.small, design: .monospaced))
@@ -23,7 +23,7 @@ struct AskAgentSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.control).stroke(AtlasTheme.line))
             if let refusal { Label(refusal, systemImage: "info.circle").foregroundStyle(AtlasTheme.amber).font(.system(size: AtlasTheme.TextSize.caption)) }
             else if agent.map({ !$0.state.isActive }) == true {
-                Text("The agent has ended: Noon resumes it in its workspace first.")
+                Text("The agent has ended. Noon resumes it first.")
                     .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
             }
         } buttons: {

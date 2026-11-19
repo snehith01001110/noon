@@ -81,7 +81,7 @@ struct ArchitectureFileOverflowView: View {
             .overlay(shape.stroke(hovered ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line, style: StrokeStyle(lineWidth: min(scale, 1), dash: [4 * scale, 3 * scale])))
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore).accessibilityLabel(ArchitectureFileText.more(count))
-            .accessibilityHint("Shows every file in the folder's details").accessibilityAddTraits(.isButton)
+            .accessibilityHint("Shows every file in the folder").accessibilityAddTraits(.isButton)
             .accessibilityAction { select() }
     }
 }
@@ -118,8 +118,8 @@ enum ArchitectureFileText {
         guard let count else { return "More files…" }
         return "and \(count.formatted()) more"
     }
-    static let notSource = "Not a file the map reads for systems or connections."
-    static let noAgents = "No agent’s last change or read was this file."
+    static let notSource = "Not part of the map’s connections."
+    static let noAgents = "No agent is on this file."
 }
 
 extension FileIcon {

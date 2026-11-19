@@ -51,7 +51,7 @@ struct TaskListView: View, Equatable {
                 }
                 .buttonStyle(.plain).disabled(showsMerged)
                 .padding(.top, AtlasTheme.Space.xs).padding(.leading, AtlasTheme.Space.xs)
-                .help(open ? "Fold the merged tasks" : "Show the tasks whose work is merged")
+                .help(open ? "Hide merged tasks" : "Show merged tasks")
                 .accessibilityLabel("Merged, \(order.merged.count)").accessibilityRemoveTraits(.isHeader)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 if open { taskRows("Merged", order.merged) }
@@ -171,9 +171,6 @@ struct AgentTaskRow: View {
                             }
                             Text(row.title).font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
-                            if row.awaitsUser {
-                                Image(systemName: "hand.raised.fill").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.amber).fixedSize()
-                            }
                             Spacer(minLength: 0)
                         }
                         TaskRowStateLine(row: row)
@@ -216,7 +213,7 @@ struct AgentTaskRow: View {
                             rowButton("arrow.triangle.merge", help: "Commit and Merge…") { actions.merge(id) }
                         }
                         if row.onMap {
-                            rowButton("scope", help: "Show \(row.name) on the map") { actions.locate(id) }
+                            rowButton("scope", help: "Locate on Map") { actions.locate(id) }
                         }
                         rowButton("xmark", help: row.isActive ? "Stop and Remove Task…" : "Remove Task…") { actions.remove(id) }
                             .disabled(!row.canRemove)
@@ -225,12 +222,12 @@ struct AgentTaskRow: View {
                     .overlay(alignment: .topLeading) {
                         if row.attention {
                             Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).offset(x: -12, y: 11)
-                                .help("New since you last opened this task").accessibilityHidden(true)
+                                .help("New").accessibilityHidden(true)
                         }
                     }
                 } else if row.attention {
                     Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, AtlasTheme.Space.l).padding(.trailing, AtlasTheme.Space.m)
-                        .help("New since you last opened this task").accessibilityHidden(true)
+                        .help("New").accessibilityHidden(true)
                 }
             }
             .frame(minWidth: 30, alignment: .topTrailing).padding(.top, AtlasTheme.Space.xs).padding(.trailing, AtlasTheme.Space.xxs)
@@ -285,8 +282,6 @@ struct MergeOrderNote: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line).font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Predicted from the tasks' files as they are now; not a merge verdict.")
-                .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)

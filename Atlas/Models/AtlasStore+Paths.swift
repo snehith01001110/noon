@@ -35,7 +35,7 @@ import Foundation
             let command = try ExternalTerminalCommand.write(path: path, host: host, dataDirectory: directory)
             guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
                 try? FileManager.default.removeItem(at: command)
-                throw RuntimeFailure("Terminal couldn't be found on this Mac.")
+                throw RuntimeFailure("Couldn’t find Terminal on this Mac.")
             }
             NSWorkspace.shared.open([command], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { _, error in
                 if let error { Task { @MainActor in self.runtimeError = error.localizedDescription } }

@@ -37,7 +37,7 @@ public struct RuntimeReplyData: Sendable {
             }
             guard let reason else { throw error }
             report("A reply from the task service couldn’t be read: \(reason.prefix(300))", false)
-            throw RuntimeFailure("The task service sent a reply Noon couldn’t read.", code: "protocol")
+            throw RuntimeFailure("Noon couldn’t read a reply from its helper.", code: "protocol")
         }
         guard reply.version == 1 else {
             report("Incompatible runtime protocol \(reply.version)", true)  // user-text: internal
@@ -45,7 +45,7 @@ public struct RuntimeReplyData: Sendable {
         }
         guard reply.id == id else {
             report("A reply's id (\(reply.id.prefix(64))) doesn't match the id it began with (\(id)); dropped.", false)
-            throw RuntimeFailure("The task service sent a reply Noon couldn’t read.", code: "protocol")
+            throw RuntimeFailure("Noon couldn’t read a reply from its helper.", code: "protocol")
         }
         if let error = reply.error { throw RuntimeFailure(error.message, code: error.code) }
         guard let result = reply.result else { throw RuntimeFailure("Runtime returned an empty response") }  // user-text: internal

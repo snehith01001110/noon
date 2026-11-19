@@ -394,15 +394,15 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("The same architecture map request is still pending.")); return
                     }
                     guard architectureRequests.count < 4 else {
-                        continuation.resume(throwing: RuntimeFailure("Four architecture map requests are still pending. Terminal controls remain available.")); return
+                        continuation.resume(throwing: RuntimeFailure("Map requests are still pending. Try again in a moment.")); return
                     }
                 }
                 if admittedInspection, let inspection {
                     guard !inspectionRequests.values.contains(inspection) else {
-                        continuation.resume(throwing: RuntimeFailure("Previous repository inspection is still pending. Wait for its response before refreshing.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("A repository read is still pending. Try again in a moment.", code: "not_sent")); return
                     }
                     guard inspectionRequests.count < 2 else {
-                        continuation.resume(throwing: RuntimeFailure("Two repository inspections are still pending. Terminal controls remain available.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("Two repository reads are still pending. Try again in a moment.", code: "not_sent")); return
                     }
                 }
                 // The watchdog: a control request unanswered this long means a hung runtime.
@@ -419,23 +419,23 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Tasks when ready.", code: "pending")); return
                     }
                     guard launchRequests.count < 2 else {
-                        continuation.resume(throwing: RuntimeFailure("Two tasks are still starting. Wait for them before starting another; terminal controls remain available.")); return
+                        continuation.resume(throwing: RuntimeFailure("Two tasks are still starting. Wait for them, then start another.")); return
                     }
                 }
                 if let gitWriteSession {
                     guard workspaceCommitAvailable else {
-                        continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t commit in a task. Reinstall Noon from the download.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("This version of Noon can’t commit. Reinstall Noon.", code: "not_sent")); return
                     }
                     guard !gitWriteRequests.values.contains(gitWriteSession) else {
-                        continuation.resume(throwing: RuntimeFailure("A Git change is still running in this task’s workspace. Wait for it to finish.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("A Git change is still running in this workspace. Wait for it to finish.", code: "not_sent")); return
                     }
                 }
                 if method == "files.highlight", !(filesHighlightAvailable && framesV2Available) {
-                    continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t colour edited text.", code: "not_sent")); return
+                    continuation.resume(throwing: RuntimeFailure("This version of Noon can’t highlight edited text.", code: "not_sent")); return
                 }
                 if let fileWriteKey {
                     guard filesWriteAvailable else {
-                        continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t save files. Reinstall Noon from the download.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("This version of Noon can’t save files. Reinstall Noon.", code: "not_sent")); return
                     }
                     guard !fileWriteRequests.values.contains(fileWriteKey) else {
                         continuation.resume(throwing: RuntimeFailure("This file is still being saved. Wait for it to finish.", code: "not_sent")); return
@@ -443,10 +443,10 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 if let repositoryProject {
                     guard repositoryOperationsAvailable else {
-                        continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t fetch, pull or push. Reinstall Noon from the download.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("This version of Noon can’t fetch, pull or push. Reinstall Noon.", code: "not_sent")); return
                     }
                     guard !repositoryOperateRequests.values.contains(repositoryProject) else {
-                        continuation.resume(throwing: RuntimeFailure("An operation is still starting in this project. Wait for it to start.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("An operation is still starting in this project. Try again in a moment.", code: "not_sent")); return
                     }
                 }
                 var workspaceSession: String?
@@ -473,10 +473,10 @@ public final class RuntimeClient: @unchecked Sendable {
                     }
                     let normalized = uuid.uuidString.lowercased()
                     guard !workspaceRequestSessions.values.contains(normalized) else {
-                        continuation.resume(throwing: RuntimeFailure("Previous workspace request for this session is still pending. Wait for its response before refreshing.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("The previous request for this workspace is still pending. Try again in a moment.", code: "not_sent")); return
                     }
                     guard workspaceRequestSessions.count < 2 else {
-                        continuation.resume(throwing: RuntimeFailure("Two workspace requests are still pending. Terminal controls remain available.", code: "not_sent")); return
+                        continuation.resume(throwing: RuntimeFailure("Two workspace requests are still pending. Try again in a moment.", code: "not_sent")); return
                     }
                     workspaceSession = normalized
                 }
@@ -514,29 +514,29 @@ public final class RuntimeClient: @unchecked Sendable {
                 queue.asyncAfter(deadline: .now() + timeout) { [self] in
                     guard pending[id] != nil else { return }
                     if method == "activity.read" {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Activity read timed out; waiting for its response. Terminal controls remain available."))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Loading activity is taking longer than expected."))
                     } else if admittedInspection {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if launchKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready, or Noon will say why it couldn’t start.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready.", code: "local_timeout"))
                     } else if pollKey != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))  // user-text: internal
                     } else if gitWriteSession != nil {
                         let message = method == "session.git.commit"
-                            ? "The commit is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
-                            : "The Git change is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
+                            ? "The commit is taking longer than expected. Changes will show the result."
+                            : "The Git change is taking longer than expected. Changes will show the result."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message, code: "local_timeout"))
                     } else if fileWriteKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Saving is taking longer than expected; its outcome is uncertain. Noon shows the file as it is once the save finishes.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Saving is taking longer than expected. The file updates when the save finishes.", code: "local_timeout"))
                     } else if repositoryProject != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the operation is taking longer than expected; Noon shows it once Git starts.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the operation is taking longer than expected.", code: "local_timeout"))
                     } else if admittedArchitecture {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Architecture map request '\(method)' timed out; waiting for its response. Terminal controls remain available."))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("The map is taking longer than expected."))
                     } else if admittedWorkspace {
                         let message = workspaceOperation == .inspect || cleanupPreview
-                            ? "Workspace inspection timed out; waiting for its response. Terminal controls remain available."
-                            : cleanupCommit || cleanupFinish ? "Cleanup timed out; its outcome is uncertain. Wait for its response, then refresh cleanup status. Remaining files and task history are kept; terminal controls remain available."
-                            : "Workspace recovery timed out; its outcome is uncertain. Wait for its response, then refresh the read-only workspace inspection. Files and history are kept; terminal controls remain available."
+                            ? "Checking the workspace is taking longer than expected."
+                            : cleanupCommit || cleanupFinish ? "Cleanup is taking longer than expected and may still finish. Check again in a moment."
+                            : "Recovery is taking longer than expected and may still finish. Check the workspace again in a moment."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message))
                     } else if watched {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.", code: "local_timeout"))  // user-text: internal
@@ -692,7 +692,7 @@ public final class RuntimeClient: @unchecked Sendable {
         guard response["version"] == .number(1), response["session_id"].string == sessionID,
               let kind = response["kind"].string, ["readmitted", "removed", "completed"].contains(kind),
               try JSONEncoder().encode(response).count <= 32 * 1024 else {
-            throw RuntimeFailure("Unsupported cleanup result; refresh status before taking further action.")
+            throw RuntimeFailure("Noon didn’t understand the cleanup result. Check again before continuing.")
         }
         return response
     }
@@ -702,7 +702,7 @@ public final class RuntimeClient: @unchecked Sendable {
         guard response["version"] == .number(1), response["session_id"].string == id,
               let kind = response["kind"].string, ["removed", "completed", "needs_attention"].contains(kind),
               try JSONEncoder().encode(response).count <= 32 * 1024 else {
-            throw RuntimeFailure("Unsupported cleanup result; refresh status before taking further action.")
+            throw RuntimeFailure("Noon didn’t understand the cleanup result. Check again before continuing.")
         }
         return response
     }
@@ -965,7 +965,7 @@ public final class RuntimeClient: @unchecked Sendable {
         await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: agentIdentitiesAvailable) } }
     }
     public func setAgentIdentities(_ identities: [AgentIdentity]) async throws {
-        guard await supportsAgentIdentities() else { throw RuntimeFailure("This computer's version of Noon cannot receive agent names yet.") }
+        guard await supportsAgentIdentities() else { throw RuntimeFailure("This computer’s version of Noon can’t name agents yet.") }
         _ = try await request("agents.identities.set", params: .object(["agents": try .encode(identities)]))
     }
     /// A process may exit before its reader schedules the last frame. Wait for

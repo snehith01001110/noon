@@ -78,7 +78,7 @@ struct DocumentTabBar: View {
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)
-        .help("The systems map")
+        .help("Map")
         .accessibilityLabel("Map")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

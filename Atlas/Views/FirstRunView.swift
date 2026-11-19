@@ -12,17 +12,17 @@ struct FirstRunView: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 Text("Welcome to Noon").font(.system(size: AtlasTheme.TextSize.largeTitle, weight: .semibold))
-                Text("Noon runs the coding agents you install on your projects, each task in its own workspace, and keeps a live map of every project’s systems.")
+                Text("Run coding agents side by side and see what each one is doing.")
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
             step(1, "Check your tools", done: toolsReady) { tools }
             step(2, "Add a project", done: false) {
-                Text("Choose a folder of code; Noon sets up version control if it has none. Your working files aren’t touched until you merge a task’s changes.")
+                Text("Choose a folder of code. Nothing in it changes until you merge a task.")
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 Button("Add Project…") { store.addProject() }.buttonStyle(.atlasProminent).disabled(!store.runtimeReady)
             }
             step(3, "Start a task", done: false) {
-                Text("Click New Task (⌘N), write your instructions and press Return. Answer the agent’s questions in its terminal, review its changes, and merge when you’re happy.")
+                Text("Press ⌘N, describe the task and press Return. Then review its changes and merge.")
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -36,11 +36,11 @@ struct FirstRunView: View {
     @ViewBuilder private var tools: some View {
         do {
             toolRow("Git", ready: store.git?.available != false,
-                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked by this version of Noon")
+                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked")
             ForEach(store.agentChoices) { choice in
                 toolRow(choice.name, ready: choice.available, detail: choice.available ? "Ready" : (choice.problem ?? ""))
             }
-            Text("You need Git and at least one agent. Install and sign in to agents with their makers’ instructions.")
+            Text("You need Git and at least one agent, installed and signed in.")
                 .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: AtlasTheme.Space.m) {
                 if let host = store.displayedConnection.endpoint.hostID, store.git?.available == false {

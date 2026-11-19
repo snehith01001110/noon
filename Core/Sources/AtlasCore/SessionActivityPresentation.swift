@@ -39,7 +39,7 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         let files = AgentMapActivity.observed(observed, sessions: [session])
         fileSummary = files.summary
         fileActivityObserved = files.latest != nil
-        fileActivityNote = hooks ? nil : "Edits are observed from the workspace; reads need hooks"
+        fileActivityNote = hooks ? nil : "Only edits are shown for this agent"
         let latestTool = provider.last { ["tool_started", "tool_finished", "tool_failed", "approval_requested", "input_requested", "turn_failed"].contains($0.kind) }
         providerSummary = latestTool.map { "Observed: " + Self.title($0, projectNames) } ?? fileSummary
 
@@ -49,16 +49,16 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         let operation = events.last { $0.source == "git_trace2" && $0.kind == "git_operation" }
         let traceState = events.last { $0.source == "git_trace2" && $0.kind == "observer_state" }
         gitCommandSummary = operation.map { "Observed: " + Self.title($0, projectNames) }
-            ?? traceState.map { Self.title($0, projectNames) } ?? "No Git command observed"
+            ?? traceState.map { Self.title($0, projectNames) } ?? "No Git commands yet"
         gitSummary = status?.value == "unavailable" ? "Git status unavailable"
             : operation.map { "Observed: " + Self.title($0, projectNames) } ?? gitStatusSummary
 
         var messages: [String] = []
-        if feedError != nil { messages.append("Couldn't refresh the activity; showing what Noon recorded.") }
+        if feedError != nil { messages.append("Couldn’t refresh the activity.") }
         if hasMore { messages.append("Loading more recent activity.") }
-        if historyTruncated || observations.count > 512 { messages.append("Noon kept only part of this task’s history.") }
+        if historyTruncated || observations.count > 512 { messages.append("Only part of this task’s history is kept.") }
         if events.contains(where: { $0.kind == "observer_gap" }) {
-            messages.append("Noon missed some of this task’s activity; what’s shown is incomplete.")
+            messages.append("Some of this task’s activity is missing.")
         }
         notices = messages
         // A start is deliberately rendered in the past tense; a missing finish
@@ -84,12 +84,12 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         }
         if event.kind == "observer_state" {
             switch (event.source, event.value) {
-            case ("workspace_watch", "available"): return "Workspace writes observed"
+            case ("workspace_watch", "available"): return "Workspace writes tracked"
             case ("workspace_watch", _): return "Workspace writes unavailable"
             case ("git_status", "available"): return "Git status sampled"
             case ("git_status", _): return "Git status unavailable"
             case (_, "enabled"): return "Noon sees the agent’s Git commands"
-            case (_, "preserved_target"): return "Git commands unavailable: existing tracing preserved"
+            case (_, "preserved_target"): return "Git commands unavailable"
             default: return "Noon can’t see the agent’s Git commands"
             }
         }

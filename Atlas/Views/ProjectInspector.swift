@@ -32,29 +32,29 @@ struct ProjectInspector: View {
                         .id(projectID)
                 } else {
                     EmptyState(icon: "arrow.triangle.branch", title: "Repository unavailable",
-                               detail: "This copy of Noon’s task service can’t show repositories. The project’s files are in the Explorer.")
+                               detail: "This version of Noon can’t show repositories.")
                 }
             } else {
-                EmptyState(icon: "folder", title: "Project unavailable", detail: "Choose a project in the navigator.")
+                EmptyState(icon: "folder", title: "Project unavailable", detail: "Choose a project in the sidebar.")
             }
         }.background(AtlasTheme.sidebar)
     }
 
     private func header(_ project: AtlasProject) -> some View {
-        InspectorHeader(expanded: store.workspace.inspectorExpanded, focusHelp: "Focus project details (⌘⇧Return)", hideLabel: "Hide project details",
+        InspectorHeader(expanded: store.workspace.inspectorExpanded,
                         toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
                         hide: { store.workspace.hideDetails() }) {
             Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
         } accessory: {
             Button { store.workspace.revealInExplorer(root: .project(projectID)) } label: { Image(systemName: "sidebar.left") }
                 .buttonStyle(AtlasIconButtonStyle()).disabled(!store.inspections(forProject: projectID).filesAvailable)
-                .accessibilityLabel("Reveal in Explorer").help("Show this project’s files in the Explorer")
+                .accessibilityLabel("Reveal in Explorer").help("Reveal in Explorer")
             if project.hostID == nil {
                 Button { store.revealRoot(.project(projectID)) } label: { Image(systemName: "arrow.up.forward.square") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Reveal in Finder").help("Show this project's folder in the Finder")
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Reveal in Finder").help("Reveal in Finder")
             }
             Button { store.openTerminal(root: .project(projectID)) } label: { Image(systemName: "terminal") }
-                .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open in Terminal")
+                .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open in Terminal").help("Open in Terminal")
         } detail: {
             Text(project.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(project.path)
@@ -76,7 +76,7 @@ struct ProjectInspector: View {
                                 Spacer(minLength: 4)
                                 Text(hub.importers.formatted()).font(.caption2).foregroundStyle(AtlasTheme.muted)
                             }
-                        }.buttonStyle(.atlasLink).help("Imported by \(Plural.count(hub.importers, "file")). Open it beside the map.")
+                        }.buttonStyle(.atlasLink).help("Imported by \(Plural.count(hub.importers, "file"))")
                     }
                 }.padding(.leading, AtlasTheme.Space.xs)
             }.font(.callout).padding(.top, AtlasTheme.Space.xs)

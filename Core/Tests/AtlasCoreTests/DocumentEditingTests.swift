@@ -132,7 +132,7 @@ import Testing
 }
 
 @Test func saveRefusalsReadAsSentences() {
-    #expect(FileWriteText.refusal(.agentWorking, detail: nil) == "The agent is working; wait until it stops, or stop the task.")
+    #expect(FileWriteText.refusal(.agentWorking, detail: nil) == "The agent is working. Wait until it stops, or stop the task.")
     for reason: FileWriteResult.Reason in [.merging, .repositoryOperating, .workspaceUnavailable, .readOnly, .inTheWay, .caseConflict, .pathInvalid, .changedOnDisk] {
         let text = FileWriteText.refusal(reason, detail: nil)
         #expect(!text.isEmpty && text.hasSuffix(".") && !text.contains("_"), "\(reason): \(text)")
@@ -157,7 +157,7 @@ import Testing
     let message = "The file changed while saving; your version took its name and the other version is kept in the same folder as .noon-write-7f3a9c: Resource busy"
     #expect(FileWriteText.keptVersionName(in: message) == ".noon-write-7f3a9c")
     #expect(FileWriteText.keptVersionName(in: "timed out") == nil)
-    #expect(FileWriteText.keptOtherVersion(".noon-write-7f3a9c").contains("as .noon-write-7f3a9c."))
+    #expect(FileWriteText.keptOtherVersion(".noon-write-7f3a9c").contains("(the other is .noon-write-7f3a9c)."))
     #expect(FileWriteText.eraseUnsaved(2).hasPrefix("Save or discard your unsaved files first"))
     #expect(FileWriteText.cleanupUnsaved(["a", "b", "c", "d", "e"]).contains("a, b, c and 2 more"))
 }

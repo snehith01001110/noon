@@ -146,6 +146,6 @@ import SwiftUI
     private func lost(_ id: String) {
         guard let record = operation, record.operationID == id else { return }
         operation = ProjectSetupOperation(operationID: id, path: record.path, state: .unknown,
-                                          detail: "Noon lost track of the setup. When Noon’s task service starts again, it finishes or takes back an interrupted setup; then add the folder again.")
+                                          detail: "Noon lost track of the setup. Add the folder again.")
     }
 }

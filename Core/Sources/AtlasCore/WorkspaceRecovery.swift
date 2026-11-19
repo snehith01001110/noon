@@ -56,7 +56,7 @@ public struct WorkspaceInspection: Sendable, Equatable {
               response["mutation_performed"] == .bool(false),
               case .number(let observed) = response["observed_at"], observed.isFinite,
               observed >= 0, observed < Double(Int64.max), observed.rounded(.towardZero) == observed else {
-            throw RuntimeFailure("Unsupported workspace inspection. Files and history are kept.")
+            throw RuntimeFailure("Noon couldn’t read the workspace check. Your files are kept.")
         }
         self.sessionID = sessionID; self.kind = kind; self.reason = reason; self.message = message
         self.owned = owned; filesystemIdentityVerified = identity; observedAt = Int64(observed)
@@ -94,7 +94,7 @@ public struct WorkspaceRecoveryOutcome: Sendable, Equatable {
     public init(response: JSONValue, sessionID: String, operation: WorkspaceRecoveryOperation) throws {
         try validateWorkspaceResponse(response, sessionID: sessionID)
         guard case .bool(let mutation) = response["mutation_performed"] else {
-            throw RuntimeFailure("Unsupported workspace recovery result. Refresh the workspace inspection; files and history are kept.")
+            throw RuntimeFailure("Noon couldn’t read the recovery result. Check the workspace again.")
         }
         self.sessionID = sessionID; self.operation = operation; mutationPerformed = mutation
         switch operation {
@@ -102,7 +102,7 @@ public struct WorkspaceRecoveryOutcome: Sendable, Equatable {
             throw RuntimeFailure("Inspection requires an advisory workspace report.")
         case .reconcile, .adopt:
             guard response["kind"] == .string(operation == .reconcile ? "retained" : "adopted") else {
-                throw RuntimeFailure("Unexpected workspace recovery result. Refresh the workspace inspection.")
+                throw RuntimeFailure("Unexpected recovery result. Check the workspace again.")
             }
             baseCommit = try workspaceCommit(response["base_commit"], required: true); reason = nil
         case .recordIncomplete:
@@ -110,7 +110,7 @@ public struct WorkspaceRecoveryOutcome: Sendable, Equatable {
                   response["cleanup_authorized"] == .bool(false),
                   let reason = response["reason"].string,
                   ["checkout_missing", "git_registration_missing"].contains(reason) else {
-                throw RuntimeFailure("Unsupported incomplete-workspace result. Files and history are kept; cleanup is unavailable.")
+                throw RuntimeFailure("Noon couldn’t read this workspace’s state. Your files are kept.")
             }
             baseCommit = nil; self.reason = reason
         }
@@ -121,14 +121,14 @@ private func validateWorkspaceResponse(_ response: JSONValue, sessionID: String)
     guard UUID(uuidString: sessionID) != nil, case .object = response,
           response["version"] == .number(1), response["session_id"] == .string(sessionID),
           try JSONEncoder().encode(response).count <= 32 * 1024 else {
-        throw RuntimeFailure("Unsupported or mismatched workspace response. Refresh the workspace inspection; files and history are kept.")
+        throw RuntimeFailure("Noon couldn’t read the workspace check. Check the workspace again.")
     }
 }
 private func workspaceCommit(_ value: JSONValue, required: Bool) throws -> String? {
     if value == .null, !required { return nil }
     guard let commit = value.string, [40, 64].contains(commit.utf8.count),
           commit.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-        throw RuntimeFailure("Unsupported workspace baseline. Files and history are kept.")
+        throw RuntimeFailure("Noon couldn’t read this workspace’s starting point. Your files are kept.")
     }
     return commit
 }

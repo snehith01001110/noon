@@ -10,10 +10,10 @@ protocol WorkspaceRecoveryLoading: Sendable {
 extension WorkspaceRecoveryOperation {
     var recoveryActionTitle: String {
         switch self {
-        case .inspect: "Inspect workspace"
-        case .adopt: "Adopt workspace"
-        case .reconcile: "Reconcile workspace"
-        case .recordIncomplete: "Record incomplete workspace"
+        case .inspect: "Inspect Workspace"
+        case .adopt: "Reclaim Workspace"
+        case .reconcile: "Repair Workspace"
+        case .recordIncomplete: "Mark Workspace Incomplete"
         }
     }
 }
@@ -59,9 +59,9 @@ struct WorkspaceRecoveryConfirmation: Identifiable {
     }
     var explanation: String {
         switch operation {
-        case .adopt: "Record ownership of this original workspace after checking its saved identity."
-        case .reconcile: "Repair this workspace’s saved metadata after checking its original identity."
-        case .recordIncomplete: "Record that workspace creation is incomplete. This does not complete creation or authorize cleanup."
+        case .adopt: "Noon checks this is the task’s original workspace, then takes it back."
+        case .reconcile: "Noon checks this is the task’s original workspace, then repairs its saved details."
+        case .recordIncomplete: "Marks this workspace as not fully created. This doesn’t finish it or allow cleanup."
         case .inspect: "Check the workspace again."
         }
     }
@@ -145,7 +145,7 @@ final class WorkspaceRecoveryModel: ObservableObject {
         do {
             let report = try await loader.inspect(sessionID: sessionID)
             guard current(admission, sessionID: sessionID) else { return }
-            guard report.sessionID == sessionID else { throw RuntimeFailure("Workspace inspection returned a different session.") }
+            guard report.sessionID == sessionID else { throw RuntimeFailure("Couldn’t check this workspace. Try again.") }
             var result = snapshot(sessionID: sessionID)
             result.inspection = report; result.reportID = UUID(); result.error = nil
             snapshots[sessionID] = result
@@ -169,16 +169,16 @@ final class WorkspaceRecoveryModel: ObservableObject {
             let outcome = try await loader.recover(sessionID: captured.sessionID, operation: captured.operation)
             if current(admission, sessionID: captured.sessionID) {
                 guard outcome.sessionID == captured.sessionID, outcome.operation == captured.operation else {
-                    throw RuntimeFailure("Workspace recovery returned a different session or action.")
+                    throw RuntimeFailure("Couldn’t update this workspace. Check it again.")
                 }
                 var result = snapshot(sessionID: captured.sessionID)
-                result.outcome = outcome.mutationPerformed ? "Workspace records updated. Files and history are kept."
-                    : "Workspace records were already up to date. Files and history are kept."
+                result.outcome = outcome.mutationPerformed ? "Workspace repaired. Its files are unchanged."
+                    : "Nothing needed repairing."
                 snapshots[captured.sessionID] = result; completed = true
             }
         } catch {
             if current(admission, sessionID: captured.sessionID) {
-                fail(captured.sessionID, AtlasIssue(error.localizedDescription).message + " Refresh the inspection before another action.")
+                fail(captured.sessionID, AtlasIssue(error.localizedDescription).message + " Check the workspace again.")
             }
         }
         let stillCurrent = current(admission, sessionID: captured.sessionID)
@@ -195,7 +195,7 @@ final class WorkspaceRecoveryModel: ObservableObject {
         guard available, loader != nil, selectedSessionID == sessionID,
               let session = sessions[sessionID], let fingerprint = WorkspaceRecoveryFingerprint(session) else { return nil }
         guard !inFlight.values.contains(sessionID), inFlight.count < 2 else {
-            fail(sessionID, "A workspace request is still pending. Refresh after it finishes."); return nil
+            fail(sessionID, "Noon is still working on this workspace. Try again when it’s done."); return nil
         }
         touch(sessionID)
         let token = UUID(); tokens[sessionID] = token; inFlight[token] = sessionID

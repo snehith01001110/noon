@@ -155,7 +155,7 @@ private let session = FilesRoot.session("11111111-2222-3333-4444-555555555555")
         do { _ = try await client.writeFile(root: session, fileID: id("a.txt"), data: Data("hold".utf8), expectedDigest: digest, timeout: 0.05); Issue.record("Save should time out") }
         catch {
             #expect(RuntimeClient.isAwaitingReply(error))
-            #expect(error.localizedDescription.contains("outcome is uncertain"))
+            #expect(error.localizedDescription.contains("taking longer than expected"))
         }
         // Never sent again while it may still be writing; another file, another root and
         // other requests still go, and the late save never disconnects.

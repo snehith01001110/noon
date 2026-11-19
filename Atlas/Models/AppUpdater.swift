@@ -39,6 +39,16 @@ final class AppUpdater: ObservableObject {
         }
     }
 
+    /// Settings → General: Sparkle's daily check. Off when Sparkle isn't started.
+    var automaticallyChecks: Bool {
+        get { decision == .start && controller.updater.automaticallyChecksForUpdates }
+        set {
+            guard decision == .start else { return }
+            objectWillChange.send()
+            controller.updater.automaticallyChecksForUpdates = newValue
+        }
+    }
+
     func checkForUpdates() {
         guard decision == .start else { return }
         controller.checkForUpdates(nil)

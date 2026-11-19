@@ -82,14 +82,14 @@ public enum WholeMapMarkText {
     public static func legend(_ swatch: Swatch) -> String {
         switch swatch {
         case .changed: "A file a task changed, in its agent’s colour"
-        case .deleted: "A file a task deleted (dashed, in its agent’s colour)"
-        case .shared: "A file two tasks changed (a dashed amber ring): a possible conflict"
+        case .deleted: "A file a task deleted (dashed)"
+        case .shared: "A file two tasks changed: a possible conflict (amber ring)"
         case .selected: "The selected file (an amber outline)"
-        case .live: "The file an agent is working on now (a glow in its colour)"
+        case .live: "The file an agent is working on now (a glow)"
         case .folders: "Folders, each a shade apart from the next"
         // MZ2: the lines between systems.
-        case .provenLine: "Imports between two systems, proven (amber; thicker for more)"
-        case .likelyLine: "Imports between two systems, mostly likely: Noon matched a name (light)"
+        case .provenLine: "Imports between two systems (amber; thicker for more)"
+        case .likelyLine: "Likely imports between two systems (light)"
         }
     }
 

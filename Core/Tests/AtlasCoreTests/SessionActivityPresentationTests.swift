@@ -30,7 +30,7 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     #expect(value.rows.map(\.id) == [1])
     #expect(value.providerSummary.contains("apply_patch finished"))
     #expect(!value.fileActivityObserved, "the card shows the latest tool instead")
-    #expect(value.fileSummary == "No file activity observed", "Codex never claims an edit; Claude's belongs to another integration")
+    #expect(value.fileSummary == "No file activity yet", "Codex never claims an edit; Claude's belongs to another integration")
     #expect(owner.agentState == nil && !owner.attention)
     #expect(AgentMapActivity.observed(events.prefix(1).map { $0 }, sessions: [owner]).editedFiles.isEmpty)
     #expect(SessionActivityPresentation(session: try session(nil), observations: events).rows.isEmpty)
@@ -45,9 +45,9 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
         observation(4, "workspace_watch", "observer_gap", "tracking_limit")]
     let terminal = SessionActivityPresentation(session: try session(nil), observations: events)
     #expect(terminal.fileSummary == "Edited 1" && terminal.fileActivityObserved)
-    #expect(terminal.fileActivityNote == "Edits are observed from the workspace; reads need hooks")
+    #expect(terminal.fileActivityNote == "Only edits are shown for this agent")
     #expect(terminal.rows.map(\.title) == ["Workspace activity incomplete: more activity than Noon can track",
-                                           "Workspace: file written", "Workspace: file written", "Workspace writes observed"])
+                                           "Workspace: file written", "Workspace: file written", "Workspace writes tracked"])
     #expect(terminal.rows[1].detail == "\"README.md\"")
     // With hooks there is no note, and the watcher's writes count too.
     let hooked = SessionActivityPresentation(session: try session("claude_hooks"), observations: events)
@@ -67,8 +67,8 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     #expect(value.rows.first?.title == "Git file became clean")
     #expect(value.rows.first?.detail == "\"src/main.js\"")
     // Without hooks, file activity comes from the workspace watcher only (AM5).
-    #expect(value.fileSummary == "No file activity observed")
-    #expect(value.fileActivityNote == "Edits are observed from the workspace; reads need hooks")
+    #expect(value.fileSummary == "No file activity yet")
+    #expect(value.fileActivityNote == "Only edits are shown for this agent")
     let trimmed = SessionActivityPresentation(session: try session(), observations: [events[4]], historyTruncated: true)
     #expect(trimmed.gitStatusSummary == "No Git status recorded yet")
     #expect(!trimmed.notices.isEmpty)
@@ -85,10 +85,10 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     #expect(value.gitCommandSummary == "Observed: git merge started")
     #expect(value.notices.count == 4)
     let reset = SessionActivityPresentation(session: try session(), observations: [])
-    #expect(reset.rows.isEmpty && reset.gitCommandSummary == "No Git command observed")
+    #expect(reset.rows.isEmpty && reset.gitCommandSummary == "No Git commands yet")
     let preserved = SessionActivityPresentation(session: try session(), observations:
         [try observation(1, "git_trace2", "observer_state", "preserved_target")])
-    #expect(preserved.gitCommandSummary.contains("existing tracing preserved"))
+    #expect(preserved.gitCommandSummary == "Git commands unavailable")
 }
 
 @Test func presentationUsesSequenceNotWallClockOrInputOrderAndBoundsHistory() throws {

@@ -30,7 +30,16 @@ import UserNotifications
     static let soundKey = "noon.notifications.sound"
     /// PL7: "Show task titles in notifications" (on by default).
     static let titlesKey = "noon.notifications.titles"
-    @Published private(set) var permissionText = "macOS will ask permission before the first notification."
+    /// What macOS allows, for Settings: ask, allowed or blocked.
+    enum Permission: Equatable { case notAsked, allowed, blocked }
+    @Published private(set) var permission = Permission.notAsked
+    var permissionText: String {
+        switch permission {
+        case .notAsked: "macOS asks before the first notification."
+        case .allowed: "Notifications are allowed."
+        case .blocked: "Notifications are blocked in System Settings."
+        }
+    }
     @Published private(set) var deliveryError: String?
     var onOpen: ((String) -> Void)? { didSet { forwardOpen() } }
     private var pendingOpen: String?
@@ -103,16 +112,16 @@ import UserNotifications
                         delivery.remove([Self.identifier(event.sessionID)])
                     }
                     deliveryError = nil
-                } catch { deliveryError = "Couldn’t deliver a notification: \(error.localizedDescription)" }
+                } catch { deliveryError = "Couldn’t show a notification: \(error.localizedDescription)" }
             }
         }
     }
 
     func refreshPermission() async {
         switch await delivery.authorization() {
-        case .authorized, .provisional: permissionText = "Notifications are allowed by macOS."
-        case .denied: permissionText = "Notifications are blocked. Allow Noon in System Settings → Notifications."
-        default: permissionText = "macOS will ask permission before the first notification."
+        case .authorized, .provisional: permission = .allowed
+        case .denied: permission = .blocked
+        default: permission = .notAsked
         }
     }
     @discardableResult func authorize() async -> Bool {
@@ -126,7 +135,7 @@ import UserNotifications
                 await refreshPermission()
                 return allowed
             } catch {
-                deliveryError = "Couldn’t enable notifications: \(error.localizedDescription)"
+                deliveryError = "Couldn’t turn on notifications: \(error.localizedDescription)"
                 return false
             }
         }

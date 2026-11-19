@@ -1281,7 +1281,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   packages." (or "Couldn't map connections") with Retry; refreshing a project
   that has a map keeps that map shown until the new one is complete.
 
-- [ ] **Save Diagnostics (P0.9):** Help → Save Diagnostics… explains what the
+- [ ] **Save Diagnostics (P0.9):** Help → Troubleshooting → Save Diagnostics… explains what the
   zip holds, with "Include each project's map and full coverage" unticked;
   Save… asks where, then shows the zip in Finder. Opened, it holds exactly
   what its `manifest.json` lists: `logs/` (the log, its previous copy, any
@@ -1394,7 +1394,7 @@ pass or fail by eye: the saved report fills the bars table.
 - [ ] **Set up:** pick **Noon (Release)** and press Play. In a disposable
   repository, start ten Shell tasks by hand (five of them running something
   that prints now and then, such as `while sleep 2; do date; done`).
-- [ ] **Start:** Help → Start Recording Performance (a check mark shows).
+- [ ] **Start:** Help → Troubleshooting → Record Performance (a check mark shows).
 - [ ] **Type:** in one task's terminal, type about 200 characters at your
   own pace (a shell prompt that echoes).
 - [ ] **Switch:** click between five tasks in the Tasks list, ten times.
@@ -1402,12 +1402,12 @@ pass or fail by eye: the saved report fills the bars table.
 - [ ] **Focus:** Focus Map, Focus Details, and back.
 - [ ] **Zoom:** zoom the map in and out (pinch or scroll).
 - [ ] **Idle:** don't touch anything for 60 s.
-- [ ] **Save:** Help → Save Performance Report… into a folder; copy both
+- [ ] **Save:** Help → Troubleshooting → Save Performance Report… into a folder; copy both
   `perf-*.json` and `perf-*.txt` into `build/SP/reports/` of the main
   checkout.
 - [ ] **Relaunch twice:** with recording still on, quit Noon (Stop Tasks and
   Quit is fine: the tasks stay listed) and press Play again, twice. Each quit writes a report into
-  `Logs/` (Help → Reveal Logs, the newest five kept); copy those `perf-*`
+  `Logs/` (Help → Troubleshooting → Reveal Logs, the newest five kept); copy those `perf-*`
   files too. Recording turns itself off after the second relaunch's quit
   (no check mark on the next launch). Switch the scheme back to **atlas**.
 - [ ] **Twenty agents (SP7 only):** twenty Shell tasks running
@@ -1420,7 +1420,7 @@ the second Mac (Setup). On 14 and 15 the toolbar is flat rather than glass,
 and on 14 a pane divider shows no resize cursor; both are expected.
 
 - [ ] **Launch:** Noon opens to the Tasks welcome with no "runtime failed",
-  and `runtime.log` (Help → Reveal Logs) has no stall line from launch.
+  and `runtime.log` (Help → Troubleshooting → Reveal Logs) has no stall line from launch.
 - [ ] **Window and toolbar:** the toolbar is the sidebar's colour with no
   clipped titles; New Task is amber with dark text, in an inactive window
   too; the window shrinks to its 760 × 600 minimum cleanly.

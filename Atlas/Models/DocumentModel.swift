@@ -504,7 +504,7 @@ final class DocumentModel: ObservableObject {
         let edits = buffer?.changeCount
         do {
             let read = try await io.readFile(root: key.root, fileID: key.id)
-            guard read.id == key.id else { throw RuntimeFailure("File read returned a different file.") }
+            guard read.id == key.id else { throw RuntimeFailure("Couldn’t read this file. Try again.") }
             // Typed (or saving) while the read was on its way: that text is never
             // replaced; the file as read stays a choice (Changed on disk).
             if buffer?.changeCount != edits || isBusy || detached {

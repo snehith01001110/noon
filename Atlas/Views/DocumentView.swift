@@ -196,18 +196,18 @@ struct FileViewerPane: View {
                 Label("Open in \(primaryEditor.name)", systemImage: "arrow.up.forward.app")
             } primaryAction: { open(with: primaryEditor) }
                 .menuStyle(.button).controlSize(.small).fixedSize()
-                .help("Open this file in \(primaryEditor.name); the arrow chooses another app")
+                .help("Open in \(primaryEditor.name)")
             Button { if let url { FileActions.reveal(url, root: root, store: store) } } label: {
                 Label("Reveal in Finder", systemImage: "folder")
-            }.controlSize(.small).help("Show this file in the Finder")
+            }.controlSize(.small).help("Reveal in Finder")
             } else {
                 Button("Open in Terminal", systemImage: "terminal") { open(with: primaryEditor) }.controlSize(.small)
             }
             Button { if let url { FileActions.copyPath(url, root: root, store: store) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
-                .controlSize(.small).help("Copy this file’s full path")
+                .controlSize(.small).help("Copy the full path")
             Button { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } } label: {
                 Label("Reveal in Explorer", systemImage: "sidebar.left")
-            }.controlSize(.small).help("Show this file in the sidebar’s Explorer")
+            }.controlSize(.small).help("Reveal in Explorer")
             Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
                 .toggleStyle(.button).controlSize(.small).help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
                 .disabled((document?.content ?? content)?.kind != .text)
@@ -222,7 +222,7 @@ struct FileViewerPane: View {
                     store.workspace.setDetailTab(.changes, sessionID: task)
                     if store.workspace.state.selection != .session(task) { store.workspace.select(.session(task)) }
                     else if !store.workspace.detailsVisible { store.workspace.toggleDetails() }
-                }.controlSize(.small).help("Show this file’s diff in Changes")
+                }.controlSize(.small).help("Show this file’s diff")
             }
         }
         .disabled(url == nil)
@@ -249,7 +249,7 @@ private struct DocumentSaveButton: View {
                 Label("Save", systemImage: "square.and.arrow.down")
             }
             .controlSize(.small).disabled(!document.canSave)
-            .help(document.writesAvailable ? "Save this file (⌘S)" : FileWriteText.unavailable)
+            .help(document.writesAvailable ? "Save (⌘S)" : FileWriteText.unavailable)
         }
     }
 }
@@ -325,7 +325,7 @@ struct DocumentEditorBody: View {
                         .disabled(document.isBusy || !document.writesAvailable)
                         .help("Replace the file on disk with your text")
                 } else {
-                    Button("Keep Mine") { document.keepMine() }.help("Keep your text; saving it then asks whether to overwrite")
+                    Button("Keep Mine") { document.keepMine() }.help("Keep your text")
                 }
             }
         }

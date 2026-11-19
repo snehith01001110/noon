@@ -339,9 +339,7 @@ public struct WholeMapBundleSet: Equatable, Sendable {
 
     /// The legend's tooltip.
     public var help: String {
-        legend + ". Lines join systems whose files import each other; lighter ones are mostly likely: "
-            + "Noon matched a name to the one place it is declared, without a compiler’s proof. Zoomed in, the lines "
-            + "between two systems' files take the place of the line between the systems."
+        legend + ". Lines join systems whose files import each other; lighter lines are likely, not proven."
     }
 }
 

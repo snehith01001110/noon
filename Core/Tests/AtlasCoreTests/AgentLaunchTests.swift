@@ -17,7 +17,7 @@ private let installed = """
     #expect(choices.map(\.name) == ["Claude Code", "Codex"])
     #expect(choices[0].mode == .claudeHooks && choices[0].available)
     #expect(choices[1].mode == .codexTerminal && choices[1].available)
-    #expect(choices[1].summary.contains("Answer approvals in its terminal"))
+    #expect(choices[1].summary.contains("Answer approvals in the terminal"))
     let hooks = try providers(installed.replacingOccurrences(of: "\"codex_terminal_v1\"", with: "\"codex_hooks_v1\",\"codex_terminal_v1\""))
     #expect(AgentLaunch.choices(providers: hooks, git: nil)[1].mode == .codexHooks)
 }
@@ -44,7 +44,7 @@ private let installed = """
     #expect(!choices[1].available && choices[1].problem!.contains("Codex wasn’t found"))
     let old = try providers(#"[{"name":"Codex","program":"/opt/codex","capabilities":["terminal"],"structured_attention":false,"resume":false}]"#)
     let codex = AgentLaunch.choices(providers: old, git: nil)[1]
-    #expect(!codex.available && codex.mode == nil && codex.problem!.contains("Update Codex"))
+    #expect(!codex.available && codex.mode == nil && codex.problem!.contains("Update it"))
 }
 
 @Test func missingGitBlocksEveryAgentWithTheRightFix() throws {

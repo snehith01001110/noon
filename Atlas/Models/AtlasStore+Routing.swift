@@ -91,7 +91,7 @@ import Foundation
                 let client: RuntimeClient
                 switch destination {
                 case .local:
-                    guard local.ready, let connected = local.client else { throw RuntimeFailure("Noon isn't connected to its task service.") }
+                    guard local.ready, let connected = local.client else { throw RuntimeFailure("Noon isn’t connected. Click Reconnect.") }
                     client = connected
                 case .project(let id): client = try await runtimeDirectory.client(forProject: id)
                 case .session(let id): client = try await runtimeDirectory.client(forSession: id)
@@ -222,14 +222,14 @@ import Foundation
             return
         }
         guard let connection = connection(for: request.root) else {
-            fileLookup.fail(RuntimeFailure("This folder's connection is not known yet."), for: request); return
+            fileLookup.fail(RuntimeFailure("Noon is still connecting. Try again in a moment."), for: request); return
         }
         guard connection.ready else {
             let alias = connection.endpoint.hostID.map { hostAliases[$0] ?? $0 }
-            fileLookup.fail(RuntimeFailure(alias.map { "Reconnecting to \($0)…" } ?? "Noon isn't connected."), for: request); return
+            fileLookup.fail(RuntimeFailure(alias.map { "Reconnecting to \($0)…" } ?? "Noon isn’t connected."), for: request); return
         }
         guard connection.inspections.goToFileAvailable else {
-            fileLookup.fail(RuntimeFailure("This computer's version of Noon cannot search files yet."), for: request); return
+            fileLookup.fail(RuntimeFailure("Go to File isn’t available on this computer yet."), for: request); return
         }
         for connection in connections { connection.inspections.scheduleLookups() }
     }

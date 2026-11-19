@@ -32,7 +32,9 @@ struct GuideOverlay: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let step = guide.step {
+            // The welcome card already asks for a project, so that step draws no callout
+            // (the guide still moves through it). The tools step keeps its install links.
+            if let step = guide.step, step != .addProject {
                 let place = GuideCallout.place(step, facts: guide.facts, anchors: anchors, in: geometry)
                 GuideCallout(step: step, guide: guide, store: store)
                     .frame(width: place.width)
@@ -98,7 +100,7 @@ struct GuideCallout: View {
             actions
             if step != .done {
                 Button("Skip Guide") { guide.skip() }.buttonStyle(.link).font(.system(size: AtlasTheme.TextSize.caption))
-                    .help("Close the guide; Help → Show the Guide Again brings it back")
+                    .help("Close the guide")
             }
         }
         .padding(AtlasTheme.Space.l)

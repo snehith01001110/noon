@@ -2,26 +2,27 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// Noon's settings (AC4).
+/// Noon → Settings… (⌘,): General, Appearance, Notifications and Workspaces, each a
+/// grouped form with one short line under a setting only where its effect isn't
+/// obvious from its name.
 struct AtlasSettingsView: View {
+    enum Tab: String, CaseIterable { case general, appearance, notifications, workspaces }
+
     @ObservedObject var notifications: AgentNotificationService
     /// PL13: Settings → Workspaces.
     var autoFree: AutoFreeModel? = nil
-    /// PL21: Settings → Terminal (the store applies the font; not observed here).
+    /// PL21: the store applies the code font (not observed here).
     var store: AtlasStore? = nil
-    @AppStorage(AgentNotificationService.enabledKey) private var notificationsEnabled = true
-    @AppStorage(AgentNotificationService.completionKey) private var completion = true
-    @AppStorage(AgentNotificationService.attentionKey) private var attention = true
-    @AppStorage(AgentNotificationService.errorKey) private var errors = true
-    @AppStorage(AgentNotificationService.soundKey) private var sound = true
-    @AppStorage(AgentNotificationService.titlesKey) private var titles = true
+    /// Sparkle's automatic checks; nil where Noon doesn't update itself (renders).
+    var updater: AppUpdater? = nil
+    @State var tab: Tab = .general
+
     /// Whether new tasks' agents may ask Noon about the project's other tasks
     /// (Noon's read-only MCP tools). Read when a task starts; a running task
     /// keeps what it started with.
-    @AppStorage(AtlasSettingsView.agentToolsKey) private var agentTools = true
     static let agentToolsKey = "noon.agentTools"
-    /// AL1: whether a tile an agent stands on shows its connections.
-    @AppStorage(MapAgentLines.settingKey) private var agentFileLines = true
+    /// Whether Noon's item shows in the menu bar.
+    static let menuBarKey = "noon.menuBarExtra"
 
     /// The switch as a task starts: on unless turned off.
     static var agentToolsOn: Bool {
@@ -29,69 +30,186 @@ struct AtlasSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section("Notifications") {
-                Toggle("Notify when agents need attention", isOn: $notificationsEnabled)
-                Group {
-                    Toggle("Finished responses and processes", isOn: $completion)
-                    Toggle("Input and approval requests", isOn: $attention)
-                    Toggle("Agent and process errors", isOn: $errors)
-                    Toggle("Play notification sounds", isOn: $sound)
-                    Toggle("Show task titles in notifications", isOn: $titles)
-                }
-                .disabled(!notificationsEnabled)
-                Text(notifications.permissionText)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let error = notifications.deliveryError {
-                    Text(error).font(.caption).foregroundStyle(AtlasTheme.failure)
-                }
-                HStack {
-                    Button("Allow Notifications…") { Task { await notifications.authorize() } }
-                        .disabled(!notificationsEnabled)
-                    Button("System Notification Settings…") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
+        TabView(selection: $tab) {
+            GeneralSettings(updater: updater)
+                .tabItem { Label("General", systemImage: "gearshape") }.tag(Tab.general)
+            AppearanceSettings(store: store)
+                .tabItem { Label("Appearance", systemImage: "textformat") }.tag(Tab.appearance)
+            NotificationSettings(notifications: notifications)
+                .tabItem { Label("Notifications", systemImage: "bell.badge") }.tag(Tab.notifications)
+            WorkspaceSettings(autoFree: autoFree, store: store)
+                .tabItem { Label("Workspaces", systemImage: "square.stack.3d.up") }.tag(Tab.workspaces)
+        }
+        .frame(width: 500)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One tab's grouped form, sized to its content.
+private struct SettingsForm<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        Form { content }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A setting's one-line explanation, under it.
+private struct SettingNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct GeneralSettings: View {
+    let updater: AppUpdater?
+    @AppStorage(AtlasSettingsView.menuBarKey) private var menuBar = true
+    @AppStorage(AtlasSettingsView.agentToolsKey) private var agentTools = true
+    /// AL1: whether a tile an agent stands on shows its connections.
+    @AppStorage(MapAgentLines.settingKey) private var agentFileLines = true
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                Toggle("Show Noon in the menu bar", isOn: $menuBar)
+            }
+            Section("Agents") {
+                Toggle(isOn: $agentTools) {
+                    Text("Let agents see other tasks")
+                    SettingNote("Agents can ask Noon which tasks touch the same files. Applies to new tasks.")
                 }
             }
             Section("Map") {
-                Toggle("Show connections of agents' files", isOn: $agentFileLines)
-                Text("On the whole map, the tile an agent's token stands on shows its imports and importers, "
-                     + "as when you point at it, a little quieter. Pointing at another file brings its own forward.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: $agentFileLines) {
+                    Text("Show connections of agents’ files")
+                    SettingNote("Draws the imports of the file each agent is working in.")
+                }
             }
-            if let store { TerminalFontSection(store: store) }
-            if let autoFree { AutoFreeSettingsSection(model: autoFree) }
-            Section("Agent coordination") {
-                Toggle("Agents may ask Noon about other tasks", isOn: $agentTools)
-                Text("Claude Code and Codex tasks get three read-only tools that say which other tasks work where, "
-                     + "what they share and whether a merge is predicted to conflict. Noon's notes about files "
-                     + "other tasks changed are given either way. New tasks use this setting.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let updater { UpdateSettings(updater: updater) }
+        }
+    }
+}
+
+private struct UpdateSettings: View {
+    @ObservedObject var updater: AppUpdater
+    var body: some View {
+        Section("Updates") {
+            Toggle("Check for updates automatically", isOn: Binding(get: { updater.automaticallyChecks },
+                                                                    set: { updater.automaticallyChecks = $0 }))
+                .disabled(updater.decision != .start)
+            LabeledContent("Version \(Self.version)") {
+                Button("Check Now") { updater.checkForUpdates() }.disabled(!updater.canCheckForUpdates)
             }
         }
+    }
+    private static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
+}
+
+private struct AppearanceSettings: View {
+    let store: AtlasStore?
+    @AppStorage("atlas.fileViewerWraps") private var wraps = false
+    @AppStorage("noon.changes.sideBySide") private var sideBySide = false
+
+    var body: some View {
+        SettingsForm {
+            if let store { CodeFontSection(store: store) }
+            Section("Files and changes") {
+                Toggle("Wrap long lines", isOn: $wraps)
+                Toggle(isOn: $sideBySide) {
+                    Text("Show changes side by side")
+                    SettingNote("When the pane is wide enough.")
+                }
+            }
+        }
+    }
+}
+
+private struct NotificationSettings: View {
+    @ObservedObject var notifications: AgentNotificationService
+    @AppStorage(AgentNotificationService.enabledKey) private var enabled = true
+    @AppStorage(AgentNotificationService.completionKey) private var completion = true
+    @AppStorage(AgentNotificationService.attentionKey) private var attention = true
+    @AppStorage(AgentNotificationService.errorKey) private var errors = true
+    @AppStorage(AgentNotificationService.soundKey) private var sound = true
+    @AppStorage(AgentNotificationService.titlesKey) private var titles = true
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                Toggle("Notify me about agents", isOn: $enabled)
+                permission
+            }
+            Section("Notify when an agent") {
+                Toggle("Needs approval or an answer", isOn: $attention)
+                Toggle("Finishes", isOn: $completion)
+                Toggle("Hits an error", isOn: $errors)
+            }.disabled(!enabled)
+            Section {
+                Toggle("Play a sound", isOn: $sound)
+                Toggle("Show task names", isOn: $titles)
+            }.disabled(!enabled)
+        }
         .task { await notifications.refreshPermission() }
-        .onChange(of: notificationsEnabled) { _, enabled in
+        .onChange(of: enabled) { _, on in
             notifications.settingsChanged()
-            if enabled { Task { await notifications.authorize() } }
+            if on { Task { await notifications.authorize() } }
         }
         .onChange(of: completion) { notifications.settingsChanged() }
         .onChange(of: attention) { notifications.settingsChanged() }
         .onChange(of: errors) { notifications.settingsChanged() }
-        .padding(AtlasTheme.Space.xl)
-        .frame(width: 460)
+    }
+
+    /// What macOS allows, with the one button that changes it.
+    @ViewBuilder private var permission: some View {
+        LabeledContent {
+            switch notifications.permission {
+            case .notAsked:
+                Button("Allow…") { Task { await notifications.authorize() } }.disabled(!enabled)
+            case .blocked:
+                Button("Open System Settings…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            case .allowed:
+                EmptyView()
+            }
+        } label: {
+            SettingNote(notifications.permissionText)
+        }
+        if let error = notifications.deliveryError {
+            Text(error).font(.caption).foregroundStyle(AtlasTheme.failure)
+        }
+    }
+}
+
+private struct WorkspaceSettings: View {
+    let autoFree: AutoFreeModel?
+    let store: AtlasStore?
+    @AppStorage("noon.mergeFlow.free") private var freeOnMerge = false
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                Toggle(isOn: $freeOnMerge) {
+                    Text("Free the workspace after merging")
+                    SettingNote("The default in Commit and Merge.")
+                }
+            }
+            if let autoFree, let store { AutoFreeSettingsSection(model: autoFree).environmentObject(store) }
+        }
     }
 }
 
 /// PL21: the font, size and line height for terminals, Changes, files and the editor.
 /// The fixed-width families installed; the system's font when the chosen one is gone.
-struct TerminalFontSection: View {
+struct CodeFontSection: View {
     let store: AtlasStore
     @State private var family = ""
     @State private var size = AtlasStore.defaultFontSize
@@ -101,29 +219,33 @@ struct TerminalFontSection: View {
     private var choice: CodeFont { CodeFont(family: family.isEmpty ? nil : family, size: CGFloat(size), lineHeight: CGFloat(lineHeight)) }
 
     var body: some View {
-        Section("Terminal") {
+        Section {
             Picker("Font", selection: $family) {
                 Text("System").tag("")
                 ForEach(families, id: \.self) { Text($0).tag($0) }
                 if !family.isEmpty && !families.contains(family) { Text("\(family) (not installed)").tag(family) }
             }
-            Stepper("Size: \(Int(size)) pt", value: $size, in: 10...24, step: 1)
+            LabeledContent("Size") {
+                Stepper(value: $size, in: 10...24, step: 1) { Text("\(Int(size)) pt").monospacedDigit() }
+            }
             LabeledContent("Line height") {
                 HStack {
-                    Slider(value: $lineHeight, in: 1...1.6, step: 0.1).frame(width: 160)
-                    Text(lineHeight.formatted(.number.precision(.fractionLength(1)))).monospacedDigit()
+                    Slider(value: $lineHeight, in: 1...1.6, step: 0.1).frame(width: 140).labelsHidden()
+                    Text(lineHeight.formatted(.number.precision(.fractionLength(1)))).monospacedDigit().frame(width: 24, alignment: .trailing)
                 }
             }
-            Text("func greet(name: String) {\n    print(\"Hello, \\(name)\")\n}")
+            Text(verbatim: "func greet(name: String) {\n    print(\"Hello, \\(name)\")\n}")
                 .font(Font(choice.font()))
                 .lineSpacing(choice.font().pointSize * CGFloat(lineHeight - 1))
+                .lineLimit(3)
                 .padding(AtlasTheme.Space.m).frame(maxWidth: .infinity, alignment: .leading)
                 .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
-            if choice.isMissing {
-                Text("“\(family)” isn’t installed on this Mac, so the system’s font is used.").font(.caption).foregroundStyle(.secondary)
-            }
-            Text("For terminals, Changes, files and the editor. The colours stay Noon’s; ⌘+ and ⌘− change the size too.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Font preview")
+        } header: {
+            Text("Code font")
+        } footer: {
+            SettingNote(choice.isMissing ? "“\(family)” isn’t installed, so the system font is used."
+                        : "Used in terminals, changes and files. ⌘+ and ⌘− also change the size.")
         }
         .onAppear {
             family = store.codeFontFamily ?? ""; size = store.terminalFontSize; lineHeight = store.codeLineHeight

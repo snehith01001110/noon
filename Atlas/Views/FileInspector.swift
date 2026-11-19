@@ -63,7 +63,7 @@ struct FileInspector: View {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                         HStack(spacing: AtlasTheme.Space.s) {
                             Button("Open") { store.workspace.showFile(projectID: projectID, path: path) }
-                                .help("Open in a tab beside the map")
+                                .help("Open in a tab")
                             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .project(projectID), path: path) }
                         }
                         HStack(spacing: AtlasTheme.Space.s) {
@@ -90,7 +90,7 @@ struct FileInspector: View {
                                         Text(activity).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
                                     }
                                 }
-                            }.buttonStyle(.plain).help("Open this agent’s task")
+                            }.buttonStyle(.plain).help("Show Task")
                         }
                     }
                 }.padding(AtlasTheme.Space.xl).frame(maxWidth: .infinity, alignment: .leading)
@@ -130,7 +130,7 @@ struct FileInspector: View {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 Text("Connections").font(.headline)
                 if edges.importsCount == 0 && edges.importedByCount == 0 {
-                    Text("No resolved imports to or from this file.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                    Text("No imports to or from this file.").font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
                 edgeRows("Imports", edges.imports, total: edges.importsCount)
                 edgeRows("Imported by", edges.importedBy, total: edges.importedByCount)
@@ -150,7 +150,7 @@ struct FileInspector: View {
                                 Text(edge.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                 if edge.likely { Text("likely").font(.caption2).foregroundStyle(AtlasTheme.muted) }
                             }
-                        }.buttonStyle(.atlasLink).help(edge.likely ? "A likely connection: not proved by the strict rules" : "Show this file")
+                        }.buttonStyle(.atlasLink).help(edge.likely ? "Likely, not certain" : "Show this file")
                     }
                     if total > list.count {
                         Text("\((total - list.count).formatted()) more").font(.caption2).foregroundStyle(AtlasTheme.muted)

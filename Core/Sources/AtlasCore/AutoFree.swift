@@ -36,8 +36,7 @@ public enum AutoFreeText {
         let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
         return "\(size) in finished workspaces" + (canFree > 0 ? " · \(canFree) can be freed" : "")
     }
-    public static let explanation = "Only once its agent ended and its merge is three days old, and never with "
-        + "anything uncommitted, unmerged, unsaved or unrecognised in it. Settings → Workspaces changes it."
+    public static let explanation = "Three days after merging, once the agent has stopped. Change this in Settings."
     public static func days(_ days: Int?) -> String {
         switch days {
         case nil, 0?: "Never"

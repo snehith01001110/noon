@@ -33,10 +33,10 @@ extension InspectionCoordinator {
         return reviews.patches.isShown(ReviewFileKey(sessionID: id, fileID: fileID))
     }
     func publishPatch(_ reply: InspectionReply, key: ReviewFileKey) throws {
-        guard let parsed = reply.patch else { throw RuntimeFailure("Diff preview reply was not read.") }
+        guard let parsed = reply.patch else { throw RuntimeFailure("Couldn’t load this diff. Try again.") }
         let (diff, file) = try parsed.get()
         guard diff.sessionID == key.sessionID, diff.fileID == key.fileID else {
-            throw RuntimeFailure("Diff preview returned a different session or file identity.")
+            throw RuntimeFailure("Couldn’t load this diff. Try again.")
         }
         reviews.patches.publish(diff, file: file, key: key)
         // The entry it answers: one observed after the patch may describe a newer file,

@@ -12,12 +12,12 @@ public enum TaskInstructions {
     public static func problem(_ text: String) -> String? {
         let bytes = text.utf8.count
         guard bytes > maxBytes else { return nil }
-        return "Instructions can be up to 32 KB; these are \((bytes + 1023) / 1024) KB. Shorten them, or commit the details to a file in the project and refer to it."
+        return "Instructions can be up to 32 KB; these are \((bytes + 1023) / 1024) KB. Shorten them, or put the details in a file and refer to it."
     }
 
     /// Said when a launch, with the systems and areas selected for it, is too
     /// large to send even though its instructions are within the limit.
-    public static let tooLargeToSend = "These instructions, with the systems and areas selected for them, are too large to send. Shorten the instructions or select fewer systems and areas."
+    public static let tooLargeToSend = "These instructions are too long to send. Shorten them, or select fewer systems."
 
     /// The name a task goes by: its first line with text, trimmed, at most 200
     /// characters.

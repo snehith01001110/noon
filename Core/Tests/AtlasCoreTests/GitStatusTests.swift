@@ -75,7 +75,7 @@ private func file(_ path: String, status: String = "M", head: String? = nil, ind
     let fields: [String: JSONValue] = ["session_id": .string("s"), "base_commit": .string("b"), "head_commit": .string("h"),
                                        "observed_at": .number(1), "files": .array([file("model.bin")])]
     let filtered = try JSONValue.object(fields.merging(["content_filter": .bool(true)]) { $1 }).decode(WorkspaceChanges.self)
-    #expect(filtered.filterNote == "This repository uses a Git filter such as Git LFS. Noon reads files without it, so filtered files can show as changed when they aren’t.")
+    #expect(filtered.filterNote == "This repository uses a Git filter such as Git LFS, so some files may show as changed when they aren’t.")
     let plain = try JSONValue.object(fields.merging(["content_filter": .bool(false)]) { $1 }).decode(WorkspaceChanges.self)
     let older = try JSONValue.object(fields).decode(WorkspaceChanges.self)
     #expect(plain.filterNote == nil && older.filterNote == nil && older.contentFilter == nil)

@@ -10,10 +10,10 @@ import Foundation
     /// contents, instructions, terminal output or transcripts (`DiagnosticsBundle`).
     func saveDiagnostics() {
         let alert = NSAlert()
-        alert.messageText = "Save diagnostics for a problem report?"
-        alert.informativeText = "Noon saves a zip you can attach to your report: its versions, its task service’s log and any freeze samples, and each project’s map runs and a summary of what its map covers. Error messages in the log and runs can name a file or folder involved. File contents, task instructions, terminal output and transcripts are never included, and your home folder is written “~”."
+        alert.messageText = "Save diagnostics?"
+        alert.informativeText = "Noon saves a zip of its logs and map summaries to attach to a problem report. Errors in it can name a file or folder. File contents, instructions, terminal output and transcripts are never included."
         alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Include each project’s map and full coverage (folder, file, package and service names)"
+        alert.suppressionButton?.title = "Include each project’s map (folder and file names)"
         alert.suppressionButton?.state = .off
         alert.addButton(withTitle: "Save…")
         alert.addButton(withTitle: "Cancel")
@@ -139,7 +139,7 @@ import Foundation
         while true {
             let alert = NSAlert()
             alert.messageText = "\(CrashReports.who(reports)) quit unexpectedly. Send the report?"
-            alert.informativeText = "The report says where it stopped. It goes to \(FeedbackDestination.supportAddress) only if you choose Send, with your home folder written “~”."
+            alert.informativeText = "The report shows where it stopped. It’s sent to \(FeedbackDestination.supportAddress) only if you click Send."
             alert.addButton(withTitle: "Send…")
             alert.addButton(withTitle: "Don’t Send")
             alert.addButton(withTitle: "Show Report")

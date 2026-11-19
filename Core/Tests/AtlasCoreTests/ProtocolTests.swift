@@ -85,7 +85,7 @@ import Testing
     let client = try RuntimeClient(executable: executable, dataDirectory: directory.appendingPathComponent("state"))
     let before = try await client.request("ping")
     do { _ = try await client.request("activity.read", timeout: 0.05); Issue.record("Activity should time out") }
-    catch { #expect(error.localizedDescription.contains("timed out")) }
+    catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
     for _ in 0..<40 {
         do { _ = try await client.request("activity.read", timeout: 0.05); Issue.record("Outstanding activity was duplicated") }
         catch { #expect(error.localizedDescription.contains("pending")) }
@@ -116,19 +116,19 @@ private func preflightJSON(result: String, reason: String? = nil, excluded: Stri
         #expect(try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: result)).result == expected)
     }
     let unavailable = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "filtered_content"))
-    #expect(unavailable.summary.contains("content filter"))
+    #expect(unavailable.summary.contains("Git filter"))
     let untrackedJSON = String(decoding: preflightJSON(result: "unavailable", reason: "untracked_in_target"), as: UTF8.self)
         .replacingOccurrences(of: #""observed_at":1"#, with: #""observed_at":1,"target_worktree":"/r","target_untracked":[".env"]"#)
     let untracked = try JSONDecoder().decode(IntegrationPreflight.self, from: Data(untrackedJSON.utf8))
-    #expect(untracked.summary == "The merge would replace .env in /r, which Git doesn't track (an ignored file keeps no copy). Move it aside, then check again")
+    #expect(untracked.summary == "The merge would replace .env in /r, which Git doesn’t track. Move it aside, then check again")
     #expect(!untracked.canMerge)
     let unknownReason = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "future"))
-    #expect(unknownReason.summary == "Integration check unavailable")
+    #expect(unknownReason.summary == "Merge check unavailable")
 }
 @Test func integrationPreflightNamesNonBranchTargetsAndDetectsMovedSource() throws {
     let remote = try JSONDecoder().decode(IntegrationPreflight.self, from: Data(String(decoding: preflightJSON(result: "unavailable", reason: "target_not_local_branch"), as: UTF8.self)
         .replacingOccurrences(of: "refs/heads/main", with: "refs/remotes/origin/main").utf8))
-    #expect(remote.summary == "The project checkout is on refs/remotes/origin/main, not a local branch")
+    #expect(remote.summary == "The project is on refs/remotes/origin/main, not a local branch")
     let check = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean"))
     #expect(check.sourceMoved(workspaceHead: "dddddddddddd", observedAt: 2))
     #expect(!check.sourceMoved(workspaceHead: "aaaaaaaaaaaa", observedAt: 2))
@@ -139,12 +139,12 @@ private func preflightJSON(result: String, reason: String? = nil, excluded: Stri
 }
 @Test func integrationPreflightNotesAndFailClosedDecoding() throws {
     let excluded = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", excluded: "2", onBranch: false, checkout: "atlas_workspace"))
-    #expect(excluded.notes.count == 3 && excluded.notes[0].hasPrefix("2 uncommitted files are not included"))
+    #expect(excluded.notes.count == 3 && excluded.notes[0].hasPrefix("2 uncommitted files aren’t included"))
     let unknownCount = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", excluded: "null"))
-    #expect(unknownCount.excludedUncommitted == nil && unknownCount.notes.first?.contains("could not be counted") == true)
+    #expect(unknownCount.excludedUncommitted == nil && unknownCount.notes.first?.contains("couldn’t be counted") == true)
     let missing = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "source_missing", excluded: "null"))
-    #expect(missing.summary.contains("session branch is missing") && missing.notes.first?.contains("no commit") == true
-            && !missing.notes.contains { $0.contains("content filter") })
+    #expect(missing.summary.contains("task’s branch is missing") && missing.notes.first?.contains("no commit") == true
+            && missing.notes.first != unknownCount.notes.first)
     #expect(throws: (any Error).self) { try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "merged")) }
     #expect(throws: (any Error).self) { try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", checkout: "elsewhere")) }
 }
@@ -156,13 +156,13 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
     let done = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "completed"))
     #expect(done.state == .completed && !done.state.isPending && done.summary == "Merged into main as dddddddddd" && done.output == nil)
     let merging = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "merging"))
-    #expect(merging.state.isPending && merging.summary.contains("running repository hooks"))
+    #expect(merging.state.isPending && merging.summary.contains("running hooks"))
     let skipping = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "merging", skipHooks: true))
     #expect(!skipping.summary.contains("hooks"))
     let attention = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "needs_attention", extra: #","output":"hook said no""#))
     #expect(attention.state == .needsAttention && attention.output == "hook said no")
     let future = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "a_future_state"))
-    #expect(future.state == .unknown && future.summary.contains("inspect main in Git"), "unrecognized states must not look successful")
+    #expect(future.state == .unknown && future.summary.contains("check main in Git"), "unrecognized states must not look successful")
 }
 @Test func snapshotsWithoutIntegrationsStillDecode() throws {
     let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
@@ -186,7 +186,7 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
         return try JSONDecoder().decode(IntegrationPreflight.self, from: Data(json.utf8))
     }
     let dirty = try withDirty("true")
-    #expect(!dirty.canMerge && dirty.notes == ["/repo has uncommitted changes to tracked files. Commit or stash them, then check again to merge."])
+    #expect(!dirty.canMerge && dirty.notes == ["/repo has uncommitted changes. Commit or stash them, then check again."])
     #expect(try withDirty("false").canMerge && withDirty("null").canMerge)
 }
 

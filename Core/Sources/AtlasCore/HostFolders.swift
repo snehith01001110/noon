@@ -18,7 +18,7 @@ public struct HostFolders: Decodable, Sendable {
 }
 public extension RuntimeClient {
     func hostFolders(path: String? = nil, hidden: Bool = false) async throws -> HostFolders {
-        guard await supportsHostFolders() else { throw RuntimeFailure("This computer needs a newer version of Noon's helper to browse folders.") }
+        guard await supportsHostFolders() else { throw RuntimeFailure("This computer needs a newer Noon helper to browse folders.") }
         var params: [String: JSONValue] = ["hidden": .bool(hidden)]
         if let path { params["path"] = .string(path) }
         return try await request("host.folders", params: .object(params), timeout: 10).decode(HostFolders.self)

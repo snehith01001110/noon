@@ -114,7 +114,7 @@ private let folderReply = """
 }
 
 @Test func aRemovedGitFolderSaysHowToSetItUpAgain() {
-    #expect(AtlasIssue("Repository directory is unavailable: No such file or directory").message.contains("add the folder again and Noon will set it up anew"))
+    #expect(AtlasIssue("Repository directory is unavailable: No such file or directory").message.contains("add it again"))
 }
 
 /// The request flow against a fake task service: what is sent, in order.

@@ -69,7 +69,7 @@ import Foundation
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Save Report"
-        panel.message = "Noon saves its performance report here: counts and timings only, no file names, task text or terminal output."
+        panel.message = "The report holds counts and timings only, no file names or task text."
         guard panel.runModal() == .OK, let directory = panel.url else { return }
         var report = PerformanceLog.shared.report(performanceContext)
         Task { @MainActor in
@@ -84,7 +84,7 @@ import Foundation
                 let file = try PerformanceLog.write(report, to: directory)
                 NSWorkspace.shared.activateFileViewerSelecting([file])
             } catch {
-                runtimeError = "Noon couldn’t save the performance report: \(error.localizedDescription)"
+                runtimeError = "Couldn’t save the performance report. \(error.localizedDescription)"
             }
         }
     }

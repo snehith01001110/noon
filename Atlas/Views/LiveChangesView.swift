@@ -135,7 +135,7 @@ struct SessionChangesContent: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             if let session {
                 // PL16: the task's branch by the task, its real name a hover and a click away.
-                Text("On this task's branch").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
+                Text("On this task’s branch").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
                     .lineLimit(1).help(session.branch)
                     .contextMenu {
                         Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
@@ -145,7 +145,7 @@ struct SessionChangesContent: View {
                 if let line = changes.branchStatus { Text(line).foregroundStyle(AtlasTheme.text) }
                 if store.inspections(forSession: sessionID).integrationAvailable { MergeLine(sessionID: sessionID, changes: changes, snapshot: snapshot, flows: store.mergeFlows) }
                 if changes.workingTreeClean, changes.hasStatusDetail {
-                    Text("nothing to commit, working tree clean").foregroundStyle(AtlasTheme.muted)
+                    Text("Nothing to commit.").foregroundStyle(AtlasTheme.muted)
                 }
                 if let note = changes.filterNote {
                     Label(note, systemImage: "info.circle").foregroundStyle(AtlasTheme.muted)
@@ -214,7 +214,7 @@ struct SessionChangesContent: View {
                     Image(systemName: action == .stage ? "plus.circle" : "minus.circle")
                 }
                 .buttonStyle(.borderless).controlSize(.small).disabled(!writable)
-                .help(action == .stage ? "Stage this file (git add)" : "Unstage this file (git reset)")
+                .help(action == .stage ? "Stage" : "Unstage")
                 .accessibilityLabel(action == .stage ? "Stage \(item.path)" : "Unstage \(item.path)")
             }
         }
@@ -291,13 +291,13 @@ struct SessionChangesContent: View {
                             .help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
                         Button { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .session(sessionID)) } } label: {
                             Label(store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal", systemImage: store.isLocalRoot(.session(sessionID)) ? "arrow.up.forward.app" : "terminal")
-                        }.controlSize(.small).labelStyle(.iconOnly).help(store.isLocalRoot(.session(sessionID)) ? "Open this file in your editor" : "Open its folder in Terminal")
+                        }.controlSize(.small).labelStyle(.iconOnly).help(store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal")
                     }
                     // PL9: the diff's layout, offered when there's room for two columns.
                     if !showsFile && paneWidth >= 900 {
                         AtlasSegmentedControl(segments: [.init(value: false, title: "Unified"), .init(value: true, title: "Side by side")],
                                               selection: $sideBySide, label: "Show the diff unified or side by side",
-                                              hint: "Side by side shows the old file on the left and the new on the right", small: true)
+                                              hint: "Old on the left, new on the right", small: true)
                             .fixedSize()
                     }
                     modePicker(file)
@@ -342,18 +342,18 @@ struct SessionChangesContent: View {
         if let diff = displayedDiff {
             if diff.truncated {
                 HStack(spacing: AtlasTheme.Space.m) {
-                    Label(viewFile == nil ? "Diff limited to 256 KiB. Open the workspace for the full file." : "Diff limited to 256 KiB.",
+                    Label(viewFile == nil ? "Diff shortened. Open the file to see the rest." : "Diff shortened.",
                           systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(AtlasTheme.amber)
-                    if let viewFile { Button("View File", action: viewFile).controlSize(.small).help("Show the whole file with its changed lines tinted") }
+                    if let viewFile { Button("View File", action: viewFile).controlSize(.small).help("Show the whole file") }
                 }
             }
             if diff.binary {
                 if let viewFile {
-                    EmptyState(icon: "doc", title: "Binary file", detail: "Noon can’t show a diff of this file. View the file to see it (images are shown).",
+                    EmptyState(icon: "doc", title: "Binary file", detail: "No diff for this file. View the file instead.",
                                actionTitle: "View File", action: viewFile)
                 } else {
-                    EmptyState(icon: "doc", title: "Binary file", detail: "Open the workspace to inspect this file.")
+                    EmptyState(icon: "doc", title: "Binary file", detail: "Open it in another app to see it.")
                 }
             } else if diff.patch.isEmpty {
                 Text("No diff.").font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -407,7 +407,7 @@ private struct MergeLine: View {
                     Button("Push \(Plural.count(ahead, "New Commit"))") { flows.pushRequest = sessionID }.controlSize(.small)
                 } else if status?.pushed == nil {
                     Button("Push Branch…") { flows.pushRequest = sessionID }.controlSize(.small)
-                        .help("Push this task's branch under a readable name, then open its pull request")
+                        .help("Push the branch and open a pull request")
                 }
                 if status?.pushed != nil, let branch = status?.branch {
                     let page = status?.web?.compare(base: status?.baseBranch ?? "main", branch: branch)
@@ -433,14 +433,14 @@ private struct MergeLine: View {
                 case .updated(let text)?: Label(text, systemImage: "checkmark.circle").foregroundStyle(AtlasTheme.success)
                 case .refused(let text)?: Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).lineLimit(2)
                 case .conflicts?: Label("Merging '\(target)' into this branch conflicts.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
-                case nil: if let behind = changes.behind, behind > 0 { Text("\(Plural.count(behind, "commit")) on '\(target)' this branch doesn't have.").foregroundStyle(AtlasTheme.muted) }
+                case nil: if let behind = changes.behind, behind > 0 { Text("\(Plural.count(behind, "commit")) on '\(target)' this branch doesn’t have.").foregroundStyle(AtlasTheme.muted) }
                 }
                 Spacer(minLength: 0)
                 if UpdateOffer.offersUpdate(changes), conflicts == nil, let agent {
                     let refusal = UpdateOffer.updateRefusal(agent: agent, changes: changes)
                     Button("Update from '\(target)'") { store.updateFromTarget(sessionID) }.controlSize(.small)
                         .disabled(refusal != nil || outcome == .running)
-                        .help(refusal ?? "Merge '\(target)' into this task's branch, when that merge is clean.")
+                        .help(refusal ?? "Merge '\(target)' into this branch if it merges cleanly")
                 }
                 if let conflicts, let agent {
                     Button("Ask Agent to Resolve…") {
@@ -449,7 +449,7 @@ private struct MergeLine: View {
                         flows.askRequest = MergeFlowModel.AskRequest(id: sessionID, files: conflicts, target: target, copy: copy.map { CopyPlace(project: $0.0, path: $0.1) })
                     }.controlSize(.small)
                     .disabled(UpdateOffer.askRefusal(agent: agent) != nil)
-                    .help(UpdateOffer.askRefusal(agent: agent) ?? "Paste a message into the agent's input asking it to merge '\(target)' and resolve these files. You send it.")
+                    .help(UpdateOffer.askRefusal(agent: agent) ?? "Paste a request into the agent’s input. You send it.")
                 }
             }
             .buttonStyle(.atlasSecondary)
@@ -460,7 +460,7 @@ private struct MergeLine: View {
     @ViewBuilder private var mergeButton: some View {
         if offered {
             Button("Merge…", systemImage: "arrow.triangle.merge") { flows.request = sessionID }.controlSize(.small).buttonStyle(.atlasSecondary)
-                .help("Commit what's uncommitted and merge into '\(target)' (with the repository's hooks unless you choose otherwise), then, if you choose, free the workspace and push.")
+                .help("Commit and merge into '\(target)'")
         }
     }
 
@@ -519,7 +519,7 @@ private struct MergeLine: View {
             }
             if let run = flows.interrupted[sessionID] {
                 HStack(alignment: .top) {
-                    Label("Commit and Merge didn't finish when Noon stopped. " + run.progress.summary(run.plan).joined(separator: " "),
+                    Label("Commit and Merge didn’t finish. " + run.progress.summary(run.plan).joined(separator: " "),
                           systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button("Dismiss") { flows.dismiss(sessionID) }.controlSize(.small).buttonStyle(.atlasSecondary)
@@ -537,10 +537,10 @@ private struct MergeLine: View {
             if let session = store.record(sessionID) {
                 let note = store.coordinationNote(session)
                 if let n = note.targetConflicts {
-                    Label("With its uncommitted changes, merging into '\(note.targetBranch ?? target)' is predicted to conflict in \(n == 1 ? "1 file" : "\(n) files").",
+                    Label("Merging into '\(note.targetBranch ?? target)' may conflict in \(n == 1 ? "1 file" : "\(n) files").",
                           systemImage: "arrow.triangle.merge")
                         .foregroundStyle(AtlasTheme.amber)
-                        .help("A forecast of the task's files as they are now, not a merge verdict.")
+                        .help("Predicted from the task’s current files")
                 }
             }
             if let attempt { MergeAttemptView(attempt: attempt) }
@@ -598,10 +598,10 @@ private struct MergeAttemptView: View {
                         Text(output).font(.system(size: AtlasTheme.TextSize.footnote, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 160)
-                    if attempt.outputTruncated { Text("Output shortened; the beginning and end are kept.").foregroundStyle(AtlasTheme.muted) }
-                } label: { Text("git output").foregroundStyle(AtlasTheme.muted) }
+                    if attempt.outputTruncated { Text("Output shortened.").foregroundStyle(AtlasTheme.muted) }
+                } label: { Text("Git output").foregroundStyle(AtlasTheme.muted) }
             } else if !attempt.state.isPending, attempt.detail == nil, attempt.state != .completed || attempt.reason != nil {
-                Button("Show git output") { store.loadMergeDetails(sessionID: attempt.sessionID) }.buttonStyle(.atlasLink)
+                Button("Show Git Output") { store.loadMergeDetails(sessionID: attempt.sessionID) }.buttonStyle(.atlasLink)
             }
         }
         // A completed merge moved the project's branch: read its repository, for Push.
@@ -682,7 +682,7 @@ private struct FootprintLine: View {
                 if let limit = footprint.filesLimit {
                     let counted = limit.formatted(.number.locale(Locale(identifier: "en_US")))
                     Text("· first \(counted) files").foregroundStyle(AtlasTheme.muted) // plural-ok: a limit
-                        .help("Noon groups a task's first \(counted) changed files, by path")
+                        .help("Only the first \(counted) changed files are grouped")
                 }
                 Spacer(minLength: 0)
             }

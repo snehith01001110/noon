@@ -107,32 +107,32 @@ public enum FirstSessionGuideText {
         switch step {
         case .tools: "Install an agent"
         case .addProject: "Add your project"
-        case .readMap: facts.mapReady ? "Your project's map" : "Your project's map is building"
+        case .readMap: facts.mapReady ? "Your project’s map" : "Building your project’s map"
         case .startTwo: facts.tasks == 1 ? "Start a second task" : "Start two tasks"
-        case .firstToken: facts.tokenOnMap ? "That's Agent 1, on the file it just read" : "Watch your agents"
+        case .firstToken: facts.tokenOnMap ? "That’s Agent 1, on the file it just read" : "Watch your agents"
         case .firstFinished: "A task finished"
-        case .done: "You're set"
+        case .done: "You’re all set"
         }
     }
 
     public static func body(_ step: FirstSessionGuide.Step, facts: FirstSessionGuide.Facts) -> String {
         switch step {
         case .tools:
-            "Noon runs Claude Code or Codex, installed and signed in on this Mac. Install one, then press Rescan."
+            "Install Claude Code or Codex and sign in, then click Rescan."
         case .addProject:
-            "Choose a folder holding your code: File → Add Project… (⌘O). Noon never changes it until you merge a task."
+            "Choose File → Add Project… (⌘O) and pick your code’s folder. Nothing changes there until you merge."
         case .readMap:
-            "Each box is a part of your code, each tile a file in it. Agents show on the files they read and edit."
+            "Each box is part of your code, and each tile is a file. Agents appear on the files they use."
         case .startTwo:
-            "Describe a task below and press Return, then another. Two agents at once is what Noon is for: you'll see each on the map, and whether they touch the same files."
+            "Describe a task below and press Return, then start another. You’ll see both agents on the map."
         case .firstToken:
             facts.needsYou
-                ? "A row under Needs you is waiting for an answer: click it, then answer in its terminal."
-                : "Each agent's token sits on the file it last read or edited. When one needs you, its row moves under Needs you."
+                ? "A task under Needs you is waiting. Click it and answer in its terminal."
+                : "Each agent sits on the file it last used. When one needs you, it moves under Needs you."
         case .firstFinished:
-            "Open its Changes to read what it did, then Commit and Merge… to bring it into your branch. Nothing reaches your branch before that."
+            "Review its Changes, then use Commit and Merge… to bring the work into your branch."
         case .done:
-            "Help (⌘?) has the rest: what each part of Noon does, and what to do when something goes wrong."
+            "Help (⌘?) covers the rest."
         }
     }
 

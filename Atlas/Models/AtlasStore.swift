@@ -461,22 +461,22 @@ final class AtlasStore: ObservableObject, TickPublishing {
             } catch {
                 // Keep the global roster on the Mac if the relay dies during the RPC.
                 do { try await Task.detached(priority: .utility) { try storage.save(roster) }.value }
-                catch { agentIdentityError = "Noon couldn’t save agent names. They stay as they are until Noon quits." }
+                catch { agentIdentityError = "Couldn’t save agent names. They’ll reset when Noon quits." }
             }
             for connection in hosts.values where connection.ready {
                 guard let client = connection.client, await client.supportsAgentIdentities() else { continue }
                 let ids = Set(connection.sessions.map(\.id))
                 let names = roster.identities.values.filter { ids.contains($0.sessionID) }.sorted { $0.slot < $1.slot }
                 do { try await client.setAgentIdentities(names) }
-                catch { agentIdentityError = "Noon couldn’t save agent names on this computer. They remain saved on this Mac." }
+                catch { agentIdentityError = "Couldn’t save agent names on this computer. They’re saved on this Mac." }
             }
         }
     }
 
     func addProject() {
         guard runtimeReady else {
-            runtimeError = connecting ? "Noon isn’t connected to its task service yet."
-                : "Noon isn’t connected to its task service. Click Reconnect, then try again."
+            runtimeError = connecting ? "Noon is still connecting. Try again in a moment."
+                : "Noon isn’t connected. Click Reconnect."
             return
         }
         // FD3: any folder; a plain one, or a repository with no commits, gets the setup sheet.
@@ -490,25 +490,25 @@ final class AtlasStore: ObservableObject, TickPublishing {
         // Refresh the requirement so an older snapshot cannot silently bypass recovery.
         let snapshot = try await client.snapshot()
         guard let project = snapshot.projects.first(where: { $0.id == projectID.uuidString.lowercased() }) else {
-            throw RuntimeFailure("This project is no longer in Noon. Add its folder again to start a task.")
+            throw RuntimeFailure("This project is no longer in Noon. Add its folder again.")
         }
         guard project.requiresFolderConfirmation == true else { return true }
         guard connection(for: client)?.endpoint == .local else {
-            throw RuntimeFailure("Confirm this project's original folder on its computer before starting a task.")
+            throw RuntimeFailure("Confirm this project’s folder on its computer first.")
         }
         let panel = NSOpenPanel()
-        panel.title = "Confirm project folder"
-        panel.message = "Choose the original folder for “\(project.name)”. Noon will verify it and keep your existing tasks and files."
+        panel.title = "Confirm Project Folder"
+        panel.message = "Choose the original folder for “\(project.name)”. Your tasks are kept."
         panel.prompt = "Confirm Folder"
         panel.directoryURL = URL(fileURLWithPath: project.path)
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return false }
         guard url.resolvingSymlinksInPath().standardizedFileURL == URL(fileURLWithPath: project.path).resolvingSymlinksInPath().standardizedFileURL else {
-            throw RuntimeFailure("Choose the original folder for “\(project.name)”: \(project.path). To use a different repository, add it as a new project.")
+            throw RuntimeFailure("That isn’t the original folder for “\(project.name)” (\(project.path)). To use another folder, add it as a new project.")
         }
         let result = try await client.request("project.add", params: .object(["path": .string(url.path)]), timeout: 60)
         guard result["id"].string == project.id else {
-            throw RuntimeFailure("That folder could not be matched to this project. Your task is still saved; choose the original repository folder.")
+            throw RuntimeFailure("That folder doesn’t match this project. Choose its original folder.")
         }
         projectsNeedingConfirmation.remove(projectID)
         return true
@@ -524,7 +524,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     func saveDraft(title: String, provider: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
                    requestedContext: ArchitectureTaskContext? = nil, openLaunch: Bool = false) {
         let destination = requestedProjectID ?? selectedProjectID
-        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo else { runtimeError = "Choose a registered Git project."; return }
+        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo else { runtimeError = "Choose a project first."; return }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             try requestedScope?.validate(projectID: destination.uuidString.lowercased())
@@ -645,11 +645,12 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 let kept = finished.count - ready.count - unchecked
                 let alert = NSAlert()
                 alert.messageText = "Also clean up \(ready.count) finished workspace\(ready.count == 1 ? "" : "s")?"
-                alert.informativeText = "Their work is merged, so deleting them frees \(summary.sizeText) and deletes their merged branches."
-                    + (WorkspaceCleanupFormat.ignoredList(ready).map { " Files Git ignores are deleted too: \($0)." } ?? "")
-                    + " There is no recovery copy; task history is kept."
-                    + (kept > 0 ? " \(kept) other workspace\(kept == 1 ? " is" : "s are") kept because of unmerged or uncommitted work; see File → Workspace Cleanup." : "")
-                    + (unchecked > 0 ? " \(unchecked) workspace\(unchecked == 1 ? " wasn’t" : "s weren’t") checked; see File → Workspace Cleanup." : "")
+                alert.informativeText = "Their work is merged. Deleting them frees \(summary.sizeText) and removes their branches."
+                    + (WorkspaceCleanupFormat.ignoredList(ready).map { " Ignored files are deleted too: \($0)." } ?? "")
+                    + " This can’t be undone."
+                    + (kept > 0 ? " \(kept) other workspace\(kept == 1 ? " has" : "s have") unmerged changes and \(kept == 1 ? "is" : "are") kept." : "")
+                    + (unchecked > 0 ? " \(unchecked) workspace\(unchecked == 1 ? " wasn’t" : "s weren’t") checked." : "")
+                    + (kept + unchecked > 0 ? " See File → Workspace Cleanup." : "")
                 // The safe choice is the default; cleaning needs the acknowledgement.
                 alert.addButton(withTitle: "Remove Only")
                 let cleanButton = alert.addButton(withTitle: "Clean Up and Remove")
@@ -676,7 +677,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             _ = try await client.request("project.remove", params: .object(["id": .string(projectID)]))
             if self.selectedProjectID == project.id { self.selectedProjectID = AtlasProject.demo.id }
             if !failures.isEmpty {
-                self.runtimeError = "\(failures.count) workspace\(failures.count == 1 ? " wasn’t" : "s weren’t") cleaned up; its files are kept. Open File → Workspace Cleanup for details."
+                self.runtimeError = "Couldn’t clean up \(Plural.count(failures.count, "workspace")). See File → Workspace Cleanup."
             }
         }
     }
@@ -718,8 +719,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         alert.messageText = "Stop this task?"
         let commands = agentBoard.stopCommands[session.id] ?? 0
         alert.informativeText = "The agent working on “\(session.headline)” stops"
-            + (commands > 0 ? ", with the \(Plural.count(commands, "command")) it started that still run (a dev server, a watcher)" : "")
-            + ". Its workspace and changes are kept, and Resume continues its conversation later."
+            + (commands > 0 ? ", with the \(Plural.count(commands, "command")) it started, such as a dev server" : "")
+            + ". Its changes are kept, and you can resume it later."
         alert.addButton(withTitle: "Stop Task")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
@@ -748,7 +749,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if session.state.isActive {
             let alert = NSAlert()
             alert.messageText = "Stop and remove this task?"
-            alert.informativeText = "“\(session.headline)” still has a live process. Only this task will stop. It will disappear from your task list. Its workspace files and changes will stay on disk."
+            alert.informativeText = "“\(session.headline)” is still running. It stops and leaves the task list; its workspace and changes stay on disk."
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
@@ -773,9 +774,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
             if eligible, let preview {
                 let alert = NSAlert()
                 alert.messageText = "Remove this task?"
-                alert.informativeText = "“\(session.headline)” will disappear from your task list; its history is kept. Its work is merged, so its workspace can go too, with its merged branch."
-                    + (WorkspaceCleanupFormat.ignoredList([preview]).map { " Files Git ignores would be deleted too: \($0)." } ?? "")
-                    + " There is no recovery copy."
+                alert.informativeText = "Its work is merged, so you can also delete its workspace and branch."
+                    + (WorkspaceCleanupFormat.ignoredList([preview]).map { " Ignored files would be deleted too: \($0)." } ?? "")
+                    + " Deleting the workspace can’t be undone."
                 // The safe choice is the default; deleting needs the acknowledgement.
                 alert.addButton(withTitle: "Remove Only")
                 let delete = alert.addButton(withTitle: "Remove and Delete Workspace"
@@ -793,7 +794,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 // A removed task can't be reopened in Atlas; a merged one has nothing left to lose.
                 let alert = NSAlert()
                 alert.messageText = "Remove this task?"
-                alert.informativeText = "You can’t reopen “\(session.headline)” in Noon. Its workspace files and any unmerged changes stay on disk, but you can’t review or merge them here."
+                alert.informativeText = "You can’t reopen “\(session.headline)” afterward. Its unmerged changes stay on disk, but you can’t merge them from Noon."
                 alert.addButton(withTitle: "Remove")
                 alert.addButton(withTitle: "Cancel")
                 alert.alertStyle = .warning
@@ -804,7 +805,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 let result = try await client.commitWorkspaceCleanup(request: try workspaceCleanupRequest(preview), externalWritersClosed: true,
                                                                      timeout: WorkspaceCleanupFormat.commitTimeout)
                 if result["kind"].string == "needs_attention" {
-                    self.runtimeError = (result["message"].string ?? "The workspace wasn’t fully removed.") + " Open File → Workspace Cleanup for details."
+                    self.runtimeError = (result["message"].string ?? "Couldn’t fully delete the workspace.") + " See File → Workspace Cleanup."
                 }
             }
         }
@@ -857,8 +858,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if let client, !(await client.waitForExit(seconds: 10)) {
             erasing = false
             let alert = NSAlert()
-            alert.messageText = "Noon couldn’t stop its background process"
-            alert.informativeText = "Nothing was deleted. Quit Noon, open it again and try Remove All Noon Data again."
+            alert.messageText = "Couldn’t stop Noon’s background process"
+            alert.informativeText = "Nothing was deleted. Reopen Noon and try again."
             alert.runModal()
             return
         }
@@ -874,7 +875,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if let failure {
             let alert = NSAlert()
             alert.messageText = "Some of Noon’s data couldn’t be deleted"
-            alert.informativeText = "Delete this folder yourself after Noon quits:\n" + failure
+            alert.informativeText = "Delete this folder after Noon quits:\n" + failure
             alert.runModal()
         }
         exit(0)
@@ -896,7 +897,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         } else {
             let alert = NSAlert()
             alert.messageText = "There’s no log yet"
-            alert.informativeText = "Noon starts its log when its task service first starts. Open Noon and add a project, then try again."
+            alert.informativeText = "The log starts once Noon is running. Try again in a moment."
             alert.runModal()
         }
     }
@@ -937,7 +938,7 @@ final class WorkspaceCheckSheet {
 
     init(count: Int) {
         alert.messageText = "Checking \(count) finished workspace\(count == 1 ? "" : "s")…"
-        alert.informativeText = "Noon is checking whether their work is merged, so it can offer to free them."
+        alert.informativeText = "Noon is checking whether their work is merged."
         alert.addButton(withTitle: "Skip")
         let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
         spinner.style = .spinning

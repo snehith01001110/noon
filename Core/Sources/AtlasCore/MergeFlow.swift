@@ -120,12 +120,12 @@ public enum MergeFlow {
                         outcome = attempt.state == .completed ? .done(attempt.summary + ".")
                             : .failed([attempt.summary + ".", attempt.detail].compactMap { $0 }.joined(separator: " "))
                     } else {
-                        outcome = .failed("Not merged: the merge wasn't checked.")
+                        outcome = .failed("Not merged: the merge wasn’t checked.")
                     }
                 case .free:
                     outcome = .done(try await runner.stopAndFree(sessionID: sessionID, targetRef: check?.targetRef ?? "refs/heads/" + plan.targetName))
                 case .push:
-                    guard let mergedHead else { throw RuntimeFailure("The merge's commit isn't known, so nothing is pushed.") }
+                    guard let mergedHead else { throw RuntimeFailure("The merge’s commit isn’t known, so nothing was pushed.") }
                     outcome = .done(try await runner.push(projectID: projectID, branch: plan.targetName, expectedHead: mergedHead))
                 }
             } catch {
@@ -173,24 +173,24 @@ public enum MergeFlowText {
         case .commit: "Nothing was committed."
         case .check, .merge: "Nothing was merged into \(plan.targetName)."
         case .free: "The agent and its workspace were left as they were."
-        case .push: "\(plan.targetName) wasn't pushed."
+        case .push: "\(plan.targetName) wasn’t pushed."
         }
     }
     static func unfinished(_ step: MergeFlowStep, plan: MergeFlowPlan) -> String {
         switch step {
-        case .commit: "A commit was being made when this stopped; Changes shows whether it was."
+        case .commit: "Stopped while committing. Changes shows whether it was made."
         case .check: "Nothing was merged into \(plan.targetName)."
-        case .merge: "A merge into \(plan.targetName) was running when this stopped; Changes shows its outcome."
-        case .free: "The workspace was being freed when this stopped; File → Workspace Cleanup shows where it stands."
-        case .push: "\(plan.targetName) was being pushed when this stopped; the Repository tab shows whether it was."
+        case .merge: "Stopped while merging into \(plan.targetName). Changes shows the result."
+        case .free: "Stopped while freeing the workspace. See File → Workspace Cleanup."
+        case .push: "Stopped while pushing \(plan.targetName). See the Repository tab."
         }
     }
     static func failed(_ step: MergeFlowStep, plan: MergeFlowPlan, error: String) -> String {
         switch step {
         case .commit: "Not committed: \(error)"
         case .check, .merge: "Not merged into \(plan.targetName): \(error)"
-        case .free: "Merged, but the workspace wasn't freed: \(error)"
-        case .push: "Merged, but \(plan.targetName) wasn't pushed: \(error)"
+        case .free: "Merged, but the workspace wasn’t freed: \(error)"
+        case .push: "Merged, but \(plan.targetName) wasn’t pushed: \(error)"
         }
     }
     static func notMergeable(_ check: IntegrationPreflight) -> String {
@@ -200,8 +200,8 @@ public enum MergeFlowText {
             let files = check.conflicts.prefix(3).map(\.path).joined(separator: ", ")
             return "Not merged: \(check.summary) (\(files)\(check.conflicts.count > 3 || check.conflictsTruncated ? ", …" : ""))."
         case .clean where check.targetWorktreeDirty == true:
-            return "Not merged: \(target)'s checkout has uncommitted changes. Commit or stash them there first."
-        case .clean: return "Not merged: \(target) isn't checked out where Noon can merge into it."
+            return "Not merged: \(target) has uncommitted changes. Commit or stash them first."
+        case .clean: return "Not merged: \(target) isn’t checked out where Noon can merge into it."
         default: return "Not merged: \(check.summary)."
         }
     }

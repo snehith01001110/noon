@@ -105,8 +105,8 @@ private let knownReasons = ["busy", "merging", "workspace_operation", "not_confi
         seen.insert(sentence)
     }
     #expect(seen.count == knownReasons.count, "two reasons share a sentence")
-    #expect(RepositoryText.reasonText(reason: "rejected", detail: nil).contains("never force-pushes"))
-    #expect(RepositoryText.reasonText(reason: "auth_failed", detail: nil).contains("credential helper"))
+    #expect(RepositoryText.reasonText(reason: "rejected", detail: nil).contains("Pull first"))
+    #expect(RepositoryText.reasonText(reason: "auth_failed", detail: nil).contains("credentials"))
     // Where the runtime's detail adds a path or what to run, it is kept.
     #expect(RepositoryText.extraDetail(reason: "checked_out_elsewhere", detail: "In /data/w (task)") == "In /data/w (task).")
     #expect(RepositoryText.extraDetail(reason: "interrupted_update", detail: "Run git merge --ff-only abc.")?.contains("git merge") == true)
@@ -155,7 +155,7 @@ private func operation(_ kind: RepositoryOperationKind, _ state: RepositoryOpera
     var lost = operation(.push, .running)
     lost.state = .unknown; lost.reason = "lost_after_restart"
     let banner = RepositoryText.banner(lost, status: nil)
-    #expect(banner.tone == .failure && banner.headline.contains("restarted while this push ran") && banner.headline.contains("git log @{u}"))
+    #expect(banner.tone == .failure && banner.headline.contains("restarted while this push ran") && banner.headline.contains("Check the project in Terminal"))
     #expect(!lost.state.isRunning)
     // Refusals of a moved checkout keep the runtime's detail (which names the branch or commit).
     #expect(RepositoryText.extraDetail(reason: "head_moved", detail: "main is now at bbbbbbb, not aaaaaaa as confirmed") != nil)
@@ -197,7 +197,7 @@ private let tracking = RepositoryStatus.Upstream(remote: "origin", branch: "main
     let clean = status(upstream: tracking)
     #expect(RepositoryActions.fetch(clean, busy: false).enabled)
     #expect(RepositoryActions.pull(clean, busy: false).enabled && RepositoryActions.push(clean, busy: false).enabled)
-    #expect(RepositoryActions.push(clean, busy: false).help == "Pushes only main to origin/main; never forced.")
+    #expect(RepositoryActions.push(clean, busy: false).help == "Pushes main to origin/main.")
     // Busy: everything waits.
     for action in [RepositoryActions.fetch(clean, busy: true), RepositoryActions.pull(clean, busy: true), RepositoryActions.push(clean, busy: true)] {
         #expect(!action.enabled && action.help == RepositoryText.busyHelp)
@@ -211,7 +211,7 @@ private let tracking = RepositoryStatus.Upstream(remote: "origin", branch: "main
     // No upstream: Publish to origin; without origin, nothing.
     let unpublished = status()
     #expect(RepositoryActions.push(unpublished, busy: false) == RepositoryAction(title: "Publish…", enabled: true,
-            help: "Publish branch to origin: pushes main and makes origin/main its upstream."))
+            help: "Pushes main to origin and tracks it."))
     #expect(!RepositoryActions.pull(unpublished, busy: false).enabled)
     #expect(!RepositoryActions.push(status(remotes: []), busy: false).enabled && !RepositoryActions.fetch(status(remotes: []), busy: false).enabled)
     #expect(RepositoryActions.fetch(status(remotes: ["upstream", "origin"]), busy: false).help.hasPrefix("git fetch --prune origin"))
@@ -234,9 +234,9 @@ private let tracking = RepositoryStatus.Upstream(remote: "origin", branch: "main
     let other = RepositoryStatus.Branch(name: "wt", checkedOutAt: "/elsewhere")
     #expect(!RepositoryActions.switchTo(current, status: clean, busy: false).enabled)
     #expect(RepositoryActions.switchTo(free, status: clean, busy: false).enabled)
-    #expect(RepositoryActions.switchTo(free, status: clean, busy: false).help == "git switch topic in the project folder")
+    #expect(RepositoryActions.switchTo(free, status: clean, busy: false).help == "Switch to topic")
     #expect(!RepositoryActions.switchTo(free, status: clean, busy: true).enabled)
-    #expect(RepositoryActions.switchTo(task, status: clean, busy: false).help.contains("This task’s workspace"))
+    #expect(RepositoryActions.switchTo(task, status: clean, busy: false).help.contains("this task’s workspace"))
     #expect(!RepositoryActions.switchTo(other, status: clean, busy: false).enabled)
     let dirty = status(upstream: tracking, dirty: .init(unmerged: 1))
     #expect(!RepositoryActions.switchTo(free, status: dirty, busy: false).enabled)
@@ -449,7 +449,7 @@ private func recorded(_ url: URL) throws -> [JSONValue] {
         do { _ = try await client.repositoryOperate(projectID: "p", operation: .switch, branch: "hold", timeout: 0.05); Issue.record("operate should time out") }
         catch {
             #expect(RuntimeClient.isAwaitingReply(error))
-            #expect(error.localizedDescription.contains("Noon shows it once Git starts"))
+            #expect(error.localizedDescription.contains("taking longer than expected"))
         }
         do { _ = try await client.repositoryOperate(projectID: "p", operation: .fetch); Issue.record("a second operate for the project was sent") }
         catch { #expect(error.localizedDescription.contains("still starting")) }

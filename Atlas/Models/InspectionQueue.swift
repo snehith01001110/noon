@@ -153,39 +153,39 @@ struct RuntimeInspectionLoader: InspectionLoading {
             if let cursor = request.cursor { fields["cursor"] = .string(cursor) }
             params = .object(fields)
         case .wholeMapFiles(let request):
-            guard await client.supportsWholeMap() else { throw RuntimeFailure("This copy of Noon can’t show the whole map.") }
+            guard await client.supportsWholeMap() else { throw RuntimeFailure("This version of Noon can’t show the whole map.") }
             method = "project.map.files"
             var fields: [String: JSONValue] = ["id": .string(request.projectID)]
             if let cursor = request.cursor { fields["cursor"] = .string(cursor) }
             params = .object(fields)
         case .wholeMapLive(let request):
-            guard await client.supportsWholeMapLive() else { throw RuntimeFailure("This copy of Noon can’t show the agents’ changes.") }
+            guard await client.supportsWholeMapLive() else { throw RuntimeFailure("This version of Noon can’t show the agents’ changes.") }
             method = "project.map.live"
             params = .object(["id": .string(request.projectID)])
         case .footprint(let request):
-            guard await client.supportsSessionFootprint() else { throw RuntimeFailure("This copy of Noon can’t group a task’s changes by system.") }
+            guard await client.supportsSessionFootprint() else { throw RuntimeFailure("This version of Noon can’t group a task’s changes by system.") }
             method = "session.footprint"
             params = .object(["id": .string(request.sessionID)])
         case .coordination(let request):
-            guard await client.supportsCoordination() else { throw RuntimeFailure("This copy of Noon can’t compare the tasks’ changes.") }
+            guard await client.supportsCoordination() else { throw RuntimeFailure("This version of Noon can’t compare the tasks’ changes.") }
             method = "project.coordination.read"
             params = .object(["id": .string(request.projectID)])
         case .communities(let request):
             guard await client.supportsCommunities() else {
-                throw RuntimeFailure("This copy of Noon can’t find the map’s communities.", code: "unsupported")
+                throw RuntimeFailure("This version of Noon can’t find the map’s communities.", code: "unsupported")
             }
             method = "project.map.communities"
             params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision))])
         case .wholeMapEdgeSummary(let request):
             guard await client.supportsWholeMapEdgeSummary() else {
-                throw RuntimeFailure("This copy of Noon can’t summarize the whole map’s connections.", code: "unsupported")
+                throw RuntimeFailure("This version of Noon can’t summarize the map’s connections.", code: "unsupported")
             }
             method = "project.map.edge_summary"
             params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision))])
         case .wholeMapFileLines(let request):
             // MZ8: a runtime without `map_file_edges_v1` is never sent one (the map then asks nothing more).
             guard await client.supportsFileEdges() else {
-                throw RuntimeFailure("This copy of Noon can’t show a file’s connections.", code: "unsupported")
+                throw RuntimeFailure("This version of Noon can’t show a file’s connections.", code: "unsupported")
             }
             method = "project.map.file_edges"
             params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision)), "path": .string(request.path)])
@@ -234,7 +234,7 @@ struct RuntimeInspectionLoader: InspectionLoading {
     /// validates it off the main actor before the coordinator sees the reply. One
     /// that fails to decode or validate is fetched once (P0.6).
     private func architecture(_ projectID: String) async throws -> InspectionPayload {
-        guard await client.supportsArchitectureMap() else { throw RuntimeFailure("This copy of Noon can’t map projects. Reinstall Noon from the download.") }
+        guard await client.supportsArchitectureMap() else { throw RuntimeFailure("This version of Noon can’t map projects. Reinstall Noon.") }
         let raw = try await client.requestReply("project.architecture.read", params: .object(["id": .string(projectID)]), timeout: 15)
         let reply = try raw.json()
         let read = try ArchitectureRead(reply)

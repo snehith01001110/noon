@@ -72,7 +72,7 @@ struct ChangesScrollView: View {
     @ViewBuilder private func content(_ file: ChangedFile, section: PatchSection) -> some View {
         if let patch = section.file {
             if patch.isBinary || file.binary {
-                note("Binary file: no lines to show.")
+                note("Binary file")
             } else if section.rows.isEmpty {
                 note([patch.modeChange.map { "Mode changed: \($0)" }, patch.isRename ? "Renamed" : nil].compactMap { $0 }.first ?? "No changed lines.")
             } else {
@@ -81,7 +81,7 @@ struct ChangesScrollView: View {
                     rowView(row, file: file, section: section)
                         .id("\(file.id)/\(row.id)")
                 }
-                if section.truncated { note("Diff limited to 256 KiB. Open the workspace for the rest of this file.", warns: true) }
+                if section.truncated { note("Diff shortened. Open the file to see the rest.", warns: true) }
             }
         } else if let error = section.error {
             note(AtlasIssue(error).message, warns: true)
@@ -107,7 +107,7 @@ struct ChangesScrollView: View {
                 .background(AtlasTheme.raised.opacity(0.35)).contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(openGap == nil || section.opening.contains(gap.hunk))
-            .help(openGap == nil ? "Lines Git left out of the diff" : "Show the unchanged lines")
+            .help(openGap == nil ? "Unchanged lines" : "Show the unchanged lines")
             .onAppear { anchor(anchorID(file.id, hunk: gap.hunk), true) }
             .onDisappear { anchor(anchorID(file.id, hunk: gap.hunk), false) }
         case .unchanged(_, _, let old, let new, let text):

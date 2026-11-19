@@ -183,7 +183,7 @@ private func workbenchDirectory() throws -> URL {
         #expect(throws: (any Error).self) { try storage.load() }
         #expect(try Data(contentsOf: storage.fileURL) == bytes)
     }
-    #expect(WorkbenchStorageError.invalid.localizedDescription.contains("Reset Layout"))
+    #expect(WorkbenchStorageError.invalid.localizedDescription.contains("Only the map is open"))
 }
 
 // MARK: The Explorer's folders (WB2)

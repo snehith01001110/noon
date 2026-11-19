@@ -196,6 +196,6 @@ import Foundation
     private static func failure(_ error: any Error, partial: Bool) -> Banner {
         let message = AtlasIssue(error.localizedDescription).message
         return Banner(tone: .failure, headline: message,
-                      details: partial ? ["Some files were changed before this; Changes shows where they stand."] : [])
+                      details: partial ? ["Some files changed before this. See Changes."] : [])
     }
 }

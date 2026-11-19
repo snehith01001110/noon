@@ -316,7 +316,7 @@ struct AgentHoverCard: View {
                                     Image(systemName: "sidebar.left").font(.system(size: 9))
                                 }
                                 .buttonStyle(.plain)
-                                .help("Reveal \(String(decoding: path, as: UTF8.self)) in the Explorer")
+                                .help("Reveal in Explorer")
                                 .accessibilityLabel("Reveal in Explorer")
                             }.disabled(!store.inspections(forSession: session.id).filesAvailable)
                         }
@@ -333,7 +333,6 @@ struct AgentHoverCard: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(CoordinationNote(forecastsOf: note).lines(names: names), id: \.self) { Text($0) }
-                        Text("Predicted from the tasks' files as they are now").foregroundStyle(AtlasTheme.muted)
                     }
                 } icon: { Image(systemName: "arrow.triangle.merge") }
                     .foregroundStyle(AtlasTheme.amber)
@@ -440,7 +439,7 @@ struct AgentNameField: View {
                     // After the field is in the window, or focus may not take.
                     .task { focused = true }
                     .accessibilityLabel("Agent name")
-                    .help("Leave it empty to use \(identity.map { "Agent \($0.slot)" } ?? "the default name").")
+                    .help("Leave empty for \(identity.map { "Agent \($0.slot)" } ?? "the default name")")
             } else {
                 Button {
                     text = identity?.name ?? ""
@@ -452,7 +451,7 @@ struct AgentNameField: View {
                     }.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(identity == nil)
-                .help("Rename this agent").accessibilityLabel("\(identity?.displayName ?? "Agent"), rename")
+                .help("Rename").accessibilityLabel("\(identity?.displayName ?? "Agent"), rename")
             }
         }
         // Another task in the same header: save the pending edit to the task it began on.

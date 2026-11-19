@@ -138,7 +138,7 @@ values (for `.env` files it reads the names only).
   collapsed project keeps its place in the order as its header alone.
 - **The inspector:** select a system or connection to see what it is, what it
   contains and connects to, and the evidence: the files and lines Noon read.
-  "Show source" shows those lines, with secret values redacted.
+  "Show Source" shows those lines, with secret values redacted.
 - **Map coverage (ⓘ):** what Noon mapped for each technology, and every
   place it chose not to guess, with the reason.
 - **An agent in another project:** when a task's agent reads or edits a
@@ -257,7 +257,7 @@ The whole map's lines come from Noon's index of each project's files, which
 reads every file's imports. A proven connection is one the language's own
 tools would make the same way; a likely one is Noon's best reading where it
 can't prove it. Likely connections are drawn lighter (and thinner between files)
-and counted apart in the header and the details. A name declared in more
+and counted apart in Map coverage (ⓘ) and the details. A name declared in more
 than one place is never guessed.
 
 | Language | Proven | Likely | Left unresolved |

@@ -24,13 +24,13 @@ import Foundation
         for connection in connections {
             guard let snapshot = connection.snapshot else { continue }
             for record in snapshot.projects {
-                guard let id = UUID(uuidString: record.id) else { throw RuntimeFailure("Invalid project identity in storage") }
+                guard let id = UUID(uuidString: record.id) else { throw RuntimeFailure("Couldn’t read Noon’s saved projects.") }
                 records.append(AtlasProject(id: id, name: record.name, path: record.path, isDemo: false,
                                             hostID: connection.endpoint.hostID, folderPresent: record.folderPresent))
                 if record.requiresFolderConfirmation == true { confirming.insert(id) }
             }
             for record in snapshot.drafts {
-                guard let id = UUID(uuidString: record.id), let projectID = UUID(uuidString: record.projectID) else { throw RuntimeFailure("Invalid draft identity in storage") }
+                guard let id = UUID(uuidString: record.id), let projectID = UUID(uuidString: record.projectID) else { throw RuntimeFailure("Couldn’t read Noon’s saved drafts.") }
                 savedDrafts.append(TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider,
                     createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope,
                     requestedContext: record.requestedContext))

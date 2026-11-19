@@ -74,7 +74,7 @@ public struct ArchitectureTaskContext: Codable, Equatable, Sendable {
                   !system.name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
                   ArchitectureEntityKind(rawValue: system.kind) != nil, system.paths.count <= 256,
                   system.paths.allSatisfy({ (try? ArchitectureText.decodePath($0, allowRoot: true)) != nil }) else {
-                throw RuntimeFailure("A selected system is not valid; select it again.")
+                throw RuntimeFailure("A selected system is no longer on the map. Select it again.")
             }
         }
         guard try JSONEncoder().encode(self).count <= 16 * 1024 else { throw RuntimeFailure("The selected systems are too large to save.") }

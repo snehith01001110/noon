@@ -37,11 +37,11 @@ public struct RemoteRuntimeBundle: Sendable {
     private let manifest: Manifest
     public init(directory: URL) throws {
         let data = try Data(contentsOf: directory.appendingPathComponent("manifest.json"))
-        guard data.count <= 65536 else { throw RuntimeFailure("Noon's bundled helper manifest is too large.") }
+        guard data.count <= 65536 else { throw RuntimeFailure("Noon’s SSH helper is damaged. Reinstall Noon.") }
         manifest = try JSONDecoder().decode(Manifest.self, from: data)
         guard !manifest.build.isEmpty, manifest.build.utf8.count <= 128, !manifest.build.hasPrefix("."),
               manifest.build.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 43, 95].contains($0) }) else {
-            throw RuntimeFailure("Noon's SSH helper is missing from this copy. Download Noon again.")
+            throw RuntimeFailure("Noon’s SSH helper is missing. Reinstall Noon.")
         }
         self.build = manifest.build; self.directory = directory
     }
@@ -49,10 +49,10 @@ public struct RemoteRuntimeBundle: Sendable {
         let arch: String
         switch machine { case "x86_64": arch = "x86_64"; case "aarch64", "arm64": arch = "aarch64"; default: throw RuntimeFailure("Unsupported computer: \(machine)") }
         let name = "atlas-runtime-linux-\(arch).gz"  // user-text: internal
-        guard let file = manifest.files[name], (1...12 * 1024 * 1024).contains(file.size) else { throw RuntimeFailure("Noon's bundled helper is missing or too large.") }
+        guard let file = manifest.files[name], (1...12 * 1024 * 1024).contains(file.size) else { throw RuntimeFailure("Noon’s SSH helper is missing or damaged. Reinstall Noon.") }
         let data = try Data(contentsOf: directory.appendingPathComponent(name))
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        guard data.count == file.size, hash == file.sha256 else { throw RuntimeFailure("Noon's bundled helper failed its checksum check.") }
+        guard data.count == file.size, hash == file.sha256 else { throw RuntimeFailure("Noon’s SSH helper is damaged. Reinstall Noon.") }
         return (data, hash)
     }
     public func installer() throws -> Data { try Data(contentsOf: directory.appendingPathComponent("install.sh")) }
@@ -93,9 +93,9 @@ public struct SSHArguments: Sendable {
         return result
     }
     private static func privateFolder(_ url: URL) throws {
-        if mkdir(url.path, 0o700) != 0 && errno != EEXIST { throw RuntimeFailure("Couldn't create Noon's private SSH folder.") }
+        if mkdir(url.path, 0o700) != 0 && errno != EEXIST { throw RuntimeFailure("Couldn’t create Noon’s private SSH folder.") }
         var info = stat()
         guard lstat(url.path, &info) == 0, info.st_uid == getuid(), info.st_mode & S_IFMT == S_IFDIR,
-              info.st_mode & 0o077 == 0 else { throw RuntimeFailure("Noon's SSH folder must be private (permissions 0700), and not a symbolic link.") }
+              info.st_mode & 0o077 == 0 else { throw RuntimeFailure("Noon’s SSH folder must be private (permissions 0700) and not a link.") }
     }
 }

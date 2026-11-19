@@ -42,7 +42,7 @@ struct HelpWindow: View {
                         }
                     }
                     if !model.query.isEmpty, model.documents.allSatisfy({ $0.sections.allSatisfy { !$0.matches(model.query) } }) {
-                        Text("Nothing in Help mentions “\(model.query)”.").foregroundStyle(AtlasTheme.muted)
+                        Text("No results for “\(model.query)”.").foregroundStyle(AtlasTheme.muted)
                             .padding(AtlasTheme.Space.l)
                     }
                 }

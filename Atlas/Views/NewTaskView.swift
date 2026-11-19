@@ -76,9 +76,9 @@ struct NewTaskView: View {
     private var contextProblem: String? {
         guard usesSystems, !selectedSystems.isEmpty else { return nil }
         guard let context = requestedContext, context.systems.count == selectedSystems.count else {
-            return "Some selected systems are no longer in the map. Clear the selection or choose them again."
+            return "Some selected systems are no longer on the map. Choose them again."
         }
-        return (try? context.validate(projectID: context.projectID)) == nil ? "The selected systems are too large to save. Choose fewer." : nil
+        return (try? context.validate(projectID: context.projectID)) == nil ? "Too many systems selected. Choose fewer." : nil
     }
     private var canSubmit: Bool {
         canSave && taskAgent.available && optionsProblem == nil
@@ -108,18 +108,18 @@ struct NewTaskView: View {
                     if value == "\u{1}" { customModel = true; options.model = options.model ?? "" }
                     else { customModel = false; options.model = value.isEmpty ? nil : value }
                 })) {
-                    Text("Agent's default").tag("")
+                    Text("Agent’s default").tag("")
                     ForEach(AgentOptions.modelAliases(agent: taskAgent.name), id: \.self) { Text($0).tag($0) }
                     Text("Other…").tag("\u{1}")
                 }
                 Picker("Mode", selection: $options.mode) {
-                    Text("Agent's default").tag(nil as AgentMode?)
+                    Text("Agent’s default").tag(nil as AgentMode?)
                     ForEach(AgentMode.allCases) { Text($0.label).tag(Optional($0)) }
                 }
                 // EF1: a remembered level no longer listed is still shown, so the
                 // selection is never invalid.
                 Picker("Effort", selection: Binding(get: { options.effort ?? "" }, set: { options.effort = $0.isEmpty ? nil : $0 })) {
-                    Text("Agent's default").tag("")
+                    Text("Agent’s default").tag("")
                     ForEach(effortChoices, id: \.self) { Text($0).tag($0) }
                 }
             }
@@ -249,7 +249,7 @@ struct NewTaskView: View {
                 store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedContext: requestedContext, openLaunch: true)
             }
             .buttonStyle(.atlasLink).font(.caption).disabled(!canSave)
-            .help("Run another agent or your own command with these instructions")
+            .help("Run another agent or command")
         }
     }
 
@@ -277,11 +277,11 @@ struct NewTaskView: View {
             }.frame(maxHeight: 140)
             if let problem = contextProblem { Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
             if unmatchedAreas > 0 {
-                Label(unmatchedAreas == 1 ? "The selected area has no matching system; choose systems instead." : "\(unmatchedAreas) selected areas have no matching system; choose systems instead.",
+                Label(unmatchedAreas == 1 ? "The selected area has no matching system. Choose systems instead." : "\(unmatchedAreas) selected areas have no matching system. Choose systems instead.",
                       systemImage: "info.circle").font(.caption).foregroundStyle(AtlasTheme.amber)
             }
-            if !selectedSystems.isEmpty { Button("Clear systems") { selectedSystems.removeAll() }.font(.caption) }
-            Text("Optional context for the agent from the map. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+            if !selectedSystems.isEmpty { Button("Clear Systems") { selectedSystems.removeAll() }.font(.caption) }
+            Text("Context for the agent. It can still edit any file.").font(.caption).foregroundStyle(AtlasTheme.muted)
         }.font(.system(size: AtlasTheme.TextSize.small))
     }
 

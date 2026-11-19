@@ -68,7 +68,7 @@ import Foundation
                 try await store.hostServices.connect(host)
                 guard current(epoch) else { return }
                 if let state = store.hostStates[host.id] { update(state, alias: host.alias) }
-            } catch { if current(epoch) { self.error = error.localizedDescription; status = "Couldn't connect to \(host.alias)." } }
+            } catch { if current(epoch) { self.error = error.localizedDescription; status = "Couldn’t connect to \(host.alias)." } }
         }
     }
     private func current(_ epoch: Int) -> Bool { generation == epoch && !Task.isCancelled }
@@ -86,7 +86,7 @@ import Foundation
                 let deadline = Date().addingTimeInterval(30)
                 while current(epoch), store.hosts[host.id]?.ready != true {
                     if let detail = store.hosts[host.id]?.error { error = detail; return }
-                    if Date() >= deadline { error = "The connection opened, but this computer's projects aren't ready. Try reconnecting."; return }
+                    if Date() >= deadline { error = "Connected, but this computer isn’t ready yet. Try reconnecting."; return }
                     do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
                 }
                 guard current(epoch) else { return }
@@ -103,7 +103,7 @@ import Foundation
                     if total > 0 {
                         let size = ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)
                         let copied = ByteCountFormatter.string(fromByteCount: Int64(sent), countStyle: .file)
-                        status = "Installing Noon's helper (\(copied) of \(size))…"
+                        status = "Installing Noon’s helper (\(copied) of \(size))…"
                     }
                     do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 }
@@ -114,7 +114,7 @@ import Foundation
         }
     }
     func browse(_ folder: HostFolder, column: Int) {
-        guard folder.readable else { error = "This folder can't be read by the SSH user."; return }
+        guard folder.readable else { error = "You don’t have permission to open this folder."; return }
         selectedPath = folder.path; selectedIsRepository = folder.gitRepository
         load(path: folder.path, keeping: column + 1)
     }
@@ -156,7 +156,7 @@ import Foundation
                 if let id = try await setup.add(path: selectedPath, client: client) {
                     await finish(id, connection: connection, client: client, epoch: epoch)
                 } else if current(epoch) {
-                    guard setup.form != nil else { throw RuntimeFailure("This computer returned an invalid project identity.") }
+                    guard setup.form != nil else { throw RuntimeFailure("Couldn’t add this project. Try again.") }
                     step = .setup
                 }
             } catch { if current(epoch) { self.error = error.localizedDescription } }
@@ -166,7 +166,7 @@ import Foundation
         guard current(epoch) else { return }
         step = .folders
         guard let host, store.hosts[host.id] === connection, connection.client === client else {
-            error = "The project was added on the host. Reconnect to refresh its projects."; return
+            error = "The project was added. Reconnect to see it."; return
         }
         adding = true
         defer { adding = false }

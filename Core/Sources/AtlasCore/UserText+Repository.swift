@@ -5,16 +5,16 @@ import Foundation
 /// or state this app doesn't know shows the runtime's own detail, or a general sentence;
 /// it never reads as success.
 public enum RepositoryText {
-    public static let unavailable = "This copy of Noon’s task service can’t show the repository. Reinstall Noon from the download."
-    public static let operationsUnavailable = "This copy of Noon’s task service can’t fetch, pull or push. Reinstall Noon from the download."
-    public static let busyHelp = "Another fetch, pull, push or switch is running in this project. Wait for it, or cancel it."
+    public static let unavailable = "This version of Noon can’t show the repository. Reinstall Noon."
+    public static let operationsUnavailable = "This version of Noon can’t fetch, pull or push. Reinstall Noon."
+    public static let busyHelp = "Another Git operation is running in this project. Wait for it, or cancel it."
     public static let reading = "Reading the repository…"
     public static let detachedNote = "No branch is checked out (detached HEAD)."
-    public static let updatingFiles = "Updating files… can’t be cancelled: stopping Git partway would leave them half-updated."
-    public static let finishingAfterRestart = "Finishing after Noon restarted… Git is still updating the files; Noon shows the outcome when it ends."
-    public static let pushNote = "Never forced. No tags or submodules are pushed. Pre-push hooks run."
-    public static let pullNote = "Fast-forward only: never merges, rebases or stashes. Stops, changing nothing, if a file you haven’t committed would be overwritten."
-    public static let mergeNeverPushes = "Merge never pushes; only Push does, and only when you click it."
+    public static let updatingFiles = "Updating files… This can’t be cancelled."
+    public static let finishingAfterRestart = "Finishing after Noon restarted…"
+    public static let pushNote = "Never forced. Tags and submodules aren’t pushed."
+    public static let pullNote = "Fast-forward only. Stops if it would overwrite uncommitted files."
+    public static let mergeNeverPushes = "Merge never pushes. Only Push does."
 
     /// "1 commit", "3 commits".
     public static func count(_ value: Int, _ noun: String) -> String { Plural.count(value, noun) }
@@ -24,33 +24,33 @@ public enum RepositoryText {
         switch reason {
         case "busy": return busyHelp
         case "merging": return "A merge is running in this project. Try again when it finishes."
-        case "workspace_operation": return "A workspace cleanup or recovery is running in this project. Try again when it finishes."
+        case "workspace_operation": return "A cleanup is running in this project. Try again when it finishes."
         case "not_confirmed": return "The operation wasn’t confirmed, so nothing ran."
         case "repository_unavailable": return "The project’s folder no longer exists."
-        case "no_remote": return "There’s no remote to use: this branch has no upstream on a remote, and the repository has no remote named origin. Add one in Terminal first."
-        case "detached": return "No branch is checked out (detached HEAD). Switch to a branch first."
+        case "no_remote": return "This repository has no remote. Add one in Terminal first."
+        case "detached": return "No branch is checked out. Switch to a branch first."
         case "no_commits": return "This branch has no commits yet."
-        case "no_upstream": return "This branch has no upstream to pull from. Push it first, or set one in Terminal."
-        case "dirty": return "The project has uncommitted changes. Commit or discard them first; Noon never stashes them."
-        case "would_overwrite": return "Untracked or ignored files would be overwritten or removed, so nothing was changed. Move them aside, then try again."
-        case "index_locked": return "Another Git process is using the project (its index.lock exists). Try again when it finishes; Noon never removes the lock."
+        case "no_upstream": return "This branch has no upstream. Push it first, or set one in Terminal."
+        case "dirty": return "The project has uncommitted changes. Commit or discard them first."
+        case "would_overwrite": return "Some uncommitted files would be overwritten, so nothing changed. Move them aside, then try again."
+        case "index_locked": return "Another Git process is using the project. Try again when it finishes."
         case "already_current": return "That branch is already checked out."
-        case "branch_not_found": return "No local branch has exactly that name. Noon switches only to existing local branches."
-        case "checked_out_elsewhere": return "That branch is checked out in another worktree, such as a task’s workspace. Git allows a branch in one worktree at a time."
-        case "auth_failed": return "The remote needs credentials Noon can’t ask for. Set up a credential helper (such as the macOS keychain) or an SSH key in ssh-agent, check that git fetch works in Terminal, then try again."
-        case "rejected": return "The remote has commits this branch doesn’t have, so it refused the push. Pull first; Noon never force-pushes."
-        case "remote_rejected": return "The remote refused the push (a protected branch or a server hook). Its output says why."
-        case "remote_unreachable": return "Noon couldn’t reach the remote: the host, the connection or the repository wasn’t found. Check your network and the remote’s address."
-        case "diverged": return "This branch and its upstream both have new commits, so it can’t fast-forward. Nothing was changed; merge or rebase in Terminal."
+        case "branch_not_found": return "No local branch has that name."
+        case "checked_out_elsewhere": return "That branch is checked out elsewhere, such as in a task’s workspace."
+        case "auth_failed": return "The remote needs credentials. Make sure git fetch works in Terminal, then try again."
+        case "rejected": return "The remote has commits this branch doesn’t have. Pull first."
+        case "remote_rejected": return "The remote refused the push. Its output says why."
+        case "remote_unreachable": return "Noon couldn’t reach the remote. Check your network and the remote’s address."
+        case "diverged": return "This branch and its upstream have both changed. Merge or rebase in Terminal."
         case "upstream_gone": return "The upstream branch no longer exists on the remote."
-        case "branch_changed": return "The project has another branch checked out than the one you confirmed, so nothing was changed. Look again, then confirm."
-        case "head_moved": return "The branch has moved since you confirmed (a new commit, or a reset), so nothing was changed. Look again, then confirm."
-        case "upstream_changed": return "The branch’s upstream changed since you confirmed, so nothing was changed. Look again, then confirm."
-        case "lost_after_restart": return "Noon’s task service restarted while this ran, so its outcome is unknown. Check the project in Terminal (git status, git log @{u})."
+        case "branch_changed": return "A different branch is now checked out, so nothing changed. Look again, then confirm."
+        case "head_moved": return "The branch moved, so nothing changed. Look again, then confirm."
+        case "upstream_changed": return "The branch’s upstream changed, so nothing changed. Look again, then confirm."
+        case "lost_after_restart": return "Noon restarted while this ran, so its outcome is unknown. Check the project in Terminal."
         case "timeout": return "Git didn’t finish in time and was stopped."
         case "cancelled": return "Cancelled."
-        case "interrupted_update": return "The update stopped partway, so the project’s files may be partly updated."
-        case "unexpected_head": return "HEAD moved somewhere unexpected. Check the project’s history in Terminal before changing anything."
+        case "interrupted_update": return "The update stopped partway; some files may not be updated."
+        case "unexpected_head": return "The branch moved unexpectedly. Check its history in Terminal before changing anything."
         case "git_failed": return "Git failed. Its output says why."
         default:
             if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
@@ -118,7 +118,7 @@ public enum RepositoryText {
             headline = running(operation.operation, branch: operation.branch)
             tone = .notice
         case .unknown where operation.reason == "lost_after_restart":
-            headline = "Noon’s task service restarted while this \(noun(operation.operation)) ran, so its outcome is unknown. Check the project in Terminal (git status, git log @{u})."
+            headline = "Noon restarted while this \(noun(operation.operation)) ran, so its outcome is unknown. Check the project in Terminal."
             tone = .failure
         case .unknown:
             headline = "Noon doesn’t recognize how this \(noun(operation.operation)) ended. Check the project in Terminal."
@@ -156,7 +156,7 @@ public enum RepositoryText {
             return "Pulled. HEAD is now at \(after.prefix(7))."
         case .push:
             // PL12: a task's branch, pushed under its own name.
-            if let task = operation.task { return "Pushed a task's branch to \(task.remote)/\(task.branch)." }
+            if let task = operation.task { return "Pushed the task’s branch to \(task.remote)/\(task.branch)." }
             let branch = status?.branch ?? "the branch"
             let target = status?.upstream?.ref ?? "the remote"
             return "Pushed \(branch) to \(target)."
@@ -256,10 +256,10 @@ public enum RepositoryText {
     }
     private static func sentence(_ operation: RepositoryOperationInProgress) -> String {
         if operation.updatingFiles {
-            return "Git finishes updating “\(operation.project)” on its own if you quit, and Noon reports the outcome when you open it again."
+            return "Git finishes updating “\(operation.project)” even if you quit."
         }
         switch operation.operation {
-        case .push: return "Quitting stops the push in “\(operation.project)” partway; the remote may or may not have received it."
+        case .push: return "Quitting stops the push in “\(operation.project)” partway."
         case .fetch: return "Quitting stops the fetch in “\(operation.project)”; your files don’t change."
         case .pull, .switch: return "Quitting stops the \(noun(operation.operation)) in “\(operation.project)” before it changes any files."
         case .unknown: return "Quitting stops the operation in “\(operation.project)”."
@@ -290,7 +290,7 @@ public struct RepositoryBanner: Equatable, Sendable {
 public enum TaskPushText {
     public static func failed(reason: String?, detail: String?) -> String {
         reason == "rejected"
-            ? "That branch on the remote has commits this task doesn't have, so it refused the push. Noon never forces a push: choose another name."
+            ? "That branch on the remote has commits this task doesn’t have. Choose another name."
             : RepositoryText.reasonText(reason: reason, detail: detail)
     }
 }

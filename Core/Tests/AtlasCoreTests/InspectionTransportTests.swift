@@ -85,7 +85,7 @@ func delayedInspectionKeepsConnectionAndDeduplicatesUntilLateReply(method: Strin
         }
         for method in inspectionMethods {
             do { _ = try await client.request(method, params: .object(["id": .string("third")]), timeout: 0.05); Issue.record("Inspection exceeded two wire slots") }
-            catch { #expect(error.localizedDescription.contains("Two repository inspections")) }
+            catch { #expect(error.localizedDescription.contains("Two repository reads")) }
         }
         let control = try await client.request("session.stop")
         #expect(control["inspection_count"] == .number(2))

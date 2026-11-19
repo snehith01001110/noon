@@ -143,7 +143,7 @@ struct ContentView: View {
                 Button("Cancel", role: .cancel) { }
             }
         } message: { project in
-            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Noon? Source files stay on disk. If finished tasks’ work is merged, Noon then offers to clean up their workspaces.")
+            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Noon? The project’s files stay on disk.")
         }
         .alert("Rename Agent", isPresented: Binding(get: { store.agentRenameRequest != nil }, set: { if !$0 { store.agentRenameRequest = nil } })) {
             TextField(renameDefault, text: $agentRenameText)
@@ -152,7 +152,7 @@ struct ContentView: View {
                 store.agentRenameRequest = nil
             }
             Button("Cancel", role: .cancel) { store.agentRenameRequest = nil }
-        } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Noon only.") }
+        } message: { Text("Leave empty to use \(renameDefault).") }
         .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
         // PL7: the user's own name for a task, shown wherever the task is named.
         .alert("Rename Task", isPresented: Binding(get: { store.taskRenameRequest != nil }, set: { if !$0 { store.taskRenameRequest = nil } })) {
@@ -162,7 +162,7 @@ struct ContentView: View {
                 store.taskRenameRequest = nil
             }
             Button("Cancel", role: .cancel) { store.taskRenameRequest = nil }
-        } message: { Text("Leave it empty to use “\(taskRenameDefault)”.") }
+        } message: { Text("Leave empty to use “\(taskRenameDefault)”.") }
         .onChange(of: store.taskRenameRequest) { _, id in
             taskRenameText = id.flatMap { id in store.liveSessions.first { $0.id == id }?.userTitle } ?? ""
         }
@@ -232,18 +232,7 @@ struct ContentView: View {
             Button { store.showAttention.toggle() } label: {
                 AtlasToolbarLabel(title: store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge", reserving: "Attention (99)")
                     .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
-            }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Questions, approvals and failures across projects")
-            Menu {
-                Button(navigatorShown ? "Hide Project Navigator" : "Show Project Navigator") { toggleNavigator() }
-                Button(store.workspace.detailsVisible ? "Hide Details" : "Show Details") { store.workspace.toggleDetails() }.disabled(!hasDetail)
-                Divider()
-                Button("Focus Map") { store.workspace.focusMap() }
-                Button("Focus Details") { store.workspace.focusDetails() }.disabled(!hasDetail)
-                Button("Restore Workspace") { store.workspace.restoreWorkspace() }.disabled(paneState.focusMode == .workspace)
-                Divider()
-                Button("Reset Layout") { store.workspace.resetLayout() }
-            } label: { Label("Layout", systemImage: "rectangle.split.3x1") }
-                .help("Show, resize, focus and restore workspace panes").accessibilityLabel("Layout")
+            }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Tasks that need you")
             Menu {
                 Button("Add Project…") { store.addProject() }
                 Button("Refresh Maps") {
@@ -253,7 +242,7 @@ struct ContentView: View {
                     }
                 }
                 Button("Noon Help") { HelpModel.shared.show(); openWindow(id: HelpModel.windowID) }
-            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions").help("Add a project, refresh the maps, Noon Help")
+            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More").help("More")
         }
         // On its own, without the toolbar's shared glass behind the amber.
         if #available(macOS 26.0, *) {
@@ -265,7 +254,7 @@ struct ContentView: View {
     private var newTaskButton: some View {
         Button { store.beginTask() } label: { AtlasToolbarLabel(title: "New Task", systemImage: "plus") }
             .buttonStyle(.atlasProminent).controlSize(.regular)
-            .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
+            .disabled(realProjects.isEmpty || !store.runtimeReady).help("New Task (⌘N)")
     }
     private var navigator: some View {
         VStack(spacing: AtlasTheme.Space.zero) {
@@ -284,11 +273,7 @@ struct ContentView: View {
     private var explorerRail: some View { ExplorerRail(realProjects: realProjects) }
     private var agentsRail: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
-            RailHeader(title: "Tasks") {
-                Button { store.beginTask(projectID: agentProjectID) } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(AtlasIconButtonStyle()).help("New Task (⌘N)").accessibilityLabel("New task")
-                    .disabled(!store.runtimeReady || realProjects.isEmpty)
-            }
+            // The tab already says Tasks, and New Task is in the toolbar and the box below.
             TextField("Search tasks", text: $agentQuery)
                 .textFieldStyle(.roundedBorder).padding(.horizontal, AtlasTheme.Space.l)
             if let project = taskProject {
@@ -477,7 +462,7 @@ private struct QuickTaskComposer: View {
                     .background(AtlasTheme.raised, in: Capsule())
             }
             .buttonStyle(.plain).frame(maxWidth: 140, alignment: .leading)
-            .help(alsoOff ? "Click to have this task also work in \(names.joined(separator: ", "))" : TaskCopiesText.help)
+            .help(alsoOff ? "Also work in \(names.joined(separator: ", "))" : TaskCopiesText.help)
             .accessibilityLabel("\(TaskCopiesText.alsoWorksIn) \(names.joined(separator: ", "))\(alsoOff ? ", off for this task" : "")")
         }
     }
@@ -497,7 +482,7 @@ private struct QuickTaskComposer: View {
     }
     private var placeholder: String {
         if projects.isEmpty { return "Add a project to start a task" }
-        return project.map { "Describe a task for \($0.name)…" } ?? "Choose a project, then describe a task…"
+        return project.map { "Describe a task for \($0.name)…" } ?? "Describe a task…"
     }
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
@@ -561,7 +546,7 @@ private struct QuickTaskComposer: View {
         // chip overflowed a narrow sidebar), and with no 150 pt slot that left a gap
         // before the agent chip.
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true)
-        .help(project.map { "Project: \($0.path)" } ?? "Choose the project for this task")
+        .help(project.map { "Project: \($0.path)" } ?? "Project")
         .accessibilityLabel("Project for the new task: \(project?.name ?? "none chosen")")
     }
 
@@ -611,7 +596,7 @@ private struct QuickTaskComposer: View {
             ComposerChip(symbol: "sparkle", title: showsName ? store.taskAgent.name : nil, attention: !store.taskAgent.available)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Choose the agent for this task, or More Options for map systems and drafts")
+        .help("Agent")
         .accessibilityLabel("Agent: \(store.taskAgent.name)")
         .disabled(!store.runtimeReady)
     }
@@ -629,7 +614,7 @@ private struct QuickTaskComposer: View {
             }.frame(width: 24, height: 24).contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Start the task").help("Start the task (Return). Shift-Return adds a line.")
+        .accessibilityLabel("Start the task").help("Start Task (Return)")
         .disabled(!canSendQuickTask)
     }
 }
@@ -670,7 +655,7 @@ private struct TaskListWelcome: View {
             NoonMark().frame(width: 24, height: 24)
             Text("Your agents work here").font(.system(size: AtlasTheme.TextSize.body, weight: .semibold))
             if hasProjects {
-                Text("Each task runs in its own workspace: a fresh checkout of the project’s current commit, without uncommitted edits or ignored files like .env. Describe one below, or start from an idea:")
+                Text("Each task runs in its own copy of the project. Describe one below, or try:")
                     .font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                     ForEach(Self.suggestions, id: \.self) { suggestion in
@@ -798,7 +783,7 @@ struct WorkspaceSearchView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             HStack { Text("Find in Workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
-            TextField("Search systems, connections or tasks", text: $query).textFieldStyle(.roundedBorder).focused($focused)
+            TextField("Search systems, connections and tasks", text: $query).textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
                 .onKeyPress(.downArrow) { moveSelection(1); return .handled }
                 .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
@@ -820,7 +805,7 @@ struct WorkspaceSearchView: View {
             }
             .onChange(of: selectedID) { _, value in if let value { proxy.scrollTo(value) } }
             }
-            Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine search to find any item." : Plural.count(entries.count, "item"))
+            Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine your search." : Plural.count(entries.count, "item"))
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
         }.padding(AtlasTheme.Space.xl).frame(width: 580, height: 520).background(AtlasTheme.background)
             .onAppear { focused = true; searchMap(); selectedID = entries.first?.id }
@@ -896,7 +881,7 @@ struct ProjectFolderConfirmation: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             Label("Confirm this project’s folder", systemImage: "folder.badge.questionmark")
                 .font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
-            Text("Added with an older version of Noon. Confirm its original folder once to run tasks and merge.")
+            Text("Added with an older version of Noon. Confirm its folder to continue.")
                 .font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             Button("Confirm Project Folder…") { store.confirmProjectFolder(projectID) }
                 .disabled(store.busy || !store.runtimeReady)
@@ -904,3 +889,4 @@ struct ProjectFolderConfirmation: View {
             .background(AtlasTheme.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
     }
 }
+

@@ -26,11 +26,11 @@ public enum UpdateOffer {
     /// branch is behind the project's (`changes.behind`).
     public static func updateRefusal(agent: SessionRecord, changes: WorkspaceChanges) -> String? {
         if CommitPlan.blockedByAgent(agent) || (agent.state == .running && agent.agentState == "approval") {
-            return "The agent is working; update once it finishes its turn."
+            return "The agent is working. Update once it finishes."
         }
         let uncommitted = changes.sections.contains { [.staged, .unstaged, .untracked, .unmerged].contains($0.kind) && !$0.files.isEmpty }
-        if uncommitted { return "Commit the uncommitted files first: only a clean workspace is updated." }
-        if changes.targetCommit == nil || changes.targetRef == nil { return "The project's branch isn't known yet." }
+        if uncommitted { return "Commit the uncommitted files first." }
+        if changes.targetCommit == nil || changes.targetRef == nil { return "The project’s branch isn’t known yet." }
         return nil
     }
     public static func offersUpdate(_ changes: WorkspaceChanges) -> Bool { (changes.behind ?? 0) > 0 && changes.targetRef != nil }
@@ -39,13 +39,13 @@ public enum UpdateOffer {
     public static func askRefusal(agent: SessionRecord) -> String? {
         if agent.state == .running {
             switch agent.agentState {
-            case "approval": return "The agent is waiting for an approval; answer it in its terminal first."
-            case "working": return "The agent is working; ask once it finishes its turn."
-            case "connecting": return "The agent is starting; ask once it's ready."
+            case "approval": return "The agent needs approval. Answer it in its terminal first."
+            case "working": return "The agent is working. Ask once it finishes."
+            case "connecting": return "The agent is starting. Ask once it’s ready."
             default: return nil
             }
         }
         if agent.state.isActive { return "The agent is starting or stopping." }
-        return agent.canResume ? nil : "This agent can't be resumed in its workspace; start a new task to resolve it."
+        return agent.canResume ? nil : "This agent can’t be resumed. Start a new task to resolve it."
     }
 }

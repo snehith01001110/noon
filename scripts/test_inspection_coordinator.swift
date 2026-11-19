@@ -328,7 +328,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         let error = state?.error ?? ""
         try check(error.hasPrefix("Noon can’t read this project’s map ("), "the failure reported: \(error)")
         try check(ArchitectureMapStatus.from(read: state?.read, publication: state?.publication, error: state?.error).message
-                  == "Couldn’t build the map. Noon can’t read the map its task service made. If this keeps happening, update Noon, or send its log (Help → Reveal Logs).",
+                  == "Couldn’t build the map. Noon can’t read this project’s map. If this keeps happening, update Noon.",
                   "plain words")
         var published = 0
         let watch = coordinator.$architecture.dropFirst().sink { _ in published += 1 }

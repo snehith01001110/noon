@@ -85,10 +85,10 @@ public actor HostConnection {
                 guard let connected, let socket = activeSocket else { throw RuntimeFailure("Connect to \(host.alias) first.") }
                 let hello = try await connected.request("hello")
                 guard case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("host_remove_data_v1")) else {
-                    throw RuntimeFailure("Update Noon's helper on \(host.alias) before removing its data.")
+                    throw RuntimeFailure("Update Noon’s helper on \(host.alias) before removing its data.")
                 }
                 let stopped = try await connected.request("shutdown", params: .object(["if_idle": .bool(true)]), timeout: 30)
-                guard stopped["stopped"] == .bool(true) else { throw RuntimeFailure("This computer still has work in progress. Nothing was stopped or removed.") }
+                guard stopped["stopped"] == .bool(true) else { throw RuntimeFailure("This computer still has tasks running. Nothing was removed.") }
                 connected.disconnect()
                 let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")  // user-text: internal
                 var result = SSHCommandResult(status: 75)
@@ -97,7 +97,7 @@ public actor HostConnection {
                     if result.status != 75 { break }
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                guard result.status == 0 else { throw RuntimeFailure(result.diagnostic.isEmpty ? "Noon's files were kept on \(host.alias)." : result.diagnostic.replacingOccurrences(of: "atlas-runtime: ", with: "")) }
+                guard result.status == 0 else { throw RuntimeFailure(result.diagnostic.isEmpty ? "Noon’s files were kept on \(host.alias)." : result.diagnostic.replacingOccurrences(of: "atlas-runtime: ", with: "")) }
             } catch { failure = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription) }
             connected?.disconnect(); await closeOwnedMaster(); publish(.idle)
             return failure
@@ -218,7 +218,7 @@ public actor HostConnection {
         // binary. The data-folder lock remains the final cross-process arbiter.
         guard await connected.waitForExit(seconds: 10), await connected.waitForOutputEnd(seconds: 5) else {
             try verify(epoch)
-            throw RuntimeFailure("Noon's helper on \(host.alias) is still stopping. Reconnect once it has finished.", code: "update_pending")
+            throw RuntimeFailure("Noon’s helper on \(host.alias) is still stopping. Reconnect in a moment.", code: "update_pending")
         }
         try verify(epoch)
         if let failure = await connected.disconnectionFailure(), failure.code == "replaced" { throw failure }
@@ -271,8 +271,8 @@ public actor HostConnection {
                     try verify(epoch)
                     if try await check(arguments.socket) { break }
                     try verify(epoch)
-                    if masterExited { throw RuntimeFailure(terminalFailure ?? "SSH couldn't connect to \(host.alias).") }
-                    if !prompt, Date() > masterDeadline { throw RuntimeFailure("SSH couldn't connect to \(host.alias) within 60 seconds.") }
+                    if masterExited { throw RuntimeFailure(terminalFailure ?? "SSH couldn’t connect to \(host.alias).") }
+                    if !prompt, Date() > masterDeadline { throw RuntimeFailure("SSH couldn’t connect to \(host.alias) in time.") }
                     try await configuration.sleep(configuration.pollInterval)
                 }
             }
@@ -284,7 +284,7 @@ public actor HostConnection {
         let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")  // user-text: internal
         let probe = try await command(arguments.channel("uname -s; uname -m; if test -x \(binary); then \(binary) version; fi", socket: socket))
         try verify(epoch)
-        guard probe.status == 0 else { throw RuntimeFailure("Couldn't check \(host.alias): \(probe.diagnostic)") }
+        guard probe.status == 0 else { throw RuntimeFailure("Couldn’t check \(host.alias): \(probe.diagnostic)") }
         let lines = probe.text.split(whereSeparator: \.isNewline).map(String.init)
         guard lines.count >= 2, lines[0] == "Linux", ["x86_64", "aarch64", "arm64"].contains(lines[1]) else {
             throw RuntimeFailure("Noon supports Linux on Intel and ARM computers; \(host.alias) is \(lines.prefix(2).joined(separator: " ")).", code: "unsupported_host")
@@ -295,11 +295,11 @@ public actor HostConnection {
             installTotalBytes = payload.data.count
             let put = try await command(arguments.channel("umask 077; mkdir -p \"$HOME/.noon\" && cat > \"$HOME/.noon/install.sh\"", socket: socket), input: bundle.installer())
             try verify(epoch)
-            guard put.status == 0 else { throw RuntimeFailure("Noon's helper couldn't be installed on \(host.alias) (\(put.status)).") }
+            guard put.status == 0 else { throw RuntimeFailure("Noon’s helper couldn’t be installed on \(host.alias) (\(put.status)).") }
             let install = try await command(arguments.channel("sh \"$HOME/.noon/install.sh\" \(ShellQuote.quote(bundle.build)) \(ShellQuote.quote(payload.sha256)) \(payload.data.count)", socket: socket), input: payload.data, timeout: 600, progress: { [weak self] bytes in Task { await self?.uploaded(bytes, epoch: epoch) } })
             try verify(epoch)
             guard install.status == 0 else {
-                let message = install.status == 4 ? "Not enough space in the home folder on \(host.alias)." : "Noon's helper couldn't be installed on \(host.alias) (\(install.status))."
+                let message = install.status == 4 ? "Not enough space in the home folder on \(host.alias)." : "Noon’s helper couldn’t be installed on \(host.alias) (\(install.status))."
                 throw RuntimeFailure(message, code: install.status == 3 ? "unsupported_host" : nil)
             }
             installBytes = payload.data.count

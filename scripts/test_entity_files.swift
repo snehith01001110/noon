@@ -232,7 +232,7 @@ private struct SectionHost: View {
               "the error sentence: \(String(describing: coordinator.entityFiles.listing?.error))")
     await loader.fail("page:first", RuntimeFailure("Git inspection timed out"))
     coordinator.entityFiles.retry(); try await idle(coordinator.queue)
-    try check(coordinator.entityFiles.listing?.error == "Couldn’t list this system’s files. Reading the repository took too long. Try again; your files and tasks are unchanged.",
+    try check(coordinator.entityFiles.listing?.error == "Couldn’t list this system’s files. Reading the repository took too long. Try again.",
               "a timed-out page: \(String(describing: coordinator.entityFiles.listing?.error))")
     await loader.fail("page:first", nil)
     coordinator.entityFiles.retry(); try await idle(coordinator.queue)
@@ -350,7 +350,7 @@ private struct SectionHost: View {
     // A failure says so.
     await loader.fail("find:zz", RuntimeFailure("Git inspection timed out"))
     model.setQuery("zz"); try await until("the failing search") { model.error != nil }
-    try check(model.error == "Couldn’t search the files. Reading the repository took too long. Try again; your files and tasks are unchanged.",
+    try check(model.error == "Couldn’t search the files. Reading the repository took too long. Try again.",
               "the failure: \(String(describing: model.error))")
     // Clearing the query shows recents again and sends nothing.
     await loader.clear()

@@ -29,10 +29,10 @@ struct GraphInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
             // UI4: never Escape window-wide (it hid details from a search field).
-            InspectorHeader(expanded: store.workspace.inspectorExpanded, focusHelp: "Focus graph details (⌘⇧Return)", hideLabel: "Hide graph details",
+            InspectorHeader(expanded: store.workspace.inspectorExpanded,
                             toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
                             hide: { store.workspace.hideDetails() }) {
-                Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil || recoveryError != nil ? "Where this connection is found" : "Selection unavailable"))
+                Text(area?.name ?? (workspaceOnly ? "Other changed files" : edge != nil || recoveryError != nil ? "Where this connection is found" : "Selection unavailable"))
                     .textSelection(.enabled)
             } detail: {
                 Text(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project")
@@ -47,19 +47,19 @@ struct GraphInspector: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
                     if store.inspections(forProject: projectID).staleAttributionProjects.contains(projectID) {
-                        Label("Which changes belong here is being worked out again; it may be out of date for a moment.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
+                        Label("Updating which changes belong here…", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
                     }
-                    if let error = store.inspections(forProject: projectID).graphs[projectID]?.error { Text("Map stale: \(error)").foregroundStyle(AtlasTheme.failure) }
+                    if let error = store.inspections(forProject: projectID).graphs[projectID]?.error { Text("The map may be out of date. \(error)").foregroundStyle(AtlasTheme.failure) }
                     if let edge { evidenceContent(edge) }
                     else if let error = recoveryError {
                         Text(error).foregroundStyle(AtlasTheme.failure)
                         Button("Try Again") { store.inspections(forProject: projectID).retryEvidence() }
                     }
                     else if area != nil || workspaceOnly { areaContent }
-                    else { Text("This area or relationship is no longer in the current map. Choose another from Search.").foregroundStyle(AtlasTheme.muted) }
+                    else { Text("This is no longer on the map.").foregroundStyle(AtlasTheme.muted) }
                     if let graph {
                         Divider()
-                        DisclosureGroup("Analysis coverage") {
+                        DisclosureGroup("Coverage") {
                             GraphCoverageContent(graph: graph)
                         }
                     }
@@ -88,7 +88,6 @@ struct GraphInspector: View {
         }
         if !requested.isEmpty {
             Text("Requested by (\(requested.count))").font(.headline)
-            Text("Task context; reads, edits and changes are shown separately below.").foregroundStyle(AtlasTheme.muted)
             ForEach(requested) { session in
                 Button { store.focusTerminal(sessionID: session.id) } label: {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
@@ -99,8 +98,8 @@ struct GraphInspector: View {
                 }.buttonStyle(.plain).accessibilityLabel("Requested by \(store.agent(session.id)?.displayName ?? "an agent"), \(session.headline), \(session.provider) · \(session.statusLabel)")
             }
         }
-        Text("Observed agents (\(sessions.count))").font(.headline)
-        if sessions.isEmpty { Text("No reads, edits or workspace changes observed in this area.").foregroundStyle(AtlasTheme.muted) }
+        Text("Agents (\(sessions.count))").font(.headline)
+        if sessions.isEmpty { Text("No agent has worked here.").foregroundStyle(AtlasTheme.muted) }
         ForEach(sessions) { session in
             Button { store.selectLiveSession(session) } label: {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
@@ -125,7 +124,7 @@ struct GraphInspector: View {
                 // The agents sharing this area's files, not the whole project's.
                 let agents = areaFiles.compactMap { WorkspaceFileIdentity.graphFileID(projectID: projectID, reviewFileID: $0) }
                     .flatMap { overlaps[$0].map(Array.init) ?? [] }.filter { id in owners.contains { $0.id == id } }
-                Text("Potential overlap: \(Plural.count(affected, "file")) edited by \(store.agentNames(agents)). Shared edits do not establish a merge conflict.")
+                Text("\(Plural.count(affected, "file")) also edited by \(store.agentNames(agents)).")
                     .foregroundStyle(AtlasTheme.amber)
             }
         }
@@ -143,13 +142,13 @@ struct GraphInspector: View {
                 }
             }
         }
-        Text(workspaceOnly ? "Unmatched workspace files" : "Files (\(area?.fileCount ?? 0))").font(.headline)
+        Text(workspaceOnly ? "Files" : "Files (\(area?.fileCount ?? 0))").font(.headline)
         if workspaceOnly {
             let attribution = store.inspections(forProject: projectID).attributions[projectID]
             let owners = store.liveSessions.filter { !$0.isArchived && $0.projectID == projectID }
             let attached = (attribution?.unmatchedFilesBySession ?? [:]).filter { entry in owners.contains { $0.id == entry.key } }
             let sessions = owners.filter { attached[$0.id]?.isEmpty == false }
-            Text("New or deleted files, or files Noon hasn't placed yet. They aren't on the map yet.").foregroundStyle(AtlasTheme.muted)
+            Text("New or deleted files not on the map yet.").foregroundStyle(AtlasTheme.muted)
             ForEach(sessions) { session in
                 let files = store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.files.filter { attached[session.id]?.contains($0.id) == true } ?? []
                 ForEach(files) { file in
@@ -169,11 +168,10 @@ struct GraphInspector: View {
             }
             if let error = membership?.errors[area.id] { Text(error).foregroundStyle(AtlasTheme.failure) }
             else if let limit = membership?.limitError { Text(limit).foregroundStyle(AtlasTheme.amber) }
-            else if membership?.completeAreas.contains(area.id) != true { ProgressView("Finding which files belong here…") }
+            else if membership?.completeAreas.contains(area.id) != true { ProgressView("Finding files…") }
             HStack { Text("Relationships").font(.headline); Spacer(); RelationshipFilterMenu() }
-            Text("Source → referenced area").foregroundStyle(AtlasTheme.muted)
             if let graph, !graph.edges.contains(where: { ($0.sourceAreaID == area.id || $0.targetAreaID == area.id) && store.workspace.showsRelationship($0, projectID: projectID) }) {
-                Text(graph.edges.contains(where: { $0.sourceAreaID == area.id || $0.targetAreaID == area.id }) ? "No relationships match the current filters." : "No analyzed relationships for this area. See Analysis coverage for supported scope.").foregroundStyle(AtlasTheme.muted)
+                Text(graph.edges.contains(where: { $0.sourceAreaID == area.id || $0.targetAreaID == area.id }) ? "No relationships match the filters." : "No relationships found for this area.").foregroundStyle(AtlasTheme.muted)
             }
             ForEach(graph?.edges.filter { ($0.sourceAreaID == area.id || $0.targetAreaID == area.id) && store.workspace.showsRelationship($0, projectID: projectID) } ?? []) { relationship in
                 relationshipButton(relationship)
@@ -200,16 +198,16 @@ struct GraphInspector: View {
             Button("Source area") { store.workspace.select(.area(projectID: projectID, areaID: edge.sourceAreaID)) }
             Button("Referenced area") { store.workspace.select(.area(projectID: projectID, areaID: edge.targetAreaID)) }
         }
-        Text(edge.sourceAreaID == edge.targetAreaID ? "References within this area; no map self-loop is drawn." : "The source area references the target area. This connection does not indicate execution order or agent progress.").foregroundStyle(AtlasTheme.muted)
+        Text(edge.sourceAreaID == edge.targetAreaID ? "References within this area." : "The first area references the second.").foregroundStyle(AtlasTheme.muted)
         if !store.workspace.showsRelationship(edge, projectID: projectID) {
-            Label("This connection is hidden by the current filters.", systemImage: "line.3.horizontal.decrease.circle").foregroundStyle(AtlasTheme.amber)
+            Label("Hidden by the filters.", systemImage: "line.3.horizontal.decrease.circle").foregroundStyle(AtlasTheme.amber)
             RelationshipFilterMenu()
         }
         Text("\(edge.typeLabel) · \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references")").font(.headline)
         if let revision = graph?.revision {
-            Text("Map revision: \(revision)").font(.caption).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
+            Text("Map version \(revision)").font(.caption).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
         }
-        Text("\(records.count) of \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references") shown\(matches && value?.loaded == true ? "" : " · snapshot sample")")
+        Text("\(records.count) of \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references") shown\(matches && value?.loaded == true ? "" : " · a sample")")
             .foregroundStyle(AtlasTheme.muted)
         ForEach(records) { record in
             VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
@@ -224,7 +222,7 @@ struct GraphInspector: View {
                     Text("Configuration: \(configs.map(displayPath).joined(separator: ", "))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                 }
                 if record.resolverKind == "swift_indexstoredb_imported" {
-                    Text("From the compiler's index · \(record.targetModule ?? "Swift target")").foregroundStyle(AtlasTheme.muted)
+                    Text("From the compiler’s index · \(record.targetModule ?? "Swift target")").foregroundStyle(AtlasTheme.muted)
                     if let usr = record.symbolUSR { Text(usr).font(.system(size: AtlasTheme.TextSize.footnote, design: .monospaced)).foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
                 }
                 if let module = record.targetModule, let manifest = record.moduleEvidenceFileID {
@@ -233,8 +231,8 @@ struct GraphInspector: View {
             }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading).atlasPaneSection()
         }
         if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Try Again") { store.inspections(forProject: projectID).retryEvidence() } }
-        else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections(forProject: projectID).loadMoreEvidence() } }
-        else if matches, value?.loaded == false { ProgressView("Loading where it's found…") }
+        else if matches, value?.nextCursor != nil { Button("Load More") { store.inspections(forProject: projectID).loadMoreEvidence() } }
+        else if matches, value?.loaded == false { ProgressView("Loading…") }
     }
     private func displayPath(_ id: String) -> String {
         // Decode only for display; no source file is opened using this potentially lossy text.
@@ -252,27 +250,25 @@ struct GraphCoverageContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             if let state = graph.indexState, state.state != "ready" {
-                Label(state.state == "refresh_pending" ? "Refreshing; showing the previous scan" : "The scan is out of date; showing what it last covered", systemImage: "clock.arrow.circlepath")
+                Label(state.state == "refresh_pending" ? "Refreshing; showing the last scan" : "Out of date; showing the last scan", systemImage: "clock.arrow.circlepath")
                     .foregroundStyle(AtlasTheme.amber)
                 if let error = state.error { Text(error).foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
             }
             if let report = graph.scopeCoverage {
                 Text(report.summaryLabel).fontWeight(.semibold)
-                Text("File types and configuration locations describe the observed scope. Static analysis covers selected forms; no connections does not mean no dependencies.")
-                    .foregroundStyle(AtlasTheme.muted)
                 if report.truncated {
-                    Label("Coverage details are limited; \(Plural.count(report.omittedFileCount, "file")) \(report.omittedFileCount == 1 ? "remains" : "remain") in the map inventory.", systemImage: "exclamationmark.triangle")
+                    Label("\(Plural.count(report.omittedFileCount, "more file")) not listed here.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(AtlasTheme.amber)
                 }
                 if report.diagnosticAttributionIncomplete {
-                    Text("Some issues could not be attributed within the reporting limits. See project-wide diagnostics below.").foregroundStyle(AtlasTheme.amber)
+                    Text("Some problems are only in the totals below.").foregroundStyle(AtlasTheme.amber)
                 }
-                if report.fileCount == 0 { Text("No eligible files in this scan.").foregroundStyle(AtlasTheme.muted) }
+                if report.fileCount == 0 { Text("No files to scan.").foregroundStyle(AtlasTheme.muted) }
                 ForEach(report.scopes) { scope in
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                         Text(scope.path == "." ? "Repository root" : scope.path).fontWeight(.semibold).textSelection(.enabled)
                         if !scope.configurationFileIDs.isEmpty {
-                            Text("\(scope.configurationFileIDs.count) observed configuration \(scope.configurationFileIDs.count == 1 ? "file" : "files")\(scope.configurationSamplesTruncated ? " · sample limited" : "")")
+                            Text("\(scope.configurationFileIDs.count) configuration \(scope.configurationFileIDs.count == 1 ? "file" : "files")\(scope.configurationSamplesTruncated ? " · a sample" : "")")
                                 .foregroundStyle(AtlasTheme.muted)
                         }
                         ForEach(scope.languages) { language in
@@ -280,7 +276,7 @@ struct GraphCoverageContent: View {
                                 VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                                     Text(language.supportedScope).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                                     if language.nonregularCount > 0 {
-                                        Text("\(language.nonregularCount) symlink/submodule \(language.nonregularCount == 1 ? "entry is" : "entries are") kept without reading what they point to.").foregroundStyle(AtlasTheme.muted)
+                                        Text("\(language.nonregularCount) \(language.nonregularCount == 1 ? "symlink or submodule" : "symlinks or submodules") not read.").foregroundStyle(AtlasTheme.muted)
                                     }
                                     ForEach(Array(language.diagnostics.enumerated()), id: \.offset) { _, issue in
                                         Text("\(issue.message) (\(issue.count))")
@@ -300,14 +296,13 @@ struct GraphCoverageContent: View {
                     }.padding(AtlasTheme.Space.m).atlasPaneSection()
                 }
             } else {
-                Text(graph.coverage == .inventoryOnly ? "File inventory only" : "Analysis for a supported subset").fontWeight(.medium)
-                Text("Detailed coverage isn’t available in this copy of Noon.").foregroundStyle(AtlasTheme.muted)
+                Text(graph.coverage == .inventoryOnly ? "Files only" : "Some files analyzed").fontWeight(.medium)
+                Text("This version of Noon can’t show more.").foregroundStyle(AtlasTheme.muted)
                 Text(graph.supportedScope).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
             }
             if let cacheError = graph.indexState?.cacheError { Text(cacheError).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
             if !graph.diagnostics.isEmpty {
-                DisclosureGroup("Project-wide diagnostics") {
-                    Text("These are totals. Problems with one source are shown above where Noon can tell.").foregroundStyle(AtlasTheme.muted)
+                DisclosureGroup("All problems") {
                     ForEach(Array(graph.diagnostics.enumerated()), id: \.offset) { _, diagnostic in
                         Text("\(diagnostic.message) (\(diagnostic.count))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                     }
@@ -331,11 +326,11 @@ struct RelationshipFilterMenu: View {
             }
             Divider()
             Toggle("Selected area only", isOn: Binding(get: { store.workspace.relationshipsAtSelectedAreaOnly }, set: { store.workspace.relationshipsAtSelectedAreaOnly = $0 }))
-            if store.workspace.relationshipsAtSelectedAreaOnly && store.workspace.relationshipFocus == nil { Text("Select an area to focus its connections") }
-            Button("Show all connections") { store.workspace.relationshipCategories = Set(GraphRelationshipCategory.allCases); store.workspace.relationshipsAtSelectedAreaOnly = false }
+            if store.workspace.relationshipsAtSelectedAreaOnly && store.workspace.relationshipFocus == nil { Text("Select an area") }
+            Button("Show All Connections") { store.workspace.relationshipCategories = Set(GraphRelationshipCategory.allCases); store.workspace.relationshipsAtSelectedAreaOnly = false }
             Divider()
             Text("Solid: imports · dashed: types · dotted: resources")
         } label: { Label(filtered ? "Connections · filtered" : "Connections", systemImage: "line.3.horizontal.decrease.circle") }
-        .help("Filter connection types. Arrowheads point to referenced areas.")
+        .help("Filter connections")
     }
 }

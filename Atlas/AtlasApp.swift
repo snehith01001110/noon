@@ -9,6 +9,7 @@ struct AtlasApp: App {
     @StateObject private var store = AtlasStore()
     @StateObject private var updater = AppUpdater()
     @ObservedObject private var performance = PerformanceRecording.shared
+    @AppStorage(AtlasSettingsView.menuBarKey) private var showsMenuBarItem = true
 
     var body: some Scene {
         Window("Noon", id: "atlas") {
@@ -66,13 +67,16 @@ struct AtlasApp: App {
                 // PL23: nothing is sent without a click.
                 Button("Send Feedback…") { store.feedbackRequest = FeedbackRequest() }
                 Button("Report an Issue") { NSWorkspace.shared.open(Feedback.issueURL(versions: store.versionsLine)) }
-                Button("Reveal Logs") { store.revealLogs() }
-                Button("Save Diagnostics…") { store.saveDiagnostics() }
-                Divider()
-                // SP0: the speed sprint's measuring routine (UI_ACCEPTANCE_CHECKLIST.md).
-                Toggle("Start Recording Performance", isOn: Binding(get: { performance.isRecording },
-                                                                    set: { performance.setRecording($0) }))
-                Button("Save Performance Report…") { store.savePerformanceReport() }
+                // What support asks for, out of the way of everyday Help.
+                Menu("Troubleshooting") {
+                    Button("Reveal Logs") { store.revealLogs() }
+                    Button("Save Diagnostics…") { store.saveDiagnostics() }
+                    Divider()
+                    // SP0: the speed sprint's measuring routine (UI_ACCEPTANCE_CHECKLIST.md).
+                    Toggle("Record Performance", isOn: Binding(get: { performance.isRecording },
+                                                               set: { performance.setRecording($0) }))
+                    Button("Save Performance Report…") { store.savePerformanceReport() }
+                }
                 Divider()
                 HelpMenuItems(notices: true)
             }
@@ -83,11 +87,11 @@ struct AtlasApp: App {
             .defaultSize(width: 980, height: 680)
         // AC4: Noon → Settings… (⌘,).
         Settings {
-            AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store)
+            AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, updater: updater)
                 .preferredColorScheme(.dark)
         }
 
-        MenuBarExtra("Noon", systemImage: "square.stack.3d.up") {
+        MenuBarExtra("Noon", systemImage: "square.stack.3d.up", isInserted: $showsMenuBarItem) {
             AtlasMenu()
                 .atlasStore(store)
         }
@@ -229,7 +233,6 @@ private struct AtlasMenu: View {
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
 
     var body: some View {
-        Text("Noon")
         Button("Open Noon") {
             openWindow(id: "atlas")
             NSApp.activate(ignoringOtherApps: true)
@@ -238,7 +241,9 @@ private struct AtlasMenu: View {
         Button("Add Project…") { openWindow(id: "atlas"); NSApp.activate(ignoringOtherApps: true); store.addProject() }
         Button("Workspace Cleanup…") { openWindow(id: "atlas"); NSApp.activate(ignoringOtherApps: true); store.showWorkspaceCleanup = true }
         Divider()
-        Text("\(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks")")
+        if store.activeSessionCount > 0 {
+            Text("\(store.activeSessionCount) \(store.activeSessionCount == 1 ? "task" : "tasks") running")
+        }
         Button("Quit Noon") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }

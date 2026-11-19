@@ -80,7 +80,7 @@ final class FilesModel: ObservableObject {
     /// when dropped as older than the read shown. An unchanged read publishes nothing.
     @discardableResult
     func publishDocument(_ value: FileContent, key: FilesKey, cost: Int = 0) throws -> Bool {
-        guard value.id == key.id else { throw RuntimeFailure("File read returned a different file.") }
+        guard value.id == key.id else { throw RuntimeFailure("Couldn’t read this file. Try again.") }
         if let seen = documentObserved[key], value.observedAt < seen { return false }
         documentObserved[key] = value.observedAt
         let current = document(key)
@@ -108,7 +108,7 @@ final class FilesModel: ObservableObject {
     /// the listing already shown.
     @discardableResult
     func publishListing(_ value: FileListing, root: FilesRoot, dirID: String, includeIgnored: Bool, cost: Int = 0) throws -> Bool {
-        guard value.dir == dirID else { throw RuntimeFailure("File listing returned a different folder.") }
+        guard value.dir == dirID else { throw RuntimeFailure("Couldn’t list this folder. Try again.") }
         let key = FilesKey(root: root, id: dirID)
         var record = snapshot(root)
         let current = record.listings[dirID]
@@ -141,7 +141,7 @@ final class FilesModel: ObservableObject {
     /// or a newer read of this one is already shown.
     @discardableResult
     func publishFile(_ value: FileContent, root: FilesRoot, fileID: String, cost: Int = 0) throws -> Bool {
-        guard value.id == fileID else { throw RuntimeFailure("File read returned a different file.") }
+        guard value.id == fileID else { throw RuntimeFailure("Couldn’t read this file. Try again.") }
         guard snapshot(root).requestedFileID == fileID else { return false }
         let key = FilesKey(root: root, id: fileID)
         if let seen = fileObserved[key], value.observedAt < seen { return false }

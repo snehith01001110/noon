@@ -54,7 +54,7 @@ Agents run with your login shell's environment, as in Terminal: what your
 such as pnpm, fnm, mise or pyenv) reaches them, even when you open Noon from
 the Finder. Noon reads it once when it starts; after changing your profile,
 quit and reopen Noon. If your profile takes longer than 5 seconds or fails,
-agents get only Noon's basic environment, and Help → Reveal Logs says so. A
+agents get only Noon's basic environment, and Help → Troubleshooting → Reveal Logs says so. A
 profile can skip slow steps when `ATLAS_RESOLVING_ENVIRONMENT` is set.
 
 Noon looks for agents in that PATH and in `~/.local/bin`, Homebrew, and the
@@ -265,7 +265,7 @@ up, and does nothing until you click **Set Up and Add**:
 - **Starting:** a new task's row and terminal say what it waits for:
   **Waiting for another task's workspace** (another task's checkout, a merge or
   a cleanup is using the repository), **Checking out**, **Preparing its other
-  projects**, then **Starting Claude Code** (or Codex). Help → Save Performance
+  projects**, then **Starting Claude Code** (or Codex). Help → Troubleshooting → Save Performance
   Report… includes how long each of your last starts took, phase by phase.
 - **The Tasks list** shows your tasks in four sections, each with a count:
   **Needs you** (an agent waiting for an answer or an approval), **Working**,
@@ -278,8 +278,8 @@ up, and does nothing until you click **Set Up and Add**:
   files"), then its agent, project and agent kind. **Rename Task…** (the
   row's context menu or the task's actions menu) gives it your own name;
   leave it empty to go back. The map's agent card, the Attention list and
-  notifications use the same title (Settings → "Show task titles in
-  notifications" turns it off in notifications). Search matches titles,
+  notifications use the same title (Settings → Notifications → "Show task
+  names" turns it off in notifications). Search matches titles,
   instructions, projects and agent names. To run another agent or your own
   command, save a draft and open it from Drafts.
 - **Opening a task:** its details pane has a **Terminal** tab (⌘1) and a
@@ -288,8 +288,9 @@ up, and does nothing until you click **Set Up and Add**:
   you.
 - **Text size:** View → Bigger Text (⌘= or ⌘+), Smaller Text (⌘−) and Default
   Text Size change the terminals, diffs, files and the editor. Noon remembers
-  the size. Settings → Terminal chooses the font (any fixed-width font on your
-  Mac) and the line height for all of them.
+  the size. Settings → Appearance chooses the font (any fixed-width font on your
+  Mac) and the line height for all of them, and whether long lines wrap and
+  changes show side by side.
 - **Stop Task…** (in the task's actions menu) ends the agent and what it
   started that still runs (a dev server, a watcher, even one in a session of its
   own; the confirmation says how many); its workspace and changes are kept. A
@@ -363,13 +364,13 @@ a failed exit or interruption is an error. Stopping a task yourself is silent.
 Click a notification to open that task's terminal. An alert is short: who and
 what happened ("Agent 2 needs approval"), then the task's title, cut to about 60
 characters, and its project ("Fix the login redirect — noon-website"). With
-**Show task titles in notifications** off it names only the project. No other
+**Show task names** off it names only the project. No other
 part of your instructions and no terminal output is shown.
 
 macOS asks permission before the first notification. You can also use **Noon →
-Settings… → Allow Notifications…**. Settings lets you turn notifications, each
-category and sounds on or off. If permission is denied, use **System Notification
-Settings…** to allow Noon. macOS Focus and notification settings govern banners
+Settings… → Notifications → Allow…**. That tab turns notifications, each kind
+and sounds on or off. If permission is denied, its **Open System Settings…**
+button lets you allow Noon. macOS Focus and notification settings govern banners
 and sounds. Noon must stay running; closing its window is fine. Old task states
 are not replayed when Noon opens or notifications are turned back on. Agents
 without hooks can report process exits, but not response completion or input.
@@ -806,7 +807,8 @@ and what it says when a map is partial.
 - **Most error messages** have **Copy Details** for the technical
   information.
 - **Closing the window** leaves Noon and its tasks running; use the menu bar
-  icon to open it again. When you quit with tasks running, Noon asks whether
+  icon or the Dock icon to open it again (Settings → General hides the menu bar
+  icon). When you quit with tasks running, Noon asks whether
   to keep it running or stop them.
 
 ## Your data and privacy
@@ -840,7 +842,7 @@ and what it says when a map is partial.
   predicted to conflict there. Agents never message each other. Each note shows in the task's activity.
   Agents can also ask Noon (three read-only tools: who works where, one
   file's story, where a name lives). To start tasks without those tools,
-  turn off Noon → Settings… → "Agents may ask Noon about other tasks"; the
+  turn off Noon → Settings… → General → "Let agents see other tasks"; the
   notes are given either way. What Noon told an agent, and what it asked,
   shows on its card on the map and in the task's Coordination popover
   ("Recently, Noon and the agent"); the task's row says "Noon told it 3×
@@ -876,7 +878,8 @@ Noon checks for a new version once a day, and **Noon → Check for
 Updates…** checks now. The check downloads a short list of releases from
 GitHub (the address Noon's releases are published at); it sends nothing about
 you or your projects beyond what any download sends. When there is a new
-version, Noon shows its notes and asks before installing it. Every update is
+version, Noon shows its notes and asks before installing it. Settings →
+General turns the daily check off; **Check Now** there checks at once. Every update is
 signed, and Noon refuses one whose signature doesn't match.
 
 Installing quits Noon and opens the new version. If tasks are running, Noon
@@ -906,7 +909,7 @@ Or email [snehithn5@gmail.com](mailto:snehithn5@gmail.com) yourself. Include:
 - what you did and what happened, ideally reproduced in a small throwaway
   project;
 - the error's Copy Details;
-- the easiest way to send the rest: **Help → Save Diagnostics…** saves one
+- the easiest way to send the rest: **Help → Troubleshooting → Save Diagnostics…** saves one
   zip with Noon's versions, its log and any freeze samples (below), and
   each project's recent map runs and a summary of what its map covers
   (which analyzers ran, and the kinds of limit they reached). Error
@@ -917,7 +920,7 @@ Or email [snehithn5@gmail.com](mailto:snehithn5@gmail.com) yourself. Include:
   folder, file, package and service name the map holds, and names it read
   from files (image references, routes). The zip's `manifest.json` lists
   every file in it;
-- or, by hand, Noon's log: Help → Reveal Logs shows `runtime.log` in Finder
+- or, by hand, Noon's log: Help → Troubleshooting → Reveal Logs shows `runtime.log` in Finder
   (`runtime.log.1` is the one before it). It records when tasks start, end
   and fail and what went wrong, but never your instructions or the
   terminals' output. If Noon's window stops responding for more than a

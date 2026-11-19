@@ -36,68 +36,68 @@ public struct AtlasIssue: Sendable {
     public var message: String {
         // The runtime's backstop for the composer's limit (RG2).
         if detail.contains("task instructions must be nonempty and at most") {
-            return "Instructions can be up to 32 KB. Shorten them, or commit the details to a file in the project and refer to it."
+            return "Instructions can be up to 32 KB. Shorten them, or put the details in a file and refer to it."
         }
         if needsWorkspaceCleanup {
-            return "This project has too many worktrees to start another task. Free finished task workspaces in Workspace Cleanup, or remove other Git worktrees of this project, then start the task again."
+            return "This project has too many workspaces. Free finished ones in Workspace Cleanup, then try again."
         }
         // The Git reader's deadline: changes, diffs, merge checks, cleanup and the map.
         if detail.contains("Git inspection timed out") {
-            return "Reading the repository took too long. Try again; your files and tasks are unchanged."
+            return "Reading the repository took too long. Try again."
         }
         // A request sent and still to be applied, in order; or a repeated poll.
         if detail.contains("the runtime will still apply it") || detail.contains("still waiting for the runtime") {
-            return "Noon’s task service is busy. It will finish this when it catches up; your other tasks keep running."
+            return "Noon is busy. It will finish this shortly."
         }
         // Turned away, never sent.
         if detail.contains("Too many pending runtime requests") {
-            return "Noon’s task service is busy and didn’t accept this request. Wait a moment, then try again; your other tasks keep running."
+            return "Noon is busy. Try again in a moment."
         }
         // A task service of another version, or a reply Noon can't read (PL16: the
         // client's own words for these are only the technical details).
         if detail.contains("Unsupported Noon runtime") || detail.contains("Incompatible runtime protocol") {
-            return "This Noon and its task service are different versions. Quit and reopen Noon; on a computer over SSH, Noon updates its helper once no task runs there."
+            return "Noon and its helper are different versions. Quit and reopen Noon. On a remote computer, the helper updates once no task runs there."
         }
         if detail.contains("exceeds framing limit") || detail.contains("returned an empty response") || detail.contains("Runtime write failed") {
-            return "Noon couldn’t read its task service’s reply. Your files and tasks are unchanged; click Reconnect."
+            return "Noon couldn’t read a reply from its helper. Click Reconnect."
         }
         if detail.contains("does not support this workspace action") {
-            return "This computer’s task service is older than this Noon and can’t do that yet; it updates once no task runs there."
+            return "This computer’s helper is too old to do that. It updates once no task runs there."
         }
         if detail.contains("isn’t connected to its task service yet") {
-            return "Noon is still connecting to its task service. Try again in a moment."
+            return "Noon is still connecting. Try again in a moment."
         }
         if detail.contains("hasn’t responded for") {
-            return "Noon’s task service stopped responding, so Noon disconnected from it. Your files and task history are kept. Click Reconnect, then check your tasks before starting another."
+            return "Noon’s helper stopped responding. Click Reconnect."
         }
         if detail.contains("timed out"), detail.contains("Runtime request") {
-            return "Noon’s task service took too long to respond. Your files and task history are kept. Check the task list before trying again; a workspace may already have been created."
+            return "Noon took too long to respond. Check your tasks before trying again."
         }
         if detail.contains("Runtime disconnected") || detail.contains("Runtime is disconnected")
             || detail.contains("runtime is not connected") {
-            return "Noon lost its connection to the task service. Your files and task history are kept. Click Reconnect when you’re ready, then check existing tasks before starting another."
+            return "Noon lost its connection. Click Reconnect."
         }
         // Adding a folder; a broken task workspace says "not a git repository: <path>".
         if detail.contains("not a git repository (or any of the parent directories)") {
-            return "That folder isn’t a Git repository. Add the folder to review version-control setup, or run “git init” there and commit once."
+            return "This folder isn’t a Git repository. Add it again to set one up."
         }
         if detail.contains("needs an initial Git commit") {
-            return "That repository has no commits yet. Add the folder to review its first-commit setup, or make the initial commit yourself."
+            return "This repository has no commits yet. Add it again to make the first one."
         }
         // Any repository read (changes, diffs, merge checks, map evidence) past its local deadline.
         if detail.contains("Repository inspection"), detail.contains("timed out") {
-            return "Reading the repository is taking longer than expected. Try again in a moment; your other tasks keep running."
+            return "Reading the repository is taking longer than expected. Try again in a moment."
         }
         if detail.contains("Repository directory is unavailable") {
-            return "Noon can’t find the project folder. Restore it to its original location and try again. To work in a different repository, add it as a new project. If you removed its .git folder, add the folder again and Noon will set it up anew."
+            return "Noon can’t find the project folder. Move it back, or add it again."
         }
         // A map publication that fails to decode or validate (P0.6): a newer or
         // damaged map, or a bug; the log has the detail.
         if detail.hasPrefix("Noon can’t read this project’s map (") {
-            return "Noon can’t read the map its task service made. If this keeps happening, update Noon, or send its log (Help → Reveal Logs)."
+            return "Noon can’t read this project’s map. If this keeps happening, update Noon."
         }
         if detail.contains("Repository identity changed") {
-            return "The folder at this project’s location has been replaced. Restore the original folder to continue its tasks, or add the replacement at a different location as a new project."
+            return "This project’s folder was replaced. Restore the original, or add the new folder as a new project."
         }
         return detail
     }
@@ -131,7 +131,7 @@ extension ArchitectureCoverageText {
     /// The active reading limits, reported by the runtime rather than hard-coded.
     public static func readingDetail(_ settings: ArchitectureSettings) -> String? {
         guard let limits = settings.readEverything ? settings.everythingLimits : settings.defaultLimits else { return nil }
-        return "Automatically reads repository files, up to \(ArchitectureMapStatus.grouped(limits.maxFiles)) files and \(size(limits.maxBytes)) of text, with up to \(size(limits.maxFileBytes)) per file. Ignored files stay excluded." // plural-ok: limits
+        return "Reads up to \(ArchitectureMapStatus.grouped(limits.maxFiles)) files and \(size(limits.maxBytes)) of text, \(size(limits.maxFileBytes)) per file. Ignored files are skipped." // plural-ok: limits
     }
 
     /// The last full map's cost (SM27): "Last map: 4.2 s, 80 MB of memory".
@@ -166,9 +166,9 @@ extension ArchitectureCoverageText {
 public enum WorkspaceInspectionText {
     public static func kind(_ kind: WorkspaceInspection.Kind) -> String {
         switch kind {
-        case .preparing: "Still being prepared"
+        case .preparing: "Preparing"
         case .retained: "Verified"
-        case .materialized: "Needs reconciling"
+        case .materialized: "Needs a check"
         case .incomplete: "Incomplete"
         case .legacy: "From an older version of Noon"
         case .conflict: "Needs attention"
@@ -190,14 +190,14 @@ public enum WorkspaceCleanupText {
         case .cleaning: return "Cleaning up…"
         case .removed: return "Removed"
         case .resumable: return "Finishes an earlier cleanup"
-        case .needsSetup: return "From an older version of Noon: needs a check"
+        case .needsSetup: return "Needs a check"
         case .requested, .interrupted, .attention: return "An earlier cleanup was interrupted"
         case .failed: return "Couldn’t check"
         case .kept(let preview):
             switch preview.reason {
             case "unmerged_commits": return "Has unmerged commits"
             case "workspace_dirty": return "Has uncommitted changes"
-            case "untracked_content": return "Has new files that aren’t committed"
+            case "untracked_content": return "Has uncommitted files"
             case "disposable_uncertain": return "An ignored folder needs a look"
             case "git_operation": return "A Git operation is in progress"
             case "operation_busy": return "A merge is still finishing"
@@ -205,8 +205,8 @@ public enum WorkspaceCleanupText {
             case "cleanup_intent_present": return "An earlier cleanup didn’t finish"
             case "content_uncertain": return "A tracked file is missing or changed"
             case "lfs_checking": return "Still checking Git LFS files"
-            case "lfs_content_missing": return "Git LFS content isn’t stored locally"
-            default: return preview.kind == .unavailable ? "Couldn’t check" : "Noon can’t check it safely"
+            case "lfs_content_missing": return "Git LFS content is missing"
+            default: return preview.kind == .unavailable ? "Couldn’t check" : "Can’t be checked safely"
             }
         }
     }
@@ -219,49 +219,49 @@ public enum WorkspaceCleanupText {
         let branch = target.hasPrefix("refs/heads/") ? String(target.dropFirst(11)) : target
         // Atlas locks each workspace it keeps, and a forced removal skips Git's own check
         // for modified and untracked files, so only the safe sequence is suggested.
-        let yourself = " Noon won’t delete it. If you no longer need it, keep anything you want from it, then run “git worktree unlock” and “git worktree remove” on its folder (shown above), never with --force; Git refuses if anything is modified or untracked."
+        let yourself = " To remove it yourself, run “git worktree unlock”, then “git worktree remove” (without --force) on its folder."
         if kind == .ready {
-            return "Ready to clean up: the workspace has nothing uncommitted and its work is merged into \(branch)."
+            return "Ready to clean up: its work is merged into \(branch)."
         }
         switch reason {
         case "unmerged_commits":
-            return "Kept: this workspace has commits that aren’t merged into \(branch). Merge its work first, or check against the branch you merged it into."
+            return "Kept: it has commits not merged into \(branch). Merge them, or check against the branch you merged into."
         case "workspace_dirty":
-            return "Kept: this workspace has uncommitted changes, or new files Git doesn’t ignore. Commit and merge what you want to keep, delete or discard the rest, then check again. (Ignored files such as build output don’t stop cleanup.)"
+            return "Kept: it has uncommitted changes. Commit and merge them, or discard them, then check again."
         case "disposable_uncertain":
-            return "Kept: an ignored folder in this workspace holds another Git repository, a mounted volume or too many files to remove safely. Move anything you need out of it, delete that folder yourself, then check again."
+            return "Kept: an ignored folder in it holds another repository, a mounted volume or too many files. Delete that folder yourself, then check again."
         case "untracked_content":
-            return "Kept: this workspace has untracked or ignored folders: new files the agent didn’t commit, or build output such as dist or __pycache__ (empty folders count too). Commit and merge anything you want to keep, delete the rest, then check again."
+            return "Kept: it has new files or folders, such as build output. Commit or delete them, then check again."
         case "filesystem_uncertain":
-            return "Kept: files in this workspace that Git doesn’t ignore include symbolic links or hard-linked files, which Noon can’t check for cleanup. (Links inside ignored folders such as node_modules or .build are fine.) If the project itself tracks symbolic links, Noon can’t clean up this workspace." + yourself
+            return "Kept: it has symbolic or hard links Noon can’t check." + yourself
         case "content_uncertain":
-            return "Kept: a tracked file is missing or its permissions changed. Restore it, or commit and merge the change, then check again."
+            return "Kept: a file is missing or its permissions changed. Restore or commit it, then check again."
         case "git_operation":
-            return "Kept: a Git operation or lock is in progress in this repository. Let it finish, then check again."
+            return "Kept: a Git operation is in progress. Let it finish, then check again."
         case "operation_busy":
-            return "Kept: a merge in Noon is still finishing. Wait for it, then check again."
+            return "Kept: a merge is still finishing. Check again when it’s done."
         case "target_invalid":
-            return "Noon couldn’t find the branch to check against. Enter a local branch name, such as main."
+            return "Noon couldn’t find that branch. Enter a local branch name, such as main."
         case "cleanup_intent_present":
-            return "An earlier cleanup of this workspace didn’t finish, so Noon won’t start another. Its remaining files are kept."
+            return "An earlier cleanup of this workspace didn’t finish. Its remaining files are kept."
         case "branch_uncertain":
-            return "Kept: this task’s branch was changed into a link to another branch." + yourself
+            return "Kept: its branch now points to another branch." + yourself
         case "content_filter":
-            return "Kept: a tracked file uses a Git filter other than Git LFS, which Noon can’t check safely." + yourself
+            return "Kept: a file uses a Git filter Noon can’t check." + yourself
         case "lfs_checking":
-            return "Kept for now: Noon is still checking this workspace’s large Git LFS files. Check again to continue where it stopped."
+            return "Kept for now: Noon is still checking its Git LFS files. Check again to continue."
         case "lfs_content_missing":
-            return "Kept: a Git LFS file in this workspace holds content that isn’t in this repository’s Git LFS storage, so deleting the workspace could lose it." + yourself
+            return "Kept: a Git LFS file’s content isn’t stored in the repository and could be lost." + yourself
         case "baseline_conflict":
-            return "Kept: this workspace’s history was rewritten after Noon created it." + yourself
+            return "Kept: its history was rewritten after Noon created it." + yourself
         case "index_uncertain":
-            return "Kept: this workspace uses Git features Noon can’t check for cleanup, such as submodules, tracked symbolic links, or skipped or conflicted files." + yourself
+            return "Kept: it uses Git features Noon can’t check, such as submodules or conflicts." + yourself
         case "nested_repository":
-            return "Kept: this workspace contains another Git repository." + yourself
+            return "Kept: it contains another Git repository." + yourself
         case "retention_lock_uncertain":
-            return "Kept: the lock Noon keeps on this workspace is missing or was changed." + yourself
+            return "Kept: Noon’s lock on it is missing or changed." + yourself
         default:
-            return "Noon couldn’t check this workspace. Check that its folder still exists and that “\(branch)” is a branch of this project (for example main or master). Technical details has the exact reason; its files are kept."
+            return "Noon couldn’t check this workspace. Make sure its folder exists and “\(branch)” is a branch of this project."
         }
     }
 }
@@ -269,22 +269,22 @@ public enum WorkspaceCleanupText {
 /// The file sentences of the Explorer (WB2), the document viewer and Changes' File mode (FV2).
 public enum FilesText {
     public static let emptyFolder = "This folder is empty."
-    public static let tooLargeText = "This file is larger than 2 MiB; the first 2 MiB are shown."
-    public static let tooLargeImage = "This image is larger than 4 MiB, too large to show here."
+    public static let tooLargeText = "Only the first 2 MB of this file is shown."
+    public static let tooLargeImage = "This image is too large to show."
     public static let other = "Not a regular file"
     public static let folder = "This is a folder."
-    public static let lossy = "Some bytes aren’t valid UTF-8 and are shown as �."
-    public static let notFound = "This file no longer exists. It may have been moved or deleted; refresh the list."
+    public static let lossy = "Some characters can’t be shown and appear as �."
+    public static let notFound = "This file no longer exists. Refresh the list."
     public static let folderNotFound = "This folder no longer exists. Refresh the list."
     public static let noFile = "Choose a file to view it."
-    public static let unavailable = "This copy of Noon’s task service can’t browse files. Reinstall Noon from the download."
+    public static let unavailable = "This version of Noon can’t browse files. Reinstall Noon."
     /// Changes' File mode (FV3).
-    public static let highlightsTruncated = "The diff is larger than 256 KiB; only lines in its first 256 KiB are tinted."
-    public static let deletedNoFile = "This file was deleted in the workspace, so there’s no file to show. Diff shows what was removed."
-    public static let fileModeHelp = "Diff shows the change; File shows the whole file with added lines green and changed lines amber."
+    public static let highlightsTruncated = "This diff is large, so only its first part is highlighted."
+    public static let deletedNoFile = "This file was deleted. Diff shows what was removed."
+    public static let fileModeHelp = "Diff shows the change; File shows the whole file with changes highlighted."
     /// The Explorer (WB2).
     public static let explorerNoSections = "Add a project to browse its files here."
-    public static let explorerReadLimit = "Noon shows up to six open sections at once. Close another section to see this one."
+    public static let explorerReadLimit = "Up to six sections can be open. Close one to see this one."
     public static let explorerPreparing = "Setting up the workspace…"
     public static func explorerNoMatch(_ filter: String) -> String { "No loaded file matches “\(filter)”." }
 
@@ -310,43 +310,43 @@ public enum FilesText {
 /// "Changed on disk" means, and the close and quit questions.
 public enum FileWriteText {
     public static let saving = "Saving…"
-    public static let checking = "Checking whether the save landed…"
-    public static let busy = "This file is still being saved, or a Git change is running in this workspace. Save again in a moment."
-    public static let tooLarge = "Noon saves files up to 2 MiB. Open it in another editor to save it."
-    public static let unavailable = "This copy of Noon’s task service can’t save files. Reinstall Noon from the download."
+    public static let checking = "Checking the save…"
+    public static let busy = "This workspace is busy. Save again in a moment."
+    public static let tooLarge = "Noon can save files up to 2 MB. Use another editor for this one."
+    public static let unavailable = "This version of Noon can’t save files. Reinstall Noon."
     /// A save whose reply never came, and a read afterwards that doesn't show the text.
-    public static let uncertain = "Noon couldn’t confirm the save: the file on disk doesn’t hold your text yet. Your text is kept here; Check Again, or save again."
-    public static let finishTyping = "Finish typing (the input method is still composing), then save."
+    public static let uncertain = "Noon couldn’t confirm the save. Your text is kept; click Check Again or save again."
+    public static let finishTyping = "Finish typing, then save."
     // Changed on disk.
     public static let changedOnDiskTitle = "Changed on disk"
     /// A poll found another version while the buffer had unsaved text.
-    public static let changedOnDisk = "The file changed on disk since Noon read it. Your text isn’t saved; Reload shows the file as it is now, or keep yours and save to choose."
+    public static let changedOnDisk = "The file changed on disk. Reload it, or save to keep your text."
     /// A save was refused because the file changed.
-    public static let changedOnDiskSave = "Not saved: the file changed on disk since Noon read it. Reload shows the file as it is now; Overwrite replaces it with your text."
-    public static let deletedOnDisk = "Not saved: the file was deleted or replaced on disk. Overwrite saves your text as the file again."
+    public static let changedOnDiskSave = "Not saved: the file changed on disk. Reload it, or Overwrite it with your text."
+    public static let deletedOnDisk = "Not saved: the file was deleted or replaced. Overwrite saves your text again."
     public static let reloadTitle = "Discard your changes and reload?"
-    public static let reloadDetail = "Your unsaved text is replaced by the file as it is on disk. This can’t be undone."
+    public static let reloadDetail = "Your unsaved changes will be lost."
     // Read-only documents.
-    public static let readOnlyTruncated = "Read-only: Noon edits files up to 2 MiB."
-    public static let readOnlyLossy = "Read-only: some bytes aren’t valid UTF-8, and saving would change them."
-    public static let detached = "This task or project was removed from Noon. Your unsaved text stays here until you close the tab; copy it to keep it."
+    public static let readOnlyTruncated = "Read-only: Noon edits files up to 2 MB."
+    public static let readOnlyLossy = "Read-only: saving would change some characters."
+    public static let detached = "This task or project was removed. Copy your unsaved text to keep it."
     public static let deletedTab = "(deleted)"
 
     /// The sentence for a refused save.
     public static func refusal(_ reason: FileWriteResult.Reason?, detail: String?) -> String {
         switch reason {
-        case .agentWorking: return "The agent is working; wait until it stops, or stop the task."
-        case .merging: return "A merge or workspace operation is running in this project. Save again when it finishes."
-        case .repositoryOperating: return "A pull or branch switch is updating this checkout. Save again when it finishes."
-        case .workspaceUnavailable: return "This task’s workspace was never created or was cleaned up, so there’s nowhere to save."
+        case .agentWorking: return "The agent is working. Wait until it stops, or stop the task."
+        case .merging: return "A merge is running in this project. Save again when it finishes."
+        case .repositoryOperating: return "This checkout is being updated. Save again when it finishes."
+        case .workspaceUnavailable: return "This task’s workspace no longer exists, so there’s nowhere to save."
         case .readOnly:
             let base = "Noon can’t save over this file"
             if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
                 return "\(base): \(detail.hasSuffix(".") ? String(detail.dropLast()) : detail)."
             }
-            return "\(base): it is a link, locked, read-only, has other hard links, or is larger than 2 MiB."
-        case .inTheWay: return "A folder in this file’s path is missing, is a link, or isn’t a folder, so Noon didn’t save. Noon never creates folders."
-        case .caseConflict: return "A name in this file’s path is stored on disk in another letter case or Unicode form, so Noon didn’t save, to avoid replacing another file."
+            return "\(base): it’s a link, locked, read-only or too large."
+        case .inTheWay: return "Not saved: a folder in this file’s path is missing or isn’t a folder."
+        case .caseConflict: return "Not saved: a file with a similar name but different capitalization is in the way."
         case .pathInvalid: return "This file’s name can’t be saved to."
         case .changedOnDisk: return changedOnDiskSave
         case .unknown, nil:
@@ -365,11 +365,11 @@ public enum FileWriteText {
     public static func quitTitle(_ count: Int) -> String {
         count == 1 ? "Save changes to the open file before quitting?" : "Save changes to \(count) open files before quitting?"
     }
-    public static let quitDetail = "Noon never saves edits by itself. Discard Changes quits and loses them."
+    public static let quitDetail = "If you don’t save, your changes are lost."
     public static let quitSaveAll = "Save All"
     public static let quitDiscard = "Discard Changes"
     /// A 21st tab when every open file has unsaved changes.
-    public static let tabLimit = "Noon keeps up to 20 files open, and every open file has unsaved changes. Save or close one, then open this file."
+    public static let tabLimit = "Up to 20 files can be open, and all have unsaved changes. Save or close one first."
     /// Remove All Noon Data with unsaved documents (its quit doesn't ask).
     public static func eraseUnsaved(_ count: Int) -> String {
         "Save or discard your unsaved files first: \(count == 1 ? "1 open file has" : "\(count) open files have") unsaved changes."
@@ -377,12 +377,12 @@ public enum FileWriteText {
     /// Workspace Cleanup keeps a workspace holding files with unsaved changes in Noon.
     public static func cleanupUnsaved(_ names: [String]) -> String {
         let shown = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
-        return "Kept: Noon has unsaved changes to \(shown) in this workspace. Save or close \(names.count == 1 ? "it" : "them") first, then check again."
+        return "Kept: unsaved changes to \(shown) in Noon. Save or close \(names.count == 1 ? "it" : "them") first, then check again."
     }
     /// A save that found another version taking the name while it saved: both kept.
     public static func keptOtherVersion(_ name: String?) -> String {
-        "The file changed on disk while saving. Your text has the file’s name; the other version is kept beside it"
-            + (name.map { " as \($0)" } ?? "") + ". Compare them and delete the one you don’t need."
+        "The file changed while saving, so both versions are kept"
+            + (name.map { " (the other is \($0))" } ?? "") + ". Delete the one you don’t need."
     }
     /// The name of the kept other version in the runtime's message, if it names one.
     public static func keptVersionName(in message: String) -> String? {
@@ -398,12 +398,12 @@ public enum FileWriteText {
 public enum EntityFilesText {
     public static let loading = "Listing files…"
     public static let empty = "No files."
-    public static let mapChanged = "The map changed since these files were listed. Try again to list them from the start."
+    public static let mapChanged = "The map changed. Try again."
     /// A source group of a full map lists the files a system inside it owns too (WB0).
-    public static let includesSystems = "Files in this folder, including those a system inside it owns."
-    public static let unavailable = "This copy of Noon’s task service can’t list a system’s files. Reinstall Noon from the download."
+    public static let includesSystems = "Includes files of systems inside this folder."
+    public static let unavailable = "This version of Noon can’t list a system’s files. Reinstall Noon."
     public static func limit(_ count: Int) -> String {
-        "Showing the first \(count) files. Use the Explorer or Go to File (⌘P) for the rest." // plural-ok: a page
+        "Showing the first \(count) files. Use Go to File (⌘P) for the rest." // plural-ok: a page
     }
     public static func shown(_ count: Int, of total: Int?) -> String {
         guard let total, total > count else { return "\(count) \(count == 1 ? "file" : "files")" }
@@ -413,7 +413,7 @@ public enum EntityFilesText {
     /// A refused or failed page in plain words.
     public static func error(code: String?, detail: String) -> String {
         switch code {
-        case "no_publication": "The map isn’t ready yet. Try again once it has loaded."
+        case "no_publication": "The map isn’t ready yet. Try again shortly."
         case "unknown_entity": "This system is no longer on the map. Refresh the map."
         case "stale_publication", "invalid_cursor": mapChanged
         default: failed(detail)
@@ -428,11 +428,11 @@ public enum GoToFileText {
     public static let placeholder = "Search files by name"
     public static let searching = "Searching…"
     /// Return pressed before the search for the query typed was answered.
-    public static let choosing = "Searching… the first match opens when it’s found."
+    public static let choosing = "Searching… the first match will open."
     public static let recent = "Recently opened"
     public static let noRecents = "Type part of a file’s name or path."
     public static let hint = "Return opens · ⌘Return reveals in the Explorer · Esc closes"
-    public static let unavailable = "This copy of Noon’s task service can’t search files. Reinstall Noon from the download."
+    public static let unavailable = "This version of Noon can’t search files. Reinstall Noon."
     public static func noMatch(_ query: String) -> String { "No file matches “\(query)”." }
     public static func failed(_ detail: String) -> String { "Couldn’t search the files. \(AtlasIssue(detail).message)" }
     public static func summary(shown: Int, matched: Int?, truncated: Bool, scanned: Int) -> String {
@@ -446,38 +446,38 @@ public enum GoToFileText {
 /// Committing in a task's Changes (GP2): the reasons Git writes are refused or fail,
 /// and the result banner's sentences.
 public enum GitWriteText {
-    public static let agentWorking = "The agent is working; ask it to commit, or wait until it stops."
-    public static let preparing = "The task's workspace is still being prepared."
-    public static let committing = "Committing… (hooks are running)"
-    public static let skipHooksHelp = "Commits with --no-verify: pre-commit and commit-msg hooks don't run. prepare-commit-msg and post-commit still do."
-    public static let messageTooLong = "The message is longer than 32 KiB."
-    public static let unmergedNote = "Resolve unmerged paths in a terminal, or ask the agent; Noon doesn't stage or discard them."
+    public static let agentWorking = "The agent is working. Ask it to commit, or wait until it stops."
+    public static let preparing = "The workspace is still being prepared."
+    public static let committing = "Committing…"
+    public static let skipHooksHelp = "Commit without running pre-commit and commit-msg hooks (--no-verify)."
+    public static let messageTooLong = "The message is too long (32 KB at most)."
+    public static let unmergedNote = "Resolve conflicts in a terminal, or ask the agent."
 
     /// The sentence for a refused or failed Git write. A reason this app doesn't know
     /// shows the runtime's own detail, or a general sentence.
     public static func reasonText(reason: String?, detail: String?) -> String {
         switch reason {
-        case "agent_working": return "The agent is working, or the task is starting or stopping. Wait until it finishes its turn, or stop the task."
-        case "merging": return "A merge or workspace operation is running in this project. Try again when it finishes."
-        case "workspace_unavailable": return "This task's workspace was never created, or it was cleaned up."
-        case "index_locked": return "Another Git process is using this workspace (its index.lock exists). Try again when it finishes; Noon never removes the lock."
-        case "path_invalid": return "A file's path can't be used. Refresh Changes and try again."
-        case "unmerged": return "The workspace has unresolved conflicts. Resolve them in a terminal, or ask the agent, before committing."
+        case "agent_working": return "The agent is working. Wait until it finishes, or stop the task."
+        case "merging": return "A merge is running in this project. Try again when it finishes."
+        case "workspace_unavailable": return "This task’s workspace no longer exists."
+        case "index_locked": return "Another Git process is using this workspace. Try again when it finishes."
+        case "path_invalid": return "A file’s path can’t be used. Refresh Changes and try again."
+        case "unmerged": return "The workspace has unresolved conflicts. Resolve them first, or ask the agent."
         case "nothing_staged": return "Nothing is staged. Stage files, then commit."
-        case "identity_missing": return "Git doesn't know who you are. In Terminal, run git config --global user.name \"Your Name\" and git config --global user.email \"you@example.com\", then commit again."
-        case "hook_failed": return "A commit hook failed, so nothing was committed. Its output is below; fix the problem, or commit with Skip hooks."
-        case "signing_failed": return "Git couldn't sign the commit (commit.gpgsign is set), so nothing was committed. Check your signing key or agent."
-        case "commit_failed": return "Git couldn't make the commit. Its output is below."
-        case "hook_timeout": return "A commit hook ran for over 5 minutes and was stopped, so nothing was committed."
-        case "timeout": return "Git didn't finish within a minute and was stopped."
-        case "git_failed": return "Git refused the change. Its output is below."
-        case "cancelled": return "Noon was shutting down, so the change was stopped."
-        case "case_conflict": return "A file's name on disk differs in letter case from the one listed, so Noon left it alone."
+        case "identity_missing": return "Git needs your name and email. In Terminal, run git config --global user.name \"Your Name\" and git config --global user.email \"you@example.com\"."
+        case "hook_failed": return "A commit hook failed, so nothing was committed. See its output below, or commit with Skip hooks."
+        case "signing_failed": return "Git couldn’t sign the commit, so nothing was committed. Check your signing key."
+        case "commit_failed": return "Git couldn’t make the commit. See its output below."
+        case "hook_timeout": return "A commit hook ran over 5 minutes and was stopped. Nothing was committed."
+        case "timeout": return "Git took over a minute and was stopped."
+        case "git_failed": return "Git refused the change. See its output below."
+        case "cancelled": return "Noon was quitting, so the change was stopped."
+        case "case_conflict": return "A file’s name differs in capitalization on disk, so Noon left it alone."
         default:
             if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
                 return detail.hasSuffix(".") ? detail : detail + "."
             }
-            return "The Git change didn't complete."
+            return "The Git change didn’t complete."
         }
     }
 
@@ -533,8 +533,8 @@ public enum GitWriteText {
     public static func warningText(_ warning: String?) -> String? {
         switch warning {
         case nil: nil
-        case "hook_timeout": "A hook that runs after the commit (post-commit) didn't finish within 5 minutes and was stopped."
-        case "cancelled": "Noon shut down while a hook that runs after the commit was still running."
+        case "hook_timeout": "A post-commit hook ran over 5 minutes and was stopped."
+        case "cancelled": "Noon quit while a post-commit hook was running."
         case "exit_status": "Git reported an error after committing; see its output."
         default: "Git reported a problem after committing; see its output."
         }
@@ -563,8 +563,8 @@ public enum GitWriteText {
             title = "\(writes.count) Git changes are running in your tasks"
         }
         let detail = committing
-            ? "Quitting stops its hooks, as Ctrl-C would, and the commit may not be made. A hook framework (pre-commit, lint-staged) can leave your unstaged changes set aside. Wait until it finishes, then quit."
-            : "Quitting stops Git partway. Wait until it finishes, then quit."
+            ? "Quitting now may stop the commit and leave unstaged changes set aside by its hooks. Wait until it finishes."
+            : "Quitting now stops Git partway. Wait until it finishes."
         return (title, detail)
     }
     public static let quitWait = "Wait"
@@ -580,11 +580,11 @@ public enum GitWriteText {
         if untracked == paths.count {
             what = paths.count == 1 ? "This untracked file is deleted permanently." : "These untracked files are deleted permanently."
         } else if untracked == 0 {
-            what = "Tracked files return to the last commit; their staged and unstaged changes are lost."
+            what = "Tracked files go back to the last commit."
         } else {
-            what = "Untracked files are deleted permanently. Tracked files return to the last commit; their staged and unstaged changes are lost."
+            what = "Untracked files are deleted permanently, and tracked files go back to the last commit."
         }
-        return (paths.count == 1 ? "" : listed + "\n\n") + what + " This can't be undone."
+        return (paths.count == 1 ? "" : listed + "\n\n") + what + " This can’t be undone."
     }
 }
 
@@ -599,14 +599,14 @@ public enum Plural {
 /// `project.inspect` refusal and `project.setup` failure reason, with the way out.
 public enum ProjectSetupText {
     public static let panelTitle = "Add a project to Noon"
-    public static let panelMessage = "Choose your project folder. It does not need to use Git yet."
-    public static let explanation = "Noon keeps each agent’s work in its own copy of your project and merges it back with Git. This folder doesn’t use Git yet. Noon can set it up: it creates a hidden .git folder here and records the current files as the first commit. Setup happens on the computer that holds this folder. No Git remote is added and nothing is pushed."
-    public static let unbornExplanation = "This repository has no commits yet. Noon can record the current files as the first one."
-    public static let hooksNote = "Your repository’s Git hooks run, as they would for your own first commit."
+    public static let panelMessage = "Choose your project folder. It doesn’t need Git yet."
+    public static let explanation = "Noon uses Git to give each agent its own copy of your project. This folder doesn’t use Git yet, so Noon will create a repository here and commit the current files. Nothing is pushed."
+    public static let unbornExplanation = "This repository has no commits yet. Noon will commit the current files as the first one."
+    public static let hooksNote = "Your Git hooks run, as for any commit."
     public static let leaveOut = "Leave out of version control:"
-    public static let identityPrompt = "Git records a name and email with each commit. Noon saves them in this folder’s repository only."
+    public static let identityPrompt = "Git records a name and email with each commit. They’re saved in this repository only."
     public static let finishing = "Finishing the first commit…"
-    public static let unexpected = "Noon couldn’t tell what that folder is. Try again, or choose the folder that holds your code."
+    public static let unexpected = "Noon couldn’t tell what that folder is. Choose the folder that holds your code."
     public static let pick = " Choose the folder that holds your code."
     public static let inspectBusy = "Noon is still looking at another folder. Try again in a moment."
 
@@ -624,7 +624,7 @@ public enum ProjectSetupText {
     public static func warnings(_ plan: ProjectSetupPlan) -> [String] {
         var lines: [String] = []
         if plan.warnings.contains("very_large") {
-            lines.append("This will take a few minutes, and Noon’s map draws at most 250,000 files.") // plural-ok: a limit
+            lines.append("This will take a few minutes, and the map shows at most 250,000 files.") // plural-ok: a limit
         } else if plan.warnings.contains("large") {
             lines.append("This will take a few minutes.")
         }
@@ -634,7 +634,7 @@ public enum ProjectSetupText {
             case "dropbox": "Dropbox"
             default: "a cloud service"
             }
-            lines.append("This folder is synced by \(service). Git and syncing don’t mix well; a copy outside it is safer.")
+            lines.append("This folder syncs with \(service), which can conflict with Git. A copy outside it is safer.")
         }
         return lines
     }
@@ -659,49 +659,49 @@ public enum ProjectSetupText {
         var text = operation.state == .cancelled ? "Cancelled. Nothing in your files changed."
             : reasonText(operation.reason, detail: operation.detail)
         if !operation.removed.isEmpty, operation.state != .refused {
-            text += " Noon removed what it had created (\(operation.removed.joined(separator: ", ")))."
+            text += " Noon undid its changes (\(operation.removed.joined(separator: ", ")))."
         }
         if !operation.left.isEmpty {
             let named = operation.left.map { $0 == "index" ? "what was staged" : $0 }.joined(separator: ", ")
-            text += operation.left == ["index"] ? " Noon couldn’t put back what was staged; check it with “git status” in that folder."
-                : " Noon left \(named) in place: it couldn’t tell for certain that it made them. Delete them yourself if you don’t want them."
+            text += operation.left == ["index"] ? " Noon couldn’t restore what was staged; check “git status” in that folder."
+                : " Noon left \(named) in place. Delete them if you don’t need them."
         }
         return text
     }
 
     public static func gitUnavailable(_ reason: String?) -> String {
         if reason == "git_too_old" {
-            return "The Git on the computer that holds this folder is older than Noon supports (2.39 or later). Update Git there, then add the folder again."
+            return "Git on that computer is too old. Update it to 2.39 or later, then add the folder again."
         }
         return reason == "command_line_tools_missing"
-            ? "Noon needs Git from Apple’s Command Line Tools to set up and use a project. Install them (Noon’s first screen has the button), then add the folder again."
-            : "Git didn’t run on the computer that holds this folder. Install or repair Git there, then add the folder again."
+            ? "Noon needs Apple’s Command Line Tools. Install them, then add the folder again."
+            : "Git didn’t run on that computer. Install or repair Git, then add the folder again."
     }
 
     /// Each refusal and failure reason (`docs/PROTOCOL.md`); an unknown one shows its detail.
     public static func reasonText(_ reason: String?, detail: String?) -> String {
         switch reason {
         case "not_a_folder": return "That isn’t a folder Noon can open." + pick
-        case "unreadable": return "Noon can’t read that folder. Check its permissions on the computer that holds it, then try again."
+        case "unreadable": return "Noon can’t read that folder. Check its permissions, then try again."
         case "home": return "That’s your home folder." + pick
         case "volume_root": return "That’s a whole disk." + pick
-        case "system_folder": return "That’s a protected system or account folder (such as Desktop, Documents or Downloads), not a project." + pick
-        case "unwritable": return "Noon can’t write in that folder, so it can’t set up version control there. Check its permissions on that computer, or copy it somewhere you can write."
-        case "too_many_entries", "too_large": return "That folder holds over 1,000,000 files and folders, more than Noon can set up." + pick
+        case "system_folder": return "That’s a system folder (such as Desktop or Documents), not a project." + pick
+        case "unwritable": return "Noon can’t write in that folder. Check its permissions, or copy it somewhere you can write."
+        case "too_many_entries", "too_large": return "That folder has over 1,000,000 files, more than Noon can set up." + pick
         case "git_error": return "Git can’t read that folder" + (detail.map { ": \($0)" } ?? ".") + pick
         case "git_unavailable": return gitUnavailable(detail)
-        case "repository": return "That folder already uses Git with a commit, so it needs no setup. Add it again and Noon adds it as it is."
-        case "busy": return "Noon is already setting up another folder. Wait for it to finish, then add this one."
-        case "exclude_not_allowed", "invalid_exclude": return "The folder changed since Noon looked at it. Add it again to see what Noon would do now."
+        case "repository": return "That folder already uses Git and needs no setup. Add it again."
+        case "busy": return "Noon is already setting up another folder. Try again when it’s done."
+        case "exclude_not_allowed", "invalid_exclude": return "The folder changed. Add it again."
         case "identity_missing": return "Git needs a name and email for the first commit. Add the folder again and fill them in."
-        case "hook_failed": return "A Git hook in this repository refused the first commit. Nothing was committed and what you had staged is as it was. Its output is below."
-        case "git_failed": return "Git couldn’t finish setting up version control. Your files are unchanged. Git’s output is below."
-        case "timeout": return "Setting up took more than 10 minutes, so Noon stopped. Your files are unchanged. Leave large folders out, or set up Git yourself and add the folder again."
-        case "journal_failed": return "Noon couldn’t note what it was about to do, so it didn’t start. Nothing was written. Try again."
-        case "register_failed": return "The first commit is made, but Noon couldn’t add the project. Add the folder again."
+        case "hook_failed": return "A Git hook refused the first commit, so nothing was committed. See its output below."
+        case "git_failed": return "Git couldn’t finish the setup. Your files are unchanged. See its output below."
+        case "timeout": return "Setup took over 10 minutes and was stopped. Your files are unchanged. Leave out large folders, or set up Git yourself."
+        case "journal_failed": return "Noon couldn’t start the setup. Nothing was changed. Try again."
+        case "register_failed": return "The first commit was made, but Noon couldn’t add the project. Add the folder again."
         case "interrupted": return "Noon quit while setting up this folder."
         case "cancelled": return "Cancelled. Nothing in your files changed."
-        default: return detail.map { "Setting up version control didn’t finish: \($0)" } ?? "Setting up version control didn’t finish."
+        default: return detail.map { "Setup didn’t finish: \($0)" } ?? "Setup didn’t finish."
         }
     }
 }
@@ -749,11 +749,11 @@ public enum TaskWhereText {
 public enum TaskCopiesText {
     public static let alsoWorksIn = "Also works in"
     public static let none = "None"
-    public static let help = "The agent gets its own copy of each, to review and merge like its main one."
+    public static let help = "The agent gets its own copy of each project."
     /// The quick composer's chip for the remembered projects ("+ backend, ui").
     public static func chip(_ names: [String]) -> String { "+ " + names.joined(separator: ", ") }
     /// A task row's meta part ("also in backend, ui").
     public static func alsoIn(_ names: [String]) -> String { "also in " + names.joined(separator: ", ") }
     /// A resumed task whose copy was cleaned up, on its card.
-    public static func copyRemoved(_ name: String) -> String { "Its copy of \(name) was removed; this task no longer works there." }
+    public static func copyRemoved(_ name: String) -> String { "Its copy of \(name) was removed." }
 }

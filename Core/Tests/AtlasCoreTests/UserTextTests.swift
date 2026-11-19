@@ -4,13 +4,13 @@ import Testing
 
 @Test func busyAndHungRuntimesAreExplainedPlainly() {
     let busy = AtlasIssue("Runtime request 'session.stop' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.")
-    #expect(busy.message.contains("busy") && busy.message.contains("other tasks keep running"))
+    #expect(busy.message.contains("busy") && busy.message.contains("will finish"))
     // A launch's own message is already plain, and the launch can still fail.
-    let launch = "Starting the task is taking longer than expected. It will appear in Tasks when ready, or Noon will say why it couldn’t start."
+    let launch = "Starting the task is taking longer than expected. It will appear in Tasks when ready."
     #expect(AtlasIssue(launch).message == launch)
     // A refused request was never sent, so it must not promise to finish.
     let refused = AtlasIssue("Too many pending runtime requests").message
-    #expect(refused.contains("didn’t accept") && !refused.contains("will finish"))
+    #expect(refused.contains("Try again") && !refused.contains("will finish"))
     #expect(AtlasIssue("The runtime hasn’t responded for 120 seconds. Connection closed; workspaces retained.").message.contains("stopped responding"))
     #expect(AtlasIssue("Runtime is disconnected. Restart Noon to reconnect.").message.contains("lost its connection"))
     #expect(AtlasIssue("Noon isn’t connected to its task service yet.").message.contains("still connecting"))
@@ -40,7 +40,7 @@ import Testing
     let settings = ArchitectureSettings(.object(["read_everything": .bool(false), "limits": .object([
         "default": .object(["max_files": .number(50_000), "max_kept_file_bytes": .number(1_048_576), "max_kept_bytes": .number(67_108_864)]),
         "everything": .object(["max_files": .number(250_000), "max_kept_file_bytes": .number(8_388_608), "max_kept_bytes": .number(268_435_456)])])]))!
-    #expect(ArchitectureCoverageText.readingDetail(settings) == "Automatically reads repository files, up to 50,000 files and 64 MB of text, with up to 1 MB per file. Ignored files stay excluded.")
+    #expect(ArchitectureCoverageText.readingDetail(settings) == "Reads up to 50,000 files and 64 MB of text, 1 MB per file. Ignored files are skipped.")
     let cost = ArchitectureRunCost(.object(["milliseconds": .number(4_250), "peak_memory_bytes": .number(83_886_080), "profile": .string("everything")]))!
     #expect(ArchitectureCoverageText.lastRun(cost) == "Last full map: 4.2 s, 80 MB of memory")
     // A damaged record is left out rather than trapping.
@@ -56,7 +56,7 @@ import Testing
     #expect(AtlasIssue("project needs an initial Git commit: Git: fatal: Needed a single revision").message.contains("no commits yet"))
     #expect(AtlasIssue("Repository inspection 'session.changes' timed out; waiting for its response. Terminal controls remain available.").message.contains("taking longer than expected"))
     #expect(AtlasIssue("Runtime is disconnected. Click Reconnect.").message.contains("Click Reconnect"))
-    #expect(ArchitectureMapStatus.readFailed("Runtime is disconnected. Click Reconnect.").message == "Couldn’t refresh the map: Noon lost its connection to its task service. Showing the last map.")
+    #expect(ArchitectureMapStatus.readFailed("Runtime is disconnected. Click Reconnect.").message == "Couldn’t refresh the map: Noon lost its connection. Showing the last map.")
     // The runtime's real timeout strings get neutral advice wherever they appear.
     let gitTimeout = AtlasIssue("Git inspection timed out; refresh to try again").message
     #expect(gitTimeout.contains("Reading the repository took too long") && !gitTimeout.contains("map"))
@@ -65,7 +65,7 @@ import Testing
     // A broken task workspace isn't the add-a-folder case.
     let broken = "Git: fatal: not a git repository: /w/.git/worktrees/x"
     #expect(AtlasIssue(broken).message == broken)
-    #expect(WorkspaceInspectionText.kind(.materialized) == "Needs reconciling" && WorkspaceInspectionText.kind(.retained) == "Verified")
+    #expect(WorkspaceInspectionText.kind(.materialized) == "Needs a check" && WorkspaceInspectionText.kind(.retained) == "Verified")
     #expect(ArchitectureCoverageText.contextKind(.compose) == "Docker Compose")
     #expect(ArchitectureProjection.kindLabel(.sourceGroup) == "Folder")
 }
@@ -75,18 +75,17 @@ import Testing
     #expect(WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).hasPrefix("Ready to clean up"))
     #expect(!WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).contains("does not authorize"))
     #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "unmerged_commits", target: target).contains("merged into main"))
-    // CL1: ignored build output no longer keeps a workspace; say so where people would wonder.
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "workspace_dirty", target: target).contains("Ignored files such as build output don’t stop cleanup"))
+    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "workspace_dirty", target: target).contains("uncommitted changes"))
     // Untracked folders may be the agent's uncommitted work: commit first, then delete the rest.
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "untracked_content", target: target).contains("Commit and merge anything you want to keep"))
+    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "untracked_content", target: target).contains("Commit or delete them"))
     let links = WorkspaceCleanupText.explanation(kind: .refused, reason: "filesystem_uncertain", target: target)
-    // Dependency folders can be deleted; a project that tracks links needs the manual step.
-    #expect(links.contains("node_modules") && links.contains("tracks symbolic links") && links.contains("git worktree unlock"))
+    // A workspace holding links needs the manual step.
+    #expect(links.contains("links") && links.contains("git worktree unlock"))
     // Atlas's lock makes a plain remove fail, and Git then suggests forcing; never suggest that.
     let manual = WorkspaceCleanupText.explanation(kind: .refused, reason: "nested_repository", target: target)
-    #expect(manual.contains("git worktree unlock") && manual.contains("never with --force"))
+    #expect(manual.contains("git worktree unlock") && manual.contains("without --force"))
     // Not a refusal: the branch may not exist (a master repository) or the folder is gone.
-    #expect(WorkspaceCleanupText.explanation(kind: .unavailable, reason: "evidence_unavailable", target: "refs/heads/main").contains("main or master"))
+    #expect(WorkspaceCleanupText.explanation(kind: .unavailable, reason: "evidence_unavailable", target: "refs/heads/main").contains("“main” is a branch"))
     // Every refusal the runtime sends has its own explanation.
     for reason in ["unmerged_commits", "workspace_dirty", "untracked_content", "content_uncertain", "git_operation", "operation_busy",
                    "target_invalid", "cleanup_intent_present", "content_filter", "baseline_conflict", "index_uncertain",
@@ -141,7 +140,7 @@ import Testing
 /// PL25: a computer's Git older than Noon supports is named with its version.
 @Test func aGitOlderThanNoonSupportsIsNamed() {
     let old = GitStatus(available: false, version: "git version 2.34.1", reason: "git_too_old", minimum: "2.39")
-    #expect(AgentLaunch.gitProblem(old) == "This computer’s Git is 2.34.1; Noon needs Git 2.39 or later. Update Git there, then click Rescan.")
+    #expect(AgentLaunch.gitProblem(old) == "This computer has Git 2.34.1; Noon needs 2.39 or later. Update Git, then click Rescan.")
     #expect(ProjectSetupText.gitUnavailable("git_too_old").contains("2.39 or later"))
 }
 

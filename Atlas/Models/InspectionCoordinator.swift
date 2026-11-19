@@ -381,7 +381,7 @@ final class InspectionCoordinator: ObservableObject {
 
     func architectureEvidence(projectID: String, publicationID: String, entityID: String? = nil,
                               relationID: String? = nil) async throws -> [ArchitectureEvidenceItem] {
-        guard let client else { throw RuntimeFailure("Noon isn’t connected to its task service yet.") }
+        guard let client else { throw RuntimeFailure("Noon is still connecting. Try again in a moment.") }
         return try await client.architectureEvidence(projectID: projectID, publicationID: publicationID, relationID: relationID,
                                                      entityID: entityID, limit: 30).items
     }
@@ -749,7 +749,7 @@ final class InspectionCoordinator: ObservableObject {
         guard integrationAvailable, let session = sessions.first(where: { $0.id == sessionID }), session.state != .preparing else { return }
         queue.enqueue(.integration(sessionID), projectID: session.projectID, priority: .selected, force: true)
         if queue.contains(.integration(sessionID)) { reviews.beginIntegration(sessionID: sessionID) }
-        else { reviews.failIntegration(sessionID: sessionID, error: RuntimeFailure("Inspection queue is full. Try again shortly.")) }
+        else { reviews.failIntegration(sessionID: sessionID, error: RuntimeFailure("Noon is busy. Try again in a moment.")) }
     }
     func isCheckingIntegration(sessionID: String) -> Bool { queue.contains(.integration(sessionID)) }
     func setExpandedAreas(_ areas: Set<String>, projectID: String) {
@@ -1162,10 +1162,10 @@ final class InspectionCoordinator: ObservableObject {
             switch key {
             case .graph(let id):
                 let graph = try reply.graph?.get() ?? json.decode(ProjectGraphSnapshot.self)
-                guard graph.projectID == id else { throw RuntimeFailure("Graph returned a different project identity.") }
-                guard cost <= graphByteLimit - min(6144, graphByteLimit / 8) else { throw RuntimeFailure("Graph exceeds the application cache budget.") }
+                guard graph.projectID == id else { throw RuntimeFailure("Couldn’t load this project’s map. Try again.") }
+                guard cost <= graphByteLimit - min(6144, graphByteLimit / 8) else { throw RuntimeFailure("This project’s map is too large to show.") }
                 let oldRevision = graphs[id]?.snapshot?.revision
-                let staleError = graph.indexState?.state == "stale" ? (graph.indexState?.error ?? "Index refresh failed; showing the last successful graph.") : nil
+                let staleError = graph.indexState?.state == "stale" ? (graph.indexState?.error ?? "Couldn’t update the map. Showing the last one.") : nil
                 graphs[id] = GraphCacheState(snapshot: graph, error: staleError, cost: cost, errorCost: staleError.map { $0.utf8.count * 3 } ?? 0)
                 if oldRevision != graph.revision {
                     memberships[id] = ProjectMembership(revision: graph.revision)
@@ -1189,7 +1189,7 @@ final class InspectionCoordinator: ObservableObject {
             case .changes(let id):
                 finalRefreshIDs.remove(id)
                 let value = try reply.changes?.get() ?? json.decode(WorkspaceChanges.self)
-                guard cost + reviews.snapshot(sessionID: id).diffCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Workspace review exceeds the application cache budget.") }
+                guard cost + reviews.snapshot(sessionID: id).diffCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("This task’s changes are too large to show here.") }
                 try reviews.publishChanges(value, sessionID: id, cost: cost)
                 if selectedSessionID == id, !value.files.contains(where: { $0.id == workspace.state.selectedFileBySessionID[id] }) {
                     workspace.setSelectedFile(value.files.first?.id, sessionID: id)
@@ -1199,13 +1199,13 @@ final class InspectionCoordinator: ObservableObject {
                 if selectedSessionID == id, reviews.previewMode == .file, wantedFiles() != selectedFiles { syncSelection() }
             case .diff(let id, let fileID):
                 let value = try reply.diff?.get() ?? json.decode(FileDiff.self)
-                guard cost + reviews.snapshot(sessionID: id).changesCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Diff exceeds the application cache budget.") }
+                guard cost + reviews.snapshot(sessionID: id).changesCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("This change is too large to show here.") }
                 try reviews.publishDiff(value, sessionID: id, fileID: fileID, cost: cost, highlights: reply.diffHighlights)
             case .patch(let id, let fileID): try publishPatch(reply, key: ReviewFileKey(sessionID: id, fileID: fileID))
             case .integration(let id):
                 let value = try reply.integration?.get() ?? json.decode(IntegrationPreflight.self)
                 let other = reviews.snapshot(sessionID: id).changesCost + reviews.snapshot(sessionID: id).diffCost
-                guard cost + other <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Integration check exceeds the application cache budget.") }
+                guard cost + other <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("The merge check is too large to show here.") }
                 try reviews.publishIntegration(value, sessionID: id, cost: cost)
             case .evidence(let key):
                 try publishEvidence(reply.evidence?.get() ?? json.decode(GraphEvidencePage.self), key: key, cost: cost)
@@ -1403,7 +1403,7 @@ final class InspectionCoordinator: ObservableObject {
     private func publishEvidence(_ page: GraphEvidencePage, key: GraphEvidenceKey, cost: Int) throws {
         guard evidenceMatches(key), var value = evidence, page.projectID == key.projectID,
               page.revision == key.revision, page.edgeID == key.edgeID, key.cursor == value.nextCursor else {
-            throw RuntimeFailure("The connection's details changed while loading. Try again.")
+            throw RuntimeFailure("This connection changed while loading. Try again.")
         }
         guard page.evidence.count <= 200, page.totalCount >= page.evidence.count,
               value.records.count + page.evidence.count <= page.totalCount,
@@ -1411,18 +1411,18 @@ final class InspectionCoordinator: ObservableObject {
               Set(page.evidence.map(\.id)).count == page.evidence.count,
               Set(value.records.map(\.id)).isDisjoint(with: Set(page.evidence.map(\.id))),
               page.evidence.allSatisfy({ $0.sourceFileID.hasPrefix("file:\(key.projectID):") && $0.targetFileID.hasPrefix("file:\(key.projectID):") }) else {
-            throw RuntimeFailure("Noon couldn't read the connection's details. Try again.")
+            throw RuntimeFailure("Couldn’t read this connection. Try again.")
         }
         guard value.records.count + page.evidence.count <= 2000, value.cost + cost <= 2 * 1024 * 1024 - 6144 else {
-            throw RuntimeFailure("Too many places to list here. Choose a narrower connection to see them.")
+            throw RuntimeFailure("Too many places to list. Choose a narrower connection.")
         }
         if let next = page.nextCursor {
             guard !page.evidence.isEmpty, next != key.cursor, !value.seenCursors.contains(next) else {
-                throw RuntimeFailure("Noon couldn't read the rest of the connection's details. Try again.")
+                throw RuntimeFailure("Couldn’t read all of this connection. Try again.")
             }
             value.seenCursors.insert(next)
         } else if value.records.count + page.evidence.count != page.totalCount {
-            throw RuntimeFailure("Noon couldn't read all of the connection's details. Try again.")
+            throw RuntimeFailure("Couldn’t read all of this connection. Try again.")
         }
         value.records.append(contentsOf: page.evidence); value.total = page.totalCount
         value.nextCursor = page.nextCursor; value.loaded = true; value.error = nil; value.cost += cost
@@ -1431,32 +1431,32 @@ final class InspectionCoordinator: ObservableObject {
 
     private func publishPage(_ page: GraphFilesPage, key: GraphPageKey, cost: Int) throws {
         guard page.projectID == key.projectID, page.revision == key.revision, page.areaID == key.areaID,
-              graphs[key.projectID]?.snapshot?.revision == key.revision else { throw RuntimeFailure("The area's files changed while loading. Try again.") }
+              graphs[key.projectID]?.snapshot?.revision == key.revision else { throw RuntimeFailure("These files changed while loading. Try again.") }
         var membership = memberships[key.projectID] ?? ProjectMembership(revision: key.revision)
         let previousErrorCost = (membership.errors[key.areaID]?.utf8.count ?? 0) * 3
         guard page.files.count <= 200, page.totalCount <= 50_000, page.totalCount >= page.files.count,
               membership.cost - previousErrorCost + cost <= projectMembershipByteLimit else {
-            membership.limitError = "Too many files to place now; edits Noon can't place show under the workspace."
+            membership.limitError = "Too many files to place. Some edits show under the workspace."
             memberships[key.projectID] = membership
             return
         }
         if let cursor = page.nextCursor, membership.seenCursors[key.areaID, default: []].contains(cursor) {
-            throw RuntimeFailure("Noon couldn't read the rest of the area's files. Try again.")
+            throw RuntimeFailure("Couldn’t read all of these files. Try again.")
         }
         let existing = membership.filesByArea[key.areaID] ?? []
         guard Set(existing.map(\.id)).isDisjoint(with: Set(page.files.map(\.id))),
               Set(page.files.map(\.id)).count == page.files.count,
               page.files.allSatisfy({ $0.id.hasPrefix("file:\(key.projectID):") }),
-              existing.count + page.files.count <= page.totalCount else { throw RuntimeFailure("Noon couldn't read the area's files. Try again.") }
+              existing.count + page.files.count <= page.totalCount else { throw RuntimeFailure("Couldn’t read these files. Try again.") }
         membership.filesByArea[key.areaID, default: []].append(contentsOf: page.files)
         membership.cost = membership.cost - previousErrorCost + cost
         membership.startedAreas.insert(key.areaID); membership.errors[key.areaID] = nil
         if let cursor = page.nextCursor {
-            guard !page.files.isEmpty else { throw RuntimeFailure("Noon couldn't read the rest of the area's files. Try again.") }
+            guard !page.files.isEmpty else { throw RuntimeFailure("Couldn’t read all of these files. Try again.") }
             membership.nextCursors[key.areaID] = cursor
             membership.seenCursors[key.areaID, default: []].insert(cursor)
         } else {
-            guard existing.count + page.files.count == page.totalCount else { throw RuntimeFailure("Noon couldn't read all of the area's files. Try again.") }
+            guard existing.count + page.files.count == page.totalCount else { throw RuntimeFailure("Couldn’t read all of these files. Try again.") }
             membership.nextCursors[key.areaID] = nil; membership.completeAreas.insert(key.areaID)
         }
         memberships[key.projectID] = membership
@@ -1492,7 +1492,7 @@ final class InspectionCoordinator: ObservableObject {
             if cost <= projectMembershipByteLimit {
                 membership.errors[page.areaID] = message; membership.cost = cost
             } else {
-                membership.limitError = "Too many files to place now; edits Noon can't place show under the workspace."
+                membership.limitError = "Too many files to place. Some edits show under the workspace."
             }
             memberships[page.projectID] = membership
         case .architecture(let id):

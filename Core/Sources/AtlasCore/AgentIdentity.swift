@@ -98,7 +98,7 @@ public struct AgentRoster: Equatable, Sendable {
 public enum AgentIdentityStorageError: Error, LocalizedError {
     case invalidFile
     public var errorDescription: String? {
-        "Noon couldn’t read its saved agent names, so agents were numbered again. The old file was kept beside the new one."
+        "Noon couldn’t read its saved agent names, so agents were renumbered."
     }
 }
 

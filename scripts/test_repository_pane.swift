@@ -659,7 +659,7 @@ private struct Hosted {
 /// The confirmation shows the command the runtime will run and what Push never does.
 @MainActor private func confirmations() throws {
     let cases: [(RepositoryConfirmation, RepositoryStatus, [String], String)] = [
-        (.push, status(), ["git push origin refs/heads/main:refs/heads/main", "Pushes only main; never forced.", RepositoryText.pushNote,
+        (.push, status(), ["git push origin refs/heads/main:refs/heads/main", "Pushes only main.", RepositoryText.pushNote,
                           "origin/main has 1 commit main doesn’t"], "Push"),
         (.push, status(upstream: nil), ["git push --set-upstream origin main", "origin/main (new; becomes its upstream)"], "Publish"),
         (.pull, status(), ["git fetch --prune origin && git merge --ff-only origin/main", RepositoryText.pullNote], "Pull"),

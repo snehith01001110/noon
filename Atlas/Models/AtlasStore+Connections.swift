@@ -50,7 +50,7 @@ import Foundation
                     (executable, directory, importPreferences) = (location.executable, location.directory, false)
                 } else {
                     guard let bundled = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
-                        throw RuntimeFailure("Noon is missing a part it needs to run tasks. Reinstall Noon from the download.")
+                        throw RuntimeFailure("Noon is missing a part it needs. Reinstall Noon.")
                     }
                     let configuration = try AtlasLaunchConfiguration.resolve(
                         bundleIdentifier: Bundle.main.bundleIdentifier,

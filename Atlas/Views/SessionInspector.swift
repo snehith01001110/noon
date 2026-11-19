@@ -32,14 +32,6 @@ struct SessionInspector: View {
     static let agentColumns = 80
     @State private var terminalColumns: Int?
 
-    /// UI6: under 80 columns, one muted line says how to get a wider terminal.
-    private func narrowTerminalHint(_ columns: Int) -> some View {
-        Text("\(columns) columns: agents draw for 80. Focus Details (⌘⇧Return) for a wider terminal.")
-            .font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
-            .padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.xs).frame(maxWidth: .infinity, alignment: .leading)
-            .background(AtlasTheme.background)
-    }
-
     /// XP9: which project's changes show: the task's own, or one of its copies'.
     private func changesSwitcher(_ session: SessionRecord) -> some View {
         let records = [session] + copies
@@ -70,9 +62,6 @@ struct SessionInspector: View {
                             generation: session.resumes ?? 0, onColumns: { terminalColumns = $0 })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(AtlasTheme.Space.m).background(AtlasTheme.background)
-                        if let columns = terminalColumns, columns < Self.agentColumns, !store.workspace.inspectorExpanded {
-                            narrowTerminalHint(columns)
-                        }
                     } else { ProgressView(store.connectionMessage(forSession: sessionID)).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 } else {
                     // Rebuilt per task (SP5's decision): its confirmations (Discard…, Merge…)
@@ -85,7 +74,7 @@ struct SessionInspector: View {
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 statusBar(session)
             } else {
-                EmptyState(icon: "terminal", title: "Task unavailable", detail: "Choose a task from the Tasks list.")
+                EmptyState(icon: "terminal", title: "No task selected", detail: "Choose a task from the list.")
             }
         }.background(AtlasTheme.sidebar)
             // SP5: one inspector for every task (ContentView keys it by kind, not by task)
@@ -98,7 +87,7 @@ struct SessionInspector: View {
     }
 
     private func header(_ session: SessionRecord) -> some View {
-        InspectorHeader(expanded: store.workspace.inspectorExpanded, focusHelp: "Focus task details (⌘⇧Return)", hideLabel: "Hide task details",
+        InspectorHeader(expanded: store.workspace.inspectorExpanded, focusHelp: "Expand (⌘⇧Return)", hideLabel: "Close",
                         toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
                         hide: { store.workspace.hideDetails() }) {
             AgentNameField(sessionID: session.id).id(session.id)
@@ -182,7 +171,7 @@ struct SessionInspector: View {
         }
         if session.awaitsUser {
             SessionBanner(symbol: "hand.raised.fill", color: AtlasTheme.amber,
-                          text: "\(session.provider) is waiting for your \(session.agentState == "approval" ? "approval" : "answer"). Reply in the terminal.",
+                          text: "\(session.provider) needs your \(session.agentState == "approval" ? "approval" : "answer") in the terminal.",
                           action: tab == .terminal ? nil : ("Show Terminal", { store.focusTerminal(sessionID: sessionID) }))
         }
         if session.canResume {
@@ -200,12 +189,7 @@ struct SessionInspector: View {
         }
         if session.state == .running && session.agentState == "error" {
             SessionBanner(symbol: "exclamationmark.triangle.fill", color: AtlasTheme.danger,
-                          text: "\(session.provider) couldn't complete the request. Follow the error in the terminal to continue.", action: nil)
-        }
-        if !session.state.isActive, tab == .terminal, let count = changedCount, count > 0 {
-            SessionBanner(symbol: "checkmark.circle", color: AtlasTheme.muted,
-                          text: "\(count) \(count == 1 ? "file" : "files") changed.",
-                          action: ("Show Changes", { store.workspace.setDetailTab(.changes, sessionID: sessionID) }))
+                          text: "\(session.provider) hit an error. See the terminal.", action: nil)
         }
     }
 
@@ -217,24 +201,19 @@ struct SessionInspector: View {
         default: "\(session.provider) exited."
         }
         // PL22: what Stop couldn't end, named.
-        let left = store.agentBoard.leftAfterStop[session.id].map { " Still running after Stop: \($0.joined(separator: ", "))." } ?? ""
-        return "\(why)\(left) Resume to continue its conversation in this workspace."
+        let left = store.agentBoard.leftAfterStop[session.id].map { " Still running: \($0.joined(separator: ", "))." } ?? ""
+        return "\(why)\(left)"
     }
 
     /// The branch, what Atlas observes, and the task's workspace tools.
     private func statusBar(_ session: SessionRecord) -> some View {
-        let observed = session.integration == "claude_hooks" || session.integration == "codex_hooks"
-        return HStack(spacing: AtlasTheme.Space.l) {
+        HStack(spacing: AtlasTheme.Space.l) {
             Label(session.branch, systemImage: "arrow.triangle.branch").lineLimit(1).truncationMode(.middle)
-                .help("Branch \(session.branch)")
+                .help(session.branch)
                 .contextMenu {
                     Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
                 }
             Spacer(minLength: 4)
-            Image(systemName: observed ? "eye" : "eye.slash")
-                .help(observed ? "Noon observes this agent: questions, approvals and finished responses. Answer them in the terminal."
-                      : "This terminal reports process state; agent progress is not observed.")
-                .accessibilityLabel(observed ? "Agent progress observed" : "Agent progress not observed")
             SessionActivityButton(session: session).id(session.id)
             SessionCoordinationButton(session: session).id(session.id + ":coordination")
             if !session.state.isActive && !session.isArchived {
@@ -243,16 +222,9 @@ struct SessionInspector: View {
             if let scope = session.requestedScope { RequestedScopeButton(session: session, scope: scope).id(session.id + ":scope") }
             if let context = session.requestedContext {
                 Image(systemName: "square.stack.3d.up")
-                    .help(context.summary + " (context only; file access is unrestricted)")
+                    .help(context.summary)
                     .accessibilityLabel(context.summary)
             }
-            Menu {
-                Button("Bigger Text") { store.changeTextSize(by: 1) }
-                Button("Smaller Text") { store.changeTextSize(by: -1) }
-                Button("Default Text Size") { store.terminalFontSize = AtlasStore.defaultFontSize }
-            } label: { Image(systemName: "textformat.size") }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("Terminal text size (⌘= and ⌘−)").accessibilityLabel("Terminal text size")
         }
         .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
         .padding(.horizontal, AtlasTheme.Space.l).frame(height: 30)
@@ -260,7 +232,6 @@ struct SessionInspector: View {
 
     private func controls(_ session: SessionRecord) -> some View {
         Menu {
-            Text("This task's branch").help(session.branch)
             if store.isLocalRoot(.session(session.id)) { Button("Open Workspace in Finder") { store.revealRoot(.session(session.id)) } }
             Button("Open in Terminal") { store.openTerminal(root: .session(session.id)) }
             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .session(sessionID)) }
@@ -347,8 +318,8 @@ private struct SessionWorkspaceRecoveryButton: View {
         }
             .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).accessibilityLabel("Inspect workspace")
             .disabled(!recovery.available || snapshot.busy)
-            .help(recovery.available ? "Inspect this stopped task’s workspace without changing files"
-                  : "This copy of Noon can’t inspect workspaces. Reinstall Noon from the download.")
+            .help(recovery.available ? "Check this task’s workspace"
+                  : "This version of Noon can’t check workspaces. Reinstall Noon.")
             .popover(isPresented: $showingInspection, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
                     Text("Workspace inspection").font(.headline)
@@ -369,7 +340,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                         Text(error).font(.caption).foregroundStyle(AtlasTheme.failure)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
-                    Text("As it stands now. Files and task history are kept.")
+                    Text("As it is now.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 300)
@@ -393,7 +364,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
                     Text(captured.explanation).font(.body).fixedSize(horizontal: false, vertical: true)
-                    Text("No agent will start and no files will be removed. Your workspace files, branch and task history will be kept.")
+                    Text("No files are removed and no agent starts.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 } buttons: {
                     Button("Cancel") { recovery.cancelConfirmation() }.keyboardShortcut(.cancelAction)
@@ -427,7 +398,7 @@ private struct SessionActivityButton: View {
             Label("Recent activity", systemImage: activity.notices.isEmpty ? "clock" : "exclamationmark.circle").labelStyle(.iconOnly)
         }.buttonStyle(.plain).foregroundStyle(activity.notices.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
             .accessibilityLabel("Recent activity")
-            .help("Inspect the agent’s observed activity and Git changes for this task")
+            .help("Recent activity")
             .popover(isPresented: $showingActivity, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                     Text("Recent activity").font(.headline)
@@ -438,12 +409,12 @@ private struct SessionActivityButton: View {
                     }
                     Text(activity.gitStatusSummary).font(.caption)
                     Text(activity.gitCommandSummary).font(.caption)
-                    Text("The activity Noon kept. It doesn't describe every file in the workspace; Changes compares with the task’s starting commit.")
+                    Text("The latest reads and edits. Changes has every edit.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
                     ForEach(activity.notices, id: \.self) { Text($0).font(.caption).foregroundStyle(AtlasTheme.amber) }
                     Divider()
                     if activity.rows.isEmpty {
-                        Text("No agent or Git activity recorded.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                        Text("No activity yet.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
@@ -484,7 +455,7 @@ private struct RequestedScopeButton: View {
             .popover(isPresented: $showing) {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
                     Text("Requested areas").font(.headline)
-                    Text("Context saved when the task was created. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                    Text("Chosen when the task started.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     // Marked only once the current area graph is loaded (read while this shows).
                     let graph = store.inspections(forSession: session.id).graphs[session.projectID]?.snapshot
                     let missing = graph == nil ? [] : scope.missingAreaIDs(in: graph)
@@ -492,10 +463,10 @@ private struct RequestedScopeButton: View {
                         Label(area.name + (missing.contains(area.id) ? " · unavailable in current map" : ""), systemImage: "scope").font(.caption)
                     }
                     if let prompt = session.effectivePrompt {
-                        DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled) }.frame(maxHeight: 120) }
+                        DisclosureGroup("Instructions") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled) }.frame(maxHeight: 120) }
                     } else if session.instructionsTruncated == true, session.integration != nil {
-                        Text("These instructions are too long to show here; the agent received them in full.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                    } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
+                        Text("Too long to show here. The agent received them in full.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                    } else { Text("Typed in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                     Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
                 }.padding(AtlasTheme.Space.xl).frame(width: 340)
                 .task { await store.inspections(forSession: session.id).holdGraph(projectID: session.projectID) }
@@ -597,8 +568,8 @@ private struct SessionCoordinationPanel: View {
                     }
                 }
                 Text(coordination?.forecastStale == true
-                     ? "The tasks changed since: updating the forecasts."
-                     : "Forecasts merge each task's uncommitted changes as they are now. They are predictions, not a merge verdict.")
+                     ? "Updating…"
+                     : "A prediction from each task’s current changes.")
                     .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
             .padding(AtlasTheme.Space.l)

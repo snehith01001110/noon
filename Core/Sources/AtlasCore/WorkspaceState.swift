@@ -234,7 +234,7 @@ public enum WorkspaceQueries {
 
     public static func projectRemovalBlockReason(_ projectID: String, draftProjectIDs: [String], sessions: [SessionRecord]) -> String? {
         projectSessions(projectID, in: sessions).contains { $0.state.isActive }
-            ? "This project has running tasks. Stop or remove them before removing the project." : nil
+            ? "This project has running tasks. Stop them first." : nil
     }
 
     public static func selectedSession(_ selection: WorkspaceSelection, in sessions: [SessionRecord]) -> SessionRecord? {

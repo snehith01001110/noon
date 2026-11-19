@@ -119,7 +119,6 @@ struct WholeMapLineCard: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
             Text(card.title).font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(2)
             Text(card.detail).font(.caption).foregroundStyle(AtlasTheme.muted)
-            Text("Imports between these two, both ways").font(.caption2).foregroundStyle(AtlasTheme.muted)
         }
         .modifier(MapHoverCardChrome(width: Self.width))
         .accessibilityHidden(true)

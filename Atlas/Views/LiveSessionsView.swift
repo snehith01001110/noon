@@ -43,11 +43,11 @@ struct LaunchSessionView: View {
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let scope = draft.requestedScope {
                 Text(scope.summary).font(.caption).foregroundStyle(AtlasTheme.muted)
-                Text("Target areas are context; file access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                Text("Sent as context. The agent can still edit any file.").font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if let context = draft.requestedContext {
                 Text(context.summary).font(.caption).foregroundStyle(AtlasTheme.muted)
-                Text("Selected systems are context; file access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                Text("Sent as context. The agent can still edit any file.").font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if store.projectsNeedingConfirmation.contains(draft.projectID) { ProjectFolderConfirmation(projectID: draft.projectID) }
             Picker("Installed agent", selection: $provider) {
@@ -59,30 +59,30 @@ struct LaunchSessionView: View {
             Button(connection.rescanning ? "Rescanning…" : "Rescan for Agents") { connection.rescanTools() }
                 .controlSize(.small).disabled(connection.rescanning || !connection.ready)
             if provider == "Claude Code" && !advanced {
-                Toggle("Send task instructions and observe Claude status", isOn: $observeClaude)
+                Toggle("Send instructions and show Claude’s status", isOn: $observeClaude)
             }
             if provider == "Codex" && !advanced && (codexSupported || codexTerminalSupported) {
-                Toggle(codexSupported ? "Send task instructions and observe Codex status" : "Send task instructions to Codex", isOn: $observeCodex)
+                Toggle(codexSupported ? "Send instructions and show Codex’s status" : "Send instructions to Codex", isOn: $observeCodex)
             }
-            DisclosureGroup("Advanced launch options", isExpanded: $advanced) {
-                TextField("Absolute executable path", text: $program)
-                TextField("Arguments, as you'd type them after the command", text: $arguments)
+            DisclosureGroup("Advanced options", isExpanded: $advanced) {
+                TextField("Program path, such as /bin/zsh", text: $program)
+                TextField("Arguments", text: $arguments)
                     .font(.system(.body, design: .monospaced))
             }
             if usesCodexTerminal {
-                Text("Noon sends this task to Codex in a new isolated workspace. Reply to questions and approvals in the terminal. Structured activity is unavailable for this version; Noon reports process status. Your existing login and permission settings are used.")
+                Text("Runs Codex in a new workspace, with your login and settings. Answer its questions in the terminal.")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             } else if !usesCodexObservation {
-                Text(usesClaudeObservation ? "Noon sends this task to Claude in a new isolated workspace and observes questions, approvals, and finished responses. Your existing login and permission settings are used." : "Noon opens this command in a new isolated workspace. Enter your instructions in its terminal. Advanced launches report process status only.")
+                Text(usesClaudeObservation ? "Runs Claude Code in a new workspace, with your login and settings." : "Opens this command in a new workspace. Type your instructions in its terminal.")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if usesCodexObservation {
-                Text("Noon sends this task to Codex. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they only tell Noon what Codex is doing), and later tasks won’t ask again. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
+                Text("Runs Codex in a new workspace, with your login and settings. The first time, Codex says “Hooks need review”: trust Noon’s hooks so Noon can show what Codex is doing.")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),
                let prompt = (try? ArchitectureTaskContext.effectivePrompt(instructions: draft.title, scope: draft.requestedScope, context: draft.requestedContext)) ?? nil {
-                DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
+                DisclosureGroup("Instructions for the agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
             } else if draft.title.trimmingCharacters(in: .whitespacesAndNewlines) != draft.headline {
                 // The heading shows the first line; the rest is here.
                 DisclosureGroup("Instructions") { ScrollView { Text(draft.title).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
@@ -97,7 +97,7 @@ struct LaunchSessionView: View {
                 error = nil; store.runtimeError = nil
                 do {
                     let args = try AgentOptions.words(arguments)
-                    guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
+                    guard program.hasPrefix("/") else { throw RuntimeFailure("Enter the program’s full path, starting with /.") }
                     store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal, onStarted: { dismiss() })
                 } catch { self.error = error.localizedDescription }
             }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!connection.ready || store.busy || program.isEmpty)
@@ -157,13 +157,13 @@ final class WorkspaceCleanupModel: ObservableObject {
         items = sessions.sorted { $0.createdAt > $1.createdAt }.map {
             WorkspaceCleanupItem(id: $0.id, state: $0.state.isActive ? .running : .checking)
         }
-        guard let client else { notice = "Noon isn’t connected. Reopen this window once it is."; return }
+        guard let client else { notice = "Noon isn’t connected. Reopen this window when it is."; return }
         loading?.cancel()
         loading = Task {
             canDeleteHistory = await client.supportsTaskDeletion()
             canFinish = await client.supportsCleanupFinish()
             guard await client.supportsFullWorkspaceCleanup() else {
-                notice = "This copy of Noon can’t clean workspaces. Reinstall Noon from the download."; return
+                notice = "This version of Noon can’t clean up workspaces. Reinstall Noon."; return
             }
             for id in items.filter({ $0.state == .checking }).map(\.id) {
                 guard generation == token, !Task.isCancelled else { return }
@@ -246,7 +246,7 @@ final class WorkspaceCleanupModel: ObservableObject {
                     if case .number(let bytes) = result["removed_file_bytes"], bytes > 0 { freed += UInt64(bytes) }
                     set(item.id, .removed(result["message"].string ?? "Workspace removed."))
                 case "completed": set(item.id, .removed("Workspace removed."))
-                default: set(item.id, .interrupted(result["message"].string ?? "Cleanup needs attention; remaining files are kept."))
+                default: set(item.id, .interrupted(result["message"].string ?? "Cleanup didn’t finish. The remaining files are kept."))
                 }
             } catch {
                 set(item.id, .failed(error.localizedDescription))
@@ -260,7 +260,7 @@ final class WorkspaceCleanupModel: ObservableObject {
     /// gone, forgets its Git registration and merged branch. Nothing is deleted.
     func finishInterrupted(_ id: String, client: RuntimeClient) async {
         working = true; defer { working = false; progress = nil }
-        progress = "Finishing the interrupted cleanup…"
+        progress = "Finishing cleanup…"
         set(id, .cleaning)
         do {
             let result = try await retrying {
@@ -268,7 +268,7 @@ final class WorkspaceCleanupModel: ObservableObject {
             }
             switch result["kind"].string {
             case "readmitted":
-                notice = "The workspace is kept again, with its files from its last commit."
+                notice = "The workspace is restored from its last commit."
                 await check(id, target: nil, client: client)
             default: set(id, .removed(result["message"].string ?? "Workspace removed."))
             }
@@ -355,7 +355,7 @@ struct WorkspaceCleanupView: View {
                     // PL13: what freed itself (30 days).
                     FreedAutomaticallyList(model: store.autoFree)
                     if runningCount > 0 {
-                        Text("\(runningCount) task\(runningCount == 1 ? " is" : "s are") still running and kept until \(runningCount == 1 ? "it stops" : "they stop").")
+                        Text("\(runningCount) running task\(runningCount == 1 ? " is" : "s are") kept until stopped.")
                             .font(.caption).foregroundStyle(AtlasTheme.muted)
                     }
                 }.frame(width: 340)
@@ -385,17 +385,16 @@ struct WorkspaceCleanupView: View {
             Button("Delete History", role: .destructive) { if let client = (connection.ready ? connection.client : nil) { Task { await model.deleteHistory(ids, client: client) } } }
             Button("Cancel", role: .cancel) { }
         } message: { ids in
-            Text("This permanently deletes the record of \(ids.count == 1 ? "this task" : "\(ids.count) tasks"): its title, terminal output and activity. It can’t be undone. Their workspaces are already gone.")
+            Text("\(ids.count == 1 ? "This task’s" : "These \(ids.count) tasks’") title, terminal output and activity will be deleted. You can’t undo this.")
         }
         .alert("Check \(pendingSetup?.count ?? 0) older task\(pendingSetup?.count == 1 ? "" : "s")?",
                isPresented: Binding(get: { pendingSetup != nil }, set: { if !$0 { pendingSetup = nil } }), presenting: pendingSetup) { selected in
             Button("Check") { if let client = (connection.ready ? connection.client : nil) { Task { await model.setUpOlder(selected, client: client) } } }
             Button("Cancel", role: .cancel) { }
         } message: { selected in
-            Text("Tasks from an older version of Noon need their ownership recorded before cleanup can check them:\n" +
+            Text((selected.count == 1 ? "This task is from an older version of Noon. Check it" : "These tasks are from an older version of Noon. Check them") + " before cleaning up:\n" +
                  selected.prefix(6).map { item in "• " + (store.record(item.id)?.headline ?? "Task") }.joined(separator: "\n") +
-                 (selected.count > 6 ? "\nand \(selected.count - 6) more" : "") +
-                 "\n\nNothing is deleted and no agent starts; files, branches and history are kept.")
+                 (selected.count > 6 ? "\nand \(selected.count - 6) more" : ""))
         }
     }
 
@@ -408,7 +407,7 @@ struct WorkspaceCleanupView: View {
                 : "\(summary.sizeText.prefix(1).uppercased() + summary.sizeText.dropFirst()) can be freed"
         }
         if model.checking { return "Checking workspaces…" }
-        return model.items.isEmpty ? "No stored workspaces" : "Nothing to free right now"
+        return model.items.isEmpty ? "No workspaces" : "Nothing to free right now"
     }
 
     /// No size to show: unmeasured, or only unfinished cleanups (no files left).
@@ -418,10 +417,10 @@ struct WorkspaceCleanupView: View {
         let checking = checkingRows.count
         let still = checking > 0 ? " Checking \(checking) more…" : ""
         if summary.count > 0 {
-            return "\(summary.count) finished task\(summary.count == 1 ? "’s" : "s’") work is merged. Uncommitted or unmerged work is never deleted." + still
+            return "Only workspaces whose work is merged are freed." + still
         }
-        if checking > 0 { return "Noon checks each finished task. Uncommitted or unmerged work is never deleted." }
-        return "Workspaces are kept while their agent runs or while they hold uncommitted or unmerged work."
+        if checking > 0 { return "Only workspaces whose work is merged are freed." }
+        return "Workspaces are kept while their agent runs or their work isn’t merged."
     }
 
     private var freeTitle: String {
@@ -474,14 +473,13 @@ struct WorkspaceCleanupView: View {
         let previews = selected.compactMap { item -> WorkspaceCleanupPreview? in if case .ready(let preview) = item.state { preview } else { nil } }
         let alert = NSAlert()
         alert.messageText = chosen.unknownSizes == chosen.count || chosen.bytes == 0 ? "Clean up \(chosen.count) workspace\(chosen.count == 1 ? "" : "s")?" : "Free \(chosen.sizeText)?"
-        alert.informativeText = "This permanently deletes \(chosen.count) finished workspace\(chosen.count == 1 ? "" : "s")"
-            + (WorkspaceCleanupFormat.ignoredList(previews).map { ", including build output such as \($0)" } ?? "")
-            + ". Their work is merged, so their merged branches are deleted too. There is no recovery copy; task history is kept."
-            + "\n\nClose any editor or terminal open in these folders first."
+        alert.informativeText = "This deletes \(chosen.count) workspace\(chosen.count == 1 ? "" : "s")"
+            + (WorkspaceCleanupFormat.ignoredList(previews).map { ", including build output such as \($0)," } ?? "")
+            + " and \(chosen.count == 1 ? "its merged branch" : "their merged branches"). You can’t undo this."
         let delete = alert.addButton(withTitle: "Delete Workspaces")
         delete.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
-        let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete, title: "Editors and terminals using these folders are closed")
+        let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete, title: "Editors and terminals in these folders are closed")
         guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return }
         Task { await model.cleanAll(selected, client: client) }
     }
@@ -491,9 +489,9 @@ struct WorkspaceCleanupView: View {
         guard let client = (connection.ready ? connection.client : nil) else { return }
         let alert = NSAlert()
         alert.messageText = "Finish the interrupted cleanup?"
-        alert.informativeText = "An earlier cleanup of this workspace stopped while deleting its files:\n\(store.record(item.id)?.workspace ?? "")\n\n"
-            + "If its folder is still there, Noon puts back the files of its last commit that were deleted, without replacing anything, and keeps the workspace; files Git ignores that were deleted don’t come back. You can then clean it up again. "
-            + "If its folder is gone, Noon removes its Git registration and, if its work is merged, its branch. Nothing else is deleted."
+        alert.informativeText = "An earlier cleanup stopped partway:\n\(store.record(item.id)?.workspace ?? "")\n\n"
+            + "If the folder is still there, Noon restores its committed files and keeps the workspace. Deleted ignored files don’t come back. "
+            + "If the folder is gone, Noon forgets the workspace and deletes its branch if merged."
         alert.addButton(withTitle: "Finish Cleanup")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -505,12 +503,12 @@ struct WorkspaceCleanupView: View {
         guard let client = (connection.ready ? connection.client : nil) else { return }
         let alert = NSAlert()
         alert.messageText = "Retry this cleanup?"
-        alert.informativeText = "An earlier cleanup of this workspace stopped before deleting anything, so all of its files are still there:\n\(store.record(item.id)?.workspace ?? "")\n\nRetrying deletes them"
-            + (retriesFullTrace(item) ? ", including files Git ignores such as build output," : "") + " if its work is still merged. There is no recovery copy."
+        alert.informativeText = "An earlier cleanup stopped before deleting anything:\n\(store.record(item.id)?.workspace ?? "")\n\nRetrying deletes its files"
+            + (retriesFullTrace(item) ? ", including build output," : "") + " if its work is still merged. You can’t undo this."
         let delete = alert.addButton(withTitle: "Delete Its Files")
         delete.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
-        let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete, title: "Editors and terminals using this folder are closed")
+        let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete, title: "Editors and terminals in this folder are closed")
         guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return }
         Task { await model.cleanAll([item], client: client) }
     }
@@ -521,10 +519,10 @@ struct WorkspaceCleanupView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 section("Can be freed", freeable)
-                section("Kept", kept, note: "Kept so no work is lost. Select one to see why.")
+                section("Kept", kept, note: "Select one to see why it’s kept.")
                 section("Checking", checkingRows)
                 if model.items.isEmpty || (freeable.isEmpty && kept.isEmpty && checkingRows.isEmpty) {
-                    Text(model.items.isEmpty ? "Noon has no task workspaces stored." : "Every finished workspace is cleaned up.")
+                    Text(model.items.isEmpty ? "No workspaces." : "All finished workspaces are cleaned up.")
                         .font(.callout).foregroundStyle(AtlasTheme.muted).padding(AtlasTheme.Space.m)
                 }
             }
@@ -580,12 +578,12 @@ struct WorkspaceCleanupView: View {
                     Text(session.headline).font(.headline).lineLimit(3)
                     switch item.state {
                     case .checking: ProgressView("Checking this workspace…").controlSize(.small)
-                    case .running: Text("This task’s agent is still running. Its workspace is kept until it stops.")
+                    case .running: Text("The agent is still running. Its workspace is kept until it stops.")
                     case .ready(let preview), .kept(let preview): previewDetail(preview, session: session)
-                    case .needsSetup: Text("This task is from an older version of Noon. Choose Check Older Tasks from the … menu above to record its ownership; then Noon can check whether its workspace can be freed.")
-                    case .resumable: Text("This workspace’s files were removed, but removing its Git registration and branch didn’t finish. Freeing space finishes it.")
+                    case .needsSetup: Text("This task is from an older version of Noon. Choose Check Older Tasks from the … menu.")
+                    case .resumable: Text("Its files are removed, but the cleanup didn’t finish. Free space to finish it.")
                     case .requested:
-                        Text("An earlier cleanup of this workspace stopped before deleting anything. All of its files are still there.")
+                        Text("An earlier cleanup stopped before deleting anything. All its files are still here.")
                         Button("Retry This Cleanup…") { confirmRetry(item) }.disabled(model.working || !connection.ready)
                     case .cleaning: ProgressView("Cleaning up…").controlSize(.small)
                     case .removed(let message):
@@ -594,11 +592,10 @@ struct WorkspaceCleanupView: View {
                             Button("Delete This Task’s History…") { historyDeletion = [item.id] }.disabled(model.working)
                         }
                     case .interrupted(let message):
-                        Text(message.isEmpty ? "An earlier cleanup was interrupted while deleting this workspace’s files. Its remaining files are kept and Noon won’t retry by itself." : message)
-                        Text("Finish Interrupted Cleanup puts the workspace back, or forgets it if its folder is gone.").foregroundStyle(AtlasTheme.muted)
+                        Text(message.isEmpty ? "An earlier cleanup stopped partway. The remaining files are kept." : message)
                         Button("Finish Interrupted Cleanup…") { confirmFinish(item) }
                             .disabled(model.working || !connection.ready || !model.canFinish)
-                    case .attention(let message): Text(message.isEmpty ? "An earlier cleanup was interrupted. Its remaining files are kept and Noon won’t retry by itself." : message)
+                    case .attention(let message): Text(message.isEmpty ? "An earlier cleanup stopped partway. The remaining files are kept." : message)
                     case .failed(let message): Text(AtlasIssue(message).message).textSelection(.enabled)
                     }
                     if case .ready = item.state {} else if case .kept = item.state {} else {
@@ -610,7 +607,7 @@ struct WorkspaceCleanupView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            Text(model.items.isEmpty ? "No stored workspaces." : "Select a workspace to see why it can be freed or is kept.")
+            Text(model.items.isEmpty ? "No workspaces." : "Select a workspace to see details.")
                 .foregroundStyle(AtlasTheme.muted)
         }
     }
@@ -622,7 +619,7 @@ struct WorkspaceCleanupView: View {
         }
         if preview.eligible && !preview.disposable.isEmpty {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-                Text("Also removed: \(WorkspaceCleanupFormat.size(preview.disposableBytes)) of ignored and settings files").font(.callout.weight(.semibold))
+                Text("Also removed: \(WorkspaceCleanupFormat.size(preview.disposableBytes)) of ignored files").font(.callout.weight(.semibold))
                 ForEach(preview.disposable.prefix(8), id: \.path) { entry in
                     Text("\(entry.path) — \(WorkspaceCleanupFormat.size(entry.bytes))").font(.caption.monospaced())
                 }
@@ -639,7 +636,7 @@ struct WorkspaceCleanupView: View {
                         .font(.caption)
                 }
                 HStack {
-                    TextField("Check against another branch, such as main", text: $branch).textFieldStyle(.roundedBorder)
+                    TextField("Another branch, such as main", text: $branch).textFieldStyle(.roundedBorder)
                     Button("Check") {
                         let name = branch.trimmingCharacters(in: .whitespaces)
                         if let client = (connection.ready ? connection.client : nil), !name.isEmpty {
@@ -661,8 +658,8 @@ struct WorkspaceCleanupView: View {
 
     private func targetSource(_ source: String) -> String {
         switch source {
-        case "merged_into": " (the branch Noon merged it into)"
-        case "checked_out": " (the branch the project has checked out)"
+        case "merged_into": " (where Noon merged it)"
+        case "checked_out": " (the project’s current branch)"
         default: ""
         }
     }
@@ -696,7 +693,7 @@ struct RemoveAtlasDataView: View {
             case .ready?, .resumable?: return nil
             default:
                 return (entry.id, entry.folderMissing
-                        ? "its folder was deleted outside Noon, so Noon can’t check its Git registration and branch"
+                        ? "its folder was deleted outside Noon"
                         : reason(state))
             }
         }
@@ -705,14 +702,14 @@ struct RemoveAtlasDataView: View {
 
     var body: some View {
         AtlasSheetLayout("Remove All Noon Data") {
-            Text("This removes everything Noon keeps on this Mac: every task’s workspace and build output, Noon’s records of your projects and tasks, the maps, its settings, and the folder and lock Noon keeps inside each project’s .git. Branches of tasks whose work is merged are deleted. Your project folders and their commits are not touched. Noon quits when it’s done; you can then move the app to the Trash.")
+            Text("Removes all task workspaces, merged task branches, maps, and Noon’s records and settings. Your projects and their commits aren’t changed. Noon quits when done.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Claude Code and Codex keep their own conversation history (in ~/.claude and ~/.codex); Noon doesn’t remove it.")
+            Text("Claude Code and Codex keep their own history.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             if checking {
                 ProgressView(model.items.isEmpty ? "Checking workspaces…" : "Checking \(Plural.count(model.items.count, "workspace"))…").controlSize(.small)
             } else if !blocking.isEmpty {
-                Text("\(blocking.count) task\(blocking.count == 1 ? " keeps" : "s keep") Noon’s data from being removed:").font(.headline)
+                Text("\(blocking.count) task\(blocking.count == 1 ? " blocks" : "s block") removal:").font(.headline)
                 ScrollView {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                         ForEach(blocking, id: \.id) { entry in
@@ -721,10 +718,10 @@ struct RemoveAtlasDataView: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxHeight: 160)
-                Text("Nothing has been removed. Stop running tasks, then merge or discard kept work in Workspace Cleanup.")
+                Text("Nothing was removed. Stop running tasks, then merge or discard their work in Workspace Cleanup.")
                     .font(.callout).foregroundStyle(AtlasTheme.muted)
             } else {
-                Toggle("Editors and terminals using Noon’s workspaces are closed", isOn: $editorsClosed).disabled(erasing)
+                Toggle("Editors and terminals in Noon’s workspaces are closed", isOn: $editorsClosed).disabled(erasing)
             }
             if let progress = model.progress { ProgressView(progress).controlSize(.small) }
             if let unsaved = store.workspace.workbench.eraseRefusal {
@@ -751,7 +748,9 @@ struct RemoveAtlasDataView: View {
             Button("Remove and Quit", role: .destructive) { Task { await erase(selected) } }
             Button("Cancel", role: .cancel) { }
         } message: { selected in
-            Text("\(selected.isEmpty ? "No workspace needs cleaning up. " : "\(selected.count) workspace\(selected.count == 1 ? "" : "s") (\(WorkspaceCleanupSummary(selected).sizeText)) will be cleaned up first. ")Then every record and setting Noon keeps is deleted. There is no recovery copy.")
+            Text((selected.isEmpty ? "All of Noon’s records and settings will be deleted."
+                  : "\(selected.count) workspace\(selected.count == 1 ? "" : "s") (\(WorkspaceCleanupSummary(selected).sizeText)) will be cleaned up, and all of Noon’s records and settings deleted.")
+                 + " You can’t undo this.")
         }
     }
 
@@ -764,7 +763,7 @@ struct RemoveAtlasDataView: View {
         Task {
             do {
                 let check = try await client.request("atlas.erase", params: .object(["check": .bool(true)]), timeout: 60)
-                guard case .array(let rows) = check["pending"] else { throw RuntimeFailure("Unsupported answer; reinstall Noon.") }
+                guard case .array(let rows) = check["pending"] else { throw RuntimeFailure("This version of Noon can’t do this. Reinstall Noon.") }
                 pending = rows.compactMap { row in row["id"].string.map { ($0, row["folder_missing"] == .bool(true)) } }
             } catch {
                 problem = AtlasIssue(error.localizedDescription).message
@@ -776,10 +775,10 @@ struct RemoveAtlasDataView: View {
         switch state {
         case .running?: "still running"
         case .kept(let preview)?: WorkspaceCleanupText.explanation(preview)
-        case .needsSetup?: "from an older version of Noon; use Check Older Tasks in Workspace Cleanup"
-        case .requested?: "an earlier cleanup was interrupted; retry it in Workspace Cleanup"
-        case .interrupted?: "an earlier cleanup was interrupted; finish it in Workspace Cleanup"
-        case .removed?: "cleaned up by an earlier version of Noon, which kept its Git registration"
+        case .needsSetup?: "from an older version of Noon; check it in Workspace Cleanup"
+        case .requested?: "a cleanup stopped; retry it in Workspace Cleanup"
+        case .interrupted?: "a cleanup stopped; finish it in Workspace Cleanup"
+        case .removed?: "partly cleaned up by an older version of Noon"
         case .attention(let message)?, .failed(let message)?: message
         default: "not checked yet"
         }
@@ -796,19 +795,19 @@ struct RemoveAtlasDataView: View {
             guard result["erased"] == .bool(true) else {
                 var left = 0
                 if case .array(let rows) = result["blocking"] { left = rows.count }
-                problem = (model.notice.map { $0 + " " } ?? "") + "Noon’s data wasn’t removed: \(left) task\(left == 1 ? " still has" : "s still have") a workspace or Git bookkeeping. They are listed below."
+                problem = (model.notice.map { $0 + " " } ?? "") + "Noon’s data wasn’t removed: \(left) task\(left == 1 ? " still has" : "s still have") a workspace. See below."
                 erasing = false; refresh(); return
             }
             if case .array(let kept) = result["repositories_kept"], !kept.isEmpty {
                 let alert = NSAlert()
                 alert.messageText = "Noon couldn’t clean \(kept.count) project folder\(kept.count == 1 ? "" : "s")"
                 alert.informativeText = kept.map { "\($0["path"].string ?? "") — \($0["reason"].string ?? "")" }.joined(separator: "\n")
-                    + "\n\nIf the project moved, delete .git/atlas-iso and .git/atlas-operation.lock inside it yourself. Everything else is removed now."
+                    + "\n\nIf a project moved, delete .git/atlas-iso and .git/atlas-operation.lock inside it. Everything else was removed."
                 alert.addButton(withTitle: "Continue")
                 alert.runModal()
             }
             await store.eraseAllDataAndQuit()
-            problem = "Noon’s data couldn’t be removed; see the message shown."
+            problem = "Noon’s data couldn’t be removed."
             erasing = false
         } catch {
             problem = AtlasIssue(error.localizedDescription).message

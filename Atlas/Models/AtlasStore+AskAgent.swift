@@ -50,7 +50,7 @@ import Foundation
             // current run's terminal taking pastes (the marks on): never keystrokes into a
             // startup prompt or menu. Waits up to 45 s, then says why not.
             let deadline = Date().addingTimeInterval(resume ? 45 : 5)
-            var refusal: String? = "The agent isn't ready for a message yet."
+            var refusal: String? = "The agent isn’t ready for a message yet."
             while Date() < deadline {
                 if let current = self.record(taskID), current.state == .running, current.agentState != nil,
                    UpdateOffer.askRefusal(agent: current) == nil {

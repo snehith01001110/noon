@@ -50,7 +50,7 @@ public actor RuntimeDirectory {
         for (owner, value) in next {
             for projectID in value.sessions.map(\.projectID) + value.drafts.map(\.projectID) {
                 if let other = projects[projectID], other != owner {
-                    throw RuntimeFailure("A task's project belongs to another computer. Nothing was changed.")
+                    throw RuntimeFailure("A task’s project belongs to another computer. Nothing was changed.")
                 }
             }
         }
@@ -67,24 +67,24 @@ public actor RuntimeDirectory {
     }
     public func client(for endpoint: RuntimeEndpoint) throws -> RuntimeClient {
         guard let client = clients[endpoint] else {
-            throw RuntimeFailure(endpoint.hostID.map { "Reconnecting to \($0)…" } ?? "Noon isn't connected to its task service.")
+            throw RuntimeFailure(endpoint.hostID.map { "Reconnecting to \($0)…" } ?? "Noon isn’t connected. Click Reconnect.")
         }
         return client
     }
     public func client(forProject id: String) throws -> RuntimeClient {
-        guard let owner = projectOwners[id] else { throw RuntimeFailure("This project's connection is not known yet.") }
+        guard let owner = projectOwners[id] else { throw RuntimeFailure("This project is still connecting.") }
         let client = try client(for: owner)
         guard appliedClients[owner] == ObjectIdentifier(client) else { throw RuntimeFailure("Waiting for this computer's current projects and tasks…") }
         return client
     }
     public func client(forSession id: String) throws -> RuntimeClient {
-        guard let owner = sessionOwners[id] else { throw RuntimeFailure("This task's connection is not known yet.") }
+        guard let owner = sessionOwners[id] else { throw RuntimeFailure("This task is still connecting.") }
         let client = try client(for: owner)
         guard appliedClients[owner] == ObjectIdentifier(client) else { throw RuntimeFailure("Waiting for this computer's current projects and tasks…") }
         return client
     }
     public func client(forDraft id: String) throws -> RuntimeClient {
-        guard let owner = draftOwners[id] else { throw RuntimeFailure("This draft's connection is not known yet.") }
+        guard let owner = draftOwners[id] else { throw RuntimeFailure("This draft is still connecting.") }
         let client = try client(for: owner)
         guard appliedClients[owner] == ObjectIdentifier(client) else { throw RuntimeFailure("Waiting for this computer's current projects and tasks…") }
         return client
@@ -99,7 +99,7 @@ public actor RuntimeDirectory {
     /// tasks to have been removed first. It never stops a relay or helper.
     public func forget(_ endpoint: RuntimeEndpoint) throws {
         if let snapshot = snapshots[endpoint], !snapshot.projects.isEmpty || snapshot.sessions.contains(where: { $0.state.isActive }) {
-            throw RuntimeFailure("Remove this computer's projects and finish its tasks first.")
+            throw RuntimeFailure("Remove this computer’s projects and finish its tasks first.")
         }
         snapshots.removeValue(forKey: endpoint); clients.removeValue(forKey: endpoint); generations.removeValue(forKey: endpoint); appliedClients.removeValue(forKey: endpoint)
         projectOwners = projectOwners.filter { $0.value != endpoint }
@@ -118,7 +118,7 @@ public struct RoutedDocumentFileIO: DocumentFileIO {
     }
     public func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?, timeout: TimeInterval) async throws -> FileWriteResult {
         let client = try await directory.client(for: root)
-        guard await client.supportsFilesWrite() else { throw RuntimeFailure("This computer's version of Noon cannot save files yet.") }
+        guard await client.supportsFilesWrite() else { throw RuntimeFailure("This computer’s version of Noon can’t save files yet.") }
         return try await client.writeFile(root: root, fileID: fileID, data: data, expectedDigest: expectedDigest, mode: mode, timeout: timeout)
     }
 }

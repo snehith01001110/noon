@@ -13,7 +13,7 @@ struct FinishedWorkspacesFoot: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             if !model.chosen && model.canFree > 0 && !notNow {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-                    Text("Free merged workspaces by themselves?").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
+                    Text("Free merged workspaces automatically?").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
                     Text(AutoFreeText.explanation).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
@@ -44,14 +44,13 @@ struct AutoFreeSettingsSection: View {
     @ObservedObject var model: AutoFreeModel
 
     var body: some View {
-        Section("Workspaces") {
+        Section {
             Picker("Free merged workspaces", selection: Binding(get: { model.days ?? 0 },
                                                                set: { model.set(days: $0, connections: store.connections) })) {
                 ForEach([0, 1, 3, 7], id: \.self) { Text(AutoFreeText.days($0)).tag($0) }
             }
-            Text("A workspace goes only when its agent ended, its work is merged into your branch (that many days ago), "
-                 + "and nothing in it is uncommitted, unmerged, unsaved in Noon or ignored by Git without Noon recognising it. "
-                 + "What was freed is listed in Workspace Cleanup for 30 days.")
+        } footer: {
+            Text("Only when the agent has stopped and nothing is uncommitted or unmerged. Freed workspaces are listed in Workspace Cleanup.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

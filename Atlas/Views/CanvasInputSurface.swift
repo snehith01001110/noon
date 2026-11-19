@@ -51,8 +51,8 @@ final class CanvasGestureView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Systems map")
-        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. Escape hides the details. The Explorer lists every file.")
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Map")
+        setAccessibilityHelp("Arrow keys pan, plus and minus zoom, F fits. Return opens the selected system; Command-[ goes back.")
         // Pointer moves are generated over the whole canvas; the monitor reads them.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                        owner: self, userInfo: nil))

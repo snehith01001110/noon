@@ -308,7 +308,7 @@ public enum RepositoryOperateReply: Equatable, Sendable {
         switch value["result"].string {
         case "started":
             guard let id = value["operation_id"].string, !id.isEmpty else {
-                throw RuntimeFailure("The task service started an operation without naming it. Refresh the repository.")
+                throw RuntimeFailure("Noon couldn’t follow the operation. Refresh the repository.")
             }
             self = .started(operationID: id, command: value["command"].string)
         case "refused":
@@ -316,7 +316,7 @@ public enum RepositoryOperateReply: Equatable, Sendable {
             if case .array(let items) = value["paths"] { paths = items.compactMap(\.string) }
             self = .refused(reason: value["reason"].string, detail: value["detail"].string, paths: paths, path: value["path"].string)
         default:
-            throw RuntimeFailure("The task service answered in a way Noon doesn't understand. Refresh the repository.")
+            throw RuntimeFailure("Noon didn’t understand the reply. Refresh the repository.")
         }
     }
 }
@@ -398,14 +398,14 @@ public enum RepositoryActions {
     public static func pull(_ status: RepositoryStatus, busy: Bool) -> RepositoryAction {
         let disabled = { (help: String) in RepositoryAction(title: "Pull…", enabled: false, help: help) }
         if busy { return disabled(RepositoryText.busyHelp) }
-        if status.detached { return disabled("No branch is checked out (detached HEAD). Switch to a branch first.") }
+        if status.detached { return disabled("No branch is checked out. Switch to a branch first.") }
         if status.head == nil { return disabled("This branch has no commits yet.") }
         guard let upstream = status.upstream, let ref = upstream.ref else {
-            return disabled("This branch has no upstream to pull from. Push it first, or set one in Terminal.")
+            return disabled("This branch has no upstream. Push it first, or set one in Terminal.")
         }
         let changes = status.dirty.trackedChanges
         if changes > 0 {
-            return disabled("The project has \(RepositoryText.count(changes, "uncommitted change")). Commit or discard them before pulling; Noon never stashes.")
+            return disabled("The project has \(RepositoryText.count(changes, "uncommitted change")). Commit or discard them before pulling.")
         }
         let branch = status.branch ?? "this branch"
         let fetch = upstream.isLocal ? "" : "Fetches, then "
@@ -417,21 +417,21 @@ public enum RepositoryActions {
         let title = status.upstream == nil && !status.detached ? "Publish…" : "Push…"
         let disabled = { (help: String) in RepositoryAction(title: title, enabled: false, help: help) }
         if busy { return disabled(RepositoryText.busyHelp) }
-        if status.detached { return disabled("No branch is checked out (detached HEAD). Switch to a branch first.") }
+        if status.detached { return disabled("No branch is checked out. Switch to a branch first.") }
         if status.head == nil { return disabled("This branch has no commits yet.") }
         let branch = status.branch ?? "this branch"
         guard let upstream = status.upstream else {
             guard status.hasOrigin else {
-                return disabled("This branch has no upstream and the repository has no remote named origin. Add a remote in Terminal first.")
+                return disabled("This repository has no remote. Add one in Terminal first.")
             }
-            return RepositoryAction(title: title, enabled: true, help: "Publish branch to origin: pushes \(branch) and makes origin/\(branch) its upstream.")
+            return RepositoryAction(title: title, enabled: true, help: "Pushes \(branch) to origin and tracks it.")
         }
-        if upstream.isLocal { return disabled("This branch’s upstream is another local branch; Noon pushes only to a remote.") }
+        if upstream.isLocal { return disabled("This branch tracks a local branch. Noon only pushes to remotes.") }
         let ref = upstream.ref ?? "its upstream"
         if !upstream.gone, upstream.ahead == 0 {
             return disabled("Nothing to push: \(branch) has no commits that \(ref) doesn’t have.")
         }
-        return RepositoryAction(title: title, enabled: true, help: "Pushes only \(branch) to \(ref); never forced.")
+        return RepositoryAction(title: title, enabled: true, help: "Pushes \(branch) to \(ref).")
     }
 
     public static func switchTo(_ branch: RepositoryStatus.Branch, status: RepositoryStatus, busy: Bool) -> RepositoryAction {
@@ -440,14 +440,14 @@ public enum RepositoryActions {
         if busy { return disabled(RepositoryText.busyHelp) }
         if let path = branch.checkedOutAt {
             return disabled(branch.taskID != nil
-                ? "This task’s workspace has the branch checked out (\(path)); Git allows a branch in one worktree at a time."
-                : "Checked out in another worktree (\(path)); Git allows a branch in one worktree at a time.")
+                ? "Checked out in this task’s workspace (\(path))."
+                : "Checked out in another worktree (\(path)).")
         }
         let changes = status.dirty.trackedChanges
         if changes > 0 {
             return disabled("The project has \(RepositoryText.count(changes, "uncommitted change")). Commit or discard them before switching.")
         }
-        return RepositoryAction(title: "Switch…", enabled: true, help: "git switch \(branch.name) in the project folder")
+        return RepositoryAction(title: "Switch…", enabled: true, help: "Switch to \(branch.name)")
     }
 
     /// The remote a fetch uses: the upstream's, else `origin` (the runtime's rule).

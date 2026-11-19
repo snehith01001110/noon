@@ -39,7 +39,6 @@ struct AddHostProjectSheet: View {
     }
     private var computers: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("Choose an SSH alias or enter user@host[:port].").foregroundStyle(AtlasTheme.muted)
             HStack {
                 TextField("SSH alias or user@host[:port]", text: $model.address).textFieldStyle(.roundedBorder).onSubmit { model.connect() }
                 Button("Connect") { model.connect() }.buttonStyle(.atlasProminent).disabled(model.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -58,13 +57,13 @@ struct AddHostProjectSheet: View {
                     }
                 }
             }.frame(maxHeight: .infinity)
-            Text("Noon puts its helper in ~/.noon on the computer you choose. Agents run there, in their own workspaces.")
+            Text("Noon installs a helper in ~/.noon there. Agents run on that computer.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted)
         }
     }
     private var authentication: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("SSH's own prompts appear below. Noon never stores a password.").font(.callout).foregroundStyle(AtlasTheme.muted)
+            Text("Answer SSH’s prompts below. Noon never stores passwords.").font(.callout).foregroundStyle(AtlasTheme.muted)
             if let console = model.console {
                 SSHAuthenticationView(console: console).id(model.host?.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
@@ -79,9 +78,9 @@ struct AddHostProjectSheet: View {
     }
     private var folders: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("Choose a project folder on \(model.host?.alias ?? "this computer"). It does not need to use Git yet.").foregroundStyle(AtlasTheme.muted)
+            Text("Choose a project folder on \(model.host?.alias ?? "this computer"). It doesn’t need Git yet.").foregroundStyle(AtlasTheme.muted)
             HStack {
-                TextField("Absolute folder path", text: $model.path).textFieldStyle(.roundedBorder).onSubmit { model.goToPath() }
+                TextField("Folder path", text: $model.path).textFieldStyle(.roundedBorder).onSubmit { model.goToPath() }
                 Button("Go") { model.goToPath() }.disabled(model.loading)
                 Toggle("Show hidden folders", isOn: $model.showsHidden).toggleStyle(.checkbox)
                     .onChange(of: model.showsHidden) { _, _ in model.reload() }
@@ -96,8 +95,8 @@ struct AddHostProjectSheet: View {
             HStack {
                 if model.loading || model.adding { ProgressView().controlSize(.small) }
                 if model.columns.last?.truncated == true {
-                    Text("Some folders aren't shown. Enter a path to open another location.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                } else { Text(model.selectedIsRepository ? "Git repository" : "Select a folder. Noon can help set up version control.").font(.caption).foregroundStyle(AtlasTheme.muted) }
+                    Text("Some folders aren’t shown. Enter a path to go elsewhere.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                } else { Text(model.selectedIsRepository ? "Git repository" : "Noon can set up Git for a plain folder.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                 Spacer()
                 Button(model.adding ? "Adding…" : "Add Project") { model.add() }.buttonStyle(.atlasProminent).disabled(!model.canAdd)
             }
@@ -119,7 +118,7 @@ struct AddHostProjectSheet: View {
                             }.padding(.horizontal, AtlasTheme.Space.m)
                                 .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight).contentShape(Rectangle())
                         }.buttonStyle(.plain).atlasRow(selected: model.selectedPath == folder.path).disabled(!folder.readable || model.adding)
-                            .help(folder.readable ? folder.path : "This folder can't be read by the SSH user.")
+                            .help(folder.readable ? folder.path : "Can’t read this folder.")
                     }
                 }
             }

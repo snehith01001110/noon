@@ -24,7 +24,7 @@ public struct TaskScope: Codable, Equatable, Sendable {
                   suffix.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 95].contains($0) }),
                   !area.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, area.name.utf8.count <= 256,
                   !area.name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
-                throw RuntimeFailure("Invalid or foreign requested area.")
+                throw RuntimeFailure("That area isn’t in this project.")
             }
         }
         guard try JSONEncoder().encode(self).count <= 16 * 1024 else { throw RuntimeFailure("Requested scope is too large.") }

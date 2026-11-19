@@ -52,7 +52,7 @@ private func withArchitectureFixture(_ body: (RuntimeClient) async throws -> Voi
         #expect(await client.supportsArchitectureMap())
         let before = try await client.request("ping")
         do { _ = try await client.readArchitecture(projectID: "fixture", timeout: 0.05); Issue.record("read should time out") }
-        catch { #expect(error.localizedDescription.contains("timed out")) }
+        catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
         // The fatal path closes the connection; a local timeout must not.
         let during = try await client.request("ping")
         #expect(during["pid"] == before["pid"])
@@ -64,7 +64,7 @@ private func withArchitectureFixture(_ body: (RuntimeClient) async throws -> Voi
             do { _ = try await client.readArchitecture(projectID: project, timeout: 0.05) } catch {}
         }
         do { _ = try await client.readArchitecture(projectID: "d", timeout: 0.05); Issue.record("fifth read should be refused") }
-        catch { #expect(error.localizedDescription.contains("Four architecture")) }
+        catch { #expect(error.localizedDescription.contains("Map requests are still pending")) }
         // Architecture reads do not consume the two repository-inspection slots.
         do { _ = try await client.request("project.graph", params: .object(["id": .string("g1")]), timeout: 0.05) } catch {
             #expect(error.localizedDescription.contains("timed out"))
@@ -84,7 +84,7 @@ private func withArchitectureFixture(_ body: (RuntimeClient) async throws -> Voi
             catch { #expect(error.localizedDescription.contains("timed out")) }
         }
         do { _ = try await client.request("project.graph", params: .object(["id": .string("third")]), timeout: 0.05); Issue.record("third inspection should be refused") }
-        catch { #expect(error.localizedDescription.contains("Two repository inspections")) }
+        catch { #expect(error.localizedDescription.contains("Two repository reads")) }
         _ = try await client.request("release")
     }
 }

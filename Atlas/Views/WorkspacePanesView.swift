@@ -33,7 +33,7 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
             HStack(spacing: AtlasTheme.Space.zero) {
                 if state.navigatorVisible && widths.navigatorFits {
                     navigator.frame(width: widths.navigator, alignment: .leading).clipped()
-                    PaneDivider(layout: layout, divider: .navigator, label: "Resize project navigator", width: widths.navigator,
+                    PaneDivider(layout: layout, divider: .navigator, label: "Resize sidebar", width: widths.navigator,
                                 preferred: state.preferences.navigatorWidth, reversed: false, defaultWidth: 256, setWidth: setNavigatorWidth)
                 }
                 if showMap {
@@ -42,7 +42,7 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
                 }
                 if state.detailsVisible(hasSelection: hasSelection) {
                     if showMap {
-                        PaneDivider(layout: layout, divider: .detail, label: "Resize detail pane", width: widths.details,
+                        PaneDivider(layout: layout, divider: .detail, label: "Resize details", width: widths.details,
                                     preferred: state.preferences.detailWidth, reversed: true, defaultWidth: 440, setWidth: setDetailWidth)
                     }
                     inspector.frame(width: widths.details).frame(maxHeight: .infinity)
@@ -102,7 +102,7 @@ private struct PaneDivider: View {
             .onDisappear { layout.endDrag(divider, save: setWidth) }
             .accessibilityLabel(label)
             .accessibilityValue("\(Int(width)) points; preferred \(Int(preferred)) points")
-            .help("Drag or focus and use Left/Right arrows to resize. Double-click to restore the default width.")
+            .help("Drag to resize. Double-click to reset.")
             .onTapGesture(count: 2) { setWidth(defaultWidth) }
             .onKeyPress(.leftArrow) { setWidth(width + (reversed ? 40 : -40)); return .handled }
             .onKeyPress(.rightArrow) { setWidth(width + (reversed ? -40 : 40)); return .handled }

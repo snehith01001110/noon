@@ -256,7 +256,7 @@ public enum WorkbenchTabTitles {
 public enum WorkbenchStorageError: Error, LocalizedError {
     case invalid
     public var errorDescription: String? {
-        "Saved open files are invalid or unsupported. Only the map is open; Reset Layout can replace them."
+        "Noon couldn’t restore your open files. Only the map is open."
     }
 }
 

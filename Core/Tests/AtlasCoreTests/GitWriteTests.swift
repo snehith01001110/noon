@@ -24,7 +24,7 @@ private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString(
     #expect(result.succeeded && result.warning == "hook_timeout" && result.outputTruncated && result.detail != nil)
     #expect(GitWriteText.committed(result) == "Committed abcdef1 · One (1 file)")
     #expect(GitWriteText.warningText("hook_timeout")?.contains("post-commit") == true)
-    #expect(GitWriteText.warningText("cancelled")?.contains("shut down") == true)
+    #expect(GitWriteText.warningText("cancelled")?.contains("quit") == true)
     #expect(GitWriteText.warningText("exit_status")?.contains("error after committing") == true)
     #expect(GitWriteText.warningText("something_new") != nil)
 }
@@ -76,12 +76,12 @@ func everyKnownReasonHasItsOwnSentence(reason: String) {
 
 @Test func reasonSentencesSayWhatToDo() {
     #expect(GitWriteText.reasonText(reason: "identity_missing", detail: nil).contains("git config --global user.email"))
-    #expect(GitWriteText.reasonText(reason: "index_locked", detail: nil).contains("never removes the lock"))
+    #expect(GitWriteText.reasonText(reason: "index_locked", detail: nil).contains("Another Git process"))
     #expect(GitWriteText.reasonText(reason: "hook_failed", detail: nil).contains("Skip hooks"))
     // Unknown reasons show the runtime's detail, or a general sentence.
     #expect(GitWriteText.reasonText(reason: "brand_new", detail: "Something new happened") == "Something new happened.")
-    #expect(GitWriteText.reasonText(reason: "brand_new", detail: "  ") == "The Git change didn't complete.")
-    #expect(GitWriteText.reasonText(reason: nil, detail: nil) == "The Git change didn't complete.")
+    #expect(GitWriteText.reasonText(reason: "brand_new", detail: "  ") == "The Git change didn’t complete.")
+    #expect(GitWriteText.reasonText(reason: nil, detail: nil) == "The Git change didn’t complete.")
     // Where a stopped hook framework keeps set-aside changes is kept.
     #expect(GitWriteText.extraDetail(reason: "hook_timeout", detail: "…look for pre-commit's patch") == "…look for pre-commit's patch")
     #expect(GitWriteText.extraDetail(reason: "commit_failed", detail: "HEAD moved, but not…") != nil)
@@ -95,7 +95,7 @@ func everyKnownReasonHasItsOwnSentence(reason: String) {
     #expect(GitWriteText.discardTitle(paths: ["a", "b"]) == "Discard changes to 2 files?")
     #expect(GitWriteText.discardMessage(paths: ["new.txt"], untracked: 1).contains("deleted permanently"))
     let tracked = GitWriteText.discardMessage(paths: ["a.txt"], untracked: 0)
-    #expect(tracked.contains("return to the last commit") && !tracked.contains("deleted"))
+    #expect(tracked.contains("go back to the last commit") && !tracked.contains("deleted"))
     let mixed = GitWriteText.discardMessage(paths: (1...10).map { "f\($0)" }, untracked: 3)
     #expect(mixed.contains("f1\n") && mixed.contains("…and 2 more") && mixed.contains("deleted permanently") && mixed.contains("last commit"))
 }
@@ -273,7 +273,7 @@ private func recorded(_ url: URL) throws -> [JSONValue] {
         do { _ = try await client.commit(sessionID: session, message: "hold", skipHooks: false, timeout: 0.05); Issue.record("Commit should time out") }
         catch {
             #expect(RuntimeClient.isAwaitingReply(error))
-            #expect(error.localizedDescription.contains("outcome is uncertain"))
+            #expect(error.localizedDescription.contains("taking longer than expected"))
         }
         do { _ = try await client.stage(sessionID: session, fileIDs: [id("a")], unstage: false); Issue.record("Second write for the task was sent") }
         catch { #expect(error.localizedDescription.contains("still running")) }
@@ -329,7 +329,7 @@ private func recorded(_ url: URL) throws -> [JSONValue] {
     #expect(GitWriteText.quitAlert([]) == nil)
     let commit = try #require(GitWriteText.quitAlert([GitWriteInProgress(title: "Fix the parser", committing: true)]))
     #expect(commit.title == "A commit is running in “Fix the parser”")
-    #expect(commit.detail.contains("stops its hooks") && commit.detail.contains("set aside"))
+    #expect(commit.detail.contains("stop the commit") && commit.detail.contains("set aside"))
     let stage = try #require(GitWriteText.quitAlert([GitWriteInProgress(title: "Docs", committing: false)]))
     #expect(stage.title == "A Git change is running in “Docs”" && !stage.detail.contains("hooks"))
     let two = try #require(GitWriteText.quitAlert([GitWriteInProgress(title: "A", committing: false),

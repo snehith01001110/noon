@@ -93,7 +93,7 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(idle == .notMapped && idle.offersRetry && idle.actionTitle == "Map Project")
     #expect(ArchitectureMapStatus.from(read: try read("running"), publication: full, error: "runtime gone") == .readFailed("runtime gone"))
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: nil, error: nil) == .unavailable("The analysis stopped unexpectedly."))
-    #expect(ArchitectureMapStatus.mappingConnections.message == "Structure ready. Mapping supported connections…")
+    #expect(ArchitectureMapStatus.mappingConnections.message == "Mapping connections…")
     #expect(ArchitectureMapStatus.structureOnly.message == "Showing folders and packages; connections weren’t mapped.")
     #expect(ArchitectureMapStatus.interrupted.offersRetry && !ArchitectureMapStatus.repositoryChanging(retrying: true).offersRetry)
     #expect(!ArchitectureMapStatus.loading.offersRetry && !ArchitectureMapStatus.updating.offersRetry)
@@ -349,7 +349,7 @@ private final class TestClock: @unchecked Sendable {
     let scene = projection.scene(request)
     let edge = try #require(scene.edges.first { $0.members.count == 2 })
     let edgeDetails = projection.details(edge: edge)
-    #expect(edgeDetails.members.count == 2 && edgeDetails.meaning.contains("explicit address"))
+    #expect(edgeDetails.members.count == 2 && edgeDetails.meaning.contains("configured address"))
     #expect(Set(edgeDetails.members.map(\.text)) == ["PLAYWRIGHT_BASE_URL", "VITE_API_URL"])
     let script = try #require(p.entities.first { $0.unresolved == "scripted_build_unresolved" })
     #expect(projection.details(entity: script.id, request: ArchitectureSceneRequest())?.unresolved?.contains("script") == true)
@@ -461,7 +461,7 @@ private final class TestClock: @unchecked Sendable {
     // Plain words: no map yet, or the last one kept.
     let text = try #require(bad.errorDescription)
     #expect(text == "Noon can’t read this project’s map (invalid_value: entities[0].kind has unknown value galaxy).")
-    let plain = "Noon can’t read the map its task service made. If this keeps happening, update Noon, or send its log (Help → Reveal Logs)."
+    let plain = "Noon can’t read this project’s map. If this keeps happening, update Noon."
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: nil, error: text).message == "Couldn’t build the map. \(plain)")
     let previous = try fixture("fastapi-default.full")
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: previous, error: text).message
@@ -532,7 +532,7 @@ private final class TestClock: @unchecked Sendable {
     // packages only: there is no previous map (the review's case).
     let first = ArchitectureMapStatus.from(read: try read("idle", reason: "cancelled"), publication: try fixture("atlas.structure"), error: nil)
     #expect(first == .cancelled(showing: .structure))
-    #expect(first.message == "Mapping was cancelled. Showing folders and packages; connections weren’t mapped.")
+    #expect(first.message == "Mapping was cancelled. Showing folders and packages.")
     #expect(ArchitectureMapStatus.from(read: try read("running", tierRunning: "structure"), publication: nil, error: nil).isBusy)
     #expect(!kept1.isBusy)
 }

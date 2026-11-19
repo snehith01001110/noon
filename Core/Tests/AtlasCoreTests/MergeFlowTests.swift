@@ -138,7 +138,7 @@ private func run(_ plan: MergeFlowPlan, _ standIn: StandIn) async -> (MergeFlowP
     let (progress, calls, _) = await run(plan, standIn)
     #expect(calls == ["check", "merge aaaaaaaaaaaa", "free refs/heads/main"])
     guard case .failed(let text) = progress.state(.free) else { Issue.record("free not failed"); return }
-    #expect(text.hasPrefix("Merged, but the workspace wasn't freed:") && progress.state(.push) == .notRun)
+    #expect(text.hasPrefix("Merged, but the workspace wasn’t freed:") && progress.state(.push) == .notRun)
     // Up to date: nothing to merge, the rest goes on.
     let (upToDate, calls2, _) = await run(MergeFlowPlan(fileIDs: [], message: "", free: true, push: false, targetName: "main"),
                                           StandIn(checks: [try check("up_to_date")]))
@@ -155,6 +155,6 @@ private func run(_ plan: MergeFlowPlan, _ standIn: StandIn) async -> (MergeFlowP
     let saved = try JSONDecoder().decode(MergeFlowProgress.self, from: JSONEncoder().encode(progress))
     #expect(saved == progress && !saved.finished)
     #expect(saved.summary(plan) == ["Committed 9c2e1f4 · x (1 file).", "Merges cleanly into main.",
-                                    "A merge into main was running when this stopped; Changes shows its outcome.",
+                                    "Stopped while merging into main. Changes shows the result.",
                                     "The agent and its workspace were left as they were."])
 }

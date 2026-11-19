@@ -24,14 +24,14 @@ struct FeedbackSheet: View {
 
     var body: some View {
         AtlasSheetLayout(request.crashes.isEmpty ? "Send Feedback" : "Send the Report") {
-            Text("Nothing leaves your Mac until you press Send. It goes to \(FeedbackDestination.supportAddress)"
-                 + (request.crashes.isEmpty ? "." : ", with the crash report (\(request.crashes.count)).")
-                 + " File contents, task instructions, terminal output and transcripts are never included.")
+            Text("Sent to \(FeedbackDestination.supportAddress)"
+                 + (request.crashes.isEmpty ? "" : " with \(Plural.count(request.crashes.count, "crash report"))")
+                 + " only when you click Send. Your code and terminal output are never included.")
                 .font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             Text("What happened?").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
             TextEditor(text: $what).font(.system(size: AtlasTheme.TextSize.body)).frame(minHeight: 120)
                 .padding(AtlasTheme.Space.xs).background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
-            TextField("Your email, if you’d like a reply (optional)", text: $replyTo).textFieldStyle(.roundedBorder)
+            TextField("Email for a reply (optional)", text: $replyTo).textFieldStyle(.roundedBorder)
             HStack(spacing: AtlasTheme.Space.m) {
                 Toggle("Attach diagnostics", isOn: $attach)
                 Button("Show What’s in It") { show() }.buttonStyle(.link).disabled(working)
@@ -69,7 +69,7 @@ struct FeedbackSheet: View {
                 if let failure = await store.writeDiagnostics(includeMaps: false, to: zip) { problem = failure; working = false; return }
                 let size = (try? zip.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 guard Feedback.fits(size) else {
-                    problem = "The diagnostics are larger than 10 MB; untick Attach diagnostics, or save them and send them another way."
+                    problem = "Diagnostics are over 10 MB. Deselect Attach diagnostics and try again."
                     working = false; return
                 }
                 diagnostics = zip
@@ -87,7 +87,7 @@ struct FeedbackSheet: View {
             switch FeedbackDestination.current {
             case .email(let address):
                 guard let service = NSSharingService(named: .composeEmail) else {
-                    problem = "No mail app is set up. Write to \(address) and attach what Show What’s in It saves."
+                    problem = "No mail app is set up. Email \(address) instead."
                     working = false; return
                 }
                 service.recipients = [address]
@@ -97,7 +97,7 @@ struct FeedbackSheet: View {
                 do {
                     try await FeedbackPost.send(to: url, fields: ["what": what, "reply_to": replyTo, "versions": store.versionsLine],
                                                 zip: diagnostics, reports: reports)
-                } catch { problem = "Couldn’t send it: \(error.localizedDescription)"; working = false; return }
+                } catch { problem = "Couldn’t send feedback: \(error.localizedDescription)"; working = false; return }
             }
             working = false
             dismiss()

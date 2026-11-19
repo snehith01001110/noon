@@ -331,7 +331,7 @@ public struct ActivityTimeline: Equatable, Sendable {
         for event in page.events {
             try event.validate()
             guard position < Int64.max, event.seq == position + 1, event.seq <= page.highWatermark else {
-                throw RuntimeFailure("Noon couldn't read the task's activity in order. Try again.")
+                throw RuntimeFailure("Noon couldn’t load this task’s activity. Try again.")
             }
             position = event.seq
         }

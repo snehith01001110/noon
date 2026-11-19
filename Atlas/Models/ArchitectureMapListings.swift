@@ -82,7 +82,7 @@ enum WholeMapLoad: Equatable, Sendable {
     /// The header's line.
     var message: String {
         switch self {
-        case .waiting: return "Waiting to index this project’s files…"
+        case .waiting: return "Waiting to index files…"
         case .indexing(let done, let total, let paused):
             let count = "\(done.formatted()) of \(Plural.count(total, "file"))"
             if paused { return "Indexing paused while a map is made" + (total > 0 ? ": \(count)" : "") }
@@ -94,8 +94,8 @@ enum WholeMapLoad: Equatable, Sendable {
             return "Couldn’t index this project’s files: \(Self.describe(reason))."
                 + (tilesShown ? " Showing the files last indexed." : "")
         case .readFailed: return "Couldn’t read this project’s files. Trying again…"
-        case .empty: return "No files to show: Noon found none to index in this project."
-        case .noBase: return "The files show once the project’s map is complete."
+        case .empty: return "No files to show."
+        case .noBase: return "Files appear when the map is complete."
         }
     }
 
@@ -103,24 +103,22 @@ enum WholeMapLoad: Equatable, Sendable {
     var help: String {
         switch self {
         case .waiting, .indexing:
-            return "Noon indexes each project’s files after its map is made, then shows them as tiles in their systems. "
-                + "A large project takes a few minutes the first time; later updates are quicker."
+            return "Files appear as tiles once indexed. A large project takes a few minutes the first time."
         case .updating:
-            return "This version of Noon reads files differently. The map shows the last complete index until the new one is whole, then changes over."
-        case .reading: return "The indexed files are being read and placed in their systems."
-        case .failed(let reason, _): return "The code graph’s build failed: \(reason ?? "no reason given"). Help → Reveal Logs has more."
+            return "The map shows the last index until the new one is ready."
+        case .reading: return "Placing files in their systems."
+        case .failed(let reason, _): return "Indexing failed: \(reason ?? "no reason given"). Help → Troubleshooting → Reveal Logs has more."
         case .readFailed(let detail): return detail
-        case .empty: return "The whole map shows the files Noon indexes. Structure shows the systems and what their manifests declare."
+        case .empty: return "Noon found no files to index in this project."
         case .noBase:
-            return "Noon indexes a project’s files from a complete map. This map has folders and packages only, "
-                + "so its frames stay empty until the map is complete (the status line says why it isn’t)."
+            return "This map shows folders and packages only. Files appear when the map is complete."
         }
     }
 
     static func describe(_ reason: String?) -> String {
         switch reason {
         case nil, "": "no reason was given"
-        case "indexer_stopped": "the indexer stopped several times, and starts again when Noon reopens"
+        case "indexer_stopped": "indexing stopped several times; it starts again when Noon reopens"
         case let reason?: String(reason.prefix(160))
         }
     }

@@ -136,7 +136,7 @@ struct ArchitectureCardView: View {
                 }
             }
         }
-        .help("\(card.title) · \(card.basis). Select for details\(canEnter ? "; double-click or Return to open" : "").")
+        .help("\(card.title) · \(card.basis)")
     }
 
     /// Everything, scaled with the zoom (from `SceneCardDetail.fullAt`).
@@ -160,7 +160,7 @@ struct ArchitectureCardView: View {
                             .padding(.horizontal, 5 * scale).padding(.vertical, scale).background(AtlasTheme.raised, in: Capsule())
                     }
                     if card.markers.count > 3 { Text("+\(card.markers.count - 3)").font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted) }
-                }.help("Published entrypoints: " + card.markers.map(\.name).joined(separator: ", "))
+                }.help("Entry points: " + card.markers.map(\.name).joined(separator: ", "))
             }
             if !card.previews.isEmpty {
                 // The parts as boxes inside the card, in the order its inside lays them out,
@@ -178,7 +178,7 @@ struct ArchitectureCardView: View {
             if !card.hidden.isEmpty {
                 Button(action: enter) {
                     Text("+\(card.hidden.count) more").font(.system(size: 11 * scale)).foregroundStyle(AtlasTheme.link)
-                }.buttonStyle(.plain).help("Open \(card.title) to see all of its parts").accessibilityLabel("\(card.hidden.count) more in \(card.title)")
+                }.buttonStyle(.plain).help("Show all parts").accessibilityLabel("\(card.hidden.count) more in \(card.title)")
             }
             if card.previews.isEmpty { Spacer(minLength: 0) }
         }
@@ -232,7 +232,7 @@ struct ArchitectureAgentBadge: View {
             if badge.readFiles > 0 || badge.editedFiles > 0 {
                 Label("\(badge.readFiles + badge.editedFiles)", systemImage: badge.editedFiles > 0 ? "pencil" : "eye")
             }
-            if !badge.requestedBy.isEmpty { Image(systemName: "scope").accessibilityLabel("Requested context") }
+            if !badge.requestedBy.isEmpty { Image(systemName: "scope").accessibilityLabel("Chosen for a task") }
         }
         .labelStyle(ArchitectureMapLabelStyle(scale: scale))
         .font(.system(size: 10 * scale, weight: .medium)).padding(.horizontal, 6 * scale).padding(.vertical, 2 * scale)
@@ -251,7 +251,7 @@ struct ArchitectureAgentBadge: View {
         if badge.overlappingFiles > 0 {
             let who = badge.overlapSessions.count == 2 ? "both" : "more than one of"
             parts.append("\(badge.overlappingFiles) \(badge.overlappingFiles == 1 ? "file" : "files") changed by \(who) \(store.agentNames(badge.overlapSessions))"
-                         + " (\(ArchitectureHoverText.fileNames(badge.overlapPaths))): their branches may conflict when merged")
+                         + " (\(ArchitectureHoverText.fileNames(badge.overlapPaths))); merging may conflict")
         }
         let sessions = badge.sessions
         return parts.joined(separator: ", ") + (sessions.isEmpty ? "" : " · \(store.agentNames(sessions))")
@@ -281,7 +281,7 @@ struct ArchitecturePortView: View {
                 .background(selected ? AtlasTheme.selection : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
                 .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
                                                                           style: StrokeStyle(lineWidth: (related && !selected ? 1.5 : 1) * scale, dash: [4 * scale, 3 * scale])))
-        }.buttonStyle(.plain).accessibilityLabel("Outside system \(port.title)").help("\(port.title), outside this view. Select for details.")
+        }.buttonStyle(.plain).accessibilityLabel("Outside system \(port.title)").help("\(port.title), outside this view")
             .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
                 .onChanged { value in
                     pan(GraphPoint(x: value.translation.width - dragged.width, y: value.translation.height - dragged.height))
@@ -324,7 +324,7 @@ struct MapEdgeHoverCard: View {
             }
             if summary.evidenceCount > 0 {
                 Divider()
-                Text("Where it's found (\(summary.evidenceCount))").font(.caption.weight(.semibold))
+                Text("Where it’s found (\(summary.evidenceCount))").font(.caption.weight(.semibold))
                 ForEach(Array(summary.evidence.enumerated()), id: \.offset) { _, location in
                     Text(location).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.head)
                 }
@@ -332,7 +332,7 @@ struct MapEdgeHoverCard: View {
                     Text("\(summary.evidenceCount - summary.evidence.count) more").font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
             }
-            Text("Click for details and source").font(.caption2).foregroundStyle(AtlasTheme.muted).padding(.top, 2)
+            Text("Click for details").font(.caption2).foregroundStyle(AtlasTheme.muted).padding(.top, 2)
         }
         .modifier(MapHoverCardChrome(width: Self.width))
         .accessibilityHidden(true)
@@ -391,7 +391,7 @@ struct ArchitectureMapHeader: View {
                         Image(systemName: collapsed.contains(projectID) ? "chevron.right" : "chevron.down")
                             .font(.system(size: 11, weight: .semibold)).foregroundStyle(AtlasTheme.muted)
                             .frame(width: 22, height: 24).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(collapsed.contains(projectID) ? "Show this project’s map" : "Collapse this project’s map")
+                    }.buttonStyle(.plain).help(collapsed.contains(projectID) ? "Expand" : "Collapse")
                         .accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
                     breadcrumbs.layoutPriority(1)
                     wholeMapToggle
@@ -399,7 +399,7 @@ struct ArchitectureMapHeader: View {
                     // Coverage stays available even when the repository exceeds the reading limits.
                     if state?.publication != nil || state?.read?.settings != nil {
                         Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
-                            .buttonStyle(.plain).help("What Noon mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
+                            .buttonStyle(.plain).help("Map coverage").accessibilityLabel("Map coverage for \(projectName)")
                             .opacity(coverageShown ? 1 : 0).disabled(!coverageShown).accessibilityHidden(!coverageShown).animation(.easeOut(duration: 0.12), value: hovering)
                     }
                 }
@@ -430,21 +430,12 @@ struct ArchitectureMapHeader: View {
                 } else if map.navigation[projectID]?.level == .whole, map.communityLens.contains(projectID),
                           map.communities[projectID]?.status == "limited" {
                     // MS10 review: said, not an empty lens.
-                    Text("Too many systems to group into communities").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                }
-                if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
-                    // MS6: the whole map's connections, as its bundles show them (N3: giving way
-                    // to the communities when space runs out; UI1: what isn't drawn outlasts them).
-                    Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
-                        .layoutPriority(-1).help(set.help).accessibilityLabel("Connections: \(set.legend)")
-                    ForEach(set.notDrawn(), id: \.self) { note in
-                        Text(note).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(set.help)
-                    }
+                    Text("Too many systems to colour by community").font(.caption2).foregroundStyle(AtlasTheme.muted)
                 }
                 Spacer(minLength: 4)
                 if map.laidOut[projectID]?.fallback == true {
                     Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                        .help("Noon couldn’t use its usual layout for this view, so it shows a simpler one.")
+                        .help("This view is too large for the usual layout.")
                 }
             }
             if !compact { statusLine }
@@ -492,7 +483,7 @@ struct ArchitectureMapHeader: View {
                             .lineLimit(1)
                         if store.inspections(forProject: projectID).architectureCancelAvailable {
                             Button("Cancel") { store.inspections(forProject: projectID).cancelArchitecture(projectID: projectID) }.controlSize(.small)
-                                .help("Stop mapping. The map shown stays, and no new map starts until you map again.")
+                                .help("Stop mapping")
                         }
                     }
                     if status.offersRetry {
@@ -516,7 +507,7 @@ struct ArchitectureMapHeader: View {
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(on ? AtlasTheme.accent : AtlasTheme.muted)
                     .frame(width: 24, height: 24).contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .help(on ? "Stop colouring by community" : "Colour by community: systems whose files import each other more than the rest")
+                .help(on ? "Stop colouring by community" : "Colour by community")
                 .accessibilityLabel(on ? "Stop colouring by community" : "Colour by community")
         }
     }
@@ -532,7 +523,7 @@ struct ArchitectureMapHeader: View {
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(whole ? AtlasTheme.accent : AtlasTheme.muted)
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .help(whole ? "Structure: the systems and what their manifests declare" : "Whole map: every system with the files it holds, and their connections")
+            .help(whole ? "Show the structure" : "Show the whole map")
             .accessibilityLabel(whole ? "Show the structure" : "Show the whole map")
     }
 
@@ -546,7 +537,7 @@ struct ArchitectureMapHeader: View {
             } label: {
                 Text(projectName).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     .padding(.vertical, 4).contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Focus \(projectName) and show its overview")
+            }.buttonStyle(.plain).help("Show \(projectName)’s overview")
             // LM7b: on the whole map, the frames the camera went into.
             ForEach(Array(path.enumerated()), id: \.offset) { index, node in
                 Image(systemName: "chevron.compact.right").foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
@@ -595,7 +586,7 @@ struct WholeMapLoadLine: View {
                     .lineLimit(compact ? 1 : 2).help(load.help)
                 if load == .empty {
                     Button("Show Structure", action: showStructure).controlSize(.small)
-                        .help("The systems and what their manifests declare")
+                        .help("Show the project’s systems")
                 }
             }
         }
@@ -636,7 +627,7 @@ struct MapBackButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.1), value: hovering)
-        .help("Back (⌘[ or the mouse’s back button)")
+        .help("Back (⌘[)")
         .accessibilityLabel("Back")
     }
 }
@@ -650,7 +641,10 @@ struct ArchitectureCoverageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Map coverage").font(.headline)
-            if store.architectureMap.navigation[projectID]?.level == .whole { WholeMapColourLegend() }
+            if store.architectureMap.navigation[projectID]?.level == .whole {
+                WholeMapColourLegend()
+                if let set = store.architectureMap.bundles[projectID] { connectionCounts(set.summary, notDrawn: set.hidden) }
+            }
             if let publication = store.inspections(forProject: projectID).architecture[projectID]?.publication {
                 Text("\(publication.tier == .full ? "Full map" : "Folders and packages only") · \(Plural.count(publication.entities.count, "item")), \(Plural.count(publication.relations.count, "connection"))")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -675,6 +669,20 @@ struct ArchitectureCoverageView: View {
                 Spacer()
             }
         }.padding(16).frame(width: 420, height: 520).background(AtlasTheme.sidebar)
+    }
+
+    /// The whole map's connections, said plainly (in Map coverage, not the header).
+    @ViewBuilder private func connectionCounts(_ summary: WholeMapEdgeSummary, notDrawn: Int) -> some View {
+        let total = summary.exact + summary.likely
+        let unresolved = summary.unresolved.values.reduce(0, +)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Plural.count(total, "connection") + (summary.likely > 0 ? ", \(summary.likely.formatted()) of them likely" : ""))
+            if unresolved > 0 {
+                let top = summary.unresolved.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(3)
+                Text("\(Plural.count(unresolved, "import")) not matched to a file (" + top.map { "\($0.key) \($0.value.formatted())" }.joined(separator: ", ") + ")")
+            }
+            if notDrawn > 0 { Text("\(Plural.count(notDrawn, "weaker connection")) not drawn") }
+        }.font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
     }
 
     /// Automatic repository reading limits and the last map's cost.
@@ -814,7 +822,7 @@ struct ArchitectureInspector: View {
         section("What it is") {
             ForEach(details.identity, id: \.self) { line in Text(line).font(.callout).textSelection(.enabled) }
             capped(details.ownedPaths, "paths") { path in Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
-            if details.ownedPaths.isEmpty { Text("Owns no files directly.").font(.caption).foregroundStyle(AtlasTheme.muted) }
+            if details.ownedPaths.isEmpty { Text("No files of its own.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
         // MS9: its connections on the whole map, from the edge summary.
         if map.navigation[projectID]?.level == .whole, let summary = map.currentSummary(projectID),
@@ -825,7 +833,7 @@ struct ArchitectureInspector: View {
                                         frameOf: scene.frameByOwner)
             section("Connections") {
                 if c.isEmpty {
-                    Text("No imports to or from other systems found.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                    Text("No imports to or from other systems.").font(.caption).foregroundStyle(AtlasTheme.muted)
                 } else {
                     let atLeast = summary.truncated
                     Text(ArchitectureMapController.connectionText(c.imports, "import", "imports", atLeast: atLeast)
@@ -835,7 +843,7 @@ struct ArchitectureInspector: View {
                          + " from " + ArchitectureMapController.connectionText(c.importedBySystems, "system", "systems", atLeast: false))
                         .font(.callout)
                     if c.likely > 0 {
-                        Text("\(c.likely.formatted()) of them likely, not proved").font(.caption).foregroundStyle(AtlasTheme.muted)
+                        Text("\(c.likely.formatted()) of them likely").font(.caption).foregroundStyle(AtlasTheme.muted)
                     }
                 }
             }
@@ -859,7 +867,7 @@ struct ArchitectureInspector: View {
                     }.buttonStyle(.plain)
                 }
                 if details.childCount > details.children.count {
-                    Text("\(details.childCount - details.children.count) more in the outline").font(.caption).foregroundStyle(AtlasTheme.muted)
+                    Text("\(details.childCount - details.children.count) more").font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
             }
         }
@@ -923,7 +931,7 @@ struct ArchitectureInspector: View {
     }
 
     @ViewBuilder private func evidence(_ proof: [ArchitectureProofItem], entityID: String?, relationID: String?) -> some View {
-        section("Where it's found (\(proof.count))") {
+        section("Where it’s found (\(proof.count))") {
             capped(proof, "evidence") { item in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -935,14 +943,14 @@ struct ArchitectureInspector: View {
                             Button("Open File") { store.workspace.showFile(projectID: projectID, path: raw) }
                                 .buttonStyle(.atlasLink).font(.caption).help("Open \(item.path)")
                             Button("Reveal") { store.workspace.revealInExplorer(root: .project(projectID), path: raw) }
-                                .buttonStyle(.atlasLink).font(.caption).help("Reveal \(item.path) in the Explorer")
+                                .buttonStyle(.atlasLink).font(.caption).help("Reveal in Explorer")
                         }
                     }
                     if let claim = item.claim { Text(claim).font(.caption).foregroundStyle(AtlasTheme.muted) }
                     if let excerpt = excerpts.first(where: { $0.evidence.id == item.evidenceID }) {
                         if excerpt.stale {
                             HStack {
-                                Text("This file changed after the map was built.").font(.caption).foregroundStyle(AtlasTheme.amber)
+                                Text("This file changed since the last map.").font(.caption).foregroundStyle(AtlasTheme.amber)
                                 Button("Refresh Map") { store.inspections(forProject: projectID).refreshArchitecture(projectID: projectID) }.controlSize(.small)
                             }
                         } else if let text = excerpt.excerpt {
@@ -954,7 +962,7 @@ struct ArchitectureInspector: View {
                 }
             }
             if !proof.isEmpty, (entityID != nil || relationID != nil), excerpts.isEmpty {
-                Button(loadingEvidence ? "Loading source…" : "Show source") { loadEvidence(entityID: entityID, relationID: relationID) }
+                Button(loadingEvidence ? "Loading Source…" : "Show Source") { loadEvidence(entityID: entityID, relationID: relationID) }
                     .disabled(loadingEvidence)
             }
             if let evidenceError { Text(evidenceError).font(.caption).foregroundStyle(AtlasTheme.failure) }
@@ -979,7 +987,7 @@ struct ArchitectureInspector: View {
         let shown = shownAll.contains(list) ? items.count : min(items.count, Self.listCap)
         ForEach(0..<shown, id: \.self) { index in row(items[index]) }
         if shown < items.count {
-            Button("Show all \(items.count)") { shownAll.insert(list) }.buttonStyle(.atlasLink).font(.caption)
+            Button("Show All \(items.count)") { shownAll.insert(list) }.buttonStyle(.atlasLink).font(.caption)
         }
     }
 

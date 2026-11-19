@@ -112,7 +112,7 @@ private func withCleanupTransport(_ body: @Sendable (CleanupTransportFixture) as
         try f.configure(.object(["hold": .bool(true), "capabilities": .array([.string("workspace_cleanup_preview_v1"), .string("workspace_inspection_v1")])]))
         for id in [cleanupA, cleanupB] {
             do { _ = try await f.client.previewWorkspaceCleanup(sessionID: id, targetRef: cleanupTarget, timeout: 0.05); Issue.record("Held preview did not time out") }
-            catch { #expect(error.localizedDescription.contains("timed out")) }
+            catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
         }
         for _ in 0..<20 {
             do { _ = try await f.client.inspectWorkspace(sessionID: cleanupA, timeout: 0.05); Issue.record("Same-history read sent") }
@@ -203,7 +203,7 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
         let preview = try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)
         let request = try workspaceCleanupRequest(preview, version: 1)
         do { _ = try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true, timeout: 0.05); Issue.record("Held cleanup did not time out") }
-        catch { #expect(error.localizedDescription.contains("outcome is uncertain")) }
+        catch { #expect(error.localizedDescription.contains("may still finish")) }
         let first = try await f.client.request("probe")
         #expect(first["count"] == .number(1))
         do { _ = try await f.client.previewWorkspaceCleanup(sessionID: cleanupA, targetRef: cleanupTarget, timeout: 0.05); Issue.record("Same-session cleanup reservation was released by timeout") }

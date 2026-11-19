@@ -40,7 +40,7 @@ struct MergeFlowSheet: View {
         changes?.sections.filter { [.staged, .unstaged, .untracked].contains($0.kind) }.flatMap(\.files) ?? []
     }
     private var check: IntegrationPreflight? { snapshot.integration?.sessionID == sessionID ? snapshot.integration : nil }
-    private var target: String { check?.targetName ?? changes?.targetName ?? "the project's branch" }
+    private var target: String { check?.targetName ?? changes?.targetName ?? "the project’s branch" }
     private var run: MergeFlowModel.Run? { flows.runs[sessionID] }
     private var commits: WorkspaceCommitModel { (store.connection(forSession: sessionID) ?? store.unavailable).commits }
     /// Why the workspace can't be freed from here, if it can't.
@@ -48,11 +48,11 @@ struct MergeFlowSheet: View {
     /// Why the project's branch can't be pushed from here, if it can't.
     private var pushRefusal: String? {
         guard let projectID = session?.projectID, let status = store.inspections(forSession: sessionID).repository.status(projectID) else {
-            return "Open the project's Repository tab once to see where it pushes."
+            return "Open the project’s Repository tab to see where it pushes."
         }
-        guard status.branch == target else { return "The project's checkout is on \(status.branch ?? "no branch"), not \(target)." }
+        guard status.branch == target else { return "The project’s checkout is on \(status.branch ?? "no branch"), not \(target)." }
         guard let upstream = status.upstream, !upstream.isLocal, upstream.remote != nil, RepositoryCommandPreview.push(status) != nil else {
-            return "\(target) has no upstream; push it from the Repository tab the first time."
+            return "\(target) has no upstream. Push it once from the Repository tab."
         }
         return nil
     }
@@ -61,8 +61,8 @@ struct MergeFlowSheet: View {
         guard let projectID = session?.projectID, let status = store.inspections(forSession: sessionID).repository.status(projectID),
               let upstream = status.upstream, let ref = upstream.ref else { return nil }
         let waiting = upstream.ahead ?? 0
-        return "To \(ref): the merge" + (waiting > 0 ? ", and \(Plural.count(waiting, "commit")) already waiting there" : "")
-            + ". Only if \(target) is still at the merge's commit; never forced."
+        return "Pushes the merge to \(ref)" + (waiting > 0 ? ", with \(Plural.count(waiting, "commit")) already waiting" : "")
+            + ". Never forced."
     }
     private var plan: MergeFlowPlan {
         MergeFlowPlan(fileIDs: commit ? uncommitted.map(\.id) : [], message: message, skipHooks: commits.skipsHooks(sessionID),
@@ -96,11 +96,11 @@ struct MergeFlowSheet: View {
                     TextField("Commit message", text: $message, axis: .vertical).lineLimit(1...4)
                         .textFieldStyle(.roundedBorder).padding(.leading, AtlasTheme.Space.xl)
                     if commits.skipsHooks(sessionID) {
-                        Text("The commit skips the repository's hooks (Skip hooks in Changes).")
+                        Text("The commit skips Git hooks (set in Changes).")
                             .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.amber).padding(.leading, AtlasTheme.Space.xl)
                     }
                 } else {
-                    Text("Only commits merge: the uncommitted files stay in the workspace.")
+                    Text("Uncommitted files stay in the workspace.")
                         .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).padding(.leading, AtlasTheme.Space.xl)
                 }
             }
@@ -110,23 +110,19 @@ struct MergeFlowSheet: View {
             Spacer()
             Text(checkLine).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(checkColor).multilineTextAlignment(.trailing)
         }
-        Toggle("Skip the repository's hooks for the merge (--no-verify)", isOn: $skipMergeHooks)
+        Toggle("Skip Git hooks", isOn: $skipMergeHooks)
             .font(.system(size: AtlasTheme.TextSize.caption)).padding(.leading, AtlasTheme.Space.xl)
         Toggle(isOn: $free) {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 Text(isCopy ? "Then free this copy" : "Then stop the agent and free this workspace")
-                Text(freeRefusal ?? "Its merged branch goes too; there is no recovery copy. A workspace holding files Git ignores is kept, and they're named.")
+                Text(freeRefusal ?? "Its merged branch is deleted too. This can’t be undone.")
                     .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(freeRefusal == nil ? AtlasTheme.muted : AtlasTheme.amber)
             }
         }
         .disabled(freeRefusal != nil)
         if free && freeRefusal == nil {
-            Toggle("Editors and terminals using its workspace are closed", isOn: $writersClosed)
+            Toggle("Editors and terminals in this workspace are closed", isOn: $writersClosed)
                 .font(.system(size: AtlasTheme.TextSize.caption)).padding(.leading, AtlasTheme.Space.xl)
-        }
-        if !free || freeRefusal != nil {
-            Text("Keep the workspace: the agent and its files stay as they are.")
-                .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).padding(.leading, AtlasTheme.Space.xl)
         }
         Toggle(isOn: $push) {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
@@ -188,7 +184,7 @@ struct MergeFlowSheet: View {
         if let run {
             Button(run.progress.finished ? "Done" : "Close") { if run.progress.finished { flows.dismiss(sessionID) }; dismiss() }
                 .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
-                .help(run.progress.finished ? "" : "It goes on; Changes shows each step")
+                .help(run.progress.finished ? "" : "Keeps running; Changes shows progress")
         } else {
             Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(commit && !uncommitted.isEmpty ? "Commit and Merge" : "Merge") { start() }

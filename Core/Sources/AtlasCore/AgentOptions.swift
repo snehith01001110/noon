@@ -102,14 +102,14 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         // Claude Code's short forms of --continue and --resume.
         if agent == "Claude Code" { owned += ["-c", "-r"] }
         for (index, argument) in arguments.enumerated() {
-            if argument == "--" { return "Other options can't hold a bare --: the instructions follow it." }
+            if argument == "--" { return "Other options can’t include a bare --." }
             let name = argument.split(separator: "=", maxSplits: 1).first.map(String.init) ?? argument
             if owned.contains(name) || (agent == "Claude Code" && (argument.hasPrefix("-c") || argument.hasPrefix("-r")) && !argument.hasPrefix("--")) {
                 return "Noon sets \(name) itself."
             }
             if agent == "Codex", let key = configKey(arguments, at: index),
                ["hooks", "mcp_servers.noon", "projects", "tui.terminal_title"].contains(where: { key.hasPrefix($0) }) {
-                return "Noon sets that part of Codex's configuration itself."
+                return "Noon sets that Codex option itself."
             }
         }
         return nil
@@ -146,7 +146,7 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         if let refusal = Self.refusal(extra, agent: agent) { throw RuntimeFailure(refusal) }
         if let effort = effort?.trimmingCharacters(in: .whitespaces), !effort.isEmpty {
             if Self.namesEffort(extra, agent: agent) {
-                throw RuntimeFailure("Effort is chosen twice. Set Effort to Agent's default, or take it out of Other options.")
+                throw RuntimeFailure("Effort is set twice. Set Effort to Agent’s default, or remove it from Other options.")
             }
             result += Self.effortArguments(agent: agent, effort: effort)
         }

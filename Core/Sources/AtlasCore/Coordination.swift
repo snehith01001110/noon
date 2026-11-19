@@ -55,10 +55,10 @@ public struct Coordination: Sendable, Equatable {
             case "tracking_limited": "not all of its changes are tracked"
             case "too_many_changes": "over 5,000 changed files"
             case "too_large": "its changes are over 256 MB"
-            case "target_detached": "the project isn't on a branch"
+            case "target_detached": "the project isn’t on a branch"
             case "head_missing": "its workspace has no commit"
-            case "workspace_unavailable": "its workspace can't be read"
-            default: reason.hasPrefix("merge_failed") || reason.hasPrefix("commit_failed") ? "Git couldn't compute it" : "unavailable"
+            case "workspace_unavailable": "its workspace can’t be read"
+            default: reason.hasPrefix("merge_failed") || reason.hasPrefix("commit_failed") ? "Git couldn’t compute it" : "unavailable"
             }
         }
     }
@@ -427,11 +427,11 @@ public struct CoordinationNote: Sendable, Equatable {
         // TR1: what wasn't checked or shown, last; never left to read as clean.
         if warningsUnshown > 0 { lines.append("\(warningsUnshown) more \(warningsUnshown == 1 ? "warning" : "warnings") not shown") }
         if unlistedPairs > 0 {
-            lines.append("What it has in common with \(unlistedPairs) other \(unlistedPairs == 1 ? "task" : "tasks") isn't listed (too many to list)")
+            lines.append("Overlaps with \(unlistedPairs) other \(unlistedPairs == 1 ? "task" : "tasks") aren’t listed")
         }
         // Past a delta's files, deferred or an analyzer that failed: one sentence for all.
         if unfollowedFiles > 0 {
-            lines.append("The imports of \(unfollowedFiles == 1 ? "1 changed file" : "\(unfollowedFiles) changed files") weren't followed")
+            lines.append("The imports of \(unfollowedFiles == 1 ? "1 changed file" : "\(unfollowedFiles) changed files") weren’t followed")
         }
         // The walk's cut, or another task's files (past a delta's, deferred, failed).
         if importsNotAllFollowed { lines.append("Not every import was followed") }

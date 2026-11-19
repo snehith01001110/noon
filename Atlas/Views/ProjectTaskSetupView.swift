@@ -26,10 +26,10 @@ struct ProjectTaskSetupSection: View {
         DisclosureGroup("Setup for new tasks") {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                 if !available {
-                    Text("This computer's Noon can't set up new tasks. Update Noon on it.").foregroundStyle(AtlasTheme.muted)
+                    Text("Update Noon on this computer to set up new tasks.").foregroundStyle(AtlasTheme.muted)
                 } else {
                     Text("Bring along").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
-                    Text("Files Git ignores that each new task's workspace gets from this project's folder, such as .env.")
+                    Text("Ignored files copied into each new workspace, such as .env.")
                         .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                     ForEach($rows) { $row in
                         Toggle(isOn: $row.ticked) {
@@ -59,7 +59,7 @@ struct ProjectTaskSetupSection: View {
                             }.fixedSize()
                         }
                     }
-                    Text("It runs in each new task's terminal before the agent starts, with NOON_PROJECT_ROOT, NOON_WORKSPACE and NOON_TASK_ID set. If it fails, the task asks whether to run it again or start the agent anyway.")
+                    Text("Runs in the task’s terminal before the agent starts, with NOON_PROJECT_ROOT, NOON_WORKSPACE and NOON_TASK_ID set.")
                         .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                     if let error { Text(error).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.failure) }
                     HStack {

@@ -45,7 +45,7 @@ public struct AgentLaunchAttempt: Sendable {
     }
     public func retryMode(for mode: AgentLaunchMode?) throws -> AgentLaunchMode {
         guard mode == requested || mode == selected else {
-            throw RuntimeFailure("This task was already submitted with different settings for what Noon follows. Open it from Tasks, or close and reopen Run Task before starting a different launch.", code: "pending")
+            throw RuntimeFailure("This task was already started with different settings. Open it from Tasks.", code: "pending")
         }
         return selected
     }
@@ -65,11 +65,11 @@ public struct AgentChoice: Equatable, Sendable, Identifiable {
     public var summary: String {
         switch mode {
         case .claudeHooks?:
-            "Noon sends your instructions to Claude Code in an isolated workspace and shows what it reads, edits and asks. Answer its questions in the terminal."
+            "Runs Claude Code in its own workspace. Answer its questions in the terminal."
         case .codexHooks?:
-            "Noon sends your instructions to Codex in an isolated workspace and shows its tools and approvals. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they run Noon’s atlas-runtime codex-event, named by ATLAS_CODEX_HOOK), and later tasks won’t ask again."  // user-text: internal
+            "Runs Codex in its own workspace. The first time, Codex says “Hooks need review”: trust Noon’s hooks once."
         case .codexTerminal?:
-            "Noon sends your instructions to Codex in an isolated workspace. Answer approvals in its terminal; Noon shows whether it is running."
+            "Runs Codex in its own workspace. Answer approvals in the terminal."
         case nil: problem ?? ""
         }
     }
@@ -97,7 +97,7 @@ public enum AgentLaunch {
                     : capabilities.contains("codex_hooks_v1") ? .codexHooks
                     : capabilities.contains("codex_terminal_v1") ? .codexTerminal : nil
                 if program != nil, mode == nil {
-                    problem = "This Codex can’t take tasks from Noon. Update Codex, then click Rescan; until then, save a draft to run it as a plain terminal."
+                    problem = "This version of Codex can’t take tasks from Noon. Update it, then click Rescan."
                 }
             }
             // The runtime's own reason, when it gives one, names the version or interpreter.
@@ -106,7 +106,7 @@ public enum AgentLaunch {
                 problem = "Noon is still looking for \(name)…"
             } else if program == nil {
                 let maker = name == "Claude Code" ? "Anthropic’s" : "OpenAI’s"
-                problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan. Noon looks in your PATH, ~/.local/bin, Homebrew, and the npm, nvm, Volta and bun folders."
+                problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan."
             }
             return AgentChoice(name: name, program: program, mode: problem == nil ? mode : nil, problem: problem ?? gitProblem)
         }
@@ -116,13 +116,13 @@ public enum AgentLaunch {
     public static func gitProblem(_ git: GitStatus?) -> String? {
         guard let git, !git.available else { return nil }
         if git.reason == "command_line_tools_missing" {
-            return "Noon needs Git from Apple’s Command Line Tools. Click Install Command Line Tools, finish Apple’s installer, then click Rescan."
+            return "Noon needs Apple’s Command Line Tools. Click Install Command Line Tools, then click Rescan."
         }
         if git.reason == "git_too_old" {
             let found = git.version.map { $0.replacingOccurrences(of: "git version ", with: "") } ?? "older"
-            return "This computer’s Git is \(found); Noon needs Git \(git.minimum ?? "2.39") or later. Update Git there, then click Rescan."
+            return "This computer has Git \(found); Noon needs \(git.minimum ?? "2.39") or later. Update Git, then click Rescan."
         }
-        return "Apple’s Git didn’t run. If Xcode is installed, open it once to finish its setup, then click Rescan."
+        return "Apple’s Git didn’t run. If Xcode is installed, open it once, then click Rescan."
     }
 
     /// Whether the Command Line Tools installer is the fix.

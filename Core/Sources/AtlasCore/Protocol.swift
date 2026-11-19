@@ -183,15 +183,15 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         guard state == .running, agentState == "connecting" else { return nil }
         let provider = integration == "codex_hooks" ? "Codex" : "Claude"
         return integration == "codex_hooks"
-            ? "Noon isn't hearing from Codex's hooks now. See its terminal: Codex may ask to trust the folder or Noon's hooks, or wait for your next prompt (Codex reports again from it)."
-            : "Noon isn't hearing from \(provider)'s hooks now. See its terminal: \(provider) may ask whether you trust the folder."
+            ? "Noon isn’t hearing from Codex. Check its terminal: it may be asking you to trust the folder or its hooks."
+            : "Noon isn’t hearing from \(provider). Check its terminal: it may be asking whether you trust the folder."
     }
     enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated", copyOf = "copy_of", agentTitle = "agent_title", agentTitleSource = "agent_title_source", userTitle = "user_title", endedAt = "ended_at", pushTarget = "push_target" }
 }
 extension SessionRecord {
     /// SK2b: what a task whose workspace waits its turn for the project's lock
     /// says; the lock may be another task's checkout, a merge or a cleanup.
-    public static let waitingForWorkspaceTurn = "Waiting its turn: another workspace, a merge or a cleanup is using the repository…"
+    public static let waitingForWorkspaceTurn = "Waiting for another task, merge or cleanup to finish…"
     /// The same record with its attention cleared, so an acknowledgement shows at once,
     /// before the runtime's next snapshot confirms it.
     public func acknowledged() -> SessionRecord {
@@ -305,7 +305,7 @@ public struct WorkspaceChanges: Decodable, Sendable {
     /// What Changes says when a listed file uses a Git filter.
     public var filterNote: String? {
         contentFilter == true
-            ? "This repository uses a Git filter such as Git LFS. Noon reads files without it, so filtered files can show as changed when they aren’t."
+            ? "This repository uses a Git filter such as Git LFS, so some files may show as changed when they aren’t."
             : nil
     }
     /// The same files and commits, whenever observed. Any head change differs, so
@@ -432,18 +432,18 @@ public struct IntegrationPreflight: Decodable, Sendable {
     }
     public var reasonText: String {
         switch reason {
-        case "target_detached": "The project checkout is detached; no target branch to check"
-        case "target_not_local_branch": "The project checkout is on \(targetRef ?? "a ref"), not a local branch"
-        case "target_missing": "Target branch \(targetName ?? "") does not exist"
-        case "target_unborn": "Target branch has no commits"
-        case "target_is_session_branch": "The target is this session's own branch"
-        case "source_missing": "The session branch is missing; Noon will not guess its commits"
-        case "no_merge_base": "The session and target share no history"
-        case "merge_driver_configured": "A custom merge driver is configured; Noon does not run repository merge commands"
-        case "filtered_content": "Changed files use a content filter (such as Git LFS); the result would be unreliable"
+        case "target_detached": "No branch is checked out in the project"
+        case "target_not_local_branch": "The project is on \(targetRef ?? "a ref"), not a local branch"
+        case "target_missing": "Branch \(targetName ?? "") doesn’t exist"
+        case "target_unborn": "The target branch has no commits"
+        case "target_is_session_branch": "The target is this task’s own branch"
+        case "source_missing": "This task’s branch is missing"
+        case "no_merge_base": "This task’s branch and the target share no history"
+        case "merge_driver_configured": "The repository uses a custom merge driver, which Noon doesn’t run"
+        case "filtered_content": "Changed files use a Git filter (such as Git LFS), so the check isn’t reliable"
         case "untracked_in_target":
-            "The merge would replace \(targetUntracked?.first ?? "a file") in \(targetWorktree ?? "your checkout"), which Git doesn't track (an ignored file keeps no copy). Move it aside, then check again"
-        default: "Integration check unavailable"
+            "The merge would replace \(targetUntracked?.first ?? "a file") in \(targetWorktree ?? "your checkout"), which Git doesn’t track. Move it aside, then check again"
+        default: "Merge check unavailable"
         }
     }
     /// True when a newer workspace review shows the session branch at another commit than this
@@ -463,16 +463,16 @@ public struct IntegrationPreflight: Decodable, Sendable {
     public var notes: [String] {
         var notes: [String] = []
         if let excluded = excludedUncommitted, excluded > 0 {
-            notes.append("\(excluded) uncommitted \(excluded == 1 ? "file is" : "files are") not included; only commits merge.")
+            notes.append("\(excluded) uncommitted \(excluded == 1 ? "file isn’t" : "files aren’t") included; only commits merge.")
         } else if excludedUncommitted == nil {
             notes.append(reason == "source_missing"
-                ? "Uncommitted files could not be counted because the workspace's branch has no commit."
-                : "Uncommitted files could not be counted: a content filter is configured or the workspace has no current commit.")
+                ? "Uncommitted files couldn’t be counted: the task’s branch has no commit."
+                : "Uncommitted files couldn’t be counted.")
         }
-        if !workspaceOnSessionBranch { notes.append("The workspace has switched away from its session branch; its other commits are not included.") }
-        if targetCheckout == .atlasWorkspace { notes.append("The target branch is checked out in another agent's workspace.") }
+        if !workspaceOnSessionBranch { notes.append("The workspace switched away from its task branch; its other commits aren’t included.") }
+        if targetCheckout == .atlasWorkspace { notes.append("The target branch is checked out in another agent’s workspace.") }
         if targetWorktreeDirty == true {
-            notes.append("\(targetWorktree ?? "The target worktree") has uncommitted changes to tracked files. Commit or stash them, then check again to merge.")
+            notes.append("\(targetWorktree ?? "The target checkout") has uncommitted changes. Commit or stash them, then check again.")
         }
         return notes
     }
@@ -638,13 +638,13 @@ public struct IntegrationAttempt: Decodable, Identifiable, Sendable, Equatable {
     public var summary: String {
         switch state {
         case .requested: "Waiting to merge into \(targetName)…"
-        case .merging: skipHooks ? "Merging into \(targetName)…" : "Merging into \(targetName) and running repository hooks…"
+        case .merging: skipHooks ? "Merging into \(targetName)…" : "Merging into \(targetName) (running hooks)…"
         case .completed: "Merged into \(targetName)\(resultCommit.map { " as \($0.prefix(10))" } ?? "")"
         case .failed: "Merge into \(targetName) stopped; \(targetName) is unchanged"
         case .rejected: "Not merged"
-        case .abandoned: "Merge into \(targetName) did not start before Noon stopped; nothing was merged"
+        case .abandoned: "Merge into \(targetName) didn’t start; nothing was merged"
         case .needsAttention: "Merge into \(targetName) needs your attention"
-        case .unknown: "Merge outcome unknown; inspect \(targetName) in Git"
+        case .unknown: "Merge outcome unknown; check \(targetName) in Git"
         }
     }
     public init(from decoder: any Decoder) throws {

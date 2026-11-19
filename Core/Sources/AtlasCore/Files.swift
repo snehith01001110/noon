@@ -346,7 +346,7 @@ extension RuntimeClient {
     /// is never sent: it gets no spans, as from the runtime.
     public func highlight(language: String, content: String, timeout: TimeInterval = 15) async throws -> HighlightResult {
         guard HighlightLimits.languages.contains(language) else {
-            throw RuntimeFailure("Noon can’t colour \(language) text.", code: "not_sent")
+            throw RuntimeFailure("Noon can’t highlight \(language) text.", code: "not_sent")
         }
         guard content.utf8.count <= HighlightLimits.contentBytes else {
             return HighlightResult(language: language, highlights: [], highlightsTruncated: true)
@@ -490,7 +490,7 @@ extension RuntimeClient {
             throw RuntimeFailure("Noon saves files up to 2 MiB.", code: "not_sent")
         }
         if let expectedDigest, !FileDigest.isValid(expectedDigest) {
-            throw RuntimeFailure("This file can’t be saved: Noon didn’t read it whole.", code: "not_sent")
+            throw RuntimeFailure("This file can’t be saved because it wasn’t fully loaded.", code: "not_sent")
         }
         if let mode {
             guard expectedDigest == nil, FileWriteLimits.modes.contains(mode) else {

@@ -58,7 +58,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .loading: "Mapping this project…"
         case .notMapped: "This project hasn’t been mapped yet."
         case .unavailable(let reason): "Couldn’t build the map. \(AtlasIssue(reason).message)"
-        case .mappingConnections: "Structure ready. Mapping supported connections…"
+        case .mappingConnections: "Mapping connections…"
         case .updating: "Updating the map…"
         case .structureOnly: "Showing folders and packages; connections weren’t mapped."
         case .complete: nil
@@ -70,12 +70,12 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
                 : "Couldn’t map connections. \(Self.reasonText(reason)) Showing folders and packages."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
         case .readFailed(let reason):
-            AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Noon lost its connection to its task service. Showing the last map."
+            AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Noon lost its connection. Showing the last map."
                 : "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
         case .cancelled(let showing):
             switch showing {
             case .full?: "Map update cancelled. Showing the previous map."
-            case .structure?: "Mapping was cancelled. Showing folders and packages; connections weren’t mapped."
+            case .structure?: "Mapping was cancelled. Showing folders and packages."
             case nil: "Mapping was cancelled."
             }
         case .tooManyFiles(let previous, let limit, _):
@@ -129,7 +129,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     /// Shown instead of a retryable state when the project's folder is gone: the
     /// runtime only reports that the analysis stopped, and Retry can't help.
     public static func folderMissingMessage(path: String) -> String {
-        "Noon can’t find this project’s folder at \(path). Move it back, or remove the project and add it from its new location."
+        "Noon can’t find this project’s folder at \(path). Move it back, or add it again from its new location."
     }
 
     /// Whether a retryable state should instead say the folder is missing.
@@ -879,20 +879,20 @@ extension ArchitectureProjection {
     public static func meaning(_ family: ArchitectureFamily) -> String {
         switch family {
         case .contains: "Declared containment."
-        case .builds: "Declared artifact construction, not a successful build."
+        case .builds: "Declared as building this output."
         case .packages: "The image packages this output."
         case .imports: "A source dependency."
         case .references: "A declared source or build dependency."
-        case .registers: "A resolved framework registration."
-        case .serves: "A resolved framework route serving this."
-        case .routes: "A proxy or ingress rule binding an entrypoint to this service."
-        case .configuredEndpoint: "An explicit address in this context that resolves to the destination."
-        case .calls: "A resolved call site on a resolved client; existence, not reachability."
-        case .reads: "A recognized read with a proven binding to the store."
-        case .writes: "A recognized write with a proven binding to the store."
-        case .publishes: "An explicit producer operation on the channel."
-        case .receives: "An explicit consumer operation on the channel."
-        case .launches: "A literal process launch."
+        case .registers: "Registered with the framework."
+        case .serves: "A framework route served by this."
+        case .routes: "A proxy or ingress rule routes traffic here."
+        case .configuredEndpoint: "A configured address that points here."
+        case .calls: "Code calls this through a client."
+        case .reads: "Code reads from this store."
+        case .writes: "Code writes to this store."
+        case .publishes: "Sends messages to this channel."
+        case .receives: "Receives messages from this channel."
+        case .launches: "Starts this process."
         case .binds: "A configuration value bound to this."
         case .startsAfter: "Deployment ordering only."
         // EN2: a newer schema's.
@@ -903,8 +903,8 @@ extension ArchitectureProjection {
     /// Plain words for an `unresolved` code.
     public static func unresolvedText(_ code: String) -> String {
         switch code {
-        case "unresolved_destination": "This connection’s destination couldn’t be resolved from source."
-        case "scripted_build_unresolved": "This step runs a script that isn’t analyzed; what it produces stays unresolved."
+        case "unresolved_destination": "This connection’s destination couldn’t be found."
+        case "scripted_build_unresolved": "This step runs a script, so what it produces is unknown."
         case "ambiguous_host": "More than one destination matches this address."
         default: code.replacingOccurrences(of: "_", with: " ").capitalized(with: nil) + "."
         }

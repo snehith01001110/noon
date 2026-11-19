@@ -28,7 +28,7 @@ struct FileContentView: View {
             FileImageViewer(base64: content.base64 ?? "").frame(maxWidth: .infinity, maxHeight: .infinity)
         case .binary:
             EmptyState(icon: "doc", title: FilesText.binary(size: content.size),
-                       detail: "Noon shows text files and images. Open it in another app to see its contents.",
+                       detail: "Open it in another app to see it.",
                        actionTitle: openTitle, action: open)
         case .tooLarge:
             EmptyState(icon: "photo", title: "Image too large", detail: FilesText.tooLargeImage, actionTitle: openTitle, action: open)
@@ -38,7 +38,7 @@ struct FileContentView: View {
             EmptyState(icon: "folder", title: "Folder", detail: FilesText.folder)
         case .other:
             EmptyState(icon: "questionmark.square.dashed", title: FilesText.other,
-                       detail: "This is a pipe, socket or device; Noon doesn’t open it.")
+                       detail: "Noon can’t open pipes, sockets or devices.")
         }
     }
 

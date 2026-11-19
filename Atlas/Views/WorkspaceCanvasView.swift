@@ -440,9 +440,9 @@ struct WorkspaceCanvasView: View {
                 if !store.runtimeReady {
                     VStack(spacing: AtlasTheme.Space.m) {
                         if store.connecting {
-                            HStack(spacing: AtlasTheme.Space.m) { ProgressView().controlSize(.small); Text("Starting Noon’s task service…").foregroundStyle(AtlasTheme.muted) }
+                            HStack(spacing: AtlasTheme.Space.m) { ProgressView().controlSize(.small); Text("Connecting…").foregroundStyle(AtlasTheme.muted) }
                         } else {
-                            Text("Noon isn’t connected to its task service.").foregroundStyle(AtlasTheme.failure)
+                            Text("Noon isn’t connected.").foregroundStyle(AtlasTheme.failure)
                             ReconnectButton(reconnecting: store.reconnecting) { store.reconnect() }.buttonStyle(.atlasProminent)
                         }
                     }.padding(AtlasTheme.Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -450,8 +450,8 @@ struct WorkspaceCanvasView: View {
                     ScrollView { FirstRunView().padding(.vertical, AtlasTheme.Space.xxxl) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if store.projectsLoaded, !store.inspections.architectureAvailable {
                     VStack(spacing: AtlasTheme.Space.m) {
-                        Label("This copy of Noon can’t map projects", systemImage: "map").font(.headline)
-                        Text("Reinstall Noon from the download to map your projects.").foregroundStyle(AtlasTheme.muted)
+                        Label("This version of Noon can’t show maps", systemImage: "map").font(.headline)
+                        Text("Reinstall Noon.").foregroundStyle(AtlasTheme.muted)
                     }.padding(AtlasTheme.Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -598,7 +598,8 @@ struct WorkspaceCanvasView: View {
                 }
             }
         }.background(AtlasTheme.background)
-            .overlay(alignment: .bottomTrailing) { canvasControls }
+            // Nothing to follow or fit without a project on the map (the welcome screen).
+            .overlay(alignment: .bottomTrailing) { if !order.isEmpty && !showingWelcome { canvasControls } }
             .onDisappear { pendingFit?.cancel() }
     }
 
@@ -1186,13 +1187,12 @@ struct WorkspaceCanvasView: View {
                 Label("Follow", systemImage: following ? "location.fill" : "location").labelStyle(.titleAndIcon)
                     .foregroundStyle(following ? AtlasTheme.accent : AtlasTheme.text).frame(minHeight: 30).contentShape(Rectangle())
             }
-                .help(following ? "Stop following the agents (moving the map stops it too)"
-                                : "Follow the agents: keep every agent in view, zoomed onto where they work")
+                .help(following ? "Stop following the agents" : "Keep every agent in view")
                 .accessibilityLabel("Follow agents").accessibilityValue(following ? "On" : "Off")
                 .accessibilityAddTraits(following ? .isSelected : [])
             Divider().frame(height: 16)
             Button { fit() } label: { Text("Fit").frame(minWidth: 32, minHeight: 30).contentShape(Rectangle()) }
-                .help("Fit the map (F with canvas focus)")
+                .help("Fit the map (F)")
         }.fixedSize().font(.system(size: AtlasTheme.TextSize.small, weight: .medium)).buttonStyle(.plain).padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.xs)
             .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card)).padding(size.width <= 340 ? 10 : 16)
     }

@@ -165,14 +165,14 @@ private func withRecoveryFixture(_ configuration: [String: JSONValue] = ["capabi
             let before = try await fixture.client.request("ping")
             do { _ = try await fixture.client.request(operation.method, params: .object(["id": .string(sessionA)]), timeout: 0.05); Issue.record("Held workspace method did not time out") }
             catch {
-                #expect(error.localizedDescription.contains("timed out"))
-                #expect(operation == .inspect || error.localizedDescription.contains("uncertain"))
+                #expect(error.localizedDescription.contains("taking longer than expected"))
+                #expect(operation == .inspect || error.localizedDescription.contains("may still finish"))
             }
             // UUID case aliases cannot evade the same-session reservation.
             do { _ = try await fixture.client.request(WorkspaceRecoveryOperation.inspect.method, params: .object(["id": .string(sessionA.uppercased())]), timeout: 0.05); Issue.record("Same session was duplicated through UUID case alias") }
             catch { #expect(error.localizedDescription.contains("pending")) }
             do { _ = try await fixture.client.inspectWorkspace(sessionID: sessionB, timeout: 0.05); Issue.record("Second held workspace method did not time out") }
-            catch { #expect(error.localizedDescription.contains("timed out")) }
+            catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
             for _ in 0..<40 {
                 do { _ = try await fixture.client.inspectWorkspace(sessionID: sessionC, timeout: 0.05); Issue.record("Third workspace wire slot was admitted") }
                 catch { #expect(error.localizedDescription.contains("pending")) }
@@ -185,7 +185,7 @@ private func withRecoveryFixture(_ configuration: [String: JSONValue] = ["capabi
             do { _ = try await fixture.client.inspectWorkspace(sessionID: sessionB, timeout: 0.05); Issue.record("Wrong session reservation released") }
             catch { #expect(error.localizedDescription.contains("pending")) }
             do { _ = try await fixture.client.inspectWorkspace(sessionID: sessionC, timeout: 0.05); Issue.record("Newly free request did not time out") }
-            catch { #expect(error.localizedDescription.contains("timed out")) }
+            catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
             #expect(try fixture.wireRequests().filter { $0["method"].string?.hasPrefix("session.workspace.") == true }.count == 3)
             _ = try await fixture.client.request("release_all")
             try fixture.configure(["capabilities": .array(allCapabilities)])
@@ -199,10 +199,10 @@ private func withRecoveryFixture(_ configuration: [String: JSONValue] = ["capabi
     try await withRecoveryFixture(["capabilities": .array(allCapabilities), "hold_workspace": .bool(true), "hold_activity": .bool(true)]) { fixture in
         for id in [sessionA, sessionB] {
             do { _ = try await fixture.client.inspectWorkspace(sessionID: id, timeout: 0.05); Issue.record("Held workspace did not time out") }
-            catch { #expect(error.localizedDescription.contains("timed out")) }
+            catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
         }
         do { _ = try await fixture.client.request("activity.read", timeout: 0.05); Issue.record("Held activity did not time out") }
-        catch { #expect(error.localizedDescription.contains("timed out")) }
+        catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
         let ordinary = (0..<29).map { _ in Task { try await fixture.client.request("hold", timeout: 5) } }
         try await fixture.waitForHeldOrdinaryCount(29)
         do { _ = try await fixture.client.request("ping"); Issue.record("Expired wire IDs were omitted from the global limit") }

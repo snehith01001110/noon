@@ -192,7 +192,7 @@ struct ProjectRail: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             RailHeader(title: "Projects") {
                 Button { store.addProject() } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Add project").help("Add a project (⌘O)")
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Add Project").help("Add Project (⌘O)")
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
@@ -217,8 +217,11 @@ struct ProjectRail: View {
                     }
                 }.font(.system(size: AtlasTheme.TextSize.body)).padding(.horizontal, AtlasTheme.Space.l)
             }
-            Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
-                .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(store.runtimeReady || store.connecting ? AtlasTheme.muted : AtlasTheme.failure).padding(AtlasTheme.Space.l)
+            // Said only when Noon isn't connected.
+            if !store.runtimeReady {
+                Label(store.connecting ? "Connecting…" : "Not connected", systemImage: "circle.fill")
+                    .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(store.connecting ? AtlasTheme.muted : AtlasTheme.failure).padding(AtlasTheme.Space.l)
+            }
         }.background(AtlasTheme.sidebar)
         .onReceive(store.hostInspectionChanges) { _ in hostRevision &+= 1 }
     }

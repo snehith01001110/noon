@@ -38,7 +38,7 @@ struct PushBranchSheet: View {
                 }
                 Text(command).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                     .textSelection(.enabled).lineLimit(2)
-                Text("Never forced, no tags. Your branch's own name stays atlas/…; this is the name on the remote.")
+                Text("Never forced. Tags aren’t pushed.")
                     .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
                 switch push {
                 case .running?: HStack { ProgressView().controlSize(.small); Text("Pushing…").foregroundStyle(AtlasTheme.muted) }
@@ -48,7 +48,7 @@ struct PushBranchSheet: View {
                 case nil: EmptyView()
                 }
             } else {
-                Text(status == nil ? "Reading the repository's remotes…" : "This repository has no remote to push to; add one in Terminal first.")
+                Text(status == nil ? "Reading remotes…" : "This repository has no remote. Add one in Terminal first.")
                     .foregroundStyle(AtlasTheme.muted)
             }
         } buttons: {

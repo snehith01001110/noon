@@ -90,7 +90,7 @@ struct RepositoryPane: View {
             Button("Switch") { model.operate(projectID: projectID, operation: .switch, branch: branch) }
             Button("Cancel", role: .cancel) {}
         } message: { branch in
-            Text("Runs \(RepositoryCommandPreview.switchTo(branch)) in \(projectName)’s folder. Tasks keep their own workspaces. Untracked and ignored files stay; Noon refuses if the branch would overwrite one.")
+            Text("Runs \(RepositoryCommandPreview.switchTo(branch)) in \(projectName)’s folder. Tasks aren’t affected, and no file is overwritten.")
         }
     }
 
@@ -147,7 +147,7 @@ struct RepositoryHeader: View {
                 }
                 Spacer(minLength: 4)
                 Button(action: refresh) { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Refresh repository").help("Read the repository again")
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Refresh repository").help("Refresh")
             }
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 let upstream = upstreamLine(now: context.date)
@@ -217,7 +217,7 @@ struct RepositoryHeader: View {
     @ViewBuilder private var cancelButton: some View {
         if cancellable {
             Button("Cancel", systemImage: "stop.circle", action: cancel)
-                .buttonStyle(AtlasSecondaryButtonStyle(fillsWidth: true)).help("Stop Git (Ctrl-C first, so it cleans up)")
+                .buttonStyle(AtlasSecondaryButtonStyle(fillsWidth: true)).help("Stop Git")
         }
     }
 }
@@ -480,7 +480,7 @@ struct RepositorySections: View, Equatable {
                 ForEach(status.commits.prefix(Self.historyLimit)) { commit in commitRow(commit) }
                 header("Remotes", count: status.remotes.count, more: nil)
                 if status.remotes.isEmpty {
-                    Text("No remotes. Add one in Terminal (git remote add origin <url>).").foregroundStyle(AtlasTheme.muted)
+                    Text("No remotes.").foregroundStyle(AtlasTheme.muted)
                         .lineLimit(2).padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.xs)
                 }
                 ForEach(status.remotes) { remote in
@@ -560,7 +560,7 @@ struct RepositorySections: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("\(commit.sha)\n\(commit.subject)\nClick to copy the commit")
+        .help("\(commit.sha)\n\(commit.subject)\nClick to copy")
         .accessibilityLabel("\(commit.short) \(commit.subject), \(commit.author)")
     }
 
@@ -728,19 +728,19 @@ struct RepositoryConfirmationSheet: View {
             .font(.system(.caption, design: .monospaced))
             VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 if kind == .push {
-                    Label("Pushes only \(branch); never forced.", systemImage: "arrow.up.to.line")
+                    Label("Pushes only \(branch).", systemImage: "arrow.up.to.line")
                     if exact, let head = status.head {
-                        Label("Sends \(branch) as shown, at \(head.prefix(7)); if the branch moves before Noon starts, nothing is pushed.",
+                        Label("Pushes \(head.prefix(7)). If \(branch) moves first, nothing is pushed.",
                               systemImage: "lock")
                     }
                     Label(RepositoryText.pushNote, systemImage: "info.circle")
                     if let behind = status.upstream?.behind, behind > 0, let ref = status.upstream?.ref {
-                        Label("\(ref) has \(RepositoryText.count(behind, "commit")) \(branch) doesn’t, so the remote will likely refuse this push. Pull first.",
+                        Label("\(ref) has \(RepositoryText.count(behind, "commit")) \(branch) doesn’t. Pull first.",
                               systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
                     }
                 } else {
                     Label(RepositoryText.pullNote, systemImage: "arrow.down.to.line")
-                    Label("Post-merge hooks run, as your own git pull would.", systemImage: "info.circle")
+                    Label("Your post-merge hooks run.", systemImage: "info.circle")
                 }
             }
             .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
@@ -830,7 +830,7 @@ struct RepositoryMergeOrder: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line).font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Predicted from the tasks' files as they are now; not a merge verdict.")
+            Text("Predicted from each task’s files.")
                 .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.m)
