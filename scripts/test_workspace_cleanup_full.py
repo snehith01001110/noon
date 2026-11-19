@@ -48,6 +48,9 @@ class FullCleanupTests(unittest.TestCase):
         outside=self.root/'outside';outside.mkdir();(outside/'keep').write_text('keep')
         os.symlink(outside,p/'build/link');os.link(outside/'keep',p/'build/hard')
         locked=p/'build/readonly';locked.mkdir();(locked/'file').write_text('x');os.chmod(locked,0o500)
+        # Xcode's clone of a package in the build folder goes with it.
+        package=p/'build/DerivedData/SourcePackages/checkouts/pkg';package.mkdir(parents=True)
+        subprocess.run(['/usr/bin/git','init','-q',str(package)],check=True);(package/'Package.swift').write_text('// pkg')
         a,r=self.request_for(s)
         self.assertEqual(a['target_ref'],'refs/heads/main');self.assertEqual(a['target_source'],'checked_out')
         self.assertIn('build',{e['path'] for e in a['disposable']});self.assertGreater(a['disposable_bytes'],0)

@@ -699,10 +699,10 @@ opens the same window.
   `.env.local` (the largest are listed with their sizes first), Finder's
   `.DS_Store` files, Claude Code's `.claude/settings.local.json`, empty
   folders, and Git repositories that package managers cloned inside
-  `node_modules` or `.build`. Then it removes the task's Git registration
-  and, when its work is merged and nothing else has it checked out, its
-  `atlas/…` branch. **There is no recovery copy.** Move any ignored file you
-  want to keep out of the workspace first.
+  `node_modules`, `.build` or Xcode's `SourcePackages`. Then it removes the
+  task's Git registration and, when its work is merged and nothing else has
+  it checked out, its `atlas/…` branch. **There is no recovery copy.** Move
+  any ignored file you want to keep out of the workspace first.
 - **What keeps a workspace:** uncommitted, staged or untracked (not ignored)
   files, unmerged commits, tracked symbolic links, and another Git
   repository inside any other ignored folder. The reason is shown.

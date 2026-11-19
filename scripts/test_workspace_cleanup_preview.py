@@ -147,12 +147,21 @@ class CleanupPreviewTests(unittest.TestCase):
         nested=p/'nested';nested.mkdir();subprocess.run(['/usr/bin/git','init','-q',str(nested)],check=True)
         self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertTrue((nested/'.git').is_dir())
         # Inside an ignored folder a repository still refuses, except in a
-        # package-manager cache (SwiftPM checkouts, node_modules).
-        shutil.rmtree(nested);(self.repo/'.git/info/exclude').write_text('vendor/\n.build/\n')
+        # package-manager cache (SwiftPM checkouts, Xcode's SourcePackages, node_modules).
+        shutil.rmtree(nested);(self.repo/'.git/info/exclude').write_text('vendor/\n.build/\nbuild/\n')
         clone=p/'vendor/lib';clone.mkdir(parents=True);subprocess.run(['/usr/bin/git','init','-q',str(clone)],check=True)
         a=self.preview(s);self.assertEqual(a['reason'],'disposable_uncertain',a);self.assertIn('vendor',a['message'])
         shutil.rmtree(p/'vendor');checkout=p/'.build/checkouts/pkg';checkout.mkdir(parents=True)
         subprocess.run(['/usr/bin/git','init','-q',str(checkout)],check=True);self.assertEqual(self.preview(s)['kind'],'ready')
+        # Xcode clones packages into its build folder's SourcePackages (every
+        # build of an app with a package leaves one); a repository elsewhere in
+        # that build folder still refuses, and is named.
+        xcode=p/'build/DerivedData/SourcePackages/checkouts/pkg';xcode.mkdir(parents=True)
+        subprocess.run(['/usr/bin/git','init','-q',str(xcode)],check=True)
+        a=self.preview(s);self.assertEqual(a['kind'],'ready',a);self.assertIn('build',{e['path'] for e in a['disposable']})
+        fixture=p/'build/fixtures/repo';fixture.mkdir(parents=True);subprocess.run(['/usr/bin/git','init','-q',str(fixture)],check=True)
+        a=self.preview(s);self.assertEqual(a['reason'],'disposable_uncertain',a);self.assertIn('build/fixtures/repo',a['message'])
+        self.assertTrue((xcode/'.git').is_dir());self.assertTrue((fixture/'.git').is_dir())
 
     def test_new_commits_require_exact_integration_and_original_baseline_stays_unchanged(self):
         s=self.ended();p=Path(s['workspace']);(p/'README.md').write_text('committed result\n');self.wgit(s,'add','README.md');self.wgit(s,'commit','-qm','workspace work')

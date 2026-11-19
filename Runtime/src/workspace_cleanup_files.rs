@@ -31,9 +31,9 @@ const NAME_LIMIT: usize = 32 * 1024 * 1024;
 /// Entries inside one disposable folder, and in one of its directories.
 pub(crate) const DISPOSABLE_LIMIT: u64 = 2_000_000;
 const DISPOSABLE_DEPTH: usize = 120;
-/// Folder names whose nested repositories are package-manager clones that a
-/// build recreates (SwiftPM checkouts, Git dependencies of npm packages).
-const CACHE_FOLDERS: [&str; 2] = [".build", "node_modules"];
+/// Folder names whose nested repositories are package-manager clones that a build
+/// recreates (SwiftPM checkouts, Xcode's copy of them, npm's Git dependencies).
+const CACHE_FOLDERS: [&str; 3] = [".build", "SourcePackages", "node_modules"];
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 struct Stamp {
@@ -1196,15 +1196,15 @@ mod tests {
         // A repository inside an ignored folder is refused, except in caches.
         let (_t, p) = fixture();
         fs::create_dir_all(p.join("vendor/lib/.git")).unwrap();
-        fs::create_dir_all(p.join(".build/checkouts/pkg/.git")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
-        assert!(
-            measure(&p.join("vendor"), Path::new("vendor"), deadline, true)
-                .unwrap_err()
-                .downcast_ref::<Uncleanable>()
-                .is_some()
-        );
-        measure(&p.join(".build"), Path::new(".build"), deadline, true).unwrap();
+        let refused = measure(&p.join("vendor"), Path::new("vendor"), deadline, true).unwrap_err();
+        assert!(refused.downcast_ref::<Uncleanable>().is_some());
+        // SwiftPM's checkouts, and Xcode's copy of them in a build folder.
+        for cache in [".build", "build/dd/SourcePackages"] {
+            fs::create_dir_all(p.join(cache).join("checkouts/pkg/.git")).unwrap();
+            let top = Path::new(cache).components().next().unwrap();
+            measure(&p.join(top), Path::new(&top), deadline, true).unwrap();
+        }
         let a = Tree::capture(&p, deadline, BTreeSet::from([PathBuf::from("vendor")])).unwrap();
         assert!(a.remove(|_| Ok(())).is_err());
         assert!(p.join("vendor/lib/.git").exists());

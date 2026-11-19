@@ -1068,7 +1068,7 @@ too. They no longer refuse. Everything else is unchanged: modified, staged and
 untracked (not ignored) files, unmerged commits, filters, links in the tracked
 tree and Git operations still refuse. A disposable folder holding a tracked
 file refuses (`index_uncertain`). A disposable folder holding another Git
-repository (outside `.build` and `node_modules` caches), a mounted volume, more
+repository (outside `.build`, `SourcePackages` and `node_modules` caches), a mounted volume, more
 than 2,000,000 entries or more than 120 levels refuses with
 `disposable_uncertain`. Disposable folders are measured without following links.
 
