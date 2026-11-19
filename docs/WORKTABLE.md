@@ -737,9 +737,8 @@ sample the process (`sample <pid> 2`) before quitting it.
   from those is found), and the supervisor's Claude batch-hook probe runs
   without the login environment (a `claude` needing the profile's `node`
   fails it, as before).
-- **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
-  the window needs 1120 × 720 pt, more than a display set to "Larger
-  Text" offers.
+- **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`).
+  The window needs 760 × 600 pt (PL18c; was 1120 × 720).
 - **What agents are told (AC2–AC5; measured by AC6's research, November
   6, `build/Agents/ac6-research/`):** a note on an edit reaches the model
   with the tool's result, after the edit; since AF1 a shell edit (`sed -i`,

@@ -31,7 +31,7 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
             let widths = layout.widths(available: geometry.size.width, saved: state, hasSelection: hasSelection)
             let showMap = state.mapVisible(hasSelection: hasSelection)
             HStack(spacing: AtlasTheme.Space.zero) {
-                if state.navigatorVisible {
+                if state.navigatorVisible && widths.navigatorFits {
                     navigator.frame(width: widths.navigator, alignment: .leading).clipped()
                     PaneDivider(layout: layout, divider: .navigator, label: "Resize project navigator", width: widths.navigator,
                                 preferred: state.preferences.navigatorWidth, reversed: false, defaultWidth: 256, setWidth: setNavigatorWidth)
@@ -50,6 +50,8 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
             }
             // The window's size changed outside a live resize (full screen, zoom).
             .onChange(of: geometry.size) { _, _ in layout.noteResize() }
+            // PL18: the sidebar closed itself, or has room again.
+            .onChange(of: widths.navigatorFits, initial: true) { _, fits in layout.noteNavigatorFits(fits) }
         }
         .environment(layout)
         // Focus Map, Focus Details and Restore lay out in one pass, never animated (SP3).

@@ -66,6 +66,48 @@ import Testing
     }
 }
 
+/// PL18: below the width the three panes need (200 + 300 + 340 + two dividers), the
+/// sidebar closes itself without changing the saved arrangement, and showing it then
+/// makes room by hiding the details.
+@Test func workspacePresentationNarrowWindowClosesTheSidebarByItself() {
+    let state = WorkspacePaneState()
+    let preferences = state.preferences
+    let need = 200.0 + 300 + 340 + 2 * WorkspacePaneWidths.divider
+    for available in [760.0, 851.9] {
+        let widths = WorkspacePaneWidths(available: available, state: state, hasSelection: true)
+        #expect(!widths.navigatorFits && widths.navigator == 0)
+        #expect(widths.details >= 340 && widths.map >= 300)
+        #expect(widths.details + widths.map + WorkspacePaneWidths.divider == available)
+        #expect(state.preferences == preferences)
+    }
+    for available in [need, 900, 1120] {
+        let widths = WorkspacePaneWidths(available: available, state: state, hasSelection: true)
+        #expect(widths.navigatorFits && widths.navigator >= 200 && widths.map >= 300 && widths.details >= 340)
+        #expect(widths.navigator + widths.details + widths.map + 2 * WorkspacePaneWidths.divider == available)
+    }
+    // Without the details the sidebar fits at the minimum window.
+    let noDetails = WorkspacePaneWidths(available: 760, state: state, hasSelection: false)
+    #expect(noDetails.navigatorFits && noDetails.navigator >= 200 && noDetails.navigator + noDetails.map + WorkspacePaneWidths.divider == 760)
+
+    // Crowded out: ⌘0 shows it by hiding the details; again hides it (it then fits).
+    var crowded = WorkspacePaneState()
+    crowded.toggleNavigator(fits: false)
+    #expect(crowded.navigatorVisible && !crowded.preferences.detailsVisible)
+    #expect(WorkspacePaneWidths(available: 760, state: crowded, hasSelection: true).navigatorFits)
+    crowded.toggleNavigator(fits: true)
+    #expect(!crowded.navigatorVisible)
+    // Hidden by the user in a narrow window: showing it hides the details too.
+    var hidden = WorkspacePaneState()
+    hidden.toggleNavigator()
+    #expect(!hidden.navigatorVisible && hidden.preferences.detailsVisible)
+    hidden.toggleNavigator(fits: false)
+    #expect(hidden.navigatorVisible && !hidden.preferences.detailsVisible)
+    // A wide window toggles as before.
+    var wide = WorkspacePaneState()
+    wide.toggleNavigator(); wide.toggleNavigator()
+    #expect(wide.navigatorVisible && wide.preferences.detailsVisible)
+}
+
 private func presentationDirectory() throws -> URL {
     let directory = atlasFixtureDirectory.appendingPathComponent("atlas-presentation-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -322,7 +322,7 @@ final class WorkspaceModel: ObservableObject {
     func hideDetails() { panes.hideDetails(); persistPresentation() }
     func toggleDetails() { panes.toggleDetails(hasSelection: hasDetailContent); persistPresentation() }
     /// Showing or hiding the sidebar starts or stops the Explorer's reads.
-    func toggleNavigator() { panes.toggleNavigator(); persistPresentation(); onPresentationChange?() }
+    func toggleNavigator(fits: Bool = true) { panes.toggleNavigator(fits: fits); persistPresentation(); onPresentationChange?() }
     /// Focus Map names the map: its tab comes forward too (WB1).
     func focusMap() { workbench.activate(.map); panes.focusMap() }
     /// A project's "Show on Map" commands (the navigator's, with Focus Map; the Tasks

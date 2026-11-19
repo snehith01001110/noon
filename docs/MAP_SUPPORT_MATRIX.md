@@ -312,6 +312,6 @@ Checked against the real partial and failed states of the runs above:
 
 - Pan and zoom smoothness (the 60 fps target) on the accepted views.
 - Keyboard and VoiceOver use of the map, the outline and Find.
-- The 1120 × 720 minimum window.
+- The 760 × 600 minimum window (1120 × 720 before PL18c).
 - The 30-second comprehension check on FastAPI, a TypeScript repository,
   ripgrep, Atlas and Online Boutique.

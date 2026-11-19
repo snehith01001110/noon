@@ -79,7 +79,10 @@ private struct Screen {
     return model
 }
 
-private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360, height: 850)]
+// The former minimum, the default and (PL18) the minimum window (AtlasApp.minimumWindow),
+// in that order: the store keeps the map's camera from one size to the next, so the
+// smallest goes last and the two others match their earlier pictures.
+private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360, height: 850), CGSize(width: 760, height: 600)]
 
 @MainActor private func wait(_ what: String, seconds: Double = 10, _ condition: () -> Bool) async throws {
     let deadline = Date().addingTimeInterval(seconds)
@@ -106,7 +109,7 @@ private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360,
     let window = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: size.width, height: size.height),
                           styleMask: windowed ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled, .fullSizeContentView],
                           backing: .buffered, defer: false)
-    if windowed { window.title = "Noon"; window.toolbarStyle = .unified }
+    if windowed { window.title = "Noon"; window.toolbarStyle = .unifiedCompact }
     window.appearance = NSAppearance(named: .darkAqua)
     window.isReleasedWhenClosed = false
     window.contentView = host

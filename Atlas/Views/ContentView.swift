@@ -69,9 +69,9 @@ struct ContentView: View {
         .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
         .toolbarRole(.editor)
         .background(WorkspaceActionsPublisher(actions: AtlasWorkspaceActions(
-            navigatorVisible: paneState.navigatorVisible, hasInspector: hasDetail,
+            navigatorVisible: navigatorShown, hasInspector: hasDetail,
             detailsVisible: store.workspace.detailsVisible, focusMode: paneState.focusMode,
-            toggleNavigator: store.workspace.toggleNavigator, find: { showSearch = true },
+            toggleNavigator: toggleNavigator, find: { showSearch = true },
             goToFileAvailable: false, goToFile: openGoToFile, showTasks: { agentProjectID = nil; store.workspace.showTasks() },
             hasSession: store.selectedLiveSessionID != nil,
             showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
@@ -200,10 +200,13 @@ struct ContentView: View {
     }
 
     private var projectScopeTitle: String { store.mapScopeTitle }
+    /// PL18: the sidebar as shown: a narrow window closes it by itself (`PaneLayout`).
+    private var navigatorShown: Bool { paneState.navigatorVisible && !paneLayout.navigatorCrowded }
+    private func toggleNavigator() { store.workspace.toggleNavigator(fits: !paneLayout.navigatorCrowded) }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button(action: store.workspace.toggleNavigator) { Image(systemName: "sidebar.left") }
+            Button(action: toggleNavigator) { Image(systemName: "sidebar.left") }
                 .help("Toggle sidebar (⌘0)").accessibilityLabel("Toggle sidebar")
         }
         ToolbarItem(placement: .navigation) {
@@ -226,7 +229,7 @@ struct ContentView: View {
                     .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
             }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Questions, approvals and failures across projects")
             Menu {
-                Button(paneState.navigatorVisible ? "Hide Project Navigator" : "Show Project Navigator") { store.workspace.toggleNavigator() }
+                Button(navigatorShown ? "Hide Project Navigator" : "Show Project Navigator") { toggleNavigator() }
                 Button(store.workspace.detailsVisible ? "Hide Details" : "Show Details") { store.workspace.toggleDetails() }.disabled(!hasDetail)
                 Divider()
                 Button("Focus Map") { store.workspace.focusMap() }

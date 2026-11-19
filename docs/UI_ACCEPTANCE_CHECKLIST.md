@@ -89,7 +89,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   an unseen finished task, hovering its row shows its amber dot beside
   Locate and Remove, not under Remove. The ⋯ menu and the Tasks list's +
   have tooltips.
-- [ ] **The minimum window (UI6), at 1120 × 720:** a running task's
+- [ ] **A small window (UI6), at 1120 × 720:** a running task's
   terminal under 80 columns shows "N columns: agents draw for 80. Focus
   Details (⌘⇧Return) for a wider terminal." under it, gone in Focus
   Details or once the pane is wide enough. New Task with Systems open
@@ -617,7 +617,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - ⌘F in a focused file opens its find bar; elsewhere Find in Workspace….
   - Two `index.ts` files show their folders (…/app, …/lib); the tooltip
     names the path and the task (agent) or project.
-  - With 20 tabs open at the minimum window (1120 × 720) the bar stays one
+  - With 20 tabs open in a 1120 × 720 window the bar stays one
     row and scrolls; a 21st file closes the least recently used tab.
   - Quit and reopen: the same tabs and the active one come back; removing
     a task or project closes its tabs.
@@ -1423,7 +1423,16 @@ and on 14 a pane divider shows no resize cursor; both are expected.
   and `runtime.log` (Help → Reveal Logs) has no stall line from launch.
 - [ ] **Window and toolbar:** the toolbar is the sidebar's colour with no
   clipped titles; New Task is amber with dark text, in an inactive window
-  too; the window shrinks to its 1120 × 720 minimum cleanly.
+  too; the window shrinks to its 760 × 600 minimum cleanly.
+- [ ] **The compact title row and the smallest window (PL18c):** the title
+  bar and toolbar are one compact row (traffic lights, sidebar button,
+  project scope, Attention, Layout, ⋯, New Task) with nothing clipped at
+  760 pt. With a task's details open, narrowing the window below about
+  850 pt closes the sidebar by itself and widening brings it back; your
+  sidebar choice and widths are unchanged afterwards. In the narrow window
+  ⌘0 (or the sidebar button, or Layout → Show Project Navigator) shows the
+  sidebar by hiding the details; pressed again it hides the sidebar. The
+  menu says Show/Hide to match what is on screen.
 - [ ] **Panes:** the sidebar and inspector dividers drag; on 15 the pointer
   becomes a resize cursor over them.
 - [ ] **Keyboard:** ⌘N, ⌘P (Go to File), arrow keys in the Explorer, and

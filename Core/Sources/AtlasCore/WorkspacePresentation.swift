@@ -46,9 +46,13 @@ public struct WorkspacePaneState: Equatable, Sendable {
     public mutating func focusMap() { focusMode = .map }
     public mutating func focusDetails(hasSelection: Bool) { if hasSelection { focusMode = .details } }
     public mutating func restore() { focusMode = .workspace }
-    public mutating func toggleNavigator() {
-        let visible = !navigatorVisible
-        restore(); preferences.navigatorVisible = visible
+    /// PL18: `fits` is false when the window is too narrow for the sidebar beside the
+    /// map and the details (`WorkspacePaneWidths.navigatorFits`): it has closed itself,
+    /// so showing it makes room by hiding the details.
+    public mutating func toggleNavigator(fits: Bool = true) {
+        if navigatorVisible && fits { restore(); preferences.navigatorVisible = false; return }
+        restore(); preferences.navigatorVisible = true
+        if !fits { preferences.detailsVisible = false }
     }
     public mutating func toggleDetails(hasSelection: Bool) {
         guard hasSelection else { return }
@@ -67,22 +71,30 @@ public struct WorkspacePaneState: Equatable, Sendable {
 }
 
 /// Preferred sizes are never changed by a window clamp. At supported widths the map keeps 300 points.
+/// PL18: below the width the sidebar needs beside the map and the details, it closes itself
+/// (`navigatorFits` false, its width 0) without changing the saved arrangement.
 public struct WorkspacePaneWidths: Equatable, Sendable {
     public let navigator: Double
     public let details: Double
     public let map: Double
+    /// The sidebar's narrowest width fits beside the map's 300 points and the details' narrowest.
+    public let navigatorFits: Bool
     public static let divider = 6.0
+    public static let minimumMap = 300.0
     public init(available: Double, state: WorkspacePaneState, hasSelection: Bool) {
         let total = available.isFinite ? max(0, available) : 0
         let showDetails = state.detailsVisible(hasSelection: hasSelection)
         if !state.mapVisible(hasSelection: hasSelection) {
-            navigator = 0; details = total; map = 0
+            navigator = 0; details = total; map = 0; navigatorFits = true
             return
         }
-        let separators = (state.navigatorVisible ? Self.divider : 0) + (showDetails ? Self.divider : 0)
+        let detailNeed = showDetails ? Self.divider + WorkspacePresentationPreferences.detailWidthRange.lowerBound : 0
+        navigatorFits = total - Self.divider - detailNeed - Self.minimumMap >= WorkspacePresentationPreferences.navigatorWidthRange.lowerBound
+        let showNavigator = state.navigatorVisible && navigatorFits
+        let separators = (showNavigator ? Self.divider : 0) + (showDetails ? Self.divider : 0)
         let content = max(0, total - separators)
         let minimumDetail = showDetails ? WorkspacePresentationPreferences.detailWidthRange.lowerBound : 0
-        let rail = state.navigatorVisible ? min(max(200, state.preferences.navigatorWidth), 400, max(0, content - minimumDetail - 300)) : 0
+        let rail = showNavigator ? min(max(200, state.preferences.navigatorWidth), 400, max(0, content - minimumDetail - 300)) : 0
         let detail = showDetails ? min(max(340, state.preferences.detailWidth), 1600, max(0, content - rail - 300)) : 0
         navigator = rail; details = detail; map = max(0, content - rail - detail)
     }

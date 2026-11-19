@@ -97,7 +97,7 @@ or `?:`) and a canvas path (`Path(roundedRect:…)`);
 
 **Seeing the screens (PL0).** `bash scripts/render_screens.sh [--out DIR]
 [--only a,b] [--check]` draws each screen of the window off screen and writes
-`DIR/<screen>-<width>x<height>.png` (the window at 1120 × 720 and 1360 × 850
+`DIR/<screen>-<width>x<height>.png` (the window at its 760 × 600 minimum, 1120 × 720 and 1360 × 850
 points, drawn at 2×) or `DIR/<screen>.png` (a sheet or popover, at the size it
 asks for), with `DIR/report.json` (each picture's time, how much is drawn,
 and the requests the made-up data didn't answer). The default `DIR` is

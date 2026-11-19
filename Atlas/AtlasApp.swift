@@ -5,6 +5,10 @@ import SwiftUI
 @main
 struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AtlasApplicationDelegate.self) private var delegate
+    /// PL18: the smallest window (was 1120 × 720). Below 852 points with a task's details
+    /// open, the sidebar closes itself (`WorkspacePaneWidths.navigatorFits`); 600 keeps two
+    /// task rows beside the composer.
+    static let minimumWindow = CGSize(width: 760, height: 600)
     @StateObject private var store = AtlasStore()
     @StateObject private var updater = AppUpdater()
     @ObservedObject private var performance = PerformanceRecording.shared
@@ -18,16 +22,17 @@ struct AtlasApp: App {
                 .onAppear { delegate.store = store }
                 .modifier(AtlasNotificationNavigation(store: store))
                 .preferredColorScheme(.dark)
-                .frame(minWidth: 1120, minHeight: 720)
+                .frame(minWidth: Self.minimumWindow.width, minHeight: Self.minimumWindow.height)
         }
         #if DEBUG
-        .defaultSize(width: minimumTestWindow ? 1120 : 1360,
-                     height: minimumTestWindow ? 720 : 850)
+        .defaultSize(width: minimumTestWindow ? Self.minimumWindow.width : 1360,
+                     height: minimumTestWindow ? Self.minimumWindow.height : 850)
         #else
         .defaultSize(width: 1360, height: 850)
         #endif
         .windowStyle(.titleBar)
-        .windowToolbarStyle(.unified)
+        // PL18: the title bar and toolbar as one compact row.
+        .windowToolbarStyle(.unifiedCompact)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Project…") { store.addProject() }

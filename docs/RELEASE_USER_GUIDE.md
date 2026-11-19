@@ -119,7 +119,7 @@ Noon 0.3.0 makes it easier to start with a folder of code and keeps the workspac
 
 **Updating:** Noon 0.2.0 and 0.1.0 can receive the signed update through Noon → Check for Updates…. For manual installation, quit Noon before replacing the app; keep its application data and original projects to retain history.
 
-**Good to know:** a terminal's first visit can briefly wait for its replay; off-screen Changes counts may lag by up to 15 seconds. Noon remains dark-only and needs at least 1120 × 720 points.
+**Good to know:** a terminal's first visit can briefly wait for its replay; off-screen Changes counts may lag by up to 15 seconds. Noon remains dark-only and needs at least 760 × 600 points; below about 850 points wide with a task's details open, the sidebar steps aside (⌘0 brings it back in place of the details).
 
 Manual UI, install/update and Release performance acceptance remain pending.
 The version targets macOS 14 at build time, but this release makes no new
