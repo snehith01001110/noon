@@ -36,8 +36,8 @@ import AtlasCore
             RunLoop.main.perform(inModes: [.default]) {
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if let view = hooks.textView, view.window?.firstResponder === view { return }
-                    close()
+                    if let view = self.hooks.textView, view.window?.firstResponder === view { return }
+                    self.close()
                 }
             }
         }
