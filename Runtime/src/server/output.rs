@@ -55,9 +55,7 @@ impl Server {
     pub(super) fn store_output(&mut self, now: bool) {
         // TP3: the work records waiting for their batch.
         if now || self.journal_due() {
-            if let Err(error) = self.flush_journal() {
-                diag!("writing activity records failed (kept, tried again): {error:#}");
-            }
+            self.write_journal();
         }
         if !now && !self.rings.due() {
             if let Err(error) = crate::durability::sync_if_due(&self.db.0) {
@@ -78,7 +76,7 @@ impl Server {
 
     pub(super) fn flush_all_output(&mut self) -> Result<()> {
         // TP3: a request that changes or removes tasks sees the journal whole.
-        self.flush_journal()?;
+        self.write_journal();
         let ids: Vec<_> = self.pending_output.keys().cloned().collect();
         for id in ids {
             self.flush_output(&id)?;

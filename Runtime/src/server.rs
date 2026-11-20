@@ -282,7 +282,7 @@ impl Server {
                 }
             }
             // TP3: they read the journal; the waiting records go first.
-            "snapshot" | "activity.read" => self.flush_journal()?,
+            "snapshot" | "activity.read" => self.write_journal(),
             "hello"
             | "runtime.health"
             | "session.input"
@@ -2625,9 +2625,11 @@ impl Server {
             if serde_json::to_value(&session)? == original {
                 return Ok(());
             }
+            self.write_journal();
             let _relaxed = self.relaxed()?;
             return self.db.save_session(&session);
         }
+        self.write_journal();
         self.db.save_session(&session)
     }
     /// LM4: the code graph hears of each task's worktree changes: finished

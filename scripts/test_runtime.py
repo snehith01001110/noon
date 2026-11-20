@@ -1909,4 +1909,39 @@ for count,line in enumerate(sys.stdin,1):
             time.sleep(.05)
         self.fail(f'processes survived cleanup: {alive}')
 
+    def test_hook_records_and_state_changes_keep_their_order(self):
+        """TP3's review: hook records wait for their batch (200 ms), and an
+        agent's state change written meanwhile must still follow the tool
+        calls that came before it in the journal, as the app's timeline
+        reads it (by `seq`)."""
+        fake = self.root/'fake-claude-order'
+        fake.write_text("""#!/usr/bin/env python3
+import json, pathlib, subprocess, sys
+plugin = pathlib.Path(sys.argv[sys.argv.index('--plugin-dir')+1])
+identity = sys.argv[sys.argv.index('--session-id')+1]
+hooks = json.loads((plugin/'hooks/hooks.json').read_text())['hooks']
+def emit(event):
+    event.setdefault('session_id', identity)
+    command = hooks[event['hook_event_name']][0]['hooks'][0]['command']
+    subprocess.run(command, shell=True, input=json.dumps(event).encode(), capture_output=True)
+emit({'hook_event_name': 'SessionStart'})
+emit({'hook_event_name': 'UserPromptSubmit'})
+for line in sys.stdin:
+    emit(json.loads(line))
+""")
+        fake.chmod(0o700)
+        session = self.client.call('session.start', dict(id=str(uuid.uuid4()), project_id=self.project, title='Order',
+                                                         provider='Claude Code', program=str(fake), args=[], integration='claude_hooks'))
+        self.wait_state(session['id'], {'running'})
+        time.sleep(1)
+        for name in ('PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop'):
+            packet = json.dumps(dict(hook_event_name=name, tool_name='Bash', tool_use_id='one')).encode() + b'\n'
+            self.client.call('session.input', {'id': session['id'], 'data': base64.b64encode(packet).decode()})
+        time.sleep(1.5)  # no read meanwhile: a read writes the batch first
+        events = [e for e in self.client.call('activity.read')['events'] if e['session_id'] == session['id']]
+        ats = [e['at'] for e in events]
+        self.assertEqual(ats, sorted(ats), [(e['seq'], e['at'], e['kind'], e['value']) for e in events])
+        self.assertIn('tool_started', [e['kind'] for e in events])
+        self.client.call('session.stop', {'id': session['id']})
+
 if __name__=='__main__':unittest.main(verbosity=2)

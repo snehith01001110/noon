@@ -44,18 +44,38 @@ impl Server {
                 .is_some_and(|since| since.elapsed() >= JOURNAL_EVERY)
     }
 
-    /// Writes the waiting records in one relaxed transaction. On failure
-    /// they wait for the next try (a writer holding the lock), and after
-    /// `JOURNAL_TRIES` they are dropped with a line in the log.
+    /// Writes the waiting records, logging rather than failing: where the
+    /// caller goes on regardless (a read, a request, a state save, shutdown).
+    /// TP3's review: a state or error record must follow the hook records that
+    /// came before it, so a save that can append one writes the batch first.
+    pub(super) fn write_journal(&mut self) {
+        if let Err(error) = self.flush_journal() {
+            diag!("writing activity records failed (kept, tried again): {error:#}");
+        }
+    }
+
+    /// Writes the waiting records in one relaxed transaction, each in a
+    /// savepoint so a record the journal refuses is skipped alone (logged).
+    /// On failure of the transaction they wait for the next try (a writer
+    /// holding the lock), and after `JOURNAL_TRIES` they are dropped with a
+    /// line in the log.
     pub(super) fn flush_journal(&mut self) -> Result<()> {
         if self.journal.records.is_empty() {
             return Ok(());
         }
         let written = (|| -> Result<()> {
             let _relaxed = self.relaxed()?;
-            let tx = self.db.0.unchecked_transaction()?;
+            let mut tx = self.db.0.unchecked_transaction()?;
             for record in &self.journal.records {
-                crate::activity::append(&tx, record)?;
+                let savepoint = tx.savepoint()?;
+                match crate::activity::append(&savepoint, record) {
+                    Ok(()) => savepoint.commit()?,
+                    Err(error) => diag!(
+                        "skipped an activity record ({}/{}): {error:#}",
+                        record.source,
+                        record.kind
+                    ),
+                }
             }
             Ok(tx.commit()?)
         })();

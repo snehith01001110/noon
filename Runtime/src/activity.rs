@@ -53,8 +53,9 @@ pub fn migrate(tx: &Transaction<'_>) -> Result<()> {
     )?;
     Ok(())
 }
-/// The caller owns the session transaction. State and observation commit together.
-pub fn append(tx: &Transaction<'_>, event: &Observation) -> Result<()> {
+/// The caller owns the session transaction (or a savepoint in one, TP3). State
+/// and observation commit together.
+pub fn append(tx: &rusqlite::Connection, event: &Observation) -> Result<()> {
     validate(event)?;
     validate_owner(event, &session_owner(tx, &event.session_id)?)?;
     let data = serde_json::to_string(event)?;
