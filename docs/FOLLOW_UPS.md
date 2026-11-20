@@ -215,9 +215,8 @@ map tickets.
   projects until the computer reports. Locate on Map now adds the task's
   project to the map instead of switching to it (the ticket's step).
 - From the November 10 runtime validation (nonfatal warnings; product
-  source unchanged): Swift fixture builds warn that `RuntimeClient.send`
-  captures mutable `frame` on its write queue (`RuntimeClient.swift:477`);
-  bind the finished frame immutably before capture. Restart fixtures in
+  source unchanged; `RuntimeClient.send`'s mutable capture fixed November
+  20): restart fixtures in
   `test_repository_renumbering.py` and `test_codegraph_job.py` also report
   unclosed pipe `ResourceWarning`s; close the old client's streams when
   replacing it. Both suites pass; evidence in
