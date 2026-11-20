@@ -80,6 +80,11 @@ const PENDING_LIMIT: usize = 1 << 20;
 impl PendingInput {
     /// Queues a chunk behind those waiting; false (and not kept) past the limit.
     pub(super) fn push(&mut self, chunk: Vec<u8>) -> bool {
+        // Nothing to write: never queued, so empty chunks can't pile up
+        // behind an agent that isn't reading.
+        if chunk.is_empty() {
+            return true;
+        }
         if self.bytes + chunk.len() > PENDING_LIMIT {
             return false;
         }
@@ -135,5 +140,8 @@ mod tests {
             "up to the limit is kept"
         );
         assert!(!pending.push(vec![0]), "past the limit");
+        let waiting = pending.chunks.len();
+        assert!(pending.push(Vec::new()), "an empty chunk is accepted");
+        assert_eq!(pending.chunks.len(), waiting, "and never queued");
     }
 }

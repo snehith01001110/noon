@@ -974,7 +974,12 @@ fn run_owned() -> Result<()> {
         // TP4: wait for the next read or control, at most a pass (the observers
         // and timers keep their 10 ms). Output within 4 ms of the last batch
         // waits out the 4 ms so a redraw leaves as one event; a key never does.
-        let _ = woken.recv_timeout(PASS);
+        // Both wake senders gone (the control reader ended, the PTY reader
+        // failed) while the agent runs: the wait returns at once, so sleep the
+        // pass rather than spin until Stop.
+        if let Err(mpsc::RecvTimeoutError::Disconnected) = woken.recv_timeout(PASS) {
+            std::thread::sleep(PASS);
+        }
         if let Some(quiet) = output_sent.map(|at| at.elapsed()).filter(|q| *q < MERGE) {
             match control_rx.try_recv() {
                 Ok(control) => early.push_back(control),

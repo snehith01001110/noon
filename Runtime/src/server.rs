@@ -2781,6 +2781,8 @@ impl Server {
             job.cancel();
         }
         self.interrupt_copies()?;
+        // TP3's review: each `stopping` record follows the hook records before it.
+        self.write_journal();
         let ids: Vec<_> = self.runners.keys().cloned().collect();
         for id in ids {
             let runner = self.runners.get_mut(&id).unwrap();

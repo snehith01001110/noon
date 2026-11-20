@@ -188,7 +188,12 @@ def stop_helpers(fixture):
     helper = f'[{HELPER[0]}]{HELPER[1:]}'
     fixture.exec('sh', '-c', f"pkill -KILL -f '{helper}' || true; "
                  "pkill -KILL -f 'printf .workin[g] |noisy[-]\\$i|fixture[-]ready' || true")
-    remaining = fixture.exec('sh', '-c', f"pgrep -f '{helper}' || true").stdout.strip()
+    # A killed process can still be exiting: look again for up to a second.
+    for _ in range(10):
+        remaining = fixture.exec('sh', '-c', f"pgrep -f '{helper}' || true").stdout.strip()
+        if not remaining:
+            break
+        time.sleep(0.1)
     if remaining:
         raise RuntimeError(f'Helper processes survived a collapse: {remaining!r}')
 

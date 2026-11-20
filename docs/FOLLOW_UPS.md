@@ -690,9 +690,8 @@ Git (2.56 on the runner) first on PATH, so only code naming
 - TP0 (November 20): `listen::tests::a_stale_socket_is_replaced_and_a_live_one_refused`
   failed in `cargo test` ("another Noon runtime answers on …/control.sock"
   right after the stale listener was dropped) twice in about ten runs
-  (TP0, TP4's repair), passing on rerun; not investigated. `scripts/measure_remote_echo.py`'s survivor check runs
-  `pgrep` right after `pkill -KILL`, so a process still exiting could end a
-  run (review minor; retry for up to 1 s).
+  (TP0, TP4's repair), passing on rerun; not investigated. Once more on
+  November 20 (one unnamed failure in three full `cargo test` runs).
 - TP3 (November 20): `review::tests::a_commits_filter_attributes_read_the_same_without_check_attr_source`
   timed out once ("Git inspection timed out") during `verify.sh fast`'s
   parallel `cargo test` and passed in four reruns; not investigated.
@@ -712,16 +711,10 @@ Git (2.56 on the runner) first on PATH, so only code naming
   any `store.runtimeError` during the run); `measure_terminal_path.sh`'s
   64 KiB page p50 2.66 ms against its 2 ms bar (1.48 ms alone);
   `test_workspace_commit.py`'s signed commit ("Git inspection timed out").
-- TP4 input repair minors (`a2973b5a`): `PendingInput` counts bytes, so
-  empty `session.input` chunks (the app sends none) queue without bound for
-  an agent that isn't reading; a Ctrl-C waits behind up to 1 MiB of input
+- TP4 input repair minors (`a2973b5a`): a Ctrl-C waits behind up to 1 MiB of input
   instead of reporting "not delivered"; waiting input moves on the next
   pass (up to 10 ms), as nothing wakes the loop when the writer drains.
-- TP4 review minors (`06372325`): if both wake senders are gone (the
-  control reader ended at the parent's death or a bad frame, and the PTY
-  reader on a read error) while the agent still runs, `recv_timeout`
-  returns at once and the loop spins until Stop's SIGKILL (under a second);
-  sleeping `PASS` on `Disconnected` closes it. A key arriving during the
+- TP4 review minors (`06372325`): a key arriving during the
   4 ms merge waits the rest of it. The parent's death is seen within 10 ms
   rather than at once (no wake after `disconnected` is set).
 - TP5 review minors (`b5991a5f`): the runtime answers `session.input` once
@@ -732,10 +725,7 @@ Git (2.56 on the runner) first on PATH, so only code naming
   non-ended error clears the queue while up to seven later chunks may
   still apply (was one). One terminal's eight inputs in flight leave 24 of
   the client's 32 request slots for other requests.
-- TP3 review minors (`0a47bdc8`): `shutdown()` saves each running task as
-  `stopping` without writing the journal's batch first, so a task's last
-  hook records (its final 200 ms) can follow that record; one
-  `write_journal()` there closes it. On a disk-full or I/O error mid-batch
+- TP3 review minors (`0a47bdc8`): on a disk-full or I/O error mid-batch
   SQLite may roll the whole transaction back and a later savepoint start a
   new one, so the records before the error are lost with only the failing
   one logged.

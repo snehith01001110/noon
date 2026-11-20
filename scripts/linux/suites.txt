@@ -45,3 +45,5 @@ test_graph_index.py
 test_graph_groups.py
 test_repository_coverage.py
 test_scope_coverage.py
+test_runtime_health.py
+test_output_ring.py
