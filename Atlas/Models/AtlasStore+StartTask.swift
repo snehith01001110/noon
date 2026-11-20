@@ -56,18 +56,37 @@ import Foundation
         if let data = try? JSONEncoder().encode(AgentTerminalChoice.pruned(seen)) { UserDefaults.standard.set(data, forKey: key) }
     }
 
-    func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
+    /// The computer a task for this project starts on: the project's own, else (no
+    /// project chosen yet) the one the window shows.
+    func taskConnection(projectID: String?) -> RuntimeConnection {
+        projectID.flatMap { connection(forProject: $0) } ?? displayedConnection
+    }
+    /// The agent the task box starts, as found on the project's own computer. Another
+    /// computer's agent carries a path that doesn't exist there.
+    func taskAgent(projectID: String?) -> AgentChoice {
+        let choices = taskConnection(projectID: projectID).agentChoices
+        return choices.first { $0.name == preferredAgent } ?? choices[0]
+    }
+
+    func runTask(agent requested: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
                  requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], options: AgentOptions? = nil,
                  onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
-        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo,
-              agent.available, let program = agent.program, let mode = agent.mode else { return }
+        let projectID = destination.uuidString.lowercased()
+        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, requested.available else { return }
+        // The agent's path and mode are taken from the project's own computer, whatever
+        // computer the caller's choice was read from: a host refuses a path found on
+        // this Mac ("choose an installed executable using its absolute path").
+        let agent = connection(forProject: projectID)?.agentChoices.first { $0.name == requested.name }
+        guard let agent, agent.available, let program = agent.program, let mode = agent.mode else {
+            runtimeError = agent?.problem ?? "\(requested.name) wasn’t found on this project’s computer. Click Rescan."
+            return
+        }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
-            try requestedScope?.validate(projectID: destination.uuidString.lowercased())
-            try requestedContext?.validate(projectID: destination.uuidString.lowercased())
+            try requestedScope?.validate(projectID: projectID)
+            try requestedContext?.validate(projectID: projectID)
         } catch { runtimeError = error.localizedDescription; return }
-        let projectID = destination.uuidString.lowercased()
         // PL5: the agent's options (given, else the project's remembered ones).
         // An older host's helper refuses them: its tasks start with the agent's defaults.
         let chosen = connection(forProject: projectID)?.agentOptionsAvailable == true

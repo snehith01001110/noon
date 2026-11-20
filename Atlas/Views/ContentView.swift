@@ -431,6 +431,13 @@ private struct QuickTaskComposer: View {
     @StateObject private var skills = AgentSkillsModel()
 
     private var project: AtlasProject? { projects.first { $0.id == projectID } }
+    /// The computer the task starts on (the project's, which may be a host), and the
+    /// agent found there: never the agents of the computer the window happens to show.
+    private var connection: RuntimeConnection { store.taskConnection(projectID: projectID?.uuidString.lowercased()) }
+    private var agent: AgentChoice { store.taskAgent(projectID: projectID?.uuidString.lowercased()) }
+    private var ready: Bool { !store.shuttingDown && connection.ready }
+    /// Redraws when that computer's agents change; the store forwards only the shown one's.
+    @State private var connectionRevision = 0
     /// XP9: the projects this one's tasks also work in, remembered from the New Task sheet.
     private var also: [MapScopeProject] {
         guard let key = projectID?.uuidString.lowercased(), store.connection(forProject: key)?.taskCopiesAvailable == true,
@@ -456,14 +463,14 @@ private struct QuickTaskComposer: View {
     }
     private var canSendQuickTask: Bool {
         projectID != nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && instructionsProblem == nil
-            && !store.busy && store.runtimeReady && store.taskAgent.available
+            && !store.busy && ready && agent.available
     }
     /// Over the limit the text stays, with a plain message instead of a runtime refusal.
     private var instructionsProblem: String? { TaskInstructions.problem(draft.text) }
     private func sendQuickTask() {
         guard canSendQuickTask else { return }
         let submitted = draft.text
-        store.runTask(agent: store.taskAgent, title: submitted, projectID: projectID, also: alsoOff ? [] : also.map(\.id)) {
+        store.runTask(agent: agent, title: submitted, projectID: projectID, also: alsoOff ? [] : also.map(\.id)) {
             if draft.text == submitted { draft.text = "" }
         }
         alsoOff = false
@@ -473,7 +480,8 @@ private struct QuickTaskComposer: View {
         return project.map { "Describe a task for \($0.name)…" } ?? "Describe a task…"
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
+        let _ = connectionRevision
+        return VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             if let id = projectID, store.projectsNeedingConfirmation.contains(id) {
                 ProjectFolderConfirmation(projectID: id)
             }
@@ -505,20 +513,21 @@ private struct QuickTaskComposer: View {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
-            if store.runtimeReady, let problem = store.taskAgent.problem {
+            if ready, let problem = agent.problem {
                 ToolsProblemView(problem: problem)
             }
         }.padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.s).padding(.bottom, AtlasTheme.Space.m)
         .onChange(of: skillsSource, initial: true) { _, _ in configureSkills() }
+        .onReceive(connection.objectWillChange) { _ in connectionRevision &+= 1 }
     }
     /// SK3: what the suggestions depend on; any change asks again.
     private var skillsSource: String {
         let key = projectID?.uuidString.lowercased()
-        return "\(store.taskAgent.name)|\(key ?? "")|\(key.flatMap { store.connection(forProject: $0)?.agentSkillsAvailable } == true)"
+        return "\(agent.name)|\(key ?? "")|\(key.flatMap { store.connection(forProject: $0)?.agentSkillsAvailable } == true)"
     }
     private func configureSkills() {
         let key = projectID?.uuidString.lowercased()
-        skills.configure(agent: store.taskAgent.name, projectKey: key, connection: key.flatMap { store.connection(forProject: $0) })
+        skills.configure(agent: agent.name, projectKey: key, connection: key.flatMap { store.connection(forProject: $0) })
     }
 
     private var projectChip: some View {
@@ -541,30 +550,30 @@ private struct QuickTaskComposer: View {
 
     /// The model and effort the next task starts with ("opus · high"), when chosen.
     private var chosenOptions: String? {
-        guard let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(store.taskAgent.name),
+        guard let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(agent.name),
               store.connection(forProject: key)?.agentOptionsAvailable == true else { return nil }
-        return store.agentOptions(projectID: key, agent: store.taskAgent.name).summary
+        return store.agentOptions(projectID: key, agent: agent.name).summary
     }
     private func agentChip(showsName: Bool, showsOptions: Bool = true) -> some View {
         let summary = showsOptions ? chosenOptions : nil
-        let title = showsName ? [store.taskAgent.name, summary].compactMap { $0 }.joined(separator: " · ") : summary
+        let title = showsName ? [agent.name, summary].compactMap { $0 }.joined(separator: " · ") : summary
         return Menu {
-            ForEach(store.agentChoices) { choice in
+            ForEach(connection.agentChoices) { choice in
                 Button { store.preferredAgent = choice.name } label: {
-                    if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
+                    if choice.name == agent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
                     else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
                 }
             }
             // PL5: the agent's model and mode for this project (remembered; New Task
             // has Other options).
-            if let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(store.taskAgent.name),
+            if let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(agent.name),
                store.connection(forProject: key)?.agentOptionsAvailable == true {
-                let agent = store.taskAgent.name
-                let options = store.agentOptions(projectID: key, agent: agent)
+                let agentName = agent.name
+                let options = store.agentOptions(projectID: key, agent: agentName)
                 Divider()
                 Menu("Model: \(options.model ?? "Agent's default")") {
-                    ForEach([nil] + AgentOptions.modelAliases(agent: agent).map(Optional.some), id: \.self) { model in
-                        Button { store.updateAgentOptions(projectID: key, agent: agent) { $0.model = model } } label: {
+                    ForEach([nil] + AgentOptions.modelAliases(agent: agentName).map(Optional.some), id: \.self) { model in
+                        Button { store.updateAgentOptions(projectID: key, agent: agentName) { $0.model = model } } label: {
                             if model == options.model { Label(model ?? "Agent's default", systemImage: "checkmark") } else { Text(model ?? "Agent's default") }
                         }
                     }
@@ -572,15 +581,15 @@ private struct QuickTaskComposer: View {
                 }
                 Menu("Mode: \(options.mode?.label ?? "Agent's default")") {
                     ForEach([nil] + AgentMode.allCases.map(Optional.some), id: \.self) { mode in
-                        Button { store.updateAgentOptions(projectID: key, agent: agent) { $0.mode = mode } } label: {
+                        Button { store.updateAgentOptions(projectID: key, agent: agentName) { $0.mode = mode } } label: {
                             if mode == options.mode { Label(mode?.label ?? "Agent's default", systemImage: "checkmark") } else { Text(mode?.label ?? "Agent's default") }
                         }
                     }
                 }
                 // EF1: the agent's reasoning effort, remembered with the model and mode.
                 Menu("Effort: \(options.effort ?? "Agent's default")") {
-                    ForEach([nil] + AgentOptions.effortLevels(agent: agent).map(Optional.some), id: \.self) { effort in
-                        Button { store.updateAgentOptions(projectID: key, agent: agent) { $0.effort = effort } } label: {
+                    ForEach([nil] + AgentOptions.effortLevels(agent: agentName).map(Optional.some), id: \.self) { effort in
+                        Button { store.updateAgentOptions(projectID: key, agent: agentName) { $0.effort = effort } } label: {
                             if effort == options.effort { Label(effort ?? "Agent's default", systemImage: "checkmark") } else { Text(effort ?? "Agent's default") }
                         }
                     }
@@ -588,14 +597,14 @@ private struct QuickTaskComposer: View {
             }
             Divider()
             Button("More Options…") { store.beginTask(projectID: projectID?.uuidString.lowercased(), title: draft.text) }
-            Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
+            Button("Rescan for Agents") { connection.rescanTools() }.disabled(connection.rescanning)
         } label: {
-            ComposerChip(symbol: "sparkle", title: title, attention: !store.taskAgent.available)
+            ComposerChip(symbol: "sparkle", title: title, attention: !agent.available)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help(chosenOptions.map { "Agent: \(store.taskAgent.name) · \($0)" } ?? "Agent")
-        .accessibilityLabel("Agent: \(store.taskAgent.name)\(chosenOptions.map { ", \($0)" } ?? "")")
-        .disabled(!store.runtimeReady)
+        .help(chosenOptions.map { "Agent: \(agent.name) · \($0)" } ?? "Agent")
+        .accessibilityLabel("Agent: \(agent.name)\(chosenOptions.map { ", \($0)" } ?? "")")
+        .disabled(!ready)
     }
 
     private var sendButton: some View {

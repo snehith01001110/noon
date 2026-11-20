@@ -193,6 +193,28 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(!localCalls.contains("session.input"), "Remote input reached the local runtime")
         try require(store.localActiveSessionCount == 1 && store.remoteTasksQuitMessage.contains("fixture"), "Quit doesn't distinguish local and remote tasks")
         try require(store.folderMissing(.notMapped, projectID: remoteID) == false, "The Mac statted a remote folder")
+        // The task box on a host's project while this Mac's task is shown: the agent is the
+        // host's own, and a task started with this Mac's agent still carries the host's path
+        // (a Mac path made the host refuse "choose an installed executable…").
+        try await wait { store.local.agentChoices.first?.program == "/local/bin/claude"
+            && store.hosts[host.id]?.agentChoices.first?.program == "/remote/bin/claude" }
+        try require(store.displayedConnection.endpoint == .local, "The fixture didn't show this Mac's task")
+        try require(store.taskAgent(projectID: remoteID).program == "/remote/bin/claude", "The task box offered this Mac's agent for a host's project")
+        try require(store.taskAgent(projectID: localID).program == "/local/bin/claude", "The task box offered a host's agent for this Mac's project")
+        try require(store.taskConnection(projectID: remoteID).endpoint == .host(host.id), "The task box's computer wasn't its project's")
+        guard let macAgent = store.local.agentChoices.first(where: { $0.name == "Claude Code" && $0.available }) else {
+            throw RuntimeFailure("This Mac's fixture agent wasn't available")
+        }
+        store.runTask(agent: macAgent, title: "Fixture task", projectID: UUID(uuidString: remoteID))
+        let remoteStart = root.appendingPathComponent("remote-start-params")
+        try await wait { FileManager.default.fileExists(atPath: remoteStart.path) && !store.busy }
+        let start = try JSONSerialization.jsonObject(with: Data(contentsOf: remoteStart)) as! [String: Any]
+        try require(start["program"] as? String == "/remote/bin/claude" && start["provider"] as? String == "Claude Code",
+                    "A host's task was started with another computer's agent path")
+        try require(!FileManager.default.fileExists(atPath: root.appendingPathComponent("local-start-params").path) && store.runtimeError == nil,
+                    "A host's task start reached this Mac or failed")
+        store.workspace.select(.session(localID))
+        print("PASS task box: a host's project starts the host's own agent, whichever computer is shown")
         try Data().write(to: root.appendingPathComponent(remoteID + "-no-project"))
         try await store.hosts[host.id]?.refresh()
         try require(store.connection(forSession: remoteID)?.endpoint == .host(host.id), "Removing the project lost a retained task's owner")

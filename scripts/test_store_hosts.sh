@@ -17,7 +17,11 @@ for line in sys.stdin:
     with calls.open('a') as f:f.write(method+'\n')
     if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1','project_setup_v1']+(['session_rename_v1'] if name=='local' else []),'host':{'home':'/remote/fixture'}}
     elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False,'agent_state':'working'}]+([{'id':'00000000-0000-0000-0000-0000000000c0','project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/copy','branch':'atlas/copy','state':'running','created_at':1,'attention':False,'copy_of':identity}] if name=='remote' else [])}
-    elif method=='providers':result=[]
+    # Each computer finds Claude Code at its own path (the task box's agent check).
+    elif method=='providers':result=[{'name':'Claude Code','program':'/'+name+'/bin/claude','capabilities':['terminal','input','resize','interrupt','initial_prompt','observed_attention'],'structured_attention':True,'resume':False}]
+    elif method=='session.start':
+        (Path(root)/(name+'-start-params')).write_text(json.dumps(q['params']))
+        result={'id':q['params']['id']}
     elif method=='project.add':result={'id':identity}
     elif method=='project.inspect':
         path=q['params']['path']

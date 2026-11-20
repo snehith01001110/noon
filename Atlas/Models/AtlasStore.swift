@@ -227,7 +227,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// A card was clicked: the canvas takes keyboard input, so Return, the arrows,
     /// + / − and F act on the map instead of the previously focused field.
     @Published var mapKeyFocusRequest = 0
-    var taskAgent: AgentChoice { agentChoices.first { $0.name == preferredAgent } ?? agentChoices[0] }
     @Published private(set) var terminalFocusRequest: UInt64 = 0
     @Published private(set) var terminalFocusSessionID: String?
     func focusTerminal(sessionID: String) {
