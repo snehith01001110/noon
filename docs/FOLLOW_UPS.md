@@ -630,9 +630,6 @@ Git (2.56 on the runner) first on PATH, so only code naming
   investigated. `scripts/measure_remote_echo.py`'s survivor check runs
   `pgrep` right after `pkill -KILL`, so a process still exiting could end a
   run (review minor; retry for up to 1 s).
-- `main` fails `verify.sh fast`'s size check since `f189a6cd` (another task):
-  `Atlas/Models/AtlasStore.swift` is 1,005 lines against its 1,000 limit.
-  Split it (N9); until then the fast tier stops at that check.
 
 ## Notes for the next tickets
 
