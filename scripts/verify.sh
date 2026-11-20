@@ -54,7 +54,9 @@ echo "verify ${tier} at $(git rev-parse --short HEAD 2>/dev/null) $(date '+%Y-%m
 # may be set, which change where and how fast, not what is tested.
 record_tree=""
 overrides=$(env | sed -n 's/^\(ATLAS_[A-Z0-9_]*\)=.*/\1/p' | grep -vxE 'ATLAS_TEST_TMPDIR|ATLAS_SUITE_JOBS' || true)
-if [ "${tier}" = full ] && [ -z "${overrides}" ] && [ -z "$(git status --porcelain 2>/dev/null)" ]; then
+# CARGO_TARGET_DIR elsewhere would build there while the suites ran Runtime/target's runtime.
+if [ "${tier}" = full ] && [ -z "${overrides}" ] && [ -z "${CARGO_TARGET_DIR:-}" ] &&
+  [ -z "$(git status --porcelain 2>/dev/null)" ]; then
   record_tree=$(git rev-parse 'HEAD^{tree}')
 fi
 

@@ -33,6 +33,28 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **The regression takes 21 minutes, not 86** (the user's request,
+  November 20: "taking too long to run the full suite and to release …
+  fix it"). Measured cause (RC17's log): the runtime tier's 74 suites ran
+  one after another (54 min) and 28 app harnesses each compiled AtlasCore
+  from scratch on one core (about 15 of the app tier's 28 min). Now
+  `scripts/run_suites.py` runs `scripts/runtime_suites.txt` six at a time
+  (latency, load and `/tmp` suites alone after; long suites in shards),
+  and `scripts/harness_modules.sh` builds each module variant once
+  (`build/harness-modules/`). Runtime tier 13 min, app tier 12 min cold;
+  `verify.sh` prints each step's time (`build/verify-times.txt`). A clean
+  passing `full` run is recorded with its logs (`build/verify-passed/`);
+  `release/verify-run.sh` reuses it for a candidate with the identical tree
+  and tools (`ATLAS_VERIFY_REUSE=0` runs anyway), so running `verify.sh` on
+  `main` ahead of a release takes the regression off the release's path
+  (taken as the user's word on November 19's proposal; probed into a
+  scratch folder). Full runs exit 0 (1,262 s and 1,284 s,
+  `build/Speedup/`); one fresh review found two majors (a record not
+  saying what was tested; a suite that never started counted as passed),
+  repaired and confirmed. Not run: the Linux tier with the parallel runner
+  (next candidate). The soak stays 15 min and alone (it flags load).
+  Opus 5.5 (untagged; session metadata).
+
 - **Published: Noon 0.4.3 / build 8 / RC18** (November 19, frozen
   `801a05e3`, the user's word: "Only ship 0.4.3"). It fixes 0.4.2's freeze
   at launch on every Mac: "Show Noon in the menu bar" bound
@@ -252,11 +274,8 @@ In the order that unblocks the most:
   every gate because none opens the app. Proposed: start the signed
   candidate with throwaway data, confirm it gets past "Connecting…" with
   the CPU settled, then quit, about two minutes. AGENTS.md denies agents
-  launching the app, so it needs your permission. Also proposed (asked
-  November 19, "why does releasing take so long"): reuse a gate when what
-  it tests is unchanged, run the full regression and soak on `main` ahead
-  of a release, run the soak beside the regression, and profile the
-  86-minute regression.
+  launching the app, so it needs your permission. (The rest of November
+  19's "why does releasing take so long" is done, November 20: State.)
 - **UI polish, acceptance:** from Play, open Noon → Settings… (its four
   tabs and the new switches) and look over the main window, sheets and
   messages for anything now too terse or missing; say what to bring back.

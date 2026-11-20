@@ -18,7 +18,8 @@ if [ "${ATLAS_VERIFY_REUSE:-1}" != 0 ] && [ -f "$record" ] && [ -z "$(git status
   tools=$(bash scripts/verify_fingerprint.sh)
   if [ "$(sed -n '/^-- tools$/,$p' "$record" | tail -n +2)" = "$tools" ]; then
     # The run's own evidence travels with the candidate: its step times and suites' logs.
-    rm -rf "$OUT/verify-reused" && cp -R "$run" "$OUT/verify-reused"
+    rm -rf "$OUT/verify-reused" && cp -R "$run" "$OUT/verify-reused" ||
+      { echo "verify-run: couldn't copy $run's evidence into $OUT" >&2; exit 1; }
     { echo "reused: $run (copied to $OUT/verify-reused)"; cat "$record"; echo "-- steps"; cat "$run/times.txt"; } > "$OUT/verify.log"
     echo "verify exit 0 (reused: $(sed -n 's/^passed //p' "$record"), same tree $tree and tools, from $(sed -n 's/^commit //p' "$record")) at $(cat "$OUT/verify-source.txt")" |
       tee "$OUT/verify-result.txt"
