@@ -214,10 +214,11 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
     let zooms: [Double] = [0.4, 0.75, 1, 2, 4], column = 248.0, rowHeight = 190.0
     let touch = ArchitectureTouch(path: Array("Core/Sources/AtlasCore/ArchitectureMap.swift".utf8), seq: 1,
                                   at: Int64(Date().timeIntervalSince1970 * 1000), kind: .edit)
-    func token(_ session: SessionRecord, slot: Int, form: P.Form, room: Double, scale: Double, busy: Bool, selected: Bool = false) -> some View {
+    func token(_ session: SessionRecord, slot: Int, form: P.Form, room: Double, scale: Double, busy: Bool, selected: Bool = false,
+               glow: TokenGlow = .own) -> some View {
         AgentTokenView(session: session, identity: AgentIdentity(sessionID: session.id, slot: slot), form: form, room: room,
                        touch: touch, live: true, busy: busy, place: "AtlasCore", scale: scale, selected: selected,
-                       open: {}, showChanges: {}, rename: {}, hover: { _ in }, pan: { _ in })
+                       open: {}, showChanges: {}, rename: {}, hover: { _ in }, pan: { _ in }, glow: glow)
     }
     func label(_ text: String) -> some View {
         Text(text).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
@@ -239,17 +240,21 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                 Text("AtlasCore").font(.system(size: 13 * z, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                     .offset(x: c.minX + 12 * z, y: c.minY + 24 * z)
             }
-            ForEach(Array([(working, 1, true), (waiting, 2, false)].enumerated()), id: \.offset) { _, item in
-                let (session, slot, busy) = item
-                if far, let dot = marks.dots[session.id] {
-                    token(session, slot: slot, form: .mark, room: 0, scale: 1, busy: busy)
+            // As the map draws them: working glows under every token (the working agent is
+            // drawn last, so a ring crossing its neighbour would show here).
+            ForEach(Array([(TokenGlow.only, waiting, 2, false), (.only, working, 1, true), (.none, waiting, 2, false), (.none, working, 1, true)]
+                .enumerated()), id: \.offset) { _, item in
+                let (glow, session, slot, busy) = item
+                if glow == .only && !busy {
+                } else if far, let dot = marks.dots[session.id] {
+                    token(session, slot: slot, form: .mark, room: 0, scale: 1, busy: busy, glow: glow)
                         .frame(width: dot.size.width, height: dot.size.height).offset(x: dot.minX, y: dot.minY)
                 } else if !far, let slotRect = placed.tokens[session.id].map({ screen($0.rect) }) {
                     let form = P.form(scale: z, slotWidth: slotRect.width)
                     let g = GraphRect(origin: GraphPoint(x: slotRect.minX, y: slotRect.minY), size: GraphSize(width: slotRect.width, height: slotRect.height))
                     let m = form == .tag ? P.tag(in: g, scale: z) : P.mark(in: g)
                     let r = CGRect(x: m.minX, y: m.minY, width: m.size.width, height: m.size.height)
-                    token(session, slot: slot, form: form, room: slotRect.width, scale: P.tagScale(z), busy: busy)
+                    token(session, slot: slot, form: form, room: slotRect.width, scale: P.tagScale(z), busy: busy, glow: glow)
                         .frame(width: r.width, height: r.height, alignment: .leading).offset(x: r.minX, y: r.minY)
                 }
             }
@@ -264,7 +269,8 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
             ForEach(-6..<7, id: \.self) { i in
                 ForEach(-5..<6, id: \.self) { j in
                     let lit = (i == 0 && j == 0) || (i == 1 && j == 0) || (i == 0 && j == 1)
-                    RoundedRectangle(cornerRadius: max(1, 2 * z)).fill(lit ? colour.opacity(0.75) : Color(white: (i + j) % 3 == 0 ? 0.24 : 0.31))
+                    // Lit as the whole map lights an agent's changed files (WholeMapDrawing, 0.9).
+                    RoundedRectangle(cornerRadius: max(1, 2 * z)).fill(lit ? colour.opacity(0.9) : Color(white: (i + j) % 3 == 0 ? 0.24 : 0.31))
                         .frame(width: side, height: side)
                         .offset(x: middle.x + Double(i) * pitch - side / 2, y: middle.y + Double(j) * pitch - side / 2)
                 }
@@ -274,12 +280,17 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
         }
         .frame(width: column, height: rowHeight, alignment: .topLeading).clipped()
     }
+    func ownTile(_ slot: Int) -> some View {
+        RoundedRectangle(cornerRadius: 4).fill(AtlasTheme.agentColor(slot: slot).opacity(0.9)).frame(width: 40, height: 40)
+    }
     let states: [(String, AnyView)] = [
         ("idle", AnyView(token(finished, slot: 1, form: .mark, room: 0, scale: 1, busy: false))),
         ("working", AnyView(token(working, slot: 2, form: .mark, room: 0, scale: 1, busy: true))),
         ("selected", AnyView(token(working, slot: 3, form: .mark, room: 0, scale: 1, busy: false, selected: true))),
         ("needs you", AnyView(token(waiting, slot: 4, form: .mark, room: 0, scale: 1, busy: false))),
         ("slot 7", AnyView(token(working, slot: 7, form: .mark, room: 0, scale: 1, busy: false))),
+        ("idle, own tile", AnyView(token(finished, slot: 5, form: .mark, room: 0, scale: 1, busy: false).background(ownTile(5)))),
+        ("working, own tile", AnyView(token(working, slot: 5, form: .mark, room: 0, scale: 1, busy: true).background(ownTile(5)))),
     ]
     let tags: [(String, AnyView)] = [
         ("working, wide", AnyView(token(working, slot: 1, form: .tag, room: 300, scale: 1, busy: true))),
@@ -291,12 +302,15 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
         HStack(spacing: 0) { ForEach(zooms, id: \.self) { z in system(z).border(AtlasTheme.muted.opacity(0.15)) } }
         HStack(spacing: 0) { ForEach(zooms, id: \.self) { z in tiles(z).border(AtlasTheme.muted.opacity(0.15)) } }
         HStack(alignment: .center, spacing: 28) {
-            ForEach(states.indices, id: \.self) { i in VStack(spacing: 8) { states[i].1.frame(width: P.dot, height: P.dot); label(states[i].0) } }
+            ForEach(states.indices, id: \.self) { i in VStack(spacing: 14) { states[i].1.frame(width: P.dot, height: P.dot); label(states[i].0) } }
+        }
+        .padding(.leading, 16).padding(.top, 16)
+        HStack(alignment: .center, spacing: 28) {
             ForEach(tags.indices, id: \.self) { i in VStack(alignment: .leading, spacing: 8) { tags[i].1.frame(height: P.height); label(tags[i].0) } }
         }
         .padding(.leading, 16).padding(.top, 8)
     }
-    .padding(.vertical, 12).frame(width: 1240, height: 560, alignment: .topLeading).background(AtlasTheme.background)
+    .padding(.vertical, 12).frame(width: 1240, height: 620, alignment: .topLeading).background(AtlasTheme.background)
     .background(PulseClockDriver().frame(width: 0, height: 0)))
 }
 
@@ -385,8 +399,8 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                // The pulse at 0.35 s of its 1.5 s, the working ring mid-flight, or the moment
                // NOON_RENDER_PULSE names (the clock doesn't run in an off-screen window, so
                // it would show any moment).
-               size: CGSize(width: 1240, height: 560), prepare: { _ in
-                   let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init) ?? 0.35
+               size: CGSize(width: 1240, height: 620), prepare: { _ in
+                   let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 0.35
                    PulseClock.shared.advance(to: 300 + phase)
                }, view: tokenGallery),
     ]

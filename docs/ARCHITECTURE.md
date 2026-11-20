@@ -339,10 +339,12 @@ when it settles. Focus Map, Focus Details and Restore change the saved state
 in one store publish, laid out in one pass with animation turned off.
 `scripts/test_panes.sh` checks the counts off screen.
 
-**One clock for the animations (SP7):** the "working" pulses (a mark's
-`WorkingPulse`, a token's `WorkingCapsulePulse`, a row's `AgentRowMark` bar),
+**One clock for the animations (SP7):** the "working" pulses (an agent dot's
+`WorkingPulse`, a map token's `WorkingOutlinePulse` around its mark or tag, a
+row's `AgentRowMark` bar),
 the agents' trails and the rows' relative times read the window's one
-`@Observable PulseClock` (`PulseClock.swift`): a 30 Hz display link installed
+`@Observable PulseClock` (`PulseClock.swift`; the map draws working tokens'
+halos and pulses in a layer under every token, `TokenGlow`): a 30 Hz display link installed
 once at the window's root, running only while a pulse is shown (and read
 within 60 frames) or a trail fades, the window is neither occluded nor
 miniaturized and Reduce Motion is off, plus one 30 s tick (`relativeNow`).

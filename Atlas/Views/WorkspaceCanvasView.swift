@@ -942,29 +942,39 @@ struct WorkspaceCanvasView: View {
     }
 
     /// The agents' tokens on the map, each at its place (`tokenPlaces`): its own function,
-    /// so the map's body stays within what the compiler type-checks in time.
+    /// so the map's body stays within what the compiler type-checks in time. Working
+    /// tokens' halos and pulses go first, under every token, so a ring never crosses a
+    /// neighbour's token (side by side 3 pt apart far out, tags 4 pt apart).
     private func agentTokenLayer(_ agents: AgentTokens, _ places: TokenPlaces, camera: CameraMove?, viewSize: GraphSize) -> some View {
-        ForEach(agents.tokens) { token in
-            if let at = places.rects[token.session.id] {
-            let rect = token.placed.rect, form = places.form(token.session.id)
-            AgentTokenView(session: token.session, identity: store.agent(token.session.id), form: form, room: at.width,
-                           hit: places.hits[token.session.id], touch: token.presence?.touch,
-                           live: token.presence?.live ?? false, busy: store.isBusy(token.session),
-                           place: token.place, scale: places.tagScale,
-                           selected: token.session.id == store.selectedLiveSessionID,
-                           open: { openTask(token.session) },
-                           showChanges: { showChanges(token.session) },
-                           rename: { store.taskRenameRequest = token.session.id },
-                           hover: { inside in tokenHovered(token.session.id, inside) },
-                           pan: { delta in setViewport(viewport.panned(by: delta)) })
-                .frame(width: at.width, height: at.height, alignment: .leading)
-                // Marks and tags keep their size on screen through a camera move.
-                .modifier(KeepsScreenSize(camera: camera, viewSize: viewSize, anchor: form == .tag ? .leading : .center))
-                .offset(x: at.minX, y: at.minY)
-                // A live move springs; pans and zooms (the same world rect) don't, and a
-                // new scene is a new token (its ID includes the scene).
-                .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
+        Group {
+            ForEach(agents.tokens) { token in
+                if store.isBusy(token.session) { agentToken(token, places, camera: camera, viewSize: viewSize, glow: .only) }
             }
+            ForEach(agents.tokens) { token in agentToken(token, places, camera: camera, viewSize: viewSize, glow: .none) }
+        }
+    }
+
+    @ViewBuilder private func agentToken(_ token: AgentToken, _ places: TokenPlaces, camera: CameraMove?, viewSize: GraphSize,
+                                         glow: TokenGlow) -> some View {
+        if let at = places.rects[token.session.id] {
+        let rect = token.placed.rect, form = places.form(token.session.id)
+        AgentTokenView(session: token.session, identity: store.agent(token.session.id), form: form, room: at.width,
+                       hit: places.hits[token.session.id], touch: token.presence?.touch,
+                       live: token.presence?.live ?? false, busy: store.isBusy(token.session),
+                       place: token.place, scale: places.tagScale,
+                       selected: token.session.id == store.selectedLiveSessionID,
+                       open: { openTask(token.session) },
+                       showChanges: { showChanges(token.session) },
+                       rename: { store.taskRenameRequest = token.session.id },
+                       hover: { inside in tokenHovered(token.session.id, inside) },
+                       pan: { delta in setViewport(viewport.panned(by: delta)) }, glow: glow)
+            .frame(width: at.width, height: at.height, alignment: .leading)
+            // Marks and tags keep their size on screen through a camera move.
+            .modifier(KeepsScreenSize(camera: camera, viewSize: viewSize, anchor: form == .tag ? .leading : .center))
+            .offset(x: at.minX, y: at.minY)
+            // A live move springs; pans and zooms (the same world rect) don't, and a
+            // new scene is a new token (its ID includes the scene).
+            .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
         }
     }
 

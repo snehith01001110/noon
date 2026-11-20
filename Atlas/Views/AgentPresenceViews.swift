@@ -100,6 +100,7 @@ struct AgentMapMark: View {
     /// The badge's colour: amber when the agent needs you, red when it failed; nil: none.
     let alert: Color?
     var side: CGFloat = ArchitectureTokenPlacement.dot
+    var glow: TokenGlow = .own
 
     var body: some View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
@@ -115,19 +116,22 @@ struct AgentMapMark: View {
             }
         }
         .frame(width: side, height: side)
-        // Working: a halo of its colour (a disc, not a blurred shadow: UI9) and a ring that
-        // leaves the mark's edge and travels 10 pt out as it fades, on the window's one
-        // clock. The pulse grew from inside the mark before, so the mark hid it at its
-        // brightest and working read almost as idle (the user, November 20).
+        .opacity(glow == .only ? 0 : 1)
+        // Working: a halo of its colour (a disc, not a blurred shadow: UI9) with a dark rim,
+        // so it shows on a tile of its own colour too, and a ring that leaves the mark's
+        // edge and travels 10 pt out as it fades, on the window's one clock. The pulse grew
+        // from inside the mark before, so the mark hid it at its brightest and working read
+        // almost as idle (the user, November 20).
         .background {
-            if busy {
-                Circle().fill(color.opacity(0.45)).padding(-4)
+            if busy, glow != .none {
+                Circle().fill(color.opacity(0.45))
+                    .overlay(Circle().strokeBorder(AtlasTheme.background.opacity(0.7), lineWidth: 1)).padding(-4)
                 WorkingOutlinePulse(shape: Circle(), color: color, reach: 10, lineWidth: 2)
             }
         }
-        .overlay { if selected { Circle().strokeBorder(AtlasTheme.text, lineWidth: 1.5).padding(-3) } }
+        .overlay { if selected, glow != .only { Circle().strokeBorder(AtlasTheme.text, lineWidth: 1.5).padding(-3) } }
         .overlay(alignment: .topTrailing) {
-            if let alert {
+            if let alert, glow != .only {
                 Circle().fill(alert).overlay(Circle().strokeBorder(AtlasTheme.background, lineWidth: 1.5))
                     .frame(width: side * 0.5, height: side * 0.5).offset(x: side * 0.16, y: -side * 0.16)
             }
@@ -135,6 +139,12 @@ struct AgentMapMark: View {
         .accessibilityHidden(true)
     }
 }
+
+/// Where a working token's halo and pulse are drawn: with it (`own`); not at all
+/// (`none`: the map draws them in a layer under every token, so a ring never crosses a
+/// neighbour's token); or alone, the token itself unseen and taking no pointer (`only`:
+/// that layer, laid out as the token so a tag's glow fits its capsule).
+enum TokenGlow { case own, none, only }
 
 /// An agent on the map (`ArchitectureTokenPlacement`). Where its name is 10 pt or more
 /// and its slot has room, its tag: a capsule with its colour, name and, on a wide slot,
@@ -173,6 +183,7 @@ struct AgentTokenView: View {
     /// The pointer entered (true) or left the token.
     let hover: (Bool) -> Void
     let pan: (GraphPoint) -> Void
+    var glow: TokenGlow = .own
     @State private var dragged = CGSize.zero
 
     private var color: Color { identity.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted }
@@ -182,6 +193,14 @@ struct AgentTokenView: View {
     }
 
     var body: some View {
+        if glow == .only {
+            label.allowsHitTesting(false).accessibilityHidden(true)
+        } else {
+            interactive
+        }
+    }
+
+    private var interactive: some View {
         // A tap, not a Button: a Button would also fire after a drag that pans the map
         // (the token stays under the pointer). Same pattern as the cards.
         label
@@ -212,7 +231,7 @@ struct AgentTokenView: View {
         case .mark:
             // Only the mark takes the pointer, and on a tile no more than the tile: its
             // neighbours keep theirs (N3).
-            AgentMapMark(slot: identity?.slot, busy: busy, selected: selected, alert: agentAlert(session))
+            AgentMapMark(slot: identity?.slot, busy: busy, selected: selected, alert: agentAlert(session), glow: glow)
                 .contentShape(Circle().inset(by: max(0, (ArchitectureTokenPlacement.dot - (hit ?? ArchitectureTokenPlacement.dot)) / 2)))
         case .tag: tag
         }
@@ -220,8 +239,9 @@ struct AgentTokenView: View {
 
     @ViewBuilder private var tag: some View {
         let glyph = agentStateGlyph(session, busy: busy)
+        let drawn: Double = glow == .only ? 0 : 1
         HStack(spacing: 5 * scale) {
-            AgentDot(slot: identity?.slot, size: 9 * scale, working: busy)
+            AgentDot(slot: identity?.slot, size: 9 * scale, working: busy && glow != .only)
             Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                 .lineLimit(1).layoutPriority(1)
             // On a wide slot, the last file too; muted once no longer live.
@@ -232,16 +252,17 @@ struct AgentTokenView: View {
             }
             if let glyph { Image(systemName: glyph.symbol).font(.system(size: 10 * scale)).foregroundStyle(glyph.color) }
         }
+        .opacity(drawn)
         .padding(.leading, 7 * scale).padding(.trailing, 9 * scale)
         .frame(height: ArchitectureTokenPlacement.height * scale)
-        .background(Capsule().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency))))
-        .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
-        .overlay { if selected { Capsule().strokeBorder(AtlasTheme.text.opacity(0.85), lineWidth: 1).padding(-2.5 * scale) } }
+        .background(Capsule().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency))).opacity(drawn))
+        .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale).opacity(drawn))
+        .overlay { if selected, glow != .only { Capsule().strokeBorder(AtlasTheme.text.opacity(0.85), lineWidth: 1).padding(-2.5 * scale) } }
         // Working: a steady glow and an outline that leaves the edge, grows and fades. UI9:
         // the glow is a soft ring, not a blurred shadow (an offscreen pass per busy token,
         // every frame of its pulse).
         .background {
-            if busy {
+            if busy, glow != .none {
                 Capsule().strokeBorder(color.opacity(0.4), lineWidth: 4 * scale).padding(-3 * scale)
                 WorkingCapsulePulse(color: color, reach: 10 * scale, lineWidth: 2 * scale)
             }

@@ -238,15 +238,25 @@ private struct PulseOutline<S: InsettableShape>: View {
         let clock = PulseClock.shared
         let _ = clock.markRead()
         let glow = clock.glow
-        // Inset by -g: the shape outset by g; the line's inner edge on that outline. A dark
-        // line under it keeps it apart from a tile of its own colour (unseen on the map's
-        // background).
-        let outline = shape.inset(by: -lineWidth / 2 - reach * glow.grow)
+        OutlineRing(shape: shape, color: color, outset: reach * glow.grow, lineWidth: lineWidth).opacity(glow.opacity)
+    }
+}
+
+/// A line of `color` whose inner edge is `outset` points outside a shape's edge, over a
+/// dark line a point wider on each side, so it reads on a tile of its own colour as on
+/// the map's background (where the dark line is unseen).
+struct OutlineRing<S: InsettableShape>: View {
+    let shape: S
+    let color: Color
+    let outset: CGFloat
+    let lineWidth: CGFloat
+    var body: some View {
+        // Inset by -g: the shape grown by g, the line centred on it.
+        let outline = shape.inset(by: -lineWidth / 2 - outset)
         ZStack {
             outline.stroke(AtlasTheme.background.opacity(0.7), lineWidth: lineWidth + 2)
             outline.stroke(color, lineWidth: lineWidth)
         }
-        .opacity(glow.opacity)
     }
 }
 
@@ -295,9 +305,7 @@ struct WorkingPulse: View {
     }
 }
 
-/// The same pulse around a whole capsule (a map token's tag) or circle (its mark): an
-/// outline of the agent's color leaves the edge, grows outward and fades. Never changes
-/// layout; with Reduce Motion a still outline instead.
+/// The outline pulse around a map token's tag (`WorkingOutlinePulse` of a capsule).
 struct WorkingCapsulePulse: View {
     let color: Color
     /// How far the outline grows, in points.
@@ -306,6 +314,10 @@ struct WorkingCapsulePulse: View {
     var body: some View { WorkingOutlinePulse(shape: Capsule(), color: color, reach: reach, lineWidth: lineWidth) }
 }
 
+/// The same pulse around any shape (a token's tag, its mark): an outline of the agent's
+/// color leaves the edge, grows outward and fades. Never changes layout; with Reduce
+/// Motion a still outline just outside the edge instead, as legible on a tile of the
+/// agent's own colour.
 struct WorkingOutlinePulse<S: InsettableShape>: View {
     let shape: S
     let color: Color
@@ -316,7 +328,7 @@ struct WorkingOutlinePulse<S: InsettableShape>: View {
     var body: some View {
         Group {
             if reduceMotion {
-                shape.inset(by: -3).strokeBorder(color.opacity(0.7), lineWidth: lineWidth)
+                OutlineRing(shape: shape, color: color, outset: 1, lineWidth: lineWidth)
             } else {
                 PulseOutline(shape: shape, color: color, reach: reach, lineWidth: lineWidth).modifier(PulseClockReader())
             }
