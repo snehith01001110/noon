@@ -26,8 +26,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 export ATLAS_TEST_TMPDIR="${ATLAS_TEST_TMPDIR:-${PWD}/build/test-fixtures}"
-# Noon's own observer variables, inherited inside a Noon task, make Git suites fail.
-unset GIT_TRACE2_EVENT GIT_TRACE2_ENV_VARS GIT_TRACE2_PARENT_SID ATLAS_SESSION_ID
+# What Noon gives its own agents, inherited when this runs inside a Noon task: its Git
+# observer (which makes the Git suites fail) and its hooks' variables. Never an input.
+unset GIT_TRACE2_EVENT GIT_TRACE2_ENV_VARS GIT_TRACE2_PARENT_SID ATLAS_SESSION_ID \
+  ATLAS_DATA_DIR ATLAS_PROJECT_ID ATLAS_AGENT_NOTES ATLAS_AGENT_TOOLS
 mkdir -p "${ATLAS_TEST_TMPDIR}"
 tier="${1:-full}"
 case "${tier}" in
