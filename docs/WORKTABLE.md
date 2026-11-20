@@ -810,26 +810,25 @@ In the order that unblocks the most:
 - **Rust pinning (P0.10):** whether to pin Rust locally with
   `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
   before the next build, Play's included).
-- **The 20-worktree limit, yours to do or decide** (November 19): from
-  Play, Workspace Cleanup can now free `4fa584f1`, `50f8d7f5`, `715c65e5`,
-  `7b84fb1c` and `edcb9134` (merged, clean, only Xcode's package clones in
-  the way). Three more merged ones stay kept because test runs left fixture
-  repositories in their ignored `build/`: delete `build/test-fixtures` in
-  `0509844a` and `9e5034bf`, and `build/RC13/fixtures` in `55e5f9d2`, then
-  Check Again. Four (`024253ca`, `362d2387`, `854c6da4`, `cbf1fca9`) are
-  merged and clean but sit on a branch the agent made itself, which Cleanup
-  doesn't accept (not investigated further). A decision: the limit of 20 is
+- **The 20-worktree limit (decision only):** the stale workspaces are gone
+  (November 20, below), so the project holds 5 worktrees. The limit of 20 is
   fixed inside iso-code and counts every worktree of the project, yours
   included; raising it means a change in ISO-Framework and a push there,
   which waits for your word.
-- **Noon's own task workspaces in this repository** (28 GB in the real
-  data folder; agents never touch it): most task branches are merged into
-  `main`; free them with Workspace Cleanup in Noon. Kept until you decide:
-  `7135591b` (an unmerged commit, `003ac30`, named capsules), `8a4aefe2`
-  (63 uncommitted files) and `ce8dcbb0` (RG5's uncommitted start; RG5
-  landed from a copy, so it can go). In tigermonkey, two workspaces hold
-  real work (`2d8221f5`: an unmerged commit; `2ea34982`: uncommitted
-  edits).
+- **Stale task workspaces removed by hand** (the user's request, November
+  20): 13 archived Atlas tasks' worktrees and 2 tigermonkey ones were
+  removed with `git worktree remove` (about 105 GB), and dead entries
+  pruned in paloma and snehithnayak.github.io. Nothing was lost: branches
+  are kept; uncommitted edits (`8a4aefe2`, `ce8dcbb0`, `cb6b8682`,
+  tigermonkey `2ea34982`) are commits under
+  `refs/backup/worktree-cleanup/<id>` (each verified against its working
+  tree) and patches in `build/FromWorkspaces/`; `7135591b`'s unmerged
+  `003ac30` (named capsules) keeps its branch and a backup ref; `8eb0ff31`'s
+  two commits were already in `main`; tigermonkey `2d8221f5`'s commit is on
+  its `origin/main`. Each workspace's `build/` logs (not derived data or
+  fixtures) are in `build/FromWorkspaces/<id>/`. Noon still lists these
+  archived tasks, but their folders are gone: Workspace Cleanup can't
+  clean them, and they block Remove All Atlas Data (Known limits).
 
 ## Known limits
 
