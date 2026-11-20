@@ -6,6 +6,76 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.4.2 release notes
+
+Noon 0.4.2 is a tidier Noon: a new Settings window, shorter messages, Effort
+beside Model and Mode, your skills suggested as you type, and a window that
+fits smaller screens. It includes everything below; earlier versions don't.
+
+**A tidier Noon**
+- **A new Settings window** in four tabs: General, Appearance, Notifications
+  and Workspaces. New there: show Noon in the menu bar, check for updates
+  automatically (with Check Now), wrap long lines, show changes side by side,
+  and free the workspace after merging by default.
+- **Shorter messages:** every message, warning and error says what happened
+  and the one thing to do.
+- **Less clutter:** the toolbar's Layout menu (its items are in the View
+  menu), the task pane's text-size menu (View menu and Settings →
+  Appearance) and its files-changed banner, and repeated titles and icons
+  are gone. The map's connection counts are in Map coverage (ⓘ).
+- **Help → Troubleshooting** holds the logs, diagnostics and performance
+  report.
+
+**Starting a task**
+- **Effort beside Model and Mode,** in New Task and in the task box's agent
+  menu: the agent's default, low, medium, high, xhigh or max, remembered per
+  project and agent and kept on Resume. Claude Code gets `--effort`; Codex
+  gets `model_reasoning_effort`. Not every model accepts every level. Codex's
+  `ultra` is still set through Other options.
+- **Your skills, suggested as you type:** `/` at the start (Claude Code) or
+  `$` and a letter (Codex) lists the matching skills from the project as
+  committed, your own skills folders and Claude Code plugins. Return or Tab
+  uses one; the task runs it. Noon reads only each skill's name and
+  description, and keeps neither.
+- **A steadier task box:** adding or deleting a line no longer makes the
+  sidebar jump.
+
+**The map**
+- **An agent's tile shows its file's connections,** quieter than the file
+  you point at. Turn it off in Settings → General.
+- **Softer lines:** rounded corners, gently curved direct lines, and dots and
+  a ring on the file you point at.
+- **No more lines between agents** that changed the same files. The task row,
+  the hover card and the amber rings still show what tasks share.
+
+**The window**
+- **Fits smaller screens:** the title bar and toolbar are one row, and the
+  smallest window is 760 × 600 (was 1120 × 720). In a narrow window, a task's
+  details and the sidebar take turns.
+- **One look throughout:** sheets lay out their buttons the same way, a
+  task's header keeps its agent's colour as a top edge, and panes use thin
+  dividers instead of cards.
+- **Accessibility:** Increase Contrast strengthens lines, secondary text and
+  the selection; Reduce Transparency makes the labels over the map solid.
+
+**Details**
+- **Shorter notifications:** "Agent 2 needs approval" over the task's name
+  and project.
+- **Workspace Cleanup frees workspaces holding Xcode's package clones**
+  (`SourcePackages` in a build folder), which used to be kept and could reach
+  the limit of 20 workspaces per project.
+- **Git 2.39 Workspace Cleanup** also passes on a Debian 12 host.
+
+**Mac requirements:** Apple silicon, macOS 27 (tested on 27.0.1), Apple's
+Command Line Tools. Host requirements are unchanged from 0.4.1.
+
+**Updating:** Noon → Check for Updates… offers this update to earlier
+versions that have the in-app updater.
+
+**Acceptance:** automated checks and off-screen renders cover these changes.
+Hands-on acceptance of the new Settings, the window layout, Effort, skill
+suggestions, notifications and the map's lines is still pending.
+
 ## 0.4.1 release notes
 
 Noon 0.4.1 is about seeing every agent and getting their work merged with
