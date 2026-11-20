@@ -1,7 +1,7 @@
 import Foundation
 
-/// MZ5: what a whole-map system draws, from its size on screen (docs/MAP_ZOOM_SPRINT.md,
-/// "One contract for every zoom"): far out a plain block; then the system with its
+/// MZ5: what a whole-map system draws, from its size on screen (docs/ARCHITECTURE.md,
+/// "The map at any zoom"): far out a plain block; then the system with its
 /// frames as areas; then frames with their tiles as texture; then tiles to point at.
 /// Each level is entered at its threshold and left only below `leave` of it, so a zoom
 /// resting on one doesn't flip.

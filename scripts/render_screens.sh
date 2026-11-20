@@ -1,5 +1,5 @@
 #!/bin/bash
-# PL0: the window's screens, drawn off screen from made-up data (docs/LAUNCH_SPRINT.md).
+# PL0: the window's screens, drawn off screen from made-up data.
 # Usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility]
 # Writes DIR/<screen>-<width>x<height>.png and DIR/report.json (default build/PL0/screens).
 # Links the objects of a private Debug build: $ATLAS_PRIVATE_BUILD, else build/PrivateDebug

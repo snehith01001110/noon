@@ -78,8 +78,8 @@ enum AtlasTheme {
     /// rows beside the composer.
     static let minimumWindow = CGSize(width: 760, height: 600)
 
-    // PL17: one scale for the window (the map's drawing files keep MAP_ZOOM_SPRINT.md's
-    // measured sizes). scripts/check_spacing.py refuses a bare number in a padding, a
+    // PL17: one scale for the window (the map's drawing files keep the sizes ARCHITECTURE.md's
+    // "The map at any zoom" sets). scripts/check_spacing.py refuses a bare number in a padding, a
     // stack's spacing, a corner radius or a font size under Atlas/Views.
     /// Spacing and padding. 6 stays a step (the window's most common stack spacing);
     /// `hairline` is for a pill's one-point inset.

@@ -4,7 +4,7 @@ scale (AtlasTheme.Space, .Radius, .TextSize, .Glyph in Atlas/Views/AtlasTheme.sw
 
 Refuses a bare number in `.padding(`, `spacing:`, `cornerRadius:` and
 `.system(size:` under Atlas/Views, outside the theme itself and the map's drawing
-files, whose sizes MAP_ZOOM_SPRINT.md measured (WholeMap*.swift, MapAgentTokens.swift,
+files, whose sizes ARCHITECTURE.md's map-at-any-zoom rules set (WholeMap*.swift, MapAgentTokens.swift,
 MapGroupLabels.swift, ArchitectureMapViews.swift's cards, AgentPresenceViews.swift's
 tokens and dots, PulseClock.swift's pulses). Also left alone: a value that depends on the map's zoom
 (`scale`), a computed choice (a comparison or `?:`, whose numbers aren't all

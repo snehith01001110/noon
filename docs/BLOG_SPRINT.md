@@ -21,6 +21,10 @@ Written by Fable 5.2 at high effort (session metadata).
 
 ## For the executor: how to work these tickets
 
+- **Removed sources.** The sprint files this one cites (`AC_SPRINT.md`,
+  `MAP_ZOOM_SPRINT.md`, `LAUNCH_SPRINT.md`, `SSH_SPRINT.md`,
+  `TERMINAL_SPRINT.md`) left `docs/` on November 20, finished;
+  read them with `git show b53c49ae:docs/<name>`.
 - **Where.** The site is `snehith01001110/theNoonLight` (GitHub Pages from
   `main`, no framework, no build step; read its README first). The user's
   clone is `~/Documents/thenoonlight`; on November 20 it was 20 commits

@@ -42,7 +42,7 @@ Atlas.app (SwiftUI)
 - **atlas-runtime** (`Runtime/`) is private to the app that launched it: no
   TCP port and no shared daemon. It also builds for Linux (x86_64 and
   aarch64, static musl with mimalloc, through zig), the runtime a host over
-  SSH runs (SSH_SPRINT.md); what differs between the two systems is in
+  SSH runs; what differs between the two systems is in
   `platform.rs` (child processes, priority, memory footprint and release,
   which Git runs, atomic renames). On a host it runs `serve --listen`
   (`listen.rs`): it serves a Unix socket in its data folder, outlives its
@@ -533,7 +533,18 @@ system, fsync and lock times). Save Diagnostics saves it for this Mac
 (`health.json`) and each computer (`hosts/<id>-health.json`).
 `scripts/test_runtime_health.py` and `scripts/measure_remote_echo.py` (the SSH
 fixture with slow commits, noisy agents and whole-map reads) measure the echo
-against it; `docs/TERMINAL_SPRINT.md` has the bars.
+against it. The terminal's bars (TP0–TP5, November 19–20):
+
+| Measure (fixture unless said) | Before | Target; measured after |
+| --- | --- | --- |
+| Echo p95, 80 ms RTT, fast disk | RTT + 26 ms (106 ms) | RTT + 15 ms; TP3: RTT + 25 (105 ms) |
+| Echo p95, 80 ms RTT, 20 ms commits, 4 noisy agents | 11.8 s (collapsed; 100 ms commits: none) | RTT + 20 ms; TP3: 92 ms (100 ms commits: 97 ms) |
+| Synced commits on the helper's loop, 4 noisy agents | 120/s | ≤ 10/s; TP3: 0.6/s |
+| Relaxed commits on the loop, 4 noisy agents | one per event | ≤ 10/s; TP3: 8.8/s |
+| A request's wait in the loop's queue, p95 (100 ms commits, alone) | 21 ms | ≤ 5 ms; TP1: 0.22 ms |
+| Local echo (`test_output_wait.py`) | 18–27 ms | p50 ≤ 8 ms, p95 ≤ 15 ms; TP4: 1 ms |
+| Third key in a burst at 200 ms RTT | held ≤ 1 RTT | sent within 5 ms; TP5: up to the eighth sent at once |
+| Echo behind whole-map reads, 80 ms RTT (20,000 files) | +10 ms (116 ms) | ≤ 50 ms extra |
 
 ## Agent observation
 
@@ -1520,3 +1531,41 @@ environment.
     database closed and deleted;
   - its state rides on `activity.read` as `codegraph`
     ([PROTOCOL](PROTOCOL.md)).
+
+### The map at any zoom (MZ0–MZ12)
+
+Each system and frame decides what it draws from its own size on screen, so
+a view can mix levels. Each threshold is entered at its value and left at
+85 % of it, so a zoom resting on one doesn't flip.
+
+| Level | When (on screen) | Boxes | Text | Connections |
+| --- | --- | --- | --- | --- |
+| Far | a system's shorter side is under 28 pt | one plain block per system, filled by how many files it holds; nothing inside | the names that fit, largest systems first | the heaviest lines between systems |
+| Systems | a system is 28 pt or more; its tiles under 3 pt | the system and its frames as lighter areas, no outlines inside | the system's name; frames' names where they fit | lines between systems |
+| Frames | tiles 3 to 6 pt | frames with their tiles as texture | names in their own space or on a backing | lines between frames |
+| Files | tiles 6 pt or more | tiles that can be pointed at | titles in their bands; folder names from 12 pt; file names from 40 pt | lines between frames; the pointed-at or selected file's own lines |
+
+Rules that hold at every level (`scripts/render_map.sh --check` reports each
+as a number and gates it):
+
+1. **Text is 10 pt or larger on screen, or absent.** It is cut with an
+   ellipsis and shows at least four characters, or it isn't drawn.
+2. **Text never lies over tiles, a line or other text without a backing.**
+   A box's own title wins over the names inside it.
+3. **What is too small to draw is drawn as part of its container, never
+   dropped.** Every file is inside some drawn box, and every connection is
+   in some drawn line or in the header's count of what isn't drawn.
+4. **Nothing appears or disappears while the camera glides,** and zooming
+   in never removes a name.
+5. **A line is at least 1 pt wide and 45 % opaque at rest.** Proven and
+   likely differ by pattern or colour, never by being faint.
+6. **At fit, the map covers at least 70 % of the pane.**
+7. **Room around everything, at every zoom** (the user, November 13:
+   "too crowded in all zoom modes"). On screen, whatever the zoom: at least
+   8 pt between two frames, 16 pt between two systems, 24 pt between two
+   projects; 8 pt between a box's edge and what is inside it; a title at
+   least 4 pt from its box's edge and from the content below; tiles at
+   least 2 pt apart from 12 pt tiles. Space is spent before size: the map
+   is fitted smaller rather than packed tighter.
+8. **A frame of drawing stays within the render probe's 8 ms** at fit with
+   100,000 files (`scripts/measure_tile_render.sh`).

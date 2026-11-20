@@ -1,6 +1,6 @@
 import Foundation
 
-/// MZ5a: room around everything at every zoom (docs/MAP_ZOOM_SPRINT.md, rule 7): on
+/// MZ5a: room around everything at every zoom (docs/ARCHITECTURE.md, its rule 7): on
 /// screen, `frameGap` between two frames of a system, `systemGap` between systems and
 /// `padding` between a system's edge and its frames. The whole map's layout floors
 /// (`WholeSceneLayout.frameGap`, `.groupGap`, `.padding`) give that wherever tiles can be

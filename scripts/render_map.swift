@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 // MZ0: a project's whole map drawn off screen with the canvas's own drawing
 // (`WholeMapDrawing`, `WholeMapTileDrawing`), laid out as the app lays it out, at
-// the standard zooms, for the map-at-any-zoom sprint (docs/MAP_ZOOM_SPRINT.md).
+// the standard zooms, checked against docs/ARCHITECTURE.md's "The map at any zoom".
 // Screenshots and app automation are denied here; this is how the map is seen.
 //
 // Each dump (scripts/dump_map.py) gives PNGs at each zoom and a report of what was

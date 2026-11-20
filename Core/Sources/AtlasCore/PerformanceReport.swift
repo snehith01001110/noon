@@ -16,7 +16,7 @@ public struct PerformanceReportContext: Sendable {
 }
 
 /// The saved report: `perf-<date>.json` (this, encoded) and `perf-<date>.txt` (`text`).
-/// Field names are what the SP tickets cite (FOLDERS_SPEED_SPRINT.md).
+/// Field names are what the SP tickets and the checklist's performance routine cite.
 public struct PerformanceReport: Codable, Sendable, Equatable {
     public struct Histogram: Codable, Sendable, Equatable {
         public var count: Int
@@ -164,7 +164,7 @@ extension PerformanceLog {
     static func two(_ value: Double) -> Double { (value * 100).rounded() / 100 }
     static func mean(_ values: [Double]) -> Double? { values.isEmpty ? nil : two(values.reduce(0, +) / Double(values.count)) }
 
-    /// The sprint's bars table (FOLDERS_SPEED_SPRINT.md, "Reliability"), filled.
+    /// The speed bars (the SP sprint's targets, November 10), filled.
     static func bars(_ report: PerformanceReport) -> [PerformanceReport.Bar] {
         typealias Bar = PerformanceReport.Bar
         func ms(_ value: Double?) -> String { value.map { String(format: "%.1f ms", $0) } ?? "–" }

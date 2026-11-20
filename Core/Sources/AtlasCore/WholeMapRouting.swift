@@ -2,7 +2,7 @@ import Foundation
 
 /// UI11b: the whole map's bundles routed between the frames instead of straight
 /// across them (the user's request, November 6: "a lot of the connections are super
-/// cluttered"). The method (TICKETS.md UI11, after Pupyrev et al., "Edge routing with
+/// cluttered"). The method (UI11, after Pupyrev et al., "Edge routing with
 /// ordered bundles", 2011): frames are obstacles on a grid whose cells are smaller
 /// than the gaps UI11a opened between them; each bundle, heaviest first, takes the
 /// cheapest way from its frame's border to the other's (A*, a step costs less on

@@ -1,4 +1,4 @@
-//! The agents' coordination sprint (AC_SPRINT.md): what Noon tells an agent
+//! The agents' coordination (PROVIDER_RELEASE_CONTRACT.md): what Noon tells an agent
 //! about the other tasks of its project.
 //!
 //! `facts` answers the questions (who else is here, what is known about a

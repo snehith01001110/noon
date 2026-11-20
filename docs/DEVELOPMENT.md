@@ -203,8 +203,7 @@ to see where each agent puts a server before Noon declares its own. Run it
 after changing anything Noon tells an agent, and after an agent update.
 `--scenario folders` (XP0) records instead what each agent reports for files
 in a folder added with `--add-dir` and outside its working folders, start and
-resume (`build/XP0/<run>/`; the answers are ACROSS_PROJECTS_SPRINT.md's "As
-measured").
+resume (`build/XP0/<run>/`).
 
 The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 don't have, so they run on a Mac before merging. Alone, each builds the
@@ -303,9 +302,8 @@ python3 scripts/measure_map_coverage.py --out build/AM1/baseline --fetch \
 
 ## Measuring speed (SP0)
 
-The speed sprint ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md), Half
-two) is judged on numbers from a Release build that the user brings back, and
-on offline harnesses. Agents never launch the app.
+The speed sprint (SP0–SP7, November 10) is judged on numbers from a Release
+build that the user brings back, and on offline harnesses. Agents never launch the app.
 
 - **The scheme.** Measure with the shared scheme **Noon (Release)** (Run in
   Release, `-O` and whole-module; GPU frame capture and Metal validation off,

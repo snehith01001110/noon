@@ -1,6 +1,6 @@
 #!/bin/bash
 # MZ0: the whole map drawn off screen with the canvas's own drawing code
-# (docs/MAP_ZOOM_SPRINT.md). Built optimized, as measure_tile_render.sh builds.
+# (docs/ARCHITECTURE.md, "The map at any zoom"). Built optimized, as measure_tile_render.sh builds.
 # Usage: scripts/render_map.sh [--out DIR] [--width W] [--height H] [--agents N] [--check] [--site fx,fy,k] [dump dir...]
 # --site: one picture per map for the website (render_map.swift says how).
 # With no dump dirs: the committed fixture (Core/Tests/AtlasCoreTests/Fixtures/WholeMap/*)

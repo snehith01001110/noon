@@ -5,7 +5,7 @@ import SwiftUI
 import UserNotifications
 @testable import Atlas
 
-// PL0: the window's screens drawn off screen from made-up data (docs/LAUNCH_SPRINT.md).
+// PL0: the window's screens drawn off screen from made-up data.
 // Linked to a private Debug build's objects by scripts/render_screens.sh; the store talks
 // to scripts/render_screens_runtime.py, which answers from scripts/fixtures/screens/.
 // Nothing is launched, no window is put on screen and nothing is captured from the display:

@@ -9,6 +9,19 @@ map tickets.
 
 ## Open follow-ups
 
+- From the docs cleanup (November 20): `scripts/verify.sh`'s app tier still
+  names `docs/MAP_ZOOM_SPRINT.md` (removed; its rules are now
+  ARCHITECTURE.md's "The map at any zoom"). Left alone while the test-suite
+  task edits that file; repoint the comment after it lands.
+
+- From the terminal sprint (November 20): TP8 (heavy output and many tasks
+  on the Mac) waits for a Release performance report (the checklist's
+  performance routine). TP2 (output stored off the loop), TP6 (a second
+  channel for terminal traffic) and TP7 (saying when a computer's disk is
+  the problem) weren't built: after TP1, TP3 and TP4 the numbers didn't call
+  for them (ARCHITECTURE.md, "Terminals and output", has the bars); build
+  one only if a host's `runtime.health` shows the need.
+
 - From the map tokens' review (November 20): during a zoom-in glide a tag's
   frame already has its end slot's width, so two tags on one system can
   overlap until the glide ends; and since an agent on a whole-map tile is
@@ -165,7 +178,7 @@ map tickets.
 - From PL6's review (November 16): the title cleaner removes control and the
   common bidirectional characters, not every invisible one (U+061C, U+180E);
   each stored title adds an `events` row (at most one every 2 s while titles
-  change); AC_SPRINT.md still states the old scope (a historical sprint file).
+  change).
 - From PL5's review (November 16): Claude Code's combined short flags (`-pc`,
   read as `-p -c`) pass the refusal; `-p` already breaks an interactive task.
 - From PL2's review (November 16): a cached probe answer is keyed on the file
@@ -717,48 +730,6 @@ Git (2.56 on the runner) first on PATH, so only code naming
   SQLite may roll the whole transaction back and a later savepoint start a
   new one, so the records before the error are lost with only the failing
   one logged.
-## Notes for the next tickets
-
-- From LM7a's review:
-- a full F3, F6 or F7 bin holds slightly fewer than 4^k tiles at
-  24 pt, so the tile fitting must shrink them;
-- a frame's file area is its bin minus the 24 pt title band, not
-  `ArchitectureFileGrid.content(of:)`.
-- From LM7b's review:
-- a canvas resize during a drill's glide stops it part-way (frame drills
-  have no handoff);
-- Find on the whole map only highlights.
-- From LM8a's review:
-- each whole-map page's JSON decode (about 0.7 s for 5.9 MB) runs on
-  the runtime client's queue and holds back other replies, terminal
-  output included, about once per page per finished build. A faster or
-  streaming decode is a follow-up.
-- Leaving the whole map mid-read and returning at once sends a first
-  page the client refuses as a duplicate (`not_sent`), so that read
-  waits for the backoff.
-
-- `Store::remove` and a rebuild delete the files under any other live
-connection, so readers (LM6) reopen after either.
-- `begin_base` marks the base `building` after every map, even with
-nothing changed (LM6 readers).
-- A delta (LM5) can wait through a whole listing, a `quick_check` (about
-0.14 s at 250,000 files) or one 256-file batch.
-- An unchanged rebuild of 200,000 files takes about 6 s at background
-priority; an idle child keeps about 147 MB resident.
-- `project.map.edges` from a very large owner reads all of that owner's
-edges even toward a small one (0.24 s from 200,000 files): LM8 should
-ask for few such pairs. While a base is `building`, readers keep their
-last complete pages (PROTOCOL).
-
-## History
-
-Order changed (November 4) to reach a visible whole map sooner: LM7 (the
-`.whole` scene level and frame navigation) and LM8 (tiles) come next,
-then LM3c (Go, Rust and Swift edges), LM4–LM5 (live deltas), LM9–LM11. The legacy indexes already resolve each import to a file
-(`js_index::Analysis.evidence`); unresolved ones are only counted today.
-While a task is in review the next may be built (AGENTS.md). Phase 0 is
-done except P0.1, which waits on the user.
-
 ## From the final release review (October)
 
 Minor findings of the final review (follow-ups): the "Checking finished
@@ -769,7 +740,8 @@ re-trust); the site's "a workspace is freed once its task is merged and
 stopped" can read as automatic; `validate_retained_wal` refuses a stale
 `-shm` index that claims frames past the WAL's durable tail (unprobed,
 needs a power loss). Other follow-ups: LF3 (merging Git LFS
-changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
+changes) and ED1's editing follow-ups (in Git history:
+`git show b53c49ae:docs/HISTORY.md`, "ED1").
 
 - From MZ4's review (minor): a whole map whose systems were placed in rows (kept
   by the anchor) and whose next layout has no weights yet (a new file set laid
