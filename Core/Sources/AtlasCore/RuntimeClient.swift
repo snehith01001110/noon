@@ -204,9 +204,7 @@ public final class RuntimeClient: @unchecked Sendable {
     }
 
     private func read(_ handle: FileHandle, isDiagnostic: Bool) {
-        // TP5 repair: a thread of its own, which blocks in read(2) for the client's
-        // life. A GCD worker blocked there is one fewer for the pool replies are
-        // decoded on, and many clients at once (the test suite) took them all.
+        // TP5: its own thread (it blocks in read(2)), never a worker of the pool replies decode on.
         let reader = Thread { [weak self] in
             var buffer = [UInt8](repeating: 0, count: 8192)
             while true {
@@ -226,16 +224,12 @@ public final class RuntimeClient: @unchecked Sendable {
                                 : "Runtime disconnected. \(String(decoding: self.log.notable, as: UTF8.self)) Workspaces retained."))
                             self.outputDrain.complete()
                         }
-                    } else {
-                        self?.queue.async { [weak self] in self?.log.finish() }
-                    }
+                    } else { self?.queue.async { [weak self] in self?.log.finish() } }
                     break
                 }
             }
         }
-        reader.name = isDiagnostic ? "dev.atlas.runtime.read.log" : "dev.atlas.runtime.read"
-        reader.qualityOfService = isDiagnostic ? .utility : .userInitiated
-        reader.start()
+        reader.qualityOfService = isDiagnostic ? .utility : .userInitiated; reader.start()
     }
     /// SP2: frames only. Each reply's `id` comes from its first bytes (a full envelope
     /// decode for an older runtime); its lanes are released here and its frame handed,
