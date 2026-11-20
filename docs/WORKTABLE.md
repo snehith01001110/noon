@@ -30,6 +30,16 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **The site's map picture is redrawn** (the user, November 19: "why is the
+  website so ugly with the map in the first pic? fix it"): `render_map.sh
+  --site fx,fy,k` draws one picture for the website (no file's connection
+  fan, agents inside their systems with their changed files in their own
+  colour, tokens as the app draws them); thenoonlight.com's `map.png` is
+  Noon's own map at 1.3 × fit, cropped between rows (site `767c837`, Pages
+  built, live image identical). The gate's renders are unchanged (`--check`
+  exit 0, fit and tile PNGs identical to main's). One fresh review: one
+  major (marks all in the first agent's colour), repaired and confirmed.
+  Visual acceptance is the user's.
 - **Noon 0.4.2 / build 7 / RC17 is published** (November 19, the user's
   word: "update the release notes and release 0.4.whatever is next"), frozen
   product `11f0f080` (everything since 0.4.1, the UI polish pass included).

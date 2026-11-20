@@ -1,7 +1,8 @@
 #!/bin/bash
 # MZ0: the whole map drawn off screen with the canvas's own drawing code
 # (docs/MAP_ZOOM_SPRINT.md). Built optimized, as measure_tile_render.sh builds.
-# Usage: scripts/render_map.sh [--out DIR] [--width W] [--height H] [--agents N] [--check] [dump dir...]
+# Usage: scripts/render_map.sh [--out DIR] [--width W] [--height H] [--agents N] [--check] [--site fx,fy,k] [dump dir...]
+# --site: one picture per map for the website (render_map.swift says how).
 # With no dump dirs: the committed fixture (Core/Tests/AtlasCoreTests/Fixtures/WholeMap/*)
 # and any local dumps in build/MapZoom/dumps/* (scripts/dump_map.py). --out defaults to
 # build/MapZoom/renders. --check exits 1 when an enforced gate fails.
@@ -12,7 +13,7 @@ args=() dumps=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) out="$2"; shift 2 ;;
-        --width|--height|--agents) args+=("$1" "$2"); shift 2 ;;
+        --width|--height|--agents|--site) args+=("$1" "$2"); shift 2 ;;
         --check) args+=("$1"); shift ;;
         *) dumps+=("$1"); shift ;;
     esac

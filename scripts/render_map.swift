@@ -16,6 +16,11 @@ import UniformTypeIdentifiers
 // enforced (`enforced` below) in the ticket that makes it hold.
 //
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
+//        [--site fx,fy,k]
+// `--site` draws one picture per dump instead (<name>/site.png, for the website): the
+// map at k times fit, centred at (fx, fy) of the map's block, with no file pointed at
+// and the agents' tokens as the canvas draws them on a tile (a ring and a dot, a soft
+// glow while working). No report or gates.
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
 private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files",
@@ -150,12 +155,20 @@ func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
 
 /// Made-up agents for `--agents`: one on the first file of each of the largest frames,
 /// sized as the canvas sizes a token (`ArchitectureTokenPlacement.height` times the zoom).
-func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
+func agents(_ dump: Dump, count: Int, site: Bool = false) -> [(frame: String, rect: SceneRect)] {
     let frames = dump.tiles.frames.values.filter { $0.grid.count > 0 }.sorted { ($0.grid.count, $1.nodeID) > ($1.grid.count, $0.nodeID) }
-    return frames.prefix(count).map { ($0.nodeID, $0.grid.rect(0)) }
+    return frames.prefix(count).map { ($0.nodeID, $0.grid.rect(site ? siteTile($0.grid) : 0)) }
 }
 
-@MainActor func render(_ dump: Dump, _ zoom: Zoom, view: CGSize, agentCount: Int, widths: WholeMapTextWidths, to url: URL?) -> WholeMapDrawLog {
+/// `--site`: an agent stands inside its frame, up and to the right (clear of the corner its
+/// folder's name takes and of the title in its middle), on the first of the files it changed.
+func siteTile(_ grid: ArchitectureTileGrid) -> Int {
+    let columns = max(1, min(grid.columns, grid.count)), rows = max(1, (grid.count + columns - 1) / columns)
+    return min(grid.count - 1, (rows / 4) * columns + columns * 3 / 4)
+}
+
+@MainActor func render(_ dump: Dump, _ zoom: Zoom, view: CGSize, agentCount: Int, widths: WholeMapTextWidths, to url: URL?,
+                       site: Bool = false) -> WholeMapDrawLog {
     let log = WholeMapDrawLog()
     let v = zoom.viewport
     let rect = CGRect(origin: .zero, size: view)
@@ -164,19 +177,30 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
                                   bundles: lines?.set ?? dump.bundles, routes: lines?.routes.routes ?? dump.routes?.routes, slot: { _ in 1 })
     // MZ5a review: with --agents, each made-up agent changed the last file (an edge tile) of
     // one of the largest frames: its mark must show at every zoom (`marks_missing`).
+    // `--site`: each agent's changes in its own colour, as the canvas colours a task's
+    // marks by its slot (`WorkspaceCanvasView+WholeMap`).
+    if site { input.slot = { Int($0.dropFirst("agent-".count)).map { $0 + 1 } } }
     if agentCount > 0 {
         var marks: [String: [LiveMark]] = [:]
         for (k, token) in agents(dump, count: agentCount).enumerated() {
-            if let frame = dump.tiles.frames[token.frame] { marks[token.frame] = [LiveMark(tile: frame.grid.count - 1, session: "agent-\(k)", change: .modified)] }
+            guard let frame = dump.tiles.frames[token.frame] else { continue }
+            if site {
+                // The agent's own changes: its tile and a few beside and below it.
+                let t = siteTile(frame.grid), c = max(1, min(frame.grid.columns, frame.grid.count))
+                marks[token.frame] = [t, t + 1, t + c, t + 2 * c + 1].filter { $0 < frame.grid.count }
+                    .map { LiveMark(tile: $0, session: "agent-\(k)", change: .modified) }
+            } else {
+                marks[token.frame] = [LiveMark(tile: frame.grid.count - 1, session: "agent-\(k)", change: .modified)]
+            }
         }
         input.marks = marks
     }
     // MZ8: the hub pointed at, wherever its tile can be (`ArchitectureMapController.pickableTile`).
-    if let lines = dump.fileLines, let hub = dump.hub, (dump.tiles.frames[hub.frame]?.grid.side ?? 0) * v.scale >= 6 {
+    if !site, let lines = dump.fileLines, let hub = dump.hub, (dump.tiles.frames[hub.frame]?.grid.side ?? 0) * v.scale >= 6 {
         input.fileLines = WholeMapLines.fileLines(lines, tiles: dump.tiles, set: dump.files, locator: WholeMapPathLocator(dump.files)).lines
         input.fileLineTile = hub
     }
-    let tokens = agents(dump, count: agentCount)
+    let tokens = agents(dump, count: agentCount, site: site)
     let canvas = Canvas { context, _ in
         let started = DispatchTime.now().uptimeNanoseconds
         defer { log.drawMilliseconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000 }
@@ -229,8 +253,17 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
             }
             let at = v.viewPoint(from: GraphPoint(x: token.rect.x + dump.origin.x, y: token.rect.y + dump.origin.y))
             let capsule = CGRect(x: at.x, y: at.y - h, width: max(ArchitectureTokenPlacement.minimumWidth * v.scale, h), height: h)
+            let color = palette.agent(k + 1)
+            // `--site`: as AgentTokenView draws a working agent on a tile: the glow, the dot.
+            // The glow: a 4 pt ring from 3 pt outside the capsule inward (strokeBorder, padding -3).
+            if site { context.stroke(Path(roundedRect: capsule.insetBy(dx: -1 * v.scale, dy: -1 * v.scale), cornerRadius: h / 2 + 1 * v.scale),
+                                     with: .color(color.opacity(0.28)), lineWidth: 4 * v.scale) }
             context.fill(Path(roundedRect: capsule, cornerRadius: h / 2), with: .color(palette.background.opacity(0.94)))
-            context.stroke(Path(roundedRect: capsule, cornerRadius: h / 2), with: .color(palette.agent(k + 1)), lineWidth: 1.25 * v.scale)
+            context.stroke(Path(roundedRect: capsule, cornerRadius: h / 2), with: .color(color), lineWidth: 1.25 * v.scale)
+            if site {
+                let d = 8 * v.scale
+                context.fill(Path(ellipseIn: CGRect(x: capsule.midX - d / 2, y: capsule.midY - d / 2, width: d, height: d)), with: .color(color))
+            }
             log.boxes.append(.init(kind: .frame, id: "token:\(k)", parent: "token", rect: capsule, stroked: true, lineWidth: 1.25 * v.scale))
         }
     }.frame(width: view.width, height: view.height)
@@ -510,7 +543,24 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         }
         let view = CGSize(width: Double(option("--width") ?? "") ?? 1200, height: Double(option("--height") ?? "") ?? 800)
         let agentCount = Int(option("--agents") ?? "") ?? 0
+        let site = option("--site").map { $0.split(separator: ",").compactMap { Double($0) } }
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        if let site {
+            guard site.count == 3, site[2] > 0 else { FileHandle.standardError.write(Data("--site takes fx,fy,k\n".utf8)); exit(2) }
+            for path in args {
+                let dump = try load(URL(fileURLWithPath: path))
+                let folder = out.appendingPathComponent(dump.name)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let size = GraphSize(width: view.width, height: view.height)
+                let fit = WorkspaceViewport.fitting(dump.block, in: size, padding: 24)
+                let scale = fit.scale * site[2], b = dump.block
+                let centre = GraphPoint(x: b.origin.x + b.size.width * site[0], y: b.origin.y + b.size.height * site[1])
+                let v = WorkspaceViewport(x: centre.x - view.width / 2 / scale, y: centre.y - view.height / 2 / scale, scale: scale)
+                _ = render(dump, Zoom(name: "site", viewport: v, moving: false), view: view, agentCount: agentCount,
+                           widths: WholeMapTextWidths(), to: folder.appendingPathComponent("site.png"), site: true)
+            }
+            return
+        }
         var maps: [String: Any] = [:]
         var failed: [String] = []
         for path in args {
