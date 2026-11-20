@@ -80,6 +80,8 @@ mod hosts;
 mod routing;
 // TP0: each loop turn's queue wait and name (crate::health).
 mod turns;
+// TP3: a task's work records, written together.
+mod journal;
 // Task output's batching, and (SH7) replies that wait for it.
 mod output;
 // FD1–FD2: a folder becomes a project; `project.add`.
@@ -253,6 +255,7 @@ struct Server {
     rings: crate::output_ring::Rings,
     /// Replies the reply channel had no room for yet (TP1).
     outbox: std::collections::VecDeque<Response>,
+    journal: journal::Journal,
     /// XP6: tasks preparing their copies, and those copies.
     copies: copying::Copies,
     /// PL1: each start's phases, and the last starts.
@@ -278,10 +281,10 @@ impl Server {
                     self.flush_output(id)?;
                 }
             }
+            // TP3: they read the journal; the waiting records go first.
+            "snapshot" | "activity.read" => self.flush_journal()?,
             "hello"
             | "runtime.health"
-            | "snapshot"
-            | "activity.read"
             | "session.input"
             | "session.resize"
             | "session.interrupt"
@@ -2391,7 +2394,16 @@ impl Server {
         if matches!(event, Event::Exited { .. }) {
             self.store_output(true);
         }
+        // TP3: an agent's state and title commit without an fsync, and not at
+        // all when nothing changed; lifecycle records keep full durability.
+        let routine = matches!(
+            event,
+            Event::Agent { .. } | Event::Title { .. } | Event::Waiting
+        );
         let mut session = self.db.session(id)?;
+        let original = routine
+            .then(|| serde_json::to_value(&session))
+            .transpose()?;
         match event {
             Event::Waiting => self.start_times.launch_waiting(id),
             // PL6: the agent's own title for its conversation, kept on the task.
@@ -2561,21 +2573,17 @@ impl Server {
                 if removal {
                     return Ok(());
                 }
-                let tx = self.db.0.unchecked_transaction()?;
-                crate::activity::append(
-                    &tx,
-                    &crate::activity::Observation {
-                        session_id: session.id,
-                        project_id: session.project_id,
-                        at: crate::protocol::now(),
-                        source: observation.source,
-                        kind: observation.kind,
-                        value: observation.value,
-                        file_id: observation.file_id,
-                        ..Default::default()
-                    },
-                )?;
-                return Ok(tx.commit()?);
+                self.journal(crate::activity::Observation {
+                    session_id: session.id,
+                    project_id: session.project_id,
+                    at: crate::protocol::now(),
+                    source: observation.source,
+                    kind: observation.kind,
+                    value: observation.value,
+                    file_id: observation.file_id,
+                    ..Default::default()
+                });
+                return Ok(());
             }
             Event::Activity { observation } => {
                 if session.state != "running"
@@ -2596,26 +2604,29 @@ impl Server {
                     Instant::now(),
                     crate::protocol::now(),
                 );
-                let tx = self.db.0.unchecked_transaction()?;
-                crate::activity::append(
-                    &tx,
-                    &crate::activity::Observation {
-                        session_id: session.id,
-                        project_id: session.project_id,
-                        at: crate::protocol::now(),
-                        source: session.integration.unwrap(),
-                        kind: observation.kind,
-                        value: observation.value,
-                        file_id,
-                        actor_id: observation.actor_id,
-                        call_id: observation.call_id,
-                        text: observation.text,
-                        place,
-                    },
-                )?;
-                return Ok(tx.commit()?);
+                self.journal(crate::activity::Observation {
+                    session_id: session.id,
+                    project_id: session.project_id,
+                    at: crate::protocol::now(),
+                    source: session.integration.unwrap(),
+                    kind: observation.kind,
+                    value: observation.value,
+                    file_id,
+                    actor_id: observation.actor_id,
+                    call_id: observation.call_id,
+                    text: observation.text,
+                    place,
+                });
+                return Ok(());
             }
             _ => {}
+        }
+        if let Some(original) = original {
+            if serde_json::to_value(&session)? == original {
+                return Ok(());
+            }
+            let _relaxed = self.relaxed()?;
+            return self.db.save_session(&session);
         }
         self.db.save_session(&session)
     }
@@ -3028,6 +3039,7 @@ pub fn run() -> Result<()> {
         output_last_stored: HashMap::new(),
         rings,
         outbox: Default::default(),
+        journal: Default::default(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
             move |completion| {

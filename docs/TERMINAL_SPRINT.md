@@ -25,6 +25,15 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
   own records, still synced (40/s): TP3. Every reply goes through an
   outbox, so a client reading slowly no longer ends the runtime (twenty
   large pages did); a synced write follows relaxed ones within 5 s. `build/TP1/after.md`; `scripts/test_output_ring.py`.
+- **TP3** (done before TP2: TP1's numbers showed the agents' own records,
+  synced at 40/s, were what remained): work records (watcher edits, Git
+  observations, hook reports) written in batches every 200 ms
+  (`server/journal.rs`), relaxed; an agent's state and title relaxed and
+  not written when unchanged. Four noisy agents over SSH: echo p95 92 ms
+  with 20 ms commits (TP0: 11.8 s) and 97 ms with 100 ms (TP0: a
+  collapse); synced commits 0.6/s, relaxed 8.8/s (`build/TP3/`). TP2 next:
+  TP3's numbers leave little for it (the loop's commits are relaxed and
+  few); measure before building it.
 
 ## For the executor: how to work these tickets
 
@@ -78,11 +87,11 @@ agents run.
 
 | Measure (fixture unless said) | Today | Target |
 | --- | --- | --- |
-| Echo p95, 80 ms RTT, fast disk | RTT + 26 ms (106 ms) | RTT + 15 ms |
-| Echo p95, 80 ms RTT, 20 ms commits, 4 noisy agents | 11.8 s (collapsed; 100 ms commits: none) | RTT + 20 ms |
-| Synced commits on the helper's loop, 4 noisy agents | 120/s | ≤ 10/s |
-| Other saves on the loop, 8 noisy agents | one per event | ≤ 10/s, unsynced |
-| A request's wait in the loop's queue, p95 (100 ms commits, alone) | 21 ms | ≤ 5 ms |
+| Echo p95, 80 ms RTT, fast disk | RTT + 26 ms (106 ms) | RTT + 15 ms; TP3: RTT + 25 (105 ms) |
+| Echo p95, 80 ms RTT, 20 ms commits, 4 noisy agents | 11.8 s (collapsed; 100 ms commits: none) | RTT + 20 ms; TP3: 92 ms (100 ms commits: 97 ms) |
+| Synced commits on the helper's loop, 4 noisy agents | 120/s | ≤ 10/s; TP3: 0.6/s |
+| Relaxed commits on the loop, 4 noisy agents | one per event | ≤ 10/s; TP3: 8.8/s |
+| A request's wait in the loop's queue, p95 (100 ms commits, alone) | 21 ms | ≤ 5 ms; TP1: 0.22 ms |
 | Local echo (`test_output_wait.py`) | 18–27 ms | p50 ≤ 8 ms, p95 ≤ 15 ms |
 | Third key in a burst at 200 ms RTT | held ≤ 1 RTT | sent within 5 ms |
 | Echo behind whole-map reads, 80 ms RTT (20,000 files) | +10 ms (116 ms) | ≤ 50 ms extra |

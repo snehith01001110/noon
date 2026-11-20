@@ -463,7 +463,12 @@ override), merge, push, then update the Play checkout without launching it.
 0. **The terminal sprint** ([TERMINAL_SPRINT.md](TERMINAL_SPRINT.md),
    approved November 19; **[Opus 5.5 or Fable 5.2, high+]**): typing and
    output that never wait for a disk, after the user's slow SSH terminal.
-   Read its Status, then the next ticket (TP0 first).
+   TP0 and TP1 are on `main` (`632c2f95`), each reviewed and confirmed.
+   TP3 (the agents' own records batched and relaxed) is in review on the
+   task branch. Read the sprint's Status, then the next ticket (TP2: measure
+   first, TP3 may have left it nothing; then TP4, TP5, TP7). The container
+   service is stopped (`container system start` for the SSH fixture);
+   `server.rs` is at 3,301 of 3,310 lines: split before adding to it.
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
    Status): every agent ticket is on `main` (PL18 complete with PL18b and
    PL18c, November 19); visual and keyboard acceptance of PL18–PL20 is the
@@ -958,7 +963,8 @@ sample the process (`sample <pid> 2`) before quitting it.
 - **Output storage (TP1):** a helper killed outright can lose its last
   200 ms of terminal output; a power cut on its computer, about the last
   five seconds of output and relaxed records (a synced write follows them
-  within 5 s). Task
+  within 5 s). TP3: work records reach other connections (the MCP server,
+  the hooks' notes) up to 200 ms after the loop saw them. Task
   records, workspaces, merges and cleanups keep full durability.
 - **Resume:** a supervisor that fails after starting marks the task `failed`,
   which can't be resumed. Codex resumes the newest Codex conversation in that

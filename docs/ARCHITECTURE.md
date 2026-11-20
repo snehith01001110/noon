@@ -423,6 +423,15 @@ task's exit or failure is recorded and at shutdown. Cursors are reserved ahead
 in the database, so a cursor served and lost in a crash is never reused. A
 task without a ring (ended, or after a restart) is read from the database.
 A synced write follows relaxed ones within 5 s (`durability::sync_if_due`).
+A task's work records (the watcher's edits, Git observations, its agent's
+hook reports) and its agent's state and title are relaxed too (TP3): the
+records are written in batches every 200 ms or 64 records
+(`server/journal.rs`), and before anything reads the journal through the
+loop (`activity.read`, the snapshot, every request that changes or removes
+tasks), a task's exit or failure, and shutdown; a state or title that
+didn't change isn't written. Readers on their own connections (the MCP
+server, the hooks' facts) see a record up to 200 ms later. Task lifecycle
+records, projects, drafts and settings keep `synchronous=FULL`.
 Every reply goes through an outbox sent at the end of each turn; replies the
 channel has no room for (a client reading slowly) wait there, and only a
 client that leaves 256 unread ends the connection.

@@ -623,6 +623,13 @@ Git (2.56 on the runner) first on PATH, so only code naming
   investigated. `scripts/measure_remote_echo.py`'s survivor check runs
   `pgrep` right after `pkill -KILL`, so a process still exiting could end a
   run (review minor; retry for up to 1 s).
+- TP3 (November 20): `review::tests::a_commits_filter_attributes_read_the_same_without_check_attr_source`
+  timed out once ("Git inspection timed out") during `verify.sh fast`'s
+  parallel `cargo test` and passed in four reruns; not investigated.
+- `scripts/test_mcp.py` fails on `main` since the "one name" change
+  (another task, November 20): `KeyError: 'title'` where it expects a task's
+  `title` in `noon_status`, plus one more failure; main's own runtime fails
+  it the same way (found while checking TP3, which doesn't touch it).
 
 ## Notes for the next tickets
 

@@ -523,21 +523,18 @@ impl Server {
         if removal {
             return Ok(());
         }
-        let tx = self.db.0.unchecked_transaction()?;
-        crate::activity::append(
-            &tx,
-            &crate::activity::Observation {
-                session_id: copy.id,
-                project_id: copy.project_id,
-                at: crate::protocol::now(),
-                source: observation.source,
-                kind: observation.kind,
-                value: observation.value,
-                file_id: observation.file_id,
-                ..Default::default()
-            },
-        )?;
-        Ok(tx.commit()?)
+        // TP3: written with the journal's next batch.
+        self.journal(crate::activity::Observation {
+            session_id: copy.id,
+            project_id: copy.project_id,
+            at: crate::protocol::now(),
+            source: observation.source,
+            kind: observation.kind,
+            value: observation.value,
+            file_id: observation.file_id,
+            ..Default::default()
+        });
+        Ok(())
     }
 
     /// A hook's read, search or edit of a file in a copy: the copy's record
@@ -571,23 +568,20 @@ impl Server {
             Instant::now(),
             crate::protocol::now(),
         );
-        let tx = self.db.0.unchecked_transaction()?;
-        crate::activity::append(
-            &tx,
-            &crate::activity::Observation {
-                session_id: copy.id,
-                project_id: copy.project_id,
-                at: crate::protocol::now(),
-                source: integration,
-                kind: observation.kind,
-                value: observation.value,
-                file_id: observation.file_id,
-                actor_id: observation.actor_id,
-                call_id: observation.call_id,
-                ..Default::default()
-            },
-        )?;
-        Ok(tx.commit()?)
+        // TP3: written with the journal's next batch.
+        self.journal(crate::activity::Observation {
+            session_id: copy.id,
+            project_id: copy.project_id,
+            at: crate::protocol::now(),
+            source: integration,
+            kind: observation.kind,
+            value: observation.value,
+            file_id: observation.file_id,
+            actor_id: observation.actor_id,
+            call_id: observation.call_id,
+            ..Default::default()
+        });
+        Ok(())
     }
 
     /// XP8: the supervisor's `copies`: each copy still part of the task (not

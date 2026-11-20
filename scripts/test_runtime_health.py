@@ -137,13 +137,15 @@ class RuntimeHealthTests(unittest.TestCase):
         self.assertLess(health['commits']['count'], len(slow_echo), 'typing makes no synced commit')
         self.assertGreater(health['relaxed_commits']['count'], 0, 'the output is stored')
 
-    def test_typing_beside_redrawing_agents_on_a_slow_disk(self):
-        """Four agents redrawing their screens (as Claude Code and Codex do)
-        with 30 ms commits: before TP1 every batch of their output was a
-        synced commit on the loop and the loop fell behind."""
+    def test_typing_beside_working_agents_on_a_slow_disk(self):
+        """Four agents with 30 ms commits: two redrawing their screens (as
+        Claude Code and Codex do) and two writing files in their workspaces.
+        Before TP1 each batch of their output was a synced commit on the
+        loop, and before TP3 each file they wrote; the loop fell behind."""
         runtime, project = self.open(delay_ms=30)
         redraw = "while :; do printf '\\033[H\\033[2J'; seq 1 30; sleep 0.03; done"
-        noisy = [self.start(runtime, project, redraw) for _ in range(4)]
+        writer = "i=0; while :; do i=$((i+1)); echo $i > noisy-$i.txt; printf 'wrote %s\\n' $i; sleep 0.1; done"
+        noisy = [self.start(runtime, project, redraw if index % 2 == 0 else writer) for index in range(4)]
         echo = self.start(runtime, project, "stty -echo 2>/dev/null; while read line; do printf 'got:%s\\n' \"$line\"; done")
         time.sleep(1)
         runtime.call('runtime.health', {'reset': True})
@@ -151,12 +153,14 @@ class RuntimeHealthTests(unittest.TestCase):
         timings = self.type_and_time(runtime, echo, count=10)
         health = runtime.call('runtime.health')
         seconds = time.monotonic() - started
-        print(f'echo p50 {statistics.median(timings):.1f} ms, max {max(timings):.1f} ms beside 4 redrawing agents; '
+        print(f'echo p50 {statistics.median(timings):.1f} ms, max {max(timings):.1f} ms beside 4 working agents; '
               f'synced commits {health["commits"]["count"] / seconds:.1f}/s, relaxed {health["relaxed_commits"]["count"] / seconds:.1f}/s; '
               f'request queue p95 {health["request_queue"]["p95_ms"]} ms')
         self.assertLess(statistics.median(timings), 60, timings)
         self.assertLess(health['commits']['count'] / seconds, 2, health['commits'])
-        self.assertLessEqual(health['relaxed_commits']['count'] / seconds, 6, health['relaxed_commits'])
+        # The sprint's bar: output stored 5 times a second and the work
+        # records' batches (TP3) at most as often.
+        self.assertLessEqual(health['relaxed_commits']['count'] / seconds, 10, health['relaxed_commits'])
         for identity in noisy + [echo]:
             runtime.call('session.stop', {'id': identity})
 

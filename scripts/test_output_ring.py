@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""TP1: a running task's output is served from memory and stored a tick
-later. Across a helper killed outright and restarted, a cursor (`seq`) that
+"""TP1 and TP3: a running task's output is served from memory and stored a
+tick later, and its work records are written in batches. Across a helper killed outright and restarted, a cursor (`seq`) that
 was served is never given to other output; output older than a tick
 survives; and with an older helper on the same data folder
 (`ATLAS_OLDER_RUNTIME`, a runtime from before TP1) every task's history
@@ -169,6 +169,32 @@ class OutputRingTests(unittest.TestCase):
             self.assertEqual(runtime.call('hello')['protocol_version'], 1)
             for identity in ids:
                 runtime.call('session.stop', {'id': identity})
+        finally:
+            runtime.close()
+
+
+    def test_work_records_a_batch_old_survive_a_killed_helper(self):
+        """TP3: the watcher's edit records wait for their batch (200 ms);
+        one written seconds before a kill is in the journal after it, though
+        nothing read the journal meanwhile (a read writes the batch first)."""
+        runtime = self.open()
+        identity = str(uuid.uuid4())
+        runtime.call('session.start', dict(id=identity, project_id=self.project, title='Ring', provider='Shell',
+                                           program='/bin/sh', args=['-c', 'sleep 1; echo probe > journal-probe.txt; sleep 60']))
+        time.sleep(4)  # the write, the watcher's debounce, and the batch; no read
+        runtime.kill()
+        runtime = self.open()
+        try:
+            wanted = base64.b64encode(b'journal-probe.txt').decode()
+            records, cursor = [], None
+            while True:
+                page = runtime.call('activity.read', {'cursor': cursor})
+                records += [e for e in page['events'] if e['session_id'] == identity]
+                if not page['has_more']:
+                    break
+                cursor = page['next_cursor']
+            self.assertTrue([e for e in records if e['kind'] == 'edit' and e.get('file_id') == wanted],
+                            [(e['source'], e['kind']) for e in records])
         finally:
             runtime.close()
 
