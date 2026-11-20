@@ -30,6 +30,14 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **The task box's Model, Mode and Effort picks stick** (the user's report,
+  November 19: "the model and effort selection isn't working as expected"):
+  the agent menu wrote back a copy read when the box was drawn and nothing
+  redrew it while the app was idle, so a pick showed no checkmark and the
+  next pick undid it. Each pick now changes what is stored and redraws the
+  box (`AtlasStore.updateAgentOptions`). Private Debug exit 0
+  (`build/ComposerOptions/`); one fresh review, no blockers or majors.
+  Acceptance is the user's (checklist, Effort (EF1) row, from the task box).
 - **Full screen beside the camera, as a setting** (the user's report,
   November 19: full screen left the strip beside the notch black; their
   choice: Noon's own full screen behind a switch, off by default):
