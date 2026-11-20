@@ -623,6 +623,11 @@ Git (2.56 on the runner) first on PATH, so only code naming
   past a 150 ms round trip each echo waits the 16.7 ms display tick. Making
   it adapt means a recorded vendor patch. Performance reports don't split
   typing numbers by computer (local vs SSH) yet.
+- TP4 left: on Linux the supervisor's main thread still scans `/proc`
+  every 500 ms (its tree) and 5 s (`holding`, `carrying`: every process's
+  fds and environment), a hitch in that task's echo on a host with many
+  processes; moving them to a thread keeps Stop's look before any signal
+  (PL22) and the main thread the only emitter.
 - TP5 review minors (`b5991a5f`): the runtime answers `session.input` once
   the chunk is queued, not written, so when an agent stops reading its PTY
   the supervisor's 16-chunk write queue fills and later chunks are dropped

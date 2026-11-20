@@ -5,7 +5,7 @@ use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
-    io::{BufReader, Read, Write},
+    io::{BufReader, Write},
     os::fd::{AsRawFd, FromRawFd},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -16,6 +16,9 @@ use std::{
 /// The most terminal output one event carries: under the 64 KiB frame limit
 /// once base64 and JSON are added.
 const MERGED_OUTPUT: usize = 32 * 1024;
+/// TP4: the main loop's longest wait, and how long output waits for more.
+const PASS: Duration = Duration::from_millis(10);
+const MERGE: Duration = Duration::from_millis(4);
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -42,6 +45,9 @@ pub enum Control {
 }
 mod events;
 pub use events::Event;
+// TP4: the PTY's reader and the wake that ends the main loop's wait.
+mod terminal;
+use terminal::terminal_output;
 
 struct ChildState {
     child: Box<dyn portable_pty::Child + Send + Sync>,
@@ -196,46 +202,6 @@ fn emit(event: Event) -> Result<()> {
     Ok(())
 }
 
-fn terminal_output(
-    mut reader: Box<dyn Read + Send>,
-    readiness: File,
-    child_done: Arc<AtomicBool>,
-    output: mpsc::SyncSender<Vec<u8>>,
-) {
-    let mut buffer = [0; 8192];
-    loop {
-        // The parent retains the slave until this reader drains. Poll an owned
-        // duplicate, not a descriptor that the main thread might close/reuse.
-        let mut descriptor = libc::pollfd {
-            fd: readiness.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let available = unsafe { libc::poll(&mut descriptor, 1, 25) };
-        if available < 0 {
-            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            break;
-        }
-        if available == 0 {
-            if child_done.load(Ordering::SeqCst) {
-                break;
-            }
-            continue;
-        }
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(n) => {
-                if output.send(buffer[..n].to_vec()).is_err() {
-                    break;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        }
-    }
-}
 enum Observer {
     Claude(crate::provider::ClaudeObserver),
     Codex(crate::codex::Observer),
@@ -288,11 +254,13 @@ fn run_owned() -> Result<()> {
     // to `PREPARATION_LOCK_WAIT`) is seen, and its agent never starts. The
     // parent-death watchdog learns the agent once it runs (`watched`).
     let (control_tx, control_rx) = mpsc::sync_channel(32);
+    let (wake, woken) = terminal::Wake::new();
     let disconnected = Arc::new(AtomicBool::new(false));
     let watched: Arc<Mutex<Option<Watched>>> = Arc::new(Mutex::new(None));
     {
         let closed = Arc::clone(&disconnected);
         let watched = Arc::clone(&watched);
+        let wake = wake.clone();
         std::thread::spawn(move || {
             while let Ok(Some(frame)) = read_frame(&mut input) {
                 match serde_json::from_slice::<Control>(&frame) {
@@ -303,6 +271,7 @@ fn run_owned() -> Result<()> {
                         if control_tx.send(value).is_err() {
                             break;
                         }
+                        wake.wake();
                     }
                     Err(_) => break,
                 }
@@ -681,7 +650,7 @@ fn run_owned() -> Result<()> {
     let child_done = Arc::new(AtomicBool::new(false));
     let reader_done = Arc::clone(&child_done);
     std::thread::spawn(move || {
-        terminal_output(reader, readiness, reader_done, output_tx);
+        terminal_output(reader, readiness, reader_done, output_tx, wake);
     });
     let (write_tx, write_rx) = mpsc::sync_channel::<Vec<u8>>(16);
     std::thread::spawn(move || {
@@ -758,6 +727,8 @@ fn run_owned() -> Result<()> {
     // `agent_choice`: a model or effort changed in the agent's own terminal.
     let mut choices = crate::agent_choice::Tracker::new(&session.agent_options, &session.provider);
     let mut typed = crate::agent_choice::Typing::default();
+    // TP4: when output last left, so a redraw's reads soon after leave together.
+    let mut output_sent: Option<Instant> = None;
     loop {
         if stopping.is_none() && exit_code.is_none() && record.look(pid, false) {
             let count = record.commands(pid);
@@ -965,6 +936,9 @@ fn run_owned() -> Result<()> {
                 Err(_) => break,
             }
         }
+        if !merged.is_empty() {
+            output_sent = Some(Instant::now());
+        }
         flush(&mut merged)?;
         if let Some(title) = title_pending.take() {
             match &title_sent {
@@ -994,6 +968,15 @@ fn run_owned() -> Result<()> {
             })?;
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(10));
+        // TP4: wait for the next read or control, at most a pass (the observers
+        // and timers keep their 10 ms). Output within 4 ms of the last batch
+        // waits out the 4 ms so a redraw leaves as one event; a key never does.
+        let _ = woken.recv_timeout(PASS);
+        if let Some(quiet) = output_sent.map(|at| at.elapsed()).filter(|q| *q < MERGE) {
+            match control_rx.try_recv() {
+                Ok(control) => early.push_back(control),
+                Err(_) => std::thread::sleep(MERGE - quiet),
+            }
+        }
     }
 }

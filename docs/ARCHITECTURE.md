@@ -440,7 +440,11 @@ pages carry up to 256 KiB, with a `more` flag. Terminal input is limited to
 4 KiB per request and is never retried automatically. An acknowledgement
 means accepted for delivery, not consumed. Interrupt goes through the TTY
 driver. Stop sends TERM to the process groups and escalates to KILL after
-750 ms. Each supervisor's watchdog kills its child if the runtime dies.
+750 ms. Each supervisor's watchdog kills its child if the runtime dies. A
+supervisor's loop waits for its PTY's next read or the runtime's next
+control, at most 10 ms (its observers' pace), instead of sleeping 10 ms a
+pass (TP4); output within 4 ms of its last batch waits out the 4 ms, so a
+redraw leaves as one event.
 Daemons that start a new session are outside this ownership; Atlas isn't a
 sandbox.
 

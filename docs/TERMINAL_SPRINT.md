@@ -41,6 +41,18 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
   it once. Not done: SwiftTerm's 150 ms "draw at once" window (a vendored
   constant, at most a frame's delay when the round trip is longer) and
   performance reports split by computer (FOLLOW_UPS).
+- **TP4** (the supervisor without its sleep; the PTY reader moved to
+  `supervisor/terminal.rs`): its loop waits for the PTY's next read or the
+  runtime's next control instead of sleeping 10 ms a pass. Local echo
+  median 17 ms → 0.4 ms (`test_runtime_health`; `test_output_wait` 18–27 →
+  1 ms). Under a flood (`yes`) it delivers 2.5× the output (1.2 → 3.0 MB/s)
+  for the same CPU per megabyte; idle and redraw CPU unchanged
+  (`build/TP4/flood-cpu.txt`). Not done: the `/proc` scans on their own
+  thread (Stop's PL22 look must stay before any signal; FOLLOW_UPS).
+- **TP2** (output stored off the loop): not built. After TP3 the loop
+  makes about nine relaxed commits a second and no synced ones under four
+  noisy agents; a host's `runtime.health` (TP7 shows it) decides whether a
+  slow network drive makes even those slow.
 
 ## For the executor: how to work these tickets
 
@@ -99,8 +111,8 @@ agents run.
 | Synced commits on the helper's loop, 4 noisy agents | 120/s | ≤ 10/s; TP3: 0.6/s |
 | Relaxed commits on the loop, 4 noisy agents | one per event | ≤ 10/s; TP3: 8.8/s |
 | A request's wait in the loop's queue, p95 (100 ms commits, alone) | 21 ms | ≤ 5 ms; TP1: 0.22 ms |
-| Local echo (`test_output_wait.py`) | 18–27 ms | p50 ≤ 8 ms, p95 ≤ 15 ms |
-| Third key in a burst at 200 ms RTT | held ≤ 1 RTT | sent within 5 ms |
+| Local echo (`test_output_wait.py`) | 18–27 ms | p50 ≤ 8 ms, p95 ≤ 15 ms; TP4: 1 ms |
+| Third key in a burst at 200 ms RTT | held ≤ 1 RTT | sent within 5 ms; TP5: up to the eighth sent at once |
 | Echo behind whole-map reads, 80 ms RTT (20,000 files) | +10 ms (116 ms) | ≤ 50 ms extra |
 
 ## Decisions taken for the user (say if any should change)
