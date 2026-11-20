@@ -199,5 +199,30 @@ class OutputRingTests(unittest.TestCase):
             runtime.close()
 
 
+    def test_input_waits_for_an_agent_that_reads_slowly(self):
+        """TP4's repair: an agent that doesn't read its input for a while
+        gets every key typed meanwhile, in order, rather than an error once
+        16 chunks waited for its terminal."""
+        runtime = self.open()
+        try:
+            identity = str(uuid.uuid4())
+            runtime.call('session.start', dict(id=identity, project_id=self.project, title='Ring', provider='Shell',
+                                               program='/bin/sh', args=['-c', 'stty raw -echo; sleep 3; head -c 30000 > typed.bin; printf received; sleep 30']))
+            deadline = time.monotonic() + 15
+            while any(s['state'] != 'running' for s in runtime.call('snapshot')['sessions'] if s['id'] == identity):
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.05)
+            typed = b''.join(bytes([ord('a') + index % 26]) * 1000 for index in range(30))
+            for start in range(0, len(typed), 1000):
+                runtime.call('session.input', {'id': identity, 'data': base64.b64encode(typed[start:start + 1000]).decode()})
+            _, text = self.read(runtime, identity, b'received', timeout=20)
+            self.assertIn(b'received', text)
+            session = next(s for s in runtime.call('snapshot')['sessions'] if s['id'] == identity)
+            self.assertIsNone(session.get('error'), session.get('error'))
+            self.assertEqual((Path(session['workspace']) / 'typed.bin').read_bytes(), typed)
+            runtime.call('session.stop', {'id': identity})
+        finally:
+            runtime.close()
+
 if __name__ == '__main__':
     unittest.main()

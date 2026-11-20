@@ -64,3 +64,76 @@ pub(super) fn terminal_output(
         }
     }
 }
+
+/// TP4 repair: input the PTY's writer has no room for yet (an agent reading
+/// its input slowly), kept in order and handed over as room appears, rather
+/// than dropped once 16 chunks wait. Past `PENDING_LIMIT` it is dropped, as
+/// before, with an error; Stop and resize never wait behind it.
+#[derive(Default)]
+pub(super) struct PendingInput {
+    chunks: std::collections::VecDeque<Vec<u8>>,
+    bytes: usize,
+}
+
+const PENDING_LIMIT: usize = 1 << 20;
+
+impl PendingInput {
+    /// Queues a chunk behind those waiting; false (and not kept) past the limit.
+    pub(super) fn push(&mut self, chunk: Vec<u8>) -> bool {
+        if self.bytes + chunk.len() > PENDING_LIMIT {
+            return false;
+        }
+        self.bytes += chunk.len();
+        self.chunks.push_back(chunk);
+        true
+    }
+
+    /// Hands the writer what it has room for, in order.
+    pub(super) fn pump(&mut self, writer: &mpsc::SyncSender<Vec<u8>>) {
+        while let Some(chunk) = self.chunks.pop_front() {
+            let length = chunk.len();
+            match writer.try_send(chunk) {
+                Ok(()) => self.bytes -= length,
+                Err(mpsc::TrySendError::Full(chunk)) => {
+                    self.chunks.push_front(chunk);
+                    return;
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => return self.clear(),
+            }
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.chunks.clear();
+        self.bytes = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_waits_in_order_for_a_slow_writer_and_is_dropped_only_past_the_limit() {
+        let (writer, written) = mpsc::sync_channel::<Vec<u8>>(2);
+        let mut pending = PendingInput::default();
+        for byte in 0..5u8 {
+            assert!(pending.push(vec![byte]));
+        }
+        pending.pump(&writer);
+        assert_eq!(written.try_recv().unwrap(), [0]);
+        assert_eq!(written.try_recv().unwrap(), [1]);
+        assert!(written.try_recv().is_err(), "the writer had room for two");
+        let mut rest = Vec::new();
+        for _ in 0..3 {
+            pending.pump(&writer);
+            rest.extend(std::iter::from_fn(|| written.try_recv().ok()).flatten());
+        }
+        assert_eq!(rest, [2, 3, 4]);
+        assert!(
+            pending.push(vec![0; PENDING_LIMIT]),
+            "up to the limit is kept"
+        );
+        assert!(!pending.push(vec![0]), "past the limit");
+    }
+}

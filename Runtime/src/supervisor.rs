@@ -729,6 +729,7 @@ fn run_owned() -> Result<()> {
     let mut typed = crate::agent_choice::Typing::default();
     // TP4: when output last left, so a redraw's reads soon after leave together.
     let mut output_sent: Option<Instant> = None;
+    let mut pending = terminal::PendingInput::default();
     loop {
         if stopping.is_none() && exit_code.is_none() && record.look(pid, false) {
             let count = record.commands(pid);
@@ -837,7 +838,7 @@ fn run_owned() -> Result<()> {
                     if bytes.len() > 4096 {
                         bail!("input exceeds 4096 bytes");
                     }
-                    if write_tx.try_send(bytes).is_err() {
+                    if !pending.push(bytes) {
                         emit(Event::Error {
                             message: "Terminal input queue is full; input was not delivered".into(),
                         })?;
@@ -851,7 +852,7 @@ fn run_owned() -> Result<()> {
                 })?,
                 Control::Interrupt if stopping.is_none() => {
                     // ETX targets the terminal's foreground job through the TTY driver.
-                    if write_tx.try_send(vec![3]).is_err() {
+                    if !pending.push(vec![3]) {
                         emit(Event::Error {
                             message: "Terminal input queue is full; interrupt was not delivered"
                                 .into(),
@@ -859,6 +860,7 @@ fn run_owned() -> Result<()> {
                     }
                 }
                 Control::Stop if stopping.is_none() => {
+                    pending.clear();
                     record.stopping(pid);
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
@@ -875,6 +877,7 @@ fn run_owned() -> Result<()> {
                 _ => {}
             }
         }
+        pending.pump(&write_tx);
         if stopping.is_some_and(|at| at.elapsed() > Duration::from_millis(750)) {
             owned.signal(libc::SIGKILL);
         }
