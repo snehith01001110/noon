@@ -757,6 +757,8 @@ fn run_owned() -> Result<()> {
     let mut commands_sent = 0;
     // `agent_choice`: a model or effort changed in the agent's own terminal.
     let mut choices = crate::agent_choice::Tracker::new(&session.agent_options, &session.provider);
+    // How many times the task's terminal was typed in (`agent_choice`'s gate).
+    let mut inputs: u64 = 0;
     loop {
         if stopping.is_none() && exit_code.is_none() && record.look(pid, false) {
             let count = record.commands(pid);
@@ -817,7 +819,7 @@ fn run_owned() -> Result<()> {
                         emit(Event::Activity { observation })?
                     }
                     crate::provider::Update::Choice { kind, value } => {
-                        if let Some(change) = choices.seen(&kind, &value) {
+                        if let Some(change) = choices.seen(&kind, &value, inputs) {
                             emit(Event::Choice {
                                 field: change.field.into(),
                                 value: change.value,
@@ -860,6 +862,7 @@ fn run_owned() -> Result<()> {
             };
             match control {
                 Control::Input { data } if stopping.is_none() => {
+                    inputs += 1;
                     let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
                     if bytes.len() > 4096 {
                         bail!("input exceeds 4096 bytes");

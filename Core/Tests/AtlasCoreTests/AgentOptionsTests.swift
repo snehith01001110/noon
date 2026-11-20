@@ -116,6 +116,10 @@ struct AgentOptionsTests {
         #expect(AgentTerminalChoice.adopted(written, from: codex, last: nil) == nil)
         #expect(try AgentTerminalChoice.adopted(AgentOptions(), from: codex, last: nil)?.arguments(agent: "Codex")
                 == ["--model", "gpt-5.4", "-c", #"model_reasoning_effort="high""#])
+        // `/model default` (the saved setting removed) is Agent's default again.
+        let reset = try task("g", model: "default", at: 50)
+        #expect(AgentTerminalChoice.adopted(AgentOptions(model: "opus", effort: "high"), from: reset, last: nil)
+                == AgentOptions(effort: "high"))
         // At most `limit` remembered, the newest kept.
         let many = Dictionary(uniqueKeysWithValues: (0..<5).map { ("t\($0)", AgentTerminalChoice.Seen(model: nil, effort: nil, at: Int64($0))) })
         #expect(Set(AgentTerminalChoice.pruned(many, limit: 2).keys) == ["t3", "t4"])

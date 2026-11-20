@@ -181,9 +181,12 @@ packet for the payload's value, and at a session's start and a turn's end
 one for the saved value; only those keys are read from those files. The
 supervisor keeps the first value of each (or the launched one) and records a
 later change on the task (`agent_model`, `agent_effort`, `agent_choice_at`);
-the app makes it the project's remembered choice for that agent. A subagent's
-values are ignored; a saved value changed by the agent in another terminal
-during the task counts too (the agent would use it for new sessions anyway).
+the app makes it the project's remembered choice for that agent. A saved
+setting is the agent's for all its sessions, so its change counts for a task
+only when the task's own terminal was typed in since it was last read;
+otherwise (another task's terminal, one outside Noon) it is only the next
+baseline. A removed setting (`/model default`) reads as `default`, the app's
+"Agent's default". A subagent's values are ignored.
 `check_claude_hooks_installed.py` checks that a Stop names the effort and
 `check_codex_hooks_installed.py` that payloads name the model.
 

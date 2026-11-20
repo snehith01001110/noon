@@ -200,13 +200,16 @@ public enum AgentTerminalChoice {
         var next = options
         let other = (try? AgentOptions.words(options.other)) ?? []
         if let model = session.agentModel, model != last?.model, !AgentOptions.namesModel(other, agent: session.provider) {
-            next.model = model
+            next.model = model == Self.agentsDefault ? nil : model
         }
         if let effort = session.agentEffort, effort != last?.effort, !AgentOptions.namesEffort(other, agent: session.provider) {
-            next.effort = effort
+            next.effort = effort == Self.agentsDefault ? nil : effort
         }
         return next == options ? nil : next
     }
+    /// What the runtime reports when the agent's saved setting is gone (`/model
+    /// default`): the agent decides, as "Agent's default" in Noon.
+    public static let agentsDefault = "default"
     public static func seen(_ session: SessionRecord) -> Seen {
         Seen(model: session.agentModel, effort: session.agentEffort, at: session.agentChoiceAt ?? 0)
     }

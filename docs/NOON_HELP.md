@@ -249,7 +249,9 @@ up, and does nothing until you click **Set Up and Add**:
   agent, and Resume keeps a task's. A model or effort you switch to in a
   task's own terminal (`/model`, `/effort`) becomes the project's choice for
   that agent, as the agents keep it for their new sessions; a later pick in
-  Noon wins, and one written in Other options stays yours. To see it, Noon
+  Noon wins, and one written in Other options stays yours. A change made in
+  another terminal, outside Noon or in another task, doesn't move a project
+  whose task you didn't type in. To see it, Noon
   reads the effort Claude Code's hooks report and the model Codex's do, plus
   Claude Code's saved `model` (its `settings.json`) and Codex's saved
   `model_reasoning_effort` (its `config.toml`); nothing else of those files. **Other Command…** runs

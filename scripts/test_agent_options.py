@@ -3,6 +3,7 @@
 own options and before its instructions, are kept for Resume, and an option Noon
 sets itself (or a bare `--`) is refused with nothing saved. Stand-in agents,
 disposable repositories, private app data."""
+import base64
 import json
 from pathlib import Path
 import time
@@ -102,6 +103,11 @@ time.sleep(.3)
 print('FIRST_TURN', flush=True)
 time.sleep(.5)
 hook('Stop', agent_id='sub-1', effort={{'level': 'low'}})
+# Saved by another terminal (nothing typed here): this task's baseline only.
+pathlib.Path({str(settings)!r}).write_text(json.dumps({{'model': 'haiku'}}))
+hook('Stop', effort={{'level': 'high'}})
+print('SECOND_TURN', flush=True)
+sys.stdin.readline()
 pathlib.Path({str(settings)!r}).write_text(json.dumps({{'model': 'opus', 'modelSettings': {{}}}}))
 hook('Stop', effort={{'level': 'max'}})
 time.sleep(.5)
@@ -117,6 +123,13 @@ time.sleep(.5)
         time.sleep(.2)
         first = self.state(identity)
         self.assertEqual((first.get('agent_model'), first.get('agent_effort'), first.get('agent_choice_at')), (None, None, None))
+        deadline = time.monotonic() + 10
+        while b'SECOND_TURN' not in self.output(identity) and time.monotonic() < deadline:
+            time.sleep(.05)
+        time.sleep(.3)
+        self.assertIsNone(self.state(identity).get('agent_model'))
+        # The user types `/model opus` in this task's terminal.
+        self.client.call('session.input', {'id': identity, 'data': base64.b64encode(b'/model opus\n').decode()})
         self.wait_state(identity, {'exited', 'stopped'})
         record = self.state(identity)
         self.assertEqual((record.get('agent_model'), record.get('agent_effort')), ('opus', 'max'))

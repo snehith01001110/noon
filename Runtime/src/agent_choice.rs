@@ -56,23 +56,33 @@ fn read_small(path: PathBuf) -> Option<String> {
 /// Claude Code's saved default model (`/model` writes it), from the user settings
 /// of the configuration folder the agent runs with.
 pub fn claude_saved_model() -> Option<String> {
-    let text = read_small(folder("CLAUDE_CONFIG_DIR", ".claude")?.join("settings.json"))?;
-    claude_model_in(&text)
+    let path = folder("CLAUDE_CONFIG_DIR", ".claude")?.join("settings.json");
+    if !path.exists() {
+        return Some(DEFAULT.into());
+    }
+    claude_model_in(&read_small(path)?)
 }
 
+/// `/model default` removes the key: the agent's own default (`DEFAULT`).
 pub fn claude_model_in(text: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    value["model"]
-        .as_str()
-        .filter(|m| valid_value(m))
-        .map(str::to_owned)
+    match value.get("model") {
+        None | Some(serde_json::Value::Null) => Some(DEFAULT.into()),
+        Some(model) => model.as_str().filter(|m| valid_value(m)).map(str::to_owned),
+    }
 }
+
+/// A saved setting that is absent: the agent decides (the app's "Agent's default").
+pub const DEFAULT: &str = "default";
 
 /// Codex's saved effort (its `/model` picker writes it), from the configuration
 /// of the home the agent runs with, its active profile's first.
 pub fn codex_saved_effort() -> Option<String> {
-    let text = read_small(folder("CODEX_HOME", ".codex")?.join("config.toml"))?;
-    codex_effort_in(&text)
+    let path = folder("CODEX_HOME", ".codex")?.join("config.toml");
+    if !path.exists() {
+        return Some(DEFAULT.into());
+    }
+    codex_effort_in(&read_small(path)?)
 }
 
 pub fn codex_effort_in(text: &str) -> Option<String> {
@@ -82,11 +92,13 @@ pub fn codex_effort_in(text: &str) -> Option<String> {
         .get("profile")
         .and_then(|p| p.as_str())
         .and_then(|p| value.get("profiles")?.get(p)?.get(key));
-    profile
-        .or_else(|| value.get(key))
-        .and_then(|e| e.as_str())
-        .filter(|e| valid_value(e))
-        .map(str::to_owned)
+    match profile.or_else(|| value.get(key)) {
+        None => Some(DEFAULT.into()),
+        Some(effort) => effort
+            .as_str()
+            .filter(|e| valid_value(e))
+            .map(str::to_owned),
+    }
 }
 
 /// The value Claude Code's payload reports for its effort (`effort.level`).
@@ -144,10 +156,15 @@ pub struct Change {
 }
 
 /// Each kind's last value; the first is the baseline (the launched value for a
-/// payload's own kind when the task chose one).
+/// payload's own kind when the task chose one). A saved setting is the agent's for
+/// every session, this task's or not (another task's terminal, one outside Noon), so
+/// its change counts only when this task's terminal was typed in since the setting
+/// was last read; otherwise the new value is only the next baseline.
 #[derive(Default)]
 pub struct Tracker {
     last: BTreeMap<&'static str, String>,
+    /// For a saved kind, how many inputs the terminal had at its last reading.
+    read_at: BTreeMap<&'static str, u64>,
 }
 impl Tracker {
     pub fn new(options: &[String], provider: &str) -> Self {
@@ -159,15 +176,26 @@ impl Tracker {
         if let Some(effort) = effort {
             last.insert("effort", effort);
         }
-        Self { last }
+        Self {
+            last,
+            read_at: BTreeMap::new(),
+        }
     }
-    pub fn seen(&mut self, kind: &str, value: &str) -> Option<Change> {
+    /// `inputs`: how many times the task's terminal has been typed in so far.
+    pub fn seen(&mut self, kind: &str, value: &str, inputs: u64) -> Option<Change> {
         let kind = KINDS.into_iter().find(|k| *k == kind)?;
         if !valid_value(value) {
             return None;
         }
+        let typed = match kind.strip_prefix("saved_") {
+            Some(_) => self
+                .read_at
+                .insert(kind, inputs)
+                .is_some_and(|before| before != inputs),
+            None => true,
+        };
         let previous = self.last.insert(kind, value.to_owned())?;
-        (previous != value).then(|| Change {
+        (previous != value && typed).then(|| Change {
             field: kind.strip_prefix("saved_").unwrap_or(kind),
             value: value.to_owned(),
         })
@@ -229,27 +257,34 @@ mod tests {
     fn only_a_change_after_the_first_value_is_reported() {
         let mut tracker = Tracker::new(&v(&["--effort", "high"]), "Claude Code");
         // The launched effort is the baseline.
-        assert_eq!(tracker.seen("effort", "high"), None);
+        assert_eq!(tracker.seen("effort", "high", 0), None);
         assert_eq!(
-            tracker.seen("effort", "max"),
+            tracker.seen("effort", "max", 0),
             Some(Change {
                 field: "effort",
                 value: "max".into()
             })
         );
-        assert_eq!(tracker.seen("effort", "max"), None);
+        assert_eq!(tracker.seen("effort", "max", 0), None);
         // A saved value's first reading is its baseline, whatever it is.
-        assert_eq!(tracker.seen("saved_model", "sonnet"), None);
-        assert_eq!(tracker.seen("saved_model", "sonnet"), None);
+        assert_eq!(tracker.seen("saved_model", "sonnet", 0), None);
+        assert_eq!(tracker.seen("saved_model", "sonnet", 1), None);
+        // Changed with no typing in this terminal since (another task's or one
+        // outside Noon): the new baseline, not this task's change.
+        assert_eq!(tracker.seen("saved_model", "haiku", 1), None);
         assert_eq!(
-            tracker.seen("saved_model", "opus"),
+            tracker.seen("saved_model", "opus", 2),
             Some(Change {
                 field: "model",
                 value: "opus".into()
             })
         );
-        assert_eq!(tracker.seen("other", "x"), None);
-        assert_eq!(tracker.seen("effort", "bad value"), None);
+        assert_eq!(
+            tracker.seen("saved_model", "default", 3).map(|c| c.value),
+            Some("default".into())
+        );
+        assert_eq!(tracker.seen("other", "x", 4), None);
+        assert_eq!(tracker.seen("effort", "bad value", 4), None);
     }
 
     #[test]
@@ -258,7 +293,9 @@ mod tests {
             claude_model_in(r#"{"model":"sonnet","modelSettings":{}}"#),
             Some("sonnet".into())
         );
-        assert_eq!(claude_model_in(r#"{"theme":"dark"}"#), None);
+        // `/model default` removes the key.
+        assert_eq!(claude_model_in(r#"{"theme":"dark"}"#), Some(DEFAULT.into()));
+        assert_eq!(claude_model_in(r#"{"model":7}"#), None);
         assert_eq!(claude_model_in("not json"), None);
         assert_eq!(
             codex_effort_in("model = \"gpt-5.5\"\nmodel_reasoning_effort = \"high\"\n"),
@@ -270,7 +307,11 @@ mod tests {
             ),
             Some("xhigh".into())
         );
-        assert_eq!(codex_effort_in("model = \"gpt-5.5\"\n"), None);
+        assert_eq!(
+            codex_effort_in("model = \"gpt-5.5\"\n"),
+            Some(DEFAULT.into())
+        );
+        assert_eq!(codex_effort_in("not = [toml"), None);
         assert_eq!(
             claude_effort(&serde_json::json!({"effort": {"level": "max"}})),
             Some("max".into())
