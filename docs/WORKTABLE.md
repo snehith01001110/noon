@@ -30,6 +30,16 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **The blog's first post is ticketed, not started** (the user's request,
+  November 20): [BLOG_SPRINT.md](BLOG_SPRINT.md), BL0–BL5, with the
+  research behind it (eighteen outside sources read at the source, their
+  numbers quoted; what wasn't read is marked). The post is how agents
+  learn about each other; the site gets `/blog/`, a post template and a
+  feed. Website only; nothing is pushed there without the user's word.
+  What the research says Noon could do better is in FOLLOW_UPS.md ("From
+  the blog's research", seven candidates). Documentation only: link and
+  diff checks. Fable 5.2 / high (session metadata).
+
 - **The task box starts a host's own agent** (the user's report, November
   20: "choose an installed executable using its absolute path" over SSH):
   the Tasks rail's task box took its agent, and so its path, from the
@@ -472,6 +482,15 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
+**The blog's first post** ([BLOG_SPRINT.md](BLOG_SPRINT.md), the user's
+request of November 20; **[Opus 5.5 or Fable 5.2, high+]**): ready to
+execute, beside the list below, since it touches only the website
+(`snehith01001110/theNoonLight`, in a worktree at `~/Developer/noon-site-blog`).
+Read its "For the executor", then BL0 (the site holds a blog) and BL1 (the
+ledger of every number), in either order; then BL2 (the text), BL3 (the
+page), BL4 (one fresh fact-check) and BL5 (the user reads it; the push
+waits for their word).
+
 0. **The terminal sprint** ([TERMINAL_SPRINT.md](TERMINAL_SPRINT.md),
    approved November 19; **[Opus 5.5 or Fable 5.2, high+]**): typing and
    output that never wait for a disk, after the user's slow SSH terminal.
@@ -589,6 +608,23 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 ## Waiting on the user
 
+- **The blog (BLOG_SPRINT.md), yours to decide; none of it blocks BL0–BL4:**
+  - **The post can't say Noon's notes prevent conflicts.** Noon's own runs
+    didn't show it (8 of 17 conflicted with the notes on, 4 of 7 without).
+    As ticketed it argues this is the best trade among the alternatives,
+    with the numbers, that result included. Say if you want another angle.
+  - **Decisions taken for you** (its "Decisions taken for the user"): the
+    first post's subject; the series' name, "Design notes"; Claude Code
+    and Codex named with their measured behaviour; no roadmap in the post;
+    one "Blog" link on the home page; an Atom feed and nothing else.
+  - **Whether an agent may render the blog pages off screen** (a headless
+    browser, no window) to check the layout. Until you say, the looks are
+    yours from the local preview.
+  - **At the end (BL5):** read the preview, pick the title, and say
+    "publish".
+  - **Noon itself:** seven candidates the research suggests are in
+    FOLLOW_UPS.md ("From the blog's research"). The strongest: tell
+    running tasks what a merged task changed. Say which to ticket.
 
 - **One name per task, acceptance:** from Play, the checklist's "One name
   for a task and its agent" row: no "Agent N" anywhere, Rename… changes the
