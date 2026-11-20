@@ -13,8 +13,7 @@ pub const DELTA_CHARS: usize = 400;
 /// Live tasks a brief describes.
 pub const BRIEF_TASKS: usize = 3;
 /// XP10's review: `noon_status`'s line for a copy whose facts can't be read.
-pub const COPY_UNREADABLE: &str =
-    "Noon can't read what happens there right now; ask again in a moment.";
+pub const COPY_UNREADABLE: &str = "Noon can't read what happens there right now.";
 
 /// "just now", "4 min ago", "2 h ago".
 pub fn ago(now: i64, at: i64) -> String {

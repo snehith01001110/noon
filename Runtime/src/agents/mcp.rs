@@ -356,6 +356,7 @@ fn now_ms() -> i64 {
 }
 
 fn run(server: &Server, ask: Ask) -> Result<String> {
+    let started = std::time::Instant::now();
     let facts = Facts::open_waiting(&server.data, &server.project, &server.session, READ_WAIT)?;
     let now = now_ms();
     Ok(match ask {
@@ -379,6 +380,10 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             {
                 if copy.state != "running" {
                     continue;
+                }
+                // Past the call's deadline the agent has heard "busy": stop reading.
+                if started.elapsed() >= CALL_DEADLINE {
+                    break;
                 }
                 let name: String =
                     db.0.query_row(
