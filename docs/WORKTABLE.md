@@ -30,6 +30,27 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **Noon 0.4.3 / build 8 / RC18 is published: 0.4.2 froze at launch on
+  every Mac** (the user's report: "it just freezes and says connecting";
+  sampled live, `build/Hang-0.4.2/sample-38402.txt`). The polish pass's
+  "Show Noon in the menu bar" bound `MenuBarExtra(isInserted:)` to
+  `@AppStorage` in the App struct; SwiftUI writes that binding back on every
+  scene update, so the scenes re-ran forever. Fix `45981b89`: the item is
+  always inserted (as 0.4.1), the switch is gone, and `check_app_scenes.py`
+  (fast tier) fails on such a binding; one fresh review, no blockers or
+  majors (its correction and minor applied). 0.4.3 frozen at `801a05e3`
+  (the user's word: "Only ship 0.4.3"): 17 upgrades, seven embedded stages,
+  fast (92 s) and app (1,708 s) tiers exit 0 on the frozen source; runtime
+  tiers, Linux and soak reused from RC17 (Runtime, Core, Terminal and
+  Helpers unchanged since `11f0f080`). Notarized (`b05f470d`), stapled,
+  Gatekeeper accepted; ZIP SHA-256
+  `3b2afe038b3a2c7a645f6e8e6724ba584e596ca7300047f1014ba76710756ec1`; the
+  anonymous ZIP and feed are identical and the Ed25519 signature checks
+  out. Site `78d9c53` (live HTML identical) and tap `43eae7e` pushed. The
+  feed's notes carry 0.4.2's too (0.4.1 copies skip it). Copies on 0.4.2
+  can't update themselves (frozen before Sparkle runs): the notes say to
+  download by hand. No gate opens the app, so a launch was never checked
+  (Waiting on the user).
 - **The site has no map picture** (the user, November 19: "just remove
   that pic", after a redrawn one): `map.png`, its figure and its CSS are gone
   (site `3a438a6`, Pages built, live HTML identical, `/map.png` 404); the Map
@@ -328,8 +349,9 @@ below pass. No readiness percentage or date.
   No production app or user host/key/repository/data/session was operated on.
   Fixture containers and the owned builder/services are stopped. The existing
   Codex override was honored; exact model/effort unverified.
-- **Published:** [Noon 0.4.2](https://github.com/snehith01001110/noon-releases/releases/tag/v0.4.2)
-  (RC17, from `11f0f080`, November 19; above); before it 0.4.1 (RC16, from
+- **Published:** [Noon 0.4.3](https://github.com/snehith01001110/noon-releases/releases/tag/v0.4.3)
+  (RC18, from `801a05e3`, November 19; above), replacing 0.4.2 (RC17, from
+  `11f0f080`, the same day; freezes at launch); before them 0.4.1 (RC16, from
   `ea5f28ff`, November 17), 0.4.0
   (RC15, from `732fc75c`, November 13), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC15/` and
@@ -477,8 +499,8 @@ day.
   is drawn as part of its container; connections are drawn at the level
   the boxes are; the check is an off-screen render, never a screenshot.
 
-**Future releases still need explicit instruction.** RC17 / 0.4.2 build 7
-is published (November 19); before it RC16 / 0.4.1 build 6 (the default Linux-tier VM needs `-m 12G`; see `build/RC16/`).
+**Future releases still need explicit instruction.** RC18 / 0.4.3 build 8
+is published (November 19), after RC17 / 0.4.2 build 7; before it RC16 / 0.4.1 build 6 (the default Linux-tier VM needs `-m 12G`; see `build/RC16/`).
 Before it, RC15 / 0.4.0 build 5
 is published. Raise the build for the next candidate (Sparkle compares it).
 Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the old
@@ -499,6 +521,18 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **0.4.3's launch:** press Play (it builds 0.4.3's fix) and confirm the
+  window gets past "Connecting…" and the menu bar icon shows; nothing
+  automated starts the app.
+- **A launch check in the release gates (decision):** 0.4.2's freeze passed
+  every gate because none opens the app. Proposed: start the signed
+  candidate with throwaway data, confirm it gets past "Connecting…" with
+  the CPU settled, then quit, about two minutes. AGENTS.md denies agents
+  launching the app, so it needs your permission. Also proposed (asked
+  November 19, "why does releasing take so long"): reuse a gate when what
+  it tests is unchanged, run the full regression and soak on `main` ahead
+  of a release, run the soak beside the regression, and profile the
+  86-minute regression.
 - **UI polish, acceptance:** from Play, open Noon → Settings… (its four
   tabs and the new switches) and look over the main window, sheets and
   messages for anything now too terse or missing; say what to bring back.
@@ -625,7 +659,7 @@ In the order that unblocks the most:
      Line Tools: Install Command Line Tools and Rescan; no agents
      installed), then add a project and run a task; install and upgrade
      keeping project and task history; the first real Sparkle update from
-     0.1.0, 0.2.0, 0.4.0 or 0.4.1 to the now-published 0.4.2. Remove an old Atlas.app first (one bundle id).
+     0.1.0, 0.2.0, 0.4.0 or 0.4.1 to the now-published 0.4.3 (0.4.2 can't update itself). Remove an old Atlas.app first (one bundle id).
   6. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
      Mac (the latest 14.x or 15.x), the checklist's "Older macOS (14 and
      15)" with its `git --version`, and the Git row's LFS and sparse cases
