@@ -6,6 +6,28 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.4.3 release notes
+
+Noon 0.4.3 fixes 0.4.2's freeze at launch.
+
+- **Noon no longer freezes on "Connecting…"** after it opens. In 0.4.2, the
+  setting for the menu bar icon made Noon rebuild its menus without end.
+- **The menu bar icon is always shown again,** as in 0.4.1: Settings →
+  General no longer has "Show Noon in the menu bar".
+
+**Updating from 0.4.2:** 0.4.2 freezes before it can check for updates.
+Force quit it (⌥⌘Esc), download 0.4.3 from
+[thenoonlight.com](https://thenoonlight.com) and replace Noon in your
+Applications folder, or run `brew upgrade --cask noon`. Your projects and
+task history are kept. From 0.4.1 or earlier, Noon → Check for Updates…
+offers it.
+
+Everything new in 0.4.2 is included. **Mac requirements** are unchanged:
+Apple silicon, macOS 27 (tested on 27.0.1), Apple's Command Line Tools.
+
+**Acceptance:** automated checks cover the fix. Hands-on acceptance of
+0.4.2's changes is still pending.
+
 ## 0.4.2 release notes
 
 Noon 0.4.2 is a tidier Noon: a new Settings window, shorter messages, Effort
