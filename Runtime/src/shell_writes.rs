@@ -250,7 +250,12 @@ mod tests {
         // `>&-` don't name one.
         assert_eq!(t("make >& build.log"), p(&["/w/build.log"]));
         assert_eq!(t("make >&build.log 2>&1"), p(&["/w/build.log"]));
-        assert_eq!(t("echo x >&2; echo y 1>&-"), p(&[]));
+        assert_eq!(
+            t("echo x >&2; echo y 1>&-; echo z >&2-; echo w >&\"2\" <&0"),
+            p(&[])
+        );
+        // `2>& f`: bash refuses it, zsh writes f (named, as a write that may not happen).
+        assert_eq!(t("cmd 2>& f.log"), p(&["/w/f.log"]));
         assert_eq!(t("echo x >& $LOG"), p(&[]));
     }
 

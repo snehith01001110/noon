@@ -383,7 +383,6 @@ map tickets.
   main checkout's `.git/…` counts as work outside; a FIFO planted as a
   worktree's `commondir` could hold the hook until Claude's 2 s timeout.
 
-
 - From DB1's review: since the runtime's transactions are IMMEDIATE,
   `repository_identity::register` (re-adding a legacy project with no
   identity record) holds the write lock while it captures each task

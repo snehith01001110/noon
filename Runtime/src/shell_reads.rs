@@ -53,19 +53,20 @@ pub(crate) struct Simple {
     /// Whether it has a redirection, which can fail.
     redirected: bool,
     pub(crate) words: Vec<Word>,
-    /// The targets of its output redirections (`>`, `>>`, `>|`, `&>`), for
-    /// `shell_writes`; not descriptor copies (`2>&1`) or inputs.
+    /// The targets of its output redirections (`>`, `>>`, `>|`, `&>`, `>& file`),
+    /// for `shell_writes`; not descriptor copies (`2>&1`, `>&2-`) or inputs.
     pub(crate) outputs: Vec<Word>,
 }
 
 /// What the next word is the target of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
-    /// An input, or a descriptor copy: not a file written.
+    /// An input, or an input's descriptor copy (`<&0`): not a file written.
     Other,
     Output,
-    /// After `>&`: a descriptor (`2`, `-`) copies it; any other word is a file
-    /// both streams go to (bash's and zsh's `>& file`).
+    /// After `>&`: a descriptor (`2`, `-`, bash's `2-` move) copies it; any
+    /// other word is a file both streams go to (bash's and zsh's `>& file`;
+    /// `2>& file`, a bash error, is zsh's write and counted as one).
     Copy,
     /// A here-document's delimiter; `true` for `<<-` (leading tabs dropped).
     HereDocument(bool),
@@ -707,12 +708,7 @@ fn scan(command: &str, here_documents: bool, commands: &mut Vec<Simple>) -> Scan
                 *redirect = false;
                 match target {
                     Target::Output => current.outputs.push(w),
-                    Target::Copy
-                        if !(w.literal
-                            && (w.text == "-" || w.text.bytes().all(|b| b.is_ascii_digit()))) =>
-                    {
-                        current.outputs.push(w)
-                    }
+                    Target::Copy if !(w.literal && descriptor(&w.text)) => current.outputs.push(w),
                     Target::Copy => {}
                     Target::HereDocument(tabs) => pending.push((w.text, tabs)),
                     Target::Other => {}
@@ -967,6 +963,13 @@ fn scan(command: &str, here_documents: bool, commands: &mut Vec<Simple>) -> Scan
     }
     separate(&mut current, commands, Separator::Sequence);
     Scan::Done
+}
+
+/// A word after `>&` naming a descriptor, not a file: `2`, `-`, `2-` (empty
+/// too: bash refuses it).
+fn descriptor(text: &str) -> bool {
+    let digits = text.strip_suffix('-').unwrap_or(text);
+    digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn is_name(text: &str) -> bool {
