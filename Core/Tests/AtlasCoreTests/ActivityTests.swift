@@ -500,22 +500,22 @@ private func member(_ path: Data) throws -> GraphFile {
         record(2, "read", "Read", file: "src/a.ts"),
         record(3, "asked", "noon_status"),
         record(4, "asked", "noon_file", file: "Runtime/src/auth/session.rs"),
-        record(5, "advice", "note", file: "src/a.ts", text: "Noon: Agent 2 (Codex, “Fix auth”) modified this file 3 min ago."),
+        record(5, "advice", "note", file: "src/a.ts", text: "Noon: “Fix auth” (Codex) modified this file 3 min ago."),
         record(6, "advice", "note", session: "other", file: "src/a.ts", text: "Noon: not this task."),
         record(7, "asked", "noon_find"),
         record(8, "advice", "delta", text: "Noon: " + String(repeating: "x", count: 300)),
     ]
-    let lines = ActivityObservation.noonExchanges(events, of: task, agent: "Agent 1").map(\.text)
+    let lines = ActivityObservation.noonExchanges(events, of: task).map(\.text)
     #expect(lines.count == 5)
     #expect(lines[1] == "Asked Noon where something is")
-    #expect(lines[2] == "Told Agent 1: Agent 2 (Codex, “Fix auth”) modified this file 3 min ago.")
+    #expect(lines[2] == "Told the agent: “Fix auth” (Codex) modified this file 3 min ago.")
     #expect(lines[3] == "Asked Noon about session.rs")
     #expect(lines[4] == "Asked Noon who else is working here")
     #expect(lines[0].count == ActivityObservation.exchangeCharacters && lines[0].hasSuffix("…"))
     #expect(ActivityObservation.noonToldCount(events, of: task) == 3)
     // An agent's path with a control or a bidirectional mark shows a space.
     let odd = try record(9, "asked", "noon_file", file: "src/a\u{202E}b\u{07}.ts")
-    #expect(ActivityObservation.noonExchanges([odd], of: task, agent: "Agent 1").first?.text == "Asked Noon about a b .ts")
+    #expect(ActivityObservation.noonExchanges([odd], of: task).first?.text == "Asked Noon about a b .ts")
 }
 
 @Test func countsSayTheirNounOnceForOne() {

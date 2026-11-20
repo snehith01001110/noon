@@ -35,7 +35,8 @@ struct MapTileHoverLabel: View {
         let marks = map.liveMarks[projectID]?[place.frame]?.filter { $0.tile == place.tile } ?? []
         func names(_ deleted: Bool) -> [String] {
             let sessions = Set(marks.filter { ($0.change == .deleted) == deleted }.map(\.session))
-            return sessions.compactMap { store.agent($0) }.sorted { $0.slot < $1.slot }.map(\.displayName)
+            return sessions.compactMap { id in store.agent(id).map { (id, $0.slot) } }.sorted { $0.1 < $1.1 }
+                .compactMap { store.agentName($0.0) }.map { "“\(TaskInstructions.shortened($0, to: 40))”" }
         }
         var selected = false
         if case .file(let project, _, let path) = store.workspace.state.selection, project == projectID,
@@ -62,7 +63,7 @@ struct WholeMapColourLegend: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Each swatch drawn as the map draws it (an agent's colour is Agent 1's).
+    /// Each swatch drawn as the map draws it (an agent’s colour is the first slot’s).
     @ViewBuilder private static func sample(_ swatch: WholeMapMarkText.Swatch) -> some View {
         let agent = AtlasTheme.agentColor(slot: 1)
         switch swatch {

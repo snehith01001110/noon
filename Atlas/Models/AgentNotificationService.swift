@@ -73,7 +73,7 @@ import UserNotifications
 
     /// Called even with notifications disabled, so switching them on never replays
     /// old events. A task has at most one delivered notification.
-    func observe(_ sessions: [SessionRecord], names: [String: String], projects: [String: String]) {
+    func observe(_ sessions: [SessionRecord], projects: [String: String]) {
         let events = ledger.observe(sessions)
         let current = ledger.current
         let cleared = latest.keys.filter { latest[$0] != current[$0] }
@@ -83,8 +83,8 @@ import UserNotifications
         let titles = enabled(Self.titlesKey) ? Dictionary(sessions.map { ($0.id, $0.headline) }, uniquingKeysWith: { first, _ in first }) : [:]
         let notifications = events.filter { accepts($0.kind) }.map { event in
             let content = UNMutableNotificationContent()
-            // NT2: who and what, then the task's name as its row names it (PL7) and its project.
-            let text = AgentNotificationText.make(kind: event.kind, agent: names[event.sessionID],
+            // NT2: what happened, then the task's name as its row names it (PL7) and its project.
+            let text = AgentNotificationText.make(kind: event.kind,
                                                   project: projects[event.sessionID], taskName: titles[event.sessionID])
             content.title = text.title
             content.body = text.body

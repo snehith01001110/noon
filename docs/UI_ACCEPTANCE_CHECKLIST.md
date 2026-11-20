@@ -162,6 +162,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Tasks welcome:** with a project and no tasks, the text says a task's
   workspace is a fresh checkout without uncommitted edits or ignored files,
   and fits the sidebar at its default and narrowest widths.
+- [ ] **One name for a task and its agent (November 19, pending):** no row,
+  token, card, header, list or notification says "Agent N" or shows a number;
+  the name is the title the agent gives its conversation (the instruction's
+  first line until then); Rename… (row menu, actions menu, a token's menu,
+  a click on the name in the task's header) changes it everywhere, and empty
+  goes back; there is no Rename Agent…; the task's header shows the name
+  once, its instructions in the tooltip; an agent you had renamed before
+  keeps that name as its task's; a notification's title is "Agent needs
+  approval" over the name and project; with two tasks on one project, the
+  other agent is told about “<name>” (Claude Code), never "Agent 2".
 - [ ] **Full screen beside the camera (November 19):** with Settings →
   Appearance → "Use the area beside the camera in full screen" on, on the
   built-in display, the green button, View → Enter Full Screen and ⌃⌘F
@@ -346,22 +356,22 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - sections Needs you, Working, Finished and Merged with counts; Merged is
     folded until clicked and opens while searching; a working task moving to
     Needs you (an approval) and back keeps its place within each section;
-  - each row's first line is its title with the agent's number in its colour:
-    a Claude Code task takes the title Claude gives its conversation within a
+  - each row's first line is its name, with no number (the agent's colour is
+    the row's left edge): a Claude Code task takes the title Claude gives its conversation within a
     few seconds, a Codex task about 5 s in; until then the instruction's first
     line; a long title wraps to two lines and ends in "…", the full title in
     the tooltip;
   - the second line: "Waiting for you", "Needs approval", what it last did
     while working, "Finished 4 min ago · 6 files" once ended (the time
     advances every 30 s);
-  - **Rename Task…** from the row's context menu and the task's actions menu:
+  - **Rename…** from the row's context menu and the task's actions menu:
     the new name shows on the row, the map's agent card and the Attention
     list; an empty name goes back to the agent's title; search finds the
     renamed task by its new name and by its instruction;
   - a notification's line under its title starts with the task's title;
     Settings → Notifications → "Show task names" off leaves what happened
     and the project;
-  - with VoiceOver, a row reads its title first, and Rename Task is among its
+  - with VoiceOver, a row reads its name first, and Rename is among its
     actions.
 - [ ] **The Tasks list redraws only what changed (SP4a, pending):**
   - with several tasks, two working: each row's status, activity line, Changes
@@ -1022,9 +1032,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   children, such as a structure-only repository's root package. Its cards form
   a grid, not one tall column. One with connections keeps clear arrows.
 - [ ] **Agents on the map**:
-  - start a Claude Code task and a Codex task: they become "Agent 1" and
-    "Agent 2", with two different colors, in the navigator, the task header,
-    the attention inbox and Find. Before any activity, each token waits
+  - start a Claude Code task and a Codex task: each goes by its task's name
+    (no "Agent 1", "Agent 2"), with two different colors, in the navigator,
+    the task header, the attention inbox and Find. Before any activity, each token waits
     beside its project (or on the system selected for the task);
   - ask each to read files in different packages with `cat`: within about a
     second, each token moves to the card holding its file, with a short
@@ -1072,10 +1082,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - the Tasks list shows each agent's last activity and files changed, with
     Locate on hover;
   - rename an agent in the task header, then quit and reopen Noon: the name
-    stays. Clear it: "Agent N" returns. Remove Agent 1's task and start a new
-    one: the new task is Agent 1;
+    stays. Clear it: the title its agent gave the conversation returns.
+    Remove the first task and start a new one: the new task takes its color;
   - both agents change one file: each Changes list says "Also changed by
-    Agent N", the merge check names the other agent, and the card's badge
+    “<the other's name>”", the merge check names the other agent, and the card's badge
     shows two overlapping colors;
   - zoomed far out, tokens shrink to colored marks; an old read never lights
     up when the map first appears;

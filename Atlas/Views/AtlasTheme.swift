@@ -117,7 +117,7 @@ enum AtlasTheme {
     /// An agent's color only marks it (token, dot, highlight ring), never fills a card.
     static let agentPalette = AgentPalette.colors.map(hex)
     static func agentColor(slot: Int) -> Color { agentPalette[(max(1, slot) - 1) % agentPalette.count] }
-    /// Slots 7–12 repeat the colors with a hollow dot, so Agent 1 and Agent 7 still
+    /// Slots 7–12 repeat the colors with a hollow dot, so the first and seventh agents still
     /// differ; the cycle then repeats.
     static func agentHollow(slot: Int) -> Bool { ((max(1, slot) - 1) / agentPalette.count) % 2 == 1 }
 

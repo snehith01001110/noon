@@ -85,7 +85,7 @@ struct FileInspector: View {
                             Button { store.selectLiveSession(session) } label: {
                                 HStack(spacing: AtlasTheme.Space.s) {
                                     AgentDot(slot: store.agent(session.id)?.slot)
-                                    Text(store.agent(session.id)?.displayName ?? "Task").lineLimit(1)
+                                    Text(session.headline).lineLimit(1)
                                     if let activity = store.agentBoard.activity[session.id] {
                                         Text(activity).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
                                     }

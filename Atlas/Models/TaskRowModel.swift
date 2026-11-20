@@ -24,9 +24,8 @@ struct TaskRowContent: Equatable {
     /// PL7: what the task is called (`SessionRecord.headline`: the user's name for it,
     /// else its agent's title, else its instructions' first line).
     var title = ""
-    var name = "Agent"
+    /// Its agent's slot: the row's color, never shown as a number.
     var slot: Int?
-    var hasAgent = false
     var selected = false
     var busy = false
     var awaitsUser = false
@@ -71,7 +70,6 @@ struct TaskRowContent: Equatable {
                      activity mapActivity: String?, changed: Int?, told: Int, outside: SessionOutside?,
                      coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, canRename: Bool = false, hostAlias: String? = nil,
                      whereabouts: (text: String, warns: Bool)? = nil, starting: String? = nil) -> TaskRowContent {
-        let name = agent?.displayName ?? "Agent"
         // PL1: a starting task says what it waits for (TaskStartText).
         var status = agentStatus(session, busy: busy)
         if session.state == .preparing, let starting { status = (text: starting, color: AtlasTheme.muted) }
@@ -82,7 +80,7 @@ struct TaskRowContent: Equatable {
         let statusHelp = session.statusHelp.map { [$0] } ?? []
         var content = TaskRowContent(id: session.id)
         content.title = session.headline
-        content.name = name; content.slot = agent?.slot; content.hasAgent = agent != nil
+        content.slot = agent?.slot
         content.selected = selected; content.busy = busy; content.awaitsUser = session.awaitsUser
         content.attention = session.attention; content.isActive = session.state.isActive
         content.onMap = session.state.isActive || session.attention || selected
@@ -107,9 +105,9 @@ struct TaskRowContent: Equatable {
         }
         content.coordinationWarns = coordinationWarns
         content.integrated = integrated.map { "Merged into \($0.joined(separator: ", "))" }
-        content.help = ([session.headline, "\(name) · \(project) · \(session.provider) · \(status.text)"] + statusHelp + coordination)
+        content.help = ([session.headline, "\(project) · \(session.provider) · \(status.text)"] + statusHelp + coordination)
             .joined(separator: "\n")
-        let spoken = [session.headline, name, hostAlias.map { "on " + $0 }, session.attention ? "new" : nil, activity ?? status.text, project, session.provider,
+        let spoken = [session.headline, hostAlias.map { "on " + $0 }, session.attention ? "new" : nil, activity ?? status.text, project, session.provider,
                       changed.map { Plural.count($0, "file") + " changed" },
                       told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil].compactMap { $0 }
         content.accessibilityLabel = ([spoken.joined(separator: ", ")] + statusHelp + coordination).joined(separator: ", ")
@@ -123,7 +121,7 @@ struct TaskRowContent: Equatable {
     func meta(showsProject: Bool, now: Date) -> String {
         let outside = outsideAt.map { SessionOutside(reads: 0, searches: 0, edits: 0, at: $0).isRecent(now: Int64(now.timeIntervalSince1970 * 1000)) } == true
         let place = whereabouts.map { [$0] } ?? (outside ? ["working outside its workspace"] : [])
-        return ([name] + (showsProject ? [project] : []) + metaParts + place).joined(separator: " · ")
+        return ((showsProject ? [project] : []) + metaParts + place).joined(separator: " · ")
     }
 
     /// PL7: the second line: what it is doing or waiting for, or "Finished 4 min ago ·
@@ -216,8 +214,7 @@ struct TaskRowContent: Equatable {
     var locate: (String) -> Void = { _ in }
     var remove: (String) -> Void = { _ in }
     var showChanges: (String) -> Void = { _ in }
-    var rename: (String) -> Void = { _ in }
-    /// PL7: Rename Task….
+    /// Rename… (the one name the task and its agent go by).
     var renameTask: (String) -> Void = { _ in }
     /// PL10: Commit and Merge….
     var merge: (String) -> Void = { _ in }

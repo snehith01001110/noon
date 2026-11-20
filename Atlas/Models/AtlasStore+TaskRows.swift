@@ -26,7 +26,6 @@ import Foundation
         }
         actions.revealWorkspace = { [weak self] in self?.revealRoot(.session($0)) }
         actions.openTerminal = { [weak self] in self?.openTerminal(root: .session($0)) }
-        actions.rename = { [weak self] id in self?.agentRenameRequest = id }
         actions.renameTask = { [weak self] id in self?.taskRenameRequest = id }
         actions.merge = { [weak self] id in self?.mergeFlows.request = id }
         actions.push = { [weak self] id in self?.mergeFlows.pushRequest = id }

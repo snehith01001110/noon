@@ -98,8 +98,8 @@ struct SessionInspector: View {
         } accessory: {
             controls(session)
         } detail: {
-            Text(session.headline).font(.system(size: AtlasTheme.TextSize.body)).foregroundStyle(AtlasTheme.text.opacity(0.92))
-                .lineLimit(2).help(session.instructionsTruncated == true ? session.title + "…" : session.title).textSelection(.enabled)
+            // One name, in the title; its tooltip has the instructions.
+            EmptyView()
         }
         // PL18: the agent's color as the header's top edge, not a wash, so the focused
         // agent is clear at a glance on the pane's own surface.
@@ -237,9 +237,8 @@ struct SessionInspector: View {
             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .session(sessionID)) }
                 .disabled(!store.inspections(forSession: sessionID).filesAvailable)
             Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
-            Button("Rename Task…") { store.taskRenameRequest = sessionID }
+            Button("Rename…") { store.taskRenameRequest = sessionID }
                 .disabled(store.connection(forSession: sessionID)?.sessionRenameAvailable != true)
-            Button("Rename Agent…") { store.agentRenameRequest = sessionID }.disabled(store.agent(sessionID) == nil)
             Button("Locate on Map") { store.locateAgent(session) }
             // Requests wait for the task service; while it is busy or disconnected they'd do nothing.
             let unavailable = store.busy || !store.runtimeReady

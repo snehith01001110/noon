@@ -178,11 +178,10 @@ private struct RailStandIn: View {
     print("idle 60 s (snapshot unchanged, activity with nothing new, Changes for t05): body.ContentView +\(idleContent), "
           + "store publishes \(idleStore) (none from the inspections: nothing forwards), rail +\(railPasses - rail)")
 
-    // 2. A changed snapshot (a new draft, a new agent name, a task ending): one store
+    // 2. A changed snapshot (a new draft, a task ending): one store
     // publish, one window pass.
     content = counter("body.ContentView"); store = fixture.store.publishes
-    var renamed = fixture.roster
-    _ = renamed.rename(sessionID: "t01", to: "Builder")
+    let renamed = fixture.roster
     let draft = TaskDraft(id: UUID(), projectID: projectID, title: "Next", provider: "Codex", createdAt: Date(timeIntervalSince1970: 1))
     var next = sessions
     next[2] = task("t02", state: .exited, created: 2)

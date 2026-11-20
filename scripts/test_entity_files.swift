@@ -394,7 +394,7 @@ private struct SectionHost: View {
     let model = harness.coordinator.goToFile
     model.open(root: .project("p"))
     let scopes = [GoToFileScope(root: .project("p"), title: "Project · a project with an extraordinarily long name indeed"),
-                  GoToFileScope(root: .session("s0"), title: "Task · Agent 1")]
+                  GoToFileScope(root: .session("s0"), title: "Task · Fix the parser")]
     var chose: (GoToFileList.Row, Bool)?
     let host = NSHostingView(rootView: GoToFilePanel(model: model, scopes: scopes, choose: { chose = ($0, $1) }, close: { }))
     let shown = window(host, width: 580, height: 460)

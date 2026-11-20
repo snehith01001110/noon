@@ -425,11 +425,11 @@ extension ActivityObservation {
 
     /// AC5: what Noon told `agent` (the task's agent, by name) and what it
     /// asked Noon, newest first, at most `limit`; other records are left out.
-    public static func noonExchanges(_ events: [ActivityObservation], of session: SessionRecord, agent: String,
+    public static func noonExchanges(_ events: [ActivityObservation], of session: SessionRecord,
                                      limit: Int = 5) -> [NoonExchange] {
         var found: [NoonExchange] = []
         for event in events.reversed() where event.belongs(to: session) {
-            guard found.count < limit, let line = event.noonLine(agent: agent) else { continue }
+            guard found.count < limit, let line = event.noonLine() else { continue }
             found.append(NoonExchange(id: event.seq, at: event.at, text: line))
         }
         return found
@@ -440,14 +440,14 @@ extension ActivityObservation {
         events.filter { $0.kind == "advice" && $0.belongs(to: session) }.count
     }
 
-    /// "Told Agent 1: Agent 2 modified this file just now." / "Asked Noon about session.rs".
-    func noonLine(agent: String) -> String? {
+    /// "Told the agent: “Fix the parser” (Codex) modified this file just now." / "Asked Noon about session.rs".
+    func noonLine() -> String? {
         let line: String
         switch kind {
         case "advice":
             guard let text, !text.isEmpty else { return nil }
             let said = text.hasPrefix("Noon: ") ? String(text.dropFirst(6)) : text
-            line = "Told \(agent): \(said)"
+            line = "Told the agent: \(said)"
         case "asked":
             switch value {
             case "noon_file":

@@ -61,10 +61,10 @@ struct WorkbenchDocumentArea: View {
             return DocumentTabItem(document: document, title: title, tooltip: tooltip(document), dirty: dirty)
         }
     }
-    /// A task by its agent's name, a project by its name.
+    /// A task by its name (cut short), a project by its name.
     private func rootLabel(_ root: FilesRoot) -> String {
         switch root {
-        case .session(let id): store.agent(id)?.displayName ?? "Task"
+        case .session(let id): store.agentName(id).map { TaskInstructions.shortened($0, to: 24) } ?? "Task"
         case .project(let id): store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Project"
         }
     }
@@ -73,9 +73,7 @@ struct WorkbenchDocumentArea: View {
         let path = document.displayPath ?? ""
         switch root {
         case .session(let id):
-            let session = store.record(id)
-            let task = [store.agent(id)?.displayName, session?.headline].compactMap { $0 }.joined(separator: " · ")
-            return "\(path)\nTask: \(task.isEmpty ? "a task" : task)"
+            return "\(path)\nTask: \(store.agentName(id) ?? "a task")"
         case .project:
             return "\(path)\nProject: \(rootLabel(root))"
         }

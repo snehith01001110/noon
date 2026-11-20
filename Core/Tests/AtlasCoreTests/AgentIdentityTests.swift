@@ -6,30 +6,19 @@ import Testing
     var roster = AgentRoster()
     let first = roster.reconcile(held: [("b", 20), ("a", 10), ("c", 20)])
     #expect(first && roster["a"]?.slot == 1 && roster["b"]?.slot == 2 && roster["c"]?.slot == 3, "creation order, then ID")
-    #expect(roster["b"]?.displayName == "Agent 2")
     let unchanged = roster.reconcile(held: [("c", 20), ("a", 10), ("b", 20)])
     #expect(!unchanged, "the same tasks in another order change nothing")
-    // Removing Agent 1 frees its slot for the next task; the others keep theirs.
+    // Removing the first agent frees its slot for the next task; the others keep theirs.
     roster.reconcile(held: [("b", 20), ("c", 20), ("d", 30), ("e", 40)])
     #expect(roster["a"] == nil && roster["b"]?.slot == 2 && roster["c"]?.slot == 3)
     #expect(roster["d"]?.slot == 1 && roster["e"]?.slot == 4)
 }
 
-@Test func renamingKeepsTheSlotAndCleansTheName() {
-    var roster = AgentRoster()
-    roster.reconcile(held: [("a", 1)])
-    let renamed = roster.rename(sessionID: "a", to: "  Frontend\n refactor\t")
-    #expect(renamed && roster["a"]?.displayName == "Frontend refactor" && roster["a"]?.slot == 1)
-    let same = roster.rename(sessionID: "a", to: "Frontend refactor")
-    #expect(!same)
-    roster.rename(sessionID: "a", to: String(repeating: "x", count: 60))
-    #expect(roster["a"]?.name?.count == AgentRoster.maximumNameLength)
-    roster.rename(sessionID: "a", to: "   ")
-    #expect(roster["a"]?.name == nil && roster["a"]?.displayName == "Agent 1", "empty restores the default")
-    roster.rename(sessionID: "a", to: "Agent 1")
-    #expect(roster["a"]?.name == nil, "typing the default is the default")
-    let unknown = roster.rename(sessionID: "missing", to: "x")
-    #expect(!unknown)
+@Test func earlierAgentNamesAreTakenOnceAndTheSlotStays() {
+    var roster = AgentRoster([AgentIdentity(sessionID: "a", slot: 1, name: "Frontend refactor"), AgentIdentity(sessionID: "b", slot: 2)])
+    #expect(roster.takeNames() == ["a": "Frontend refactor"])
+    #expect(roster["a"] == AgentIdentity(sessionID: "a", slot: 1) && roster["b"]?.slot == 2)
+    #expect(roster.takeNames().isEmpty)
     #expect(AgentRoster.cleanedName("a\u{0}b\u{7}c") == "a b c")
     for raw in ["a\u{2028}\u{301}", "x\u{2029}\u{FE0F}y", "e" + String(repeating: "\u{301}", count: 400)] {
         let once = AgentRoster.cleanedName(raw)
@@ -56,9 +45,7 @@ private func identityDirectory() throws -> URL {
     let directory = try identityDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
     let storage = AgentIdentityStorage(dataDirectory: directory)
     #expect(try storage.load() == AgentRoster(), "no file yet")
-    var roster = AgentRoster()
-    roster.reconcile(held: [("a", 1), ("b", 2)])
-    roster.rename(sessionID: "b", to: "Codex docs")
+    let roster = AgentRoster([AgentIdentity(sessionID: "a", slot: 1), AgentIdentity(sessionID: "b", slot: 2, name: "Codex docs")])
     try storage.save(roster)
     #expect(try storage.load() == roster)
     let attributes = try FileManager.default.attributesOfItem(atPath: storage.fileURL.path)

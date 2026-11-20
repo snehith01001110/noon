@@ -76,7 +76,7 @@ import Foundation
             // read: any project, task (archived too) or saved host is an existing install.
             ready: hostsLoaded && local.snapshot != nil,
             existing: !records.isEmpty || !sessions.isEmpty || !hostRecords.isEmpty)
-        notifications.observe(sessions, names: agents.identities.mapValues(\.displayName),
+        notifications.observe(sessions,
                               projects: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, projectName(for: $0)) }))
         openPendingNotification()
         if touches != agentLastTouches.touches { agentLastTouches.touches = touches }

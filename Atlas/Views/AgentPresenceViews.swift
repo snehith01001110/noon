@@ -122,7 +122,7 @@ struct AgentTokenView: View {
     @State private var dragged = CGSize.zero
 
     private var color: Color { identity.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted }
-    private var name: String { identity?.displayName ?? "Agent" }
+    private var name: String { session.headline }
     private var fileName: String? {
         touch.map { String(decoding: $0.path, as: UTF8.self).split(separator: "/").last.map(String.init) ?? "" }
     }
@@ -142,7 +142,7 @@ struct AgentTokenView: View {
                 Button("Open Task", action: open)
                 Button("Show Changes", action: showChanges)
                 Divider()
-                Button("Rename Agent…", action: rename).disabled(identity == nil)
+                Button("Rename…", action: rename)
             }
             .onHover(perform: hover)
             // A token that goes while under the pointer never reports leaving.
@@ -258,7 +258,7 @@ struct AgentHoverCard: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 AgentDot(slot: identity?.slot, size: 9, working: busy)
-                Text(identity?.displayName ?? "Agent").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(session.headline).font(.system(size: 13, weight: .semibold)).lineLimit(2)
                 Spacer(minLength: 8)
                 if let glyph = agentStateGlyph(session, busy: busy) { Image(systemName: glyph.symbol).font(.system(size: 11)).foregroundStyle(glyph.color) }
                 Text(status.text).font(.system(size: 11, weight: .medium)).foregroundStyle(status.color).lineLimit(1)
@@ -267,10 +267,7 @@ struct AgentHoverCard: View {
             if let help = session.statusHelp {
                 Text(help).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(session.headline).font(.system(size: 12)).lineLimit(2)
-                Text("\(store.projectName(for: session)) · \(session.provider)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-            }
+            Text("\(store.projectName(for: session)) · \(session.provider)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
             Divider()
             Label {
                 VStack(alignment: .leading, spacing: 1) {
@@ -397,26 +394,28 @@ struct AgentHoverCard: View {
     }
 }
 
-/// "● Agent 1": a task's agent color and name, first in every list that shows tasks.
-/// Nothing for a task without an agent (a removed one, in cleanup).
+/// "● Fix the parser": a task's agent color and the one name they go by, first in
+/// every list that shows tasks. Nothing for a removed task.
 struct AgentNameLabel: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     let sessionID: String
     var size: CGFloat = 12
+    var lines = 1
     var body: some View {
-        if let identity = store.agent(sessionID) {
-            HStack(spacing: 5) {
-                AgentDot(slot: identity.slot, size: max(7, size * 0.62), working: store.isBusy(sessionID: sessionID))
-                Text(identity.displayName).font(.system(size: size, weight: .semibold)).lineLimit(1)
+        if let name = store.agentName(sessionID) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                AgentDot(slot: store.agent(sessionID)?.slot, size: max(7, size * 0.62), working: store.isBusy(sessionID: sessionID))
+                Text(name).font(.system(size: size, weight: .semibold)).lineLimit(lines)
             }
         }
     }
 }
 
-/// The agent's name in the task's header: click (or the pencil) to rename in place.
-/// Return saves, Escape cancels, and clicking elsewhere saves. An edit always saves to
-/// the task it began on, even if the header switches to another task meanwhile.
+/// The task's name in its header: click (or the pencil) to rename in place. Return
+/// saves, Escape cancels, and clicking elsewhere saves; empty goes back to the title
+/// its agent gave the conversation. An edit always saves to the task it began on,
+/// even if the header switches to another task meanwhile.
 struct AgentNameField: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
@@ -427,31 +426,36 @@ struct AgentNameField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let identity = store.agent(sessionID)
+        let session = store.record(sessionID)
+        let name = session?.headline ?? "Task"
+        // What it goes by without the user's name.
+        let fallback = session.map { TaskTitle.resolve(user: nil, agent: $0.agentTitle, instructions: $0.title) } ?? "Task"
         HStack(spacing: 6) {
-            AgentDot(slot: identity?.slot, size: 10, working: store.isBusy(sessionID: sessionID))
+            AgentDot(slot: store.agent(sessionID)?.slot, size: 10, working: store.isBusy(sessionID: sessionID))
             if editing != nil {
-                TextField(identity.map { "Agent \($0.slot)" } ?? "Agent", text: $text)
+                TextField(fallback, text: $text)
                     .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold)).focused($focused)
                     .onSubmit { commit() }
                     .onExitCommand { editing = nil }
                     .onChange(of: focused) { _, value in if !value { commit() } }
                     // After the field is in the window, or focus may not take.
                     .task { focused = true }
-                    .accessibilityLabel("Agent name")
-                    .help("Leave empty for \(identity.map { "Agent \($0.slot)" } ?? "the default name")")
+                    .accessibilityLabel("Name")
+                    .help("Leave empty for “\(fallback)”")
             } else {
                 Button {
-                    text = identity?.name ?? ""
+                    text = session?.userTitle ?? ""
                     editing = sessionID
                 } label: {
                     HStack(spacing: 5) {
-                        Text(identity?.displayName ?? "Agent").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        Text(name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                         Image(systemName: "pencil").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
                     }.contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).disabled(identity == nil)
-                .help("Rename").accessibilityLabel("\(identity?.displayName ?? "Agent"), rename")
+                .buttonStyle(.plain)
+                .disabled(session == nil || store.connection(forSession: sessionID)?.sessionRenameAvailable != true)
+                .help((session.map { $0.instructionsTruncated == true ? $0.title + "…" : $0.title } ?? name) + "\nClick to rename")
+                .accessibilityLabel("\(name), rename")
             }
         }
         // Another task in the same header: save the pending edit to the task it began on.
@@ -462,7 +466,9 @@ struct AgentNameField: View {
     private func commit() {
         guard let target = editing else { return }
         editing = nil
-        store.renameAgent(sessionID: target, to: text)
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != (store.record(target)?.userTitle ?? "") else { return }
+        store.renameTask(sessionID: target, to: name)
     }
 }
 
@@ -474,8 +480,7 @@ struct NoonExchangesSection: View {
     let session: SessionRecord
 
     var body: some View {
-        let agent = store.agent(session.id)?.displayName ?? "the agent"
-        let lines = ActivityObservation.noonExchanges(store.inspections(forSession: session.id).activity.observations, of: session, agent: agent)
+        let lines = ActivityObservation.noonExchanges(store.inspections(forSession: session.id).activity.observations, of: session)
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Recently, Noon and the agent").font(.system(size: 11, weight: .semibold))

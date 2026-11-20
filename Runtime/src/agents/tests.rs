@@ -23,8 +23,8 @@ fn session(
     .unwrap()
 }
 
-/// A data folder: project p with this task (`me`), a live Claude task named
-/// in the app's file, an ended Codex task without a name, an archived task;
+/// A data folder: project p with this task (`me`), a live Claude task,
+/// an ended Codex task, an archived task;
 /// project q with a live task. Returns the writer, kept open as the runtime
 /// keeps it.
 fn fixture(data: &Path) -> Database {
@@ -63,16 +63,6 @@ fn fixture(data: &Path) -> Database {
             }
         }
     }
-    std::fs::write(
-        data.join("agent-identities-v1.json"),
-        json!({"schemaVersion": 1, "agents": [
-            {"sessionID": "live", "slot": 3},
-            {"sessionID": "me", "slot": 1, "name": "Mine"},
-            {"sessionID": "elsewhere", "slot": 2, "name": "Other project"}
-        ]})
-        .to_string(),
-    )
-    .unwrap();
     db
 }
 
@@ -106,16 +96,11 @@ fn others_name_this_project_s_tasks_live_first_and_say_there_is_no_index() {
     assert_eq!(ids, ["live", "ended"]);
     assert_eq!(others.total, 2);
     let live = &others.tasks[0];
-    assert_eq!(live.task.name, "Agent 3");
-    assert_eq!(live.task.title, "Rename the parser");
+    assert_eq!(live.task.name, "“Rename the parser”");
     assert_eq!((live.state, live.live), ("working", true));
     let ended = &others.tasks[1];
-    assert!(
-        ended.task.name.starts_with("the Codex task started at "),
-        "{}",
-        ended.task.name
-    );
-    assert_eq!(ended.task.title.chars().count(), 60);
+    // A long first line is cut to 60 characters, inside its quotes.
+    assert_eq!(ended.task.name.chars().count(), 62);
     assert_eq!((ended.state, ended.live), ("ended", false));
     assert_eq!(others.behind.as_deref(), Some(NOT_INDEXED));
     assert!(others.as_of > 0);
@@ -156,26 +141,33 @@ fn without_an_index_file_shared_and_find_answer_empty_and_say_so() {
 }
 
 #[test]
-fn a_task_of_another_project_is_refused_and_names_fall_back() {
+fn a_task_of_another_project_is_refused_and_a_task_goes_by_one_name() {
     let dir = tempfile::tempdir().unwrap();
-    let _writer = fixture(dir.path());
+    let writer = fixture(dir.path());
     assert!(Facts::open(dir.path(), "p", "elsewhere").is_err());
     assert!(Facts::open(dir.path(), "p", "missing").is_err());
-    // An unreadable or oversized names file gives no names, never an error.
+    // The app's identities file is never read for names: an unreadable one changes nothing.
     std::fs::write(dir.path().join("agent-identities-v1.json"), "{not json").unwrap();
-    assert!(facts::agent_names(dir.path()).is_empty());
-    std::fs::write(
-        dir.path().join("agent-identities-v1.json"),
-        vec![b' '; 300 * 1024],
-    )
-    .unwrap();
-    assert!(facts::agent_names(dir.path()).is_empty());
-    let facts = Facts::open(dir.path(), "p", "me").unwrap();
-    let others = facts.others().unwrap();
-    assert!(others.tasks[0]
-        .task
-        .name
-        .starts_with("the Claude Code task started at "));
+    let name = || {
+        let facts = Facts::open(dir.path(), "p", "me").unwrap();
+        facts.others().unwrap().tasks[0].task.name.clone()
+    };
+    // Its instructions' first line, then the title its agent gave the
+    // conversation, then the user's own name for it.
+    assert_eq!(name(), "“Rename the parser”");
+    let mut live = writer.session("live").unwrap();
+    live.agent_title = Some("Parser rename".into());
+    writer.save_session(&live).unwrap();
+    assert_eq!(name(), "“Parser rename”");
+    live.user_title = Some("Mine to watch".into());
+    writer.save_session(&live).unwrap();
+    assert_eq!(name(), "“Mine to watch”");
+    // Without any of them it is told by its provider and start.
+    live.user_title = None;
+    live.agent_title = None;
+    live.title = String::new();
+    writer.save_session(&live).unwrap();
+    assert!(name().starts_with("the Claude Code task started at "));
 }
 
 #[test]
@@ -781,12 +773,13 @@ use super::facts::{
 use super::hooks::{self, Context, Moment};
 use super::text;
 
-fn task(session: &str, name: &str, provider: &str, title: &str) -> TaskRef {
+/// A task by its one name, quoted as the facts give it (the second argument is
+/// what it was called when agents had numbers; unused).
+fn task(session: &str, _was: &str, provider: &str, title: &str) -> TaskRef {
     TaskRef {
         session: session.into(),
-        name: name.into(),
+        name: format!("“{title}”"),
         provider: provider.into(),
-        title: title.into(),
     }
 }
 
@@ -861,7 +854,7 @@ fn the_brief_names_the_live_tasks_what_is_shared_and_how_to_ask() {
     };
     assert_eq!(
         text::brief(&one, &no_shared(), false, now).unwrap(),
-        "Noon: 1 other task runs on this project. Agent 2 (Codex, “Rename the parser”): 3 files in Runtime (last edit 4 min ago)."
+        "Noon: 1 other task runs on this project. “Rename the parser” (Codex): 3 files in Runtime (last edit 4 min ago)."
     );
     let mut shared = no_shared();
     shared.with.push(SharedWith {
@@ -911,10 +904,10 @@ fn the_brief_names_the_live_tasks_what_is_shared_and_how_to_ask() {
     assert_eq!(
         brief,
         "Noon: 4 other tasks run on this project (Noon's index is being rebuilt). \
-         Agent 2 (Codex, “Rename the parser”): 3 files in Runtime. \
-         Reviewer (Claude Code, “Review the map”): no changes listed yet, still working. \
-         Agent 4 (Codex, “Fix tests”): 1 file. \
-         You share 3 files with Agent 2: src/a.ts, src/b.ts (forecast: conflicts). \
+         “Rename the parser” (Codex): 3 files in Runtime. \
+         “Review the map” (Claude Code): no changes listed yet, still working. \
+         “Fix tests” (Codex): 1 file. \
+         You share 3 files with “Rename the parser”: src/a.ts, src/b.ts (forecast: conflicts). \
          Ask noon_status, noon_file or noon_find before editing files others changed."
     );
     assert!(brief.chars().count() <= text::BRIEF_CHARS);
@@ -976,8 +969,8 @@ fn a_delta_says_each_change_and_nothing_when_nothing_changed() {
     };
     assert_eq!(
         text::delta(&delta).unwrap(),
-        "Noon: Agent 3 (Claude Code) started on “Add the cache”. Noon: Agent 4 ended. \
-         Noon: you now share src/cache.rs with Agent 3. Noon: the merge forecast with Agent 2 turned to conflicts."
+        "Noon: “Add the cache” (Claude Code) started. Noon: “x” ended. \
+         Noon: you now share src/cache.rs with “Add the cache”. Noon: the merge forecast with “y” turned to conflicts."
     );
 }
 
@@ -991,11 +984,11 @@ fn a_note_names_who_changed_the_file_and_when() {
     };
     assert_eq!(
         text::note(std::slice::from_ref(&a), false, false, now, None).unwrap(),
-        "Noon: Agent 2 (Codex, “Rename the parser”) modified this file 2 min ago."
+        "Noon: “Rename the parser” (Codex) modified this file 2 min ago."
     );
     assert_eq!(
         text::note(std::slice::from_ref(&a), true, true, now, None).unwrap(),
-        "Noon: Agent 2 (Codex, “Rename the parser”) modified this file 2 min ago; a merge is predicted to conflict in it. noon_file has the details."
+        "Noon: “Rename the parser” (Codex) modified this file 2 min ago; a merge is predicted to conflict in it. noon_file has the details."
     );
     let b = text::Touch {
         task: task("b", "Agent 3", "Claude Code", "z"),
@@ -1004,7 +997,7 @@ fn a_note_names_who_changed_the_file_and_when() {
     };
     assert_eq!(
         text::note(&[a.clone(), b], false, false, now, None).unwrap(),
-        "Noon: Agent 2 and Agent 3 changed this file, the latest just now."
+        "Noon: “Rename the parser” and “z” changed this file, the latest just now."
     );
     let long = text::Touch {
         task: task("a", &"N".repeat(100), "Codex", &"T".repeat(60)),
@@ -1213,7 +1206,7 @@ fn a_note_repeats_after_ten_minutes_or_when_its_fact_changes() {
     assert!(
         first.advice[0]
             .text
-            .starts_with("Noon: Agent 2 (Codex, “Task a”) modified this file "),
+            .starts_with("Noon: “Task a” (Codex) modified this file "),
         "{}",
         first.advice[0].text
     );
@@ -1231,7 +1224,7 @@ fn a_note_repeats_after_ten_minutes_or_when_its_fact_changes() {
     assert!(
         changed.advice[0]
             .text
-            .starts_with("Noon: Agent 2 and Agent 3 changed this file"),
+            .starts_with("Noon: “Task a” and “Task b” changed this file"),
         "{}",
         changed.advice[0].text
     );
@@ -1294,7 +1287,7 @@ fn a_journal_edit_the_change_list_lacks_gets_a_note() {
     assert!(
         reply.advice[0]
             .text
-            .starts_with("Noon: Agent 3 (Codex, “Task b”) edited this file "),
+            .starts_with("Noon: “Task b” (Codex) edited this file "),
         "{}",
         reply.advice[0].text
     );
@@ -1303,7 +1296,7 @@ fn a_journal_edit_the_change_list_lacks_gets_a_note() {
     assert_eq!(file.edited_by.len(), 1, "{:?}", file.edited_by);
     let said = text::file(&file, now);
     assert!(
-        said.starts_with("Agent 3 (Codex, “Task b”) edited src/b.ts ")
+        said.starts_with("“Task b” (Codex) edited src/b.ts ")
             && said.contains("its change list hasn't caught up yet"),
         "{said}"
     );
@@ -1402,7 +1395,7 @@ fn the_brief_and_delta_follow_told_json() {
     .unwrap();
     assert_eq!(
         delta.advice[0].text,
-        "Noon: you now share src/b.ts with Agent 3."
+        "Noon: you now share src/b.ts with “Task b”."
     );
     assert!(told_answer(
         "UserPromptSubmit",
@@ -1633,7 +1626,7 @@ fn each_tool_answers_from_the_facts_within_its_bounds() {
     };
     let file = text(call(&s, "noon_file", json!({"path": "./src/a.ts"})));
     assert!(
-        file.starts_with("Agent 2 (Codex, “Task a”) modified src/a.ts "),
+        file.starts_with("“Task a” (Codex) modified src/a.ts "),
         "{file}"
     );
     assert!(
@@ -1644,13 +1637,13 @@ fn each_tool_answers_from_the_facts_within_its_bounds() {
     );
     let quiet = text(call(&s, "noon_file", json!({"path": "src/b.ts"})));
     assert!(
-        quiet.starts_with("No other running task changed, touched or depends on src/b.ts yet. 2 other tasks are still running: Agent 2 (working), Agent 3 (working); this can change at any moment."),
+        quiet.starts_with("No other running task changed, touched or depends on src/b.ts yet. 2 other tasks are still running: “Task a” (working), “Task b” (working); this can change at any moment."),
         "{quiet}"
     );
     let status = text(call(&s, "noon_status", json!({})));
     assert!(status.starts_with("Your task: no changes; forecast into the branch: pending.\n2 other tasks run on this project."), "{status}");
     assert!(
-        status.contains("- Agent 2 (Codex, “Task a”) [working]: 1 modified in a system."),
+        status.contains("- “Task a” (Codex) [working]: 1 modified in a system."),
         "{status}"
     );
     assert!(status.chars().count() <= text::STATUS_CONCISE);
@@ -1658,7 +1651,7 @@ fn each_tool_answers_from_the_facts_within_its_bounds() {
     assert!(full.chars().count() <= text::STATUS_FULL);
     let found = text(call(&s, "noon_find", json!({"query": "A.TS", "limit": 5})));
     assert!(
-        found.starts_with("src/a.ts: changed by Agent 2\n"),
+        found.starts_with("src/a.ts: changed by “Task a”\n"),
         "{found}"
     );
     let nothing = text(call(&s, "noon_find", json!({"query": "zzz"})));
@@ -1929,7 +1922,7 @@ fn noon_file_takes_an_absolute_path_in_the_workspace_and_refuses_one_outside() {
         |result: serde_json::Value| result["content"][0]["text"].as_str().unwrap().to_owned();
     let absolute = call(&s, "noon_file", json!({"path": workspace.join("src/a.ts")}));
     assert_eq!(absolute["isError"], false);
-    assert!(text(absolute).starts_with("Agent 2 (Codex, “Task a”) modified src/a.ts "));
+    assert!(text(absolute).starts_with("“Task a” (Codex) modified src/a.ts "));
     let outside = call(&s, "noon_file", json!({"path": "/etc/hosts"}));
     assert_eq!(outside["isError"], true);
     assert!(text(outside).contains("inside your workspace"));

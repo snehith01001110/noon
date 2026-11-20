@@ -57,7 +57,7 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         let service = AgentNotificationService(delivery: delivery, defaults: defaults)
         func observe(_ agents: [String]) throws {
             service.observe(try agents.enumerated().map { try session($0.element, id: $0.offset == 0 ? "a" : "b") },
-                            names: ["a": "Agent 1", "b": "Agent 2"], projects: ["a": "fixture", "b": "fixture"])
+                            projects: ["a": "fixture", "b": "fixture"])
         }
         try observe(["working"])
         try check(delivery.requests.isEmpty && delivery.permissionCalls == 0, "baseline requested permission")
@@ -74,7 +74,7 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         let input = delivery.requests.first { $0.identifier == "noon.agent.a" }!.content
         // NT2: who and what as the title, then the task's name (its instructions' first line here, PL7)
         // and project on one line; no subtitle, no instruction sentence, and the rest of the prompt never shows.
-        try check(input.title == "Agent 1 needs input" && input.subtitle.isEmpty && input.body == "Fix the login bug — fixture",
+        try check(input.title == "Agent needs input" && input.subtitle.isEmpty && input.body == "Fix the login bug — fixture",
                   "task identity wrong: \(input.title) / \(input.subtitle) / \(input.body)")
         try check(![input.title, input.subtitle, input.body].contains { $0.contains("secret") } && input.userInfo["sessionID"] as? String == "a",
                   "prompt exposed or routing lost: \(input.body)")
@@ -136,8 +136,8 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
 
         let denied = FakeDelivery(); denied.status = .denied
         let deniedService = AgentNotificationService(delivery: denied, defaults: defaults)
-        deniedService.observe([], names: [:], projects: [:])
-        deniedService.observe(try [session("input")], names: [:], projects: [:])
+        deniedService.observe([], projects: [:])
+        deniedService.observe(try [session("input")], projects: [:])
         await deniedService.refreshPermission()
         for _ in 0..<30 { await Task.yield() }
         try check(denied.requests.isEmpty && denied.permissionCalls == 0 && deniedService.permissionText.contains("blocked"),
@@ -147,22 +147,22 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         delivery.failAdd = false
         defaults.set(true, forKey: AgentNotificationService.errorKey)
         let startCount = delivery.requests.count
-        service.observe(try [session("working")], names: [:], projects: [:])
-        service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
+        service.observe(try [session("working")], projects: [:])
+        service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], projects: [:])
         try await eventually { delivery.requests.count == startCount + 1 }
         try check(delivery.requests.last?.content.title == "Agent hit an error", "runtime process error did not notify")
-        service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
+        service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], projects: [:])
         for _ in 0..<20 { await Task.yield() }
         try check(delivery.requests.count == startCount + 1, "unchanged runtime error replayed")
-        service.observe(try [session("review", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
+        service.observe(try [session("review", error: "Terminal input queue is full; input was not delivered")], projects: [:])
         try check(delivery.visible.isEmpty, "continued provider phase retained an obsolete runtime error alert")
         print("PASS runtime error delivery without provider-state change and later recovery")
 
         // PL7: "Show task titles in notifications" off: only what happened.
         defaults.set(false, forKey: AgentNotificationService.titlesKey)
         let titled = delivery.requests.count
-        service.observe(try [session("working")], names: [:], projects: [:])
-        service.observe(try [session("input")], names: [:], projects: [:])
+        service.observe(try [session("working")], projects: [:])
+        service.observe(try [session("input")], projects: [:])
         try await eventually { delivery.requests.count == titled + 1 }
         let quiet = delivery.requests.last!.content
         try check(!quiet.body.contains("Fix the login bug") && quiet.title == "Agent needs input", "a title shown with titles off: \(quiet.body)")

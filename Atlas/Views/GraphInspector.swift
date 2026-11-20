@@ -91,11 +91,10 @@ struct GraphInspector: View {
             ForEach(requested) { session in
                 Button { store.focusTerminal(sessionID: session.id) } label: {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                        AgentNameLabel(sessionID: session.id)
-                        Text(session.headline).lineLimit(2)
+                        AgentNameLabel(sessionID: session.id, lines: 2)
                         Text("\(session.provider) · \(session.statusLabel)").foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).contentShape(Rectangle()).atlasPaneSection()
-                }.buttonStyle(.plain).accessibilityLabel("Requested by \(store.agent(session.id)?.displayName ?? "an agent"), \(session.headline), \(session.provider) · \(session.statusLabel)")
+                }.buttonStyle(.plain).accessibilityLabel("Requested by \(session.headline), \(session.provider) · \(session.statusLabel)")
             }
         }
         Text("Agents (\(sessions.count))").font(.headline)
@@ -103,8 +102,7 @@ struct GraphInspector: View {
         ForEach(sessions) { session in
             Button { store.selectLiveSession(session) } label: {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                    AgentNameLabel(sessionID: session.id)
-                    Text(session.headline).lineLimit(2)
+                    AgentNameLabel(sessionID: session.id, lines: 2)
                     Text("\(session.provider) · \(session.statusLabel)")
                         .foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
                     if let activity = observed[session.id], activity.latest != nil {
@@ -156,7 +154,7 @@ struct GraphInspector: View {
                         store.selectLiveSession(session)
                         store.workspace.setSelectedFile(file.id, sessionID: session.id)
                         store.workspace.setDetailTab(.changes, sessionID: session.id)
-                    } label: { Text("\(file.path) · \(store.agent(session.id)?.displayName ?? session.headline)").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
+                    } label: { Text("\(file.path) · \(session.headline)").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
                         .buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
                 }
             }

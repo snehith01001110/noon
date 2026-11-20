@@ -473,7 +473,7 @@ private struct Hosted {
 
 @MainActor private func pane(_ repository: RepositoryModel, mergeOrder: [String]? = nil) -> some View {
     RepositoryPane(projectID: "p", model: repository, projectName: "atlas",
-                   agent: { $0 == "t1" ? RepositoryAgentLabel(slot: 2, name: "Agent 2") : nil },
+                   agent: { $0 == "t1" ? RepositoryAgentLabel(slot: 2, title: "Fix the parser") : nil },
                    taskIsLive: { $0 == "t1" }, showTask: { _ in }, mergeOrder: mergeOrder)
 }
 
@@ -590,7 +590,7 @@ private struct Hosted {
     try check(RepositoryBranchRow.spokenName(ahead, agent: nil, removed: false) == "topic, 2 commits to push, 1 to pull", "row name: sync state")
     let gone = RepositoryStatus.Branch(name: "old", upstream: "origin/old", upstreamGone: true)
     try check(RepositoryBranchRow.spokenName(gone, agent: nil, removed: false) == "old, upstream gone", "row name: upstream gone")
-    try check(RepositoryBranchRow.spokenName(list[2], agent: RepositoryAgentLabel(slot: 1, name: "Agent 1"), removed: false) == "Agent 1, atlas/11111111",
+    try check(RepositoryBranchRow.spokenName(list[2], agent: RepositoryAgentLabel(slot: 1, title: "Fix the parser"), removed: false) == "Fix the parser",
               "row name: an agent's task")
     try check(RepositoryBranchRow.spokenName(list[3], agent: nil, removed: true) == "atlas/aaaaaaaa, removed task", "row name: a removed task")
     for width in [CGFloat(340), 500] {

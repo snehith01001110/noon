@@ -29,15 +29,13 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// "Agent 2 (Codex, “Rename the parser”)"; a task without a title has none.
+/// "“Rename the parser” (Codex)": a task's one name and its provider.
 pub fn who(task: &TaskRef) -> String {
     // "the Codex task started at 10:42" names its provider already.
-    let provider = !task.provider.is_empty() && !task.name.contains(&task.provider);
-    match (provider, task.title.is_empty()) {
-        (false, true) => task.name.clone(),
-        (false, false) => format!("{} (“{}”)", task.name, task.title),
-        (true, true) => format!("{} ({})", task.name, task.provider),
-        (true, false) => format!("{} ({}, “{}”)", task.name, task.provider, task.title),
+    if task.provider.is_empty() || task.name.contains(&task.provider) {
+        task.name.clone()
+    } else {
+        format!("{} ({})", task.name, task.provider)
     }
 }
 
@@ -143,10 +141,7 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
 pub fn delta(delta: &Delta) -> Option<String> {
     let mut sentences = Vec::new();
     for task in &delta.started {
-        sentences.push(format!(
-            "Noon: {} ({}) started on “{}”.",
-            task.name, task.provider, task.title
-        ));
+        sentences.push(format!("Noon: {} started.", who(task)));
     }
     for task in &delta.ended {
         sentences.push(format!("Noon: {} ended.", task.name));
@@ -218,9 +213,13 @@ pub fn note(
         text.push_str(" noon_file has the details.");
     }
     if text.chars().count() > NOTE_CHARS {
-        // The title is what can be long: name the task without it.
+        // The name is what can be long: say the provider's task instead.
         let shorter = TaskRef {
-            title: String::new(),
+            name: if first.task.provider.is_empty() {
+                "another task".into()
+            } else {
+                format!("another {} task", first.task.provider)
+            },
             ..first.task.clone()
         };
         let mut touches = touches.to_vec();

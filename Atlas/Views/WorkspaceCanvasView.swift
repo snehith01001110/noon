@@ -360,7 +360,7 @@ struct WorkspaceCanvasView: View {
                                    selected: token.session.id == store.selectedLiveSessionID,
                                    open: { openTask(token.session) },
                                    showChanges: { showChanges(token.session) },
-                                   rename: { store.agentRenameRequest = token.session.id },
+                                   rename: { store.taskRenameRequest = token.session.id },
                                    hover: { inside in tokenHovered(token.session.id, inside) },
                                    pan: { delta in setViewport(viewport.panned(by: delta)) },
                                    dotOnly: token.tilePitch.map { $0 * layout.scale >= ArchitectureMapController.pickableTile } ?? false,

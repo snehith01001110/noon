@@ -98,11 +98,10 @@ public enum AgentNotificationText {
     public static let taskNameCharacters = 60
 
     /// `taskName` is nil when "Show task titles in notifications" is off.
-    public static func make(kind: AgentNotificationLedger.Kind, agent: String?, project: String?,
+    public static func make(kind: AgentNotificationLedger.Kind, project: String?,
                             taskName: String?) -> (title: String, body: String) {
-        let agent = agent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let name = taskName.map { TaskInstructions.shortened($0, to: taskNameCharacters) } ?? ""
         let project = project?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return ("\(agent.isEmpty ? "Agent" : agent) \(kind.title)", [name, project].filter { !$0.isEmpty }.joined(separator: " — "))
+        return ("Agent \(kind.title)", [name, project].filter { !$0.isEmpty }.joined(separator: " — "))
     }
 }

@@ -1,7 +1,7 @@
 //! AC1: the facts. One `Facts` per question, for one task (`session`) of one
 //! project, reading the runtime's database and the project's code graph
 //! read-only (1 s busy timeouts), `forecast.json` and `owners.json` beside
-//! the code graph, and the app's agent names. Other projects' tasks are never
+//! the code graph. Other projects' tasks are never
 //! named; this task is never its own "other".
 //!
 //! Every answer carries `as_of` (Unix ms: the newest observation it rests on)
@@ -35,7 +35,7 @@ pub const KNOWN_PATHS: usize = 256;
 pub const NEWLY_SHARED: usize = 8;
 /// Results a search returns at most.
 pub const MAX_FIND: usize = 50;
-/// The app's agent names file is read only under this size.
+/// The app's agent identities file is stored only under this size.
 pub const NAMES_BYTES: u64 = 256 * 1024;
 
 pub const NOT_INDEXED: &str = "Noon hasn't indexed this project yet";
@@ -46,11 +46,12 @@ pub const UNINDEXED: &str = "some changes aren't indexed yet";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRef {
     pub session: String,
-    /// As the user sees it ("Agent 2", or the name they chose).
+    /// The one name the task and its agent go by, as the user sees it, in quotes:
+    /// the user's name for it, else the title its agent gave the conversation,
+    /// else its instructions' first line (at most 60 characters). A task with
+    /// none is "the Codex task started at 10:42".
     pub name: String,
     pub provider: String,
-    /// The user's own instruction: its first line, at most 60 characters.
-    pub title: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -297,7 +298,6 @@ pub struct Facts {
     /// The project's sessions, newest first, archived ones included (as the
     /// coordination read knows them).
     sessions: Vec<Session>,
-    names: HashMap<String, String>,
     now: i64,
     /// How long a read waits for a writer (the runtime, the indexer).
     wait: Duration,
@@ -346,8 +346,6 @@ pub fn is_live(session: &Session) -> bool {
 fn clock(ms: i64) -> String {
     crate::platform::local_time(ms / 1000).map_or("--:--".into(), |(h, m)| format!("{h:02}:{m:02}"))
 }
-
-pub use super::names::agent_names;
 
 pub fn decode_path(file_id: &str) -> Option<String> {
     let raw = base64::engine::general_purpose::STANDARD
@@ -442,7 +440,6 @@ impl Facts {
             session: session.to_owned(),
             db,
             sessions,
-            names: agent_names(data),
             now: now_ms(),
             wait,
         })
@@ -462,27 +459,24 @@ impl Facts {
         self.sessions.iter().find(|s| s.id == id)
     }
 
-    /// A task as told: its agent's name (or when it started), provider, title.
+    /// A task as told: its name (or when it started) and provider.
     pub fn task_ref(&self, session: &Session) -> TaskRef {
-        // XP10: another task's copy goes by its task's agent.
-        let task = session.copy_of.as_ref().unwrap_or(&session.id);
-        let name = self
-            .names
-            .get(&session.id)
-            .or_else(|| self.names.get(task))
-            .cloned()
-            .unwrap_or_else(|| {
-                format!(
-                    "the {} task started at {}",
-                    session.provider,
-                    clock(session.created_at)
-                )
-            });
+        // XP10: another task's copy goes by its task's name.
+        let task = session.copy_of.as_deref().and_then(|id| self.session(id));
+        let title = short_title(&crate::merge_name::task_name(session, task));
+        let name = if title.is_empty() {
+            format!(
+                "the {} task started at {}",
+                session.provider,
+                clock(session.created_at)
+            )
+        } else {
+            format!("“{title}”")
+        };
         TaskRef {
             session: session.id.clone(),
             name,
             provider: session.provider.clone(),
-            title: short_title(&session.title),
         }
     }
 
@@ -493,7 +487,6 @@ impl Facts {
                 session: id.to_owned(),
                 name: "a removed task".into(),
                 provider: String::new(),
-                title: String::new(),
             },
         }
     }

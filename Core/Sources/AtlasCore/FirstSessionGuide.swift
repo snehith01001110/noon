@@ -16,7 +16,7 @@ public struct FirstSessionGuide: Codable, Equatable, Sendable {
         case readMap
         /// Start two tasks (two suggestions, or the user's own), and why two.
         case startTwo
-        /// The first agent on the map: "That's Agent 1, on the file it just read."
+        /// The first agent on the map: "That's your agent, on the file it just read."
         case firstToken
         /// The first finished task: Changes, then Merge….
         case firstFinished
@@ -109,7 +109,7 @@ public enum FirstSessionGuideText {
         case .addProject: "Add your project"
         case .readMap: facts.mapReady ? "Your project’s map" : "Building your project’s map"
         case .startTwo: facts.tasks == 1 ? "Start a second task" : "Start two tasks"
-        case .firstToken: facts.tokenOnMap ? "That’s Agent 1, on the file it just read" : "Watch your agents"
+        case .firstToken: facts.tokenOnMap ? "That’s your agent, on the file it just read" : "Watch your agents"
         case .firstFinished: "A task finished"
         case .done: "You’re all set"
         }

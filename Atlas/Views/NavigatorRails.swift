@@ -119,12 +119,12 @@ struct ExplorerRail: View {
                 let project = realProjects.first { $0.id.uuidString.lowercased() == id }
                 title = "Project · \(project?.name ?? "Project")"; help = project?.path ?? ""; color = nil; statuses = .empty
             case .session(let id):
-                // XP9: a task's copy goes by its task: "Task · Agent 2 · backend".
+                // XP9: a task's copy goes by its task: "Task · Fix the parser · backend".
                 let task = store.taskCopies.task(of: id)
                 let session = store.liveSessions.first { $0.id == task }
                 let agent = store.agent(task)
                 let copyProject = store.taskCopies.copies[task]?.first { $0.id == id }.map { store.projectName(projectID: $0.projectID) }
-                title = "Task · \(agent?.displayName ?? "Task")" + (copyProject.map { " · \($0)" } ?? "")
+                title = "Task · \(session.map { TaskInstructions.shortened($0.headline, to: 40) } ?? "Task")" + (copyProject.map { " · \($0)" } ?? "")
                 help = [session?.headline, session.map { store.projectName(for: $0) }].compactMap { $0 }.joined(separator: "\n")
                 color = agent.map { AtlasTheme.agentColor(slot: $0.slot) }
                 statuses = connection?.reviews.snapshot(sessionID: id).fileStatuses ?? .empty

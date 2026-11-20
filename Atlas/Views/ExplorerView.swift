@@ -19,7 +19,7 @@ struct ExplorerSectionItem: Identifiable {
         case unavailable
     }
     let root: FilesRoot
-    /// "Project · name" or "Task · Agent 2".
+    /// "Project · name" or "Task · its name".
     let title: String
     /// The task's agent color; nil for a project.
     let color: Color?

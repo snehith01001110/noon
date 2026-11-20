@@ -25,7 +25,6 @@ struct ContentView: View {
     /// SP3: the live pane widths, observed only by the pane container; the window reads
     /// only `narrow` (PL18), which changes as the width crosses one line.
     @State private var paneLayout = PaneLayout()
-    @State private var agentRenameText = ""
     @State private var taskRenameText = ""
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     /// The details pane has something to show: a selection, or a project's Repository (WB2).
@@ -145,17 +144,8 @@ struct ContentView: View {
         } message: { project in
             Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Noon? The project’s files stay on disk.")
         }
-        .alert("Rename Agent", isPresented: Binding(get: { store.agentRenameRequest != nil }, set: { if !$0 { store.agentRenameRequest = nil } })) {
-            TextField(renameDefault, text: $agentRenameText)
-            Button("Rename") {
-                if let id = store.agentRenameRequest { store.renameAgent(sessionID: id, to: agentRenameText) }
-                store.agentRenameRequest = nil
-            }
-            Button("Cancel", role: .cancel) { store.agentRenameRequest = nil }
-        } message: { Text("Leave empty to use \(renameDefault).") }
-        .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
-        // PL7: the user's own name for a task, shown wherever the task is named.
-        .alert("Rename Task", isPresented: Binding(get: { store.taskRenameRequest != nil }, set: { if !$0 { store.taskRenameRequest = nil } })) {
+        // The user's own name for a task and its agent, shown wherever either is named.
+        .alert("Rename", isPresented: Binding(get: { store.taskRenameRequest != nil }, set: { if !$0 { store.taskRenameRequest = nil } })) {
             TextField(taskRenameDefault, text: $taskRenameText)
             Button("Rename") {
                 if let id = store.taskRenameRequest { store.renameTask(sessionID: id, to: taskRenameText) }
@@ -192,7 +182,7 @@ struct ContentView: View {
             case .session(let id):
                 let task = store.taskCopies.task(of: id)
                 let copyProject = store.taskCopies.copies[task]?.first { $0.id == id }.map { store.projectName(projectID: $0.projectID) }
-                return GoToFileScope(root: root, title: "Task · \(store.agent(task)?.displayName ?? "Task")" + (copyProject.map { " · \($0)" } ?? ""))
+                return GoToFileScope(root: root, title: "Task · \(store.agentName(task).map { TaskInstructions.shortened($0, to: 40) } ?? "Task")" + (copyProject.map { " · \($0)" } ?? ""))
             }
         }
         return (scopes, found.preferred)
@@ -353,19 +343,17 @@ struct ContentView: View {
         let sessions = Dictionary(store.liveSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.filter { sessions[$0].map(matchesAgentQuery) == true }
     }
-    /// The Tasks filter: a task's title (PL7: the user's name, the agent's title), its
-    /// prompt, project or agent name.
+    /// The Tasks filter: a task's name (the user's, the agent's title), its prompt or
+    /// its project.
     private func matchesAgentQuery(_ session: SessionRecord) -> Bool {
         [session.title, session.userTitle ?? "", session.agentTitle ?? ""].contains { $0.localizedCaseInsensitiveContains(agentQuery) }
             || store.projectName(for: session).localizedCaseInsensitiveContains(agentQuery)
-            || (store.agent(session.id)?.displayName.localizedCaseInsensitiveContains(agentQuery) ?? false)
     }
     /// What a task goes by without the user's name: its agent's title or first line.
     private var taskRenameDefault: String {
         guard let id = store.taskRenameRequest, let session = store.liveSessions.first(where: { $0.id == id }) else { return "" }
         return TaskTitle.resolve(user: nil, agent: session.agentTitle, instructions: session.title)
     }
-    private var renameDefault: String { store.agentRenameRequest.flatMap { store.agent($0) }.map { "Agent \($0.slot)" } ?? "Agent" }
     private var quickProjectID: UUID? {
         if let project = taskProject { return project.id }
         if let id = quickProjectSelection, realProjects.contains(where: { $0.id == id }) { return id }
@@ -686,8 +674,8 @@ struct AttentionInboxView: View {
     @FocusState private var focused: Bool
     private var sessions: [SessionRecord] {
         store.inboxSessions.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
-            || store.projectName(for: $0).localizedCaseInsensitiveContains(query)
-            || (store.agent($0.id)?.displayName.localizedCaseInsensitiveContains(query) ?? false) }
+            || $0.headline.localizedCaseInsensitiveContains(query)
+            || store.projectName(for: $0).localizedCaseInsensitiveContains(query) }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
@@ -708,17 +696,16 @@ struct AttentionInboxView: View {
                             Button { open(session) } label: {
                                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                                     HStack(spacing: AtlasTheme.Space.s) {
-                                        AgentNameLabel(sessionID: session.id)
+                                        AgentNameLabel(sessionID: session.id, lines: 2)
                                         Spacer(minLength: 4)
                                         // New until opened; a waiting agent stays listed after.
                                         if session.attention { Circle().fill(AtlasTheme.amber).frame(width: 7, height: 7).accessibilityHidden(true) }
                                     }
-                                    Text(session.headline)
                                     Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(session.awaitsUser ? AtlasTheme.amber : AtlasTheme.muted)
                                 }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(selectedID == session.id ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
                             }.buttonStyle(.plain).id(session.id)
-                                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.attention ? "new, " : "")\(session.headline), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
+                                .accessibilityLabel("\(session.attention ? "new, " : "")\(session.headline), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
                         }
                     }
@@ -772,7 +759,7 @@ struct WorkspaceSearchView: View {
         var result = mapEntries
         result += store.liveSessions.filter { !$0.isArchived }.map { session in
             Entry(id: "session:\(session.id)", title: session.headline,
-                subtitle: (store.agent(session.id).map { "\($0.displayName) · " } ?? "") + "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)",
+                subtitle: "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)",
                 selection: .session(session.id))
         }
         return result.filter { entry in

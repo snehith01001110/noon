@@ -52,7 +52,7 @@ values (for `.env` files it reads the names only).
   has a dashed amber ring, a possible conflict; the selected file has an
   amber outline; the file an agent is on now glows in its colour; folders
   are bands a shade apart. Rest on a tile to see who changed it ("Changed
-  by Agent 1 and Agent 3"). Map coverage (ⓘ) lists the colours too. Only
+  by “Fix the parser” and “Add a cache”"). Map coverage (ⓘ) lists the colours too. Only
   tasks listed in Tasks mark files; an archived task's changes aren't drawn.
 - **Communities (the palette button):** colours the whole map's systems by
   community: systems whose files import each other more than they import the
@@ -154,8 +154,9 @@ values (for `.env` files it reads the names only).
   Only projects in Noon count, and only what the
   agents' hooks report (their file tools, plain shell reads and writes,
   Codex's patches).
-- **Agents on the map:** each task is an agent with a number and a color,
-  "Agent 1", "Agent 2" and so on, in the order they start. Its small token
+- **Agents on the map:** each task is an agent with a color and one name,
+  the task's (the title the agent gives its conversation, until you rename
+  it). Its small token
   stands on the system holding the file it last read, searched, edited or
   changed, shows that file's name while the task runs, and moves, with a
   short trail, when the agent moves. A file at the top of the repository or in
@@ -193,8 +194,9 @@ values (for `.env` files it reads the names only).
     many files it changed; Locate shows it on the map. Shared-file details
     appear in Changes. Click a token or a row to open the task.
   - **Rename an agent** by clicking its name at the top of the task, or with
-    Rename Agent… in its menu. Leave the name empty to go back to "Agent N".
-    A removed task's number goes to the next new one.
+    Rename… in its menu. Leave the name empty to go back to the title the
+    agent gave its conversation. A removed task's color goes to the next new
+    one.
   - **Shared files:** when two agents change the same file, both Changes
     lists say so by name, the merge check names them, and the system's badge
     shows their two colors overlapping; its tooltip names the shared files.

@@ -557,7 +557,7 @@ struct WorkspaceCleanupView: View {
                 }
             }
             HStack(spacing: AtlasTheme.Space.s) {
-                AgentNameLabel(sessionID: item.id, size: 11)
+                AgentDot(slot: store.agent(item.id)?.slot, size: 7, working: store.isBusy(sessionID: item.id))
                 if let session { Text(store.projectName(for: session)).foregroundStyle(AtlasTheme.muted) }
                 if let reason { Text(reason).foregroundStyle(AtlasTheme.amber) }
             }.font(.caption).lineLimit(1)

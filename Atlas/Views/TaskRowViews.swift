@@ -131,7 +131,7 @@ struct TaskRowStateLine: View {
     }
 }
 
-/// A row's relative line ("Agent 1 · 2 min ago"), redrawn on the clock's 30 s tick
+/// A row’s relative line ("atlas · 2 min ago"), redrawn on the clock's 30 s tick
 /// (`PulseClock.relativeNow`); only this line reads it, so the tick never redraws the row.
 struct TaskRowMetaLine: View {
     let row: TaskRowContent
@@ -163,12 +163,8 @@ struct AgentTaskRow: View {
             Button { actions.select(id) } label: {
                 HStack(alignment: .top, spacing: AtlasTheme.Space.m) {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-                        // PL7: the task's title, marked with its agent's number in its color.
+                        // The one name the task and its agent go by; the row's left edge has its color.
                         HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.s) {
-                            if let slot = row.slot {
-                                Text("\(slot)").font(.system(size: AtlasTheme.TextSize.caption, weight: .bold).monospacedDigit())
-                                    .foregroundStyle(AtlasTheme.agentColor(slot: slot)).fixedSize()
-                            }
                             Text(row.title).font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                             Spacer(minLength: 0)
@@ -202,7 +198,7 @@ struct AgentTaskRow: View {
             .accessibilityAddTraits(row.selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: Text("Locate on Map")) { actions.locate(id) }
             .accessibilityAction(named: Text("Commit and Merge")) { if row.canMerge { actions.merge(id) } }
-            .accessibilityAction(named: Text("Rename Task")) { if row.canRename { actions.renameTask(id) } }
+            .accessibilityAction(named: Text("Rename")) { if row.canRename { actions.renameTask(id) } }
             .accessibilityAction(named: Text(row.isActive ? "Stop and Remove" : "Remove")) { actions.remove(id) }
             // Trailing: the hover actions, and the new-attention dot beside them, never
             // in Remove's place (UI4: aiming at the dot landed on Remove).
@@ -247,8 +243,7 @@ struct AgentTaskRow: View {
             Button("Commit and Merge…") { actions.merge(id) }.disabled(!row.canMerge)
             Button("Push Branch…") { actions.push(id) }.disabled(!row.canPush)
             Button("Locate on Map") { actions.locate(id) }.disabled(!row.onMap)
-            Button("Rename Task…") { actions.renameTask(id) }.disabled(!row.canRename)
-            Button("Rename Agent…") { actions.rename(id) }.disabled(!row.hasAgent)
+            Button("Rename…") { actions.renameTask(id) }.disabled(!row.canRename)
             Divider()
             Button("Show Project on Map") { actions.showProjectOnMap(id) }
             if row.hostAlias == nil { Button("Reveal Workspace in Finder") { actions.revealWorkspace(id) } }

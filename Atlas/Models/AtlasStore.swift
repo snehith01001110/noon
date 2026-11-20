@@ -103,9 +103,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     var workspaceRecovery: WorkspaceRecoveryModel { displayedConnection.recovery }
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
-    /// The task whose agent the Rename Agent dialog is renaming.
-    @Published var agentRenameRequest: String?
-    /// PL7: the task Rename Task… is naming.
+    /// The task Rename… is naming (a task and its agent go by one name).
     @Published var taskRenameRequest: String?
     let agentBoard = AgentActivityBoard()
     /// PL10: Commit and Merge's sheet and runs.
@@ -391,10 +389,22 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     func dismissAgentIdentityError() { agentIdentityError = nil }
 
-    /// Renames a task's agent; an empty name restores "Agent N".
-    func renameAgent(sessionID: String, to name: String) {
+    /// A name an agent was given before a task and its agent shared one name becomes
+    /// its task's name, unless the task has its own; a task that can't be renamed yet
+    /// (its computer not connected, an older helper) keeps it for a later snapshot.
+    func carryOverAgentNames(_ sessions: [SessionRecord]) {
+        guard agents.identities.values.contains(where: { $0.name != nil }) else { return }
         var roster = agents
-        guard roster.rename(sessionID: sessionID, to: name) else { return }
+        var waiting: [AgentIdentity] = []
+        for (id, name) in roster.takeNames() {
+            guard let session = sessions.first(where: { $0.id == id }), session.userTitle == nil, let slot = roster[id]?.slot else { continue }
+            let connection = connection(forSession: id)
+            if connection?.ready == true, connection?.sessionRenameAvailable == true { renameTask(sessionID: id, to: name) }
+            else { waiting.append(AgentIdentity(sessionID: id, slot: slot, name: name)) }
+        }
+        let held = Set(waiting.map(\.sessionID))
+        roster = AgentRoster(roster.identities.values.filter { !held.contains($0.sessionID) } + waiting)
+        guard roster != agents else { return }
         agents = roster
         saveAgents()
     }
@@ -403,14 +413,14 @@ final class AtlasStore: ObservableObject, TickPublishing {
         let storage = AgentIdentityStorage(dataDirectory: dataDirectory)
         agentStorage = storage
         do { agents = try loaded.get() } catch {
-            // Names are cosmetic: keep the unreadable file aside and number agents again.
+            // Slots are cosmetic: keep the unreadable file aside and assign them again.
             agentIdentityError = error.localizedDescription
             try? storage.setAside()
             agents = AgentRoster()
         }
     }
 
-    /// Numbers new tasks and frees removed tasks' numbers, then gives each task's newest
+    /// Gives new tasks a slot and frees removed tasks' slots, then gives each task's newest
     /// change set to the ledger. Assigned only when changed: each assignment redraws.
     func reconcileAgents(_ sessions: [SessionRecord]) {
         let held = sessions.filter { !$0.isArchived }
@@ -423,6 +433,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             agents = roster
             saveAgents()
         }
+        carryOverAgentNames(sessions)
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         var touches = agentChangeTouches
         for session in held {
@@ -461,14 +472,14 @@ final class AtlasStore: ObservableObject, TickPublishing {
             } catch {
                 // Keep the global roster on the Mac if the relay dies during the RPC.
                 do { try await Task.detached(priority: .utility) { try storage.save(roster) }.value }
-                catch { agentIdentityError = "Couldn’t save agent names. They’ll reset when Noon quits." }
+                catch { agentIdentityError = "Couldn’t save agent colors. They’ll reset when Noon quits." }
             }
             for connection in hosts.values where connection.ready {
                 guard let client = connection.client, await client.supportsAgentIdentities() else { continue }
                 let ids = Set(connection.sessions.map(\.id))
                 let names = roster.identities.values.filter { ids.contains($0.sessionID) }.sorted { $0.slot < $1.slot }
                 do { try await client.setAgentIdentities(names) }
-                catch { agentIdentityError = "Couldn’t save agent names on this computer. They’re saved on this Mac." }
+                catch { agentIdentityError = "Couldn’t save agent colors on this computer. They’re saved on this Mac." }
             }
         }
     }

@@ -270,17 +270,18 @@ up, and does nothing until you click **Set Up and Add**:
 - **The Tasks list** shows your tasks in four sections, each with a count:
   **Needs you** (an agent waiting for an answer or an approval), **Working**,
   **Finished**, and **Merged** (tasks whose work is merged, folded until you
-  open it), then your saved drafts. Each row starts with the task's title,
-  marked with its agent's number in its colour: the name you gave it, else
-  the title its agent gave the conversation, else your instruction's first
+  open it), then your saved drafts. A task and its agent go by one name,
+  with the agent's colour on the row's edge: the name you gave it, else the
+  title its agent gave the conversation, else your instruction's first
   line. Under it, what the task is doing or waiting for ("Waiting for you",
   "Needs approval", "Edited server.rs in Runtime", "Finished 4 min ago · 6
-  files"), then its agent, project and agent kind. **Rename Task…** (the
-  row's context menu or the task's actions menu) gives it your own name;
-  leave it empty to go back. The map's agent card, the Attention list and
-  notifications use the same title (Settings → Notifications → "Show task
-  names" turns it off in notifications). Search matches titles,
-  instructions, projects and agent names. To run another agent or your own
+  files"), then its project and agent kind. **Rename…** (the row's context
+  menu, the task's actions menu, the agent's menu on the map, or a click on
+  the name at the top of the task) gives it your own name; leave it empty
+  to go back. The map, the Attention list and notifications use the same
+  name (Settings → Notifications → "Show task names" turns it off in
+  notifications). Search matches names, instructions and projects. To run
+  another agent or your own
   command, save a draft and open it from Drafts.
 - **Opening a task:** its details pane has a **Terminal** tab (⌘1) and a
   **Changes** tab (⌘2); View → Reveal Task in Explorer (⌘3) shows its files
@@ -361,8 +362,8 @@ other's, merge that one first: the API before the app that calls it.
 Noon sends macOS notifications when an agent finishes a response, needs input or
 approval, or reports an error. A successful process exit also counts as finished;
 a failed exit or interruption is an error. Stopping a task yourself is silent.
-Click a notification to open that task's terminal. An alert is short: who and
-what happened ("Agent 2 needs approval"), then the task's title, cut to about 60
+Click a notification to open that task's terminal. An alert is short:
+what happened ("Agent needs approval"), then the task's name, cut to about 60
 characters, and its project ("Fix the login redirect — noon-website"). With
 **Show task names** off it names only the project. No other
 part of your instructions and no terminal output is shown.
@@ -834,8 +835,8 @@ and what it says when a map is partial.
   and policies. Review their approval requests before granting access.
 - **What Noon tells your agents:** when several tasks work on one project,
   Noon tells each agent about the others, from what it observes: when the
-  agent starts, which other tasks run (their agent's name, the first line of
-  your instruction to them, where they changed files); at a prompt, what
+  agent starts, which other tasks run (the name each goes by in Noon, its agent kind,
+  where it changed files); at a prompt, what
   changed since; and when it reads or is about to edit a file another task
   changed, a one-line note saying who and when, and whether a merge is
   predicted to conflict there. Agents never message each other. Each note shows in the task's activity.

@@ -10,7 +10,6 @@
 pub mod facts;
 pub mod hooks;
 pub mod mcp;
-pub mod names;
 pub mod text;
 pub mod tools;
 

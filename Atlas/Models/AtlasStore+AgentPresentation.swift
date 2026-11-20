@@ -17,6 +17,12 @@ import Foundation
 
     /// XP9: a task's copy goes by its task's agent.
     func agent(_ sessionID: String) -> AgentIdentity? { agents[sessionID] ?? agents[taskCopies.task(of: sessionID)] }
+    /// The one name a task and its agent go by (`SessionRecord.headline`: the user's
+    /// name for it, else the title its agent gave the conversation, else its
+    /// instructions' first line). A task's copy goes by its task's. Nil once removed.
+    func agentName(_ sessionID: String) -> String? {
+        (record(taskCopies.task(of: sessionID)) ?? record(sessionID))?.headline
+    }
     /// XP9: the projects whose copy a running task no longer has (cleaned up, left
     /// out of a resume).
     func removedCopies(of session: SessionRecord) -> [String] {
@@ -30,8 +36,6 @@ import Foundation
     }
     func isBusy(sessionID: String) -> Bool { liveSessions.first { $0.id == sessionID }.map(isBusy) ?? false }
 
-    /// Agents by name in slot order, joined for a sentence ("Agent 2 and Agent 4"); a
-    /// task without an agent (removed) is "another task".
     /// CO4: where this task's changes meet other tasks': the files both changed (the
     /// app's own overlaps), and the runtime's delete/modify warnings and imports.
     func coordinationNote(_ session: SessionRecord) -> CoordinationNote {
@@ -44,10 +48,12 @@ import Foundation
         return CoordinationText.mergeOrder(coordination?.mergeOrder, branch: coordination?.targetBranch, names: agentNames)
     }
 
+    /// Agents by name in slot order, quoted and cut short for a sentence
+    /// (“Fix the parser” and “Add a cache”); a removed task is "another task".
     func agentNames(_ sessionIDs: [String]) -> String {
         let ordered = Set(sessionIDs).sorted { (agent($0)?.slot ?? .max, $0) < (agent($1)?.slot ?? .max, $1) }
         // Agents are listed even when two share a name; tasks without one are said once.
-        let named = ordered.compactMap { agent($0)?.displayName }
+        let named = ordered.compactMap { agentName($0) }.map { "“\(TaskInstructions.shortened($0, to: 40))”" }
         let names = named + (named.count < ordered.count ? ["another task"] : [])
         return ListFormatter.localizedString(byJoining: names)
     }

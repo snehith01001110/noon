@@ -5,8 +5,7 @@ import SwiftUI
 /// A task's agent, as the branch list shows it.
 struct RepositoryAgentLabel: Equatable {
     let slot: Int
-    let name: String
-    /// PL24: the task's title, shown for its branch instead of `atlas/<id>`.
+    /// PL24: the task's name, shown for its branch instead of `atlas/<id>`.
     var title: String? = nil
 }
 
@@ -599,9 +598,7 @@ struct RepositoryBranchRow: View {
         HStack(spacing: AtlasTheme.Space.s) {
             marker
             if let agent {
-                Text(agent.name).lineLimit(1).layoutPriority(1)
-                Text(agent.title ?? RepositoryText.branchLabel(branch.name)).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
-                    .lineLimit(1).truncationMode(.middle)
+                Text(agent.title ?? RepositoryText.branchLabel(branch.name)).lineLimit(1).truncationMode(.tail)
             } else {
                 Text(RepositoryText.branchLabel(branch.name)).fontWeight(branch.current ? .semibold : .regular)
                     .foregroundStyle(removed ? AtlasTheme.muted : AtlasTheme.text).lineLimit(1).truncationMode(.middle)
@@ -678,7 +675,6 @@ struct RepositoryBranchRow: View {
     /// What VoiceOver reads: everything the row shows, as its label replaces the row's text.
     static func spokenName(_ branch: RepositoryStatus.Branch, agent: RepositoryAgentLabel?, removed: Bool) -> String {
         var parts = [agent?.title ?? RepositoryText.branchLabel(branch.name)]
-        if let agent { parts.insert(agent.name, at: 0) }
         if branch.current { parts.append("checked out") }
         if removed { parts.append("removed task") }
         if branch.upstreamGone { parts.append("upstream gone") }

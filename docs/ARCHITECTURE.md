@@ -111,7 +111,7 @@ superseded while permission or scheduling waits, and replaces each task's alert.
 Continuing, archiving or viewing a task removes its alert. Clicking opens its
 terminal, including a click received before the first snapshot; navigation never
 changes process ownership. An alert's words come from `AgentNotificationText`
-(NT2): the agent's name and what happened as the title, then the task's title
+(NT2): what happened as the title ("Agent needs approval"), then the task's name
 (cut at a word to 60 characters; off with "Show task titles in notifications")
 and its project as the body, with no other prompt text, transcript or terminal
 output. Delivery is injected in the
@@ -165,8 +165,12 @@ schema fails closed and is never replaced with an empty store.
   again in its workspace with the provider's own resume
   (`claude --resume <id>`, `codex resume --last`), after proving the
   workspace identity again.
-- **Agent identities** ("Agent N", color, custom name) are app-side, in
-  `agent-identities-v1.json`. Open document tabs are app-side too, in
+- **Agent identities** (the slot that picks a color; never shown as a
+  number) are app-side, in `agent-identities-v1.json`. A task and its agent
+  go by one name, the task's (`SessionRecord.headline`: the user's
+  `session.rename`, else the agent's conversation title, else the
+  instructions' first line); the runtime tells other agents the same name.
+  A name the file held from before is given to its task once. Open document tabs are app-side too, in
   `workbench-v1.json` (by root and file ID, never file content).
 
 ## Hosts over SSH

@@ -1,17 +1,17 @@
 import Foundation
 
-/// An agent as the app shows it: a number (its slot), which also picks its color, held
-/// while its task is listed, and a name the user may change. Presentation only: the
-/// runtime never sees it, and the task's prompt stays its title.
+/// An agent as the app draws it: a slot, which picks its color and its place in
+/// lists, held while its task is listed. The slot is never shown as a number: a task
+/// and its agent go by one name, the task's (`SessionRecord.headline`).
 public struct AgentIdentity: Codable, Equatable, Sendable {
     public let sessionID: String
     public let slot: Int
-    /// A name the user chose, or nil for "Agent <slot>".
+    /// A name given to the agent before a task and its agent shared one name. Only
+    /// read to carry it over to the task (`AgentRoster.takeNames`).
     public let name: String?
     public init(sessionID: String, slot: Int, name: String? = nil) {
         self.sessionID = sessionID; self.slot = slot; self.name = name
     }
-    public var displayName: String { name ?? "Agent \(slot)" }
 }
 
 /// Agents' colours, in slot order (the app's `AtlasTheme.agentPalette`): aqua,
@@ -30,9 +30,8 @@ public enum AgentPalette {
 }
 
 /// Every listed task's identity. A task keeps its slot until it is removed; a new task
-/// takes the lowest free slot, so numbers stay small and an agent's color never changes
-/// while it exists. Slots are shared by all projects, so two listed agents never share
-/// a number (names are the user's, and colors repeat after 12 slots).
+/// takes the lowest free slot, so an agent's color never changes while it exists.
+/// Slots are shared by all projects (colors repeat after 12 slots).
 public struct AgentRoster: Equatable, Sendable {
     public static let maximumNameLength = 40
     /// Also a byte bound: one letter with many combining marks is a single Character.
@@ -65,15 +64,16 @@ public struct AgentRoster: Equatable, Sendable {
         return true
     }
 
-    /// Renames a listed agent. The name is cleaned as `cleanedName`; an empty one, or
-    /// its own default, restores "Agent <slot>". Returns whether anything changed.
-    @discardableResult
-    public mutating func rename(sessionID: String, to raw: String) -> Bool {
-        guard let identity = identities[sessionID] else { return false }
-        let name = Self.cleanedName(raw).flatMap { $0 == "Agent \(identity.slot)" ? nil : $0 }
-        guard name != identity.name else { return false }
-        identities[sessionID] = AgentIdentity(sessionID: sessionID, slot: identity.slot, name: name)
-        return true
+    /// The names agents were given before a task and its agent shared one name, by
+    /// task, removed from the roster: the caller gives each to its task.
+    public mutating func takeNames() -> [String: String] {
+        var names: [String: String] = [:]
+        for identity in identities.values {
+            guard let name = identity.name else { continue }
+            names[identity.sessionID] = name
+            identities[identity.sessionID] = AgentIdentity(sessionID: identity.sessionID, slot: identity.slot)
+        }
+        return names
     }
 
     /// One line, trimmed, at most `maximumNameLength` characters and `maximumNameBytes`
@@ -98,7 +98,7 @@ public struct AgentRoster: Equatable, Sendable {
 public enum AgentIdentityStorageError: Error, LocalizedError {
     case invalidFile
     public var errorDescription: String? {
-        "Noon couldn’t read its saved agent names, so agents were renumbered."
+        "Noon couldn’t read its saved agent colors, so agents got new ones."
     }
 }
 
