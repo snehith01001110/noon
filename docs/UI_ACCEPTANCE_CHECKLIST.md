@@ -115,6 +115,17 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   and off; in All projects, with an agent's hover card open, a relayout of
   another project (Refresh Map, or a project's whole map arriving) moves
   the token without closing the card or dropping a trail.
+- [ ] **Agents' tokens at any zoom:** with three agents working (one
+  waiting for an answer), zoom from half of Fit to the closest zoom, on the
+  whole map and inside a system: a token never grows past a 22 pt tag or
+  shrinks under its 16 pt mark; names show only where they are readable and
+  never at a giant size; on a file's tile the mark sits on the tile's middle
+  without covering its neighbours, and stays there as you zoom; the waiting
+  agent's mark carries an amber badge at every zoom; a working mark glows and
+  pulses, a selected one is circled; through a zoom glide a token keeps its
+  size; clicking, resting on and dragging a mark or tag still open its task,
+  show its card and pan the map. Say whether they look right
+  (`scripts/render_screens.sh --only map-tokens` draws them off screen).
 - [ ] **The map's reads under load (UI10):** with several tasks working
   on large workspaces, zoom into a few frames of the whole map and pan to
   neighbours (MZ8: file lines are a pointed or selected file's own; a failed

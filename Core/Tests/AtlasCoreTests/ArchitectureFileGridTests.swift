@@ -335,7 +335,23 @@ private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLay
     #expect(!ArchitectureFileGrid.keepsRoutes(geometry, longer, growth: 10), "longer than the growth")
 }
 
-/// MZ9: far out, each agent is a 12 pt dot on the box it works in; agents close
+/// A token is its tag (the agent's name) only where the name is 10 pt or more and its
+/// slot holds it, and never grows past its design size; elsewhere it is its 16 pt mark,
+/// at the slot's leading end (where the tag's dot is), centred on a narrower slot.
+@Test func tokensKeepTheirSizeAtEveryZoom() {
+    typealias P = ArchitectureTokenPlacement
+    #expect(P.form(scale: 0.9, slotWidth: 300) == .mark, "a name under 10 pt is not drawn")
+    #expect(P.form(scale: 10.0 / 11.0, slotWidth: 300) == .tag)
+    #expect(P.form(scale: 4, slotWidth: 300) == .tag)
+    #expect(P.form(scale: 4, slotWidth: 55) == .mark, "a slot too narrow for a name")
+    #expect(P.tagScale(0.95) == 0.95 && P.tagScale(1) == 1 && P.tagScale(16) == 1, "follows the zoom up to 100 %, then keeps its size")
+    let slot = GraphRect(origin: GraphPoint(x: 100, y: 40), size: GraphSize(width: 120, height: 22))
+    #expect(P.mark(in: slot) == GraphRect(origin: GraphPoint(x: 100, y: 43), size: GraphSize(width: 16, height: 16)))
+    let narrow = GraphRect(origin: GraphPoint(x: 100, y: 40), size: GraphSize(width: 10, height: 6))
+    #expect(P.mark(in: narrow).center == narrow.center && P.mark(in: narrow).size == GraphSize(width: 16, height: 16))
+}
+
+/// MZ9: far out, each agent is a 16 pt mark on the box it works in; agents close
 /// together share a row, four at most, then "+N"; apart, each has its own.
 @Test func agentsAreDotsSideBySideThenACount() {
     let at = GraphPoint(x: 100, y: 100)
@@ -343,11 +359,11 @@ private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLay
         + [ArchitectureTokenPlacement.Mark(sessionID: "far", slot: 0, at: GraphPoint(x: 300, y: 100))]
     let compact = ArchitectureTokenPlacement.compact(marks)
     #expect(compact.dots.count == 5, "four in the shared row, one apart")
-    #expect(compact.dots.values.allSatisfy { $0.size.width == 12 && $0.size.height == 12 }, "every dot 12 pt")
+    #expect(compact.dots.values.allSatisfy { $0.size.width == 16 && $0.size.height == 16 }, "every mark 16 pt")
     #expect(Set(compact.dots.keys) == ["s5", "s4", "s3", "s2", "far"], "the first four slots of the row")
     let row = ["s5", "s4", "s3", "s2"].compactMap { compact.dots[$0] }
     #expect(zip(row, row.dropFirst()).allSatisfy { $1.minX >= $0.maxX }, "side by side, in slot order, never overlapping")
-    #expect(compact.more == [.init(rect: GraphRect(origin: GraphPoint(x: row[3].maxX + 3, y: row[3].minY), size: GraphSize(width: 22, height: 12)), count: 2)])
+    #expect(compact.more == [.init(rect: GraphRect(origin: GraphPoint(x: row[3].maxX + 3, y: row[3].minY), size: GraphSize(width: 24, height: 16)), count: 2)])
     #expect(compact.dots["far"]?.center == GraphPoint(x: 300, y: 100), "an agent alone is centred on its box")
     #expect(ArchitectureTokenPlacement.compact(marks) == compact, "deterministic")
     // MZ9 review: a mark beside a wide row (17-40 pt from its place) joins it rather than

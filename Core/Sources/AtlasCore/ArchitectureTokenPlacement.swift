@@ -78,11 +78,44 @@ public enum ArchitectureTokenPlacement {
         return Result(tokens: placed)
     }
 
+    // MARK: How a token is drawn at each zoom
+
+    /// A token on screen: its tag (a capsule with the agent's name) or its mark (a disc of
+    /// `dot` points in the agent's colour).
+    public enum Form: Equatable, Sendable { case mark, tag }
+    /// A tag never grows past its design size: past 100 % it stays `height` points tall and
+    /// its name 11 pt, as text elsewhere on the map keeps its size.
+    public static let tagScaleLimit = 1.0
+    /// The tag's name is 11 pt at 100 %: from this zoom it is 10 pt or more (the map's
+    /// rule: text is 10 pt or absent); below it the token is its mark.
+    public static let tagFrom = 10.0 / 11.0
+    /// The least width on screen of a slot that shows a tag (its dot and part of a name).
+    public static let tagRoom = 56.0
+
+    /// How a token in a slot (a system's top edge, a file card's, or beside its project)
+    /// is drawn at `scale`, its slot `slotWidth` points wide on screen.
+    public static func form(scale: Double, slotWidth: Double) -> Form {
+        scale >= tagFrom && slotWidth >= tagRoom ? .tag : .mark
+    }
+
+    /// The tag's drawn scale at `scale` (its size is `height` × this).
+    public static func tagScale(_ scale: Double) -> Double { min(scale, tagScaleLimit) }
+
+    /// A mark in its slot (both on screen): `dot` points on the slot's middle line, at its
+    /// leading end, where the tag's dot is, so the name appears beside it as you zoom in;
+    /// centred on a slot narrower than the mark.
+    public static func mark(in slot: GraphRect) -> GraphRect {
+        let x = slot.size.width < dot ? slot.center.x - dot / 2 : slot.minX
+        return GraphRect(origin: GraphPoint(x: x, y: slot.center.y - dot / 2), size: GraphSize(width: dot, height: dot))
+    }
+
     // MARK: Compact marks (MZ9)
 
-    /// MZ9: below this capsule height on screen an agent is a dot of `dot` points instead.
+    /// MZ9: below this capsule height on screen every agent is a mark on the middle of
+    /// the box it works in instead (an agent on a whole-map tile always is).
     public static let compactBelow = 14.0
-    public static let dot = 12.0
+    /// A mark's side on screen, at every zoom.
+    public static let dot = 16.0
     /// A row shows this many dots, then "+N".
     public static let mostDots = 4
 
@@ -109,7 +142,7 @@ public enum ArchitectureTokenPlacement {
     /// keeping the first's place, until none do. A row shows up to `mostDots` side by side,
     /// centred on its place, then "+N"; so no dot or count covers another.
     public static func compact(_ marks: [Mark]) -> Compact {
-        let gap = 3.0, label = 22.0
+        let gap = 3.0, label = 24.0
         func extent(_ row: (at: GraphPoint, ids: [String])) -> GraphRect {
             let shown = min(row.ids.count, mostDots), extra = row.ids.count - shown
             let width = Double(shown) * dot + Double(shown - 1) * gap + (extra > 0 ? gap + label : 0)

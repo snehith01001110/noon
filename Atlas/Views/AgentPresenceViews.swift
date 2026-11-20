@@ -46,6 +46,15 @@ func agentStateGlyph(_ session: SessionRecord, busy: Bool = false) -> (symbol: S
     }
 }
 
+/// The colour of what a task's glyph flags (`agentStateGlyph`'s amber and red), for a
+/// map mark's badge: amber while it waits for you or has news, red when it failed.
+func agentAlert(_ session: SessionRecord) -> Color? {
+    if session.awaitsUser { return AtlasTheme.amber }
+    if session.state == .running && session.agentState == "error" { return AtlasTheme.danger }
+    if session.attention { return AtlasTheme.amber }
+    return session.state == .failed || session.state == .interrupted ? AtlasTheme.danger : nil
+}
+
 extension ArchitectureTouchKind {
     var symbol: String {
         switch self {
@@ -74,28 +83,70 @@ func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
     return "\(touch.kind.verb.capitalized) \(file)" + (place.map { " in \($0)" } ?? ", outside this view")
 }
 
-/// An agent on the map (`ArchitectureTokenPlacement`): a capsule with its color, name
-/// and, when there is room, the file it last touched. Every agent keeps its own
-/// named capsule, including when sharing a system. Sized in display points
-/// (world size × `scale`), like cards. Resting the pointer on it shows its card
-/// (`AgentHoverCard`) instead of a tooltip.
-/// N3: a token's hit area: its capsule, or on a whole-map tile only its dot
-/// (`AgentTokenView.dotFrame`), so the tiles the capsule covers keep their
-/// clicks and each agent on one file keeps its own.
-struct TokenHitShape: Shape {
-    /// The dot's frame in the token's coordinates; nil for the whole capsule.
-    let dot: CGRect?
-    func path(in rect: CGRect) -> Path {
-        guard let dot else { return Capsule().path(in: rect) }
-        return Path(ellipseIn: dot)
+/// An agent's mark on the map wherever its name doesn't show (far out, on a whole-map
+/// tile, in a slot too narrow or too small for a name): a disc of its colour in a cream
+/// border with a dark hairline outside, so it reads on the map's background, on grey
+/// tiles and on its own changes' tiles of its own colour; a ring of its colour around a
+/// dark middle for slots 7–12, as `AgentDot`. While it works it glows and pulses;
+/// selected, a second cream ring circles it; when it needs you (a question, an approval,
+/// an error) a badge sits on it. Always `ArchitectureTokenPlacement.dot` points on
+/// screen, whatever the zoom.
+struct AgentMapMark: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let slot: Int?
+    let busy: Bool
+    let selected: Bool
+    /// The badge's colour: amber when the agent needs you, red when it failed; nil: none.
+    let alert: Color?
+    var side: CGFloat = ArchitectureTokenPlacement.dot
+
+    var body: some View {
+        let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
+        let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
+        ZStack {
+            Circle().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency)))
+            Circle().fill(AtlasTheme.text).padding(1)
+            if hollow {
+                Circle().fill(AtlasTheme.background).padding(3)
+                Circle().strokeBorder(color, lineWidth: side * 0.19).padding(3)
+            } else {
+                Circle().fill(color).padding(3)
+            }
+        }
+        .frame(width: side, height: side)
+        // UI9: a glow as a soft ring, not a blurred shadow; and the one window clock's pulse.
+        .background {
+            if busy {
+                Circle().strokeBorder(color.opacity(0.35), lineWidth: 3).padding(-3)
+                WorkingPulse(color: color, size: side * 0.76, reach: 2.2)
+            }
+        }
+        .overlay { if selected { Circle().strokeBorder(AtlasTheme.text, lineWidth: 1.5).padding(-3) } }
+        .overlay(alignment: .topTrailing) {
+            if let alert {
+                Circle().fill(alert).overlay(Circle().strokeBorder(AtlasTheme.background, lineWidth: 1.5))
+                    .frame(width: side * 0.5, height: side * 0.5).offset(x: side * 0.16, y: -side * 0.16)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
+/// An agent on the map (`ArchitectureTokenPlacement`). Where its name is 10 pt or more
+/// and its slot has room, its tag: a capsule with its colour, name and, on a wide slot,
+/// the file it last touched, hugging what it says and never grown past 100 % (`scale`
+/// is the tag's own, `ArchitectureTokenPlacement.tagScale`). Elsewhere its mark
+/// (`AgentMapMark`), the same size at every zoom. Every agent keeps its own token,
+/// including when sharing a system. Resting the pointer on it shows its card
+/// (`AgentHoverCard`) instead of a tooltip; only what is drawn takes the pointer, so the
+/// tiles and cards around a token keep their clicks (N3).
 struct AgentTokenView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let session: SessionRecord
     let identity: AgentIdentity?
-    let width: Double
+    let form: ArchitectureTokenPlacement.Form
+    /// The tag's slot width on screen: the most it may take.
+    let room: Double
     /// The agent's newest touch while it stands where that file is; nil when it stands
     /// at its selected system or beside the project before any activity.
     let touch: ArchitectureTouch?
@@ -106,6 +157,7 @@ struct AgentTokenView: View {
     let busy: Bool
     /// Where it stands: the system's title, or nil beside the project.
     let place: String?
+    /// The tag's scale (its height is `ArchitectureTokenPlacement.height` × this).
     let scale: Double
     let selected: Bool
     let open: () -> Void
@@ -114,11 +166,6 @@ struct AgentTokenView: View {
     /// The pointer entered (true) or left the token.
     let hover: (Bool) -> Void
     let pan: (GraphPoint) -> Void
-    /// N3: on a whole-map tile whose tiles can be picked, the token takes clicks
-    /// and hovers only on its dot; elsewhere on its whole capsule.
-    var dotOnly = false
-    /// MZ9: far out, a dot of `ArchitectureTokenPlacement.dot` points (`scale` is then 1).
-    var compact = false
     @State private var dragged = CGSize.zero
 
     private var color: Color { identity.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted }
@@ -154,43 +201,34 @@ struct AgentTokenView: View {
     }
 
     @ViewBuilder private var label: some View {
-        if compact { compactDot } else { capsule }
+        switch form {
+        case .mark:
+            // Only the mark takes the pointer: on a tile its neighbours keep theirs (N3).
+            AgentMapMark(slot: identity?.slot, busy: busy, selected: selected, alert: agentAlert(session))
+                .contentShape(Circle())
+        case .tag: tag
+        }
     }
 
-    /// MZ9: the agent far out: its colour in a ring on the map's background, glowing
-    /// while it works, ringed brighter when selected.
-    private var compactDot: some View {
-        Circle().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency)))
-            .overlay(Circle().strokeBorder(color, lineWidth: selected ? 2.5 : 2))
-            .overlay(Circle().fill(color).padding(3.5))
-            .background {
-                if busy { Circle().strokeBorder(color.opacity(0.35), lineWidth: 3).padding(-3) }
-            }
-            .frame(width: ArchitectureTokenPlacement.dot, height: ArchitectureTokenPlacement.dot)
-            .contentShape(Circle().inset(by: -3))
-    }
-
-    @ViewBuilder private var capsule: some View {
+    @ViewBuilder private var tag: some View {
         let glyph = agentStateGlyph(session, busy: busy)
         HStack(spacing: 5 * scale) {
-            AgentDot(slot: identity?.slot, size: 8 * scale, working: busy)
-            if Self.showsName(width: width, scale: scale) {
-                Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
-                    .lineLimit(1).layoutPriority(1)
-                // In wider capsules, show the last file too; muted once no longer live.
-                if scale >= 0.7, width >= ArchitectureTokenPlacement.fileDetailWidth,
-                   session.state.isActive, let touch, let fileName {
-                    Image(systemName: touch.kind.symbol).font(.system(size: 9 * scale)).foregroundStyle(live ? color : AtlasTheme.muted)
-                    Text(fileName).font(.system(size: 10 * scale)).foregroundStyle(live ? AtlasTheme.text : AtlasTheme.muted)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                if let glyph { Image(systemName: glyph.symbol).font(.system(size: 10 * scale)).foregroundStyle(glyph.color) }
+            AgentDot(slot: identity?.slot, size: 9 * scale, working: busy)
+            Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
+                .lineLimit(1).layoutPriority(1)
+            // On a wide slot, the last file too; muted once no longer live.
+            if room >= ArchitectureTokenPlacement.fileDetailWidth, session.state.isActive, let touch, let fileName {
+                Image(systemName: touch.kind.symbol).font(.system(size: 9 * scale)).foregroundStyle(live ? color : AtlasTheme.muted)
+                Text(fileName).font(.system(size: 10 * scale)).foregroundStyle(live ? AtlasTheme.text : AtlasTheme.muted)
+                    .lineLimit(1).truncationMode(.middle)
             }
+            if let glyph { Image(systemName: glyph.symbol).font(.system(size: 10 * scale)).foregroundStyle(glyph.color) }
         }
-        .padding(.horizontal, 7 * scale)
-        .frame(maxWidth: .infinity, minHeight: ArchitectureTokenPlacement.height * scale, maxHeight: ArchitectureTokenPlacement.height * scale)
+        .padding(.leading, 7 * scale).padding(.trailing, 9 * scale)
+        .frame(height: ArchitectureTokenPlacement.height * scale)
         .background(Capsule().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency))))
         .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
+        .overlay { if selected { Capsule().strokeBorder(AtlasTheme.text.opacity(0.85), lineWidth: 1).padding(-2.5 * scale) } }
         // Working: a steady glow and an outline that grows from the edge and fades. UI9:
         // the glow is a soft ring, not a blurred shadow (an offscreen pass per busy token,
         // every frame of its pulse).
@@ -200,23 +238,7 @@ struct AgentTokenView: View {
                 WorkingCapsulePulse(color: color)
             }
         }
-        .contentShape(TokenHitShape(dot: dotOnly ? Self.dotFrame(width: width, scale: scale) : nil))
-    }
-
-    /// The label shows the agent's name (and so more than its dot).
-    private static func showsName(width: Double, scale: Double) -> Bool {
-        scale >= 0.45 && width >= ArchitectureTokenPlacement.nameWidth
-    }
-
-    /// N3: the dot's hit frame in the token's coordinates, where `label` draws
-    /// a dot shown alone (centred in the capsule), at least 6 pt across so a far
-    /// zoom can still pick it. Nil when the name shows too: then the token takes
-    /// its whole capsule. Tokens on tiles are always `minimumWidth`, so alone.
-    static func dotFrame(width: Double, scale: Double) -> CGRect? {
-        guard !showsName(width: width, scale: scale) else { return nil }
-        let side = max(8 * scale, 6)
-        let center = CGPoint(x: width * scale / 2, y: ArchitectureTokenPlacement.height * scale / 2)
-        return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        .contentShape(Capsule())
     }
 
     private var activity: String { agentActivity(touch: touch, place: place) }

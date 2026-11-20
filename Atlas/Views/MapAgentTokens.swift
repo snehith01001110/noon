@@ -66,9 +66,8 @@ extension WorkspaceCanvasView {
         /// The project's scene (`sceneKey`): a new scene draws a new token instead of
         /// animating the old one across it.
         let scene: String
-        /// N3: on a whole-map tile, its frame's tile pitch (world points): while
-        /// those tiles can be picked the token takes clicks only on its dot. Nil
-        /// elsewhere (the whole capsule).
+        /// N3: on a whole-map tile, its frame's tile pitch (world points); there it is
+        /// always its mark on the tile's middle. Nil elsewhere.
         var tilePitch: Double? = nil
         /// MZ9: the box it stands on (a tile, file card or system; beside the project, its
         /// capsule): far out its dot sits at this box's middle.
@@ -231,7 +230,9 @@ extension WorkspaceCanvasView {
             layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: place, scene: scene,
                                             tilePitch: tilePitches[placed.host],
                                             host: hosts[placed.host].flatMap { $0.kind == .system ? $0.rect : nil } ?? placed.rect))
-            layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
+            // A trail joins where the marks stand: a tile's middle, else the slot's leading end.
+            let point = tilePitches[placed.host] != nil ? hosts[placed.host]?.rect.center : nil
+            layout.spots[id] = AgentSpot(host: placed.host, point: point ?? GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
             if let file = tileFiles[placed.host] { layout.onTiles[id] = file }
@@ -249,28 +250,38 @@ extension WorkspaceCanvasView {
         return layout
     }
 
-    /// MZ9: where each token is on screen for `layout`: its capsule, or, where a capsule
-    /// would be under `ArchitectureTokenPlacement.compactBelow` tall, a dot of 12 pt on the
-    /// middle of its box (several close together side by side, then "+N").
-    /// `smallest`: the smallest scale the camera shows meanwhile (MZ9 review: during a glide
-    /// the smaller of its two ends, so a token is never a capsule under 14 pt mid-move).
+    /// Where each token is on screen for `layout`, and how it is drawn. Far out (a tag
+    /// would be under `ArchitectureTokenPlacement.compactBelow` tall), and at any zoom for an
+    /// agent on a whole-map tile, a mark on the middle of the box it works in (MZ9: several
+    /// close together side by side, then "+N"). Elsewhere in its slot: its tag where the name
+    /// fits at 10 pt or more (`ArchitectureTokenPlacement.form`), else its mark at the slot's
+    /// leading end. `smallest`: the smallest scale the camera shows meanwhile (MZ9 review:
+    /// during a glide the smaller of its two ends, so a token is never a small tag mid-move).
     func tokenPlaces(_ agents: AgentTokens, layout: WorkspaceViewport, smallest: Double? = nil) -> TokenPlaces {
-        guard ArchitectureTokenPlacement.height * min(layout.scale, smallest ?? layout.scale) < ArchitectureTokenPlacement.compactBelow else {
-            var rects: [String: CGRect] = [:]
-            for token in agents.tokens {
-                let origin = layout.viewPoint(from: token.placed.rect.origin)
-                rects[token.session.id] = CGRect(x: origin.x, y: origin.y, width: token.placed.rect.size.width * layout.scale,
-                                                 height: token.placed.rect.size.height * layout.scale)
-            }
-            return TokenPlaces(rects: rects, compact: false, more: [])
-        }
-        let marks = agents.tokens.map { token in
+        let least = min(layout.scale, smallest ?? layout.scale)
+        let far = ArchitectureTokenPlacement.height * least < ArchitectureTokenPlacement.compactBelow
+        // On a tile the mark stands on the file's own tile, never covering its neighbours (N3).
+        let gathered = agents.tokens.filter { far || $0.tilePitch != nil }
+        let compact = ArchitectureTokenPlacement.compact(gathered.map { token in
             ArchitectureTokenPlacement.Mark(sessionID: token.session.id, slot: store.agent(token.session.id)?.slot ?? Int.max,
                                             at: layout.viewPoint(from: (token.host ?? token.placed.rect).center))
+        })
+        var rects = compact.dots.mapValues { CGRect(x: $0.minX, y: $0.minY, width: $0.size.width, height: $0.size.height) }
+        var tags: Set<String> = []
+        for token in agents.tokens where !(far || token.tilePitch != nil) {
+            let origin = layout.viewPoint(from: token.placed.rect.origin)
+            let slot = GraphRect(origin: origin, size: GraphSize(width: token.placed.rect.size.width * layout.scale,
+                                                                 height: token.placed.rect.size.height * layout.scale))
+            let rect: GraphRect
+            if ArchitectureTokenPlacement.form(scale: least, slotWidth: slot.size.width) == .tag {
+                rect = slot
+                tags.insert(token.session.id)
+            } else {
+                rect = ArchitectureTokenPlacement.mark(in: slot)
+            }
+            rects[token.session.id] = CGRect(x: rect.minX, y: rect.minY, width: rect.size.width, height: rect.size.height)
         }
-        let compact = ArchitectureTokenPlacement.compact(marks)
-        let rects = compact.dots.mapValues { CGRect(x: $0.minX, y: $0.minY, width: $0.size.width, height: $0.size.height) }
-        return TokenPlaces(rects: rects, compact: true, more: compact.more)
+        return TokenPlaces(rects: rects, tags: tags, more: compact.more, tagScale: ArchitectureTokenPlacement.tagScale(layout.scale))
     }
 
     /// Starts a trail for each agent that a live touch moved to another system in the
@@ -288,22 +299,29 @@ extension WorkspaceCanvasView {
     }
 }
 
-/// MZ9: each token's place on screen (`tokenPlaces`); a token past a row's four has none.
+/// Each token's place on screen (`tokenPlaces`): its mark's own square, or the slot its
+/// tag is drawn in (from its leading end); a token past a row's four has none.
 struct TokenPlaces {
     let rects: [String: CGRect]
-    let compact: Bool
+    /// The tokens drawn as tags; every other placed token is a mark.
+    let tags: Set<String>
     let more: [ArchitectureTokenPlacement.Compact.More]
+    /// The tags' drawn scale (`ArchitectureTokenPlacement.tagScale`).
+    let tagScale: Double
+    func form(_ id: String) -> ArchitectureTokenPlacement.Form { tags.contains(id) ? .tag : .mark }
 }
 
-/// MZ9 review: a dot or count keeps its size on screen while the camera's move scales
-/// the layer it is in: scaled back about its own middle each frame.
+/// MZ9 review: a mark, tag or count keeps its size on screen while the camera's move scales
+/// the layer it is in: scaled back about `anchor` (a mark's middle, a tag's leading end)
+/// each frame.
 struct KeepsScreenSize: ViewModifier {
     let camera: WorkspaceCanvasView.CameraMove?
     let viewSize: GraphSize
+    var anchor: UnitPoint = .center
     func body(content: Content) -> some View {
         TimelineView(.animation(paused: camera == nil)) { timeline in
             let k = camera.map { $0.viewport(at: timeline.date, viewSize: viewSize).scale / max($0.to.scale, 1e-9) } ?? 1
-            content.scaleEffect(1 / max(k, 1e-9))
+            content.scaleEffect(1 / max(k, 1e-9), anchor: anchor)
         }
     }
 }
@@ -320,6 +338,7 @@ struct AgentDotCounts: View {
             Text("+\(more.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                 .frame(width: more.rect.size.width, height: more.rect.size.height)
                 .background(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency)), in: Capsule())
+                .overlay(Capsule().strokeBorder(AtlasTheme.muted.opacity(0.6), lineWidth: 1))
                 .modifier(KeepsScreenSize(camera: camera, viewSize: viewSize))
                 .offset(x: more.rect.minX, y: more.rect.minY).allowsHitTesting(false)
                 .accessibilityLabel("\(more.count) more agents here")

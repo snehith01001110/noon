@@ -19,7 +19,7 @@ import UniformTypeIdentifiers
 //        [--site fx,fy,k]
 // `--site` draws one picture per dump instead (<name>/site.png, for the website): the
 // map at k times fit, centred at (fx, fy) of the map's block, with no file pointed at
-// and the agents' tokens as the canvas draws them on a tile (a ring and a dot, a soft
+// and the agents' tokens as the canvas draws them on a tile (its mark, with a soft
 // glow while working). No report or gates.
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
@@ -230,41 +230,26 @@ func siteTile(_ grid: ArchitectureTileGrid) -> Int {
                 return CGRect(x: p.x, y: p.y, width: r.width * k, height: r.height * k)
             }, scale: k, palette: palette, log: log, context: &context)
         }
-        // Tokens as the canvas places them (`tokenPlaces`): a capsule of its height at this
-        // zoom on its tile, or, where that would be under 14 pt, a 12 pt dot on the tile's middle (MZ9).
-        // A glide frame: laid out for its end, as the canvas lays tokens out (MZ9 review: dots
-        // for the whole move when either end is far, placed for the end, kept at 12 pt).
-        let h = ArchitectureTokenPlacement.height * v.scale, laid = zoom.end ?? v
-        let compact = ArchitectureTokenPlacement.height * min(v.scale, laid.scale) < ArchitectureTokenPlacement.compactBelow
-            ? ArchitectureTokenPlacement.compact(tokens.enumerated().map { k, token in
-                ArchitectureTokenPlacement.Mark(sessionID: "token:\(k)", slot: k + 1, at: laid.viewPoint(from: GraphPoint(
-                    x: token.rect.x + token.rect.width / 2 + dump.origin.x, y: token.rect.y + token.rect.height / 2 + dump.origin.y)))
-            }) : nil
-        for (k, token) in tokens.enumerated() {
-            if let compact {
-                guard let dot = compact.dots["token:\(k)"] else { continue }
-                let middle = v.viewPoint(from: laid.worldPoint(from: dot.center))
-                let rect = CGRect(x: middle.x - dot.size.width / 2, y: middle.y - dot.size.height / 2, width: dot.size.width, height: dot.size.height)
-                context.fill(Path(ellipseIn: rect), with: .color(palette.background.opacity(0.94)))
-                context.stroke(Path(ellipseIn: rect.insetBy(dx: 1, dy: 1)), with: .color(palette.agent(k + 1)), lineWidth: 2)
-                context.fill(Path(ellipseIn: rect.insetBy(dx: 3.5, dy: 3.5)), with: .color(palette.agent(k + 1)))
-                log.boxes.append(.init(kind: .frame, id: "token:\(k)", parent: "token", rect: rect, stroked: true, lineWidth: 2))
-                continue
-            }
-            let at = v.viewPoint(from: GraphPoint(x: token.rect.x + dump.origin.x, y: token.rect.y + dump.origin.y))
-            let capsule = CGRect(x: at.x, y: at.y - h, width: max(ArchitectureTokenPlacement.minimumWidth * v.scale, h), height: h)
+        // Tokens as the canvas places them (`tokenPlaces`): an agent on a tile is always its
+        // mark, `ArchitectureTokenPlacement.dot` points on its tile's middle (several close
+        // together side by side, then "+N"), drawn as `AgentMapMark` draws it: the agent's
+        // colour in a cream border with a dark hairline. A glide frame: laid out for its end
+        // (MZ9 review), kept at its size on screen. `--site`: a working agent's glow.
+        let laid = zoom.end ?? v
+        let compact = ArchitectureTokenPlacement.compact(tokens.enumerated().map { k, token in
+            ArchitectureTokenPlacement.Mark(sessionID: "token:\(k)", slot: k + 1, at: laid.viewPoint(from: GraphPoint(
+                x: token.rect.x + token.rect.width / 2 + dump.origin.x, y: token.rect.y + token.rect.height / 2 + dump.origin.y)))
+        })
+        for k in tokens.indices {
+            guard let dot = compact.dots["token:\(k)"] else { continue }
+            let middle = v.viewPoint(from: laid.worldPoint(from: dot.center))
+            let rect = CGRect(x: middle.x - dot.size.width / 2, y: middle.y - dot.size.height / 2, width: dot.size.width, height: dot.size.height)
             let color = palette.agent(k + 1)
-            // `--site`: as AgentTokenView draws a working agent on a tile: the glow, the dot.
-            // The glow: a 4 pt ring from 3 pt outside the capsule inward (strokeBorder, padding -3).
-            if site { context.stroke(Path(roundedRect: capsule.insetBy(dx: -1 * v.scale, dy: -1 * v.scale), cornerRadius: h / 2 + 1 * v.scale),
-                                     with: .color(color.opacity(0.28)), lineWidth: 4 * v.scale) }
-            context.fill(Path(roundedRect: capsule, cornerRadius: h / 2), with: .color(palette.background.opacity(0.94)))
-            context.stroke(Path(roundedRect: capsule, cornerRadius: h / 2), with: .color(color), lineWidth: 1.25 * v.scale)
-            if site {
-                let d = 8 * v.scale
-                context.fill(Path(ellipseIn: CGRect(x: capsule.midX - d / 2, y: capsule.midY - d / 2, width: d, height: d)), with: .color(color))
-            }
-            log.boxes.append(.init(kind: .frame, id: "token:\(k)", parent: "token", rect: capsule, stroked: true, lineWidth: 1.25 * v.scale))
+            if site { context.stroke(Path(ellipseIn: rect.insetBy(dx: -1.5, dy: -1.5)), with: .color(color.opacity(0.35)), lineWidth: 3) }
+            context.fill(Path(ellipseIn: rect), with: .color(palette.background.opacity(0.94)))
+            context.fill(Path(ellipseIn: rect.insetBy(dx: 1, dy: 1)), with: .color(palette.text))
+            context.fill(Path(ellipseIn: rect.insetBy(dx: 3, dy: 3)), with: .color(color))
+            log.boxes.append(.init(kind: .frame, id: "token:\(k)", parent: "token", rect: rect, stroked: true, lineWidth: 2))
         }
     }.frame(width: view.width, height: view.height)
     // MZ6 review: timed as a pan's frame is (the widths measured on the frame before).

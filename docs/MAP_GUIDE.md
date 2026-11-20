@@ -164,13 +164,18 @@ values (for `.env` files it reads the names only).
   the system you selected for the task, or beside its project, as it does
   when the view is inside a system that doesn't hold its file (one you
   opened, or the one a single-system project opens on). When several agents work in one
-  system, each keeps its own capsule, side by side along its top edge in
-  agent-number order. In a crowded system the capsules get narrower: first
-  the file name goes, then the name (it stays in the agent's card), leaving
-  the agent's colored dot. Zoomed out until a capsule would be too small to
-  see, each agent is a 12 pt dot in its colour on the middle of the box it
-  works in, ringed while it works; agents close together sit side by side,
-  four at most, then "+N". Its card, click and trail are the same.
+  system, each keeps its own token, side by side along its top edge in
+  agent-number order. A token keeps its size on screen at every zoom: where
+  its name fits at 10 pt or more it is a tag (a capsule with the agent's dot
+  and name, and the file on a wide one) that stops growing at 100 %; elsewhere
+  (a crowded system, below about 90 %, on a file's tile) it is the agent's
+  mark, a 16 pt disc of its colour on a dark rim, which glows while the
+  agent works, is circled when selected and carries an amber badge when the
+  agent needs you (red when it failed). On the whole map an agent's mark sits
+  on the middle of its file's tile; zoomed out until a tag would be under
+  14 pt, every agent's mark sits on the middle of the box it works in. Marks
+  close together sit side by side, four at most, then "+N". Its card, click
+  and trail are the same.
   - **Rest on a token** to see the agent's card: its name and state, its task,
     what it last did and how long ago, how many files it changed and which
     files another agent changed too, with Open Task and Show Changes. The card
@@ -213,9 +218,9 @@ doesn't flicker.
 
 | How big on screen | Boxes | Names | Lines | Agents |
 | --- | --- | --- | --- | --- |
-| A system under 28 pt and its tiles under 3 pt | One plain block, darker the more files it holds | The system's name on a chip when the block holds it | One line per pair of systems | A 12 pt dot in its colour on the block |
-| A system from 28 pt | The system, its frames as areas | Its name in its band, else on a chip | Lines between systems still one block, between frames once both systems show theirs | Dots while a capsule would be under 14 pt |
-| Tiles from 3 pt | Each file a tile in its frame, in bands by folder | Frames' names; folders' from 12 pt tiles where the folder spans 48 pt | As above | Capsules once 14 pt tall, with the agent's name when there is room |
+| A system under 28 pt and its tiles under 3 pt | One plain block, darker the more files it holds | The system's name on a chip when the block holds it | One line per pair of systems | A 16 pt mark in its colour on the block |
+| A system from 28 pt | The system, its frames as areas | Its name in its band, else on a chip | Lines between systems still one block, between frames once both systems show theirs | Marks while a tag would be under 14 pt |
+| Tiles from 3 pt | Each file a tile in its frame, in bands by folder | Frames' names; folders' from 12 pt tiles where the folder spans 48 pt | As above | Marks on the files' tiles, 16 pt at every zoom |
 | Tiles from 6 pt | Tiles you can point at, click and double-click | Files' names on their tiles from 40 pt tiles | A file you point at or select draws its own lines | As above |
 
 - **Names** are 10 pt or more, never over each other or over tiles without
