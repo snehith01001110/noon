@@ -112,6 +112,9 @@ hook('Stop', effort={{'level': 'high'}})
 print('SECOND_TURN', flush=True)
 sys.stdin.readline()
 pathlib.Path({str(settings)!r}).write_text(json.dumps({{'model': 'opus', 'modelSettings': {{}}}}))
+print('SAVED_HERE', flush=True)
+# The next prompt, typed key by key, before the turn ends.
+sys.stdin.readline()
 hook('Stop', effort={{'level': 'max'}})
 time.sleep(.5)
 '''))
@@ -139,6 +142,12 @@ time.sleep(.5)
         self.assertIsNone(self.state(identity).get('agent_model'))
         # The user types `/model opus` in this task's terminal.
         self.client.call('session.input', {'id': identity, 'data': base64.b64encode(b'/model opus\n').decode()})
+        deadline = time.monotonic() + 10
+        while b'SAVED_HERE' not in self.output(identity) and time.monotonic() < deadline:
+            time.sleep(.05)
+        time.sleep(1.5)
+        for key in b'a prompt long enough to push older keystrokes out of a short log ' * 2 + b'\n':
+            self.client.call('session.input', {'id': identity, 'data': base64.b64encode(bytes([key])).decode()})
         self.wait_state(identity, {'exited', 'stopped'})
         record = self.state(identity)
         self.assertEqual((record.get('agent_model'), record.get('agent_effort')), ('opus', 'max'))

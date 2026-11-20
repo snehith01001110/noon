@@ -215,8 +215,8 @@ impl Tracker {
         }
         Self { last }
     }
-    /// `typed`: when this task's terminal was typed in (Unix ms, recent ones).
-    pub fn seen(&mut self, kind: &str, text: &str, typed: &[i64]) -> Option<Change> {
+    /// `typed`: when this task's terminal was typed in (`Typing`'s bursts).
+    pub fn seen(&mut self, kind: &str, text: &str, typed: &[(i64, i64)]) -> Option<Change> {
         let kind = KINDS.into_iter().find(|k| *k == kind)?;
         if !valid_text(kind, text) {
             return None;
@@ -224,9 +224,9 @@ impl Tracker {
         let (value, written) = decode(text)?;
         let ours = !kind.starts_with("saved_")
             || written.is_some_and(|at| {
-                typed
-                    .iter()
-                    .any(|t| *t <= at + TIME_SLACK_MS && at - *t <= TYPED_WINDOW_MS)
+                typed.iter().any(|(start, end)| {
+                    *start <= at + TIME_SLACK_MS && at - *end <= TYPED_WINDOW_MS
+                })
             });
         let previous = self.last.insert(kind, value.to_owned())?;
         (previous != value && ours).then(|| Change {
@@ -236,19 +236,33 @@ impl Tracker {
     }
 }
 
-/// When the task's terminal was last typed in (Unix ms, the newest 64).
+/// When the task's terminal was typed in, as bursts of keystrokes (start and end,
+/// Unix ms; a new burst after a pause of `BURST_GAP_MS`), kept for `KEPT_MS`. A
+/// burst per prompt, not an entry per key, so a `/model` typed before a long
+/// prompt is still there when the turn's end reads the saved setting.
 #[derive(Default)]
-pub struct Typing(std::collections::VecDeque<i64>);
+pub struct Typing(std::collections::VecDeque<(i64, i64)>);
+const BURST_GAP_MS: i64 = 1_000;
+const KEPT_MS: i64 = 6 * 60 * 60 * 1_000;
+const KEPT_BURSTS: usize = 4_096;
 impl Typing {
     pub fn record(&mut self, bytes: &[u8]) {
         if is_typing(bytes) {
-            if self.0.len() == 64 {
-                self.0.pop_front();
-            }
-            self.0.push_back(crate::protocol::now());
+            self.at(crate::protocol::now());
         }
     }
-    pub fn times(&mut self) -> &[i64] {
+    fn at(&mut self, now: i64) {
+        match self.0.back_mut() {
+            Some((_, end)) if now - *end < BURST_GAP_MS => *end = now.max(*end),
+            _ => self.0.push_back((now, now)),
+        }
+        while self.0.front().is_some_and(|(_, end)| now - end > KEPT_MS)
+            || self.0.len() > KEPT_BURSTS
+        {
+            self.0.pop_front();
+        }
+    }
+    pub fn bursts(&mut self) -> &[(i64, i64)] {
         self.0.make_contiguous()
     }
 }
@@ -330,31 +344,70 @@ mod tests {
         // Written by another terminal: nothing typed here shortly before it was
         // written (a prompt typed after it doesn't count), so only the baseline.
         assert_eq!(
-            tracker.seen("saved_model", "haiku@20000", &[10_000, 21_500]),
+            tracker.seen(
+                "saved_model",
+                "haiku@20000",
+                &[(10_000, 10_000), (21_500, 30_000)]
+            ),
             None
         );
         // `/model opus` typed here, then saved on its Enter.
         assert_eq!(
-            tracker.seen("saved_model", "opus@31000", &[10_000, 30_000, 30_900]),
+            tracker.seen(
+                "saved_model",
+                "opus@31000",
+                &[(10_000, 10_000), (30_000, 30_900)]
+            ),
             Some(Change {
                 field: "model",
                 value: "opus".into()
             })
         );
         // No modification time: never this task's.
-        assert_eq!(tracker.seen("saved_model", "default", &[30_000]), None);
+        assert_eq!(
+            tracker.seen("saved_model", "default", &[(30_000, 30_000)]),
+            None
+        );
         assert_eq!(
             tracker
-                .seen("saved_model", "fable@41000", &[40_000])
+                .seen("saved_model", "fable@41000", &[(40_000, 40_000)])
                 .map(|c| c.value),
             Some("fable".into())
         );
         // A time only on a saved kind; malformed values dropped.
-        assert_eq!(tracker.seen("effort", "low@41000", &[40_000]), None);
-        assert_eq!(tracker.seen("saved_model", "x@", &[40_000]), None);
+        assert_eq!(
+            tracker.seen("effort", "low@41000", &[(40_000, 40_000)]),
+            None
+        );
+        assert_eq!(tracker.seen("saved_model", "x@", &[(40_000, 40_000)]), None);
         assert_eq!(tracker.seen("other", "x", &[]), None);
         assert_eq!(tracker.seen("effort", "bad value", &[]), None);
         assert!(!is_typing(b"\x1b[I") && is_typing(b"/") && is_typing(b"\r"));
+    }
+
+    #[test]
+    fn typing_is_kept_as_bursts_so_a_long_prompt_keeps_the_model_switch() {
+        let mut typing = Typing::default();
+        // `/model` and its Enter, the file written at 1_400, then a 300-key prompt
+        // typed from 5_000.
+        for t in (1_000..=1_300).step_by(50) {
+            typing.at(t);
+        }
+        for key in 0..300 {
+            typing.at(5_000 + key * 80);
+        }
+        assert_eq!(typing.bursts(), &[(1_000, 1_300), (5_000, 28_920)]);
+        let mut tracker = Tracker::default();
+        assert_eq!(tracker.seen("saved_model", "sonnet@500", &[]), None);
+        assert_eq!(
+            tracker
+                .seen("saved_model", "opus@1400", typing.bursts())
+                .map(|c| c.value),
+            Some("opus".into())
+        );
+        // Kept for hours, then dropped.
+        typing.at(28_920 + KEPT_MS + 1);
+        assert_eq!(typing.bursts().len(), 1);
     }
 
     #[test]

@@ -818,7 +818,7 @@ fn run_owned() -> Result<()> {
                         emit(Event::Activity { observation })?
                     }
                     crate::provider::Update::Choice { kind, value } => {
-                        if let Some(change) = choices.seen(&kind, &value, typed.times()) {
+                        if let Some(change) = choices.seen(&kind, &value, typed.bursts()) {
                             emit(Event::Choice {
                                 field: change.field.into(),
                                 value: change.value,
