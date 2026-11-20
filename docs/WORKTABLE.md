@@ -535,13 +535,17 @@ waits for their word).
 0. **The terminal sprint** ([TERMINAL_SPRINT.md](TERMINAL_SPRINT.md),
    approved November 19; **[Opus 5.5 or Fable 5.2, high+]**): typing and
    output that never wait for a disk, after the user's slow SSH terminal.
-   TP0, TP1, TP3, TP4 and TP5 are on `main` (through `14e5deae`), each
-   reviewed and confirmed; TP2, TP6 and TP7 not built (the numbers, in the
-   sprint's Status); TP8 waits for a Release report. Left: the closing
-   gates (Linux tier with a 12 GB VM plus the two new suites, `verify.sh
-   runtime` and `app`; `build/TPGates/`), then add `test_runtime_health.py`
-   and `test_output_ring.py` to `scripts/linux/suites.txt` if they passed
-   there. `server.rs` is at 3,303 of 3,310 lines: split before adding.
+   **Done** (`7e51226d`): TP0, TP1, TP3, TP4, TP5 and their repairs, each
+   reviewed and confirmed (the closing gates' partial runs found two more,
+   repaired: the client's reader on its own thread, held input for agents
+   reading slowly); TP2, TP6, TP7 not built (the sprint's Status); TP8
+   waits for a Release report. The full regression (runtime, app, Linux
+   tiers) was stopped at the user's word ("why is this taking so long")
+   and runs with the next release candidate, as AGENTS.md's release
+   checkpoint: add `test_runtime_health.py` and `test_output_ring.py` to
+   `scripts/linux/suites.txt` once they pass there (they passed in the one
+   Linux run that reached them). `server.rs` is at 3,303 of 3,310 lines and
+   `RuntimeClient.swift` at its 1,000: split before adding.
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
    Status): every agent ticket is on `main` (PL18 complete with PL18b and
    PL18c, November 19); visual and keyboard acceptance of PL18–PL20 is the

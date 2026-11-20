@@ -684,6 +684,12 @@ Git (2.56 on the runner) first on PATH, so only code naming
   fds and environment), a hitch in that task's echo on a host with many
   processes; moving them to a thread keeps Stop's look before any signal
   (PL22) and the main thread the only emitter.
+- Seen under load in the terminal sprint's partial closing gates
+  (November 20), passing when run alone: `test_store_hosts.sh`'s task-box
+  case ("A host's task start reached this Mac or failed": it also fails on
+  any `store.runtimeError` during the run); `measure_terminal_path.sh`'s
+  64 KiB page p50 2.66 ms against its 2 ms bar (1.48 ms alone);
+  `test_workspace_commit.py`'s signed commit ("Git inspection timed out").
 - TP4 input repair minors (`a2973b5a`): `PendingInput` counts bytes, so
   empty `session.input` chunks (the app sends none) queue without bound for
   an agent that isn't reading; a Ctrl-C waits behind up to 1 MiB of input

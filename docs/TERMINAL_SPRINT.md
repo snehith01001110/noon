@@ -10,7 +10,7 @@ same link was fine; locally Noon is fine. Approved by the user the same day
 **Executor and reviewer: [Opus 5.5 or Fable 5.2, high+]**, each ticket
 reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
 
-## Status (updated November 19)
+## Status (updated November 20: done; the full regression runs with the next release)
 
 - **TP0** (measure and reproduce): `runtime.health`, the slow-commit test
   hook, `scripts/measure_remote_echo.py`; the "Today" column below is
