@@ -204,7 +204,10 @@ public final class RuntimeClient: @unchecked Sendable {
     }
 
     private func read(_ handle: FileHandle, isDiagnostic: Bool) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        // TP5 repair: a thread of its own, which blocks in read(2) for the client's
+        // life. A GCD worker blocked there is one fewer for the pool replies are
+        // decoded on, and many clients at once (the test suite) took them all.
+        let reader = Thread { [weak self] in
             var buffer = [UInt8](repeating: 0, count: 8192)
             while true {
                 let count = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)
@@ -230,6 +233,9 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
             }
         }
+        reader.name = isDiagnostic ? "dev.atlas.runtime.read.log" : "dev.atlas.runtime.read"
+        reader.qualityOfService = isDiagnostic ? .utility : .userInitiated
+        reader.start()
     }
     /// SP2: frames only. Each reply's `id` comes from its first bytes (a full envelope
     /// decode for an older runtime); its lanes are released here and its frame handed,
