@@ -617,6 +617,15 @@ Git (2.56 on the runner) first on PATH, so only code naming
   SwiftUI saves the window's state before quit runs (or after a crash),
   the next launch opens it the size of the display; fn-F and the green
   button's hover menu may use macOS's own full screen (unconfirmed).
+- TP0 (November 20): `listen::tests::a_stale_socket_is_replaced_and_a_live_one_refused`
+  failed once in `cargo test` ("another Noon runtime answers on …/control.sock"
+  right after the stale listener was dropped) and passed in four reruns; not
+  investigated. `scripts/measure_remote_echo.py`'s survivor check runs
+  `pgrep` right after `pkill -KILL`, so a process still exiting could end a
+  run (review minor; retry for up to 1 s).
+- `main` fails `verify.sh fast`'s size check since `f189a6cd` (another task):
+  `Atlas/Models/AtlasStore.swift` is 1,005 lines against its 1,000 limit.
+  Split it (N9); until then the fast tier stops at that check.
 
 ## Notes for the next tickets
 
