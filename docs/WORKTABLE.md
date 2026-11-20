@@ -30,6 +30,20 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **One name for a task and its agent, no numbers** (the user's request,
+  November 19): a task and its agent go by the task's name everywhere (your
+  Rename…, else the title the agent gives its conversation, else the
+  instruction's first line); one Rename… (row, actions menu, token, the
+  header's name); no "Agent N" or slot number anywhere (the slot is only the
+  colour); other agents are told “<name>” (Codex); a name given to an agent
+  before is carried to its task once. Core 702, runtime unit, agent facts,
+  coordination, fast, app and private Debug exit 0 (`build/OneName/`); one
+  fresh review found four majors (the old-name carry-over lost names; a
+  harness and checklist rows left stale), repaired and confirmed.
+  `test_store_hosts.sh` doesn't link since SK3/AL1 (FOLLOW_UPS), so the
+  carry-over's harness checks weren't run. Acceptance is the user's
+  (checklist, "One name for a task and its agent"). Fable 5.2 then Opus 5.5
+  (untagged; session metadata).
 - **The task box's Model, Mode and Effort picks stick** (the user's report,
   November 19: "the model and effort selection isn't working as expected"):
   the agent menu wrote back a copy read when the box was drawn and nothing
@@ -542,6 +556,10 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 ## Waiting on the user
 
+
+- **One name per task, acceptance:** from Play, the checklist's "One name
+  for a task and its agent" row: no "Agent N" anywhere, Rename… changes the
+  name everywhere, empty goes back to the agent's own title.
 
 In the order that unblocks the most:
 
