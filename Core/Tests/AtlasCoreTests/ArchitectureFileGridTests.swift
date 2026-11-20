@@ -349,6 +349,18 @@ private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLay
     #expect(P.mark(in: slot) == GraphRect(origin: GraphPoint(x: 100, y: 43), size: GraphSize(width: 16, height: 16)))
     let narrow = GraphRect(origin: GraphPoint(x: 100, y: 40), size: GraphSize(width: 10, height: 6))
     #expect(P.mark(in: narrow).center == narrow.center && P.mark(in: narrow).size == GraphSize(width: 16, height: 16))
+    // Review: past 100 % a tag stays on its system's edge, as at 100 % (13 pt above, 9 below),
+    // however tall the zoom makes its slot; at or under 100 % it is the slot.
+    let edge = 300.0
+    for scale in [0.95, 1, 4, 16] {
+        let grown = GraphRect(origin: GraphPoint(x: 10, y: edge - P.rise * scale), size: GraphSize(width: 80 * scale, height: P.height * scale))
+        let tag = P.tag(in: grown, scale: scale), drawn = P.tagScale(scale)
+        #expect(tag.minY == edge - P.rise * drawn && tag.size.height == P.height * drawn && tag.size.width == grown.size.width && tag.minX == 10, "\(scale)")
+        if scale <= 1 { #expect(tag == grown, "\(scale)") }
+    }
+    // N3: on a tile a mark takes the pointer no wider than the tile, 6 pt at least.
+    #expect(P.markHit(tileSide: nil) == nil)
+    #expect(P.markHit(tileSide: 4) == 6 && P.markHit(tileSide: 10) == 10 && P.markHit(tileSide: 40) == 16)
 }
 
 /// MZ9: far out, each agent is a 16 pt mark on the box it works in; agents close

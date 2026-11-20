@@ -267,6 +267,11 @@ extension WorkspaceCanvasView {
                                             at: layout.viewPoint(from: (token.host ?? token.placed.rect).center))
         })
         var rects = compact.dots.mapValues { CGRect(x: $0.minX, y: $0.minY, width: $0.size.width, height: $0.size.height) }
+        // N3: on a tile, the mark takes the pointer no wider than the tile.
+        var hits: [String: Double] = [:]
+        for token in gathered where token.tilePitch != nil {
+            hits[token.session.id] = ArchitectureTokenPlacement.markHit(tileSide: token.host.map { $0.size.width * layout.scale })
+        }
         var tags: Set<String> = []
         for token in agents.tokens where !(far || token.tilePitch != nil) {
             let origin = layout.viewPoint(from: token.placed.rect.origin)
@@ -274,14 +279,15 @@ extension WorkspaceCanvasView {
                                                                  height: token.placed.rect.size.height * layout.scale))
             let rect: GraphRect
             if ArchitectureTokenPlacement.form(scale: least, slotWidth: slot.size.width) == .tag {
-                rect = slot
+                // On its system's edge as at 100 %, not on the growing slot's middle (review).
+                rect = ArchitectureTokenPlacement.tag(in: slot, scale: layout.scale)
                 tags.insert(token.session.id)
             } else {
                 rect = ArchitectureTokenPlacement.mark(in: slot)
             }
             rects[token.session.id] = CGRect(x: rect.minX, y: rect.minY, width: rect.size.width, height: rect.size.height)
         }
-        return TokenPlaces(rects: rects, tags: tags, more: compact.more, tagScale: ArchitectureTokenPlacement.tagScale(layout.scale))
+        return TokenPlaces(rects: rects, tags: tags, hits: hits, more: compact.more, tagScale: ArchitectureTokenPlacement.tagScale(layout.scale))
     }
 
     /// Starts a trail for each agent that a live touch moved to another system in the
@@ -299,12 +305,15 @@ extension WorkspaceCanvasView {
     }
 }
 
-/// Each token's place on screen (`tokenPlaces`): its mark's own square, or the slot its
-/// tag is drawn in (from its leading end); a token past a row's four has none.
+/// Each token's place on screen (`tokenPlaces`): its mark's own square, or its tag's
+/// (as tall as the tag, on its system's edge, as wide as its slot: the tag hugs what it
+/// says from the leading end); a token past a row's four has none.
 struct TokenPlaces {
     let rects: [String: CGRect]
     /// The tokens drawn as tags; every other placed token is a mark.
     let tags: Set<String>
+    /// On a whole-map tile, the side of its mark that takes the pointer.
+    let hits: [String: Double]
     let more: [ArchitectureTokenPlacement.Compact.More]
     /// The tags' drawn scale (`ArchitectureTokenPlacement.tagScale`).
     let tagScale: Double

@@ -147,6 +147,9 @@ struct AgentTokenView: View {
     let form: ArchitectureTokenPlacement.Form
     /// The tag's slot width on screen: the most it may take.
     let room: Double
+    /// On a whole-map tile, the mark's side that takes the pointer
+    /// (`ArchitectureTokenPlacement.markHit`); nil: the whole mark.
+    var hit: Double? = nil
     /// The agent's newest touch while it stands where that file is; nil when it stands
     /// at its selected system or beside the project before any activity.
     let touch: ArchitectureTouch?
@@ -203,9 +206,10 @@ struct AgentTokenView: View {
     @ViewBuilder private var label: some View {
         switch form {
         case .mark:
-            // Only the mark takes the pointer: on a tile its neighbours keep theirs (N3).
+            // Only the mark takes the pointer, and on a tile no more than the tile: its
+            // neighbours keep theirs (N3).
             AgentMapMark(slot: identity?.slot, busy: busy, selected: selected, alert: agentAlert(session))
-                .contentShape(Circle())
+                .contentShape(Circle().inset(by: max(0, (ArchitectureTokenPlacement.dot - (hit ?? ArchitectureTokenPlacement.dot)) / 2)))
         case .tag: tag
         }
     }

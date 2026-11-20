@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From the map tokens' review (November 20): during a zoom-in glide a tag's
+  frame already has its end slot's width, so two tags on one system can
+  overlap until the glide ends; and since an agent on a whole-map tile is
+  always a mark, a fifth agent on one file is only counted ("+N", no token,
+  card, click or VoiceOver element) at every zoom, not only far out.
+
 - **From the blog's research (November 20; the user: "If you find that
   whatever we have implemented in Atlas can actually be improved, then make
   a note of this, and we will improve it").** Candidates, none ticketed,

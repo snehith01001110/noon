@@ -350,28 +350,7 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 let places = tokenPlaces(agents, layout: layout, smallest: camera.map { min($0.from.scale, $0.to.scale) }) // MZ9
-                ForEach(agents.tokens) { token in
-                    if let at = places.rects[token.session.id] {
-                    let rect = token.placed.rect, form = places.form(token.session.id)
-                    AgentTokenView(session: token.session, identity: store.agent(token.session.id), form: form, room: at.width,
-                                   touch: token.presence?.touch,
-                                   live: token.presence?.live ?? false, busy: store.isBusy(token.session),
-                                   place: token.place, scale: places.tagScale,
-                                   selected: token.session.id == store.selectedLiveSessionID,
-                                   open: { openTask(token.session) },
-                                   showChanges: { showChanges(token.session) },
-                                   rename: { store.taskRenameRequest = token.session.id },
-                                   hover: { inside in tokenHovered(token.session.id, inside) },
-                                   pan: { delta in setViewport(viewport.panned(by: delta)) })
-                        .frame(width: at.width, height: at.height, alignment: .leading)
-                        // Marks and tags keep their size on screen through a camera move.
-                        .modifier(KeepsScreenSize(camera: camera, viewSize: viewSize, anchor: form == .tag ? .leading : .center))
-                        .offset(x: at.minX, y: at.minY)
-                        // A live move springs; pans and zooms (the same world rect) don't, and a
-                        // new scene is a new token (its ID includes the scene).
-                        .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
-                    }
-                }
+                agentTokenLayer(agents, places, camera: camera, viewSize: viewSize)
                 AgentDotCounts(more: places.more, camera: camera, viewSize: viewSize)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
@@ -959,6 +938,33 @@ struct WorkspaceCanvasView: View {
             let summary = await Task.detached(priority: .userInitiated) { projection.hoverSummary(edge: edge, in: scene) }.value
             guard !Task.isCancelled, self.hover == hover else { return }
             edgeCard = EdgeHoverCard(projectID: hover.projectID, edgeID: id, summary: summary, point: pointer.point)
+        }
+    }
+
+    /// The agents' tokens on the map, each at its place (`tokenPlaces`): its own function,
+    /// so the map's body stays within what the compiler type-checks in time.
+    private func agentTokenLayer(_ agents: AgentTokens, _ places: TokenPlaces, camera: CameraMove?, viewSize: GraphSize) -> some View {
+        ForEach(agents.tokens) { token in
+            if let at = places.rects[token.session.id] {
+            let rect = token.placed.rect, form = places.form(token.session.id)
+            AgentTokenView(session: token.session, identity: store.agent(token.session.id), form: form, room: at.width,
+                           hit: places.hits[token.session.id], touch: token.presence?.touch,
+                           live: token.presence?.live ?? false, busy: store.isBusy(token.session),
+                           place: token.place, scale: places.tagScale,
+                           selected: token.session.id == store.selectedLiveSessionID,
+                           open: { openTask(token.session) },
+                           showChanges: { showChanges(token.session) },
+                           rename: { store.taskRenameRequest = token.session.id },
+                           hover: { inside in tokenHovered(token.session.id, inside) },
+                           pan: { delta in setViewport(viewport.panned(by: delta)) })
+                .frame(width: at.width, height: at.height, alignment: .leading)
+                // Marks and tags keep their size on screen through a camera move.
+                .modifier(KeepsScreenSize(camera: camera, viewSize: viewSize, anchor: form == .tag ? .leading : .center))
+                .offset(x: at.minX, y: at.minY)
+                // A live move springs; pans and zooms (the same world rect) don't, and a
+                // new scene is a new token (its ID includes the scene).
+                .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
+            }
         }
     }
 

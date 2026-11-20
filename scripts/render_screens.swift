@@ -246,8 +246,9 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                         .frame(width: dot.size.width, height: dot.size.height).offset(x: dot.minX, y: dot.minY)
                 } else if !far, let slotRect = placed.tokens[session.id].map({ screen($0.rect) }) {
                     let form = P.form(scale: z, slotWidth: slotRect.width)
-                    let r = form == .tag ? slotRect : { let m = P.mark(in: GraphRect(origin: GraphPoint(x: slotRect.minX, y: slotRect.minY),
-                        size: GraphSize(width: slotRect.width, height: slotRect.height))); return CGRect(x: m.minX, y: m.minY, width: m.size.width, height: m.size.height) }()
+                    let g = GraphRect(origin: GraphPoint(x: slotRect.minX, y: slotRect.minY), size: GraphSize(width: slotRect.width, height: slotRect.height))
+                    let m = form == .tag ? P.tag(in: g, scale: z) : P.mark(in: g)
+                    let r = CGRect(x: m.minX, y: m.minY, width: m.size.width, height: m.size.height)
                     token(session, slot: slot, form: form, room: slotRect.width, scale: P.tagScale(z), busy: busy)
                         .frame(width: r.width, height: r.height, alignment: .leading).offset(x: r.minX, y: r.minY)
                 }

@@ -109,6 +109,22 @@ public enum ArchitectureTokenPlacement {
         return GraphRect(origin: GraphPoint(x: x, y: slot.center.y - dot / 2), size: GraphSize(width: dot, height: dot))
     }
 
+    /// A tag in its slot at `scale` (the slot on screen, `height` × `scale` tall, `rise` × `scale`
+    /// of it above its system's top edge): the slot's width (the most the tag takes),
+    /// `height` × `tagScale` tall, straddling the edge as at 100 %. Past 100 % it stays on the
+    /// edge instead of floating on the growing slot's middle, and its card opens beside it.
+    public static func tag(in slot: GraphRect, scale: Double) -> GraphRect {
+        let drawn = tagScale(scale), edge = slot.minY + rise * scale
+        return GraphRect(origin: GraphPoint(x: slot.minX, y: edge - rise * drawn), size: GraphSize(width: slot.size.width, height: height * drawn))
+    }
+
+    /// A mark's side that takes the pointer on a whole-map tile `tileSide` points wide on
+    /// screen: no wider than the tile, so its neighbours keep their clicks (N3), and at least
+    /// 6 points; nil elsewhere (the whole mark).
+    public static func markHit(tileSide: Double?) -> Double? {
+        tileSide.map { min(dot, max(6, $0)) }
+    }
+
     // MARK: Compact marks (MZ9)
 
     /// MZ9: below this capsule height on screen every agent is a mark on the middle of
