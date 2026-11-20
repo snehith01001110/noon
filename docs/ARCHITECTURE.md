@@ -488,7 +488,8 @@ page of agent output costs the main actor about 1.5 ms (`-O`,
 `measure_terminal_path.sh`).
 
 Typed and pasted input is queued (64 KiB at most) and sent in chunks of up
-to 4 KiB, with up to two `session.input` requests awaiting their answer. The
+to 4 KiB, with up to eight `session.input` requests awaiting their answer
+(TP5; two before). The
 JSON and base64 are made on `TerminalTransportActor`, off the main actor;
 chunks are handed over one at a time, each after the previous is on its
 way (`RuntimeReply.sent()`), through `RuntimeClient.submit`, which encodes
@@ -496,7 +497,7 @@ requests on the client's serial encoding queue, admits them on its serial
 state queue and writes them through its one serial write queue, each in that
 order, so the runtime receives them, and writes them to the agent's
 terminal, in the order typed. Input sits outside the client's 32-request
-bound (the terminal bounds it at two in flight); a chunk refused before it
+bound (the terminal bounds it at eight in flight); a chunk refused before it
 was sent (`sent()` false, code `not_sent` or `pending`) goes back in front
 of the queue and input pauses 100 ms before trying again, so a later chunk
 never goes without it (SP2, from SP1's review).

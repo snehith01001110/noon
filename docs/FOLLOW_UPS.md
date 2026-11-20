@@ -626,6 +626,11 @@ Git (2.56 on the runner) first on PATH, so only code naming
 - TP3 (November 20): `review::tests::a_commits_filter_attributes_read_the_same_without_check_attr_source`
   timed out once ("Git inspection timed out") during `verify.sh fast`'s
   parallel `cargo test` and passed in four reruns; not investigated.
+- TP5 left: SwiftTerm draws an echo at once only within 150 ms of a key
+  (`interactiveInputDisplayWindowNs`, a constant in the vendored library);
+  past a 150 ms round trip each echo waits the 16.7 ms display tick. Making
+  it adapt means a recorded vendor patch. Performance reports don't split
+  typing numbers by computer (local vs SSH) yet.
 - TP3 review minors (`0a47bdc8`): `shutdown()` saves each running task as
   `stopping` without writing the journal's batch first, so a task's last
   hook records (its final 200 ms) can follow that record; one

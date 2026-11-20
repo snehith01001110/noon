@@ -446,12 +446,13 @@ struct TerminalPresentationTests {
         let (window, host) = visibleHost(); defer { window.close() }
         let value = registry.presentation(identity: transport, transport: transport, sessionID: "paste-exit", state: .running)
         host.bind(value)
-        value.send(source: value.terminalView, data: Array(String(repeating: "x", count: 12_000).utf8)[...])
+        // More than `inputsInFlight` chunks of 4 KiB (TP5: eight), so a batch is left.
+        value.send(source: value.terminalView, data: Array(String(repeating: "x", count: 40_000).utf8)[...])
         try await Task.sleep(for: .milliseconds(30))
         value.update(state: .exited)
         try await eventually { !transport.inputs.isEmpty }
         try await Task.sleep(for: .milliseconds(200))
-        // The chunks already on their way when it exited (SP1: two), and no later batch.
+        // The chunks already on their way when it exited (SP1, TP5: eight), and no later batch.
         #expect(transport.inputs.count == TerminalPresentation.inputsInFlight)
         #expect(transport.inputs.allSatisfy { $0.count == 4096 })
     }
@@ -561,7 +562,7 @@ struct TerminalPresentationTests {
         #expect(transport.cursors.dropFirst().allSatisfy { $0 == 8 })
     }
 
-    // SP1: two `session.input` requests in flight never reorder keys.
+    // SP1, TP5: `session.input` requests in flight (eight) never reorder keys.
     @Test func tenThousandKeystrokesArriveInOrderWithTwoInputsInFlight() async throws {
         let transport = FixtureTransport(); transport.randomInputDelay = true
         let registry = TerminalRegistry(); defer { registry.dispose() }

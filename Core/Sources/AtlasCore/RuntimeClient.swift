@@ -4,8 +4,9 @@ import Darwin
 /// Thread safety: every mutable property is confined to `queue`. Pipe reads/writes use
 /// separate queues so backpressure cannot block request deadlines or the main actor.
 public final class RuntimeClient: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "dev.atlas.runtime.state")
-    private let writes = DispatchQueue(label: "dev.atlas.runtime.writes")
+    // TP5: a keystroke and its echo pass through these; user-initiated, as the decoding is.
+    private let queue = DispatchQueue(label: "dev.atlas.runtime.state", qos: .userInitiated)
+    private let writes = DispatchQueue(label: "dev.atlas.runtime.writes", qos: .userInitiated)
     /// SP2: requests are JSON-encoded here, in submission order, never on the caller
     /// (often the main actor); not on `writes`, whose blocked write would hold back admission and timeouts.
     private let encoding = DispatchQueue(label: "dev.atlas.runtime.encode", qos: .userInitiated)
@@ -203,7 +204,7 @@ public final class RuntimeClient: @unchecked Sendable {
     }
 
     private func read(_ handle: FileHandle, isDiagnostic: Bool) {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var buffer = [UInt8](repeating: 0, count: 8192)
             while true {
                 let count = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)

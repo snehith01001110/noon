@@ -34,6 +34,13 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
   collapse); synced commits 0.6/s, relaxed 8.8/s (`build/TP3/`). TP2 next:
   TP3's numbers leave little for it (the loop's commits are relaxed and
   few); measure before building it.
+- **TP5** (the app's side of a key): up to eight `session.input` requests
+  in flight (two before), so a fast typist's later keys don't wait a round
+  trip; the reply reader and the client's state and write queues at
+  user-initiated priority; a page decoded off the main actor and handed to
+  it once. Not done: SwiftTerm's 150 ms "draw at once" window (a vendored
+  constant, at most a frame's delay when the round trip is longer) and
+  performance reports split by computer (FOLLOW_UPS).
 
 ## For the executor: how to work these tickets
 

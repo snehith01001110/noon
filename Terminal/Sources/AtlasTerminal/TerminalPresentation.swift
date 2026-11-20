@@ -66,15 +66,17 @@ final class RuntimeTerminalTransport: TerminalTransport {
         if waits == nil { waits = await client.supportsOutputWait() }
         return waits == true ? Self.outputWait : nil
     }
-    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+    /// TP5: off the main actor from request to decoded chunks, so a page reaches the
+    /// output loop with one hop to the main actor, not two.
+    nonisolated func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
         var params: [String: JSONValue] = ["id": .string(sessionID), "after": .number(Double(after))]
         if let wait { params["wait_ms"] = .number(Double(wait.components.seconds * 1000)) }
         // A held reply is never late: the client's timeout runs from the request, past the wait.
         // SP2: the page is decoded straight into its type on the client's decoding queue.
         let page = try await client.request("session.output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0),
                                             as: OutputPage.self)
-        // The chunks' base64 too, off the main actor: a full page of busy output is about 1 ms per read.
-        return try await Task.detached(priority: .userInitiated) { try TerminalOutputPage(page) }.value
+        // The chunks' base64 too: a full page of busy output is about 1 ms per read.
+        return try TerminalOutputPage(page)
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
         let reply = await sender.submit("session.input", sessionID: sessionID, bytes: bytes)
@@ -131,8 +133,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// SP1: `submitted` once a chunk holding it is on its way.
     private var keystroke: (start: ContinuousClock.Instant, submitted: Bool, sent: ContinuousClock.Instant?)?
     private var sentSize: Size?
-    /// `session.input` requests on their way at once (SP1).
-    static let inputsInFlight = 2
+    /// `session.input` requests on their way at once (SP1). TP5: eight, not two, so a
+    /// fast typist's third key over a slow link leaves at once instead of a round trip
+    /// later; order is kept by submitting one chunk at a time (below), and the runtime's
+    /// control queue for a task holds 32.
+    static let inputsInFlight = 8
     /// SP2: how long input pauses after a chunk was refused before sending.
     static let inputRetryDelay: Duration = .milliseconds(100)
     private struct Size: Equatable { let columns: Int; let rows: Int }
