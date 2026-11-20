@@ -190,7 +190,7 @@ private struct RailStandIn: View {
     let changedStore = fixture.store.publishes - store, changedContent = counter("body.ContentView") - content
     try check(changedStore == 1, "a changed snapshot published the store \(changedStore)× (want exactly 1)")
     try check(changedContent == 1, "a changed snapshot: body.ContentView +\(changedContent) (want 1: the change shows)")
-    try check(fixture.store.drafts.count == 1 && fixture.store.agents["t01"]?.name == "Builder", "the batch's values landed")
+    try check(fixture.store.drafts.count == 1 && fixture.store.agents == renamed, "the batch's values landed")
     print("changed snapshot (draft, agent name, a task ended): store publishes \(changedStore), body.ContentView +\(changedContent)")
 
     // 3. Outside a batch: one change publishes once; an equal assignment not at all.
