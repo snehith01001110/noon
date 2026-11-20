@@ -214,13 +214,6 @@ map tickets.
   then nil, so Back, the new task's default and Go to File act as for All
   projects until the computer reports. Locate on Map now adds the task's
   project to the map instead of switching to it (the ticket's step).
-- From the November 10 runtime validation (nonfatal warnings; product
-  source unchanged; `RuntimeClient.send`'s mutable capture fixed November
-  20): restart fixtures in
-  `test_repository_renumbering.py` and `test_codegraph_job.py` also report
-  unclosed pipe `ResourceWarning`s; close the old client's streams when
-  replacing it. Both suites pass; evidence in
-  `build/Resume-20261110/verify-runtime-repaired.log`.
 - From SP6's review (November 10): a `tools.check` probe still
   running when the runtime exits isn't killed by it (bounded by the probe's
   2 s deadline); while the login shell is still read, an agent whose

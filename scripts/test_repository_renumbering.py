@@ -44,6 +44,7 @@ class RenumberingTests(unittest.TestCase):
         if kill:
             self.client.process.kill()
             self.client.process.wait(timeout=5)
+            self.client.close()  # its pipes (the process is gone)
         else:
             self.client.close()
         self.assertGreater(self.renumber(), 2)

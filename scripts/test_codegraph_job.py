@@ -565,6 +565,7 @@ class CodegraphJobTests(unittest.TestCase):
         [pid] = self.wait_for(self.indexers, message='the indexer')
         os.kill(self.client.process.pid, signal.SIGKILL)
         self.client.process.wait()
+        self.client.close()  # its pipes (the process is gone)
         self.wait_for(lambda: not self.alive(pid), timeout=5, message='the indexer to exit')
         self.client = runtime.Client(self.directory)
         self.client.call('hello')
