@@ -16,6 +16,8 @@ struct AtlasApp: App {
                 .atlasStore(store)
                 // SP7: the window's one clock for the pulses, trails and relative times.
                 .background(PulseClockDriver().frame(width: 0, height: 0))
+                // Full screen around the camera, when chosen in Settings.
+                .background(NotchFullScreenAnchor().frame(width: 0, height: 0))
                 .onAppear { delegate.store = store }
                 .modifier(AtlasNotificationNavigation(store: store))
                 .preferredColorScheme(.dark)
@@ -344,6 +346,8 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // The window's own frame is the one saved for next launch.
+        NotchFullScreen.shared.exit()
         PerformanceRecording.shared.writeOnQuit(store?.performanceContext)
     }
 

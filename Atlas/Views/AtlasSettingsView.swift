@@ -109,10 +109,17 @@ private struct AppearanceSettings: View {
     let store: AtlasStore?
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
     @AppStorage("noon.changes.sideBySide") private var sideBySide = false
+    @AppStorage(NotchFullScreen.settingKey) private var aroundCamera = false
 
     var body: some View {
         SettingsForm {
             if let store { CodeFontSection(store: store) }
+            Section("Window") {
+                Toggle(isOn: $aroundCamera) {
+                    Text("Use the area beside the camera in full screen")
+                    SettingNote("On displays with a notch. Noon then stays on the current desktop instead of a Space of its own.")
+                }
+            }
             Section("Files and changes") {
                 Toggle("Wrap long lines", isOn: $wraps)
                 Toggle(isOn: $sideBySide) {
