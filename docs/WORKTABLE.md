@@ -66,6 +66,16 @@ below pass. No readiness percentage or date.
   minor in FOLLOW_UPS). Reaches the work laptop only in a release.
   Opus 5.5 / high (untagged; session metadata).
 
+- **Follow-ups cleared, November 20** (each with its checks in
+  `build/<name>/exits.txt`; reviews for code changes, no blockers or majors
+  left): `test_store_hosts.sh` links again and runs in `verify.sh app`
+  (StoreHosts; the one-name carry-over's checks ran, pass); `test_mcp.py`
+  and `test_task_copies.py` updated to one name per task; `noon_status`
+  keeps its answer when a copy can't be read, and the long-path note names
+  the task's own workspace (XP10Minors); `RuntimeClient.send` captures its
+  frame immutably (FrameCapture); two fixtures close a killed client's
+  pipes (ResourceWarnings); `>& file` names its file, `>&2-` doesn't
+  (BothStreams; the review's major repaired and confirmed). Opus 5.5.
 - **XP11's follow-up: shell edits are told** (`1be04fd8` and its review
   edit): a subshell or `$(…)` no longer drops a shell command's earlier
   writes (`(cd api && node server.js) &` after `sed -i` did), and a shell
