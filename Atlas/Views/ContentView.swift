@@ -567,7 +567,7 @@ private struct QuickTaskComposer: View {
                 Divider()
                 Menu("Model: \(options.model ?? "Agent's default")") {
                     ForEach([nil] + AgentOptions.modelAliases(agent: agent).map(Optional.some), id: \.self) { model in
-                        Button { var next = options; next.model = model; store.rememberAgentOptions(next, projectID: key, agent: agent) } label: {
+                        Button { store.updateAgentOptions(projectID: key, agent: agent) { $0.model = model } } label: {
                             if model == options.model { Label(model ?? "Agent's default", systemImage: "checkmark") } else { Text(model ?? "Agent's default") }
                         }
                     }
@@ -575,7 +575,7 @@ private struct QuickTaskComposer: View {
                 }
                 Menu("Mode: \(options.mode?.label ?? "Agent's default")") {
                     ForEach([nil] + AgentMode.allCases.map(Optional.some), id: \.self) { mode in
-                        Button { var next = options; next.mode = mode; store.rememberAgentOptions(next, projectID: key, agent: agent) } label: {
+                        Button { store.updateAgentOptions(projectID: key, agent: agent) { $0.mode = mode } } label: {
                             if mode == options.mode { Label(mode?.label ?? "Agent's default", systemImage: "checkmark") } else { Text(mode?.label ?? "Agent's default") }
                         }
                     }
@@ -583,7 +583,7 @@ private struct QuickTaskComposer: View {
                 // EF1: the agent's reasoning effort, remembered with the model and mode.
                 Menu("Effort: \(options.effort ?? "Agent's default")") {
                     ForEach([nil] + AgentOptions.effortLevels(agent: agent).map(Optional.some), id: \.self) { effort in
-                        Button { var next = options; next.effort = effort; store.rememberAgentOptions(next, projectID: key, agent: agent) } label: {
+                        Button { store.updateAgentOptions(projectID: key, agent: agent) { $0.effort = effort } } label: {
                             if effort == options.effort { Label(effort ?? "Agent's default", systemImage: "checkmark") } else { Text(effort ?? "Agent's default") }
                         }
                     }

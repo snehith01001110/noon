@@ -24,6 +24,16 @@ import Foundation
         let key = AgentOptions.key(project: projectID, agent: agent)
         if options.isDefault { UserDefaults.standard.removeObject(forKey: key) }
         else if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data, forKey: key) }
+        // The composer's agent menu reads these on each draw; nothing else it observes
+        // changes on a pick, so without this its labels and checkmarks stayed stale.
+        objectWillChange.send()
+    }
+    /// The composer's menu: one choice changed on what is stored now, never on a copy
+    /// read when the menu was drawn (that copy undid the previous pick).
+    func updateAgentOptions(projectID: String, agent: String, _ change: (inout AgentOptions) -> Void) {
+        var options = agentOptions(projectID: projectID, agent: agent)
+        change(&options)
+        rememberAgentOptions(options, projectID: projectID, agent: agent)
     }
 
     func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
