@@ -21,8 +21,6 @@ struct AtlasSettingsView: View {
     /// (Noon's read-only MCP tools). Read when a task starts; a running task
     /// keeps what it started with.
     static let agentToolsKey = "noon.agentTools"
-    /// Whether Noon's item shows in the menu bar.
-    static let menuBarKey = "noon.menuBarExtra"
 
     /// The switch as a task starts: on unless turned off.
     static var agentToolsOn: Bool {
@@ -67,16 +65,12 @@ private struct SettingNote: View {
 
 private struct GeneralSettings: View {
     let updater: AppUpdater?
-    @AppStorage(AtlasSettingsView.menuBarKey) private var menuBar = true
     @AppStorage(AtlasSettingsView.agentToolsKey) private var agentTools = true
     /// AL1: whether a tile an agent stands on shows its connections.
     @AppStorage(MapAgentLines.settingKey) private var agentFileLines = true
 
     var body: some View {
         SettingsForm {
-            Section {
-                Toggle("Show Noon in the menu bar", isOn: $menuBar)
-            }
             Section("Agents") {
                 Toggle(isOn: $agentTools) {
                     Text("Let agents see other tasks")

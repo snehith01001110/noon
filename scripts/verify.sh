@@ -53,6 +53,8 @@ if runs fast; then
   python3 scripts/check_plurals.py
   # SP4b: a view reading a sub-model through the store observes it (no forwards).
   python3 scripts/check_store_observers.py
+  # 0.4.2's launch freeze: the app's scenes never observe user defaults.
+  python3 scripts/check_app_scenes.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace

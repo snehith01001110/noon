@@ -9,7 +9,6 @@ struct AtlasApp: App {
     @StateObject private var store = AtlasStore()
     @StateObject private var updater = AppUpdater()
     @ObservedObject private var performance = PerformanceRecording.shared
-    @AppStorage(AtlasSettingsView.menuBarKey) private var showsMenuBarItem = true
 
     var body: some Scene {
         Window("Noon", id: "atlas") {
@@ -91,7 +90,10 @@ struct AtlasApp: App {
                 .preferredColorScheme(.dark)
         }
 
-        MenuBarExtra("Noon", systemImage: "square.stack.3d.up", isInserted: $showsMenuBarItem) {
+        // Always inserted, never bound: SwiftUI writes the item's visibility back through an
+        // `isInserted` binding on every scene update, so a binding that invalidates the app
+        // (0.4.2's `@AppStorage`) re-ran the scenes forever (0.4.2's freeze at launch).
+        MenuBarExtra("Noon", systemImage: "square.stack.3d.up") {
             AtlasMenu()
                 .atlasStore(store)
         }
