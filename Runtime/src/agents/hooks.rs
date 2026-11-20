@@ -533,13 +533,15 @@ pub fn own(moment: Option<Moment>) -> Option<Moment> {
 }
 
 /// XP10: Claude Code's moment for files in one of the task's copies: a file
-/// tool's read or search, or an edit about to happen (the first copy named).
+/// tool's read or search, or an edit about to happen (the first copy named),
+/// a shell command's included.
 pub fn claude_copy_moment(value: &Value, copies: &[crate::place::CopySpec]) -> Option<Moment> {
     let cwd = value["cwd"].as_str().map(Path::new);
     let tool = value["tool_name"].as_str().unwrap_or("");
     let keys: &[&str] = match (value["hook_event_name"].as_str()?, tool) {
         ("PostToolUse", "Read" | "Grep" | "Glob") => &["file_path", "path"],
         ("PreToolUse", "Edit" | "Write" | "MultiEdit") => &["file_path"],
+        ("PreToolUse", "Bash") => return shell_copy_moment(&value["tool_input"], cwd, copies),
         _ => return None,
     };
     let paths: Vec<&str> = keys
@@ -547,6 +549,18 @@ pub fn claude_copy_moment(value: &Value, copies: &[crate::place::CopySpec]) -> O
         .filter_map(|k| value["tool_input"][*k].as_str())
         .collect();
     in_copies(copies, cwd, &paths)
+}
+
+/// A shell command about to write files (AF1's forms) in one of the task's
+/// copies (XP11: Claude Code edited its copy with `sed -i`).
+pub fn shell_copy_moment(
+    input: &Value,
+    cwd: Option<&Path>,
+    copies: &[crate::place::CopySpec],
+) -> Option<Moment> {
+    let targets = crate::shell_writes::targets(input["command"].as_str()?, cwd);
+    let paths: Vec<&str> = targets.iter().filter_map(|p| p.to_str()).collect();
+    in_copies(copies, None, &paths)
 }
 
 /// The first copy any of `paths` is in, with those paths relative to it.

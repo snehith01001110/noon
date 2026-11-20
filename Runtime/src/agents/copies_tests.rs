@@ -199,3 +199,44 @@ fn a_file_tool_in_a_copy_is_a_moment_there_and_elsewhere_none() {
         None
     );
 }
+
+#[test]
+fn a_shell_write_in_a_copy_is_a_moment_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = CopySpec {
+        workspace: dir.path().to_string_lossy().into_owned(),
+        ..spec("backend", false)
+    };
+    let copies = vec![copy.clone()];
+    let root = dir.path().parent().unwrap().to_string_lossy().into_owned();
+    let name = dir
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    // XP11's form: `cd` to the copies' folder, edit by a relative path, run.
+    let command =
+        format!("cd {root}\nsed -i '' 's/a/b/' {name}/server.js\n(cd {name} && node server.js) &");
+    let bash = |event: &str| serde_json::json!({"hook_event_name": event, "tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/elsewhere"});
+    let expected = Some(Moment::InCopy {
+        copy,
+        paths: vec!["server.js".into()],
+    });
+    assert_eq!(
+        hooks::claude_copy_moment(&bash("PreToolUse"), &copies),
+        expected
+    );
+    // Codex's shell payloads have the same shape.
+    assert_eq!(
+        hooks::shell_copy_moment(&bash("PreToolUse")["tool_input"], None, &copies),
+        expected
+    );
+    // After the fact, or writing nowhere in a copy, it isn't.
+    assert_eq!(
+        hooks::claude_copy_moment(&bash("PostToolUse"), &copies),
+        None
+    );
+    let input = serde_json::json!({"command": "echo x > /nowhere/a.txt"});
+    assert_eq!(hooks::shell_copy_moment(&input, None, &copies), None);
+}

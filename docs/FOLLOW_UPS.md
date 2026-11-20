@@ -127,17 +127,6 @@ map tickets.
   at `Runtime/src/agents/hooks.rs:25-26` says `ATLAS_AGENT_NOTES` is "0"
   when notes are off, while `Runtime/src/supervisor.rs:537-548` always sets
   "1".
-- From XP11's real runs (November 13; ticket): Claude Code 2.1.325 (auto
-  mode) made both its edits in one shell command that also ran the server
-  and the client (`cd …/workspaces; sed -i '' … server.js; cat > … index.js
-  …`, cut off on screen), and that command recorded no hook edit; the
-  watchers saw both writes. An earlier `cd …; cat -n <copy>/server.js` chain
-  was recorded as a read, so a leading `cd` is followed; which part of the
-  edit command went unparsed is unconfirmed. In a project's own folder such
-  an edit would get no `outside` record, note or token move. Next: record the
-  hook payload of such a command (the PreToolUse `tool_input.command`) and
-  extend `shell_writes` to the form found, or watch imported projects' own
-  folders while a task runs.
 - From XP10's review (November 13): the original-folder note's fallback
   for a project name and path over 400 characters points at
   ATLAS_TASK_COPIES, which doesn't hold the task's own workspace; a copy's

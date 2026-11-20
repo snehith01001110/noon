@@ -9,7 +9,10 @@
 //! heads-up before the command runs, so a command that may not reach the
 //! write (after `||`, a failed `cd`) still counts. Relative paths resolve
 //! against `cwd` until a `cd` to a place that isn't a literal absolute path.
-use crate::shell_reads::{parse_with, Word, COMMAND_LIMIT};
+//! A subshell or a substitution ends what is followed, not the command: the
+//! plain commands before it still name their files (XP11's agent edited and
+//! then ran its server in one command).
+use crate::shell_reads::{parse_prefix, Word, COMMAND_LIMIT};
 use std::path::{Path, PathBuf};
 
 /// Files reported for one command.
@@ -17,12 +20,12 @@ pub const FILE_LIMIT: usize = 16;
 
 /// The files `command`, run in `cwd`, writes, as written (absolute, or
 /// joined to the known directory), at most `FILE_LIMIT`, each once, in
-/// order. Nothing for a command the parser refuses.
+/// order. Nothing for a command the shell would refuse.
 pub fn targets(command: &str, cwd: Option<&Path>) -> Vec<PathBuf> {
     if command.len() > COMMAND_LIMIT {
         return Vec::new();
     }
-    let Some(commands) = parse_with(command, true) else {
+    let Some(commands) = parse_prefix(command) else {
         return Vec::new();
     };
     let mut here = cwd.map(Path::to_path_buf);
@@ -275,5 +278,34 @@ mod tests {
             t("cd sub && echo x > a.txt; echo y > /abs.txt"),
             p(&["/abs.txt"])
         );
+        // A command the shell refuses names nothing.
+        assert_eq!(t("echo x > a.txt; echo 'open"), p(&[]));
+        assert_eq!(t("echo x > a.txt; ; echo y > b.txt"), p(&[]));
+    }
+
+    #[test]
+    fn a_subshell_or_substitution_keeps_the_writes_before_it() {
+        // XP11: Claude Code edited two files and ran the server and the
+        // client in one command.
+        let edit = "cd /ws\nsed -i '' \"s#routes = { '/health': () => 'ok' };#x#\" api/server.js\n\
+                    cat > web/index.js <<'EOF'\nmain();\nfunction main() { (x) }\nEOF\n";
+        let written = p(&["/ws/api/server.js", "/ws/web/index.js"]);
+        for run in [
+            "(cd api && node server.js) &\nsleep 1\nnode web/index.js > out.txt",
+            "node api/server.js & sleep 1; node web/index.js; kill $(lsof -ti:3000)",
+            "echo \"$(date)\" > stamp.txt",
+            "echo `date` > stamp.txt",
+            "diff <(git -C api diff) /dev/null",
+        ] {
+            assert_eq!(t(&format!("{edit}{run}")), written, "{run}");
+        }
+        // The command the construct is in, and every one after it, name nothing.
+        assert_eq!(t("echo x > a.txt $(date); echo y > b.txt"), p(&[]));
+        assert_eq!(
+            t("echo x > a.txt && (echo y > b.txt); echo z > c.txt"),
+            p(&["/w/a.txt"])
+        );
+        // Reads still refuse such a command whole.
+        assert!(crate::shell_reads::parse_with("cat a.txt; (cat b.txt)", true).is_none());
     }
 }

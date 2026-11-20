@@ -619,10 +619,26 @@ class TaskCopiesToldTests(TaskCopiesReachTests):
         while not note and time.time() < deadline:
             note = self.said(task, argv, env, tool('PostToolUse', 'Read', f'r{time.time()}', {'file_path': str(workspace / 'README.md')}))
             time.sleep(0.2)
-        self.assertIn('the Claude Code task started at', note)
+        # Named as the user sees it (the one-name change, November 19).
+        self.assertIn('“Task two” (Claude Code)', note)
         self.assertIn('this file', note)
         # Within ten minutes: nothing more about it.
         self.assertEqual(self.said(task, argv, env, tool('PostToolUse', 'Read', 'r2', {'file_path': str(workspace / 'README.md')})), '')
+        # XP11: a shell edit of the copy, then a server run in a subshell, is told
+        # before it runs, as an Edit is.
+        (other_workspace / 'api.js').write_text('one\n')
+        for event in ('PreToolUse', 'PostToolUse'):
+            self.said(other, other_argv, other_env, tool(event, 'Edit', 'e1', {'file_path': str(other_workspace / 'api.js')},
+                                                         other_workspace))
+        command = (f"cd {workspace.parent}\nsed -i '' 's/one/two/' {workspace.name}/api.js\n"
+                   f"(cd {workspace.name} && node server.js) &")
+        note = ''
+        deadline = time.time() + 10
+        while not note and time.time() < deadline:
+            note = self.said(task, argv, env, tool('PreToolUse', 'Bash', f'b{time.time()}', {'command': command}))
+            time.sleep(0.2)
+        self.assertIn('“Task two” (Claude Code)', note)
+        self.assertIn('this file', note)
         # An edit in B's own folder: once, naming the copy.
         edit = tool('PostToolUse', 'Edit', 'o1', {'file_path': str(self.repos['b'] / 'README.md')})
         self.assertEqual(self.said(task, argv, env, edit),

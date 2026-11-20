@@ -98,11 +98,14 @@ pub fn forward_hook() -> Result<()> {
             .ok()
             .and_then(|value| {
                 crate::agents::hooks::codex_moment(&value, Path::new(&workspace)).or_else(|| {
-                    // XP10: a patch about to edit one of the task's copies.
+                    // XP10: a patch (or, XP11, a shell write) about to edit one of the task's copies.
                     let cwd = value["cwd"].as_str().map(Path::new);
                     let paths = crate::agents::hooks::patch_paths(&value["tool_input"]);
                     let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-                    crate::agents::hooks::in_copies(&projects.1, cwd, &paths)
+                    crate::agents::hooks::in_copies(&projects.1, cwd, &paths).or_else(|| {
+                        let input = &value["tool_input"];
+                        crate::agents::hooks::shell_copy_moment(input, cwd, &projects.1)
+                    })
                 })
             })
     } else {

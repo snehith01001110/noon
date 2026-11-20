@@ -290,7 +290,9 @@ moments, and nothing otherwise:
   MultiEdit; a Codex patch, through its `apply_patch` or a shell command
   running it; either agent's shell command that writes a file, AF1:
   output redirections, here-documents into a file, `tee`, `sed -i`,
-  `perl -i`, plain literal words only): a note on each file (two at most)
+  `perl -i`, plain literal words only; a subshell or a substitution ends
+  what is followed, so the commands before it still count, XP11; in the
+  workspace or one of the task's copies): a note on each file (two at most)
   another live task changed (in its change list, or an edit in the
   activity journal in the last 60 seconds that the list hasn't caught up
   with), touched in the last 5 seconds, or is predicted to conflict with

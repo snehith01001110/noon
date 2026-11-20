@@ -650,6 +650,33 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
 /// agents write files). Reads keep refusing them.
 pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simple>> {
     let mut commands = Vec::new();
+    match scan(command, here_documents, &mut commands) {
+        Scan::Done => Some(commands),
+        Scan::Unsupported | Scan::Invalid => None,
+    }
+}
+
+/// `parse_with(command, true)`, except that a subshell, a command or process
+/// substitution or backquotes end the list instead of refusing it: the commands
+/// complete before it, those the shell runs first (`shell_writes`: agents often
+/// edit and then run a server as `(cd api && node server.js) &`).
+pub(crate) fn parse_prefix(command: &str) -> Option<Vec<Simple>> {
+    let mut commands = Vec::new();
+    match scan(command, true, &mut commands) {
+        Scan::Done | Scan::Unsupported => Some(commands),
+        Scan::Invalid => None,
+    }
+}
+
+/// How a scan ended: the whole command, a construct this parser doesn't follow
+/// (the commands before it are in the list), or a command the shell refuses.
+enum Scan {
+    Done,
+    Unsupported,
+    Invalid,
+}
+
+fn scan(command: &str, here_documents: bool, commands: &mut Vec<Simple>) -> Scan {
     let mut current = Simple {
         after: Separator::Sequence,
         piped: false,
@@ -707,7 +734,7 @@ pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simp
             '\n' | ';' | '&' | '|' => {
                 finish(&mut word, &mut current, &mut redirect, target, &mut pending);
                 if redirect {
-                    return None;
+                    return Scan::Invalid;
                 }
                 if c == '\n' && !pending.is_empty() {
                     // The bodies follow, each up to its delimiter's own line.
@@ -774,9 +801,9 @@ pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simp
                 // An empty command before `;`, `&`, `&&`, `||` or `|` is a syntax
                 // error: the shell runs nothing.
                 if current.words.is_empty() {
-                    return None;
+                    return Scan::Invalid;
                 }
-                separate(&mut current, &mut commands, next);
+                separate(&mut current, commands, next);
             }
             '<' | '>' => {
                 // A descriptor number just before the operator belongs to it; any
@@ -793,7 +820,7 @@ pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simp
                     }
                 }
                 if redirect {
-                    return None;
+                    return Scan::Invalid;
                 }
                 current.redirected = true;
                 target = if c == '>' {
@@ -816,7 +843,7 @@ pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simp
                             _ => target = Target::HereDocument(false),
                         }
                     }
-                    ('<', Some('<' | '(')) | ('>', Some('(')) => return None,
+                    ('<', Some('<' | '(')) | ('>', Some('(')) => return Scan::Unsupported,
                     ('>', Some('&')) => {
                         // `>&2`: a descriptor copy.
                         chars.next();
@@ -829,7 +856,7 @@ pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simp
                 }
                 redirect = true;
             }
-            '(' | ')' | '`' => return None,
+            '(' | ')' | '`' => return Scan::Unsupported,
             '#' if word.is_none() => {
                 while chars.peek().is_some_and(|c| *c != '\n') {
                     chars.next();
@@ -856,41 +883,44 @@ pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simp
                         w.text.push(c);
                     }
                     '\'' => loop {
-                        match chars.next()? {
-                            '\'' => break,
-                            c => w.text.push(c),
+                        match chars.next() {
+                            Some('\'') => break,
+                            Some(c) => w.text.push(c),
+                            None => return Scan::Invalid,
                         }
                     },
                     '"' => loop {
-                        match chars.next()? {
-                            '"' => break,
-                            '`' => return None,
-                            '$' => {
+                        match chars.next() {
+                            None => return Scan::Invalid,
+                            Some('"') => break,
+                            Some('`') => return Scan::Unsupported,
+                            Some('$') => {
                                 if chars.peek() == Some(&'(') {
-                                    return None;
+                                    return Scan::Unsupported;
                                 }
                                 w.literal = false;
                                 w.variable = true;
                             }
-                            '\\' => match chars.next()? {
-                                c @ ('$' | '`' | '"' | '\\') => w.text.push(c),
-                                '\n' => {}
-                                c => {
+                            Some('\\') => match chars.next() {
+                                None => return Scan::Invalid,
+                                Some(c @ ('$' | '`' | '"' | '\\')) => w.text.push(c),
+                                Some('\n') => {}
+                                Some(c) => {
                                     w.text.push('\\');
                                     w.text.push(c);
                                 }
                             },
-                            c => w.text.push(c),
+                            Some(c) => w.text.push(c),
                         }
                     },
                     '\\' => match chars.next() {
                         Some('\n') => {}
                         Some(c) => w.text.push(c),
-                        None => return None,
+                        None => return Scan::Invalid,
                     },
                     '$' => {
                         if chars.peek() == Some(&'(') {
-                            return None;
+                            return Scan::Unsupported;
                         }
                         w.literal = false;
                         w.variable = true;
@@ -923,10 +953,10 @@ pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simp
     }
     finish(&mut word, &mut current, &mut redirect, target, &mut pending);
     if redirect || (current.words.is_empty() && current.after != Separator::Sequence) {
-        return None;
+        return Scan::Invalid;
     }
-    separate(&mut current, &mut commands, Separator::Sequence);
-    Some(commands)
+    separate(&mut current, commands, Separator::Sequence);
+    Scan::Done
 }
 
 fn is_name(text: &str) -> bool {
