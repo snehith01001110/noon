@@ -217,7 +217,7 @@ impl Rings {
                     continue;
                 }
                 let mut insert =
-                    tx.prepare_cached("INSERT INTO output(seq,session_id,bytes) VALUES(?1,?2,?3)")?;
+                    tx.prepare_cached("INSERT INTO output(seq,session_id,bytes) VALUES(?1,?2,?3) ON CONFLICT(seq) DO NOTHING")?;
                 for chunk in ring.chunks.iter().filter(|chunk| !chunk.stored) {
                     insert.execute(params![chunk.seq, id, chunk.data])?;
                 }

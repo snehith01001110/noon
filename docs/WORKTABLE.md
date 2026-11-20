@@ -948,8 +948,9 @@ sample the process (`sample <pid> 2`) before quitting it.
   forecaster's 60 s deadline, so late pairs read `merge_failed` until a
   later round.
 - **Output storage (TP1):** a helper killed outright can lose its last
-  200 ms of terminal output; a power cut on its computer, the output and
-  relaxed records since the last synced write (usually seconds). Task
+  200 ms of terminal output; a power cut on its computer, about the last
+  five seconds of output and relaxed records (a synced write follows them
+  within 5 s). Task
   records, workspaces, merges and cleanups keep full durability.
 - **Resume:** a supervisor that fails after starting marks the task `failed`,
   which can't be resumed. Codex resumes the newest Codex conversation in that

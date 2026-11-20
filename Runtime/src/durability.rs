@@ -8,9 +8,52 @@
 //! their guarantee and carry the relaxed writes before them with them.
 use rusqlite::Connection;
 use std::cell::Cell;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 thread_local! {
     static RELAXED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The longest relaxed writes wait for a synced one (the user's decision:
+/// a power cut loses about the last five seconds of them).
+pub const SYNC_WITHIN: Duration = Duration::from_secs(5);
+
+/// When the oldest relaxed commit not yet followed by a synced write was
+/// made (None: everything is synced).
+static UNSYNCED_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn unsynced() -> std::sync::MutexGuard<'static, Option<Instant>> {
+    UNSYNCED_SINCE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A commit of the loop's connection: a relaxed one starts the clock, a
+/// synced one (or a checkpoint, which syncs the WAL first) stops it. Called
+/// from `crate::health`'s WAL hook.
+pub fn committed(relaxed: bool) {
+    let mut since = unsynced();
+    if relaxed {
+        since.get_or_insert_with(Instant::now);
+    } else {
+        *since = None;
+    }
+}
+
+/// A synced write when relaxed ones have waited `SYNC_WITHIN`: one FULL
+/// transaction with a real change, whose WAL sync carries every relaxed
+/// commit before it.
+pub fn sync_if_due(connection: &Connection) -> rusqlite::Result<()> {
+    if !unsynced().is_some_and(|since| since.elapsed() >= SYNC_WITHIN) {
+        return Ok(());
+    }
+    connection.execute(
+        "INSERT INTO metadata(key,value) VALUES('relaxed_synced_at',?1)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [crate::protocol::now().to_string()],
+    )?;
+    Ok(())
 }
 
 /// Whether the commit now running on this thread is a relaxed one (for
@@ -44,6 +87,41 @@ impl Drop for Relaxed<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relaxed_writes_get_a_synced_one_within_five_seconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let connection = Connection::open(dir.path().join("t.sqlite3")).unwrap();
+        connection
+            .pragma_update(None, "journal_mode", "WAL")
+            .unwrap();
+        connection
+            .execute_batch("CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            .unwrap();
+        crate::health::install(&connection).unwrap();
+        let stamps = || -> i64 {
+            connection
+                .query_row(
+                    "SELECT count(*) FROM metadata WHERE key='relaxed_synced_at'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        // The clock is process-wide (other tests commit meanwhile): only this
+        // connection's own writes are checked.
+        *unsynced() = Some(Instant::now());
+        sync_if_due(&connection).unwrap();
+        assert_eq!(stamps(), 0, "not yet due");
+        for _ in 0..3 {
+            *unsynced() = Some(Instant::now() - SYNC_WITHIN);
+            sync_if_due(&connection).unwrap();
+            if stamps() == 1 {
+                break;
+            }
+        }
+        assert_eq!(stamps(), 1, "a synced write once due");
+    }
 
     #[test]
     fn a_relaxed_guard_restores_full_durability() {

@@ -251,7 +251,7 @@ struct Server {
     output_last_stored: HashMap<String, Instant>,
     /// TP1: running tasks' output, served from memory and stored a tick later.
     rings: crate::output_ring::Rings,
-    /// Answered waits the reply channel had no room for yet (TP1).
+    /// Replies the reply channel had no room for yet (TP1).
     outbox: std::collections::VecDeque<Response>,
     /// XP6: tasks preparing their copies, and those copies.
     copies: copying::Copies,
@@ -3059,7 +3059,7 @@ pub fn run() -> Result<()> {
             Ok(Message::Request(request, _)) => {
                 if routing::is_inspection(&request.method) {
                     if let Err(error) = server.inspect(&request) {
-                        responses.try_send(Response::new(request.id, Err(error)))?;
+                        server.reply(Response::new(request.id, Err(error)));
                     }
                 } else if matches!(
                     request.method.as_str(),
@@ -3067,51 +3067,49 @@ pub fn run() -> Result<()> {
                 ) {
                     match server.repository_operate(&request) {
                         Ok(None) => {}
-                        result => responses.try_send(Response::new(
+                        result => server.reply(Response::new(
                             request.id,
                             result.map(|reply| reply.unwrap_or_default()),
-                        ))?,
+                        )),
                     }
                 } else if setup::handles(&request.method) {
                     if let Some(reply) = server.project_setup(&request) {
-                        responses.try_send(Response::new(request.id, reply))?;
+                        server.reply(Response::new(request.id, reply));
                     }
                 } else if request.method == "files.write" {
                     match server.file_write(&request) {
                         Ok(None) => {}
-                        result => responses.try_send(Response::new(
+                        result => server.reply(Response::new(
                             request.id,
                             result.map(|reply| reply.unwrap_or_default()),
-                        ))?,
+                        )),
                     }
                 } else if request.method.starts_with("session.git.") {
                     match server.git_write(&request) {
                         Ok(None) => {}
-                        result => responses.try_send(Response::new(
+                        result => server.reply(Response::new(
                             request.id,
                             result.map(|reply| reply.unwrap_or_default()),
-                        ))?,
+                        )),
                     }
                 } else if let Some(refusal) = server.refused_shutdown(&request) {
-                    responses.try_send(Response::new(request.id, Ok(refusal)))?;
+                    server.reply(Response::new(request.id, Ok(refusal)));
                 } else if request.method == "shutdown" && request.version == 1 {
                     server.shutdown(&rx)?;
-                    responses.try_send(Response::new(request.id, Ok(json!({"stopped":true}))))?;
+                    server.reply(Response::new(request.id, Ok(json!({"stopped":true}))));
                     break;
                 } else if server.wait_for_output(&request).unwrap_or(false) {
                     // SH7: answered once output arrives or its wait ends.
                 } else {
                     let response = Response::new(request.id.clone(), server.handle(&request));
-                    responses
-                        .try_send(response)
-                        .context("client is not consuming responses; shutting down")?;
+                    server.reply(response);
                 }
             }
             Ok(Message::Invalid(error)) => {
-                responses.try_send(Response::new(
+                server.reply(Response::new(
                     String::new(),
                     Err(anyhow::anyhow!("invalid request: {error}")),
-                ))?;
+                ));
             }
             Ok(Message::Merged) => server.merging = false,
             Ok(Message::GitWrite(id, response)) => {
@@ -3121,17 +3119,13 @@ pub fn run() -> Result<()> {
                 // LM4 review: a Git panel write in the task (no observer reports
                 // it once the task has ended): its worktree is listed again.
                 server.live.relist(&id, Instant::now(), protocol::now());
-                responses
-                    .try_send(response)
-                    .context("client is not consuming responses; shutting down")?;
+                server.reply(response);
             }
             Ok(Message::FileWrite(key, response)) => {
                 if let Some(write) = server.file_writes.remove(&key) {
                     let _ = write.thread.join();
                 }
-                responses
-                    .try_send(response)
-                    .context("client is not consuming responses; shutting down")?;
+                server.reply(response);
             }
             Ok(Message::OwnWrite(session, file_id, until, ack)) => {
                 // LM4: the user's save in a task (its watcher keeps it to itself).
@@ -3142,9 +3136,7 @@ pub fn run() -> Result<()> {
                 let _ = ack.try_send(());
             }
             Ok(Message::Repository(_, Some(response))) => {
-                responses
-                    .try_send(response)
-                    .context("client is not consuming responses; shutting down")?;
+                server.reply(response);
             }
             Ok(Message::Repository(project, None)) => {
                 if let Some(operation) = server.repository_operations.get_mut(&project) {
@@ -3171,9 +3163,7 @@ pub fn run() -> Result<()> {
                 if let Some(job) = server.inspections.remove(&key) {
                     job.finish();
                 }
-                responses
-                    .try_send(response)
-                    .context("client is not consuming review responses")?;
+                server.reply(response);
             }
             Ok(Message::WorkspaceWaiting(id)) => {
                 if let Some(runner) = server
@@ -3238,7 +3228,7 @@ pub fn run() -> Result<()> {
         let (handled, tail) = (turn.elapsed(), Instant::now());
         let due = server.flush_due_output()?;
         server.store_output(false);
-        server.deliver_answers(&responses)?;
+        server.deliver_replies(&responses)?;
         wait = due.map_or(Duration::from_millis(50), |due| {
             due.clamp(Duration::from_millis(1), Duration::from_millis(50))
         });
@@ -3288,6 +3278,7 @@ pub fn run() -> Result<()> {
     }
     server.shutdown(&rx)?;
     // Wait for queued final responses to flush before process exit.
+    server.drain_replies(&responses, Duration::from_secs(1));
     drop(responses);
     let flush_deadline = Instant::now() + Duration::from_secs(1);
     while !writer_thread.is_finished() && Instant::now() < flush_deadline {

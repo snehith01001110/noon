@@ -221,15 +221,20 @@ fn committed(wal: &Wal, frames: c_int) -> rusqlite::Result<()> {
                 health.commits.add(took)
             }
         });
+        crate::durability::committed(relaxed);
     }
     if frames >= CHECKPOINT_FRAMES {
         let started = Instant::now();
         #[cfg(debug_assertions)]
         slow_disk();
         // As SQLite's own autocheckpoint: its outcome never fails the commit.
-        let _ = wal.checkpoint();
+        let checkpointed = wal.checkpoint().is_ok();
         let took = started.elapsed();
         with(|health| health.checkpoints.add(took));
+        // A checkpoint syncs the WAL before it copies it.
+        if checkpointed {
+            crate::durability::committed(false);
+        }
     }
     Ok(())
 }

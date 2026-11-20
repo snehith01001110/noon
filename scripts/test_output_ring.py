@@ -155,9 +155,17 @@ class OutputRingTests(unittest.TestCase):
             # Held until each task's first output, about a second from now, together.
             waits = [runtime.send('session.output', {'id': identity, 'after': 0, 'wait_ms': 5000}) for identity in ids]
             time.sleep(3)  # every task prints meanwhile; nothing is read
+            # And the app keeps asking meanwhile (the review of TP1: a reply
+            # behind held answers once ended the runtime).
+            asked = [runtime.send('snapshot') for _ in range(10)]
+            asked += [runtime.send('session.input', {'id': ids[0], 'data': base64.b64encode(b'x').decode()})
+                      for _ in range(2)]
+            time.sleep(1)
             self.assertIsNone(runtime.process.poll(), 'the runtime ended')
             for wait in waits:
                 self.assertTrue(runtime.reply(wait)['chunks'])
+            for request in asked:
+                runtime.reply(request)
             self.assertEqual(runtime.call('hello')['protocol_version'], 1)
             for identity in ids:
                 runtime.call('session.stop', {'id': identity})

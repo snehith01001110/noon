@@ -15,8 +15,11 @@ use std::time::{Duration, Instant};
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
 /// Waiting replies at once; more are answered at once.
 const WAITERS_LIMIT: usize = 64;
-/// Answers held for a client that reads slowly; past this it isn't reading.
-const OUTBOX_LIMIT: usize = 4096;
+/// Replies held for a client that reads slowly. The app has at most about a
+/// hundred requests out (32 bounded, 48 held polls, two inputs per terminal);
+/// past this many unread replies (each at most one output page, ~350 KB) it
+/// isn't reading.
+const OUTBOX_LIMIT: usize = 256;
 
 pub(super) struct Waiter {
     request: Request,
@@ -51,11 +54,19 @@ impl Server {
     /// next try: storing never ends the runtime.
     pub(super) fn store_output(&mut self, now: bool) {
         if !now && !self.rings.due() {
+            if let Err(error) = crate::durability::sync_if_due(&self.db.0) {
+                diag!("syncing relaxed writes failed (tried again): {error:#}");
+            }
             return;
         }
         let runners = &self.runners;
         if let Err(error) = self.rings.store(&self.db.0, |id| runners.contains_key(id)) {
             diag!("storing terminal output failed (kept in memory, tried again): {error:#}");
+        }
+        // A power cut loses at most about the last five seconds of what
+        // relaxed commits wrote, however quiet the tasks are since.
+        if let Err(error) = crate::durability::sync_if_due(&self.db.0) {
+            diag!("syncing relaxed writes failed (tried again): {error:#}");
         }
     }
 
@@ -132,12 +143,17 @@ impl Server {
         Ok(true)
     }
 
-    /// TP1: sends the waits answered now, and those held before, as far as
-    /// the reply channel has room; the rest wait for the next turn, so many
-    /// terminals answered at once never end the runtime (the stdio channel
-    /// holds 16). A client that reads nothing for thousands of answers is
-    /// gone, as before.
-    pub(super) fn deliver_answers(&mut self, responses: &SyncSender<Response>) -> Result<()> {
+    /// TP1: a reply, sent at the end of this turn (`deliver_replies`).
+    pub(super) fn reply(&mut self, response: Response) {
+        self.outbox.push_back(response);
+    }
+
+    /// TP1: sends this turn's replies and answered waits, and those held
+    /// before, as far as the reply channel has room; the rest wait for the
+    /// next turn, so a client that reads slowly never ends the runtime (the
+    /// stdio channel holds 16). One that reads nothing for `OUTBOX_LIMIT`
+    /// replies is gone, as before.
+    pub(super) fn deliver_replies(&mut self, responses: &SyncSender<Response>) -> Result<()> {
         let answered = self.answer_output_waiters();
         self.outbox.extend(answered);
         while let Some(response) = self.outbox.pop_front() {
@@ -156,6 +172,21 @@ impl Server {
             anyhow::bail!("client is not consuming responses");
         }
         Ok(())
+    }
+
+    /// At exit: the held replies, while the client takes them, for up to `limit`.
+    pub(super) fn drain_replies(&mut self, responses: &SyncSender<Response>, limit: Duration) {
+        let deadline = Instant::now() + limit;
+        while let Some(response) = self.outbox.pop_front() {
+            match responses.try_send(response) {
+                Ok(()) => {}
+                Err(TrySendError::Full(response)) if Instant::now() < deadline => {
+                    self.outbox.push_front(response);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return,
+            }
+        }
     }
 
     /// The waiting replies due now: output stored for their task, their

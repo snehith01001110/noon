@@ -22,9 +22,9 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
   transaction; `output_ring.rs`, `durability.rs`): alone, an echo no longer
   waits for the disk (100 ms commits: p95 208 → 105 ms); with four noisy
   agents and 20 ms commits, p95 11.8 s → 0.74 s. The rest is the agents'
-  own records, still synced (40/s): TP3. Answered waits a slow reader has
-  no room for wait in an outbox (twenty large pages once ended the
-  runtime). `build/TP1/after.md`; `scripts/test_output_ring.py`.
+  own records, still synced (40/s): TP3. Every reply goes through an
+  outbox, so a client reading slowly no longer ends the runtime (twenty
+  large pages did); a synced write follows relaxed ones within 5 s. `build/TP1/after.md`; `scripts/test_output_ring.py`.
 
 ## For the executor: how to work these tickets
 

@@ -422,8 +422,10 @@ that doesn't fsync (`output_ring.rs`, `durability.rs`), and at once before a
 task's exit or failure is recorded and at shutdown. Cursors are reserved ahead
 in the database, so a cursor served and lost in a crash is never reused. A
 task without a ring (ended, or after a restart) is read from the database.
-Answered waits the reply channel has no room for (a client reading slowly)
-wait in an outbox for the next turn instead of ending the runtime.
+A synced write follows relaxed ones within 5 s (`durability::sync_if_due`).
+Every reply goes through an outbox sent at the end of each turn; replies the
+channel has no room for (a client reading slowly) wait there, and only a
+client that leaves 256 unread ends the connection.
 `session.output`
 pages carry up to 256 KiB, with a `more` flag. Terminal input is limited to
 4 KiB per request and is never retried automatically. An acknowledgement
