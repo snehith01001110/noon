@@ -44,14 +44,18 @@ below pass. No readiness percentage or date.
   carry-over's harness checks weren't run. Acceptance is the user's
   (checklist, "One name for a task and its agent"). Fable 5.2 then Opus 5.5
   (untagged; session metadata).
-- **The task box's Model, Mode and Effort picks stick** (the user's report,
-  November 19: "the model and effort selection isn't working as expected"):
-  the agent menu wrote back a copy read when the box was drawn and nothing
-  redrew it while the app was idle, so a pick showed no checkmark and the
-  next pick undid it. Each pick now changes what is stored and redraws the
-  box (`AtlasStore.updateAgentOptions`). Private Debug exit 0
-  (`build/ComposerOptions/`); one fresh review, no blockers or majors.
-  Acceptance is the user's (checklist, Effort (EF1) row, from the task box).
+- **The task box's model and effort** (the user's report and request,
+  November 19): picks in the agent menu stick (`110fe579`: it wrote back a
+  stale copy and didn't redraw); the agent button reads "Claude Code · opus ·
+  high"; and a `/model` or `/effort` in a task's own terminal becomes the
+  project's remembered choice for that agent (`2af88394`, `agent_choice.rs`:
+  Claude Code's effort and Codex's model from hooks, Claude Code's model and
+  Codex's effort from their saved settings; the provider contract says how).
+  Checks in `build/ComposerOptions/` and `build/AgentChoice/` (unit, runtime
+  suites, both installed-agent checks, fast, renders, private Debug: exit 0);
+  one fresh review each. Acceptance is the user's (checklist, Effort row).
+  Resume still relaunches a task with the options it started with, not one
+  switched to in its terminal.
 - **Full screen beside the camera, as a setting** (the user's report,
   November 19: full screen left the strip beside the notch black; their
   choice: Noon's own full screen behind a switch, off by default):
