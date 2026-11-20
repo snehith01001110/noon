@@ -1,0 +1,99 @@
+# The runtime tier's suites (scripts/verify.sh runtime), run by scripts/run_suites.py
+# several at a time from the repository root, each in bash. `alone:` marks a suite
+# that measures latency or load: it runs by itself after the others. Options before
+# a `|`: `shards=N` splits a unittest script's tests into N runs, `alone=test_a,…`
+# runs those tests by themselves after the others (scripts/run_suites.py).
+
+# Its 80 tests take five minutes; only the typing test measures latency.
+shards=2 alone=test_typing_stays_responsive_while_several_agents_stream | python3 scripts/test_runtime.py
+alone: python3 scripts/measure_load.py --agents 10 --seconds 20 --json "${ATLAS_TEST_TMPDIR}/load-10.json"
+python3 scripts/test_terminal_shutdown.py
+python3 scripts/test_codex_activity.py
+python3 scripts/test_git_activity.py
+python3 scripts/test_workspace_watch.py
+python3 scripts/test_last_touch.py
+python3 scripts/test_terminal_busy.py
+python3 scripts/test_integration.py
+python3 scripts/test_files.py
+python3 scripts/test_files_write.py
+python3 scripts/test_workspace_commit.py
+# PL11: Update from the project's branch.
+python3 scripts/test_workspace_update.py
+# PL12: a task's branch pushed under a readable name; where its work stands.
+python3 scripts/test_branch_push.py
+python3 scripts/test_repository.py
+python3 scripts/test_repository_identity.py
+# FD1–FD2: a folder becomes a project (`project.inspect`, `project.setup`).
+python3 scripts/test_project_setup.py
+# XP6–XP8: a task's copies of other projects; PL3: a project's setup for new tasks.
+python3 scripts/test_task_copies.py
+python3 scripts/test_task_setup.py
+# PL5: the agent's model, mode and other options.
+python3 scripts/test_agent_options.py
+python3 scripts/test_operation_lock.py
+python3 scripts/test_workspace_ownership.py
+python3 scripts/test_workspace_inspection.py
+python3 scripts/test_workspace_reconciliation.py
+python3 scripts/test_workspace_adoption.py
+python3 scripts/test_workspace_incomplete.py
+# 30 tests of about 20 s each: alone, ten minutes.
+shards=6 | python3 scripts/test_workspace_cleanup_preview.py
+python3 scripts/test_repository_renumbering.py
+python3 scripts/test_inspection_shutdown.py
+python3 scripts/test_architecture_worker.py
+python3 scripts/test_architecture_protocol.py
+python3 scripts/test_architecture_refresh.py
+python3 scripts/test_architecture_determinism.py
+# LM2: the code graph's indexer child.
+python3 scripts/test_codegraph_job.py
+python3 scripts/test_whole_map_protocol.py
+python3 scripts/test_coordination_triggers.py
+python3 scripts/test_codegraph_overlay.py
+python3 scripts/test_coordination.py
+python3 scripts/test_coordination_forecast.py
+# AC1–AC3: the agents' facts, what the hooks tell, Noon's MCP server.
+python3 scripts/test_agent_facts.py
+python3 scripts/test_mcp.py
+# Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
+python3 scripts/run_architecture_oracles.py --ticket AM3
+# AM6: every file of the checked-in publications has a drawn home on the
+# whole-repository overview (the fixture built from oracle facts has no folders).
+python3 scripts/measure_map_coverage.py --out build/verify-map-coverage --gate 100 --publications Core/Tests/AtlasCoreTests/Fixtures/Architecture --exclude fastapi-default.full
+alone: python3 scripts/test_preflight_responsiveness.py
+python3 scripts/test_task_scope.py
+python3 scripts/test_task_instructions.py
+python3 scripts/test_runtime_log.py
+# P0.17: builds the pre-SM12 runtime from history (cached in build/) unless
+# ATLAS_PRE_CONTEXT_RUNTIME names one.
+python3 scripts/test_task_context.py
+python3 scripts/test_workspace_cleanup_commit.py
+python3 scripts/test_workspace_cleanup_full.py
+python3 scripts/test_workspace_cleanup_finish.py
+# PL13: merged workspaces freed by themselves, only under every rule.
+python3 scripts/test_auto_free.py
+# PL22: Stop ends what the agent started, never by folder.
+python3 scripts/test_stop_tree.py
+# Plants dead observer folders in the machine's /tmp, which any runtime starting
+# meanwhile (another suite's) would sweep too: alone.
+alone: python3 scripts/test_private_tmp.py
+python3 scripts/test_graph.py
+python3 scripts/test_js_graph.py
+python3 scripts/test_web_graph.py
+python3 scripts/test_commonjs_graph.py
+python3 scripts/test_go_graph.py
+python3 scripts/test_rust_graph.py
+python3 scripts/test_python_graph.py
+python3 scripts/test_swift_graph.py
+python3 scripts/test_graph_index.py
+python3 scripts/test_graph_groups.py
+python3 scripts/test_repository_coverage.py
+python3 scripts/test_scope_coverage.py
+# SH1: a runtime that outlives its client; SH7: replies that wait for output.
+python3 scripts/test_host_metadata.py
+python3 scripts/test_host_folders.py
+python3 scripts/test_agent_skills.py
+python3 scripts/test_host_remove_data.py
+alone: python3 scripts/test_listen.py
+alone: python3 scripts/test_output_wait.py
+alone: python3 scripts/test_runtime_health.py
+python3 scripts/test_output_ring.py

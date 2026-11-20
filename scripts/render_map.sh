@@ -8,6 +8,7 @@
 # build/MapZoom/renders. --check exits 1 when an enforced gate fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/harness_modules.sh
 out=build/MapZoom/renders
 args=() dumps=()
 while [ $# -gt 0 ]; do
@@ -25,9 +26,7 @@ if [ ${#dumps[@]} -eq 0 ]; then
 fi
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-map.XXXXXX")
 trap 'rm -rf "$task_directory"' EXIT
-swiftc -O -swift-version 6 -parse-as-library -emit-library -emit-module -module-name AtlasCore \
-    Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
-    -o "$task_directory/libAtlasCore.dylib" 2> "$task_directory/core.log" || { cat "$task_directory/core.log" >&2; exit 1; }
+harness_module "$task_directory" AtlasCore -O -swift-version 6
 swiftc -O -swift-version 5 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Views/WholeMapTileDrawing.swift Atlas/Views/WholeMapDrawing.swift \
     scripts/render_map.swift -o "$task_directory/render-map" 2> "$task_directory/app.log" || { cat "$task_directory/app.log" >&2; exit 1; }

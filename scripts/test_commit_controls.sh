@@ -6,11 +6,10 @@
 # short pane (≈520 pt) with a long banner, typing cost, and the quit check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/harness_modules.sh
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-commit-controls.XXXXXX")
 trap 'rm -rf "$task_directory"' EXIT
-swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-name AtlasCore \
-    Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
-    -o "$task_directory/libAtlasCore.dylib"
+harness_module "$task_directory" AtlasCore -swift-version 6
 swiftc -swift-version 6 -parse-as-library -D DEBUG -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceCommitModel.swift \
     Atlas/Views/CommitControls.swift Atlas/Views/AtlasTheme.swift \

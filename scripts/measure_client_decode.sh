@@ -6,11 +6,10 @@
 # passes since SP2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/harness_modules.sh
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-sp0-decode.XXXXXX")
 trap 'rm -rf "$task_directory"' EXIT
-swiftc -O -swift-version 6 -parse-as-library -emit-library -emit-module -module-name AtlasCore \
-    Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
-    -o "$task_directory/libAtlasCore.dylib"
+harness_module "$task_directory" AtlasCore -O -swift-version 6
 swiftc -O -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" scripts/measure_client_decode.swift -o "$task_directory/measure-client-decode"
 # The stand-in runtime: answers `architecture.*` with a ~6 MB whole-map page and,

@@ -66,7 +66,14 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full|linux|remote]`:
   pushes: macOS minutes count ten times on the private repository),
   after `cargo fetch --locked` (the notices check reads the crates'
   sources offline).
-- `runtime`: every Python runtime suite against the debug runtime.
+- `runtime`: every Python runtime suite against the debug runtime, listed in
+  `scripts/runtime_suites.txt` and run several at a time by
+  `scripts/run_suites.py` (`ATLAS_SUITE_JOBS`, default the performance
+  cores, at most 8); a suite marked `alone:` measures latency or load and
+  runs by itself after the others. Each suite's output is in
+  `build/suites/<name>.log`, a failed one's printed whole; every suite runs
+  even after a failure. `--only a,b` runs some. One after another they took
+  54 minutes (RC17).
 - `linux` (SH0): the runtime as a host runs it, on Linux (in a container on
   a Mac, from `scripts/linux/Dockerfile`, with Docker, Podman or Apple's
   `container`): fmt, Clippy, tests and build, the suites listed in
@@ -80,7 +87,11 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full|linux|remote]`:
   needs `build/remote` and Linux as root with `openssh-server`, so on a Mac
   run it inside the Linux tier's container).
 - `app`: the layout helper, the Core and Terminal Swift tests and the
-  harness scripts, including `render_screens.sh --check` (below).
+  harness scripts, including `render_screens.sh --check` (below). The
+  harnesses get AtlasCore and SwiftTerm from `scripts/harness_modules.sh`,
+  compiled once per source, flags and compiler into
+  `build/harness-modules/` (each harness compiled AtlasCore itself, 28 times
+  a run); `ATLAS_HARNESS_MODULES=off` compiles in each harness as before.
 
 **One scale (PL17).** Spacing, padding, corner radii and text sizes under
 `Atlas/Views` come from `AtlasTheme.Space` (0, 1, 2, 4, 6, 8, 12, 16, 24, 32),
@@ -115,7 +126,13 @@ with the Read tool. A new screen is a `Screen` in the driver; a request the
 fixture doesn't answer is listed under `unanswered` in the report. The first
 set is kept in `build/PL0/before/` for comparisons.
 - `full` (the default): all three in that order, exactly the steps before
-  the tiers; the release checkpoint's regression.
+  the tiers; the release checkpoint's regression. Each step's duration is
+  printed and appended to `build/verify-times.txt`. A `full` run that passes
+  on a clean checkout is recorded in the main checkout's
+  `build/verify-passed/<tree>` with its tools (`scripts/verify_fingerprint.sh`);
+  `scripts/release/verify-run.sh` reuses it for a candidate with the identical
+  tree and tools, so a regression run on `main` ahead of a release is the
+  release's.
 - `soak` (SK1, opt-in, never part of `full`; by hand or nightly): the release
   runtime on a synthetic project (TypeScript, Python and Go importing their
   neighbours), with stand-in agents writing, committing and switching

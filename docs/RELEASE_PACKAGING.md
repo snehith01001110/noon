@@ -41,7 +41,9 @@ checkout's `build/RC<n>/`: `candidate.sh` builds (`build.sh`), inspects
 `package.txt`), opens older runtimes' data (`upgrade.sh` with
 `build/RC<n>/old-runtimes/`: `upgrade-probe.log`) and runs the embedded
 checks (`embedded-checks.sh`: `embedded.txt`); `verify-run.sh` runs the
-full regression on the source and `notarize.sh` (on the user's "go") the
+full regression on the source (or reuses a passing `verify.sh` run of the
+identical tree with identical tools, from `build/verify-passed/`, and says so
+in `verify-result.txt`; `ATLAS_VERIFY_REUSE=0` always runs it) and `notarize.sh` (on the user's "go") the
 section below. `--out` and `--app` point a step elsewhere, for example
 `inspect.sh` at an existing app. What each checks, by hand:
 

@@ -8,6 +8,7 @@
 # observing the inspections) break the bar.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/harness_modules.sh
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-store-idle.XXXXXX")
 trap 'rm -rf "$task_directory"' EXIT
 
@@ -48,9 +49,7 @@ if python3 scripts/check_store_observers.py "$task_directory/control" 2> "$task_
 fi
 echo "control (SessionInspector stops observing the recovery model): $(head -1 "$task_directory/control.err")"
 
-swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-name AtlasCore \
-    Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
-    -o "$task_directory/libAtlasCore.dylib"
+harness_module "$task_directory" AtlasCore -swift-version 6
 swiftc -swift-version 6 -parse-as-library -D DEBUG -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/StoreTick.swift Atlas/Models/WorkspaceModel.swift \
     Atlas/Models/WorkbenchModel.swift Atlas/Models/DocumentModel.swift Atlas/Models/FilesModel.swift Atlas/Models/SessionReviewModel.swift Atlas/Models/ChangesPatchModel.swift \

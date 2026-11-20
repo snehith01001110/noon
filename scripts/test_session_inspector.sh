@@ -1,11 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/harness_modules.sh
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-g04-build.XXXXXX")
 trap 'rm -rf "$task_directory"' EXIT
-swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-name AtlasCore \
-    Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
-    -o "$task_directory/libAtlasCore.dylib"
+harness_module "$task_directory" AtlasCore -swift-version 6
 swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkbenchModel.swift Atlas/Models/DocumentModel.swift Atlas/Models/FilesModel.swift \
     Atlas/Models/SessionReviewModel.swift Atlas/Models/ChangesPatchModel.swift Atlas/Views/AtlasTheme.swift Atlas/Views/DiffTextView.swift \
@@ -30,12 +29,8 @@ print("structure: one SessionInspector and one terminal host across task switche
 PY
 mkdir -p "$task_directory/switch"
 # Built -O, as a Release app is (measure_terminal_path.sh's flags).
-swiftc -O -swift-version 6 -parse-as-library -enable-testing -emit-library -emit-module -module-name AtlasCore \
-    Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/switch/AtlasCore.swiftmodule" \
-    -o "$task_directory/switch/libAtlasCore.dylib"
-swiftc -O -enforce-exclusivity=unchecked -swift-version 5 -parse-as-library -emit-library -emit-module -module-name SwiftTerm \
-    $(find Terminal/vendor/SwiftTerm/Sources/SwiftTerm -name '*.swift' -not -path '*/iOS/*') \
-    -emit-module-path "$task_directory/switch/SwiftTerm.swiftmodule" -o "$task_directory/switch/libSwiftTerm.dylib"
+harness_module "$task_directory/switch" AtlasCore -O -swift-version 6 -enable-testing
+harness_module "$task_directory/switch" SwiftTerm -O -enforce-exclusivity=unchecked -swift-version 5
 swiftc -O -swift-version 6 -parse-as-library -module-name AtlasTerminal -I "$task_directory/switch" -L "$task_directory/switch" \
     -lAtlasCore -lSwiftTerm -Xlinker -rpath -Xlinker "$task_directory/switch" \
     Terminal/Sources/AtlasTerminal/*.swift scripts/test_terminal_switch.swift -o "$task_directory/switch/terminal-switch"

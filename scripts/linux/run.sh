@@ -39,17 +39,17 @@ cargo build --locked --manifest-path Runtime/Cargo.toml
 target="${CARGO_TARGET_DIR:-Runtime/target}"
 export ATLAS_RUNTIME="${ATLAS_RUNTIME:-$(cd "$target/debug" && pwd)/atlas-runtime}"
 
-failed=()
+# The suites several at a time (scripts/run_suites.py), with the options
+# scripts/runtime_suites.txt gives them (alone, shards).
+suites=$(mktemp)
 while read -r suite reason; do
   case "$suite" in ''|'#'*) continue ;; esac
-  echo "== $suite"
-  if python3 "scripts/$suite" > "$logs/${suite%.py}.log" 2>&1; then
-    echo "   ok"
-  else
-    echo "   FAILED (log: build/Linux/${suite%.py}.log)"
-    failed+=("$suite")
-  fi
-done < scripts/linux/suites.txt
+  line=$(grep -E "(^|[:|] *)python3 scripts/${suite}\$" scripts/runtime_suites.txt | head -1)
+  echo "${line:-python3 scripts/${suite}}"
+done < scripts/linux/suites.txt > "$suites"
+failed=()
+python3 scripts/run_suites.py --logs "$logs" --times "$logs/suite-times.json" "$suites" || failed+=(suites)
+rm -f "$suites"
 
 if command -v cargo-zigbuild >/dev/null 2>&1; then
   cargo zigbuild --locked --profile remote --target x86_64-unknown-linux-musl \
@@ -61,7 +61,7 @@ else
 fi
 
 if [ ${#failed[@]} -gt 0 ]; then
-  echo "Linux suites failed: ${failed[*]}" >&2
+  echo "Linux suites failed (run_suites' FAILED line above; logs in build/Linux/)" >&2
   exit 1
 fi
 echo "Linux tier passed."
