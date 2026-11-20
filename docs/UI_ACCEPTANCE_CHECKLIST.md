@@ -312,7 +312,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - allow Noon notifications from Settings or the first new event; with Noon in
     the background, an agent finishing, needing input/approval or reporting an
     error produces one macOS alert with its agent and project names;
-  - **Shorter alerts (NT2):** a banner reads "Agent 2 needs approval" over one
+  - **Shorter alerts (NT2):** a banner reads "Agent needs approval" over one
     line, "<task title, about 60 characters at most> — <project>" (an error
     reads "hit an error"); no "Open the task terminal…" sentence, and a long
     instruction doesn't fill the banner;
@@ -327,7 +327,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Notifications clear when opened:**
   - when two agents finish, both show an amber dot in Tasks, the bell counts
     two and the Dock icon shows 2;
-  - click Agent 1: its amber dot, its map mark and one count disappear at once;
+  - click the first task: its amber dot, its map mark and one count disappear at once;
   - an agent waiting for approval keeps "Needs approval" and its raised hand
     after it is opened, and stays in the bell's list until answered;
   - with Noon in the background, a finishing agent adds to the Dock badge.
@@ -394,7 +394,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     inspectors (project, system, file, area), Go to File (⌘P), Back, Fit and
     Open Selected System in the menus, File → New Task enabled once a project
     exists, the menu bar extra's running count;
-  - the Rename Agent dialog, Merge and its result, Workspace Cleanup, Remove
+  - the Rename dialog, Merge and its result, Workspace Cleanup, Remove
     All Noon Data and New Task (with its system picker) work as before;
   - in the performance report, the routine's idle minute with ten tasks:
     `body.ContentView` ≤ 2, `publish.AtlasStore.*` ≤ 70 (sub-models now count
@@ -646,7 +646,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - With one project, or a project chosen in the toolbar's scope, the
     Explorer starts with "Project · <name>" open on its folder; with All
     projects and several projects, one closed section per project. Below
-    it, "Task · Agent N" in the agent's color for each running task (closed
+    it, "Task · <its name>" in the agent's color for each running task (closed
     until opened) and for the selected task (open), ended ones only while
     selected; a task whose workspace Workspace Cleanup removed never shows.
   - Folders open on click and with → / ←; ↑ / ↓ move the selection between
@@ -1239,7 +1239,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     from `main.rs` to the modules it declares, lighter for `use crate::…`.
   - Resting on a file, or selecting it, brightens its own lines. Zooming
     out removes them.
-  - UI2: resting on a tile a task changed says "Changed by Agent 2" (and
+  - UI2: resting on a tile a task changed says "Changed by “<its name>”" (and
     "Deleted by…", "Selected", or both agents' names for a shared file);
     Map coverage (ⓘ) on the whole map lists "What the colours mean" with a
     swatch each. Archive a task that changed files: its marks go, and no
@@ -1276,13 +1276,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   with `/clear`.
 - [ ] **What agents are told and can ask (AC2–AC4):** two tasks change
   one file in Play: in the second agent's terminal, Noon's brief at its
-  start and a note when it reads the file the first changed ("Noon: Agent 2
+  start and a note when it reads the file the first changed ("Noon: “<its name>” (Codex)
   … modified this file just now"); asked "which other tasks work here?", an
   agent calls `noon_status` with no permission dialog and names the other
   task. Noon → Settings… → General → "Let agents see other tasks" off: a new
   task has no noon tools and still gets the notes. The agent's card and the
   task's Coordination popover list "Recently, Noon and the agent" (the
-  newest five: "Told Agent 1: …", "Asked Noon about session.rs"), and the
+  newest five: "Told the agent: …", "Asked Noon about session.rs"), and the
   task's row reads "Noon told it 3× recently".
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of

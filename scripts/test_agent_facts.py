@@ -87,7 +87,8 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
             self.assertEqual(others['total'], 2)
             for session, task in listed.items():
                 self.assertEqual((task['state'], task['live'], task['provider']), ('working', True, 'Shell'))
-                self.assertTrue(task['name'].startswith('the Shell task started at '), task['name'])
+                # One name, the task's: its instructions' first line, quoted.
+                self.assertTrue(task['name'].startswith('“') and task['name'].endswith('”'), task['name'])
                 counts = tasks[session]['overlay']
                 self.assertEqual(task['files'], {k: counts[k] for k in ('added', 'modified', 'deleted')}, session)
                 footprint = self.client.call('session.footprint', {'id': session})['systems'][:3]
@@ -258,7 +259,7 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
                 'tool_input': {'file_path': str(workspace / 'src/b.js')}, 'tool_response': {'type': 'text'},
                 'cwd': str(workspace)}
         note = json.loads(self.hook(record, endpoint, env, read))['hookSpecificOutput']['additionalContext']
-        self.assertTrue(note.startswith('Noon: the Shell task started at '), note)
+        self.assertTrue(note.startswith('Noon: “'), note)
         self.assertIn(' changed this file', note)
         self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_2')), '')
         # A file no one else changed, or outside the workspace: nothing.

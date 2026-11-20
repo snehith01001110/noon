@@ -14,11 +14,13 @@ import Testing
     #expect(roster["d"]?.slot == 1 && roster["e"]?.slot == 4)
 }
 
-@Test func earlierAgentNamesAreTakenOnceAndTheSlotStays() {
+@Test func earlierAgentNamesAreForgottenOnceAndTheSlotStays() {
     var roster = AgentRoster([AgentIdentity(sessionID: "a", slot: 1, name: "Frontend refactor"), AgentIdentity(sessionID: "b", slot: 2)])
-    #expect(roster.takeNames() == ["a": "Frontend refactor"])
+    let forgot = roster.forgetName(sessionID: "a")
+    #expect(forgot)
     #expect(roster["a"] == AgentIdentity(sessionID: "a", slot: 1) && roster["b"]?.slot == 2)
-    #expect(roster.takeNames().isEmpty)
+    let again = roster.forgetName(sessionID: "a"), unnamed = roster.forgetName(sessionID: "b"), missing = roster.forgetName(sessionID: "missing")
+    #expect(!again && !unnamed && !missing)
     #expect(AgentRoster.cleanedName("a\u{0}b\u{7}c") == "a b c")
     for raw in ["a\u{2028}\u{301}", "x\u{2029}\u{FE0F}y", "e" + String(repeating: "\u{301}", count: 400)] {
         let once = AgentRoster.cleanedName(raw)

@@ -105,6 +105,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let architectureMap = ArchitectureMapController()
     /// The task Rename… is naming (a task and its agent go by one name).
     @Published var taskRenameRequest: String?
+    /// Tasks sent their earlier agent name this launch (`carryOverAgentNames`).
+    var agentNameCarryOvers: Set<String> = []
     let agentBoard = AgentActivityBoard()
     /// PL10: Commit and Merge's sheet and runs.
     let mergeFlows = MergeFlowModel()
@@ -390,20 +392,24 @@ final class AtlasStore: ObservableObject, TickPublishing {
     func dismissAgentIdentityError() { agentIdentityError = nil }
 
     /// A name an agent was given before a task and its agent shared one name becomes
-    /// its task's name, unless the task has its own; a task that can't be renamed yet
-    /// (its computer not connected, an older helper) keeps it for a later snapshot.
+    /// its task's name, once. The name stays in the roster until a snapshot shows the
+    /// task named (by this or by the user), so a task whose computer isn't connected
+    /// yet, can't rename (an older helper) or refused the rename keeps it. Each task is
+    /// sent at most one rename per launch, on its own computer's client: never through
+    /// `perform`, which would hold the store busy from inside a snapshot.
     func carryOverAgentNames(_ sessions: [SessionRecord]) {
-        guard agents.identities.values.contains(where: { $0.name != nil }) else { return }
+        let named = agents.identities.values.filter { $0.name != nil }
+        guard !named.isEmpty else { return }
         var roster = agents
-        var waiting: [AgentIdentity] = []
-        for (id, name) in roster.takeNames() {
-            guard let session = sessions.first(where: { $0.id == id }), session.userTitle == nil, let slot = roster[id]?.slot else { continue }
-            let connection = connection(forSession: id)
-            if connection?.ready == true, connection?.sessionRenameAvailable == true { renameTask(sessionID: id, to: name) }
-            else { waiting.append(AgentIdentity(sessionID: id, slot: slot, name: name)) }
+        for identity in named {
+            guard let name = identity.name, let session = sessions.first(where: { $0.id == identity.sessionID }) else { continue }
+            if session.userTitle != nil { roster.forgetName(sessionID: identity.sessionID); continue }
+            guard !agentNameCarryOvers.contains(identity.sessionID), let connection = connection(forSession: identity.sessionID),
+                  connection.ready, connection.sessionRenameAvailable, let client = connection.client else { continue }
+            agentNameCarryOvers.insert(identity.sessionID)
+            let id = identity.sessionID
+            Task { _ = try? await client.request("session.rename", params: .object(["id": .string(id), "title": .string(name)])) }
         }
-        let held = Set(waiting.map(\.sessionID))
-        roster = AgentRoster(roster.identities.values.filter { !held.contains($0.sessionID) } + waiting)
         guard roster != agents else { return }
         agents = roster
         saveAgents()

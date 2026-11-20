@@ -7,7 +7,7 @@ public struct AgentIdentity: Codable, Equatable, Sendable {
     public let sessionID: String
     public let slot: Int
     /// A name given to the agent before a task and its agent shared one name. Only
-    /// read to carry it over to the task (`AgentRoster.takeNames`).
+    /// read to carry it over to the task (`AtlasStore.carryOverAgentNames`).
     public let name: String?
     public init(sessionID: String, slot: Int, name: String? = nil) {
         self.sessionID = sessionID; self.slot = slot; self.name = name
@@ -64,16 +64,13 @@ public struct AgentRoster: Equatable, Sendable {
         return true
     }
 
-    /// The names agents were given before a task and its agent shared one name, by
-    /// task, removed from the roster: the caller gives each to its task.
-    public mutating func takeNames() -> [String: String] {
-        var names: [String: String] = [:]
-        for identity in identities.values {
-            guard let name = identity.name else { continue }
-            names[identity.sessionID] = name
-            identities[identity.sessionID] = AgentIdentity(sessionID: identity.sessionID, slot: identity.slot)
-        }
-        return names
+    /// Forgets the name an agent was given before a task and its agent shared one
+    /// name, once its task carries it (or one of its own). Keeps the slot.
+    @discardableResult
+    public mutating func forgetName(sessionID: String) -> Bool {
+        guard let identity = identities[sessionID], identity.name != nil else { return false }
+        identities[sessionID] = AgentIdentity(sessionID: sessionID, slot: identity.slot)
+        return true
     }
 
     /// One line, trimmed, at most `maximumNameLength` characters and `maximumNameBytes`

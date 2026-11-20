@@ -78,10 +78,27 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         print("PASS XP2: each computer's projects apart; All on HOST, add a computer, eye ticks, Show on Map adds; never nothing")
         try require(store.connection(forSession: remoteID)?.endpoint == .host(host.id), "Remote task routing was lost")
         await store.agentPublishTask?.value
-        store.renameAgent(sessionID: remoteID, to: "Fixture remote")
+        // An agent name saved before one name per task: the remote helper here can't
+        // rename (no session_rename_v1), so the name is kept for later, never dropped.
+        guard let remoteSlot = store.agent(remoteID)?.slot else { throw RuntimeFailure("The remote task has no agent") }
+        store.agents = AgentRoster(store.agents.identities.values.filter { $0.sessionID != remoteID }
+                                   + [AgentIdentity(sessionID: remoteID, slot: remoteSlot, name: "Fixture remote")])
+        store.carryOverAgentNames(store.liveSessions)
         await store.agentPublishTask?.value
+        try require(store.agent(remoteID)?.name == "Fixture remote", "A task that can't be renamed lost its earlier agent name")
+        // The local helper can: one session.rename carries the name, sent once per launch.
+        guard let localSlot = store.agent(localID)?.slot else { throw RuntimeFailure("The local task has no agent") }
+        store.agents = AgentRoster(store.agents.identities.values.filter { $0.sessionID != localID }
+                                   + [AgentIdentity(sessionID: localID, slot: localSlot, name: "Fixture local")])
+        store.carryOverAgentNames(store.liveSessions)
+        store.carryOverAgentNames(store.liveSessions)
+        let renames = { ((try? String(contentsOf: root.appendingPathComponent("local-calls"), encoding: .utf8)) ?? "")
+            .components(separatedBy: "\n").filter { $0 == "session.rename" }.count }
+        try await wait { renames() == 1 }
+        try await Task.sleep(for: .milliseconds(200))
+        try require(renames() == 1 && !store.busy, "An earlier agent name was sent more than once, or held the store busy")
         let saved = try store.agentStorage!.load()
-        try require(saved[remoteID]?.name == "Fixture remote" && saved[localID] != nil, "The Mac's global roster lost another computer's names")
+        try require(saved[remoteID] != nil && saved[localID] != nil, "The Mac's global roster lost another computer's agents")
         let remoteNames = try String(contentsOf: root.appendingPathComponent("remote-names"), encoding: .utf8)
         try require(remoteNames.contains(remoteID) && !remoteNames.contains(localID), "A remote helper received another computer's agent names")
         try require(store.isLocalRoot(.project(localID)), "A local root lost Finder/editor access")
@@ -199,7 +216,7 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try await Task.sleep(for: .milliseconds(100))
         try require(delivery.requests.count == 1, "Reconnect duplicated a task notification")
         defaults.set(false, forKey: AgentNotificationService.enabledKey)
-        try require(store.agent(remoteID)?.name == "Fixture remote", "Reconnect changed the agent's saved identity")
+        try require(store.agent(remoteID)?.slot == remoteSlot, "Reconnect changed the agent's saved identity")
         store.control("session.input", id: remoteID)
         try await wait { !store.busy }
         try require(try String(contentsOf: root.appendingPathComponent("remote-again-calls"), encoding: .utf8).contains("session.input"), "Reconnect kept routing to the old relay")

@@ -9,6 +9,18 @@ map tickets.
 
 ## Open follow-ups
 
+- `scripts/test_store_hosts.sh` (run by hand, not in `verify.sh`) hasn't
+  linked since SK3 and AL1: its link line lists `Atlas/Models` objects and two
+  views, but `AgentSkillsModel` now needs `PromptEditor`'s `PromptKey`, and the
+  settings and map views pull in `WorkspaceCanvasView` (found November 19 with
+  the one-name change). Its new checks of the old agent-name carry-over (kept
+  where a helper can't rename; one `session.rename` per launch where it can)
+  are written but not run. Link it against the whole app's objects, or move
+  the store fixture into `verify.sh app`.
+- One name per task (November 19): two tasks with the same name (the same
+  instruction, no title yet) read the same to other agents ("“X” and “X”
+  changed this file") and in lists; only the colour tells them apart.
+
 - From PL18c's review (the 760 × 600 window, November 19): in a window
   restored below 852 pt with a task's details open, the guide's first step at
   launch can run `showTasks()` before `WorkspaceModel.navigatorNarrow` is
