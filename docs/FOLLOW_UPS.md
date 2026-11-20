@@ -13,7 +13,11 @@ map tickets.
   frame already has its end slot's width, so two tags on one system can
   overlap until the glide ends; and since an agent on a whole-map tile is
   always a mark, a fifth agent on one file is only counted ("+N", no token,
-  card, click or VoiceOver element) at every zoom, not only far out.
+  card, click or VoiceOver element) at every zoom, not only far out. Its
+  confirmation added: agents sharing a tile, or on adjacent small tiles,
+  sit side by side up to about 9.5 pt off the tile's middle, so on 8 pt
+  tiles a mark's tile-sized hit circle lands on a neighbouring tile (as the
+  old capsules' dots did).
 
 - **From the blog's research (November 20; the user: "If you find that
   whatever we have implemented in Atlas can actually be improved, then make

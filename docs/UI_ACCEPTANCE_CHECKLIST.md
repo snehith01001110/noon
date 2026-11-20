@@ -120,7 +120,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   whole map and inside a system: a token never grows past a 22 pt tag or
   shrinks under its 16 pt mark; names show only where they are readable and
   never at a giant size; on a file's tile the mark sits on the tile's middle
-  without covering its neighbours, and stays there as you zoom; the waiting
+  and stays there as you zoom, and on small tiles it doesn't take the
+  neighbouring tiles' clicks (it may cover them); the waiting
   agent's mark carries an amber badge at every zoom; a working mark glows and
   pulses, a selected one is circled; through a zoom glide a token keeps its
   size; clicking, resting on and dragging a mark or tag still open its task,
