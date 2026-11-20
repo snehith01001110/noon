@@ -122,8 +122,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   never at a giant size; on a file's tile the mark sits on the tile's middle
   and stays there as you zoom, and on small tiles it doesn't take the
   neighbouring tiles' clicks (it may cover them); the waiting
-  agent's mark carries an amber badge at every zoom; a working mark glows and
-  pulses, a selected one is circled; through a zoom glide a token keeps its
+  agent's mark carries an amber badge at every zoom; a working mark has a
+  halo of its colour and a ring that leaves its edge every 1.5 s (November
+  20: plainly unlike an idle mark at a glance, on its own lit tiles too),
+  a selected one is circled; through a zoom glide a token keeps its
   size; clicking, resting on and dragging a mark or tag still open its task,
   show its card and pan the map. Say whether they look right
   (`scripts/render_screens.sh --only map-tokens` draws them off screen).

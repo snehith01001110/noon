@@ -382,7 +382,13 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
         Screen(name: "attention", summary: "The Attention list", size: CGSize(width: 420, height: 360), prepare: { _ in },
                view: { _ in AnyView(AttentionInboxView()) }),
         Screen(name: "map-tokens", summary: "Agents' tokens on the map at five zooms, and their states",
-               size: CGSize(width: 1240, height: 560), prepare: { _ in }, view: tokenGallery),
+               // The pulse at 0.35 s of its 1.5 s, the working ring mid-flight, or the moment
+               // NOON_RENDER_PULSE names (the clock doesn't run in an off-screen window, so
+               // it would show any moment).
+               size: CGSize(width: 1240, height: 560), prepare: { _ in
+                   let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init) ?? 0.35
+                   PulseClock.shared.advance(to: 300 + phase)
+               }, view: tokenGallery),
     ]
 }
 

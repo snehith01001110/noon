@@ -169,8 +169,10 @@ values (for `.env` files it reads the names only).
   its name fits at 10 pt or more it is a tag (a capsule with the agent's dot
   and name, and the file on a wide one) that stops growing at 100 %; elsewhere
   (a crowded system, below about 90 %, on a file's tile) it is the agent's
-  mark, a 16 pt disc of its colour on a dark rim, which glows while the
-  agent works, is circled when selected and carries an amber badge when the
+  mark, a 16 pt disc of its colour on a dark rim. While the agent works a
+  halo of its colour surrounds the mark and a ring leaves its edge every
+  1.5 s, travelling 10 pt out as it fades (a tag's outline does the same).
+  The mark is circled when selected and carries an amber badge when the
   agent needs you (red when it failed). On the whole map an agent's mark sits
   on the middle of its file's tile; zoomed out until a tag would be under
   14 pt, every agent's mark sits on the middle of the box it works in. Marks

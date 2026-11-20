@@ -87,7 +87,8 @@ func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
 /// tile, in a slot too narrow or too small for a name): a disc of its colour in a cream
 /// border with a dark hairline outside, so it reads on the map's background, on grey
 /// tiles and on its own changes' tiles of its own colour; a ring of its colour around a
-/// dark middle for slots 7–12, as `AgentDot`. While it works it glows and pulses;
+/// dark middle for slots 7–12, as `AgentDot`. While it works a halo of its colour
+/// surrounds it and a ring leaves its edge every 1.5 s;
 /// selected, a second cream ring circles it; when it needs you (a question, an approval,
 /// an error) a badge sits on it. Always `ArchitectureTokenPlacement.dot` points on
 /// screen, whatever the zoom.
@@ -114,11 +115,14 @@ struct AgentMapMark: View {
             }
         }
         .frame(width: side, height: side)
-        // UI9: a glow as a soft ring, not a blurred shadow; and the one window clock's pulse.
+        // Working: a halo of its colour (a disc, not a blurred shadow: UI9) and a ring that
+        // leaves the mark's edge and travels 10 pt out as it fades, on the window's one
+        // clock. The pulse grew from inside the mark before, so the mark hid it at its
+        // brightest and working read almost as idle (the user, November 20).
         .background {
             if busy {
-                Circle().strokeBorder(color.opacity(0.35), lineWidth: 3).padding(-3)
-                WorkingPulse(color: color, size: side * 0.76, reach: 2.2)
+                Circle().fill(color.opacity(0.45)).padding(-4)
+                WorkingOutlinePulse(shape: Circle(), color: color, reach: 10, lineWidth: 2)
             }
         }
         .overlay { if selected { Circle().strokeBorder(AtlasTheme.text, lineWidth: 1.5).padding(-3) } }
@@ -233,13 +237,13 @@ struct AgentTokenView: View {
         .background(Capsule().fill(AtlasTheme.background.opacity(AtlasTheme.floating(0.94, reduce: reduceTransparency))))
         .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
         .overlay { if selected { Capsule().strokeBorder(AtlasTheme.text.opacity(0.85), lineWidth: 1).padding(-2.5 * scale) } }
-        // Working: a steady glow and an outline that grows from the edge and fades. UI9:
+        // Working: a steady glow and an outline that leaves the edge, grows and fades. UI9:
         // the glow is a soft ring, not a blurred shadow (an offscreen pass per busy token,
         // every frame of its pulse).
         .background {
             if busy {
-                Capsule().strokeBorder(color.opacity(0.28), lineWidth: 4 * scale).padding(-3 * scale)
-                WorkingCapsulePulse(color: color)
+                Capsule().strokeBorder(color.opacity(0.4), lineWidth: 4 * scale).padding(-3 * scale)
+                WorkingCapsulePulse(color: color, reach: 10 * scale, lineWidth: 2 * scale)
             }
         }
         .contentShape(Capsule())

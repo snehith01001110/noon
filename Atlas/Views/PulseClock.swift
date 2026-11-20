@@ -226,17 +226,27 @@ private struct BreathPulse: ViewModifier {
         content.opacity(clock.breath)
     }
 }
-/// A capsule's outline growing from its edge: drawn outset, so its growth changes no
-/// layout (the old animator padded it).
-private struct PulseOutline: View {
+/// An outline growing outward from a shape's edge (a capsule, a circle): it starts just
+/// outside the edge, so the view it surrounds never hides it at its brightest, and is
+/// drawn outset, so its growth changes no layout (the old animator padded it).
+private struct PulseOutline<S: InsettableShape>: View {
+    let shape: S
     let color: Color
     let reach: CGFloat
+    let lineWidth: CGFloat
     var body: some View {
         let clock = PulseClock.shared
         let _ = clock.markRead()
         let glow = clock.glow
-        // `strokeBorder` of a frame padded by -g: the capsule outset by g, less half the line.
-        Capsule().inset(by: 1 - reach * glow.grow).stroke(color, lineWidth: 2).opacity(glow.opacity)
+        // Inset by -g: the shape outset by g; the line's inner edge on that outline. A dark
+        // line under it keeps it apart from a tile of its own colour (unseen on the map's
+        // background).
+        let outline = shape.inset(by: -lineWidth / 2 - reach * glow.grow)
+        ZStack {
+            outline.stroke(AtlasTheme.background.opacity(0.7), lineWidth: lineWidth + 2)
+            outline.stroke(color, lineWidth: lineWidth)
+        }
+        .opacity(glow.opacity)
     }
 }
 
@@ -285,20 +295,30 @@ struct WorkingPulse: View {
     }
 }
 
-/// The same pulse around a whole capsule (a map token): an outline of the agent's color
-/// grows outward from its edge and fades. Never changes layout.
+/// The same pulse around a whole capsule (a map token's tag) or circle (its mark): an
+/// outline of the agent's color leaves the edge, grows outward and fades. Never changes
+/// layout; with Reduce Motion a still outline instead.
 struct WorkingCapsulePulse: View {
     let color: Color
     /// How far the outline grows, in points.
     var reach: CGFloat = 9
+    var lineWidth: CGFloat = 2
+    var body: some View { WorkingOutlinePulse(shape: Capsule(), color: color, reach: reach, lineWidth: lineWidth) }
+}
+
+struct WorkingOutlinePulse<S: InsettableShape>: View {
+    let shape: S
+    let color: Color
+    var reach: CGFloat = 9
+    var lineWidth: CGFloat = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             if reduceMotion {
-                Capsule().strokeBorder(color.opacity(0.7), lineWidth: 2).padding(-3)
+                shape.inset(by: -3).strokeBorder(color.opacity(0.7), lineWidth: lineWidth)
             } else {
-                PulseOutline(color: color, reach: reach).modifier(PulseClockReader())
+                PulseOutline(shape: shape, color: color, reach: reach, lineWidth: lineWidth).modifier(PulseClockReader())
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
