@@ -168,6 +168,7 @@ def scenario(host, args, name, delay_ms, noisy, behind_map):
     except (OSError, EOFError, RuntimeError, TimeoutError) as error:
         if watchdog.is_alive():
             raise
+        stop_helpers(host.fixture)
         result = {'scenario': name, 'commit_delay_ms': delay_ms, 'noisy': noisy, 'behind_map': behind_map,
                   'collapsed': True, 'echoes_before_collapse': len(samples),
                   'echo_ms_before_collapse': stats(samples) if samples else None,
@@ -177,6 +178,19 @@ def scenario(host, args, name, delay_ms, noisy, behind_map):
     finally:
         watchdog.cancel()
         client.close()
+
+
+def stop_helpers(fixture):
+    """After a collapse: the helper outlives its connection (`attach --start`),
+    so it and its stand-in tasks would load every later scenario. Ends them
+    all in the container (nothing else there runs this helper or these loops)."""
+    # Bracketed so the patterns never match the shell running them.
+    helper = f'[{HELPER[0]}]{HELPER[1:]}'
+    fixture.exec('sh', '-c', f"pkill -KILL -f '{helper}' || true; "
+                 "pkill -KILL -f 'printf .workin[g] |noisy[-]\\$i|fixture[-]ready' || true")
+    remaining = fixture.exec('sh', '-c', f"pgrep -f '{helper}' || true").stdout.strip()
+    if remaining:
+        raise RuntimeError(f'Helper processes survived a collapse: {remaining!r}')
 
 
 def measure(client, args, name, delay_ms, noisy, behind_map, samples):

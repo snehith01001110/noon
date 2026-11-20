@@ -16,8 +16,8 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
   hook, `scripts/measure_remote_echo.py`; the "Today" column below is
   measured (`build/TP0/before.md`). With 20 ms commits and four noisy
   agents, an echo takes 10 s (p50 9.8 s), the user's report reproduced;
-  with 100 ms commits the helper stops reading requests. Whole-map reads
-  don't delay echoes at 20,000 files: TP6 isn't needed on this evidence.
+  with 100 ms commits one echo took 38 s. Whole-map reads add about 10 ms
+  at 20,000 files: TP6 isn't needed on this evidence.
   TP1 next.
 
 ## For the executor: how to work these tickets
@@ -79,7 +79,7 @@ agents run.
 | A request's wait in the loop's queue, p95 (100 ms commits, alone) | 21 ms | ≤ 5 ms |
 | Local echo (`test_output_wait.py`) | 18–27 ms | p50 ≤ 8 ms, p95 ≤ 15 ms |
 | Third key in a burst at 200 ms RTT | held ≤ 1 RTT | sent within 5 ms |
-| Echo behind whole-map reads, 80 ms RTT (20,000 files) | +0 ms (106 ms) | ≤ 50 ms extra |
+| Echo behind whole-map reads, 80 ms RTT (20,000 files) | +10 ms (116 ms) | ≤ 50 ms extra |
 
 ## Decisions taken for the user (say if any should change)
 
@@ -234,6 +234,9 @@ round trip caps output at 256 KiB per RTT.
 
 TP0 → TP1 → TP2 → TP3, TP4 beside them; then TP5, TP7; TP6 and TP8 only
 if their numbers say so.
+
+`scripts/test_runtime_health.py` joins `scripts/linux/suites.txt` once it
+has passed in the Linux tier (run at the sprint's end).
 
 ## Done when
 
