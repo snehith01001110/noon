@@ -30,6 +30,21 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **Noon 0.4.2 / build 7 / RC17 is published** (November 19, the user's
+  word: "update the release notes and release 0.4.whatever is next"), frozen
+  product `11f0f080` (everything since 0.4.1, the UI polish pass included).
+  Apple notarized it (submission `690537c4`), stapled; Gatekeeper accepts it.
+  ZIP SHA-256 `49f71226c95223acd2a989d0a9c951b9425fb4a45ac2fc77418e4b64903ec231`
+  (40,812,752 bytes); the anonymous ZIP and feed downloads are identical to
+  it and the Ed25519 signature checks out against the app's key. Site
+  `3cdebb2` (Pages built, live HTML identical) and tap `c5a6938` are pushed.
+  Gates (`build/RC17/gates.txt`), all first runs: 16 upgrades, seven
+  embedded stages, full regression exit 0 (5,152 s), Linux tier on Debian 12
+  / Git 2.39.5 exit 0 (all 44 suites, cleanup included; 12 GB VM and empty
+  `/Applications` as RC16), realistic soak exit 0 (worst-task overlay p95
+  4.45 s, 0 errors/timeouts/restarts, converged in 0.3 s). One fresh review
+  of the notes and evidence: no blockers or majors. Manual acceptance stays
+  pending.
 - **UI polish pass** (the user's request, November 19: "remove any
   unnecessary elements … make sentences less wordy … warnings or errors …
   improve the settings panel"; `dfff1d7d`, repair `13133039`): Settings is
@@ -47,7 +62,7 @@ below pass. No readiness percentage or date.
   fast tiers, renders before/after (`build/Polish/before`, `after`) and
   private Debug exit 0; one fresh review found one major (three harnesses
   pinned removed text), repaired and confirmed. Visual acceptance is the
-  user's. The 0.5.0 release notes drafted before this need a line for it.
+  user's.
   Opus 5.5 (untagged), four copy subagents on disjoint files.
 - **PL18c, the last of PL18** (`6b21e2b6`, repair `0e714093`): the title
   bar and toolbar are one compact row; the minimum window is 760 × 600 (was
@@ -308,8 +323,9 @@ below pass. No readiness percentage or date.
   No production app or user host/key/repository/data/session was operated on.
   Fixture containers and the owned builder/services are stopped. The existing
   Codex override was honored; exact model/effort unverified.
-- **Published:** [Noon 0.4.1](https://github.com/snehith01001110/noon-releases/releases/tag/v0.4.1)
-  (RC16, from `ea5f28ff`, November 17; above); before it 0.4.0
+- **Published:** [Noon 0.4.2](https://github.com/snehith01001110/noon-releases/releases/tag/v0.4.2)
+  (RC17, from `11f0f080`, November 19; above); before it 0.4.1 (RC16, from
+  `ea5f28ff`, November 17), 0.4.0
   (RC15, from `732fc75c`, November 13), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC15/` and
   HISTORY.md. Previous public releases: 0.3.0 (RC14, from `4bc1f6f385`), 0.2.0 (RC13, from `05436ed`,
@@ -456,8 +472,8 @@ day.
   is drawn as part of its container; connections are drawn at the level
   the boxes are; the check is an off-screen render, never a screenshot.
 
-**Future releases still need explicit instruction.** RC16 / 0.4.1 build 6
-is published (the default Linux-tier VM needs `-m 12G`; see `build/RC16/`).
+**Future releases still need explicit instruction.** RC17 / 0.4.2 build 7
+is published (November 19); before it RC16 / 0.4.1 build 6 (the default Linux-tier VM needs `-m 12G`; see `build/RC16/`).
 Before it, RC15 / 0.4.0 build 5
 is published. Raise the build for the next candidate (Sparkle compares it).
 Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the old
@@ -604,7 +620,7 @@ In the order that unblocks the most:
      Line Tools: Install Command Line Tools and Rescan; no agents
      installed), then add a project and run a task; install and upgrade
      keeping project and task history; the first real Sparkle update from
-     0.1.0, 0.2.0 or 0.4.0 to the now-published 0.4.1. Remove an old Atlas.app first (one bundle id).
+     0.1.0, 0.2.0, 0.4.0 or 0.4.1 to the now-published 0.4.2. Remove an old Atlas.app first (one bundle id).
   6. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
      Mac (the latest 14.x or 15.x), the checklist's "Older macOS (14 and
      15)" with its `git --version`, and the Git row's LFS and sparse cases
