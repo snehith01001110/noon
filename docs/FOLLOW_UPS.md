@@ -666,9 +666,9 @@ Git (2.56 on the runner) first on PATH, so only code naming
   the next launch opens it the size of the display; fn-F and the green
   button's hover menu may use macOS's own full screen (unconfirmed).
 - TP0 (November 20): `listen::tests::a_stale_socket_is_replaced_and_a_live_one_refused`
-  failed once in `cargo test` ("another Noon runtime answers on …/control.sock"
-  right after the stale listener was dropped) and passed in four reruns; not
-  investigated. `scripts/measure_remote_echo.py`'s survivor check runs
+  failed in `cargo test` ("another Noon runtime answers on …/control.sock"
+  right after the stale listener was dropped) twice in about ten runs
+  (TP0, TP4's repair), passing on rerun; not investigated. `scripts/measure_remote_echo.py`'s survivor check runs
   `pgrep` right after `pkill -KILL`, so a process still exiting could end a
   run (review minor; retry for up to 1 s).
 - TP3 (November 20): `review::tests::a_commits_filter_attributes_read_the_same_without_check_attr_source`
@@ -684,6 +684,11 @@ Git (2.56 on the runner) first on PATH, so only code naming
   fds and environment), a hitch in that task's echo on a host with many
   processes; moving them to a thread keeps Stop's look before any signal
   (PL22) and the main thread the only emitter.
+- TP4 input repair minors (`a2973b5a`): `PendingInput` counts bytes, so
+  empty `session.input` chunks (the app sends none) queue without bound for
+  an agent that isn't reading; a Ctrl-C waits behind up to 1 MiB of input
+  instead of reporting "not delivered"; waiting input moves on the next
+  pass (up to 10 ms), as nothing wakes the loop when the writer drains.
 - TP4 review minors (`06372325`): if both wake senders are gone (the
   control reader ended at the parent's death or a bad frame, and the PTY
   reader on a read error) while the agent still runs, `recv_timeout`
