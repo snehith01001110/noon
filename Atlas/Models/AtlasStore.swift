@@ -391,30 +391,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     func dismissAgentIdentityError() { agentIdentityError = nil }
 
-    /// A name an agent was given before a task and its agent shared one name becomes
-    /// its task's name, once. The name stays in the roster until a snapshot shows the
-    /// task named (by this or by the user), so a task whose computer isn't connected
-    /// yet, can't rename (an older helper) or refused the rename keeps it. Each task is
-    /// sent at most one rename per launch, on its own computer's client: never through
-    /// `perform`, which would hold the store busy from inside a snapshot.
-    func carryOverAgentNames(_ sessions: [SessionRecord]) {
-        let named = agents.identities.values.filter { $0.name != nil }
-        guard !named.isEmpty else { return }
-        var roster = agents
-        for identity in named {
-            guard let name = identity.name, let session = sessions.first(where: { $0.id == identity.sessionID }) else { continue }
-            if session.userTitle != nil { roster.forgetName(sessionID: identity.sessionID); continue }
-            guard !agentNameCarryOvers.contains(identity.sessionID), let connection = connection(forSession: identity.sessionID),
-                  connection.ready, connection.sessionRenameAvailable, let client = connection.client else { continue }
-            agentNameCarryOvers.insert(identity.sessionID)
-            let id = identity.sessionID
-            Task { _ = try? await client.request("session.rename", params: .object(["id": .string(id), "title": .string(name)])) }
-        }
-        guard roster != agents else { return }
-        agents = roster
-        saveAgents()
-    }
-
     func configureAgents(dataDirectory: URL, loaded: Result<AgentRoster, any Error>) {
         let storage = AgentIdentityStorage(dataDirectory: dataDirectory)
         agentStorage = storage
@@ -457,7 +433,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if touches != agentChangeTouches { agentChangeTouches = touches }
     }
 
-    private func saveAgents() { queueAgentNames() }
+    func saveAgents() { queueAgentNames() }
     func publishAgentNames(to client: RuntimeClient) async {
         queueAgentNames()
         await agentPublishTask?.value
