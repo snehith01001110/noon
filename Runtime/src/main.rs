@@ -54,6 +54,7 @@ mod graph_cache;
 mod graph_config;
 mod graph_coverage;
 mod graph_index;
+mod health;
 mod highlight;
 mod host;
 mod host_remove;

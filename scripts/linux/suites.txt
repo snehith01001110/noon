@@ -3,6 +3,7 @@
 # that can't yet, and why. Add a suite once it passes there.
 test_listen.py
 test_output_wait.py
+test_runtime_health.py
 test_architecture_protocol.py
 test_terminal_shutdown.py
 test_git_activity.py

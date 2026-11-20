@@ -39,7 +39,8 @@ extern "C" fn terminate(_: i32) {
 }
 
 enum Message {
-    Request(Request),
+    /// Sent at the instant (TP0: its wait in the queue).
+    Request(Request, Instant),
     Invalid(String),
     Workspace(String, Result<crate::repository_identity::Worktree>),
     /// The workspace creator holds the project's operation lock: its checkout
@@ -48,7 +49,7 @@ enum Message {
     /// SK2b: the creator waits its turn for the lock (other work holds it).
     WorkspaceWaiting(String),
     /// From the supervisor of this generation.
-    Session(String, u64, Event),
+    Session(String, u64, Event, Instant),
     Lost(String, u64),
     Inspection(u64, Response),
     /// The merge worker (an attempt or startup recovery) finished.
@@ -77,6 +78,8 @@ mod hosting;
 // SH4: host metadata and per-runtime agent identities.
 mod hosts;
 mod routing;
+// TP0: each loop turn's queue wait and name (crate::health).
+mod turns;
 // Task output's batching, and (SH7) replies that wait for it.
 mod output;
 // FD1–FD2: a folder becomes a project; `project.add`.
@@ -272,6 +275,7 @@ impl Server {
                 }
             }
             "hello"
+            | "runtime.health"
             | "snapshot"
             | "activity.read"
             | "session.input"
@@ -291,6 +295,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(self.hello()),
+            "runtime.health" => Ok(crate::health::read(&request.params)),
             "snapshot" => self.host_snapshot(),
             "starts.recent" => Ok(self.start_times.recent()),
             "workspace.auto_free.get"
@@ -1467,7 +1472,12 @@ impl Server {
                     break;
                 };
                 if tx
-                    .send(Message::Session(id_copy.clone(), generation, event))
+                    .send(Message::Session(
+                        id_copy.clone(),
+                        generation,
+                        event,
+                        Instant::now(),
+                    ))
                     .is_err()
                 {
                     return;
@@ -2764,7 +2774,7 @@ impl Server {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !self.runners.is_empty() && Instant::now() < deadline {
             match messages.recv_timeout(Duration::from_millis(25)) {
-                Ok(Message::Session(id, generation, event)) if self.current(&id, generation) => {
+                Ok(Message::Session(id, generation, event, _)) if self.current(&id, generation) => {
                     self.event(&id, event)?
                 }
                 Ok(Message::Lost(id, generation)) if self.current(&id, generation) => self.fail(
@@ -2928,6 +2938,8 @@ pub fn run() -> Result<()> {
     let _owner: File = owner;
     let begun = Instant::now();
     let (db, checked) = startup::open(&dir)?;
+    crate::health::install(&db.0)?;
+    crate::health::probe(&dir);
     let mut timer = startup::Timer::new(begun, checked);
     // Capture once while this runtime owns the live connection. A missing or
     // unsafe file only disables explicit recovery; terminal controls remain.
@@ -2956,7 +2968,7 @@ pub fn run() -> Result<()> {
         Arc::clone(&disconnected),
         move |frame| {
             let message = match serde_json::from_slice::<Request>(&frame) {
-                Ok(request) => Message::Request(request),
+                Ok(request) => Message::Request(request, Instant::now()),
                 Err(error) => Message::Invalid(error.to_string()),
             };
             deliver.send(message).is_ok()
@@ -3018,8 +3030,10 @@ pub fn run() -> Result<()> {
     server.startup.timings = timer.finish();
     let mut wait = Duration::from_millis(50);
     while !disconnected.load(Ordering::SeqCst) && !TERMINATING.load(Ordering::SeqCst) {
-        match rx.recv_timeout(wait) {
-            Ok(Message::Request(request)) => {
+        let received = rx.recv_timeout(wait);
+        let (turn, what) = (Instant::now(), turns::begin(&received));
+        match received {
+            Ok(Message::Request(request, _)) => {
                 if routing::is_inspection(&request.method) {
                     if let Err(error) = server.inspect(&request) {
                         responses.try_send(Response::new(request.id, Err(error)))?;
@@ -3182,7 +3196,7 @@ pub fn run() -> Result<()> {
                     }
                 }
             }
-            Ok(Message::Session(id, generation, event)) => {
+            Ok(Message::Session(id, generation, event, _)) => {
                 if server.current(&id, generation) {
                     server.event(&id, event)?
                 }
@@ -3198,6 +3212,7 @@ pub fn run() -> Result<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        let (handled, tail) = (turn.elapsed(), Instant::now());
         let due = server.flush_due_output()?;
         for response in server.answer_output_waiters() {
             responses
@@ -3249,6 +3264,7 @@ pub fn run() -> Result<()> {
                 .into(),
             )?;
         }
+        crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());
     }
     server.shutdown(&rx)?;
     // Wait for queued final responses to flush before process exit.

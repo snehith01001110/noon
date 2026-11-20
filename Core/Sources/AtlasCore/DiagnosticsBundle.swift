@@ -34,8 +34,11 @@ public struct DiagnosticsBundle: Sendable {
         public let home: String?
         public let helperLog: String
         public let projectIDs: [String]
-        public init(id: String, alias: String, home: String?, helperLog: String, projectIDs: [String]) {
+        /// TP0: the helper's `runtime.health` (queue waits, turns, commits, its data folder's disk).
+        public let health: JSONValue?
+        public init(id: String, alias: String, home: String?, helperLog: String, projectIDs: [String], health: JSONValue? = nil) {
             self.id = id; self.alias = alias; self.home = home; self.helperLog = helperLog; self.projectIDs = projectIDs
+            self.health = health
         }
     }
     public var hosts: [Host] = []
@@ -44,6 +47,8 @@ public struct DiagnosticsBundle: Sendable {
     public var appVersion: String
     public var appBuild: String
     public var runtimeVersion: String?
+    /// TP0: this Mac's task service's `runtime.health`, when it answers.
+    public var runtimeHealth: JSONValue?
     public var system: String
     public var architecture: String
     /// The runtime's data folder: logs under `Logs/`, maps under `architecture-v1/`.
@@ -97,6 +102,7 @@ public struct DiagnosticsBundle: Sendable {
         func redactHomes(_ text: String) -> String { homes.reduce(text) { Self.redact($0, home: $1) } }
         for host in hosts where host.id.count == 8 && host.id.allSatisfy({ $0.isHexDigit }) {
             try put("hosts/\(host.id)-helper.log", Data(redactHomes(host.helperLog).utf8))
+            if let health = host.health { try put("hosts/\(host.id)-health.json", try json(health)) }
             if let directory = dataDirectory {
                 let file = RuntimeLogFile(dataDirectory: directory, relativeName: "hosts/\(host.id).log").url
                 for suffix in ["", ".1"] {
@@ -108,6 +114,7 @@ public struct DiagnosticsBundle: Sendable {
             let note = "Publications for projects on \(host.alias) were omitted; they live on that computer.\n"
             try put("hosts/\(host.id)-maps.txt", Data(redactHomes(note).utf8))
         }
+        if let runtimeHealth { try put("health.json", try json(runtimeHealth)) }
         // Logs: the task service's (and the previous copy), and freeze samples.
         if let logs = dataDirectory.map(RuntimeLogFile.directory(dataDirectory:)) {
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: logs.path)) ?? [])

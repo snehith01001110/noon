@@ -66,6 +66,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case hostFoldersV1 = "host_folders_v1"
     case hostRemoveDataV1 = "host_remove_data_v1"
     case outputWaitV1 = "output_wait_v1"
+    case runtimeHealthV1 = "runtime_health_v1"
     case projectSetupV1 = "project_setup_v1"
     case activityPlacesV1 = "activity_places_v1"
     case taskCopiesV1 = "task_copies_v1"

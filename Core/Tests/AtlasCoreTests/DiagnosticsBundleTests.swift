@@ -102,3 +102,23 @@ import Testing
         #expect(!text.contains("/home/noon")); #expect(!text.contains("/Users/mac"))
     }
 }
+
+/// TP0: the task service's and each computer's `runtime.health` are saved beside their logs.
+@Test func healthOfThisMacAndEachComputerIsSaved() throws {
+    let fm = FileManager.default
+    let out = fm.temporaryDirectory.appendingPathComponent("noon-health-\(UUID().uuidString)")
+    try fm.createDirectory(at: out, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: out) }
+    let health: JSONValue = .object(["commits": .object(["p95_ms": .number(212)]),
+                                     "data_folder": .object(["filesystem": .string("nfs (network)"), "note": .string("/home/noon/x")])])
+    var bundle = DiagnosticsBundle(createdAt: Date(), appVersion: "fixture", appBuild: "1", runtimeVersion: nil,
+        system: "fixture", architecture: "arm64", dataDirectory: nil, projects: [], includeMaps: false, home: "/Users/mac")
+    bundle.runtimeHealth = .object(["commits": .object(["p95_ms": .number(0.1)])])
+    bundle.hosts = [.init(id: "abcd1234", alias: "fixture", home: "/home/noon", helperLog: "", projectIDs: [], health: health)]
+    let paths = try bundle.write(to: out)
+    #expect(paths.contains("health.json"))
+    #expect(paths.contains("hosts/abcd1234-health.json"))
+    let text = String(decoding: try Data(contentsOf: out.appendingPathComponent("hosts/abcd1234-health.json")), as: UTF8.self)
+    #expect(text.contains("nfs (network)"))
+    #expect(!text.contains("/home/noon"))
+}

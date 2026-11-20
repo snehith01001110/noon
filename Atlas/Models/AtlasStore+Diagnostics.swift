@@ -60,11 +60,14 @@ import Foundation
             guard let id = connection.endpoint.hostID else { continue }
             let logName = hostRecords[id]?.socketName ?? "unknown"
             let helper: String
+            var health: JSONValue?
             if let relay = connection.client, connection.ready {
                 helper = (try? await relay.request("logs.tail", params: .object(["bytes": .number(262144)]), timeout: 3)["text"].string) ?? "This computer's helper log was unavailable."
+                // TP0: where its time goes and how fast its disk is (an older helper has none).
+                health = try? await relay.request("runtime.health", params: .object([:]), timeout: 3)
             } else { helper = "This computer was disconnected; its helper log was unavailable." }
             hosts.append(DiagnosticsBundle.Host(id: logName, alias: hostAliases[id] ?? id, home: connection.home,
-                helperLog: helper, projectIDs: connection.snapshot?.projects.map(\.id) ?? []))
+                helperLog: helper, projectIDs: connection.snapshot?.projects.map(\.id) ?? [], health: health))
         }
         var projects: [DiagnosticsBundle.Project] = []
         let runsAvailable = await client?.supportsArchitectureRuns() ?? false
@@ -90,6 +93,7 @@ import Foundation
             system: ProcessInfo.processInfo.operatingSystemVersionString, architecture: "arm64",
             dataDirectory: directory, projects: projects, includeMaps: includeMaps, home: NSHomeDirectory())
         bundle.hosts = hosts
+        bundle.runtimeHealth = try? await client?.request("runtime.health", params: .object([:]), timeout: 3)
         bundle.remoteProjectIDs = remoteIDs
         #if arch(x86_64)
         bundle.architecture = "x86_64"

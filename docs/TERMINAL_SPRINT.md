@@ -12,7 +12,13 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
 
 ## Status (updated November 19)
 
-- Planned; TP0 next.
+- **TP0** (measure and reproduce): `runtime.health`, the slow-commit test
+  hook, `scripts/measure_remote_echo.py`; the "Today" column below is
+  measured (`build/TP0/before.md`). With 20 ms commits and four noisy
+  agents, an echo takes 10 s (p50 9.8 s), the user's report reproduced;
+  with 100 ms commits the helper stops reading requests. Whole-map reads
+  don't delay echoes at 20,000 files: TP6 isn't needed on this evidence.
+  TP1 next.
 
 ## For the executor: how to work these tickets
 
@@ -66,14 +72,14 @@ agents run.
 
 | Measure (fixture unless said) | Today | Target |
 | --- | --- | --- |
-| Echo p95, 80 ms RTT, fast disk | RTT + 27 ms | RTT + 15 ms |
-| Echo p95, 80 ms RTT, 100 ms saves, 4 noisy agents | TP0 | RTT + 20 ms |
-| Output saves on the helper's loop | 25+/s per busy task | 0 |
+| Echo p95, 80 ms RTT, fast disk | RTT + 26 ms (106 ms) | RTT + 15 ms |
+| Echo p95, 80 ms RTT, 20 ms commits, 4 noisy agents | 11.8 s (collapsed; 100 ms commits: none) | RTT + 20 ms |
+| Synced commits on the helper's loop, 4 noisy agents | 120/s | ≤ 10/s |
 | Other saves on the loop, 8 noisy agents | one per event | ≤ 10/s, unsynced |
-| A request's wait in the loop's queue, p95 | TP0 | ≤ 5 ms |
+| A request's wait in the loop's queue, p95 (100 ms commits, alone) | 21 ms | ≤ 5 ms |
 | Local echo (`test_output_wait.py`) | 18–27 ms | p50 ≤ 8 ms, p95 ≤ 15 ms |
 | Third key in a burst at 200 ms RTT | held ≤ 1 RTT | sent within 5 ms |
-| Echo behind a whole-map read, 200 ms RTT | TP0 | ≤ 50 ms extra |
+| Echo behind whole-map reads, 80 ms RTT (20,000 files) | +0 ms (106 ms) | ≤ 50 ms extra |
 
 ## Decisions taken for the user (say if any should change)
 

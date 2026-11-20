@@ -161,6 +161,7 @@ if runs runtime; then
   python3 scripts/test_host_remove_data.py
   python3 scripts/test_listen.py
   python3 scripts/test_output_wait.py
+  python3 scripts/test_runtime_health.py
 fi
 
 if runs app; then

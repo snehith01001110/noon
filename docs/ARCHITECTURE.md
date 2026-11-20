@@ -501,6 +501,16 @@ map page decodes beside a terminal's reply instead of before it: a 100-byte
 reply behind one waits about 0.1 ms, was 0.7 s (`measure_client_decode.sh`,
 enforced in `verify.sh app`).
 
+
+**Measuring the loop (TP0).** `runtime.health` reports how long requests and task
+events wait in the control loop's queue, how long each turn and each commit of
+the loop's connection takes, and a start-up probe of the data folder (its file
+system, fsync and lock times). Save Diagnostics saves it for this Mac
+(`health.json`) and each computer (`hosts/<id>-health.json`).
+`scripts/test_runtime_health.py` and `scripts/measure_remote_echo.py` (the SSH
+fixture with slow commits, noisy agents and whole-map reads) measure the echo
+against it; `docs/TERMINAL_SPRINT.md` has the bars.
+
 ## Agent observation
 
 Atlas never reads transcripts, prompts or credentials, and never infers
