@@ -18,6 +18,8 @@ final class NotchFullScreen {
         let frame: NSRect
         let movable: Bool
         let options: NSApplication.PresentationOptions
+        /// The display entered on, by number (an `NSScreen` object isn't kept across changes).
+        let display: NSNumber?
     }
     private weak var window: NSWindow?
     private var saved: Saved?
@@ -48,12 +50,23 @@ final class NotchFullScreen {
         if isActive { exit() } else { enter(window) }
     }
 
-    /// Keeps the frame AppKit would otherwise push below the menu bar.
-    func keepsFrame(of window: NSWindow) -> Bool { isActive && window === self.window }
+    /// Keeps the frame AppKit would otherwise push below the menu bar, only on the display
+    /// entered on: anywhere else (a closed lid, a new arrangement) AppKit places the window.
+    func keepsFrame(of window: NSWindow, on screen: NSScreen? = nil) -> Bool {
+        guard let saved, window === self.window, let display = saved.display,
+              let screen = screen ?? window.screen else { return false }
+        return Self.number(of: screen) == display
+    }
+
+    private static func number(of screen: NSScreen) -> NSNumber? {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    }
 
     private func enter(_ window: NSWindow) {
         guard let screen = window.screen, let app = NSApp else { return }
-        saved = Saved(frame: window.frame, movable: window.isMovable, options: app.presentationOptions)
+        // Never written back with full screen's own options (AppKit refuses them from an app).
+        let options = app.presentationOptions.subtracting([.fullScreen, .autoHideToolbar])
+        saved = Saved(frame: window.frame, movable: window.isMovable, options: options, display: Self.number(of: screen))
         // The menu bar may only auto-hide together with the Dock.
         app.presentationOptions = app.presentationOptions.subtracting([.hideDock, .hideMenuBar])
             .union([.autoHideDock, .autoHideMenuBar])
@@ -73,7 +86,7 @@ final class NotchFullScreen {
             center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 MainActor.assumeIsolated { NotchFullScreen.shared.exit() }
             },
-            // A resolution change: still the whole display.
+            // A resolution change: still the whole display; that display gone, or its notch: back.
             center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { NotchFullScreen.shared.refit() }
             },
@@ -81,7 +94,10 @@ final class NotchFullScreen {
     }
 
     private func refit() {
-        guard isActive, let window, let screen = window.screen else { return }
+        guard isActive, let window else { return }
+        guard let screen = window.screen, keepsFrame(of: window, on: screen), screen.safeAreaInsets.top > 0 else {
+            exit(); return
+        }
         window.setFrame(screen.frame, display: true)
     }
 
@@ -94,7 +110,9 @@ final class NotchFullScreen {
         NSApp?.presentationOptions = saved.options
         guard let window else { return }
         window.isMovable = saved.movable
-        window.setFrame(saved.frame, display: true)
+        // On a display that is still there (the one entered on may be gone).
+        let screen = NSScreen.screens.first { $0.frame.intersects(saved.frame) } ?? window.screen ?? NSScreen.main
+        window.setFrame(screen.map { window.constrainFrameRect(saved.frame, to: $0) } ?? saved.frame, display: true)
     }
 }
 
@@ -159,7 +177,8 @@ private enum WindowFullScreenHooks {
         let original = unsafeBitCast(method_getImplementation(method), to: Original.self)
         let block: @convention(block) (AnyObject, NSRect, NSScreen?) -> NSRect = { object, rect, screen in
             nonisolated(unsafe) let window = object as? NSWindow
-            let keep = MainActor.assumeIsolated { window.map(NotchFullScreen.shared.keepsFrame(of:)) ?? false }
+            nonisolated(unsafe) let target = screen
+            let keep = MainActor.assumeIsolated { window.map { NotchFullScreen.shared.keepsFrame(of: $0, on: target) } ?? false }
             return keep ? rect : original(object, selector, rect, screen)
         }
         place(imp_implementationWithBlock(block), for: selector, on: cls, like: method)
