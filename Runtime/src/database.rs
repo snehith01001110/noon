@@ -65,6 +65,14 @@ pub struct Session {
     pub agent_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_title_source: Option<String>,
+    /// `agent_choice`: the model and effort the agent last switched to in its own
+    /// terminal, and when (Unix ms); the app's task box follows the newest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_choice_at: Option<i64>,
     /// PL7: the user's own name for the task (Rename Task…), which wins over the
     /// agent's title and the instructions' first line.
     #[serde(default, skip_serializing_if = "Option::is_none")]

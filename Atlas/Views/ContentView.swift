@@ -492,7 +492,8 @@ private struct QuickTaskComposer: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: true); alsoChip }
                         HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false); alsoChip }
-                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false) }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false, showsOptions: false); alsoChip }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false, showsOptions: false) }
                     }
                     Spacer(minLength: 4)
                     sendButton
@@ -538,8 +539,16 @@ private struct QuickTaskComposer: View {
         .accessibilityLabel("Project for the new task: \(project?.name ?? "none chosen")")
     }
 
-    private func agentChip(showsName: Bool) -> some View {
-        Menu {
+    /// The model and effort the next task starts with ("opus · high"), when chosen.
+    private var chosenOptions: String? {
+        guard let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(store.taskAgent.name),
+              store.connection(forProject: key)?.agentOptionsAvailable == true else { return nil }
+        return store.agentOptions(projectID: key, agent: store.taskAgent.name).summary
+    }
+    private func agentChip(showsName: Bool, showsOptions: Bool = true) -> some View {
+        let summary = showsOptions ? chosenOptions : nil
+        let title = showsName ? [store.taskAgent.name, summary].compactMap { $0 }.joined(separator: " · ") : summary
+        return Menu {
             ForEach(store.agentChoices) { choice in
                 Button { store.preferredAgent = choice.name } label: {
                     if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
@@ -581,11 +590,11 @@ private struct QuickTaskComposer: View {
             Button("More Options…") { store.beginTask(projectID: projectID?.uuidString.lowercased(), title: draft.text) }
             Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
         } label: {
-            ComposerChip(symbol: "sparkle", title: showsName ? store.taskAgent.name : nil, attention: !store.taskAgent.available)
+            ComposerChip(symbol: "sparkle", title: title, attention: !store.taskAgent.available)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Agent")
-        .accessibilityLabel("Agent: \(store.taskAgent.name)")
+        .help(chosenOptions.map { "Agent: \(store.taskAgent.name) · \($0)" } ?? "Agent")
+        .accessibilityLabel("Agent: \(store.taskAgent.name)\(chosenOptions.map { ", \($0)" } ?? "")")
         .disabled(!store.runtimeReady)
     }
 

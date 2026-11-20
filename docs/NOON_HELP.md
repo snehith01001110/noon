@@ -244,8 +244,15 @@ up, and does nothing until you click **Set Up and Add**:
   **Other options** takes any further arguments; the modes that turn an
   agent's safeguards off, and Codex's `ultra` effort, are only there. Effort
   set both above and in Other options is refused. The composer's agent menu
-  has Model, Mode and Effort too. All are remembered per project and agent,
-  and Resume keeps a task's. **Other Command…** runs
+  has Model, Mode and Effort too, and its agent button shows the chosen model
+  and effort ("Claude Code · opus · high"). All are remembered per project and
+  agent, and Resume keeps a task's. A model or effort you switch to in a
+  task's own terminal (`/model`, `/effort`) becomes the project's choice for
+  that agent, as the agents keep it for their new sessions; a later pick in
+  Noon wins, and one written in Other options stays yours. To see it, Noon
+  reads the effort Claude Code's hooks report and the model Codex's do, plus
+  Claude Code's saved `model` (its `settings.json`) and Codex's saved
+  `model_reasoning_effort` (its `config.toml`); nothing else of those files. **Other Command…** runs
   another agent or your own command with the same instructions.
 - **Skills in the task box:** a skill named in the instructions runs when the
   task starts: in Claude Code start with `/name` and its arguments

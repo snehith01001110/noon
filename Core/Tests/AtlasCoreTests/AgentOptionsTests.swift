@@ -77,4 +77,47 @@ struct AgentOptionsTests {
                 == ["-c", #"model_reasoning_effort="ultra""#])
         #expect(try AgentOptions(effort: "low", other: "--effort high").arguments(agent: "Codex").suffix(2) == ["--effort", "high"])
     }
+
+    @Test func theButtonSummarisesTheChosenModelAndEffort() {
+        #expect(AgentOptions(model: "opus", effort: "high").summary == "opus · high")
+        #expect(AgentOptions(effort: "max").summary == "max")
+        #expect(AgentOptions(model: " ", mode: .plan, other: "--verbose").summary == nil)
+    }
+
+    private func task(_ id: String, provider: String = "Claude Code", model: String? = nil, effort: String? = nil,
+                      at: Int64? = nil, copyOf: String? = nil) throws -> SessionRecord {
+        var fields: [String: Any] = ["id": id, "project_id": "p", "title": "t", "provider": provider, "program": "x", "args": [],
+                                     "workspace": "/w", "branch": "b", "state": "running", "created_at": 1, "attention": false]
+        fields["agent_model"] = model; fields["agent_effort"] = effort; fields["agent_choice_at"] = at; fields["copy_of"] = copyOf
+        return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    @Test func aChangeInTheAgentsTerminalIsTakenOnceAndNeverUndoesANewerPick() throws {
+        let changed = try task("a", model: "sonnet", effort: "max", at: 20)
+        #expect(changed.agentModel == "sonnet" && changed.agentChoiceAt == 20)
+        let quiet = try task("b"), copy = try task("c", model: "x", at: 5, copyOf: "a"), shell = try task("d", provider: "Shell", model: "x", at: 5)
+        let older = try task("e", provider: "Codex", effort: "low", at: 10)
+        // Newest last, so it wins; copies, other programs and quiet tasks are skipped.
+        #expect(AgentTerminalChoice.unseen([changed, quiet, copy, shell, older], seen: [:]).map(\.id) == ["e", "a"])
+        #expect(AgentTerminalChoice.unseen([changed], seen: ["a": AgentTerminalChoice.seen(changed)]).isEmpty)
+        // Taken into the remembered options, mode and other options kept.
+        let picked = AgentOptions(model: "opus", mode: .plan, effort: "high", other: "--verbose")
+        #expect(AgentTerminalChoice.adopted(picked, from: changed, last: nil) == AgentOptions(model: "sonnet", mode: .plan, effort: "max", other: "--verbose"))
+        // Later only the effort changes: the model seen before isn't applied again over
+        // a model picked in Noon since.
+        let later = try task("a", model: "sonnet", effort: "low", at: 30)
+        #expect(AgentTerminalChoice.adopted(AgentOptions(model: "fable", effort: "max"), from: later, last: AgentTerminalChoice.seen(changed))
+                == AgentOptions(model: "fable", effort: "low"))
+        // Already the same: nothing to remember.
+        #expect(AgentTerminalChoice.adopted(AgentOptions(model: "sonnet", effort: "max"), from: changed, last: nil) == nil)
+        // A choice written in Other options stays the user's (and no launch is refused).
+        let codex = try task("f", provider: "Codex", model: "gpt-5.4", effort: "high", at: 40)
+        let written = AgentOptions(other: #"-m gpt-5.5 -c model_reasoning_effort="low""#)
+        #expect(AgentTerminalChoice.adopted(written, from: codex, last: nil) == nil)
+        #expect(try AgentTerminalChoice.adopted(AgentOptions(), from: codex, last: nil)?.arguments(agent: "Codex")
+                == ["--model", "gpt-5.4", "-c", #"model_reasoning_effort="high""#])
+        // At most `limit` remembered, the newest kept.
+        let many = Dictionary(uniqueKeysWithValues: (0..<5).map { ("t\($0)", AgentTerminalChoice.Seen(model: nil, effort: nil, at: Int64($0))) })
+        #expect(Set(AgentTerminalChoice.pruned(many, limit: 2).keys) == ["t3", "t4"])
+    }
 }

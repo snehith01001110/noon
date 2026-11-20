@@ -27,6 +27,11 @@ pub enum Event {
         title: String,
         source: String,
     },
+    /// `agent_choice`: the agent's `model` or `effort` changed in its own terminal.
+    Choice {
+        field: String,
+        value: String,
+    },
     /// PL22: the commands the agent started in sessions of their own, still running
     /// (Stop Task… says it ends them too).
     Commands {

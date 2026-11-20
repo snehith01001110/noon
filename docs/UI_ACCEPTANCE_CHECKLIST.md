@@ -210,7 +210,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   composer's agent menu: Claude Code's terminal shows that effort, and a
   Codex task's status line shows its reasoning level; Effort plus
   `--effort low` in Other options is refused with a plain line; Resume keeps
-  the task's effort. Other Command… opens the launch sheet with the instructions.
+  the task's effort. The composer's agent button reads "Claude Code · opus ·
+  high" for those choices and only the agent's name for defaults. **From the
+  terminal:** in a running Claude Code task type `/model sonnet`, then
+  `/effort max` and a prompt; when the reply ends the button reads
+  "… · sonnet · max". In a Codex task, `/model` to another model and effort:
+  the button follows after the next reply. A pick in the menu afterwards
+  wins. Other Command… opens the launch sheet with the instructions.
   There's no "Target areas" picker.
 - [ ] **Skills in the task box (SK3):** in a project with a committed
   `.claude/skills/<name>/SKILL.md`, type `/` in the composer with Claude Code:

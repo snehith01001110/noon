@@ -63,6 +63,7 @@ import Foundation
             switch root { case .project(let id): projectIDs.contains(id); case .session(let id): started.contains(id) }
         }
         reconcileAgents(sessions)
+        followAgentChoices(sessions)
         autoFree.refreshIfDue(connections)
         // PL14: the guide's facts, from what the window already shows.
         let live = sessions.filter { !$0.isArchived && $0.copyOf == nil }

@@ -30,6 +30,12 @@ public struct AgentOptions: Codable, Equatable, Sendable {
     public init(model: String? = nil, mode: AgentMode? = nil, effort: String? = nil, other: String = "") {
         self.model = model; self.mode = mode; self.effort = effort; self.other = other
     }
+    /// The model and effort a new task starts with, as the task box's agent button
+    /// shows them ("opus · high"); nil when both are the agent's own defaults.
+    public var summary: String? {
+        let parts = [model, effort].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
     public var isDefault: Bool {
         (model?.isEmpty ?? true) && mode == nil && (effort?.isEmpty ?? true) && other.trimmingCharacters(in: .whitespaces).isEmpty
     }
@@ -135,6 +141,15 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         }
     }
 
+    /// Whether Other options already choose the agent's model.
+    static func namesModel(_ arguments: [String], agent: String) -> Bool {
+        arguments.indices.contains { index in
+            let argument = arguments[index]
+            if argument == "--model" || argument.hasPrefix("--model=") { return true }
+            return agent == "Codex" && (argument == "-m" || configKey(arguments, at: index).map { $0 == "model" || $0.hasPrefix("model=") || $0.hasPrefix("model ") } == true)
+        }
+    }
+
     /// The arguments for `agent`, before Noon's own; throws on what can't be sent.
     public func arguments(agent: String) throws -> [String] {
         var result: [String] = []
@@ -156,4 +171,48 @@ public struct AgentOptions: Codable, Equatable, Sendable {
 
     /// Remembered per project and agent.
     public static func key(project: String, agent: String) -> String { "atlas.agentOptions.\(project).\(agent)" }
+}
+
+/// A model or effort a task's agent switched to in its own terminal (`/model`,
+/// `/effort`), which the agents themselves keep for new sessions: Noon remembers it
+/// for the task's project the same way, each change once, the newest last.
+public enum AgentTerminalChoice {
+    /// What Noon last took from a task (`seen`, kept across launches).
+    public struct Seen: Codable, Equatable, Sendable {
+        public var model: String?
+        public var effort: String?
+        public var at: Int64
+        public init(model: String?, effort: String?, at: Int64) { self.model = model; self.effort = effort; self.at = at }
+    }
+    /// The tasks with a change not taken yet, oldest first.
+    public static func unseen(_ sessions: [SessionRecord], seen: [String: Seen]) -> [SessionRecord] {
+        sessions.filter { session in
+            guard let at = session.agentChoiceAt, session.copyOf == nil, ["Claude Code", "Codex"].contains(session.provider) else { return false }
+            let last = seen[session.id]
+            return last?.at != at && (session.agentModel != last?.model || session.agentEffort != last?.effort)
+        }
+        .sorted { ($0.agentChoiceAt ?? 0) < ($1.agentChoiceAt ?? 0) }
+    }
+    /// The options to remember after `session`'s change, or nil when they stay. Only
+    /// what changed since `last` is taken, so an older value never undoes a newer pick
+    /// in Noon; a choice the user wrote in Other options stays theirs.
+    public static func adopted(_ options: AgentOptions, from session: SessionRecord, last: Seen?) -> AgentOptions? {
+        var next = options
+        let other = (try? AgentOptions.words(options.other)) ?? []
+        if let model = session.agentModel, model != last?.model, !AgentOptions.namesModel(other, agent: session.provider) {
+            next.model = model
+        }
+        if let effort = session.agentEffort, effort != last?.effort, !AgentOptions.namesEffort(other, agent: session.provider) {
+            next.effort = effort
+        }
+        return next == options ? nil : next
+    }
+    public static func seen(_ session: SessionRecord) -> Seen {
+        Seen(model: session.agentModel, effort: session.agentEffort, at: session.agentChoiceAt ?? 0)
+    }
+    /// The newest `limit` entries.
+    public static func pruned(_ seen: [String: Seen], limit: Int = 2000) -> [String: Seen] {
+        guard seen.count > limit else { return seen }
+        return Dictionary(uniqueKeysWithValues: seen.sorted { $0.value.at > $1.value.at }.prefix(limit).map { ($0.key, $0.value) })
+    }
 }

@@ -211,6 +211,9 @@ pub fn forward_hook() -> Result<()> {
             .flatten()
     });
     let sent = send_packets(&args[2], packets);
+    if agent.is_empty() {
+        let _ = send_packets(&args[2], choice_packets(&value, &args[3], event));
+    }
     use crate::agents::hooks::Moment;
     let moment = if shell.is_empty() {
         crate::agents::hooks::own(crate::agents::hooks::claude_moment(
@@ -294,6 +297,37 @@ pub(super) fn tell(
         crate::agents::hooks::remember(&context, &reply);
         let _ = send_packets(endpoint, packets);
     }
+}
+
+/// `agent_choice`: the effort Claude Code's payload names, and its saved model at
+/// a session's start and a turn's end (`/model` reaches no hook).
+fn choice_packets(value: &Value, session: &str, event: &str) -> Vec<HookEvent> {
+    let saved = matches!(event, "SessionStart" | "Stop")
+        .then(crate::agent_choice::claude_saved_model)
+        .flatten();
+    [
+        ("effort", crate::agent_choice::claude_effort(value)),
+        ("saved_model", saved),
+    ]
+    .into_iter()
+    .filter_map(|(kind, choice)| {
+        Some(HookEvent {
+            session_id: session.into(),
+            event: "Choice".into(),
+            tool: kind.into(),
+            actor: String::new(),
+            call_id: None,
+            successful: false,
+            file_id: None,
+            background: 0,
+            commands: 0,
+            text: Some(choice?),
+            conversation: None,
+            place: None,
+            copy: None,
+        })
+    })
+    .collect()
 }
 
 pub(super) fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec<HookEvent> {

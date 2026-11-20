@@ -82,6 +82,49 @@ class AgentOptionsTests(unittest.TestCase):
         self.assertIn('Claude Code and Codex', self.client.call('session.start', plain, error=True))
 
 
+    def test_a_model_or_effort_changed_in_the_terminal_is_kept_on_the_task(self):
+        # `agent_choice`: Claude Code's hooks name its effort; `/model` reaches no hook
+        # but saves the model in its settings, read at a session's start and a turn's
+        # end. The launched effort and the first saved model are the baseline; only a
+        # later change is kept, and a subagent's effort isn't the task's.
+        config = self.root / 'claude-config'
+        config.mkdir()
+        settings = config / 'settings.json'
+        settings.write_text(json.dumps({'model': 'sonnet'}))
+        fake = self.root / 'claude'
+        fake.write_text(FAKE_CLAUDE.replace("subprocess.run(hooks['SessionStart']", f'''import os, time
+os.environ['CLAUDE_CONFIG_DIR'] = {str(config)!r}
+def hook(name, **fields):
+    subprocess.run(hooks[name][0]['hooks'][0]['command'], shell=True,
+                   input=json.dumps(dict(hook_event_name=name, session_id=identity, **fields)).encode())
+subprocess.run(hooks['SessionStart']''').replace("for line in sys.stdin: pass\n", f'''hook('Stop', effort={{'level': 'high'}})
+time.sleep(.3)
+print('FIRST_TURN', flush=True)
+time.sleep(.5)
+hook('Stop', agent_id='sub-1', effort={{'level': 'low'}})
+pathlib.Path({str(settings)!r}).write_text(json.dumps({{'model': 'opus', 'modelSettings': {{}}}}))
+hook('Stop', effort={{'level': 'max'}})
+time.sleep(.5)
+'''))
+        fake.chmod(0o700)
+        identity = str(uuid.uuid4())
+        self.client.call('session.start', dict(id=identity, project_id=self.project, title='fix it', provider='Claude Code',
+                                               program=str(fake), args=[], integration='claude_hooks',
+                                               agent_options=['--effort', 'high']))
+        deadline = time.monotonic() + 10
+        while b'FIRST_TURN' not in self.output(identity) and time.monotonic() < deadline:
+            time.sleep(.05)
+        time.sleep(.2)
+        first = self.state(identity)
+        self.assertEqual((first.get('agent_model'), first.get('agent_effort'), first.get('agent_choice_at')), (None, None, None))
+        self.wait_state(identity, {'exited', 'stopped'})
+        record = self.state(identity)
+        self.assertEqual((record.get('agent_model'), record.get('agent_effort')), ('opus', 'max'))
+        self.assertIsInstance(record.get('agent_choice_at'), int)
+        # The snapshot the app reads carries them.
+        shown = next(s for s in self.client.call('snapshot')['sessions'] if s['id'] == identity)
+        self.assertEqual((shown.get('agent_model'), shown.get('agent_effort')), ('opus', 'max'))
+
     def test_the_agents_terminal_title_becomes_the_tasks_title(self):
         # PL6: an OSC title Claude sets (split across writes, with a spinner glyph)
         # is kept on the task; a bare product name and an id aren't titles; the

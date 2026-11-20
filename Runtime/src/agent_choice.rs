@@ -1,0 +1,280 @@
+//! The model and effort a task's agent works with, followed after a change in its
+//! own terminal (`/model`, `/effort`), so the task box offers the same next time.
+//!
+//! What each agent says, measured on Claude Code 2.1.329 and Codex 0.169.0:
+//! - Claude Code's hooks carry the effort (`effort.level`, on tool and Stop
+//!   payloads) but no model after `/model`; `/model` saves the choice as the
+//!   default for new sessions (`model` in its user `settings.json`).
+//! - Codex's hooks carry the model on every payload but no effort; its `/model`
+//!   picker saves model and effort (`model_reasoning_effort` in `config.toml`).
+//!
+//! So a hook reports a `live` value from its payload and a `saved` one from the
+//! agent's own settings file, each a `Choice` packet (`kind` in its `tool`, the value
+//! in its `text`). The supervisor's `Tracker` keeps the first value of each kind (or
+//! the one the task was launched with) and reports only a later change.
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// A packet's kinds: the payload's own values and the settings file's.
+pub const KINDS: [&str; 4] = ["model", "effort", "saved_model", "saved_effort"];
+
+/// A model name or effort level as agents write them ("opus", "gpt-5.5",
+/// "claude-opus-5-5[1m]", "xhigh"); anything else is dropped.
+pub fn valid_value(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-:/[]".contains(&b))
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+fn folder(variable: &str, default: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home().map(|h| h.join(default)))
+}
+
+/// Settings files are small; a larger one is not read.
+const SETTINGS_LIMIT: u64 = 1024 * 1024;
+
+fn read_small(path: PathBuf) -> Option<String> {
+    use std::io::Read as _;
+    let file = std::fs::File::open(path).ok()?;
+    let mut text = String::new();
+    file.take(SETTINGS_LIMIT + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() as u64 <= SETTINGS_LIMIT).then_some(text)
+}
+
+/// Claude Code's saved default model (`/model` writes it), from the user settings
+/// of the configuration folder the agent runs with.
+pub fn claude_saved_model() -> Option<String> {
+    let text = read_small(folder("CLAUDE_CONFIG_DIR", ".claude")?.join("settings.json"))?;
+    claude_model_in(&text)
+}
+
+pub fn claude_model_in(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    value["model"]
+        .as_str()
+        .filter(|m| valid_value(m))
+        .map(str::to_owned)
+}
+
+/// Codex's saved effort (its `/model` picker writes it), from the configuration
+/// of the home the agent runs with, its active profile's first.
+pub fn codex_saved_effort() -> Option<String> {
+    let text = read_small(folder("CODEX_HOME", ".codex")?.join("config.toml"))?;
+    codex_effort_in(&text)
+}
+
+pub fn codex_effort_in(text: &str) -> Option<String> {
+    let value: toml::Table = toml::from_str(text).ok()?;
+    let key = "model_reasoning_effort";
+    let profile = value
+        .get("profile")
+        .and_then(|p| p.as_str())
+        .and_then(|p| value.get("profiles")?.get(p)?.get(key));
+    profile
+        .or_else(|| value.get(key))
+        .and_then(|e| e.as_str())
+        .filter(|e| valid_value(e))
+        .map(str::to_owned)
+}
+
+/// The value Claude Code's payload reports for its effort (`effort.level`).
+pub fn claude_effort(payload: &serde_json::Value) -> Option<String> {
+    payload["effort"]["level"]
+        .as_str()
+        .filter(|e| valid_value(e))
+        .map(str::to_owned)
+}
+
+/// The model and effort the task was launched with (`agent_options`), if chosen.
+pub fn launched(options: &[String], provider: &str) -> (Option<String>, Option<String>) {
+    let mut model = None;
+    let mut effort = None;
+    let mut words = options.iter().peekable();
+    while let Some(word) = words.next() {
+        let mut value_of = |name: &str| -> Option<String> {
+            if word == name {
+                words.peek().map(|v| v.to_string())
+            } else {
+                word.strip_prefix(&format!("{name}=")).map(str::to_owned)
+            }
+        };
+        if let Some(value) = value_of("--model").or_else(|| {
+            if provider == "Codex" {
+                value_of("-m")
+            } else {
+                None
+            }
+        }) {
+            model = Some(value);
+        } else if provider == "Claude Code" {
+            if let Some(value) = value_of("--effort") {
+                effort = Some(value);
+            }
+        } else if let Some(value) = value_of("-c").or_else(|| value_of("--config")) {
+            if let Some(level) = value
+                .trim()
+                .strip_prefix("model_reasoning_effort")
+                .and_then(|rest| rest.trim_start().strip_prefix('='))
+            {
+                effort = Some(level.trim().trim_matches(['"', '\'']).to_owned());
+            }
+        }
+    }
+    let valid = |v: Option<String>| v.filter(|v| valid_value(v));
+    (valid(model), valid(effort))
+}
+
+/// The change a supervisor reports: `model` or `effort`, and its new value.
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub field: &'static str,
+    pub value: String,
+}
+
+/// Each kind's last value; the first is the baseline (the launched value for a
+/// payload's own kind when the task chose one).
+#[derive(Default)]
+pub struct Tracker {
+    last: BTreeMap<&'static str, String>,
+}
+impl Tracker {
+    pub fn new(options: &[String], provider: &str) -> Self {
+        let (model, effort) = launched(options, provider);
+        let mut last = BTreeMap::new();
+        if let Some(model) = model {
+            last.insert("model", model);
+        }
+        if let Some(effort) = effort {
+            last.insert("effort", effort);
+        }
+        Self { last }
+    }
+    pub fn seen(&mut self, kind: &str, value: &str) -> Option<Change> {
+        let kind = KINDS.into_iter().find(|k| *k == kind)?;
+        if !valid_value(value) {
+            return None;
+        }
+        let previous = self.last.insert(kind, value.to_owned())?;
+        (previous != value).then(|| Change {
+            field: kind.strip_prefix("saved_").unwrap_or(kind),
+            value: value.to_owned(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_launched_choices_are_read_as_the_app_writes_them() {
+        assert_eq!(
+            launched(
+                &v(&[
+                    "--model",
+                    "opus",
+                    "--permission-mode",
+                    "plan",
+                    "--effort",
+                    "high"
+                ]),
+                "Claude Code"
+            ),
+            (Some("opus".into()), Some("high".into()))
+        );
+        assert_eq!(
+            launched(
+                &v(&[
+                    "--model",
+                    "gpt-5.5",
+                    "-c",
+                    "model_reasoning_effort=\"xhigh\""
+                ]),
+                "Codex"
+            ),
+            (Some("gpt-5.5".into()), Some("xhigh".into()))
+        );
+        assert_eq!(
+            launched(
+                &v(&["--config=model_reasoning_effort=low", "-m", "o3"]),
+                "Codex"
+            ),
+            (Some("o3".into()), Some("low".into()))
+        );
+        assert_eq!(launched(&[], "Claude Code"), (None, None));
+        // Claude Code's -c is --continue, never a configuration.
+        assert_eq!(
+            launched(&v(&["-c", "model_reasoning_effort=high"]), "Claude Code"),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn only_a_change_after_the_first_value_is_reported() {
+        let mut tracker = Tracker::new(&v(&["--effort", "high"]), "Claude Code");
+        // The launched effort is the baseline.
+        assert_eq!(tracker.seen("effort", "high"), None);
+        assert_eq!(
+            tracker.seen("effort", "max"),
+            Some(Change {
+                field: "effort",
+                value: "max".into()
+            })
+        );
+        assert_eq!(tracker.seen("effort", "max"), None);
+        // A saved value's first reading is its baseline, whatever it is.
+        assert_eq!(tracker.seen("saved_model", "sonnet"), None);
+        assert_eq!(tracker.seen("saved_model", "sonnet"), None);
+        assert_eq!(
+            tracker.seen("saved_model", "opus"),
+            Some(Change {
+                field: "model",
+                value: "opus".into()
+            })
+        );
+        assert_eq!(tracker.seen("other", "x"), None);
+        assert_eq!(tracker.seen("effort", "bad value"), None);
+    }
+
+    #[test]
+    fn saved_values_are_read_from_each_agents_settings() {
+        assert_eq!(
+            claude_model_in(r#"{"model":"sonnet","modelSettings":{}}"#),
+            Some("sonnet".into())
+        );
+        assert_eq!(claude_model_in(r#"{"theme":"dark"}"#), None);
+        assert_eq!(claude_model_in("not json"), None);
+        assert_eq!(
+            codex_effort_in("model = \"gpt-5.5\"\nmodel_reasoning_effort = \"high\"\n"),
+            Some("high".into())
+        );
+        assert_eq!(
+            codex_effort_in(
+                "profile = \"work\"\nmodel_reasoning_effort = \"low\"\n[profiles.work]\nmodel_reasoning_effort = \"xhigh\"\n"
+            ),
+            Some("xhigh".into())
+        );
+        assert_eq!(codex_effort_in("model = \"gpt-5.5\"\n"), None);
+        assert_eq!(
+            claude_effort(&serde_json::json!({"effort": {"level": "max"}})),
+            Some("max".into())
+        );
+        assert_eq!(claude_effort(&serde_json::json!({})), None);
+    }
+}

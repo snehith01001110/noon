@@ -310,6 +310,11 @@ trust_level = "trusted"
                 pass
         later.close()
         listener.close()
+        # `agent_choice`: the model each root payload names reaches the task (its own
+        # packet, after the event's); `/model` is followed by it.
+        models = {p['text'] for p in packets if p['owner'] == 'later-task' and p['event'] == 'Choice' and p['tool'] == 'model'}
+        check(models == {'atlas-check'}, "Codex's payloads name the task's model (`agent_choice`)", json.dumps(sorted(models)))
+        packets = [p for p in packets if p['event'] != 'Choice']
         delivered = [(p['event'], p['tool']) for p in packets if p['owner'] == 'later-task']
         print(f'  delivered: {delivered}')
         check(delivered == [('SessionStart', ''), ('UserPromptSubmit', ''), ('PreToolUse', 'Bash'),

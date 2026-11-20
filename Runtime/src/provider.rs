@@ -71,6 +71,12 @@ pub enum Update {
     /// N11: Claude Code's task moved to this conversation (`/clear`,
     /// `/resume`): Resume continues it.
     Conversation(String),
+    /// The model or effort the agent reported (`agent_choice`), as a kind of
+    /// `agent_choice::KINDS` and its value; the supervisor reports a change.
+    Choice {
+        kind: String,
+        value: String,
+    },
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -336,6 +342,7 @@ impl ClaudeObserver {
                         // AC2: advice, like a shell read, is a record only: it
                         // never changes the task's state or tool tracking.
                         let record_only = shell_event(&event)
+                            || event.event == "Choice"
                             || event.event == "advice"
                             || event.event == "asked"
                             || event.event == "Outside";
@@ -358,6 +365,12 @@ impl ClaudeObserver {
                             None => None,
                         };
                         updates.extend(keep.map(Update::Conversation));
+                        if event.event == "Choice" {
+                            updates.extend(event.text.clone().map(|value| Update::Choice {
+                                kind: event.tool.clone(),
+                                value,
+                            }));
+                        }
                         if record_only {
                             continue;
                         }
@@ -704,6 +717,23 @@ impl ClaudeObserver {
 pub const ADVICE_CHARS: usize = 600;
 
 fn valid_packet(event: &HookEvent) -> bool {
+    if event.event == "Choice" {
+        // The agent's model or effort (`agent_choice`), from a root event.
+        return crate::agent_choice::KINDS.contains(&event.tool.as_str())
+            && event
+                .text
+                .as_deref()
+                .is_some_and(crate::agent_choice::valid_value)
+            && event.actor.is_empty()
+            && event.call_id.is_none()
+            && event.file_id.is_none()
+            && !event.successful
+            && event.background == 0
+            && event.commands == 0
+            && event.conversation.is_none()
+            && event.place.is_none()
+            && event.copy.is_none();
+    }
     if event.event == "asked" {
         // AC3: the agent asked one of Noon's tools (the MCP server's packet).
         return crate::agents::tools::is_tool(&event.tool)

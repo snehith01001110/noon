@@ -36,6 +36,26 @@ import Foundation
         rememberAgentOptions(options, projectID: projectID, agent: agent)
     }
 
+    /// A model or effort switched to in a task's own terminal becomes its project's
+    /// remembered choice for that agent (as the agents keep it for new sessions), so
+    /// the task box shows it and the next task starts with it. Each change is taken
+    /// once (`AgentTerminalChoice`), remembered across launches.
+    func followAgentChoices(_ sessions: [SessionRecord]) {
+        let key = "atlas.agentTerminalChoices"
+        var seen = UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode([String: AgentTerminalChoice.Seen].self, from: $0) } ?? [:]
+        let changed = AgentTerminalChoice.unseen(sessions, seen: seen)
+        guard !changed.isEmpty else { return }
+        for session in changed {
+            let options = agentOptions(projectID: session.projectID, agent: session.provider)
+            if let next = AgentTerminalChoice.adopted(options, from: session, last: seen[session.id]) {
+                rememberAgentOptions(next, projectID: session.projectID, agent: session.provider)
+            }
+            seen[session.id] = AgentTerminalChoice.seen(session)
+        }
+        if let data = try? JSONEncoder().encode(AgentTerminalChoice.pruned(seen)) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
     func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
                  requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], options: AgentOptions? = nil,
                  onStarted: (() -> Void)? = nil) {

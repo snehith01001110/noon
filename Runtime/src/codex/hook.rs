@@ -71,6 +71,16 @@ pub fn forward_hook() -> Result<()> {
     if p.unreadable || !p.actor.is_empty() {
         return Ok(());
     }
+    // `agent_choice`: the model the payload names, and the effort Codex's settings
+    // keep at a session's start and a turn's end (no payload names it).
+    let saved = matches!(p.event.as_str(), "SessionStart" | "Stop")
+        .then(crate::agent_choice::codex_saved_effort)
+        .flatten();
+    for (kind, value) in [("model", hook.model.clone()), ("saved_effort", saved)] {
+        if let Some(value) = value {
+            let _ = send(&Packet::choice(&owner, &p.thread, kind, value));
+        }
+    }
     // A read in one of the task's copies isn't a path of its own project (XP10).
     let own: Vec<&Packet> = reads.iter().filter(|r| r.copy.is_none()).collect();
     let moment = if !own.is_empty() {
@@ -190,6 +200,8 @@ pub(super) struct Hook {
     pub(super) packet: Packet,
     pub(super) command: Option<String>,
     pub(super) cwd: Option<String>,
+    /// `agent_choice`: the model the payload names.
+    pub(super) model: Option<String>,
 }
 impl Hook {
     /// One packet per workspace file the command read or searched. Relative paths
@@ -467,6 +479,9 @@ struct Payload {
     source: Field,
     #[serde(default)]
     tool_name: Field,
+    /// `agent_choice`: the model the task's agent works with.
+    #[serde(default)]
+    model: Field,
     #[serde(default)]
     tool_response: ResponseFlags,
     #[serde(default)]
@@ -578,6 +593,7 @@ pub(super) fn read_hook(
             packet: Packet::unreadable(owner, thread),
             command: None,
             cwd: None,
+            model: None,
         })
     };
     let Ok(payload) = parsed else {
@@ -654,5 +670,39 @@ pub(super) fn read_hook(
         packet,
         command: payload.tool_input.0,
         cwd: text(&payload.cwd),
+        model: text(&payload.model).filter(|m| crate::agent_choice::valid_value(m)),
     })
+}
+
+impl Packet {
+    /// `agent_choice`: the model or effort the task's agent reported.
+    pub(super) fn choice(owner: &str, thread: &str, kind: &str, value: String) -> Self {
+        Packet {
+            event: "Choice".into(),
+            tool: kind.into(),
+            text: Some(value),
+            unreadable: false,
+            ..Self::unreadable(owner, thread)
+        }
+    }
+    /// A `Choice` packet: a kind and a value from the task's own thread, nothing else.
+    pub(super) fn valid_choice(&self) -> bool {
+        !self.unreadable
+            && safe_id(&self.owner, 128)
+            && safe_id(&self.thread, 128)
+            && crate::agent_choice::KINDS.contains(&self.tool.as_str())
+            && self
+                .text
+                .as_deref()
+                .is_some_and(crate::agent_choice::valid_value)
+            && self.actor.is_empty()
+            && self.call.is_none()
+            && self.turn.is_none()
+            && !self.root_start
+            && !self.failed
+            && self.file.is_none()
+            && self.moved.is_none()
+            && self.place.is_none()
+            && self.copy.is_none()
+    }
 }

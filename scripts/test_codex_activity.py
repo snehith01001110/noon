@@ -98,6 +98,37 @@ exec python3 BODY \"$0\" \"$@\"
         self.wait_agent(session, 'working')
         return session, args
 
+    def test_a_model_or_effort_changed_in_the_terminal_is_kept_on_the_task(self):
+        # `agent_choice`: Codex's hooks name its model; its `/model` picker saves the
+        # effort in its configuration (the active profile's first), read at a session's
+        # start and a turn's end. The first values are the baseline; only a change is
+        # kept, and a subagent's model isn't the task's.
+        home = self.root / 'codex-home'
+        home.mkdir()
+        config = home / 'config.toml'
+        config.write_text('model_reasoning_effort = "low"\n')
+        fake = self.fake_provider()
+        body = fake.with_suffix('.py')
+        body.write_text(body.read_text().replace('fixture = pathlib.Path', f'os.environ["CODEX_HOME"] = {str(home)!r}\nfixture = pathlib.Path', 1))
+        session, _ = self.start_codex(fake, agent_options=['--model', 'gpt-5.5'])
+        self.emit(session, 'Stop', model='gpt-5.5')
+        first = self.state(session['id'])
+        self.assertEqual((first.get('agent_model'), first.get('agent_effort')), (None, None))
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-two', model='gpt-5.4')
+        config.write_text('profile = "work"\nmodel_reasoning_effort = "low"\n[profiles.work]\nmodel_reasoning_effort = "high"\n')
+        self.emit(session, 'Stop', turn_id='turn-two', model='gpt-5.4')
+        # A subagent's model, after the turn, changes nothing.
+        self.emit(session, 'PreToolUse', turn_id='turn-two', agent_id='sub-1', tool_name='Bash', tool_use_id='call-1',
+                  model='gpt-5.4-mini', tool_input={'command': 'true'})
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and self.state(session['id']).get('agent_effort') is None:
+            time.sleep(.05)
+        record = self.state(session['id'])
+        self.assertEqual((record.get('agent_model'), record.get('agent_effort')), ('gpt-5.4', 'high'))
+        self.assertIsInstance(record.get('agent_choice_at'), int)
+        self.client.call('session.stop', {'id': session['id']})
+        self.wait_state(session['id'], {'stopped', 'exited'})
+
     def wait_agent(self, session, expected):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:

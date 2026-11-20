@@ -170,6 +170,23 @@ so a temporary startup timeout does not keep later tasks without activity hooks.
 Custom launches and an explicit observation-off choice keep their existing behavior.
 Already-running terminal-only tasks cannot acquire hooks in place.
 
+**A model or effort switched in the task's terminal (November 19,
+`agent_choice.rs`).** Claude Code 2.1.329's hooks name the effort
+(`effort.level` on tool and Stop payloads) but not the model after
+`/model`, which it saves as the default for new sessions (`model` in its
+user `settings.json`). Codex 0.169.0's name the model on every payload but
+not the effort, which its `/model` picker saves (`model_reasoning_effort` in
+`config.toml`, the active profile's first). So a root hook sends a `Choice`
+packet for the payload's value, and at a session's start and a turn's end
+one for the saved value; only those keys are read from those files. The
+supervisor keeps the first value of each (or the launched one) and records a
+later change on the task (`agent_model`, `agent_effort`, `agent_choice_at`);
+the app makes it the project's remembered choice for that agent. A subagent's
+values are ignored; a saved value changed by the agent in another terminal
+during the task counts too (the agent would use it for new sessions anyway).
+`check_claude_hooks_installed.py` checks that a Stop names the effort and
+`check_codex_hooks_installed.py` that payloads name the model.
+
 **When Codex ships a release,** run two checks:
 - `scripts/check_codex_hooks_upstream.py` compares the upstream files that
   define what Atlas's hooks receive and how they are configured, trusted and

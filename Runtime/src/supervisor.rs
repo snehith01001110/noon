@@ -755,6 +755,8 @@ fn run_owned() -> Result<()> {
     );
     record.watch_forks(pid);
     let mut commands_sent = 0;
+    // `agent_choice`: a model or effort changed in the agent's own terminal.
+    let mut choices = crate::agent_choice::Tracker::new(&session.agent_options, &session.provider);
     loop {
         if stopping.is_none() && exit_code.is_none() && record.look(pid, false) {
             let count = record.commands(pid);
@@ -813,6 +815,14 @@ fn run_owned() -> Result<()> {
                     }
                     crate::provider::Update::Activity(observation) => {
                         emit(Event::Activity { observation })?
+                    }
+                    crate::provider::Update::Choice { kind, value } => {
+                        if let Some(change) = choices.seen(&kind, &value) {
+                            emit(Event::Choice {
+                                field: change.field.into(),
+                                value: change.value,
+                            })?;
+                        }
                     }
                     // N11: Resume continues the conversation the task moved to.
                     crate::provider::Update::Conversation(id) => {

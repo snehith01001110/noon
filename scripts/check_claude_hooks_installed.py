@@ -251,8 +251,10 @@ def main():
         (probe / 'hooks').mkdir()
         (probe / '.claude-plugin' / 'plugin.json').write_text(json.dumps({'name': 'noon-check-probe', 'version': '0.1.0'}))
         starts = root / 'session-starts.jsonl'
-        (probe / 'hooks' / 'hooks.json').write_text(json.dumps({'hooks': {'SessionStart': [{'hooks': [
-            {'type': 'command', 'command': f'cat >> {shlex.quote(str(starts))}; echo >> {shlex.quote(str(starts))}', 'timeout': 2}]}]}}))
+        # And each Stop payload: the effort Noon follows (`agent_choice`).
+        stops = root / 'stops.jsonl'
+        keep = lambda path: [{'hooks': [{'type': 'command', 'command': f'cat >> {shlex.quote(str(path))}; echo >> {shlex.quote(str(path))}', 'timeout': 2}]}]
+        (probe / 'hooks' / 'hooks.json').write_text(json.dumps({'hooks': {'SessionStart': keep(starts), 'Stop': keep(stops)}}))
         # Print mode, the stand-in model, a dummy key and a private config, set
         # after the task's environment so nothing of the user's is used.
         wrapper = root / 'claude'
@@ -277,7 +279,7 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
             tests.git('commit', '-qm', 'readme')
             session = tests.client.call('session.start', {
                 'id': str(uuid.uuid4()), 'project_id': tests.project, 'title': PROMPT, 'provider': 'Claude Code',
-                'program': str(wrapper), 'args': [], 'integration': 'claude_hooks'}, timeout=60)
+                'program': str(wrapper), 'args': [], 'integration': 'claude_hooks', 'agent_options': ['--effort', 'high']}, timeout=60)
             StandInModel.workspace = str(Path(tests.state(session['id'])['workspace']).resolve())
             states, deadline = [], time.monotonic() + 60
             while time.monotonic() < deadline:
@@ -320,6 +322,11 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
             check(first.get('source') == 'startup',
                   "SessionStart names its source (N11: Noon follows `/clear` and `/resume` by it)",
                   json.dumps(sorted(first))[:300])
+            ended = [json.loads(line) for line in (stops.read_text().splitlines() if stops.exists() else []) if line.strip()]
+            stop = next((p for p in ended if p.get('session_id') == session['id']), {})
+            check((stop.get('effort') or {}).get('level') == 'high',
+                  "a Stop payload names the task's effort (`agent_choice`: `/effort` is followed by it)",
+                  json.dumps(sorted(stop))[:300])
             check(StandInModel.requests >= 3, "the turn's requests reached the stand-in", str(StandInModel.requests))
             told_alone = [t for b in StandInModel.bodies for t in noon_texts(b)]
             check(not told_alone, 'a task alone in its project is told nothing by Noon', json.dumps(told_alone)[:300])

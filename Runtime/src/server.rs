@@ -2406,6 +2406,18 @@ impl Server {
                     "terminal".into()
                 });
             }
+            // `agent_choice`: kept on the task; the app's task box follows it.
+            Event::Choice { field, value } => {
+                if !crate::agent_choice::valid_value(&value) {
+                    return Ok(());
+                }
+                match field.as_str() {
+                    "model" => session.agent_model = Some(value),
+                    "effort" => session.agent_effort = Some(value),
+                    _ => return Ok(()),
+                }
+                session.agent_choice_at = Some(crate::protocol::now());
+            }
             // PL3: the task's setup, shown on its row and terminal (`setup`).
             Event::Setup {
                 state,

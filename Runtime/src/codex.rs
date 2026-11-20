@@ -355,6 +355,9 @@ impl Packet {
         }
     }
     fn valid(&self) -> bool {
+        if self.event == "Choice" {
+            return self.valid_choice();
+        }
         // XP4: a read, search or edit of a file in another imported project, with
         // its place; a place on no other packet.
         if self.event == "Outside" {
@@ -688,6 +691,16 @@ impl Observer {
     fn accept(&mut self, p: Packet) -> Vec<Update> {
         if !p.valid() || p.owner != self.owner {
             return vec![];
+        }
+        // `agent_choice`: the task's own thread only; never a change of state.
+        if p.event == "Choice" {
+            if self.thread.as_ref() != Some(&p.thread) {
+                return vec![];
+            }
+            return vec![Update::Choice {
+                kind: p.tool,
+                value: p.text.unwrap_or_default(),
+            }];
         }
         // AC2: what the hook told the agent, AC3: what it asked Noon; neither
         // changes state.
