@@ -626,6 +626,17 @@ Git (2.56 on the runner) first on PATH, so only code naming
 - TP3 (November 20): `review::tests::a_commits_filter_attributes_read_the_same_without_check_attr_source`
   timed out once ("Git inspection timed out") during `verify.sh fast`'s
   parallel `cargo test` and passed in four reruns; not investigated.
+- TP3 review minors (`0a47bdc8`): `shutdown()` saves each running task as
+  `stopping` without writing the journal's batch first, so a task's last
+  hook records (its final 200 ms) can follow that record; one
+  `write_journal()` there closes it. On a disk-full or I/O error mid-batch
+  SQLite may roll the whole transaction back and a later savepoint start a
+  new one, so the records before the error are lost with only the failing
+  one logged.
+- `scripts/test_task_copies.py` fails one test on `main` since the "one
+  name" change (expects "the Claude Code task started at" in a note; the
+  note now reads "“Task two” (Claude Code) edited this file just now"),
+  found by TP3's review.
 - `scripts/test_mcp.py` fails on `main` since the "one name" change
   (another task, November 20): `KeyError: 'title'` where it expects a task's
   `title` in `noon_status`, plus one more failure; main's own runtime fails
