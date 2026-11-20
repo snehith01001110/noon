@@ -328,7 +328,25 @@ In the order that unblocks the most:
   Release performance reports from Play (the checklist's "Performance
   routine (SP0)"; the report fills the bars, `PerformanceReport.bars`).
   All FD/SP implementation is on `main`; offline harness numbers do not
-  prove the user's on-screen performance.
+  prove the user's on-screen performance. Decisions taken for you, as
+  shipped (say if any should change): the bars are judged on the **Noon
+  (Release)** scheme, never Debug; you measure, agents never launch the
+  app; no animation on Focus Map, Focus Details or Fit; hidden terminals
+  keep their parsers but stop polling on a timer; Changes polls a task
+  that is off screen and not selected every 15 s instead of 3 (UI10's
+  trade-off, one constant), so its row's counts can lag that much. The
+  folder setup's choices (a real repository, `.gitignore`, author, `main`,
+  no remote) are described in Help.
+- **The window's rows, sheets and tabs (PL18–PL20), acceptance:** from
+  Play, the tab look (flat text, the current one on a thin amber line) in
+  the sidebar, Changes, a task's Terminal/Changes and the document tabs;
+  the dividers (a hairline, amber while dragged or focused); one row look
+  in every list (PL19: heights, one selection, one hover, counts
+  monospaced); one sheet layout with buttons at the bottom right and one
+  amber primary per group (PL20). With Full Keyboard Access on, Tab must
+  reach the sheets' buttons (custom button styles). The checklist has rows
+  only for PL18b and PL18c; before and after pictures of PL18
+  and PL19 are in `build/PL18/` and `build/PL19/` of the main checkout.
 - **SSH hands-on acceptance:** from Play, add a real Linux host through
   SSH's own prompts; run Claude Code/Codex there; check Changes, Merge,
   Files, Git, maps, reconnect/quit/relaunch and helper-update words, using
@@ -619,6 +637,18 @@ sample the process (`sample <pid> 2`) before quitting it.
   agent's card onto a token it covered may hide it until the token is
   entered again; hovering doesn't work with the keyboard (selection shows
   the same connections).
+- **The map at any zoom (MZ, November 13):** no lines between projects
+  (the code graph is per project); a map past the layout's 1,990 boxes
+  leaves out its smallest systems (`maxWholeNodes`), said in Map
+  coverage; the thresholds are tuned on three maps and one pane size.
+  Tokens never cross computers: an agent can't touch another computer's
+  files.
+- **Index updates (PL26):** after an update that reads files differently,
+  projects aren't rebuilt in map order (the ones on the map first), and the
+  swap is measured on fixtures only, not on cal.com.
+- **Automatic freeing (PL13):** work contained only on the remote (a squash
+  or rebase merge not yet in the local branch) isn't freed by itself, since
+  the cleanup's proof is local ancestry; the SSH fixture wasn't run.
 - **Map zoom:** cards and edges of the new scene appear at once (no fade),
   and an inside that takes over 3 s to lay out jumps to fit when it arrives.
   Breadcrumb jumps glide to fit without the box handoff.
