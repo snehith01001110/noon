@@ -30,6 +30,20 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **The terminal sprint** ([TERMINAL_SPRINT.md](TERMINAL_SPRINT.md), the
+  user's slow SSH terminal): TP0 measures the helper's loop
+  (`runtime.health`, in Save Diagnostics) and reproduced the report (four
+  busy agents and 20 ms commits: echoes of 10 s); TP1 serves output from
+  memory and stores it a tick later in one unsynced transaction, with every
+  reply through an outbox (a slow reader no longer ends the helper); TP3
+  batches the agents' own records, unsynced; TP4 wakes the supervisor on
+  each read instead of sleeping 10 ms; TP5 sends up to eight keys at once
+  and decodes pages off the main thread. Over SSH (80 ms RTT, four noisy
+  agents): echo p95 11.8 s → 92 ms at 20 ms commits, a collapse → 97 ms at
+  100 ms; locally 17 → 0.4 ms. Each ticket passed one fresh review after
+  its repairs, confirmed. Evidence `build/TP0/`–`build/TP5/`. Opus 5.5 /
+  Fable 5.2 at high (session metadata), matching the tag.
+
 - **The blog's first post is ticketed, not started** (the user's request,
   November 20): [BLOG_SPRINT.md](BLOG_SPRINT.md), BL0–BL5, with the
   research behind it (eighteen outside sources read at the source, their
@@ -494,12 +508,13 @@ waits for their word).
 0. **The terminal sprint** ([TERMINAL_SPRINT.md](TERMINAL_SPRINT.md),
    approved November 19; **[Opus 5.5 or Fable 5.2, high+]**): typing and
    output that never wait for a disk, after the user's slow SSH terminal.
-   TP0 and TP1 are on `main` (`632c2f95`), each reviewed and confirmed.
-   TP3 (the agents' own records batched and relaxed) is in review on the
-   task branch. Read the sprint's Status, then the next ticket (TP2: measure
-   first, TP3 may have left it nothing; then TP4, TP5, TP7). The container
-   service is stopped (`container system start` for the SSH fixture);
-   `server.rs` is at 3,301 of 3,310 lines: split before adding to it.
+   TP0, TP1, TP3, TP4 and TP5 are on `main` (through `14e5deae`), each
+   reviewed and confirmed; TP2, TP6 and TP7 not built (the numbers, in the
+   sprint's Status); TP8 waits for a Release report. Left: the closing
+   gates (Linux tier with a 12 GB VM plus the two new suites, `verify.sh
+   runtime` and `app`; `build/TPGates/`), then add `test_runtime_health.py`
+   and `test_output_ring.py` to `scripts/linux/suites.txt` if they passed
+   there. `server.rs` is at 3,303 of 3,310 lines: split before adding.
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
    Status): every agent ticket is on `main` (PL18 complete with PL18b and
    PL18c, November 19); visual and keyboard acceptance of PL18–PL20 is the
@@ -632,18 +647,15 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
-- **A slow terminal over SSH on the work laptop (November 19, the user's
-  report; app and VS Code responsive):** the likely cause, from the code:
-  the host runtime commits each 40 ms batch of a terminal's output to
-  SQLite with `synchronous=FULL`, one fsync each, on the one control loop
-  that also takes keystrokes and output polls (`server/output.rs`,
-  `database.rs` `append_output`); fsync is cheap on a Mac and slow on a
-  Linux network disk or NFS home. SH7 measured only added latency on a fast
-  container. To confirm, on the host: `stat -f -c %T ~/.noon/data` and
-  `dd if=/dev/zero of=~/.noon/fsync-test bs=4k count=200 oflag=dsync`
-  (then delete the file), or Save Diagnostics from the work laptop. The fix
-  is the terminal sprint (Next, item 0); it reaches that computer only in
-  a release, on your word.
+- **The slow terminal over SSH, fixed on `main` (the terminal sprint):**
+  reproduced on the SSH fixture (20 ms commits and four busy agents: 10 s
+  echoes) and fixed (92 ms; locally 17 → 0.4 ms). It reaches the work
+  computer only in a release, on your word, and its helper updates when
+  that computer runs no task. From Play: type in a local task (it should
+  feel instant). Decisions taken for you (say if any should change): a
+  power cut on a computer can lose about the last five seconds of terminal
+  output and activity records; no typing prediction; no warning about a
+  slow disk (TP7: the disk no longer reaches typing).
 - **Full screen beside the camera, acceptance:** from Play, turn on
   Settings → Appearance → "Use the area beside the camera in full screen"
   and press the green button on the built-in display (the checklist's row):
