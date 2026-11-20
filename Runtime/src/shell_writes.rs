@@ -3,8 +3,8 @@
 //! Bash in 15 of 22 AC6 tasks, and those edits got no note).
 //!
 //! Only plain, literal forms are followed, as for reads (`shell_reads`): the
-//! targets of output redirections (`>`, `>>`, `>|`, `&>`, here-documents
-//! allowed), `tee`'s files, and the files of `sed -i` and `perl -i`. A word
+//! targets of output redirections (`>`, `>>`, `>|`, `&>`, `>& file`;
+//! here-documents allowed), `tee`'s files, and the files of `sed -i` and `perl -i`. A word
 //! Atlas can't know exactly (a variable, a glob) is never a file. This is a
 //! heads-up before the command runs, so a command that may not reach the
 //! write (after `||`, a failed `cd`) still counts. Relative paths resolve
@@ -246,6 +246,12 @@ mod tests {
         // Inputs, descriptor copies and /dev/null aren't files written.
         assert_eq!(t("sort < in.txt 2>&1 >&2 > /dev/null"), p(&[]));
         assert_eq!(t("cat <<< 'text' > here.txt"), p(&["/w/here.txt"]));
+        // `>& file` sends both streams to a file (AF1's review); `>&2` and
+        // `>&-` don't name one.
+        assert_eq!(t("make >& build.log"), p(&["/w/build.log"]));
+        assert_eq!(t("make >&build.log 2>&1"), p(&["/w/build.log"]));
+        assert_eq!(t("echo x >&2; echo y 1>&-"), p(&[]));
+        assert_eq!(t("echo x >& $LOG"), p(&[]));
     }
 
     #[test]

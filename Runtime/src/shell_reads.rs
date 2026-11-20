@@ -64,6 +64,9 @@ enum Target {
     /// An input, or a descriptor copy: not a file written.
     Other,
     Output,
+    /// After `>&`: a descriptor (`2`, `-`) copies it; any other word is a file
+    /// both streams go to (bash's and zsh's `>& file`).
+    Copy,
     /// A here-document's delimiter; `true` for `<<-` (leading tabs dropped).
     HereDocument(bool),
 }
@@ -704,6 +707,13 @@ fn scan(command: &str, here_documents: bool, commands: &mut Vec<Simple>) -> Scan
                 *redirect = false;
                 match target {
                     Target::Output => current.outputs.push(w),
+                    Target::Copy
+                        if !(w.literal
+                            && (w.text == "-" || w.text.bytes().all(|b| b.is_ascii_digit()))) =>
+                    {
+                        current.outputs.push(w)
+                    }
+                    Target::Copy => {}
                     Target::HereDocument(tabs) => pending.push((w.text, tabs)),
                     Target::Other => {}
                 }
@@ -845,9 +855,9 @@ fn scan(command: &str, here_documents: bool, commands: &mut Vec<Simple>) -> Scan
                     }
                     ('<', Some('<' | '(')) | ('>', Some('(')) => return Scan::Unsupported,
                     ('>', Some('&')) => {
-                        // `>&2`: a descriptor copy.
+                        // `>&2`: a descriptor copy; `>& file`: a file.
                         chars.next();
-                        target = Target::Other;
+                        target = Target::Copy;
                     }
                     (_, Some('>' | '&' | '|')) => {
                         chars.next();
