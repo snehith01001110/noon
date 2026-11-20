@@ -30,6 +30,23 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **Agents' tokens keep their size at every zoom** (the user's request,
+  November 20: "clear and visible in any level of zoom … aesthetic";
+  `403cc626`, repair `a8eb43c2`): a tag (dot and name) where the name is
+  10 pt or more, never past its 100 % size (was 88 pt at 400 %, a 7 pt name
+  at 64 %); elsewhere a 16 pt mark (the agent's colour in a cream border,
+  glow and pulse while working, a second ring when selected, an amber badge
+  when it needs you, at every zoom); on a whole-map tile always the mark on
+  the tile's middle, taking only that tile's clicks. `render_screens.sh
+  --only map-tokens` draws them at five zooms. Core suite, render_map's 21
+  gates, every screen, the map, file-card, pulse, pane and shell harnesses
+  and private Debug exit 0 (`build/MapTokens/`); verify.sh fast fails only
+  on `RuntimeClient.swift` at 1,006 lines, as `main` does (TP5's repair):
+  split it next. One fresh review found two majors (a tag floating off its
+  system past 100 % with its card far away; a tile mark taking neighbours'
+  clicks), repaired and confirmed; minors in FOLLOW_UPS. Opus 5.5 / high
+  (SM override; session metadata).
+
 - **The terminal sprint** ([TERMINAL_SPRINT.md](TERMINAL_SPRINT.md), the
   user's slow SSH terminal): TP0 measures the helper's loop
   (`runtime.health`, in Save Diagnostics) and reproduced the report (four
@@ -632,6 +649,12 @@ extracted-resource SSH smoke when a container runtime is installed. Preserve
 all new-candidate checks and manual pending items when a release is authorized.
 
 ## Waiting on the user
+
+- **Agents' tokens, acceptance:** from Play, the checklist's "Agents' tokens
+  at any zoom" row: zoom from half of Fit to the closest with a few agents
+  working and one waiting; say if the mark (16 pt, cream border) or the tag
+  should look different. The off-screen gallery is
+  `build/MapTokens/screens/map-tokens.png`.
 
 - **The blog (BLOG_SPRINT.md), yours to decide; none of it blocks BL0–BL4:**
   - **The post can't say Noon's notes prevent conflicts.** Noon's own runs
