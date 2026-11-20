@@ -360,7 +360,7 @@ public final class RuntimeClient: @unchecked Sendable {
         }
         let id = UUID().uuidString
         let waitedOutput = method == "session.output" && params["wait_ms"] != .null && params["wait_ms"] != .number(0)
-        // A terminal's input is bounded by the terminal (two in flight, SP1), not by the
+        // A terminal's input is bounded by the terminal (eight in flight, SP1/TP5), not by the
         // global bound below: a refused chunk would be lost, and the next one sent.
         let isInput = method == "session.input"
         encoding.async { [self] in

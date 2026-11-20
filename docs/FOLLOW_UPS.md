@@ -631,6 +631,14 @@ Git (2.56 on the runner) first on PATH, so only code naming
   past a 150 ms round trip each echo waits the 16.7 ms display tick. Making
   it adapt means a recorded vendor patch. Performance reports don't split
   typing numbers by computer (local vs SSH) yet.
+- TP5 review minors (`b5991a5f`): the runtime answers `session.input` once
+  the chunk is queued, not written, so when an agent stops reading its PTY
+  the supervisor's 16-chunk write queue fills and later chunks are dropped
+  ("Terminal input queue is full"), at any number in flight (true
+  backpressure: answer after the PTY write). A sent chunk whose answer is a
+  non-ended error clears the queue while up to seven later chunks may
+  still apply (was one). One terminal's eight inputs in flight leave 24 of
+  the client's 32 request slots for other requests.
 - TP3 review minors (`0a47bdc8`): `shutdown()` saves each running task as
   `stopping` without writing the journal's batch first, so a task's last
   hook records (its final 200 ms) can follow that record; one
