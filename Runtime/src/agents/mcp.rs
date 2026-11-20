@@ -387,9 +387,22 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
                         |r| r.get(0),
                     )
                     .unwrap_or_else(|_| "another project".into());
-                let theirs =
-                    Facts::open_waiting(&server.data, &copy.project_id, &copy.id, READ_WAIT)?;
-                let (others, shared) = (theirs.others()?, theirs.shared()?);
+                // A copy's facts that can't be read are said on its own line;
+                // the rest of the answer stands (XP10's review).
+                let read = Facts::open_waiting(&server.data, &copy.project_id, &copy.id, READ_WAIT)
+                    .and_then(|theirs| Ok((theirs.others()?, theirs.shared()?)));
+                let (others, shared) = match read {
+                    Ok(read) => read,
+                    Err(error) => {
+                        diag!("noon mcp: copy {}: {error:#}", copy.id);
+                        answer.push_str(&format!(
+                            "\n\nIn your copy of {name} ({}): {}",
+                            copy.workspace,
+                            text::COPY_UNREADABLE
+                        ));
+                        continue;
+                    }
+                };
                 let live = others.tasks.iter().filter(|t| t.live).count();
                 let line = if live > 0 && named + live.min(text::BRIEF_TASKS) > NAMED {
                     format!(

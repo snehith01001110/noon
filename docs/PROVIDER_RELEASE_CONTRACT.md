@@ -318,7 +318,9 @@ activity journal (`advice`). A task started with notes off
   reviews and merges it." A copy cleaned up since the task started: "Noon:
   your copy of NAME was removed; this task no longer works there." Within
   600 characters; past them the rest are counted and the agent is pointed at
-  `ATLAS_TASK_COPIES`, which names every copy (removed ones marked).
+  `ATLAS_TASK_COPIES`, which names every copy (removed ones marked). It is
+  an advice of its own, so a start's output joins two and can reach 1,201
+  characters.
 - **A read or edit in a copy** (Claude's file tools before or after, both
   agents' plainly read shell commands, a Codex patch) is noted as any file
   is, from that copy's project's facts: the other tasks there, another
@@ -330,17 +332,21 @@ activity journal (`advice`). A task started with notes off
   or merged with this task." or, without a copy, "…in NAME, which this task
   has no copy of; the change lands in its folder directly." The task's own
   project's folder is said the same way, its copy being the task's own
-  workspace. Reads there say nothing.
+  workspace. When name and path pass 400 characters, the copy is "the
+  workspace you started in" for the task's own project, and
+  `ATLAS_TASK_COPIES` for another. Reads there say nothing.
 - **`noon_file`** takes a path in a copy (answered from its project);
   **`noon_status`** adds "In your copy of NAME (PATH): …" for each running
-  copy, naming at most 8 tasks in all (the rest counted).
+  copy, naming at most 8 tasks in all (the rest counted); a copy whose
+  facts can't be read is said on its own line, the rest of the answer
+  unchanged.
 Real agents (XP11, `test_real_agents.py test_task_across_two_projects`,
 November 13): Claude Code 2.1.325 and Codex 0.169.0 each edited only the
 task's workspace and its copy, also when the instruction named the
 original folder; both projects merged. Claude Code in auto mode made
-both edits in one shell command that also ran the server, which named no
-file to its hooks (the unparsed form is unconfirmed): the watchers saw
-those writes, each under its own record.
+both edits in one shell command that also ran the server in a subshell,
+which then named no file to its hooks: the watchers saw those writes, each
+under its own record. Since November 20 the writes before a subshell count.
 Measured with the installed agents and a stand-in model
 (`measure_agent_channels.py --copies 2`, Claude Code 2.1.325, Codex
 0.169.0): a task without copies costs what it did (standing 65 and 1,529

@@ -12,6 +12,9 @@ pub const NOTE_CHARS: usize = 240;
 pub const DELTA_CHARS: usize = 400;
 /// Live tasks a brief describes.
 pub const BRIEF_TASKS: usize = 3;
+/// XP10's review: `noon_status`'s line for a copy whose facts can't be read.
+pub const COPY_UNREADABLE: &str =
+    "Noon can't read what happens there right now; ask again in a moment.";
 
 /// "just now", "4 min ago", "2 h ago".
 pub fn ago(now: i64, at: i64) -> String {
@@ -604,13 +607,18 @@ pub fn copies(copies: &[crate::place::CopySpec]) -> Option<String> {
 }
 
 /// XP10: the one note when the agent edits a project's own folder (from the
-/// place XP4 records): with a copy of that project, where the copy is.
-pub fn original_folder(project: &str, copy: Option<&str>) -> String {
+/// place XP4 records): with a copy of that project, where the copy is; `own`
+/// when that copy is the task's own workspace.
+pub fn original_folder(project: &str, copy: Option<&str>, own: bool) -> String {
     match copy {
         Some(path) if path.chars().count() + project.chars().count() <= 400 => format!(
             "Noon: this file is in {project}'s original folder. Your copy is at {path}; changes here aren't reviewed or merged with this task."
         ),
-        // A path too long for the 600 characters: the environment names it.
+        // A path too long for the 600 characters: where the agent started, or
+        // the environment that names the task's copies.
+        Some(_) if own => format!(
+            "Noon: this file is in {project}'s original folder. Your copy is the workspace you started in; changes here aren't reviewed or merged with this task."
+        ),
         Some(_) => format!(
             "Noon: this file is in {project}'s original folder. Your copy's path is in the ATLAS_TASK_COPIES environment variable; changes here aren't reviewed or merged with this task."
         ),

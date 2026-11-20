@@ -47,12 +47,15 @@ fn the_brief_says_where_each_copy_is_within_its_bound() {
 #[test]
 fn the_original_folder_note_names_the_copy_or_says_there_is_none() {
     assert_eq!(
-        text::original_folder("backend", Some("/w/c")),
+        text::original_folder("backend", Some("/w/c"), false),
         "Noon: this file is in backend's original folder. Your copy is at /w/c; changes here aren't reviewed or merged with this task."
     );
     let long = "/w".repeat(300);
-    let bounded = text::original_folder("backend", Some(&long));
+    let bounded = text::original_folder("backend", Some(&long), false);
     assert!(bounded.contains("ATLAS_TASK_COPIES") && bounded.chars().count() <= 600);
+    // The task's own project: its copy is its workspace, which the variable doesn't list.
+    let own = text::original_folder("backend", Some(&long), true);
+    assert!(own.contains("the workspace you started in") && !own.contains("ATLAS_TASK_COPIES"));
     let one_long = vec![CopySpec {
         workspace: long.clone(),
         ..spec("x", false)
@@ -60,7 +63,7 @@ fn the_original_folder_note_names_the_copy_or_says_there_is_none() {
     let told = text::copies(&one_long).unwrap();
     assert_eq!(told, "Noon: you have 1 copy of other projects; each one's path is in the ATLAS_TASK_COPIES environment variable.");
     assert_eq!(
-        text::original_folder("backend", None),
+        text::original_folder("backend", None, false),
         "Noon: this file is in backend, which this task has no copy of; the change lands in its folder directly."
     );
 }
@@ -152,7 +155,7 @@ fn a_file_in_a_copy_is_told_from_its_projects_facts_and_an_original_edit_once() 
         .unwrap();
     assert_eq!(
         said.advice[0].text,
-        text::original_folder("atlas", Some("/w/me"))
+        text::original_folder("atlas", Some("/w/me"), true)
     );
     // A moment with none of the task's own paths is no moment.
     assert_eq!(hooks::own(Some(Moment::Read(vec![]))), None);

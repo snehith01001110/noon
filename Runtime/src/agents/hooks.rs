@@ -304,7 +304,8 @@ pub fn answer(
             let key = format!("original:{project}");
             if told.notes.get(&key).is_none_or(|n| now - n.at >= REPEAT_MS) {
                 let copies = crate::place::copies_from_env();
-                let copy = if project == context.project {
+                let own = project == context.project;
+                let copy = if own {
                     Some(workspace.as_str())
                 } else {
                     copies
@@ -322,7 +323,7 @@ pub fn answer(
                 advice.push(Advice {
                     kind: "note",
                     path: Some(path),
-                    text: text::original_folder(&name, copy),
+                    text: text::original_folder(&name, copy, own),
                 });
             }
         }

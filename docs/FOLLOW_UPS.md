@@ -123,11 +123,6 @@ map tickets.
   Bash command that reads a workspace file and writes one in a copy gets
   only the read's note, and one writing in both the workspace and a copy is
   told only about the workspace's files (one moment per hook call).
-- From XP10's review (November 13): the original-folder note's fallback
-  for a project name and path over 400 characters points at
-  ATLAS_TASK_COPIES, which doesn't hold the task's own workspace; a copy's
-  facts that fail make the whole `noon_status` answer "busy"; at start two
-  600-character advices can be joined in one hook output.
 - From XP9's review (November 13): while a copy's Changes is shown, its
   task's own Changes polls at the background pace.
 
