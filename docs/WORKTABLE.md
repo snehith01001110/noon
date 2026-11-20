@@ -25,7 +25,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
 | Prompts and transcripts | Today Noon reads neither, so a task row shows no generated title or last message. The user's decision, November 14: Noon reads the title an agent gives its conversation (PL6), and the promise never to read prompts or transcripts is withdrawn from the docs and the site when PL6 lands; nothing else of them is read. |
 | After a task | A local merge today. The user's decision, November 14: also a pushed branch with a readable name and its pull request opened in the browser (PL12). |
-| Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
+| Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
 ## State (November 19, 2026)
