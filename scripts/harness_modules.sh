@@ -12,8 +12,8 @@
 # would. The library's install name is @rpath/lib<Module>.dylib, so each
 # harness's `-rpath DIR` finds its own copy. Built modules are kept in
 # $ATLAS_HARNESS_MODULES (default build/harness-modules/), one folder per key
-# (a hash of the flags, the compiler, the SDK and every source's name and
-# bytes); a key never changes meaning, so concurrent harnesses can share it.
+# (a hash of the flags, the compiler, the SDK and each source's name and
+# hash); a key never changes meaning, so concurrent harnesses can share it.
 # ATLAS_HARNESS_MODULES=off compiles into DIR each time, as before.
 
 harness_module() {
@@ -42,7 +42,7 @@ harness_module() {
     swiftc --version 2>&1
     xcrun --show-sdk-path 2>&1
     xcrun --show-sdk-build-version 2>&1
-    (cd "$root" && cat "${sources[@]}")
+    (cd "$root" && shasum -a 256 "${sources[@]}")
   } | shasum -a 256 | cut -c1-20)
   local store="${ATLAS_HARNESS_MODULES:-$root/build/harness-modules}"
   local entry="$store/$module-$key"

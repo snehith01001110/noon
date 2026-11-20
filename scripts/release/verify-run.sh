@@ -4,18 +4,22 @@
 #
 # A full run that already passed on the identical source tree, with identical
 # tools (scripts/verify_fingerprint.sh), is reused instead of run again: verify.sh
-# records such runs in the main checkout's build/verify-passed/<tree>. So running
+# records such runs, with their logs, in the main checkout's build/verify-passed/<tree>/
+# (only runs on a clean checkout with no ATLAS_* override of what is tested). So running
 # `scripts/verify.sh` on `main` ahead of a release takes the regression off the
 # release's own path. verify-result.txt says which. ATLAS_VERIFY_REUSE=0 always runs.
 source "$(dirname "$0")/common.sh"
 cd "$SOURCE" || exit 1
 git rev-parse HEAD > "$OUT/verify-source.txt"
 tree=$(git rev-parse 'HEAD^{tree}')
-record="$MAIN/build/verify-passed/$tree"
+run="$MAIN/build/verify-passed/$tree"
+record="$run/record"
 if [ "${ATLAS_VERIFY_REUSE:-1}" != 0 ] && [ -f "$record" ] && [ -z "$(git status --porcelain)" ]; then
   tools=$(bash scripts/verify_fingerprint.sh)
   if [ "$(sed -n '/^-- tools$/,$p' "$record" | tail -n +2)" = "$tools" ]; then
-    { echo "reused: $record"; cat "$record"; } > "$OUT/verify.log"
+    # The run's own evidence travels with the candidate: its step times and suites' logs.
+    rm -rf "$OUT/verify-reused" && cp -R "$run" "$OUT/verify-reused"
+    { echo "reused: $run (copied to $OUT/verify-reused)"; cat "$record"; echo "-- steps"; cat "$run/times.txt"; } > "$OUT/verify.log"
     echo "verify exit 0 (reused: $(sed -n 's/^passed //p' "$record"), same tree $tree and tools, from $(sed -n 's/^commit //p' "$record")) at $(cat "$OUT/verify-source.txt")" |
       tee "$OUT/verify-result.txt"
     exit 0

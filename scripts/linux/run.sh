@@ -44,7 +44,7 @@ export ATLAS_RUNTIME="${ATLAS_RUNTIME:-$(cd "$target/debug" && pwd)/atlas-runtim
 suites=$(mktemp)
 while read -r suite reason; do
   case "$suite" in ''|'#'*) continue ;; esac
-  line=$(grep -E "(^|[:|] *)python3 scripts/${suite}\$" scripts/runtime_suites.txt | head -1)
+  line=$(grep -E "(^|[:|] *)python3 scripts/${suite}\$" scripts/runtime_suites.txt | head -1 || true)
   echo "${line:-python3 scripts/${suite}}"
 done < scripts/linux/suites.txt > "$suites"
 failed=()

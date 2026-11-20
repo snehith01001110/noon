@@ -105,21 +105,32 @@ class Runner:
             return
         log = self.logs / f'{suite["name"]}.log'
         start = time.monotonic()
-        with open(log, 'wb') as out:
-            process = subprocess.Popen(['bash', '-c', suite['command']], cwd=ROOT, stdout=out,
-                                       stderr=subprocess.STDOUT, start_new_session=True)
-            with self.lock:
-                self.running[suite['name']] = process
-            code = process.wait()
+        try:
+            with open(log, 'wb') as out:
+                process = subprocess.Popen(['bash', '-c', suite['command']], cwd=ROOT, stdout=out,
+                                           stderr=subprocess.STDOUT, start_new_session=True)
+                with self.lock:
+                    self.running[suite['name']] = process
+                code = process.wait()
+        except Exception as error:  # a suite that couldn't start (EAGAIN, a log it can't write) failed
+            code = -1
+            try:
+                with open(log, 'a') as out:
+                    out.write(f'run_suites: could not run it: {error!r}\n')
+            except OSError:
+                pass
         seconds = time.monotonic() - start
         with self.lock:
-            del self.running[suite['name']]
+            self.running.pop(suite['name'], None)
             self.results.append({'name': suite['name'], 'code': code, 'seconds': round(seconds, 1)})
             word = 'PASS' if code == 0 else f'FAIL (exit {code})'
             print(f'{word:>16}  {seconds:7.1f} s  {suite["name"]}', flush=True)
             if code != 0 and not self.stopping:
                 print(f'---- {suite["command"]}', flush=True)
-                sys.stdout.write(log.read_text(errors='replace'))
+                try:
+                    sys.stdout.write(log.read_text(errors='replace'))
+                except OSError:
+                    pass
                 print(f'---- end of {suite["name"]}', flush=True)
 
     def stop(self, *_):
@@ -197,6 +208,8 @@ def main():
     except OSError:
         pass
     failed = [r['name'] for r in runner.results if r['code'] != 0]
+    # A suite with no result never ran (a worker that died): that is a failure too.
+    failed += sorted({s['name'] for s in suites} - {r['name'] for r in runner.results})
     total = sum(r['seconds'] for r in runner.results)
     slowest = sorted(runner.results, key=lambda r: -r['seconds'])[:5]
     print(f'run_suites: {len(runner.results)} suites in {time.monotonic() - started:.0f} s '

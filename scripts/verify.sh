@@ -26,6 +26,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 export ATLAS_TEST_TMPDIR="${ATLAS_TEST_TMPDIR:-${PWD}/build/test-fixtures}"
+# Noon's own observer variables, inherited inside a Noon task, make Git suites fail.
+unset GIT_TRACE2_EVENT GIT_TRACE2_ENV_VARS GIT_TRACE2_PARENT_SID ATLAS_SESSION_ID
 mkdir -p "${ATLAS_TEST_TMPDIR}"
 tier="${1:-full}"
 case "${tier}" in
@@ -35,17 +37,22 @@ esac
 runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 # Each step's duration, in the log and in build/verify-times.txt (the regression's profile).
 mkdir -p build
+run_times=$(mktemp "${TMPDIR:-/tmp}/atlas-verify-times.XXXXXX")
 step() {
   local start=${SECONDS}
   "$@"
-  echo "verify: $(( SECONDS - start )) s  $*" | tee -a build/verify-times.txt >&2
+  echo "verify: $(( SECONDS - start )) s  $*" | tee -a build/verify-times.txt "${run_times}" >&2
 }
 echo "verify ${tier} at $(git rev-parse --short HEAD 2>/dev/null) $(date '+%Y-%m-%d %H:%M:%S')" >> build/verify-times.txt
 # A `full` run that passes on a clean checkout is recorded by its tree, with the tools it
 # ran with (scripts/verify_fingerprint.sh), in the main checkout's build/verify-passed/:
 # scripts/release/verify-run.sh reuses it for a candidate with the identical tree and tools.
+# Not when the run was pointed at other binaries or builds (ATLAS_RUNTIME,
+# ATLAS_PRIVATE_BUILD, older runtimes, …): only ATLAS_TEST_TMPDIR and ATLAS_SUITE_JOBS
+# may be set, which change where and how fast, not what is tested.
 record_tree=""
-if [ "${tier}" = full ] && [ -z "$(git status --porcelain 2>/dev/null)" ]; then
+overrides=$(env | sed -n 's/^\(ATLAS_[A-Z0-9_]*\)=.*/\1/p' | grep -vxE 'ATLAS_TEST_TMPDIR|ATLAS_SUITE_JOBS' || true)
+if [ "${tier}" = full ] && [ -z "${overrides}" ] && [ -z "$(git status --porcelain 2>/dev/null)" ]; then
   record_tree=$(git rev-parse 'HEAD^{tree}')
 fi
 
@@ -64,7 +71,8 @@ if runs fast; then
   # PL23: nothing opens a network connection but what the user sends.
   python3 scripts/check_network.py
   # PL16: no internal words in what the window says.
-  python3 scripts/check_user_text.py --self-test && python3 scripts/check_user_text.py
+  python3 scripts/check_user_text.py --self-test
+  python3 scripts/check_user_text.py
   python3 scripts/check_plurals.py
   # SP4b: a view reading a sub-model through the store observes it (no forwards).
   python3 scripts/check_store_observers.py
@@ -90,6 +98,7 @@ if runs runtime; then
   if [ "${tier}" = runtime ]; then cargo build --locked --manifest-path Runtime/Cargo.toml; fi
   # The suites in scripts/runtime_suites.txt, several at a time (ATLAS_SUITE_JOBS; the
   # ones measuring latency alone), each one's output in build/suites/<name>.log.
+  rm -rf build/suites
   step python3 scripts/run_suites.py
 fi
 
@@ -195,15 +204,22 @@ if [ "${tier}" = remote ]; then
 fi
 
 if [ -n "${record_tree}" ] && [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "${record_tree}" ]; then
+  # build/verify-passed/<tree>/: the record, this run's step times and its suites' logs,
+  # which verify-run.sh copies into a candidate's folder when it reuses the run.
   passed="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/build/verify-passed"
   mkdir -p "${passed}"
+  work=$(mktemp -d "${passed}/.${record_tree}.XXXXXX")
   {
     echo "commit $(git rev-parse HEAD)"
     echo "tree ${record_tree}"
     echo "passed $(date '+%Y-%m-%d %H:%M:%S') in ${SECONDS} s"
     echo "-- tools"
     bash scripts/verify_fingerprint.sh
-  } > "${passed}/${record_tree}.tmp"
-  mv "${passed}/${record_tree}.tmp" "${passed}/${record_tree}"
-  echo "verify: passing full run recorded for tree ${record_tree} (${passed})"
+  } > "${work}/record"
+  cp "${run_times}" "${work}/times.txt"
+  cp -R build/suites "${work}/suites"
+  rm -rf "${passed:?}/${record_tree}"
+  mv "${work}" "${passed}/${record_tree}"
+  echo "verify: passing full run recorded for tree ${record_tree} (${passed}/${record_tree})"
 fi
+rm -f "${run_times}"
