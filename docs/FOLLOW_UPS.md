@@ -9,6 +9,15 @@ map tickets.
 
 ## Open follow-ups
 
+- From the working pulse's review (November 20): when a task turns busy in
+  the same update as a live move (a terminal task's write), its glow appears
+  at the destination while the token springs there (0.35 s); during a glide
+  each busy token runs two `KeepsScreenSize` timelines and a tag's text is
+  laid out twice (render_map's gate passed with 6 agents); the gallery's
+  own-tile cells draw the glow with the token, only the system row shows the
+  map's layering. Seen while checking it: a tag's own dot pulse
+  (`AgentDot`, a 27 pt disc) still spills over the start of the name.
+
 - From the docs cleanup (November 20): `scripts/verify.sh`'s app tier still
   names `docs/MAP_ZOOM_SPRINT.md` (removed; its rules are now
   ARCHITECTURE.md's "The map at any zoom"). Left alone while the test-suite

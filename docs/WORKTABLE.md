@@ -49,6 +49,12 @@ below pass. No readiness percentage or date.
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
 - **On `main` since 0.4.3, not released** (each commit carries its checks
   and review; acceptance is the user's, below):
+  - a working agent's token is plainly unlike an idle one (the user's
+    report, November 20: the glow "barely looks different"): a halo of its
+    colour and a ring leaving the mark's edge every 1.5 s, drawn under
+    every token and legible on its own lit tiles (`3c1b34b0`, review repair
+    `6f7aa0cf`; checks exit 0 in `build/TokenPulse/`, one fresh
+    review's two majors repaired and confirmed);
   - agents' tokens keep their size at every zoom (`403cc626`, `a8eb43c2`;
     `render_screens.sh --only map-tokens`);
   - the terminal sprint, TP0–TP5 (`7e51226d`): output served from memory,
@@ -198,8 +204,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 - **Agents' tokens, acceptance:** from Play, the checklist's "Agents' tokens
   at any zoom" row: zoom from half of Fit to the closest with a few agents
   working and one waiting; say if the mark (16 pt, cream border) or the tag
-  should look different. The off-screen gallery is
-  `build/MapTokens/screens/map-tokens.png`.
+  should look different, and whether a working mark (halo and travelling
+  ring) now reads at a glance, on its own lit tiles too (try Reduce Motion
+  once). `scripts/render_screens.sh --only map-tokens` draws the gallery
+  (`NOON_RENDER_PULSE=0.7` for another moment of the pulse).
 - **The blog (BLOG_SPRINT.md), yours to decide; none of it blocks BL0–BL4:**
   - **The post can't say Noon's notes prevent conflicts.** Noon's own runs
     didn't show it (8 of 17 conflicted with the notes on, 4 of 7 without).
