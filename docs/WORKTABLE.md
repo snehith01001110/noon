@@ -429,6 +429,10 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
+0. **The terminal sprint** ([TERMINAL_SPRINT.md](TERMINAL_SPRINT.md),
+   approved November 19; **[Opus 5.5 or Fable 5.2, high+]**): typing and
+   output that never wait for a disk, after the user's slow SSH terminal.
+   Read its Status, then the next ticket (TP0 first).
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
    Status): every agent ticket is on `main` (PL18 complete with PL18b and
    PL18c, November 19); visual and keyboard acceptance of PL18–PL20 is the
@@ -548,10 +552,11 @@ In the order that unblocks the most:
   that also takes keystrokes and output polls (`server/output.rs`,
   `database.rs` `append_output`); fsync is cheap on a Mac and slow on a
   Linux network disk or NFS home. SH7 measured only added latency on a fast
-  container. To confirm, on the host: the file system of `~/.noon/data`,
-  an fsync timing and the RTT (the commands are in the chat). Proposed fix:
-  serve output from memory and store it off the control loop, or
-  `synchronous=NORMAL` for output.
+  container. To confirm, on the host: `stat -f -c %T ~/.noon/data` and
+  `dd if=/dev/zero of=~/.noon/fsync-test bs=4k count=200 oflag=dsync`
+  (then delete the file), or Save Diagnostics from the work laptop. The fix
+  is the terminal sprint (Next, item 0); it reaches that computer only in
+  a release, on your word.
 - **Full screen beside the camera, acceptance:** from Play, turn on
   Settings → Appearance → "Use the area beside the camera in full screen"
   and press the green button on the built-in display (the checklist's row):
