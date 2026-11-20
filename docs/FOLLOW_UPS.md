@@ -21,6 +21,13 @@ map tickets.
   instruction, no title yet) read the same to other agents ("“X” and “X”
   changed this file") and in lists; only the colour tells them apart.
 
+- From the terminal-choice review (`agent_choice`, November 19): only bare
+  focus reports are left out of a task's typing record; a terminal's automatic
+  replies (cursor position, device attributes) also arrive as input. If Claude
+  Code or Codex query the terminal mid-session (not only at startup), an idle
+  open task could look typed-in near another task's `/model` and take its
+  saved change. Check whether any input arrives with nobody typing (an
+  installed-agent check over a quiet minute), and if so leave out replies too.
 - From PL18c's review (the 760 × 600 window, November 19): in a window
   restored below 852 pt with a task's details open, the guide's first step at
   launch can run `showTasks()` before `WorkspaceModel.navigatorNarrow` is

@@ -48,12 +48,15 @@ below pass. No readiness percentage or date.
   November 19): picks in the agent menu stick (`110fe579`: it wrote back a
   stale copy and didn't redraw); the agent button reads "Claude Code · opus ·
   high"; and a `/model` or `/effort` in a task's own terminal becomes the
-  project's remembered choice for that agent (`2af88394`, `agent_choice.rs`:
-  Claude Code's effort and Codex's model from hooks, Claude Code's model and
-  Codex's effort from their saved settings; the provider contract says how).
-  Checks in `build/ComposerOptions/` and `build/AgentChoice/` (unit, runtime
-  suites, both installed-agent checks, fast, renders, private Debug: exit 0);
-  one fresh review each. Acceptance is the user's (checklist, Effort row).
+  project's remembered choice for that agent (`agent_choice.rs`: Claude
+  Code's effort and Codex's model from hooks; Claude Code's model and Codex's
+  effort from their saved settings, a change credited only to the task typed
+  in within the 5 s before the file was written; the provider contract says
+  how). Checks in `build/ComposerOptions/` and `build/AgentChoice/` (unit,
+  runtime suites, both installed-agent checks, fast, renders, private Debug:
+  exit 0); one fresh review each, the second's three majors (credit to every
+  task, then to any typed-in task, then a long prompt losing the switch)
+  repaired and confirmed. Acceptance is the user's (checklist, Effort row).
   Resume still relaunches a task with the options it started with, not one
   switched to in its terminal.
 - **Full screen beside the camera, as a setting** (the user's report,
