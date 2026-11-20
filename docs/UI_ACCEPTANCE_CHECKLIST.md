@@ -162,6 +162,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Tasks welcome:** with a project and no tasks, the text says a task's
   workspace is a fresh checkout without uncommitted edits or ignored files,
   and fits the sidebar at its default and narrowest widths.
+- [ ] **Full screen beside the camera (November 19):** with Settings →
+  Appearance → "Use the area beside the camera in full screen" on, on the
+  built-in display, the green button, View → Enter Full Screen and ⌃⌘F
+  each fill the whole display: the toolbar sits in the strip beside the
+  notch, no button hidden behind it, no black bar. The menu bar and Dock
+  appear when the pointer reaches them; the menu reads Exit Full Screen and
+  each of the three brings the window back where it was. Moving the window
+  to the external display, closing it, or quitting also ends it (the next
+  launch opens at the window's own size). On the external display, and
+  with the switch off, full screen is macOS's own (its own Space).
 
 ## Agents and starting tasks
 

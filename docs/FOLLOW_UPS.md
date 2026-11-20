@@ -598,6 +598,13 @@ Git (2.56 on the runner) first on PATH, so only code naming
 `/usr/bin/git` is tested on 2.39 there.
 - The `go_record_budget` note's text still names the project graph's 50,000
   limit (LM3c).
+- Full screen beside the camera (`46f36e00`, review minors): during a
+  display change the View menu can briefly read Enter Full Screen while
+  Noon's full screen is on (choosing it still exits); the window can be
+  resized from its edges or zoomed by a double-click while in it; if
+  SwiftUI saves the window's state before quit runs (or after a crash),
+  the next launch opens it the size of the display; fn-F and the green
+  button's hover menu may use macOS's own full screen (unconfirmed).
 
 ## Notes for the next tickets
 

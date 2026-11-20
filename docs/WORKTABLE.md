@@ -30,6 +30,18 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **Full screen beside the camera, as a setting** (the user's report,
+  November 19: full screen left the strip beside the notch black; their
+  choice: Noon's own full screen behind a switch, off by default):
+  Settings → Appearance → "Use the area beside the camera in full screen";
+  on a display with a notch the main window covers the whole display, the
+  toolbar beside the notch, menu bar and Dock auto-hidden, no Space of its
+  own (`46f36e00`, repair `1a5800b5`; `Atlas/Views/NotchFullScreen.swift`).
+  Private Debug, fast and the Settings render exit 0
+  (`build/NotchFullScreen/`); one fresh review found one major (the window
+  left off screen when its display goes), repaired and confirmed. Acceptance
+  is the user's (checklist, "Full screen beside the camera"). Fable 5.2 then
+  Opus 5.5 (untagged; session metadata).
 - **Noon 0.4.3 / build 8 / RC18 is published: 0.4.2 froze at launch on
   every Mac** (the user's report: "it just freezes and says connecting";
   sampled live, `build/Hang-0.4.2/sample-38402.txt`). The polish pass's
@@ -521,6 +533,11 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **Full screen beside the camera, acceptance:** from Play, turn on
+  Settings → Appearance → "Use the area beside the camera in full screen"
+  and press the green button on the built-in display (the checklist's row):
+  no black strip, no toolbar button under the notch, Exit puts the window
+  back. Say if it should become the default.
 - **0.4.3's launch:** press Play (it builds 0.4.3's fix) and confirm the
   window gets past "Connecting…" and the menu bar icon shows; nothing
   automated starts the app.
@@ -824,6 +841,10 @@ sample the process (`sample <pid> 2`) before quitting it.
   from those is found), and the supervisor's Claude batch-hook probe runs
   without the login environment (a `claude` needing the profile's `node`
   fails it, as before).
+- **Full screen beside the camera (November 19, opt-in):** Noon's own full
+  screen stays on the current desktop (no Space, no Split View); dragging
+  the window's edge while in it resizes it without leaving it; the green
+  button's hover menu (tiling) is still macOS's.
 - **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`).
   The window needs 760 × 600 pt (PL18c; was 1120 × 720).
 - **What agents are told (AC2–AC5; measured by AC6's research, November
