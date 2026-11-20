@@ -98,6 +98,8 @@ struct Health {
     turns: Series,
     tails: Series,
     commits: Series,
+    /// TP1: commits that don't fsync (`crate::durability::Relaxed`).
+    relaxed_commits: Series,
     checkpoints: Series,
     slow_turns: u64,
     last_note: Option<Instant>,
@@ -113,6 +115,7 @@ static HEALTH: LazyLock<Mutex<Health>> = LazyLock::new(|| {
         turns: Series::new(),
         tails: Series::new(),
         commits: Series::new(),
+        relaxed_commits: Series::new(),
         checkpoints: Series::new(),
         slow_turns: 0,
         last_note: None,
@@ -185,7 +188,8 @@ pub fn turn(handled: Option<(&str, Duration)>, tail: Duration) {
 }
 
 thread_local! {
-    static COMMIT_STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// When the commit now running began, and whether it was relaxed.
+    static COMMIT_STARTED: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
 }
 
 /// Times every commit and checkpoint of the loop's connection. The WAL hook
@@ -193,10 +197,13 @@ thread_local! {
 /// (PASSIVE, at 1,000 frames).
 pub fn install(connection: &Connection) -> rusqlite::Result<()> {
     connection.commit_hook(Some(|| {
-        COMMIT_STARTED.with(|started| started.set(Some(Instant::now())));
+        // TP1: a relaxed commit (`crate::durability`) doesn't fsync, so the
+        // slow-disk hook leaves it alone; checkpoints do fsync.
+        let relaxed = crate::durability::relaxed_now();
+        COMMIT_STARTED.with(|started| started.set(Some((Instant::now(), relaxed))));
         #[cfg(debug_assertions)]
-        if let Some(delay) = commit_delay() {
-            std::thread::sleep(delay);
+        if !relaxed {
+            slow_disk();
         }
         false
     }))?;
@@ -205,18 +212,35 @@ pub fn install(connection: &Connection) -> rusqlite::Result<()> {
 }
 
 fn committed(wal: &Wal, frames: c_int) -> rusqlite::Result<()> {
-    if let Some(started) = COMMIT_STARTED.with(Cell::take) {
+    if let Some((started, relaxed)) = COMMIT_STARTED.with(Cell::take) {
         let took = started.elapsed();
-        with(|health| health.commits.add(took));
+        with(|health| {
+            if relaxed {
+                health.relaxed_commits.add(took)
+            } else {
+                health.commits.add(took)
+            }
+        });
     }
     if frames >= CHECKPOINT_FRAMES {
         let started = Instant::now();
+        #[cfg(debug_assertions)]
+        slow_disk();
         // As SQLite's own autocheckpoint: its outcome never fails the commit.
         let _ = wal.checkpoint();
         let took = started.elapsed();
         with(|health| health.checkpoints.add(took));
     }
     Ok(())
+}
+
+/// Debug builds: as long as `ATLAS_TEST_COMMIT_DELAY_MS` says, where a slow
+/// disk's fsync would be.
+#[cfg(debug_assertions)]
+fn slow_disk() {
+    if let Some(delay) = commit_delay() {
+        std::thread::sleep(delay);
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -362,6 +386,7 @@ pub fn read(params: &Value) -> Value {
             "turns": health.turns.json(),
             "tails": health.tails.json(),
             "commits": health.commits.json(),
+            "relaxed_commits": health.relaxed_commits.json(),
             "checkpoints": health.checkpoints.json(),
             "slow_turns": health.slow_turns,
             "data_folder": health.probe.clone(),
@@ -374,6 +399,7 @@ pub fn read(params: &Value) -> Value {
                 &mut health.turns,
                 &mut health.tails,
                 &mut health.commits,
+                &mut health.relaxed_commits,
                 &mut health.checkpoints,
             ] {
                 *series = Series::new();

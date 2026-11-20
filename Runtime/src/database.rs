@@ -120,18 +120,9 @@ fn snapshot_session(session: &Session) -> Result<Value> {
     }
     Ok(value)
 }
-/// The connection, and each session's retained output size (see `append_output`).
-pub struct Database(
-    pub Connection,
-    std::cell::RefCell<std::collections::HashMap<String, Retained>>,
-);
-/// A session's retained terminal output: its total size and oldest chunk.
-/// Kept in memory so retention costs the same however long the history is.
-#[derive(Clone, Copy)]
-struct Retained {
-    bytes: i64,
-    oldest: i64,
-}
+/// The connection. A running task's output is kept and stored by
+/// `crate::output_ring` (TP1); `output` reads what was stored.
+pub struct Database(pub Connection);
 /// The most output one `session.output` reply carries.
 const OUTPUT_PAGE_CHUNKS: usize = 256;
 const OUTPUT_PAGE_BYTES: usize = 256 * 1024;
@@ -177,7 +168,7 @@ impl Database {
         if !(1..=5).contains(&version) {
             bail!("database schema {version} isn't one this runtime reads");
         }
-        Ok(Self(conn, Default::default()))
+        Ok(Self(conn))
     }
     #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self> {
@@ -276,7 +267,7 @@ impl Database {
         if let Err(error) = crate::presence::catch_up(&conn) {
             diag!("last touches not caught up: {error:#}");
         }
-        let db = Self(conn, Default::default());
+        let db = Self(conn);
         for mut session in db.sessions()? {
             if matches!(session.state.as_str(), "preparing" | "running" | "stopping") {
                 session.state = "interrupted".into();
@@ -670,77 +661,6 @@ impl Database {
         .transpose()
     }
 
-    pub fn append_output(&self, id: &str, bytes: &[u8]) -> Result<()> {
-        let tx = self.0.unchecked_transaction()?;
-        // Retain the newest 1 MiB per session. Byte cursors make any gap explicit.
-        // The running total is trusted only while the session's oldest chunk is
-        // the one it was computed for; otherwise it is recomputed once.
-        let oldest: Option<i64> = tx.query_row(
-            "SELECT min(seq) FROM output WHERE session_id=?1",
-            [id],
-            |r| r.get(0),
-        )?;
-        let known = self.1.borrow().get(id).copied();
-        let mut retained = match (known, oldest) {
-            (Some(known), Some(oldest)) if known.oldest == oldest => known,
-            (_, Some(oldest)) => Retained {
-                bytes: tx.query_row(
-                    "SELECT coalesce(sum(length(bytes)),0) FROM output WHERE session_id=?1",
-                    [id],
-                    |r| r.get(0),
-                )?,
-                oldest,
-            },
-            (_, None) => Retained {
-                bytes: 0,
-                oldest: 0,
-            },
-        };
-        tx.execute(
-            "INSERT INTO output(session_id,bytes) VALUES(?1,?2)",
-            params![id, bytes],
-        )?;
-        if oldest.is_none() {
-            retained.oldest = tx.last_insert_rowid();
-        }
-        retained.bytes += bytes.len() as i64;
-        let mut cutoff = None;
-        while retained.bytes > OUTPUT_LIMIT {
-            let mut stmt = tx.prepare_cached(
-                "SELECT seq,length(bytes) FROM output WHERE session_id=?1 AND seq>=?2 ORDER BY seq LIMIT 64",
-            )?;
-            let rows: Vec<(i64, i64)> = stmt
-                .query_map(params![id, retained.oldest], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<Result<_, _>>()?;
-            if rows.is_empty() {
-                break;
-            }
-            for (seq, length) in rows {
-                if retained.bytes <= OUTPUT_LIMIT {
-                    break;
-                }
-                retained.bytes -= length;
-                retained.oldest = seq + 1;
-                cutoff = Some(seq);
-            }
-        }
-        if let Some(cutoff) = cutoff {
-            tx.execute(
-                "DELETE FROM output WHERE session_id=?1 AND seq<=?2",
-                params![id, cutoff],
-            )?;
-            tx.execute("INSERT INTO output_status(session_id,dropped_through) VALUES(?1,?2) ON CONFLICT(session_id) DO UPDATE SET dropped_through=excluded.dropped_through", params![id,cutoff])?;
-            // The next chunk's seq is the true oldest; `seq + 1` above is a lower bound.
-            retained.oldest = tx.query_row(
-                "SELECT coalesce(min(seq),0) FROM output WHERE session_id=?1",
-                [id],
-                |r| r.get(0),
-            )?;
-        }
-        tx.commit()?;
-        self.1.borrow_mut().insert(id.to_owned(), retained);
-        Ok(())
-    }
     pub fn output(&self, id: &str, after: i64) -> Result<Value> {
         use base64::Engine;
         self.session(id)?;
@@ -796,140 +716,6 @@ mod tests {
         assert!(validate_transition(Some("running"), "preparing").is_err());
         assert!(validate_transition(Some("preparing"), "running").is_ok());
         assert!(validate_transition(Some("stopping"), "exited").is_ok());
-    }
-
-    fn output_fixture(dir: &Path) -> Database {
-        let db = Database::open(&dir.join("state.sqlite3")).unwrap();
-        db.0.execute(
-            "INSERT INTO projects VALUES('p','fixture','/fixture','/fixture/.git')",
-            [],
-        )
-        .unwrap();
-        let session: Session = serde_json::from_value(json!({"id":"s","project_id":"p","title":"fixture","provider":"generic","program":"/bin/sh","args":[],"workspace":"/fixture/workspace","branch":"atlas/s","state":"preparing","created_at":1,"attention":false})).unwrap();
-        db.save_session(&session).unwrap();
-        db
-    }
-    /// The newest chunks whose total fits the limit, as the window query kept them.
-    fn expected_retained(all: &[(i64, usize)]) -> Vec<i64> {
-        let mut total = 0;
-        let mut kept: Vec<i64> = all
-            .iter()
-            .rev()
-            .take_while(|(_, length)| {
-                total += *length as i64;
-                total <= OUTPUT_LIMIT
-            })
-            .map(|(seq, _)| *seq)
-            .collect();
-        kept.reverse();
-        kept
-    }
-    fn retained(db: &Database) -> Vec<i64> {
-        let mut stmt =
-            db.0.prepare("SELECT seq FROM output WHERE session_id='s' ORDER BY seq")
-                .unwrap();
-        stmt.query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    }
-
-    #[test]
-    fn output_retention_keeps_the_newest_mebibyte_across_reopen_and_removal() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut db = output_fixture(dir.path());
-        let mut all = Vec::new();
-        let mut state = 7u64;
-        for round in 0..3000 {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            let length = 1 + (state >> 33) as usize % if round % 97 == 0 { 70_000 } else { 900 };
-            db.append_output("s", &vec![b'x'; length]).unwrap();
-            all.push((db.0.last_insert_rowid(), length));
-            if round == 1500 {
-                // A restart forgets the running total; it is recomputed once.
-                drop(db);
-                db = Database::open(&dir.path().join("state.sqlite3")).unwrap();
-            }
-        }
-        let kept = expected_retained(&all);
-        assert_eq!(retained(&db), kept);
-        let dropped: i64 =
-            db.0.query_row(
-                "SELECT dropped_through FROM output_status WHERE session_id='s'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(dropped, kept[0] - 1);
-        // Output removed behind its back (a deleted history) is noticed.
-        db.0.execute("DELETE FROM output WHERE session_id='s'", [])
-            .unwrap();
-        db.append_output("s", b"after").unwrap();
-        assert_eq!(retained(&db).len(), 1);
-        let page = db.output("s", 0).unwrap();
-        assert_eq!(page["chunks"].as_array().unwrap().len(), 1);
-        assert_eq!(page["more"], json!(false));
-    }
-
-    #[test]
-    fn small_chunk_appends_cost_the_same_however_long_the_history() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = output_fixture(dir.path());
-        db.0.pragma_update(None, "synchronous", "OFF").unwrap();
-        let chunk = [b'y'; 60];
-        let time = |count: usize| {
-            let start = std::time::Instant::now();
-            for _ in 0..count {
-                db.append_output("s", &chunk).unwrap();
-            }
-            start.elapsed()
-        };
-        let first = time(1000);
-        time(20_000);
-        let last = time(1000);
-        // The window query this replaced took ~18 ms per append at this size.
-        assert!(
-            last < first * 4 + std::time::Duration::from_millis(250),
-            "first {first:?}, last {last:?}"
-        );
-        assert!(retained(&db).len() < 20_000);
-    }
-
-    #[test]
-    fn output_pages_are_bounded_and_say_when_more_is_stored() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = output_fixture(dir.path());
-        for _ in 0..300 {
-            db.append_output("s", &[b'z'; 100]).unwrap();
-        }
-        let page = db.output("s", 0).unwrap();
-        assert_eq!(page["chunks"].as_array().unwrap().len(), OUTPUT_PAGE_CHUNKS);
-        assert_eq!(page["more"], json!(true));
-        let last = page["chunks"][OUTPUT_PAGE_CHUNKS - 1]["seq"]
-            .as_i64()
-            .unwrap();
-        let rest = db.output("s", last).unwrap();
-        assert_eq!(
-            rest["chunks"].as_array().unwrap().len(),
-            300 - OUTPUT_PAGE_CHUNKS
-        );
-        assert_eq!(rest["more"], json!(false));
-        for _ in 0..8 {
-            db.append_output("s", &[b'w'; 60 * 1024]).unwrap();
-        }
-        let big = db
-            .output("s", rest["chunks"][43]["seq"].as_i64().unwrap())
-            .unwrap();
-        let bytes: usize = big["chunks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c["data"].as_str().unwrap().len() * 3 / 4)
-            .sum();
-        assert!(bytes <= OUTPUT_PAGE_BYTES + 60 * 1024, "{bytes}");
-        assert_eq!(big["more"], json!(true));
     }
 
     /// A transaction that reads, then writes while another connection holds

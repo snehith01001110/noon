@@ -249,6 +249,10 @@ struct Server {
     output_waiters: Vec<output::Waiter>,
     output_stored: std::collections::HashSet<String>,
     output_last_stored: HashMap<String, Instant>,
+    /// TP1: running tasks' output, served from memory and stored a tick later.
+    rings: crate::output_ring::Rings,
+    /// Answered waits the reply channel had no room for yet (TP1).
+    outbox: std::collections::VecDeque<Response>,
     /// XP6: tasks preparing their copies, and those copies.
     copies: copying::Copies,
     /// PL1: each start's phases, and the last starts.
@@ -731,13 +735,11 @@ impl Server {
                 }
                 Ok(json!({"accepted":true}))
             }
-            "session.output" => self.db.output(
-                {
-                    self.refuse_copy(field(&request.params, "id")?)?;
-                    field(&request.params, "id")?
-                },
-                request.params["after"].as_i64().unwrap_or(0).max(0),
-            ),
+            "session.output" => {
+                let id = field(&request.params, "id")?;
+                self.refuse_copy(id)?;
+                self.output_page(id, request.params["after"].as_i64().unwrap_or(0).max(0))
+            }
             "session.archive" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -2383,8 +2385,12 @@ impl Server {
             }
             _ => {}
         }
-        // Output before an exit or state change is stored before it.
+        // Output before an exit or state change is readable before it, and
+        // (TP1) an exit's output is stored before the exit is.
         self.flush_output(id)?;
+        if matches!(event, Event::Exited { .. }) {
+            self.store_output(true);
+        }
         let mut session = self.db.session(id)?;
         match event {
             Event::Waiting => self.start_times.launch_waiting(id),
@@ -2746,6 +2752,7 @@ impl Server {
     fn fail(&mut self, id: &str, error: String) -> Result<()> {
         diag!("session {id}: failed: {error}");
         self.flush_output(id)?;
+        self.store_output(true);
         self.reap(id);
         self.copies_live(id, false)?;
         let mut session = self.db.session(id)?;
@@ -2800,6 +2807,7 @@ impl Server {
     }
     fn shutdown_fallback(&mut self) -> Result<()> {
         self.flush_all_output()?;
+        self.store_output(true);
         self.architecture.shutdown();
         self.stop_git_writes();
         for job in self.inspections.values() {
@@ -2951,6 +2959,7 @@ pub fn run() -> Result<()> {
     let begun = Instant::now();
     let (db, checked) = startup::open(&dir)?;
     crate::health::install(&db.0)?;
+    let rings = crate::output_ring::Rings::open(&db.0)?;
     crate::health::probe(&dir);
     let mut timer = startup::Timer::new(begun, checked);
     // Capture once while this runtime owns the live connection. A missing or
@@ -3017,6 +3026,8 @@ pub fn run() -> Result<()> {
         output_waiters: Vec::new(),
         output_stored: Default::default(),
         output_last_stored: HashMap::new(),
+        rings,
+        outbox: Default::default(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
             move |completion| {
@@ -3226,11 +3237,8 @@ pub fn run() -> Result<()> {
         }
         let (handled, tail) = (turn.elapsed(), Instant::now());
         let due = server.flush_due_output()?;
-        for response in server.answer_output_waiters() {
-            responses
-                .try_send(response)
-                .context("client is not consuming responses")?;
-        }
+        server.store_output(false);
+        server.deliver_answers(&responses)?;
         wait = due.map_or(Duration::from_millis(50), |due| {
             due.clamp(Duration::from_millis(1), Duration::from_millis(50))
         });

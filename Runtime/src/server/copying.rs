@@ -386,6 +386,10 @@ impl Server {
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         self.db.delete_sessions(&refs)?;
         for each in &ids {
+            // TP1: its output in memory goes with it.
+            self.rings.forget(each);
+        }
+        for each in &ids {
             crate::conversation::forget(&self.dir, each);
             if let Some(project) = self.live.drop_session(each) {
                 self.codegraph.drop_session(&project, each);

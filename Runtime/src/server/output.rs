@@ -7,12 +7,16 @@
 
 use super::{Request, Response, Server, OUTPUT_BATCH_DELAY};
 use anyhow::Result;
+use serde_json::Value;
+use std::sync::mpsc::{SyncSender, TrySendError};
 use std::time::{Duration, Instant};
 
 /// The longest a reply waits.
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
 /// Waiting replies at once; more are answered at once.
 const WAITERS_LIMIT: usize = 64;
+/// Answers held for a client that reads slowly; past this it isn't reading.
+const OUTBOX_LIMIT: usize = 4096;
 
 pub(super) struct Waiter {
     request: Request,
@@ -23,7 +27,7 @@ pub(super) struct Waiter {
 impl Server {
     pub(super) fn flush_output(&mut self, id: &str) -> Result<()> {
         if let Some((bytes, _)) = self.pending_output.remove(id) {
-            self.db.append_output(id, &bytes)?;
+            self.rings.seal(&self.db.0, id, bytes)?;
             self.output_last_stored
                 .insert(id.to_string(), Instant::now());
             if !self.output_waiters.is_empty() {
@@ -31,6 +35,28 @@ impl Server {
             }
         }
         Ok(())
+    }
+
+    /// A page of a task's output: from its ring while it has one (TP1), else
+    /// from the database.
+    pub(super) fn output_page(&self, id: &str, after: i64) -> Result<Value> {
+        match self.rings.page(id, after) {
+            Some(page) => Ok(page),
+            None => self.db.output(id, after),
+        }
+    }
+
+    /// TP1: stores every task's new output in one relaxed transaction, when
+    /// due or `now`. A failure is logged and the chunks stay in memory for the
+    /// next try: storing never ends the runtime.
+    pub(super) fn store_output(&mut self, now: bool) {
+        if !now && !self.rings.due() {
+            return;
+        }
+        let runners = &self.runners;
+        if let Err(error) = self.rings.store(&self.db.0, |id| runners.contains_key(id)) {
+            diag!("storing terminal output failed (kept in memory, tried again): {error:#}");
+        }
     }
 
     pub(super) fn flush_all_output(&mut self) -> Result<()> {
@@ -91,7 +117,7 @@ impl Server {
         // Stored output only: pending bytes are stored by their batch (or at
         // once by `awaited`), which then answers this reply.
         let after = request.params["after"].as_i64().unwrap_or(0).max(0);
-        let page = self.db.output(id, after)?;
+        let page = self.output_page(id, after)?;
         if page["chunks"]
             .as_array()
             .is_some_and(|chunks| !chunks.is_empty())
@@ -104,6 +130,32 @@ impl Server {
             until: Instant::now() + Duration::from_millis(wait).min(WAIT_LIMIT),
         });
         Ok(true)
+    }
+
+    /// TP1: sends the waits answered now, and those held before, as far as
+    /// the reply channel has room; the rest wait for the next turn, so many
+    /// terminals answered at once never end the runtime (the stdio channel
+    /// holds 16). A client that reads nothing for thousands of answers is
+    /// gone, as before.
+    pub(super) fn deliver_answers(&mut self, responses: &SyncSender<Response>) -> Result<()> {
+        let answered = self.answer_output_waiters();
+        self.outbox.extend(answered);
+        while let Some(response) = self.outbox.pop_front() {
+            match responses.try_send(response) {
+                Ok(()) => {}
+                Err(TrySendError::Full(response)) => {
+                    self.outbox.push_front(response);
+                    break;
+                }
+                Err(TrySendError::Disconnected(_)) => {
+                    anyhow::bail!("client is not consuming responses")
+                }
+            }
+        }
+        if self.outbox.len() > OUTBOX_LIMIT {
+            anyhow::bail!("client is not consuming responses");
+        }
+        Ok(())
     }
 
     /// The waiting replies due now: output stored for their task, their

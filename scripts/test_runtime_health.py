@@ -102,10 +102,10 @@ class RuntimeHealthTests(unittest.TestCase):
         runtime.call('runtime.health', {'reset': True})
         self.type_and_time(runtime, identity, count=5)
         health = runtime.call('runtime.health')
-        for series in ('request_queue', 'event_queue', 'turns', 'tails', 'commits'):
+        for series in ('request_queue', 'event_queue', 'turns', 'tails', 'relaxed_commits'):
             self.assertGreater(health[series]['count'], 0, series)
             self.assertIsNotNone(health[series]['p95_ms'], series)
-        self.assertGreaterEqual(health['commits']['count'], 5, 'each echo is stored before it is served')
+        self.assertIn('commits', health)
         deadline = time.monotonic() + 10
         while health['data_folder'].get('state') == 'running' and time.monotonic() < deadline:
             time.sleep(.1)
@@ -118,20 +118,47 @@ class RuntimeHealthTests(unittest.TestCase):
         self.assertFalse((self.root / 'data' / 'health-probe.tmp').exists())
         runtime.call('session.stop', {'id': identity})
 
-    def test_a_slow_commit_is_measured_and_slows_what_waits_for_it(self):
-        """The baseline the terminal sprint fixes: with 60 ms commits, every
-        echo waits for its commit. TP1 makes this echo independent of it."""
+    def test_an_echo_never_waits_for_a_slow_commit(self):
+        """TP1: output is served from memory and stored a tick later in a
+        commit that doesn't fsync, so 60 ms commits (a slow disk) leave the
+        echo as fast as on a fast disk (before TP1: 17 ms became 87 ms)."""
         command = "stty -echo 2>/dev/null; while read line; do printf 'got:%s\\n' \"$line\"; done"
         fast, fast_project = self.open(name='fast')
         fast_echo = self.type_and_time(fast, self.start(fast, fast_project, command))
         slow, slow_project = self.open(delay_ms=60, name='slow')
         slow.call('runtime.health', {'reset': True})
         slow_echo = self.type_and_time(slow, self.start(slow, slow_project, command))
-        commits = slow.call('runtime.health')['commits']
+        health = slow.call('runtime.health')
         print(f'echo median {statistics.median(fast_echo):.1f} ms (fast disk), '
-              f'{statistics.median(slow_echo):.1f} ms (60 ms commits); '
-              f'commits {commits["count"]}, p50 {commits["p50_ms"]} ms')
-        self.assertGreaterEqual(commits['p50_ms'], 60)
+              f'{statistics.median(slow_echo):.1f} ms (60 ms commits); synced commits {health["commits"]["count"]}, '
+              f'relaxed {health["relaxed_commits"]["count"]}')
+        self.assertLess(statistics.median(slow_echo), 45, slow_echo)
+        # Task-state records still sync (TP3); no keystroke's echo does.
+        self.assertLess(health['commits']['count'], len(slow_echo), 'typing makes no synced commit')
+        self.assertGreater(health['relaxed_commits']['count'], 0, 'the output is stored')
+
+    def test_typing_beside_redrawing_agents_on_a_slow_disk(self):
+        """Four agents redrawing their screens (as Claude Code and Codex do)
+        with 30 ms commits: before TP1 every batch of their output was a
+        synced commit on the loop and the loop fell behind."""
+        runtime, project = self.open(delay_ms=30)
+        redraw = "while :; do printf '\\033[H\\033[2J'; seq 1 30; sleep 0.03; done"
+        noisy = [self.start(runtime, project, redraw) for _ in range(4)]
+        echo = self.start(runtime, project, "stty -echo 2>/dev/null; while read line; do printf 'got:%s\\n' \"$line\"; done")
+        time.sleep(1)
+        runtime.call('runtime.health', {'reset': True})
+        started = time.monotonic()
+        timings = self.type_and_time(runtime, echo, count=10)
+        health = runtime.call('runtime.health')
+        seconds = time.monotonic() - started
+        print(f'echo p50 {statistics.median(timings):.1f} ms, max {max(timings):.1f} ms beside 4 redrawing agents; '
+              f'synced commits {health["commits"]["count"] / seconds:.1f}/s, relaxed {health["relaxed_commits"]["count"] / seconds:.1f}/s; '
+              f'request queue p95 {health["request_queue"]["p95_ms"]} ms')
+        self.assertLess(statistics.median(timings), 60, timings)
+        self.assertLess(health['commits']['count'] / seconds, 2, health['commits'])
+        self.assertLessEqual(health['relaxed_commits']['count'] / seconds, 6, health['relaxed_commits'])
+        for identity in noisy + [echo]:
+            runtime.call('session.stop', {'id': identity})
 
 
 if __name__ == '__main__':

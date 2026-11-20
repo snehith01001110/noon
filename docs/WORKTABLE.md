@@ -947,8 +947,10 @@ sample the process (`sample <pid> 2`) before quitting it.
 - **Forecasts at scale (SK1):** 190 live pairs at 0.5 s each pass the
   forecaster's 60 s deadline, so late pairs read `merge_failed` until a
   later round.
-- **Output batching:** a runtime killed outright can lose up to 40 ms of a
-  task's output.
+- **Output storage (TP1):** a helper killed outright can lose its last
+  200 ms of terminal output; a power cut on its computer, the output and
+  relaxed records since the last synced write (usually seconds). Task
+  records, workspaces, merges and cleanups keep full durability.
 - **Resume:** a supervisor that fails after starting marks the task `failed`,
   which can't be resumed. Codex resumes the newest Codex conversation in that
   workspace. An ended task's old output reflows at a new width; only a

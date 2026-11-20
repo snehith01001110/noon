@@ -18,7 +18,13 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
   agents, an echo takes 10 s (p50 9.8 s), the user's report reproduced;
   with 100 ms commits one echo took 38 s. Whole-map reads add about 10 ms
   at 20,000 files: TP6 isn't needed on this evidence.
-  TP1 next.
+- **TP1** (output served from memory, stored a tick later in one relaxed
+  transaction; `output_ring.rs`, `durability.rs`): alone, an echo no longer
+  waits for the disk (100 ms commits: p95 208 → 105 ms); with four noisy
+  agents and 20 ms commits, p95 11.8 s → 0.74 s. The rest is the agents'
+  own records, still synced (40/s): TP3. Answered waits a slow reader has
+  no room for wait in an outbox (twenty large pages once ended the
+  runtime). `build/TP1/after.md`; `scripts/test_output_ring.py`.
 
 ## For the executor: how to work these tickets
 

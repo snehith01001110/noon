@@ -477,7 +477,8 @@ impl Server {
         self.check_copies_for_resume(&id)?;
         // The old agent may have left the terminal in a full-screen or special
         // mode when it ended; reset those before its resumed output.
-        self.db.append_output(&id, RESUME_MARKER.as_bytes())?;
+        self.rings
+            .seal(&self.db.0, &id, RESUME_MARKER.as_bytes().to_vec())?;
         session.state = "running".into();
         self.live.start(
             &id,

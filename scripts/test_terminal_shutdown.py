@@ -157,6 +157,9 @@ class TerminalShutdownTests(unittest.TestCase):
                 break
             self.assertLess(time.monotonic(), deadline)
             time.sleep(.02)
+        # TP1: output is stored a tick (200 ms) after it is served; a helper
+        # killed outright loses at most that.
+        time.sleep(.5)
         self.client.process.kill()
         self.client.process.wait(timeout=3)
         try:
