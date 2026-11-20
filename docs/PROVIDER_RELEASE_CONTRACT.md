@@ -182,10 +182,12 @@ one for the saved value; only those keys are read from those files. The
 supervisor keeps the first value of each (or the launched one) and records a
 later change on the task (`agent_model`, `agent_effort`, `agent_choice_at`);
 the app makes it the project's remembered choice for that agent. A saved
-setting is the agent's for all its sessions, so its change counts for a task
-only when the task's own terminal was typed in since it was last read;
-otherwise (another task's terminal, one outside Noon) it is only the next
-baseline. A removed setting (`/model default`) reads as `default`, the app's
+setting is the agent's for all its sessions, so a saved reading carries the
+file's modification time, and its change counts for a task only when the
+task's own terminal was typed in within the 5 seconds before that time (1 s
+of slack for file systems that round to the second; focus reports aren't
+typing); otherwise (another task's terminal, one outside Noon, a prompt typed
+afterwards) it is only the next baseline. A removed setting (`/model default`) reads as `default`, the app's
 "Agent's default". A subagent's values are ignored.
 `check_claude_hooks_installed.py` checks that a Stop names the effort and
 `check_codex_hooks_installed.py` that payloads name the model.

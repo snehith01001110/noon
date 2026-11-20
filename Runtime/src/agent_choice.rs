@@ -60,7 +60,8 @@ pub fn claude_saved_model() -> Option<String> {
     if !path.exists() {
         return Some(DEFAULT.into());
     }
-    claude_model_in(&read_small(path)?)
+    let modified = modified_ms(&path);
+    Some(saved(claude_model_in(&read_small(path)?)?, modified))
 }
 
 /// `/model default` removes the key: the agent's own default (`DEFAULT`).
@@ -82,7 +83,38 @@ pub fn codex_saved_effort() -> Option<String> {
     if !path.exists() {
         return Some(DEFAULT.into());
     }
-    codex_effort_in(&read_small(path)?)
+    let modified = modified_ms(&path);
+    Some(saved(codex_effort_in(&read_small(path)?)?, modified))
+}
+
+fn modified_ms(path: &std::path::Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    let since = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
+}
+
+/// A saved reading travels as `value@ms`, the settings file's modification time
+/// (Unix ms), so the supervisor can tell whose terminal made it (`Tracker`).
+pub fn saved(value: String, modified: Option<i64>) -> String {
+    match modified {
+        Some(ms) => format!("{value}@{ms}"),
+        None => value,
+    }
+}
+
+/// A packet's value and, for a saved reading, when its file was written.
+pub fn decode(text: &str) -> Option<(&str, Option<i64>)> {
+    let (value, at) = match text.split_once('@') {
+        Some((value, ms)) => (value, Some(ms.parse::<i64>().ok().filter(|ms| *ms > 0)?)),
+        None => (text, None),
+    };
+    valid_value(value).then_some((value, at))
+}
+
+/// A `Choice` packet's text: a value, with a time only for a saved kind.
+pub fn valid_text(kind: &str, text: &str) -> bool {
+    KINDS.contains(&kind)
+        && decode(text).is_some_and(|(_, at)| at.is_none() || kind.starts_with("saved_"))
 }
 
 pub fn codex_effort_in(text: &str) -> Option<String> {
@@ -155,16 +187,21 @@ pub struct Change {
     pub value: String,
 }
 
+/// How soon after a keystroke in this task's terminal the agent must have saved a
+/// setting for the change to be this task's (`/model` saves on its last Enter).
+pub const TYPED_WINDOW_MS: i64 = 5_000;
+/// A file system may keep modification times to the second, so the recorded time
+/// can fall up to a second before the keystroke that caused the write.
+const TIME_SLACK_MS: i64 = 1_000;
+
 /// Each kind's last value; the first is the baseline (the launched value for a
 /// payload's own kind when the task chose one). A saved setting is the agent's for
-/// every session, this task's or not (another task's terminal, one outside Noon), so
-/// its change counts only when this task's terminal was typed in since the setting
-/// was last read; otherwise the new value is only the next baseline.
+/// every session (another task's terminal, one outside Noon), so its change is this
+/// task's only when this task's terminal was typed in within `TYPED_WINDOW_MS`
+/// before the file was written; otherwise the new value is only the next baseline.
 #[derive(Default)]
 pub struct Tracker {
     last: BTreeMap<&'static str, String>,
-    /// For a saved kind, how many inputs the terminal had at its last reading.
-    read_at: BTreeMap<&'static str, u64>,
 }
 impl Tracker {
     pub fn new(options: &[String], provider: &str) -> Self {
@@ -176,30 +213,52 @@ impl Tracker {
         if let Some(effort) = effort {
             last.insert("effort", effort);
         }
-        Self {
-            last,
-            read_at: BTreeMap::new(),
-        }
+        Self { last }
     }
-    /// `inputs`: how many times the task's terminal has been typed in so far.
-    pub fn seen(&mut self, kind: &str, value: &str, inputs: u64) -> Option<Change> {
+    /// `typed`: when this task's terminal was typed in (Unix ms, recent ones).
+    pub fn seen(&mut self, kind: &str, text: &str, typed: &[i64]) -> Option<Change> {
         let kind = KINDS.into_iter().find(|k| *k == kind)?;
-        if !valid_value(value) {
+        if !valid_text(kind, text) {
             return None;
         }
-        let typed = match kind.strip_prefix("saved_") {
-            Some(_) => self
-                .read_at
-                .insert(kind, inputs)
-                .is_some_and(|before| before != inputs),
-            None => true,
-        };
+        let (value, written) = decode(text)?;
+        let ours = !kind.starts_with("saved_")
+            || written.is_some_and(|at| {
+                typed
+                    .iter()
+                    .any(|t| *t <= at + TIME_SLACK_MS && at - *t <= TYPED_WINDOW_MS)
+            });
         let previous = self.last.insert(kind, value.to_owned())?;
-        (previous != value && typed).then(|| Change {
+        (previous != value && ours).then(|| Change {
             field: kind.strip_prefix("saved_").unwrap_or(kind),
             value: value.to_owned(),
         })
     }
+}
+
+/// When the task's terminal was last typed in (Unix ms, the newest 64).
+#[derive(Default)]
+pub struct Typing(std::collections::VecDeque<i64>);
+impl Typing {
+    pub fn record(&mut self, bytes: &[u8]) {
+        if is_typing(bytes) {
+            if self.0.len() == 64 {
+                self.0.pop_front();
+            }
+            self.0.push_back(crate::protocol::now());
+        }
+    }
+    pub fn times(&mut self) -> &[i64] {
+        self.0.make_contiguous()
+    }
+}
+
+/// A focus report (`ESC [ I`, `ESC [ O`) the terminal sends on its own, not typing.
+pub fn is_typing(bytes: &[u8]) -> bool {
+    !matches!(
+        bytes,
+        b"\x1b[I" | b"\x1b[O" | b"\x1b[I\x1b[O" | b"\x1b[O\x1b[I"
+    )
 }
 
 #[cfg(test)]
@@ -257,34 +316,45 @@ mod tests {
     fn only_a_change_after_the_first_value_is_reported() {
         let mut tracker = Tracker::new(&v(&["--effort", "high"]), "Claude Code");
         // The launched effort is the baseline.
-        assert_eq!(tracker.seen("effort", "high", 0), None);
+        assert_eq!(tracker.seen("effort", "high", &[]), None);
         assert_eq!(
-            tracker.seen("effort", "max", 0),
+            tracker.seen("effort", "max", &[]),
             Some(Change {
                 field: "effort",
                 value: "max".into()
             })
         );
-        assert_eq!(tracker.seen("effort", "max", 0), None);
+        assert_eq!(tracker.seen("effort", "max", &[]), None);
         // A saved value's first reading is its baseline, whatever it is.
-        assert_eq!(tracker.seen("saved_model", "sonnet", 0), None);
-        assert_eq!(tracker.seen("saved_model", "sonnet", 1), None);
-        // Changed with no typing in this terminal since (another task's or one
-        // outside Noon): the new baseline, not this task's change.
-        assert_eq!(tracker.seen("saved_model", "haiku", 1), None);
+        assert_eq!(tracker.seen("saved_model", "sonnet@1000", &[]), None);
+        // Written by another terminal: nothing typed here shortly before it was
+        // written (a prompt typed after it doesn't count), so only the baseline.
         assert_eq!(
-            tracker.seen("saved_model", "opus", 2),
+            tracker.seen("saved_model", "haiku@20000", &[10_000, 21_500]),
+            None
+        );
+        // `/model opus` typed here, then saved on its Enter.
+        assert_eq!(
+            tracker.seen("saved_model", "opus@31000", &[10_000, 30_000, 30_900]),
             Some(Change {
                 field: "model",
                 value: "opus".into()
             })
         );
+        // No modification time: never this task's.
+        assert_eq!(tracker.seen("saved_model", "default", &[30_000]), None);
         assert_eq!(
-            tracker.seen("saved_model", "default", 3).map(|c| c.value),
-            Some("default".into())
+            tracker
+                .seen("saved_model", "fable@41000", &[40_000])
+                .map(|c| c.value),
+            Some("fable".into())
         );
-        assert_eq!(tracker.seen("other", "x", 4), None);
-        assert_eq!(tracker.seen("effort", "bad value", 4), None);
+        // A time only on a saved kind; malformed values dropped.
+        assert_eq!(tracker.seen("effort", "low@41000", &[40_000]), None);
+        assert_eq!(tracker.seen("saved_model", "x@", &[40_000]), None);
+        assert_eq!(tracker.seen("other", "x", &[]), None);
+        assert_eq!(tracker.seen("effort", "bad value", &[]), None);
+        assert!(!is_typing(b"\x1b[I") && is_typing(b"/") && is_typing(b"\r"));
     }
 
     #[test]

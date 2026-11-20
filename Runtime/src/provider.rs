@@ -719,11 +719,10 @@ pub const ADVICE_CHARS: usize = 600;
 fn valid_packet(event: &HookEvent) -> bool {
     if event.event == "Choice" {
         // The agent's model or effort (`agent_choice`), from a root event.
-        return crate::agent_choice::KINDS.contains(&event.tool.as_str())
-            && event
-                .text
-                .as_deref()
-                .is_some_and(crate::agent_choice::valid_value)
+        return event
+            .text
+            .as_deref()
+            .is_some_and(|text| crate::agent_choice::valid_text(&event.tool, text))
             && event.actor.is_empty()
             && event.call_id.is_none()
             && event.file_id.is_none()

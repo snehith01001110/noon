@@ -103,8 +103,11 @@ time.sleep(.3)
 print('FIRST_TURN', flush=True)
 time.sleep(.5)
 hook('Stop', agent_id='sub-1', effort={{'level': 'low'}})
-# Saved by another terminal (nothing typed here): this task's baseline only.
+# Saved by another terminal, then a follow-up prompt typed here: the change was
+# made before that typing, so it is only this task's baseline.
 pathlib.Path({str(settings)!r}).write_text(json.dumps({{'model': 'haiku'}}))
+print('SAVED_ELSEWHERE', flush=True)
+sys.stdin.readline()
 hook('Stop', effort={{'level': 'high'}})
 print('SECOND_TURN', flush=True)
 sys.stdin.readline()
@@ -123,6 +126,12 @@ time.sleep(.5)
         time.sleep(.2)
         first = self.state(identity)
         self.assertEqual((first.get('agent_model'), first.get('agent_effort'), first.get('agent_choice_at')), (None, None, None))
+        deadline = time.monotonic() + 10
+        while b'SAVED_ELSEWHERE' not in self.output(identity) and time.monotonic() < deadline:
+            time.sleep(.05)
+        # Past the second a file system's times may be rounded to.
+        time.sleep(1.5)
+        self.client.call('session.input', {'id': identity, 'data': base64.b64encode(b'a follow-up prompt\n').decode()})
         deadline = time.monotonic() + 10
         while b'SECOND_TURN' not in self.output(identity) and time.monotonic() < deadline:
             time.sleep(.05)

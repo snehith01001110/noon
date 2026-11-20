@@ -690,11 +690,10 @@ impl Packet {
         !self.unreadable
             && safe_id(&self.owner, 128)
             && safe_id(&self.thread, 128)
-            && crate::agent_choice::KINDS.contains(&self.tool.as_str())
             && self
                 .text
                 .as_deref()
-                .is_some_and(crate::agent_choice::valid_value)
+                .is_some_and(|text| crate::agent_choice::valid_text(&self.tool, text))
             && self.actor.is_empty()
             && self.call.is_none()
             && self.turn.is_none()
