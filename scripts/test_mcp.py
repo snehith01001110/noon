@@ -82,7 +82,8 @@ class McpTests(facts.AgentFactsTests):
             self.assertFalse(answer['isError'], answer)
             text = answer['content'][0]['text']
             for change in told['changed_by']:
-                self.assertIn(f"{change['task']['name']} (“{change['task']['title']}”) {change['status']} src/b.js", text)
+                # One name per task (November 19): the name is the quoted title, then the provider.
+                self.assertIn(f"{change['task']['name']} ({change['task']['provider']}) {change['status']} src/b.js", text)
             self.assertLessEqual(len(text), 1000)
             # noon_status: every other live task, and what this task shares.
             status = self.tool(process, 'noon_status', {})['content'][0]['text']

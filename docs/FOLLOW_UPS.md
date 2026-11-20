@@ -638,11 +638,6 @@ Git (2.56 on the runner) first on PATH, so only code naming
   SQLite may roll the whole transaction back and a later savepoint start a
   new one, so the records before the error are lost with only the failing
   one logged.
-- `scripts/test_mcp.py` fails on `main` since the "one name" change
-  (another task, November 20): `KeyError: 'title'` where it expects a task's
-  `title` in `noon_status`, plus one more failure; main's own runtime fails
-  it the same way (found while checking TP3, which doesn't touch it).
-
 ## Notes for the next tickets
 
 - From LM7a's review:
