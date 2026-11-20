@@ -455,7 +455,9 @@ isolated Debug derived-data folder (never Play or `build/Current`):
 It creates two disposable scripted transports and private app data, disables
 notifications and opens no window. It checks merged ownership, input routing,
 agent names, removed-project tasks, outage/reconnect and local-only shutdown.
-Rebuild after changing product source before using the probe. Runtime metadata
+It links every app object but the entry point, and `verify.sh app` runs it after
+the screen renders on their `build/PrivateDebug`. Rebuild after changing product
+source before using the probe by hand. Runtime metadata
 checks are `python3 scripts/test_host_metadata.py` and run in the runtime tier.
 
 

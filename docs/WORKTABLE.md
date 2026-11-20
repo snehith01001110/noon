@@ -50,8 +50,8 @@ below pass. No readiness percentage or date.
   coordination, fast, app and private Debug exit 0 (`build/OneName/`); one
   fresh review found four majors (the old-name carry-over lost names; a
   harness and checklist rows left stale), repaired and confirmed.
-  `test_store_hosts.sh` doesn't link since SK3/AL1 (FOLLOW_UPS), so the
-  carry-over's harness checks weren't run. Acceptance is the user's
+  The carry-over's harness checks first ran November 20, passing, once
+  `test_store_hosts.sh` linked again (now in `verify.sh app`). Acceptance is the user's
   (checklist, "One name for a task and its agent"). Fable 5.2 then Opus 5.5
   (untagged; session metadata).
 - **The task box's model and effort** (the user's report and request,

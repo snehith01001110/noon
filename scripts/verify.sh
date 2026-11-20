@@ -193,6 +193,9 @@ if runs app; then
   screens_out="$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-screens.XXXXXX")"
   bash scripts/render_screens.sh --check --out "${screens_out}" > /dev/null
   rm -rf "${screens_out}"
+  # The store against fixture hosts (SSH, copies, names), linked to the same private
+  # Debug build render_screens just made current: run here so it keeps linking.
+  ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
   bash scripts/measure_terminal_path.sh --enforce > /dev/null

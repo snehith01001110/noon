@@ -9,14 +9,6 @@ map tickets.
 
 ## Open follow-ups
 
-- `scripts/test_store_hosts.sh` (run by hand, not in `verify.sh`) hasn't
-  linked since SK3 and AL1: its link line lists `Atlas/Models` objects and two
-  views, but `AgentSkillsModel` now needs `PromptEditor`'s `PromptKey`, and the
-  settings and map views pull in `WorkspaceCanvasView` (found November 19 with
-  the one-name change). Its new checks of the old agent-name carry-over (kept
-  where a helper can't rename; one `session.rename` per launch where it can)
-  are written but not run. Link it against the whole app's objects, or move
-  the store fixture into `verify.sh app`.
 - One name per task (November 19): two tasks with the same name (the same
   instruction, no title yet) read the same to other agents ("“X” and “X”
   changed this file") and in lists; only the colour tells them apart.
@@ -646,10 +638,6 @@ Git (2.56 on the runner) first on PATH, so only code naming
   SQLite may roll the whole transaction back and a later savepoint start a
   new one, so the records before the error are lost with only the failing
   one logged.
-- `scripts/test_task_copies.py` fails one test on `main` since the "one
-  name" change (expects "the Claude Code task started at" in a note; the
-  note now reads "“Task two” (Claude Code) edited this file just now"),
-  found by TP3's review.
 - `scripts/test_mcp.py` fails on `main` since the "one name" change
   (another task, November 20): `KeyError: 'title'` where it expects a task's
   `title` in `noon_status`, plus one more failure; main's own runtime fails

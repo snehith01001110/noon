@@ -54,11 +54,15 @@ for line in sys.stdin:
     print(json.dumps({'version':1,'id':q['id'],'result':result}),flush=True)
     if method=='shutdown':break
 PY
-model_objects=()
-for source in Atlas/Models/*.swift; do model_objects+=("$objects/$(basename "${source%.swift}").o"); done
+# Every app object but the entry point (@main): the models now reach into views
+# (PromptEditor's PromptKey, WorkspaceCanvasView), so a list of models doesn't link.
+app_objects=()
+for object in "$objects"/*.o; do
+  [ "$(basename "$object")" = AtlasApp.o ] || app_objects+=("$object")
+done
 swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
   -I "$products" -F "$products" -framework Sparkle -framework Metal -framework QuartzCore \
   -Xlinker -rpath -Xlinker "$products" scripts/test_store_hosts.swift \
-  "${model_objects[@]}" "$objects/AtlasTheme.o" "$objects/AtlasSettingsView.o" \
+  "${app_objects[@]}" \
   "$products/AtlasCore.o" "$products/AtlasTerminal.o" "$products/SwiftTerm.o" -o "$fixture_dir/store-hosts"
 ATLAS_PRIVATE_REMOTE="$products/Noon.app/Contents/Resources/remote" "$fixture_dir/store-hosts" "$fixture_dir"
