@@ -53,6 +53,14 @@ reviewed by one fresh Opus-or-stronger subagent (AGENTS.md).
   makes about nine relaxed commits a second and no synced ones under four
   noisy agents; a host's `runtime.health` (TP7 shows it) decides whether a
   slow network drive makes even those slow.
+- **TP6** (a second channel for terminal traffic): not built. Whole-map
+  reads add about 10 ms to an echo at 20,000 files (TP0).
+- **TP7** (Noon says when a computer's disk is the problem): not built.
+  After TP1, TP3 and TP4 the disk no longer reaches typing, so a warning
+  would mislead; `runtime.health`'s file system and fsync times are in
+  Save Diagnostics for support. Say if it should still be shown.
+- **TP8** (heavy output and many tasks on the Mac): waits for a Release
+  performance report (the SP0 routine).
 
 ## For the executor: how to work these tickets
 

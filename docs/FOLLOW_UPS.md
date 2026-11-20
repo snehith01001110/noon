@@ -628,6 +628,13 @@ Git (2.56 on the runner) first on PATH, so only code naming
   fds and environment), a hitch in that task's echo on a host with many
   processes; moving them to a thread keeps Stop's look before any signal
   (PL22) and the main thread the only emitter.
+- TP4 review minors (`06372325`): if both wake senders are gone (the
+  control reader ended at the parent's death or a bad frame, and the PTY
+  reader on a read error) while the agent still runs, `recv_timeout`
+  returns at once and the loop spins until Stop's SIGKILL (under a second);
+  sleeping `PASS` on `Disconnected` closes it. A key arriving during the
+  4 ms merge waits the rest of it. The parent's death is seen within 10 ms
+  rather than at once (no wake after `disconnected` is set).
 - TP5 review minors (`b5991a5f`): the runtime answers `session.input` once
   the chunk is queued, not written, so when an agent stops reading its PTY
   the supervisor's 16-chunk write queue fills and later chunks are dropped
