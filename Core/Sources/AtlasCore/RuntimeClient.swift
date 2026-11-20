@@ -508,8 +508,9 @@ public final class RuntimeClient: @unchecked Sendable {
                 if let pollKey { pollRequests[id] = (pollKey, Date()) }
                 if held { outputWaits.insert(id) }
                 if watched { controlRequests[id] = Date() }
+                let sent = frame  // the finished frame, captured immutably
                 writes.async { [self] in
-                    do { try input.fileHandleForWriting.write(contentsOf: frame) }
+                    do { try input.fileHandleForWriting.write(contentsOf: sent) }
                     catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }  // user-text: internal
                 }
                 queue.asyncAfter(deadline: .now() + timeout) { [self] in
