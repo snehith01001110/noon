@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From the task-box fix's review (November 20): a task box or New Task
+  sheet on a disconnected host's project is disabled with no reason given
+  (the agent problem shows only while that computer is connected); a line
+  such as "Reconnecting to <host>…" would say why. Also, the host's own
+  refusal ("choose an installed executable using its absolute path") could
+  name the agent and the path and say Rescan.
+
 - One name per task (November 19): two tasks with the same name (the same
   instruction, no title yet) read the same to other agents ("“X” and “X”
   changed this file") and in lists; only the colour tells them apart.

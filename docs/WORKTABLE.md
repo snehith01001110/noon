@@ -30,6 +30,18 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **The task box starts a host's own agent** (the user's report, November
+  20: "choose an installed executable using its absolute path" over SSH):
+  the Tasks rail's task box took its agent, and so its path, from the
+  computer the window showed, so a host's task could carry this Mac's
+  Claude Code path. It now reads its agents from its project's computer,
+  and `runTask` takes the path from there whatever the caller passed
+  (`b9fee965`). Private Debug, `test_store_hosts.sh` (new case; fails
+  without the fix), renders, fast, observers and sizes exit 0
+  (`build/TaskBoxHost/`); one fresh review, no blockers or majors (its
+  minor in FOLLOW_UPS). Reaches the work laptop only in a release.
+  Opus 5.5 / high (untagged; session metadata).
+
 - **XP11's follow-up: shell edits are told** (`1be04fd8` and its review
   edit): a subshell or `$(…)` no longer drops a shell command's earlier
   writes (`(cd api && node server.js) &` after `sed -i` did), and a shell
