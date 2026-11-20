@@ -533,6 +533,17 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **A slow terminal over SSH on the work laptop (November 19, the user's
+  report; app and VS Code responsive):** the likely cause, from the code:
+  the host runtime commits each 40 ms batch of a terminal's output to
+  SQLite with `synchronous=FULL`, one fsync each, on the one control loop
+  that also takes keystrokes and output polls (`server/output.rs`,
+  `database.rs` `append_output`); fsync is cheap on a Mac and slow on a
+  Linux network disk or NFS home. SH7 measured only added latency on a fast
+  container. To confirm, on the host: the file system of `~/.noon/data`,
+  an fsync timing and the RTT (the commands are in the chat). Proposed fix:
+  serve output from memory and store it off the control loop, or
+  `synchronous=NORMAL` for output.
 - **Full screen beside the camera, acceptance:** from Play, turn on
   Settings → Appearance → "Use the area beside the camera in full screen"
   and press the green button on the built-in display (the checklist's row):
