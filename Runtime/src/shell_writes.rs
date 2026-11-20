@@ -20,7 +20,8 @@ pub const FILE_LIMIT: usize = 16;
 
 /// The files `command`, run in `cwd`, writes, as written (absolute, or
 /// joined to the known directory), at most `FILE_LIMIT`, each once, in
-/// order. Nothing for a command the shell would refuse.
+/// order. Nothing for a command the parser finds invalid before any
+/// construct it doesn't follow (an unterminated quote, an empty command).
 pub fn targets(command: &str, cwd: Option<&Path>) -> Vec<PathBuf> {
     if command.len() > COMMAND_LIMIT {
         return Vec::new();

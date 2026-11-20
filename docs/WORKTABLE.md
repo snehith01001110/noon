@@ -28,7 +28,17 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 19, 2026)
+## State (November 20, 2026)
+
+- **XP11's follow-up: shell edits are told** (`1be04fd8` and its review
+  edit): a subshell or `$(…)` no longer drops a shell command's earlier
+  writes (`(cd api && node server.js) &` after `sed -i` did), and a shell
+  write into a task's copy gets its note, both agents. XP11's "no hook
+  edit" was by design (watchers record workspace and copy writes). Unit,
+  clippy, fmt, agent facts, activity places, Codex activity, task copies
+  (its stale one-name wording repaired) and private Debug exit 0
+  (`build/XP11Shell/`); one fresh review, no blockers or majors, its minors
+  applied or in FOLLOW_UPS. Opus 5.5 (untagged; session metadata).
 
 - **One name for a task and its agent, no numbers** (the user's request,
   November 19): a task and its agent go by the task's name everywhere (your
@@ -461,8 +471,7 @@ override), merge, push, then update the Play checkout without launching it.
    user's own walk-through.
 2. **Codex's upstream review is done through 0.169.0** (November 19:
    nothing Noon reads changed; `build/CodexUpstream/review.md`). Next, the follow-ups the across-projects sprint left
-   in FOLLOW_UPS.md (XP11's combined shell command that records no hook
-   edit first). The sprint itself is done; its acceptance is the user's.
+   in FOLLOW_UPS.md (XP11's combined shell command is done, November 20). The sprint itself is done; its acceptance is the user's.
 3. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3–SH8 implementation and reviews are complete.
@@ -801,11 +810,10 @@ In the order that unblocks the most:
   agents' plainly written shell reads and redirects, Codex's patches), only
   in imported projects, and a shell command only in projects' own folders
   and Noon's task workspaces; terminal providers aren't seen there. Measured with real agents (XP11): Claude Code in auto mode made
-  its edits in one shell command that also ran the server, and that command
-  recorded no hook edit (which part went unparsed is unconfirmed; FOLLOW_UPS);
-  made in a project's own folder, such an edit gets no note, token move or
-  amber flag (in the task's workspace and its copies the watchers see every
-  write).
+  its edits in one shell command that also ran the server; since November 20
+  the edits before a subshell or substitution count (they were dropped), so
+  in a project's own folder they get their note and `outside` record (in
+  the task's workspace and its copies the watchers see every write).
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

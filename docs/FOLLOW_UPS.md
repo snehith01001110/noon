@@ -127,6 +127,10 @@ map tickets.
   at `Runtime/src/agents/hooks.rs:25-26` says `ATLAS_AGENT_NOTES` is "0"
   when notes are off, while `Runtime/src/supervisor.rs:537-548` always sets
   "1".
+- From the XP11 shell-write fix's review (November 20): in Claude Code a
+  Bash command that reads a workspace file and writes one in a copy gets
+  only the read's note, and one writing in both the workspace and a copy is
+  told only about the workspace's files (one moment per hook call).
 - From XP10's review (November 13): the original-folder note's fallback
   for a project name and path over 400 characters points at
   ATLAS_TASK_COPIES, which doesn't hold the task's own workspace; a copy's
