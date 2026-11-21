@@ -243,6 +243,8 @@ struct WorkspaceCleanupModelFixture {
                 }
                 try blockingConfig.write(to: config2)
                 let holding = holders.map { _ in Holder() }
+                // A failing check below stops the holders too (they'd loop until the process exits).
+                defer { for state in holding { state.running = false } }
                 let cycles = zip(holders, holding).map { holder, state in
                     Task { @MainActor in
                         while state.running {
