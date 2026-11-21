@@ -228,6 +228,9 @@ struct TaskRowContent: Equatable {
     var merge: (String) -> Void = { _ in }
     /// PL12: Push Branch….
     var push: (String) -> Void = { _ in }
+    /// PA5: a waiting task's Start Now and Cancel.
+    var startWaitingNow: (WaitingTask) -> Void = { _ in }
+    var cancelWaiting: (WaitingTask) -> Void = { _ in }
     var revealWorkspace: (String) -> Void = { _ in }
     var openTerminal: (String) -> Void = { _ in }
     var showProjectOnMap: (String) -> Void = { _ in }

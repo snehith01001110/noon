@@ -7,6 +7,10 @@ struct NewTaskView: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedInspections: InspectionCoordinator
     @EnvironmentObject private var observedMap: ArchitectureMapController
+    /// PA4's running tasks (`store.liveSessions`) and their changes (`store.reviews`):
+    /// observed, so the sheet redraws as they change (SP4b's check).
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedReviews: SessionReviewModel
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var projectID: UUID?

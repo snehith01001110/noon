@@ -29,6 +29,8 @@ import Foundation
         actions.renameTask = { [weak self] id in self?.taskRenameRequest = id }
         actions.merge = { [weak self] id in self?.mergeFlows.request = id }
         actions.push = { [weak self] id in self?.mergeFlows.pushRequest = id }
+        actions.startWaitingNow = { [weak self] in self?.startWaitingNow($0) }
+        actions.cancelWaiting = { [weak self] in self?.cancelWaiting($0) }
         // PL13: each computer's freeing status, and which workspaces hold unsaved files.
         autoFree.start { [weak self] in self?.connections ?? [] }
         if autoFreeUnsaved == nil {

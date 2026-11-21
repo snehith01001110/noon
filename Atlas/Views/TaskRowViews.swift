@@ -47,7 +47,7 @@ struct TaskListView: View, Equatable {
             if !waiting.isEmpty {
                 RowSectionHeader(title: "Waiting", count: waiting.count)
                     .padding(.top, AtlasTheme.Space.xs).padding(.leading, AtlasTheme.Space.xs)
-                ForEach(waiting) { item in WaitingTaskRow(item: item) }
+                ForEach(waiting) { item in WaitingTaskRow(item: item, actions: actions) }
             }
             section("Finished", order.finished)
             if !order.merged.isEmpty {
@@ -283,10 +283,11 @@ struct WaitingItem: Equatable, Identifiable {
 }
 
 /// PA5: a task waiting for another to be merged: what it waits for (or why it
-/// can't start), Start Now and Cancel.
+/// can't start), Start Now and Cancel. Like the other rows it observes no store
+/// (SP4a): its buttons are the list's actions.
 struct WaitingTaskRow: View {
-    @EnvironmentObject private var store: AtlasStore
     let item: WaitingItem
+    let actions: TaskRowActions
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
@@ -298,9 +299,9 @@ struct WaitingTaskRow: View {
             HStack(spacing: AtlasTheme.Space.m) {
                 if let project = item.project { Text(project).font(.caption2).foregroundStyle(AtlasTheme.muted) }
                 Spacer(minLength: 0)
-                Button("Start Now") { store.startWaitingNow(item.task) }.buttonStyle(.atlasLink)
+                Button("Start Now") { actions.startWaitingNow(item.task) }.buttonStyle(.atlasLink)
                     .disabled(item.task.state == "starting")
-                Button("Cancel") { store.cancelWaiting(item.task) }.buttonStyle(.atlasLink)
+                Button("Cancel") { actions.cancelWaiting(item.task) }.buttonStyle(.atlasLink)
             }.font(.system(size: AtlasTheme.TextSize.caption))
         }
         .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
