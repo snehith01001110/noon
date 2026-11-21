@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From PA7's review (November 20): an update's news keeps the files of an
+  earlier untold update only when the new one starts at its commit within
+  30 minutes; a commit by the user between the two updates, or updates
+  more than 30 minutes apart with no step by the agent between, lose the
+  first one's files (an ancestry check, `merge-base --is-ancestor`, would
+  cover the first).
+
 - From the working pulse's review (November 20): when a task turns busy in
   the same update as a live move (a terminal task's write), its glow appears
   at the destination while the token springs there (0.35 s); during a glide

@@ -30,7 +30,11 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
 - PA2 done (`78ccfe0d`, review repair `86f0449c`): that news and a forecast
   turned to conflicts ride the next tool call. One fresh review: PA1's
   three majors and PA2's one repaired and confirmed.
-- PA3–PA7, PA9, PA10: not started.
+- PA7 done (`ff5c8782`, review repair `152abc76`): after "Update from …"
+  the agent is told once which files arrived; the button and Help say when
+  updating suits a task. One fresh review's two majors repaired and
+  confirmed; two minors in FOLLOW_UPS.md.
+- PA3–PA6, PA9, PA10: not started.
 
 ## The problem, in Noon's own numbers
 
