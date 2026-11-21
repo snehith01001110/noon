@@ -33,6 +33,17 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **A new Swift file needs no Xcode project entry** (OG7, November 21):
+  `Atlas/Models` and `Atlas/Views` are synchronized folders (objectVersion
+  77), so two tasks adding files no longer conflict in `project.pbxproj`.
+  A private Debug build compiles the same 117 objects, a Release build the
+  same sources (the reviewer's); a scratch file compiled with no project
+  edit; renders and `test_swift_graph.py` pass. Noon's own map: the
+  `atlas` card owned `Atlas` and now owns `Atlas/Models` and `Atlas/Views`
+  (115 of the app's 116 Swift files); `AtlasApp.swift`, `Info.plist`, the
+  assets and `Resources/elk` sit in an `Atlas` folder group beside it
+  (AM3's rule). One fresh review: one major (three docs describing the old
+  map), repaired and confirmed. Opus 5.5.
 - **Questions asked mid-operation are sheets** (OG5, November 21): the
   9.69 s "freeze" of November 20 was "Remove this task?" from runModal()
   inside an operation's task, which holds every main-queue block until the
@@ -319,11 +330,11 @@ a worktree from `main`), checks, one fresh review, then the worktable in the
 last commit and `scripts/land.sh` (merge, push, the Play checkout; never
 launching it).
 
-1. **The outside Git sprint, OG1–OG7**
-   ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md); [Opus 5.5, high+];
-   written November 20 from watching three tasks run here). OG4, OG1, OG6
-   OG3, OG2 and OG5 are on `main` (November 21). Left: OG7 (Swift files
-   without project entries; no open task adds one now).
+1. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
+   [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
+   one choice wait for the user. Its "Left out" list holds what comes next
+   if wanted (news when `main` moves without a task landing, the journal's
+   mix).
 2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
@@ -335,11 +346,10 @@ launching it).
    posts"); each is a copy of `tools/post-template.html`.
 5. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
-App files sit at their size limits (N9; `server.rs` is at its 3,310
-lines, `RuntimeClient.swift` at its 1,000): split before adding (new Swift
-files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
-are `F…0D2`/`B…0D2` for files and `A…021` for groups and phases; OG7 ends
-this), and stage
+App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
+one's): split before adding (a new Swift file under `Atlas/Models` or
+`Atlas/Views` needs no project entry: they are synchronized folders since
+OG7; one directly in `Atlas/` still does), and stage
 `scripts/file_sizes.txt` lowerings only for the files being committed.
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -407,6 +417,12 @@ the Linux host runtimes; a Release build fails without them), and the
 Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
+
+- **Noon's own map after OG7, one choice:** the `atlas` card now holds
+  `Atlas/Models` and `Atlas/Views`, and the app's entry point, plist,
+  assets and layout helper sit in an `Atlas` group beside it. Kept as is;
+  say if `AtlasApp.swift` should move into a synchronized folder (or the
+  map's rule change) to put them back on the card.
 
 - **Questions mid-operation as sheets (OG5), acceptance:** from Play, the
   checklist's OG5 row: remove a finished task with an agent working, from
@@ -1049,12 +1065,10 @@ sample the process (`sample <pid> 2`) before quitting it.
   aren't its direct children don't get the boundary preview rank; when no
   repository card is drawn (every root file is some package's), opening the
   repository (from Find) shows everything it holds (MR1).
-- **Folder groups under a classic Xcode app folder (AM3):** `Atlas/` gets no
-  nested folder groups (`Views` 11 files, `Models` 7), so the `atlas` app
-  card's inside is one `Atlas` folder card with no file count plus its two
-  build steps; an agent editing `Atlas/Views/*.swift` stands on that folder
-  card. Found while reviewing the map (October 19); the grouping rule
-  (`graph_config::discover`) wasn't investigated.
+- **The app's own files beside its card (OG7, AM3):** on Noon's map of
+  this repository, `AtlasApp.swift`, `Info.plist`, the assets and
+  `Resources/elk` are in an `Atlas` folder group beside the `atlas` card (a
+  folder holding synchronized folders belongs to no target).
 - **Xcode folder claims (AM3):** the ambiguity rule is per project (two
   projects compiling one folder each claim it; the owner rule picks the
   smallest ID); a file reference the group walk can't resolve is skipped;

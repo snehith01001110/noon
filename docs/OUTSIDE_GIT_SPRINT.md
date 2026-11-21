@@ -10,6 +10,24 @@ started.
 review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
 Line numbers are as of `8446d724`.
 
+## Status (November 21)
+
+All seven are on `main`, each with one fresh review whose findings were
+repaired and confirmed; each commit carries its checks.
+
+- OG4 (`2e74b441`; repairs `456c9df1`, `68fd1dea`): `scripts/land.sh`
+  and the worktable last.
+- OG1 (`adb63b71`; repairs `34b2510e`, `e58e4d64`): merges made outside
+  Noon are merged for Noon.
+- OG6 (`fe4875e0`; repair `669aeada`) and OG3 (`d073390b`; repairs
+  `6f274ac9`, `50e507ce`; split `bc29a97d`).
+- OG2 (`434353ae`; repairs `302e1be5`, `46db197f`).
+- OG5 (`50305650`; repairs `ad95050f`, `d5cce9b8`).
+- OG7 (`180d116d`; repair `60770f03`).
+
+Acceptance from Play is the user's: the checklist's OG1 and OG5 rows and
+the AM2 row's new description of Noon's own map.
+
 ## What was seen (November 20, 21:26–22:25)
 
 Three Claude Code tasks on this repository, in the Play build: "Agent
