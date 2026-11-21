@@ -120,6 +120,30 @@ impl Server {
             .collect()
     }
 
+    /// After a new base (moved out of the control loop's `dispatch_live`): RB1, overlays
+    /// of tasks this runtime no longer has go (a drop lost at a shutdown leaves one),
+    /// and (RB2, from RB1's review) of tasks whose workspace a cleanup removed, as at
+    /// startup, or (OG6) whose folder is gone. A task whose cleanup can't be read is
+    /// kept.
+    pub(super) fn retain_overlays(&mut self, project: &str) {
+        match self.db.sessions() {
+            Ok(sessions) => {
+                let known = sessions
+                    .into_iter()
+                    .filter(|s| s.project_id == project)
+                    .filter(|s| {
+                        !crate::workspace_cleanup_journal::fully_removed(&self.db.0, &s.id)
+                            .unwrap_or(false)
+                            && Path::new(&s.workspace).is_dir()
+                    })
+                    .map(|s| s.id)
+                    .collect();
+                self.codegraph.retain(project, known);
+            }
+            Err(error) => diag!("codegraph: {project}: the tasks couldn't be read: {error:#}"),
+        }
+    }
+
     /// What earlier runtimes left: retained workspaces followed, removed
     /// projects' map folders swept, publications, repository operations and
     /// setups restored, and unfinished merges classified before new ones.
@@ -127,8 +151,10 @@ impl Server {
         // LM4 review: the tasks whose workspace remains are followed as ended (their
         // user's saves, Git panel writes and new bases reach the code graph).
         for session in self.db.sessions()? {
+            // OG6: a folder deleted by hand isn't followed (back at the next start).
             if !crate::workspace_cleanup_journal::fully_removed(&self.db.0, &session.id)
                 .unwrap_or(false)
+                && Path::new(&session.workspace).is_dir()
             {
                 self.live.retain(
                     &session.id,

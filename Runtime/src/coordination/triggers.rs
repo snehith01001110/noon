@@ -108,6 +108,10 @@ struct Live {
 #[derive(Default, Debug)]
 pub struct LiveSet {
     sessions: BTreeMap<String, Live>,
+    /// OG6: (project, task) no longer followed because its folder is gone.
+    gone: Vec<(String, String)>,
+    /// Whether a task's folder exists: `Path::is_dir` unless a test says.
+    folders: Option<fn(&std::path::Path) -> bool>,
 }
 
 /// What an observation means for a worktree.
@@ -353,6 +357,22 @@ impl LiveSet {
     }
 
     /// The deltas due at `now`, oldest first; each session's is then in flight.
+    /// Whether a task's delta is due now.
+    fn ready(l: &Live, now: Instant) -> bool {
+        !l.in_flight
+            && (l.relist || !l.dirty.is_empty() || l.announce)
+            && l.not_before.is_none_or(|t| now >= t)
+            && match (l.first, l.last) {
+                (Some(first), Some(last)) => now >= last + QUIET || now >= first + LATENCY,
+                _ => false,
+            }
+    }
+
+    /// OG6: the tasks `due` stopped following because their folder is gone, once.
+    pub fn take_gone(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.gone)
+    }
+
     pub fn due(&mut self, now: Instant) -> Vec<Delta> {
         // Listings at a task's pace: while its sampler or watcher can't see
         // (again each pace), and once for a commit or a failed listing.
@@ -373,18 +393,30 @@ impl LiveSet {
                     .get_or_insert(now.checked_sub(QUIET).unwrap_or(now));
             }
         }
+        // OG6: a task whose folder is gone (deleted by hand, not by Noon's cleanup)
+        // stops being followed instead of failing at the folder's open at every
+        // base, for good. A start or a resume follows it again, as does the next
+        // start of the runtime if the folder is back.
+        let gone: Vec<String> = self
+            .sessions
+            .iter()
+            .filter(|(_, l)| {
+                Self::ready(l, now)
+                    && !self
+                        .folders
+                        .map_or_else(|| l.worktree.is_dir(), |f| f(&l.worktree))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in gone {
+            if let Some(live) = self.sessions.remove(&id) {
+                self.gone.push((live.project, id));
+            }
+        }
         let mut ready: Vec<(&String, &mut Live)> = self
             .sessions
             .iter_mut()
-            .filter(|(_, l)| {
-                !l.in_flight
-                    && (l.relist || !l.dirty.is_empty() || l.announce)
-                    && l.not_before.is_none_or(|t| now >= t)
-                    && match (l.first, l.last) {
-                        (Some(first), Some(last)) => now >= last + QUIET || now >= first + LATENCY,
-                        _ => false,
-                    }
-            })
+            .filter(|(_, l)| Self::ready(l, now))
             .collect();
         ready.sort_by_key(|(id, l)| (l.first, (*id).clone()));
         ready

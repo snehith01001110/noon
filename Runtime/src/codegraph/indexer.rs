@@ -102,6 +102,9 @@ pub struct Indexer {
     /// RB3 (LM5b review): each task's edge notes last logged (code, message),
     /// so a note that holds delta after delta is logged once.
     notes_logged: BTreeMap<String, Vec<(String, String)>>,
+    /// OG6: each task's last failure logged, so one that repeats base after
+    /// base (a folder Noon can't open) is logged once while it holds.
+    failures_logged: BTreeMap<String, String>,
     data: PathBuf,
     notify: Notify,
     running: Option<Running>,
@@ -153,6 +156,7 @@ impl Indexer {
             overlays: BTreeMap::new(),
             coordination: BTreeMap::new(),
             notes_logged: BTreeMap::new(),
+            failures_logged: BTreeMap::new(),
         }
     }
 
@@ -280,6 +284,8 @@ impl Indexer {
                 // Its held notes go with it (RB3 review).
                 self.notes_logged
                     .remove(line["session"].as_str().unwrap_or_default());
+                self.failures_logged
+                    .remove(line["session"].as_str().unwrap_or_default());
                 // A task's overlay gone is a change too (LM9a review): readers of
                 // `project.map.live` stop showing it.
                 *self.overlays.entry(project.to_owned()).or_default() += 1;
@@ -333,11 +339,17 @@ impl Indexer {
                     }
                 }
                 if let Some(reason) = line["failed"].as_str() {
-                    // Answered: its task isn't listed again in a loop.
+                    // Answered: its task isn't listed again in a loop; logged once
+                    // while the same reason holds (OG6).
                     let reason: String = reason.chars().take(MAX_REASON).collect();
-                    diag!(
-                        "codegraph: {project}: task {session}'s changes weren't indexed: {reason}"
-                    );
+                    if self.failures_logged.get(session) != Some(&reason) {
+                        diag!(
+                            "codegraph: {project}: task {session}'s changes weren't indexed: {reason}"
+                        );
+                        self.failures_logged.insert(session.to_owned(), reason);
+                    }
+                } else {
+                    self.failures_logged.remove(session);
                 }
                 if self.in_flight.remove(session).is_some() {
                     // SK2a review: a listing that failed is tried again.

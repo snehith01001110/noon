@@ -1250,8 +1250,14 @@ environment.
   - A started task is listed after 2 s. A new base lists every task of its
     project again, ended ones included.
   - An ended task is followed for the user's saves and its Git panel
-    writes (a re-list). At startup, every task whose workspace remains is
-    followed as ended.
+    writes (a re-list). At startup, every task whose workspace folder
+    exists and wasn't removed by a cleanup is followed as ended.
+  - OG6: a task whose folder is gone (deleted outside Noon) isn't followed:
+    when its delta comes due its overlay is dropped, once, instead of a
+    failed listing at every base; a new base's retain leaves it out too. A
+    start or resume follows it again, as does the next start of the
+    runtime if the folder is back. Any other failure is logged once while
+    its reason holds.
   - A running task whose Git status sampler can't see (unavailable, or
     past its path limit, so deletes go unseen), or whose watcher is
     unavailable, is listed at its pace until it sees again.

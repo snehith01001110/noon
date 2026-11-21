@@ -5,7 +5,10 @@ fn id(path: &str) -> String {
 }
 
 fn started(now: Instant) -> LiveSet {
-    let mut live = LiveSet::default();
+    let mut live = LiveSet {
+        folders: Some(|_| true),
+        ..Default::default()
+    };
     live.start("s", "p", PathBuf::from("/w/s"), now, 1);
     live
 }
@@ -436,7 +439,10 @@ fn reads_observer_states_and_empty_paths_are_nothing() {
 #[test]
 fn retained_ended_tasks_hear_saves_git_panel_writes_and_bases() {
     let t = Instant::now();
-    let mut live = LiveSet::default();
+    let mut live = LiveSet {
+        folders: Some(|_| true),
+        ..Default::default()
+    };
     live.retain("old", "p", PathBuf::from("/w/old"));
     // LM5a: told it doesn't run, once.
     let told = live.due(t + QUIET + QUIET);
@@ -605,4 +611,38 @@ fn an_outside_edit_never_reaches_the_tasks_overlay() {
         1,
     );
     assert_eq!(live.sessions["s"].dirty.len(), 1);
+}
+
+#[test]
+fn a_task_whose_folder_is_gone_is_no_longer_followed_once() {
+    let t = Instant::now();
+    let mut live = LiveSet {
+        folders: Some(|path| path != std::path::Path::new("/w/gone")),
+        ..Default::default()
+    };
+    live.retain("kept", "p", PathBuf::from("/w/kept"));
+    live.retain("gone", "p", PathBuf::from("/w/gone"));
+    live.base_changed("p", t, 1);
+    let due = live.due(t + LATENCY);
+    assert_eq!(
+        due.iter().map(|d| d.session.as_str()).collect::<Vec<_>>(),
+        ["kept"]
+    );
+    assert_eq!(live.take_gone(), [("p".to_owned(), "gone".to_owned())]);
+    assert!(live.take_gone().is_empty(), "told once");
+    live.done("kept", Finished::Done, t + LATENCY, 1);
+    // The next base asks the kept task only; the gone one isn't there to ask.
+    live.base_changed("p", t + LATENCY, 1);
+    let due = live.due(t + LATENCY * 2);
+    assert_eq!(
+        due.iter().map(|d| d.session.as_str()).collect::<Vec<_>>(),
+        ["kept"]
+    );
+    assert!(live.take_gone().is_empty());
+    // A resume follows it again.
+    live.start("gone", "p", PathBuf::from("/w/back"), t + LATENCY * 2, 1);
+    assert!(live
+        .due(t + LATENCY * 3)
+        .iter()
+        .any(|d| d.session == "gone"));
 }

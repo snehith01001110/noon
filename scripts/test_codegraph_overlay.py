@@ -283,6 +283,51 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.until(lambda: orphan not in sessions(), 'the orphan gone', 30)
         self.assertIn(a['id'], sessions(), "a task the runtime has keeps its overlay")
 
+    def test_tasks_whose_folders_were_deleted_by_hand_are_forgotten(self):
+        """OG6: ended tasks whose workspace folders were deleted outside Noon
+        lose their overlays and are no longer listed at each base (the log
+        stops repeating "weren't indexed"); a task whose folder remains is
+        still followed, and a folder put back is followed after a restart."""
+        tasks = [self.start_shell() for _ in range(3)]
+        for task in tasks:
+            (Path(task['workspace'])/'src/app.js').write_text(f"export const app = '{task['id']}';\n")
+        for task in tasks:
+            self.until(lambda: self.files(task) == [('src/app.js', 'modified')], 'an overlay')
+        for task in tasks:
+            self.client.call('session.input', {'id': task['id'], 'data': base64.b64encode(b'exit 0\n').decode()})
+            self.wait_state(task['id'], {'exited', 'stopped'})
+        gone, kept = tasks[:2], tasks[2]
+        moved = {}
+        for task in gone:
+            folder = Path(task['workspace'])
+            moved[task['id']] = folder.with_name(folder.name + '.aside')
+            folder.rename(moved[task['id']])
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        for n in range(3):
+            (self.repo/f'src/later{n}.js').write_text(f'export default {n};\n')
+            self.git('add', '-A')
+            self.git('commit', '-qm', f'later {n}')
+            self.mapped()
+            time.sleep(2)
+        self.until(lambda: not any(t['id'] in self.live() for t in gone), 'the gone overlays dropped', 30)
+        self.assertIn(kept['id'], self.live(), 'a task whose folder remains keeps its overlay')
+        self.assertEqual(self.files(kept), [('src/app.js', 'modified')])
+        log = ''.join(line.decode(errors='replace') for line in self.client.diagnostics)
+        self.assertNotIn("weren't indexed", log)
+        # A folder put back is followed again at the next start.
+        back = gone[0]
+        moved[back['id']].rename(back['workspace'])
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        (self.repo/'src/after.js').write_text('export default 9;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'after')
+        self.mapped()
+        self.until(lambda: self.files(back) == [('src/app.js', 'modified')], 'the folder put back is followed', 30)
+
     def test_a_child_past_its_memory_limit_after_deltas_recycles_and_the_overlays_land(self):
         """RB1: memory is checked after deltas too; the child recycles once
         their answers are out, and the next one goes on."""
