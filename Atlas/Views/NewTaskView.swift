@@ -255,6 +255,8 @@ struct NewTaskView: View {
         }
     }
 
+    /// PA4: the running tasks whose footprints this sheet asked for.
+    @State private var footprintsAsked: Set<String> = []
     /// PA4: the project's running tasks, as their rows know them.
     private var runningTasks: [SessionRecord] {
         guard let key = projectKey else { return [] }
@@ -283,6 +285,10 @@ struct NewTaskView: View {
                 changedBy[file.path, default: []].append(name)
             }
         }
+        let projection = mapProjection
+        changing = RunningTasksText.credit(changing) { owner in
+            projection?.ancestors(of: owner, request: ArchitectureSceneRequest(focus: owner)) ?? []
+        }
         let selected = selectedSystems.map { (id: $0, name: mapProjection?.entities[$0]?.name ?? "A system") }
         let hubs = store.architectureMap.currentSummary(key)?.hubs.map(\.path) ?? []
         return (RunningTasksText.lines(facts),
@@ -302,8 +308,20 @@ struct NewTaskView: View {
             }
             .font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
-            .onAppear { running.forEach { inspections.wantFootprintIfIdle(sessionID: $0.id) } }
-            .onDisappear { running.forEach { inspections.releaseNewTaskFootprint(sessionID: $0.id) } }
+            // PA4 review: the footprints asked for follow the running tasks
+            // (a project switch, a task starting or ending); all are released
+            // when the sheet closes; none with a runtime that has none.
+            .task(id: Set(running.map(\.id))) {
+                guard inspections.footprintAvailable else { return }
+                let now = Set(running.map(\.id))
+                for id in now.subtracting(footprintsAsked) { inspections.wantFootprintIfIdle(sessionID: id) }
+                for id in footprintsAsked.subtracting(now) { inspections.releaseNewTaskFootprint(sessionID: id) }
+                footprintsAsked = now
+            }
+            .onDisappear {
+                for id in footprintsAsked { inspections.releaseNewTaskFootprint(sessionID: id) }
+                footprintsAsked = []
+            }
         }
     }
 

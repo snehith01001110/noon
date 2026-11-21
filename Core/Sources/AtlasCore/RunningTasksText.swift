@@ -45,6 +45,19 @@ public enum RunningTasksText {
         }
     }
 
+    /// PA4 review: each task's changed systems credited to the systems that
+    /// contain them too (a footprint names the most specific owner; the person
+    /// may pick its parent), each task once per system.
+    public static func credit(_ owners: [String: [String]], ancestors: (String) -> [String]) -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        for (owner, names) in owners {
+            for system in [owner] + ancestors(owner) {
+                for name in names where !(out[system]?.contains(name) ?? false) { out[system, default: []].append(name) }
+            }
+        }
+        return out
+    }
+
     /// The project's most imported files a running task is changing (at most
     /// `shown`), each with those tasks' names: parallel work breaks most there.
     public static func hubs(_ hubs: [String], changedBy: [String: [String]]) -> [String] {

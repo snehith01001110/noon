@@ -32,4 +32,15 @@ import Testing
         #expect(hubs == ["src/b.ts, one of the most imported files, is being changed by “A”, “B” and “C”"])
         #expect(RunningTasksText.hubs(["src/a.ts"], changedBy: [:]).isEmpty)
     }
+
+    @Test func aParentOfAChangedSystemIsCreditedOncePerTask() {
+        let parents = ["leaf": ["mid", "top"], "other": ["top"]]
+        let credited = RunningTasksText.credit(["leaf": ["“A”"], "other": ["“A”", "“B”"]], ancestors: { parents[$0] ?? [] })
+        #expect(credited["leaf"] == ["“A”"])
+        #expect(credited["mid"] == ["“A”"])
+        #expect(Set(credited["top"] ?? []) == ["“A”", "“B”"])
+        #expect(credited["top"]?.count == 2)
+        let marks = RunningTasksText.systemMarks(selected: [(id: "mid", name: "Runtime")], changing: credited)
+        #expect(marks == ["Runtime: “A” is changing it"])
+    }
 }
