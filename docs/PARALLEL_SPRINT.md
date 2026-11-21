@@ -20,7 +20,9 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
 - PA8 done (`f35ba2f7`, review repair `c4d37045`): names and paths can't
   start a line or close their quotes in what an agent is told; one fresh
   review's blocker and major repaired and confirmed.
-- PA0–PA7, PA9, PA10: not started.
+- PA0: in review (`scripts/parallel_fixture.py`,
+  `scripts/test_parallel_scenario.py`; records `build/Agents2/pa0/`).
+- PA1–PA7, PA9, PA10: not started.
 
 ## The problem, in Noon's own numbers
 
@@ -210,7 +212,9 @@ with real ones.
 - Unpaid mode: scripted stand-in agents (as `measure_agent_channels.py`
   and the hooks checks do) that make fixed edits at fixed moments, so the
   plumbing (what is told, when) is tested in the regression without an
-  account. Paid mode is opt-in, as `test_real_agents.py` is today.
+  account. The paid driver (real agents on the same fixture and score,
+  opt-in as `test_real_agents.py` is) lands with PA9, the first ticket
+  allowed to spend: it can only be proven by a paid run.
 - Research switches stay behind an environment variable and out of
   release behaviour (AC6's rule).
 

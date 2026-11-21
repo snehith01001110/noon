@@ -53,6 +53,8 @@ python3 scripts/test_coordination.py
 python3 scripts/test_coordination_forecast.py
 # AC1–AC3: the agents' facts, what the hooks tell, Noon's MCP server.
 python3 scripts/test_agent_facts.py
+# PA0: two tasks on the shop fixture, judged by tests on the merged result.
+python3 scripts/test_parallel_scenario.py
 python3 scripts/test_mcp.py
 # Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
 python3 scripts/run_architecture_oracles.py --ticket AM3
