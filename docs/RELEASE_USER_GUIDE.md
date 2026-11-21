@@ -377,10 +377,12 @@ tasks can be removed without deleting their source.
 File → Workspace Cleanup shows how much space finished tasks' workspaces take
 and frees it with one button. It checks each finished workspace against the
 branch its work went into (the branch Noon merged it into, else the project's
-checked-out branch, else main or master) and lists it under "Can be freed" or
+checked-out branch, else main or master) and lists it under "Ready to free" or
 "Kept", with the reason. Running tasks are never listed or touched. One
-confirmation cleans up every workspace that can be freed; it asks you to tick
-that editors and terminals using those folders are closed. After a merge, the
+confirmation cleans up every workspace that can be freed; it names them and asks
+you to tick that editors and terminals using those folders are closed. A selected
+workspace shows what freeing it deletes and what stays, with "Free This
+Workspace…" for that one alone, or "Check Again" when it is kept. After a merge, the
 Changes tab offers "Free This Workspace…", which opens the same window. Cleaning up a workspace
 deletes its files, including files Git ignores such as build output and
 `node_modules` (listed with their sizes first), Finder's `.DS_Store` files and
@@ -391,10 +393,10 @@ terminals using the workspace until cleanup finishes. There is no recovery
 copy. Uncommitted, staged or untracked (not ignored) files, unmerged commits,
 tracked symbolic links and another Git repository inside an ignored folder
 keep a workspace, with the reason shown. Tasks from older Noon versions need
-one confirmed "Check Older Tasks" step first (in the window's … menu). Interrupted cleanup reports needs
+one confirmed "Check Older Tasks" step first (the window offers it above the list). Interrupted cleanup reports needs
 attention and never automatically retries deletion; if only the Git
 bookkeeping step was interrupted, cleaning up again finishes it. After cleanup,
-a task's history can be deleted for good from the same window's … menu.
+a task's history can be deleted for good from the same window ("Delete History of N Cleaned Tasks…").
 
 Gemini/OpenCode are experimental. Automatic cleanup, recovery
 copies, provider conversation attachment, verified test reporting and execution

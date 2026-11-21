@@ -934,7 +934,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Cleanup with Git LFS (LF2):** in that repository, merge a task
   that changed only ordinary files while its workspace holds the LFS files'
   content (Git LFS installed when the task started, or `git lfs pull` in
-  it): Workspace Cleanup lists it under "Can be freed" and frees it; the
+  it): Workspace Cleanup lists it under "Ready to free" and frees it; the
   project still has the files' content (`git lfs ls-files`, the files
   open). A task whose LFS file was edited and not committed is kept as
   having uncommitted changes.
@@ -1398,26 +1398,36 @@ each step should look like.
 
 ## Workspace Cleanup
 
-- [ ] **At a glance:** the window opens with one number ("32.5 GB can be
-  freed") and one **Free …** button that works without ticking anything first.
-  No intro paragraph.
-- [ ] **The list:** "Can be freed" (largest first, with sizes) and "Kept"
-  (each row says why: unmerged commits, uncommitted changes…). Running tasks
+- [ ] **At a glance:** one sentence under the title says what a workspace is;
+  the summary bar shows one number ("32.5 GB can be freed"), the counts
+  ("2 ready · 1 kept · 4 running") and one **Free …** button that works without
+  ticking anything first. Nothing hides in a … menu.
+- [ ] **The list:** "Ready to free" (largest first, a green check and the
+  size) and "Kept" (a lock and, in amber, why: unmerged commits, uncommitted
+  changes…). No row keeps spinning once its check is done. Running tasks
   aren't listed; a line below says how many are still running. Removed tasks
   aren't listed.
-- [ ] **Details:** a selected workspace starts with one sentence saying why it
-  can be freed or is kept, then its size and the ignored files removed with it.
-  The folder path, the branch it was checked against and "Check against
-  another branch" are under Details.
-- [ ] **Free:** the confirmation names the size and build output, and its
+- [ ] **Details:** a selected workspace shows its state ("Ready to free",
+  "Kept") with its project and size, its one action beside its name, and one
+  sentence saying why. A ready one lists what is deleted (its folder, the
+  files Git ignores with their sizes, its merged branch) and what stays (the
+  project and its commits, the task's history). The folder path, the branch it
+  was checked against and "Check against another branch" are under Details.
+- [ ] **Free one, Check Again:** **Free This Workspace…** frees only the
+  selected one (its confirmation names it). Commit, merge or discard a kept
+  workspace's work, then **Check Again**: it moves to "Ready to free".
+- [ ] **Free:** the confirmation names the size, the tasks and build output, and its
   Delete Workspaces button stays disabled until "Editors and terminals using
   these folders are closed" (the checkbox under the message) is ticked, then
   becomes clickable. Removing a merged task offers Remove Only and Remove and
   Delete Workspace, the second enabled by the same kind of checkbox. Afterwards the window reports the space
   freed; in the project, `git worktree list` and `git branch` no longer show
-  those tasks. Kept ones keep their files.
-- [ ] **… menu:** Check Older Tasks… asks once, then they are checked; Delete
-  History of N Cleaned Tasks… removes them after confirmation.
+  those tasks. Kept ones keep their files. With the window open, merge another
+  task and then Free: the workspaces checked before the merge aren't deleted,
+  the window says how many weren't cleaned up, and Check Again then frees them.
+- [ ] **Older tasks and history:** with tasks from an older Noon, a line above
+  the list offers Check Older Tasks…, which asks once, then checks them; Delete
+  History of N Cleaned Tasks… (bottom left) removes them after confirmation.
 - [ ] **After a merge:** with the task stopped, the Changes tab's merge result
   shows "Free This Workspace…"; it opens the window on that task.
 - [ ] **Removing a task** whose work is merged: Remove Only keeps the

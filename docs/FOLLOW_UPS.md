@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- Found by Workspace Cleanup's polish (November 20): `verify.sh fast` fails
+  on `main` since PA4/PA5b: `check_store_observers.py` says New Task
+  (`NewTaskView.swift`) reads `SessionReviewModel` and `WorkspaceModel`
+  through the store without observing them, so it may not redraw when they
+  change. Not fixed there: the "Agent attention level setting" task was
+  editing that file at the time.
+
 - From PA5's reviews (November 20): `session.after.create` doesn't check
   the stored start against `session.start`'s own checks (fields, the title's
   size, options), so a bad request fails only when it would start (it then

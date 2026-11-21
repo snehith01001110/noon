@@ -180,6 +180,21 @@ public enum WorkspaceInspectionText {
 /// What Workspace Cleanup's check found, in plain words with a next step. The
 /// runtime's own text stays available as technical details.
 public enum WorkspaceCleanupText {
+    /// Workspace Cleanup's subtitle: what a workspace is and when it can go.
+    public static let intro = "Each task works in its own copy of your project. Once its work is merged, that copy can be deleted to free space."
+
+    /// The explanation without its leading verdict ("Kept: it has…" → "It has…"),
+    /// for where the verdict is already shown beside it.
+    public static func reason(_ preview: WorkspaceCleanupPreview) -> String { withoutVerdict(explanation(preview)) }
+
+    public static func withoutVerdict(_ text: String) -> String {
+        for verdict in ["Kept for now: ", "Kept: "] where text.hasPrefix(verdict) {
+            let rest = text.dropFirst(verdict.count)
+            return rest.prefix(1).uppercased() + rest.dropFirst()
+        }
+        return text
+    }
+
     /// A few words for a Workspace Cleanup row: why it is kept, or what is
     /// happening to it. Nil for a ready workspace (its row shows its size).
     public static func shortReason(_ state: WorkspaceCleanupItem.State) -> String? {
@@ -192,7 +207,7 @@ public enum WorkspaceCleanupText {
         case .resumable: return "Finishes an earlier cleanup"
         case .needsSetup: return "Needs a check"
         case .requested, .interrupted, .attention: return "An earlier cleanup was interrupted"
-        case .failed: return "Couldn’t check"
+        case .failed: return "Needs another check"
         case .kept(let preview):
             switch preview.reason {
             case "unmerged_commits": return "Has unmerged commits"
@@ -211,6 +226,27 @@ public enum WorkspaceCleanupText {
         }
     }
 
+    /// What one Free did: "Freed 1.8 GB from 2 workspaces.", with what it couldn't
+    /// clean up; nil when it did nothing.
+    public static func outcome(cleaned: Int, freed: UInt64, failed: Int) -> String? {
+        var parts: [String] = []
+        if cleaned > 0 {
+            parts.append(freed > 0 ? "Freed \(WorkspaceCleanupFormat.size(freed)) from \(Plural.count(cleaned, "workspace"))."
+                                   : "Cleaned up \(Plural.count(cleaned, "workspace")).")
+        }
+        if failed > 0 {
+            parts.append("Couldn’t clean up \(Plural.count(failed, "workspace")): select \(failed == 1 ? "it" : "one") to see why.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// The window's line under its headline: "2 ready · 1 kept · 4 running · checking 3".
+    public static func counts(ready: Int, kept: Int, running: Int, checking: Int) -> String {
+        [ready > 0 ? "\(ready) ready" : nil, kept > 0 ? "\(kept) kept" : nil,
+         running > 0 ? "\(running) running" : nil, checking > 0 ? "checking \(checking)…" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     public static func explanation(_ preview: WorkspaceCleanupPreview) -> String {
         explanation(kind: preview.kind, reason: preview.reason, target: preview.targetRef)
     }
@@ -221,7 +257,7 @@ public enum WorkspaceCleanupText {
         // for modified and untracked files, so only the safe sequence is suggested.
         let yourself = " To remove it yourself, run “git worktree unlock”, then “git worktree remove” (without --force) on its folder."
         if kind == .ready {
-            return "Ready to clean up: its work is merged into \(branch)."
+            return "Its work is merged into \(branch), so its workspace isn’t needed anymore."
         }
         switch reason {
         case "unmerged_commits":

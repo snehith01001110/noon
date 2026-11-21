@@ -1,0 +1,206 @@
+import AtlasCore
+import Foundation
+
+/// Storage management stays separate from the chat list. Removed tasks and
+/// projects keep their workspaces until they are cleaned up here (CL2).
+/// Workspace Cleanup and Remove All Noon Data share it.
+@MainActor
+final class WorkspaceCleanupModel: ObservableObject {
+    @Published private(set) var items: [WorkspaceCleanupItem] = []
+    @Published private(set) var working = false
+    @Published private(set) var progress: String?
+    @Published var notice: String?
+    /// Whether the runtime can delete a cleaned-up task's history (CL5).
+    @Published private(set) var canDeleteHistory = false
+    /// Whether the runtime can finish an interrupted cleanup (CL8).
+    @Published private(set) var canFinish = false
+    private var generation = UUID()
+    private var loading: Task<Void, Never>?
+    /// Why a task's workspace must be kept although it could be cleaned: Noon holds
+    /// unsaved text for files in it (ED1). Set by the window.
+    var refusal: (String) -> String? = { _ in nil }
+
+    /// Whether any workspace is still being checked.
+    var checking: Bool { items.contains { $0.state == .checking } }
+    /// What one Free confirmation would clean, as shown when it opens.
+    var cleanable: [WorkspaceCleanupItem] {
+        items.filter { if case .resumable = $0.state { true } else { $0.isReady } }
+    }
+
+    /// Cleaned-up tasks whose record and history could be deleted for good.
+    var deletable: [String] {
+        items.compactMap { if case .removed = $0.state { $0.id } else { nil } }
+    }
+
+    var summary: WorkspaceCleanupSummary { WorkspaceCleanupSummary(items) }
+    func item(_ id: String?) -> WorkspaceCleanupItem? { items.first { $0.id == id } }
+
+    /// Lists every stored workspace and checks each finished one in turn.
+    func load(sessions: [SessionRecord], client: RuntimeClient?) {
+        let token = UUID(); generation = token
+        notice = nil
+        items = sessions.sorted { $0.createdAt > $1.createdAt }.map {
+            WorkspaceCleanupItem(id: $0.id, state: $0.state.isActive ? .running : .checking)
+        }
+        guard let client else { notice = "Noon isn’t connected. Reopen this window when it is."; return }
+        loading?.cancel()
+        loading = Task {
+            canDeleteHistory = await client.supportsTaskDeletion()
+            canFinish = await client.supportsCleanupFinish()
+            guard await client.supportsFullWorkspaceCleanup() else {
+                notice = "This version of Noon can’t clean up workspaces. Reinstall Noon."; return
+            }
+            for id in items.filter({ $0.state == .checking }).map(\.id) {
+                guard generation == token, !Task.isCancelled else { return }
+                // A workspace checked again meanwhile (Check Again) isn't checked twice.
+                guard item(id)?.state == .checking else { continue }
+                await check(id, target: nil, client: client)
+            }
+        }
+    }
+
+    /// Stops checking when the window closes; nothing is left using the runtime.
+    func stop() {
+        loading?.cancel(); loading = nil; generation = UUID()
+    }
+
+    /// Checks one workspace, against `target` or the branch Noon finds.
+    func check(_ id: String, target: String?, client: RuntimeClient) async {
+        if let reason = refusal(id) { set(id, .attention(reason)); return }
+        set(id, .checking)
+        do {
+            let status = try await retrying { try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])) }
+            if let state = WorkspaceCleanupItem.state(fromStatus: status) { set(id, state); return }
+            let preview = try await retrying { try await client.previewWorkspaceCleanup(sessionID: id, targetRef: target) }
+            update(id) { $0.bytes = preview.workspaceBytes ?? $0.bytes }
+            if preview.eligible { set(id, .ready(preview)); return }
+            // A task from an older Noon has no recorded ownership yet.
+            if preview.kind == .unavailable,
+               let inspection = try? await retrying({ try await client.inspectWorkspace(sessionID: id) }),
+               let action = inspection.suggestedAction(capabilities: await client.workspaceRecoveryCapabilities(), state: .stopped),
+               [.adopt, .reconcile].contains(action) {
+                set(id, .needsSetup(action)); return
+            }
+            set(id, .kept(preview))
+        } catch {
+            set(id, .failed(error.localizedDescription))
+        }
+    }
+
+    /// Records ownership of older tasks (metadata only), then checks them.
+    /// `selected` is what the confirmation showed; anything else is left alone.
+    func setUpOlder(_ selected: [WorkspaceCleanupItem], client: RuntimeClient) async {
+        working = true; notice = nil; defer { working = false; progress = nil }
+        let pending = selected.compactMap { chosen -> (String, WorkspaceRecoveryOperation)? in
+            guard item(chosen.id)?.state == chosen.state, case .needsSetup(let action) = chosen.state else { return nil }
+            return (chosen.id, action)
+        }
+        for (index, (id, action)) in pending.enumerated() {
+            progress = "Checking older task \(index + 1) of \(pending.count)…"
+            do {
+                _ = try await retrying { try await client.recoverWorkspace(sessionID: id, operation: action) }
+                await check(id, target: nil, client: client)
+            } catch { set(id, .failed(error.localizedDescription)) }
+        }
+    }
+
+    /// Cleans exactly the workspaces the confirmation showed (`selected`: all
+    /// ready ones, or one), skipping any whose state has changed since; one
+    /// request at a time. The notice says what was freed and what wasn't.
+    func cleanAll(_ selected: [WorkspaceCleanupItem], client: RuntimeClient) async {
+        working = true; notice = nil; defer { working = false; progress = nil }
+        let pending = selected.filter { item($0.id)?.state == $0.state }
+        var freed: UInt64 = 0, cleaned = 0, failed = 0
+        for (index, item) in pending.enumerated() {
+            progress = pending.count == 1 ? "Cleaning up…" : "Cleaning up \(index + 1) of \(pending.count)…"
+            if let reason = refusal(item.id) { set(item.id, .attention(reason)); failed += 1; continue }
+            let request: JSONValue
+            switch item.state {
+            case .ready(let preview):
+                guard let value = try? workspaceCleanupRequest(preview) else { set(item.id, .failed("Check this workspace again.")); failed += 1; continue }
+                request = value
+            case .resumable(let original, _), .requested(let original, _): request = original
+            default: continue
+            }
+            set(item.id, .cleaning)
+            do {
+                let result = try await retrying {
+                    try await client.commitWorkspaceCleanup(request: request, externalWritersClosed: true,
+                                                            timeout: WorkspaceCleanupFormat.commitTimeout)
+                }
+                switch result["kind"].string {
+                case "removed", "completed":
+                    cleaned += 1
+                    if case .number(let bytes) = result["removed_file_bytes"], bytes > 0 { freed += UInt64(bytes) }
+                    set(item.id, .removed(result["message"].string ?? "Workspace removed."))
+                default:
+                    failed += 1
+                    set(item.id, .interrupted(result["message"].string ?? "Cleanup didn’t finish. The remaining files are kept."))
+                }
+            } catch {
+                failed += 1
+                set(item.id, .failed(error.localizedDescription))
+            }
+        }
+        notice = WorkspaceCleanupText.outcome(cleaned: cleaned, freed: freed, failed: failed)
+    }
+
+    /// CL8: finishes a cleanup interrupted while deleting. The runtime puts
+    /// the workspace back (then it is checked again) or, if its folder is
+    /// gone, forgets its Git registration and merged branch. Nothing is deleted.
+    func finishInterrupted(_ id: String, client: RuntimeClient) async {
+        working = true; notice = nil; defer { working = false; progress = nil }
+        progress = "Finishing cleanup…"
+        set(id, .cleaning)
+        do {
+            let result = try await retrying {
+                try await client.finishInterruptedCleanup(sessionID: id, timeout: WorkspaceCleanupFormat.commitTimeout)
+            }
+            switch result["kind"].string {
+            case "readmitted":
+                notice = "The workspace is restored from its last commit."
+                await check(id, target: nil, client: client)
+            default: set(id, .removed(result["message"].string ?? "Workspace removed."))
+            }
+        } catch {
+            // Nothing changes on a refusal; an interrupted finish can be finished again.
+            if let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])),
+               case .interrupted? = WorkspaceCleanupItem.state(fromStatus: status) {
+                set(id, .interrupted(AtlasIssue(error.localizedDescription).message))
+            } else {
+                set(id, .failed(error.localizedDescription))
+            }
+        }
+    }
+
+    /// Deletes cleaned-up tasks' records and history for good (CL5).
+    func deleteHistory(_ ids: [String], client: RuntimeClient) async {
+        working = true; notice = nil; defer { working = false; progress = nil }
+        var deleted = 0
+        for (index, id) in ids.enumerated() {
+            progress = "Deleting history \(index + 1) of \(ids.count)…"
+            do {
+                _ = try await client.request("session.delete", params: .object(["id": .string(id)]))
+                items.removeAll { $0.id == id }; deleted += 1
+            } catch { set(id, .failed(error.localizedDescription)) }
+        }
+        if deleted > 0 { notice = "Deleted the history of \(Plural.count(deleted, "task"))." }
+    }
+
+    private func set(_ id: String, _ state: WorkspaceCleanupItem.State) { update(id) { $0.state = state } }
+    private func update(_ id: String, _ change: (inout WorkspaceCleanupItem) -> Void) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        change(&items[index])
+    }
+    /// The runtime runs at most two workspace checks at once, shared with the
+    /// map. Only refusals made before anything happened are repeated.
+    private func retrying<T>(_ operation: () async throws -> T) async throws -> T {
+        var attempt = 0
+        while true {
+            do { return try await operation() }
+            catch let error as RuntimeFailure where attempt < 20 && error.safeToRepeat {
+                attempt += 1; try await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+}

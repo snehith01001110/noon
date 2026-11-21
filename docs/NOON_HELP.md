@@ -714,10 +714,12 @@ rebased, and not yet in your local branch) isn't freed by itself yet.
 File → Workspace Cleanup… shows how much space finished tasks' workspaces
 take and frees it with one button. It checks each finished workspace against
 the branch its work went into (the branch Noon merged it into, else the
-project's checked-out branch, else main or master) and lists it under **Can
-be freed** or **Kept**, with the reason. Running tasks are never touched.
-After a merge, the task's Changes tab offers **Free This Workspace…**, which
-opens the same window.
+project's checked-out branch, else main or master) and lists it under **Ready
+to free** or **Kept**, with the reason. Running tasks are never touched.
+Select a workspace to see what freeing it deletes and what stays: **Free This
+Workspace…** frees only that one, and a kept one offers **Check Again** for
+after you commit, merge or discard its work. After a merge, the task's Changes
+tab offers **Free This Workspace…**, which opens the same window on that task.
 - **What is deleted:** all of the workspace's files, **including files Git
   ignores**, such as build output, `node_modules` and local settings like
   `.env.local` (the largest are listed with their sizes first), Finder's
@@ -733,10 +735,14 @@ opens the same window.
 - **Before you confirm:** close any editors or terminals using those
   workspaces; the confirmation asks you to tick that they are closed.
 - **What stays:** your source repositories, other branches and the task
-  history. After cleanup, a task's history can be deleted for good from the
-  window's … menu.
+  history. After cleanup, a task's history can be deleted for good: **Delete
+  History of N Cleaned Tasks…** at the window's bottom left, or **Delete
+  History…** beside a cleaned task.
 - **Tasks from older Noon versions** need one confirmed **Check Older
-  Tasks…** step first (in the … menu).
+  Tasks…** step first; the window says so above the list.
+- **If a cleanup can't be done,** for example because the project's branch
+  moved after the check, nothing is deleted, the window says how many weren't
+  cleaned up, and selecting one shows why, with **Check Again**.
 - **If cleanup is interrupted,** it says so and never retries the deletion on
   its own; cleaning up again finishes an interrupted Git bookkeeping step. If
   it stopped while deleting files, select the workspace and choose **Finish

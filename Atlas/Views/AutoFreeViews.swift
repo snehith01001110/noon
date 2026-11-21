@@ -64,7 +64,7 @@ struct FreedAutomaticallyList: View {
     var body: some View {
         if !model.freed.isEmpty {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                Text("Freed automatically").font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                RowSectionHeader(title: "Freed automatically", count: model.freed.count)
                 ForEach(model.freed.prefix(20)) { item in
                     HStack(alignment: .firstTextBaseline) {
                         Text(item.title).lineLimit(1).truncationMode(.tail)

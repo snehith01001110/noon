@@ -181,6 +181,8 @@ if runs app; then
   step bash scripts/test_repository_pane.sh
   step bash scripts/test_workspace_recovery.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_inspection_coordinator.sh
+  # Workspace Cleanup's model: what it lists, Free one or all, a refused Free, Check Again.
+  step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_workspace_cleanup_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Terminal
 fi
 
