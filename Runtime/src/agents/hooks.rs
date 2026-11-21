@@ -276,12 +276,14 @@ pub fn answer(
             // call or prompt).
             late(started)?;
             delta.merged = facts.merges(&told.merge_told)?;
+            delta.arrived = facts.arrived(&told.merge_told)?;
             // The prompt's other news, as it reads beside the merges (a
             // merged task isn't also said to have ended).
             let mut rest = delta.clone();
             rest.ended
                 .retain(|t| !delta.merged.iter().any(|m| m.task.session == t.session));
             rest.merged.clear();
+            rest.arrived = None;
             let others = text::delta(&rest);
             let with = text::delta(&delta);
             let fits = match (&others, &with) {
@@ -291,8 +293,10 @@ pub fn answer(
             };
             if !fits {
                 delta.merged.clear();
+                delta.arrived = None;
             }
-            mark_merges(&mut told, &delta.merged, text::delta(&delta).as_deref());
+            let printed = text::delta(&delta);
+            mark_told(&mut told, &delta, printed.as_deref());
             if let Some(text) = text::delta(&delta) {
                 advice.push(Advice {
                     kind: "delta",
@@ -696,12 +700,13 @@ fn urgent(facts: &Facts, told: &mut Told, now: i64) -> anyhow::Result<Option<Str
     if facts.untold_merge(&told.merge_told)? {
         merged = facts.merges(&told.merge_told)?;
     }
+    let arrived = facts.arrived(&told.merge_told)?;
     let mut conflicts = Vec::new();
     if now - told.forecasts_at >= URGENT_EVERY_MS {
         told.forecasts_at = now;
         conflicts = facts.since(&told.known)?.conflicts;
     }
-    if merged.is_empty() && conflicts.is_empty() {
+    if merged.is_empty() && conflicts.is_empty() && arrived.is_none() {
         return Ok(None);
     }
     told.urgent_at = now;
@@ -711,6 +716,7 @@ fn urgent(facts: &Facts, told: &mut Told, now: i64) -> anyhow::Result<Option<Str
         shared: Vec::new(),
         conflicts,
         merged,
+        arrived,
         known: Default::default(),
         as_of: now,
         behind: None,
@@ -729,6 +735,12 @@ pub(super) fn mark_told(told: &mut Told, delta: &super::facts::Delta, printed: O
     let Some(printed) = printed else {
         return;
     };
+    // PA7: an update's news.
+    if let Some(arrived) = &delta.arrived {
+        if printed.contains(&text::arrived(arrived)) {
+            told.merge_told.insert(format!("update:{}", arrived.id));
+        }
+    }
     for task in &delta.conflicts {
         if printed.contains(&text::turned(task)) {
             told.known

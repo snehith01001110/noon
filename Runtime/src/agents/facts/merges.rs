@@ -51,6 +51,23 @@ impl Merged {
     }
 }
 
+/// PA7: the files that arrived in this task's branch when the user updated
+/// it from the project's branch (the newest update).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Arrived {
+    /// The update's merge commit: what `told.json` remembers.
+    pub id: String,
+    pub branch: String,
+    pub at: i64,
+    /// How many files arrived.
+    pub files: usize,
+    /// The first few of them, in path order.
+    pub named: Vec<String>,
+}
+
+/// At most this many of the arrived files are kept for the text.
+const ARRIVED_NAMED: usize = 3;
+
 /// One merge journal row this task was running for.
 struct Row {
     request: String,
@@ -167,6 +184,56 @@ impl Facts {
             imported_by: lossy(&touched.imported_by),
             looked_at: lossy(looked_at),
         }
+    }
+
+    /// PA7: what the user's last update brought into this task's branch,
+    /// unless `told` holds it.
+    pub fn arrived(&self, told: &BTreeSet<String>) -> Result<Option<Arrived>> {
+        let value: Option<String> = rusqlite::OptionalExtension::optional(self.db.0.query_row(
+            "SELECT value FROM metadata WHERE key = ?1",
+            [format!("update_news:{}", self.session)],
+            |r| r.get(0),
+        ))?;
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let news: serde_json::Value = serde_json::from_str(&value).unwrap_or_default();
+        let Some(id) = news["id"].as_str() else {
+            return Ok(None);
+        };
+        if told.contains(&format!("update:{id}")) {
+            return Ok(None);
+        }
+        let mut files = 0;
+        let mut named = Vec::new();
+        for pair in news["paths"].as_array().into_iter().flatten() {
+            let (Some(status), Some(path)) = (pair[0].as_str(), pair[1].as_str()) else {
+                continue;
+            };
+            if status == "more" {
+                files += path.parse::<usize>().unwrap_or(0);
+                continue;
+            }
+            files += 1;
+            if named.len() < ARRIVED_NAMED {
+                if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(path) {
+                    named.push(String::from_utf8_lossy(&bytes).into_owned());
+                }
+            }
+        }
+        if files == 0 {
+            return Ok(None);
+        }
+        Ok(Some(Arrived {
+            id: id.to_owned(),
+            branch: news["branch"]
+                .as_str()
+                .unwrap_or("the project's branch")
+                .to_owned(),
+            at: news["at"].as_i64().unwrap_or(0),
+            files,
+            named,
+        }))
     }
 
     /// The files this task read or edited in the last `LOOKED_MS`.

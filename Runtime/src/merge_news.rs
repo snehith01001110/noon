@@ -206,6 +206,48 @@ pub fn updated(
     }
 }
 
+/// PA7: after "Update from …" succeeded, which files arrived in the task's
+/// branch (its old head against the new merge commit), kept in `metadata` as
+/// `update_news:<session>` (`{id, at, branch, paths}`, the newest update
+/// only) for the task's hook to tell once. A failure is logged.
+pub fn arrived(
+    database: &std::path::Path,
+    session: &crate::database::Session,
+    reader: &crate::review::GitReader,
+    old_head: &str,
+    new_head: &str,
+    target_ref: &str,
+) {
+    let run = || -> Result<()> {
+        let raw = reader.bytes(&[
+            "diff-tree",
+            "-r",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            old_head,
+            new_head,
+        ])?;
+        let news = serde_json::json!({
+            "id": new_head,
+            "at": crate::protocol::now(),
+            "branch": target_ref.strip_prefix("refs/heads/").unwrap_or(target_ref),
+            "paths": parse(&raw),
+        });
+        let conn = Connection::open(database)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute(
+            "INSERT INTO metadata(key,value) VALUES(?1,?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![format!("update_news:{}", session.id), news.to_string()],
+        )?;
+        Ok(())
+    };
+    if let Err(error) = run() {
+        diag!("update news for {}: {error:#}", session.id);
+    }
+}
+
 /// The merge journal's two columns, added as `merge::migrate` adds its own.
 pub fn migrate(conn: &Connection) -> Result<()> {
     for column in ["changed_paths", "live_sessions"] {

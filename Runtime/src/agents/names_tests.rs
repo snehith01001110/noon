@@ -54,6 +54,7 @@ fn a_path_cant_start_a_line() {
         }],
         conflicts: vec![],
         merged: vec![],
+        arrived: None,
         known: Known::default(),
         as_of: 0,
         behind: None,

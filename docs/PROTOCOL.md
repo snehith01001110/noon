@@ -601,7 +601,11 @@ Git) for the tasks listed: a prompt's `delta` names the merge once, a
 `noon_file` add the same facts. A task still preparing when the merge
 began isn't listed; after a successful `session.git.update` the task is
 taken out of every merge its HEAD now contains. A merge recovered after a
-restart, and merges made outside Noon, record nothing.
+restart, and merges made outside Noon, record nothing. PA7: a successful
+`session.git.update` also writes `metadata` `update_news:<session>`
+(`{id, at, branch, paths}`, `paths` as `changed_paths`, the newest update
+only): the files the update brought, which the task's hook tells once
+(`merge_told` `update:<id>`).
 
 ### Last touches (AG-R2)
 

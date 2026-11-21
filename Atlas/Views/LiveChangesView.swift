@@ -440,7 +440,7 @@ private struct MergeLine: View {
                     let refusal = UpdateOffer.updateRefusal(agent: agent, changes: changes)
                     Button("Update from '\(target)'") { store.updateFromTarget(sessionID) }.controlSize(.small)
                         .disabled(refusal != nil || outcome == .running)
-                        .help(refusal ?? "Merge '\(target)' into this branch if it merges cleanly")
+                        .help(refusal ?? "Merge '\(target)' into this branch if it merges cleanly. Best while the agent waits or has just started; for a task deep in its work, merging it first or starting a new task loses less.")
                 }
                 if let conflicts, let agent {
                     Button("Ask Agent to Resolve…") {

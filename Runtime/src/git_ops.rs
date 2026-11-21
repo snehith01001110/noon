@@ -343,6 +343,16 @@ pub fn run(job: Job) -> Result<Value> {
             )?;
             if reply["result"] == "ok" {
                 crate::merge_news::updated(&job.database, &job.session, &reader);
+                if let Some(commit) = reply["commit"].as_str() {
+                    crate::merge_news::arrived(
+                        &job.database,
+                        &job.session,
+                        &reader,
+                        &request.expected_head,
+                        commit,
+                        &request.target_ref,
+                    );
+                }
             }
             Ok(reply)
         }

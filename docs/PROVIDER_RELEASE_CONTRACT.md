@@ -304,6 +304,10 @@ moments, and nothing otherwise:
   one indexed read a call), and the prompt doesn't repeat them. No hook
   definition changed (no new trust prompt); Claude Code's `PostToolBatch`
   is where this would move if the definitions change for another reason.
+  **An update** (PA7): after the user's "Update from …", the agent is told
+  once, first, at its next tool call or prompt, which files arrived in its
+  branch (three named) and to read them again before relying on them,
+  said as final.
   Measured (release, 10 tasks × 5,000 files, a 2,000-file merge, the
   forecasts looked at every call): read 8.6 ms, edit 1.1 ms, prompt 6.4 ms,
   brief 24 ms at p95.

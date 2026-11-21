@@ -331,7 +331,12 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
         updated = self.client.call('session.git.update', {'id': b['record']['id'], 'target_ref': 'refs/heads/main',
                                                           'expected_target': tip, 'expected_head': head}, timeout=60)
         self.assertEqual(updated.get('result'), 'ok', updated)
-        self.assertNotIn('was merged', self.prompt(b))
+        # PA7: B's next step says what arrived, once; nothing of the merge.
+        prompt = self.prompt(b)
+        self.assertNotIn('was merged', prompt)
+        self.assertRegex(prompt, r'^Noon: the user merged main into your branch\. 4 files changed under you '
+                                 r'\(shop/cart\.py, shop/catalog\.py, shop/text\.py, …\); read them again')
+        self.assertEqual(self.prompt(b), '', 'told once')
         self.assertEqual(self.read(b, 'shop/cart.py'), '')
 
     def check_together(self, result):

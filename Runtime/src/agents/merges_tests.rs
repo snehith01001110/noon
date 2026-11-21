@@ -69,6 +69,7 @@ fn merge_texts_keep_their_bounds() {
         shared: vec![],
         conflicts: vec![],
         merged: vec![m.clone()],
+        arrived: None,
         known: Known::default(),
         as_of: 0,
         behind: None,
@@ -100,6 +101,7 @@ fn a_merged_task_isnt_also_said_to_have_ended() {
         shared: vec![],
         conflicts: vec![],
         merged: vec![merged(&["x.py"], &[], &[])],
+        arrived: None,
         known: Known::default(),
         as_of: 0,
         behind: None,
@@ -353,6 +355,7 @@ fn a_cut_forecast_stays_untold() {
         shared: vec![],
         conflicts: vec![task("c", "Conflicting")],
         merged: vec![m.clone()],
+        arrived: None,
         known: Known::default(),
         as_of: 0,
         behind: None,
@@ -370,6 +373,7 @@ fn a_cut_forecast_stays_untold() {
     // Printed in full, both are told.
     let short = Delta {
         merged: vec![merged(&[], &[], &[])],
+        arrived: None,
         ..delta
     };
     let printed = text::delta(&short).unwrap();
@@ -378,4 +382,32 @@ fn a_cut_forecast_stays_untold() {
         told.known.forecast.get("c").map(String::as_str),
         Some("conflicts")
     );
+}
+
+/// PA7: what an update brought, said with its files and within the bound.
+#[test]
+fn an_update_names_what_arrived_within_the_bound() {
+    use super::facts::Arrived;
+    let arrived = |files: usize, named: &[&str], branch: &str| Arrived {
+        id: "c1".into(),
+        branch: branch.into(),
+        at: 0,
+        files,
+        named: named.iter().map(|s| s.to_string()).collect(),
+    };
+    assert_eq!(
+        text::arrived(&arrived(1, &["a.py"], "main")),
+        "Noon: the user merged main into your branch. 1 file changed under you (a.py); read them again \
+         before you edit or rely on them. Those changes are final."
+    );
+    assert!(
+        text::arrived(&arrived(9, &["a.py", "b.py", "c.py"], "main"))
+            .contains("(a.py, b.py, c.py, …)")
+    );
+    let long = "p/".repeat(200);
+    let said = text::arrived(&arrived(3, &[&long, &long, &long], "main"));
+    assert!(said.chars().count() <= text::DELTA_CHARS, "{said}");
+    assert!(said.contains("3 files changed under you;"), "{said}");
+    let said = text::arrived(&arrived(3, &["a"], &"b".repeat(500)));
+    assert!(said.chars().count() <= text::DELTA_CHARS, "{said}");
 }

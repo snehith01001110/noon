@@ -549,7 +549,12 @@ without hooks can report process exits, but not response completion or input.
 task's doesn't, Changes offers **Update from 'main'**: Noon merges your branch
 into the task's in its workspace, but only when that merge is clean, the
 agent isn't working and nothing is uncommitted (it makes one merge commit as
-you, without hooks). When the merge would conflict, **Ask Agent to
+you, without hooks). Noon then tells the agent, at its next step, which files
+arrived and to read them again before relying on them. Update suits a task
+that is waiting or has just started; for one deep in its work, finishing and
+merging it, or a new task on the updated branch, loses less: an agent whose
+files change under it mid-task does much worse than one that starts on them.
+When the merge would conflict, **Ask Agent to
 Resolve…** shows a message naming the branch and the files, for you to edit;
 Noon opens the task's terminal (resuming an ended agent first) and pastes it
 into the agent's input. Read it there and press Return: Noon never sends it

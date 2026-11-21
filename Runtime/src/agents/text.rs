@@ -2,7 +2,7 @@
 //! agents named as the user sees them, each text bounded. Golden-tested in
 //! `agents::tests`.
 
-use super::facts::{Delta, Merged, Others, Shared, TaskRef};
+use super::facts::{Arrived, Delta, Merged, Others, Shared, TaskRef};
 
 /// A brief (session start, resume, compaction) is at most this long.
 pub const BRIEF_CHARS: usize = 600;
@@ -197,6 +197,10 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
 /// nothing changed.
 pub fn delta(delta: &Delta) -> Option<String> {
     let mut sentences = Vec::new();
+    // PA7: what an update brought, first.
+    if let Some(arrived) = &delta.arrived {
+        sentences.push(self::arrived(arrived));
+    }
     // PA1: a merge first, the newest last; a merged task isn't also "ended".
     for merged in &delta.merged {
         sentences.push(self::merged(merged));
@@ -387,6 +391,31 @@ pub fn merged_status(merges: &[Merged], now: i64) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// PA7: the sentence for what the user's update brought into the task's
+/// branch (SWE-Shift: an agent acting on what it read before the change
+/// fails; so: read them again). Always within `DELTA_CHARS`.
+pub fn arrived(arrived: &Arrived) -> String {
+    let what = if arrived.files == 1 { "file" } else { "files" };
+    let text = format!(
+        "Noon: the user merged {} into your branch. {} {what} changed under you ({}{}); read them again before you edit or rely on them. Those changes are final.",
+        arrived.branch,
+        arrived.files,
+        arrived.named.join(", "),
+        if arrived.files > arrived.named.len() { ", …" } else { "" }
+    );
+    if text.chars().count() <= DELTA_CHARS {
+        return text;
+    }
+    let text = format!(
+        "Noon: the user merged {} into your branch. {} {what} changed under you; read them again before you edit or rely on them. Those changes are final.",
+        arrived.branch, arrived.files
+    );
+    if text.chars().count() <= DELTA_CHARS {
+        return text;
+    }
+    text.chars().take(DELTA_CHARS - 1).collect::<String>() + "…"
 }
 
 /// A prompt's sentence for a pair whose forecast turned to conflicts.

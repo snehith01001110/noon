@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 mod merges;
-pub use merges::Merged;
+pub use merges::{Arrived, Merged};
 
 /// Other tasks listed at most (the rest are counted).
 pub const MAX_OTHERS: usize = 8;
@@ -279,6 +279,9 @@ pub struct Delta {
     /// PA1: merges this task's copy predates that it wasn't told about yet
     /// (filled by the hook, which remembers what it told).
     pub merged: Vec<Merged>,
+    /// PA7: what the user's update brought into this task's branch, untold
+    /// (filled by the hook).
+    pub arrived: Option<Arrived>,
     pub known: Known,
     pub as_of: i64,
     pub behind: Option<String>,
@@ -293,6 +296,7 @@ impl Delta {
             && self.shared.is_empty()
             && self.conflicts.is_empty()
             && self.merged.is_empty()
+            && self.arrived.is_none()
     }
 }
 
@@ -1044,6 +1048,7 @@ impl Facts {
             shared: newly,
             conflicts,
             merged: Vec::new(),
+            arrived: None,
             known,
             as_of: shared.as_of,
             behind: shared.behind,
