@@ -332,22 +332,30 @@ impl Shells {
                 .spawn(move || {
                     // Waits for the exit without reaping, then reaps and marks it
                     // ended under the output lock, which `signal_shell` holds too.
-                    if let Some(pid) = waiting.pid {
+                    // Only an exit `waitid` confirmed is reaped under the lock: a
+                    // `wait` that could block never holds it.
+                    let exited = waiting.pid.is_some_and(|pid| loop {
                         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-                        while unsafe {
-                            libc::waitid(
-                                libc::P_PID,
-                                pid as libc::id_t,
-                                &mut info,
-                                libc::WEXITED | libc::WNOWAIT,
-                            )
-                        } != 0
-                            && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR)
+                        let flags = libc::WEXITED | libc::WNOWAIT;
+                        if unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) }
+                            == 0
                         {
+                            break true;
                         }
-                    }
-                    let mut output = waiting.output.lock().unwrap_or_else(|e| e.into_inner());
-                    let status = child.wait();
+                        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                            break false;
+                        }
+                    });
+                    let (status, mut output) = if exited {
+                        let output = waiting.output.lock().unwrap_or_else(|e| e.into_inner());
+                        (child.wait(), output)
+                    } else {
+                        let status = child.wait();
+                        (
+                            status,
+                            waiting.output.lock().unwrap_or_else(|e| e.into_inner()),
+                        )
+                    };
                     let code = status
                         .ok()
                         .and_then(|s| s.signal().is_none().then(|| s.exit_code() as i32));
