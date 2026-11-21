@@ -244,7 +244,7 @@ fn ids_folders_and_duplicates_are_checked() {
         )
         .is_err());
     assert!(shells.page("t4", 0).is_err());
-    shells.close_all();
+    shells.close_all(Duration::from_millis(500));
     assert!(shells.list().is_empty());
     let link = folder.path().join("link");
     std::os::unix::fs::symlink(folder.path(), &link).unwrap();
@@ -300,7 +300,6 @@ fn a_closed_terminal_is_let_go_while_a_detached_job_still_holds_its_pty() {
         .split("job:")
         .last()
         .unwrap()
-        .trim()
         .split_whitespace()
         .next()
         .unwrap()
@@ -318,5 +317,73 @@ fn a_closed_terminal_is_let_go_while_a_detached_job_still_holds_its_pty() {
     assert_eq!(
         count, 1,
         "the terminal's threads still hold it while a job keeps its PTY"
+    );
+}
+
+/// Starts a shell running, in front, a program that ignores the hang-up, and
+/// returns that program's process id.
+fn stubborn(shells: &mut Shells, id: &str, folder: &Path) -> i32 {
+    shells
+        .start(id, place(folder), 80, 24, Path::new("/bin/sh"), &[])
+        .unwrap();
+    shells
+        .input(
+            id,
+            b"echo st''art:$$; exec /bin/sh -c 'trap \"\" HUP; echo pi''d:$$; exec sleep 300'\n"
+                .to_vec(),
+        )
+        .unwrap();
+    let shown = wait_for(shells, id, "pid:");
+    shown
+        .split("pid:")
+        .last()
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+fn gone_within(pid: i32, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    (unsafe { libc::kill(pid, 0) }) != 0
+}
+
+#[test]
+fn a_program_that_ignores_the_hang_up_is_killed_after_the_grace_period() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut shells, _) = shells();
+    let program = stubborn(&mut shells, "t7", folder.path());
+    shells.close("t7").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        unsafe { libc::kill(program, 0) } == 0,
+        "it ignores SIGHUP, so it runs through the grace period"
+    );
+    assert!(
+        gone_within(program, CLOSE_GRACE + Duration::from_secs(2)),
+        "it outlived the close"
+    );
+}
+
+#[test]
+fn shutdown_kills_what_ignores_the_hang_up_before_it_returns() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut shells, _) = shells();
+    let program = stubborn(&mut shells, "t8", folder.path());
+    let started = Instant::now();
+    shells.close_all(Duration::from_millis(300));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "shutdown waited {:?}",
+        started.elapsed()
+    );
+    assert!(
+        gone_within(program, Duration::from_secs(1)),
+        "it outlived the shutdown"
     );
 }

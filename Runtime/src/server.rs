@@ -202,6 +202,8 @@ impl Drop for Runner {
 /// app's request pattern (`scripts/measure_load.py`); a project can hold 20
 /// workspaces in any case.
 const MAX_RUNNING: usize = 20;
+/// T1: how long shutdown waits for terminals' programs to end on their hang-up.
+const SHELLS_GRACE: Duration = Duration::from_millis(1500);
 /// The workspace creator's first line once it holds the operation lock.
 pub const WORKSPACE_LOCKED: &str = "{\"locked\":true}\n";
 /// SK2b: the creator's line when the lock is held by other work (another
@@ -2670,7 +2672,7 @@ impl Server {
     }
     fn shutdown(&mut self, messages: &mpsc::Receiver<Message>) -> Result<()> {
         self.architecture.shutdown();
-        self.terminals.shells.close_all();
+        self.terminals.shells.close_all(SHELLS_GRACE);
         self.stop_git_writes();
         for job in self.inspections.values() {
             job.cancel();
@@ -2719,7 +2721,7 @@ impl Server {
         self.flush_all_output()?;
         self.store_output(true);
         self.architecture.shutdown();
-        self.terminals.shells.close_all();
+        self.terminals.shells.close_all(SHELLS_GRACE);
         self.stop_git_writes();
         for job in self.inspections.values() {
             job.cancel();

@@ -28,8 +28,18 @@ impl Server {
         let asked =
             request.method == "shutdown" && request.params["if_idle"].as_bool() == Some(true);
         let busy = self.busy_work();
-        (asked && busy > 0)
-            .then(|| json!({"stopped": false, "reason": "tasks_running", "count": busy}))
+        // T1: the user's terminals don't keep a helper running by themselves
+        // (`idle_exit_due`), but a shutdown asked "if idle" leaves them alone.
+        let terminals = self.terminals.shells.running();
+        if !asked {
+            None
+        } else if busy > 0 {
+            Some(json!({"stopped": false, "reason": "tasks_running", "count": busy}))
+        } else if terminals > 0 {
+            Some(json!({"stopped": false, "reason": "terminals_running", "count": terminals}))
+        } else {
+            None
+        }
     }
 
     /// A listening runtime with no client for its idle time and nothing

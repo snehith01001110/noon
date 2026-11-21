@@ -88,7 +88,11 @@ public actor HostConnection {
                     throw RuntimeFailure("Update Noon’s helper on \(host.alias) before removing its data.")
                 }
                 let stopped = try await connected.request("shutdown", params: .object(["if_idle": .bool(true)]), timeout: 30)
-                guard stopped["stopped"] == .bool(true) else { throw RuntimeFailure("This computer still has tasks running. Nothing was removed.") }
+                guard stopped["stopped"] == .bool(true) else {
+                    throw RuntimeFailure(stopped["reason"] == .string("terminals_running")
+                        ? "Terminals are still open on this computer. Close them in Noon’s terminal panel, then try again. Nothing was removed."
+                        : "This computer still has tasks running. Nothing was removed.")
+                }
                 connected.disconnect()
                 let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")  // user-text: internal
                 var result = SSHCommandResult(status: 75)

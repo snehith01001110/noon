@@ -149,18 +149,17 @@ impl Shell {
     }
 
     /// Hangs up the terminal as closing a Terminal window does: the shell's
-    /// process group and the PTY's foreground group get SIGHUP; whatever of
-    /// them remains after the grace period is killed. A shell that already
-    /// exited is never signalled (its process id may belong to another
-    /// program by now), and the foreground group is killed only while it is
-    /// still the terminal's. Never waits.
-    fn hang_up(self: &Arc<Self>) {
+    /// process group and the PTY's foreground group get SIGHUP, and whatever
+    /// of them still runs after the grace period is killed (`kill_survivors`),
+    /// a program that ignores the hang-up included. Never waits. Returns the
+    /// foreground group it hung up, for shutdown's own wait.
+    fn hang_up(self: &Arc<Self>) -> Option<i32> {
         if self.closing.swap(true, Ordering::SeqCst) {
-            return;
+            return None;
         }
-        let front = self.front_group();
-        let shell_group = self.pid.filter(|pid| *pid > 1 && !self.ended());
-        for group in [shell_group, front].into_iter().flatten() {
+        let front = self.front_group().filter(|group| Some(*group) != self.pid);
+        self.signal_shell(libc::SIGHUP);
+        if let Some(group) = front {
             unsafe { libc::killpg(group, libc::SIGHUP) };
         }
         let shell = Arc::clone(self);
@@ -168,13 +167,33 @@ impl Shell {
             .name("atlas-terminal-close".into())
             .spawn(move || {
                 std::thread::sleep(CLOSE_GRACE);
-                if let Some(group) = shell_group.filter(|_| !shell.ended()) {
-                    unsafe { libc::killpg(group, libc::SIGKILL) };
-                }
-                if let Some(group) = front.filter(|group| shell.front_group() == Some(*group)) {
-                    unsafe { libc::killpg(group, libc::SIGKILL) };
-                }
+                shell.kill_survivors(front);
             });
+        front
+    }
+
+    /// Signals the shell's process group only while the shell is unreaped:
+    /// the waiter marks it ended and reaps it under the same lock, so an id
+    /// the system may since have given to another program is never signalled.
+    fn signal_shell(&self, signal: i32) {
+        let output = self.output.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(group) = self.pid.filter(|pid| *pid > 1 && output.exit.is_none()) {
+            unsafe { libc::killpg(group, signal) };
+        }
+    }
+
+    /// After the grace period: SIGKILL to the shell (while unreaped) and to the
+    /// foreground group it hung up, if that group still exists.
+    fn kill_survivors(&self, front: Option<i32>) {
+        self.signal_shell(libc::SIGKILL);
+        if let Some(group) = front.filter(|group| unsafe { libc::killpg(*group, 0) } == 0) {
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
+    }
+
+    /// Whether the shell has ended and the foreground group it hung up is gone.
+    fn finished(&self, front: Option<i32>) -> bool {
+        self.ended() && front.is_none_or(|group| unsafe { libc::killpg(group, 0) } != 0)
     }
 
     /// The PTY's foreground process group, while one holds it (not Noon's own).
@@ -311,15 +330,29 @@ impl Shells {
             std::thread::Builder::new()
                 .name("atlas-terminal-wait".into())
                 .spawn(move || {
+                    // Waits for the exit without reaping, then reaps and marks it
+                    // ended under the output lock, which `signal_shell` holds too.
+                    if let Some(pid) = waiting.pid {
+                        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                        while unsafe {
+                            libc::waitid(
+                                libc::P_PID,
+                                pid as libc::id_t,
+                                &mut info,
+                                libc::WEXITED | libc::WNOWAIT,
+                            )
+                        } != 0
+                            && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR)
+                        {
+                        }
+                    }
+                    let mut output = waiting.output.lock().unwrap_or_else(|e| e.into_inner());
                     let status = child.wait();
                     let code = status
                         .ok()
                         .and_then(|s| s.signal().is_none().then(|| s.exit_code() as i32));
-                    waiting
-                        .output
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .exit = Some(code);
+                    output.exit = Some(code);
+                    drop(output);
                     tell(&waiting, &notify);
                 })?;
             Ok(())
@@ -423,9 +456,26 @@ impl Shells {
     }
 
     /// Shutdown: every terminal hangs up.
-    pub fn close_all(&mut self) {
-        for shell in std::mem::take(&mut self.shells).into_values() {
-            shell.hang_up();
+    /// Shutdown: every terminal hangs up; then, within `grace`, the runtime
+    /// waits for their shells and foreground programs to end and kills what
+    /// remains, so nothing a terminal ran outlives the runtime. Returns at
+    /// once when nothing survives the hang-up.
+    pub fn close_all(&mut self, grace: Duration) {
+        let closing: Vec<(Arc<Shell>, Option<i32>)> = std::mem::take(&mut self.shells)
+            .into_values()
+            .map(|shell| {
+                let front = shell.hang_up();
+                (shell, front)
+            })
+            .collect();
+        let deadline = std::time::Instant::now() + grace;
+        while std::time::Instant::now() < deadline
+            && !closing.iter().all(|(shell, front)| shell.finished(*front))
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        for (shell, front) in &closing {
+            shell.kill_survivors(*front);
         }
     }
 

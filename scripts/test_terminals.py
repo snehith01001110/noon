@@ -189,6 +189,19 @@ class TerminalTests(unittest.TestCase):
         self.open('t-17')
         self.assertEqual(self.client.call('terminal.list')['running'], 16)
 
+    def test_a_shutdown_asked_if_idle_leaves_running_terminals_alone(self):
+        self.open('t-idle')
+        refused = self.client.call('shutdown', {'if_idle': True})
+        self.assertEqual(refused, {'stopped': False, 'reason': 'terminals_running', 'count': 1})
+        self.type('t-idle', 'echo still''here\n')
+        self.wait_text('t-idle', 'stillhere')
+        self.client.call('terminal.close', dict(id='t-idle'))
+        self.assertEqual(self.client.call('shutdown', {'if_idle': True}), {'stopped': True})
+        self.client.process.stdin.close()
+        self.client.process.wait(timeout=5)
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+
     def test_a_workspace_isnt_freed_from_under_its_terminal(self):
         session, _ = self.launch('printf done')
         ended = self.wait_state(session['id'], {'exited'})
