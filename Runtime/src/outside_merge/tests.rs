@@ -352,3 +352,65 @@ fn first_sight_another_branch_and_a_detached_head_record_nothing() {
         [tip]
     );
 }
+
+#[test]
+fn a_task_that_only_caught_up_with_the_branch_landed_nothing() {
+    // The review's three cases: a task with no commits of its own reaching the
+    // branch's new commit before Noon looks.
+    for catch_up in [
+        &["rebase", "-q", "main"][..],
+        &["checkout", "-q", "-B", "atlas/d", "main"][..],
+        &["reset", "-q", "--hard", "main"][..],
+    ] {
+        let mut p = Project::new();
+        p.start("d", true);
+        p.commit_in(&p.root.clone(), "mine.txt");
+        git(&p.task_dir("d"), catch_up);
+        assert!(p.who().is_empty(), "{catch_up:?}");
+    }
+    // After Noon's own merge (by commit id, recorded), a task that rebased onto it.
+    let mut p = Project::new();
+    p.start("a", true);
+    p.start("d", true);
+    let tip = p.work("a", "a.txt");
+    p.recorded.insert(("a".into(), tip.clone()));
+    git(&p.root, &["merge", "-q", "--no-ff", "-m", "merge a", &tip]);
+    git(&p.task_dir("d"), &["rebase", "-q", "main"]);
+    assert!(p.who().is_empty());
+}
+
+#[test]
+fn a_task_that_rebased_its_own_commits_and_landed_by_a_pull_counts() {
+    let mut p = Project::new();
+    p.start("d", true);
+    p.work("d", "d.txt");
+    p.commit_in(&p.root.clone(), "mine.txt");
+    p.observe();
+    git(&p.task_dir("d"), &["rebase", "-q", "main"]);
+    let tip = git(&p.task_dir("d"), &["rev-parse", "HEAD"]);
+    // A pull that brings it (the reflog names no task).
+    git(
+        &p.root,
+        &[
+            "update-ref",
+            "-m",
+            "pull: Fast-forward",
+            "refs/heads/main",
+            &tip,
+        ],
+    );
+    git(&p.root, &["reset", "-q", "--hard"]);
+    assert_eq!(p.who(), ["d"]);
+}
+
+#[test]
+fn a_commit_seen_that_no_longer_exists_is_as_a_reset() {
+    let mut p = Project::new();
+    p.start("a", true);
+    p.work("a", "a.txt");
+    p.seen.insert("refs/heads/main".into(), "1".repeat(40));
+    git(&p.root, &["merge", "-q", "--ff-only", "atlas/a"]);
+    let found = p.look();
+    assert_eq!((found.error, found.landed.len()), (None, 0));
+    assert!(found.now.is_some(), "the new commit is remembered");
+}

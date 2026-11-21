@@ -29,6 +29,9 @@ pub(super) struct Landed {
     running: bool,
     last_scan: Option<Instant>,
     projects: HashMap<String, Watched>,
+    /// The project looked at last: the next scan starts after it, so one project
+    /// can't keep the others waiting.
+    last: Option<String>,
 }
 
 #[derive(Default)]
@@ -90,15 +93,20 @@ impl Server {
             }
         }
         self.landed.projects.retain(|id, _| projects.contains(id));
-        let due = projects.into_iter().find(|project| {
+        let last = self.landed.last.clone().unwrap_or_default();
+        let (later, rest): (Vec<String>, Vec<String>) =
+            projects.into_iter().partition(|p| *p > last);
+        let due = later.into_iter().chain(rest).find(|project| {
             let watched = self.landed.projects.entry(project.clone()).or_default();
+            // Unknown places (a look that couldn't start) wait for RELOOK too.
             watched.looked.is_none_or(|at| at.elapsed() >= RELOOK)
                 || watched
                     .places
                     .as_ref()
-                    .is_none_or(|(root, common)| Some(refs_of(root, common)) != watched.refs)
+                    .is_some_and(|(root, common)| Some(refs_of(root, common)) != watched.refs)
         });
         if let Some(project) = due {
+            self.landed.last = Some(project.clone());
             if let Err(error) = self.look_at(&project, &sessions) {
                 let watched = self.landed.projects.entry(project.clone()).or_default();
                 watched.looked = Some(Instant::now());

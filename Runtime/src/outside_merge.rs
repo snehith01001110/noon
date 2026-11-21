@@ -20,11 +20,14 @@
 //! - whose tip is a commit the branch's reflog, in this move, says came from another
 //!   task's branch (it took that task's work, as `git merge main` fast-forwarding a
 //!   task does);
-//! - whose own newest reflog entry is a fast-forward, a reset or its creation, unless
-//!   the branch's reflog names it (it took the branch; it landed nothing).
+//! - that made none of what arrived, unless the branch's reflog names it: no entry of
+//!   its own branch's reflog that made a commit (a commit, an amend, a cherry-pick, a
+//!   revert, a merge commit, a rebase that ended elsewhere than where it went onto)
+//!   names a commit in its tip that `before` lacks. A task that only caught up with the branch (a fast-forward, `rebase
+//!   main`, `checkout -B … main`, a reset) took the branch; it landed nothing.
 //!
-//! A move that doesn't contain the last commit seen (a reset, a rewrite) records
-//! nothing. A squash or a rebase done outside Noon isn't recognised (the task's own
+//! A move that doesn't contain the last commit seen (a reset, a rewrite), or whose
+//! last commit seen no longer exists, records nothing. A squash or a rebase done outside Noon isn't recognised (the task's own
 //! commit isn't in the branch). No Git runs on the control loop.
 
 use crate::review::GitReader;
@@ -184,7 +187,17 @@ fn landed(
     before: &str,
     after: &str,
 ) -> Result<Vec<Landing>> {
-    if !contains(git, after, before)? {
+    // A commit seen once and gone since (a re-clone, gc after a rewrite): as a reset.
+    let (missing, _, _) = git.status_bytes(
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{before}^{{commit}}"),
+        ],
+        4096,
+    )?;
+    if missing || !contains(git, after, before)? {
         // A reset or a rewrite: nothing landed by moving forward.
         return Ok(Vec::new());
     }
@@ -224,7 +237,7 @@ fn landed(
         let took_another = window
             .iter()
             .any(|(oid, s)| oid == tip && names(s).is_some_and(|id| id != task.id));
-        if took_another || (!named && took_the_branch(git, name)) {
+        if took_another || (!named && !made_some(git, name, tip, before)?) {
             continue;
         }
         landings.push((task.id.clone(), tip.clone()));
@@ -275,15 +288,33 @@ fn landed(
     Ok(out)
 }
 
-/// Whether a task branch's newest reflog entry says it took another branch's
-/// commits rather than making its own: a fast-forward (`git merge main`, a pull), a
-/// reset to another commit, or its creation.
-fn took_the_branch(git: &GitReader, branch: &str) -> bool {
-    reflog(git, branch, 1).first().is_some_and(|(_, subject)| {
-        subject.contains("Fast-forward")
-            || subject.starts_with("reset: moving to")
-            || subject.starts_with("branch: Created from")
-    })
+/// How many of a task branch's newest reflog entries are read for its own commits.
+const OWN_REFLOG: usize = 64;
+
+/// Whether the task made any of what arrived: an entry of its branch's reflog that
+/// made a commit names one in `tip` that `before` lacks. A branch with no reflog
+/// (`core.logAllRefUpdates` off) counts as having made it (ancestry alone decides).
+fn made_some(git: &GitReader, branch: &str, tip: &str, before: &str) -> Result<bool> {
+    let entries = reflog(git, branch, OWN_REFLOG);
+    if entries.is_empty() {
+        return Ok(true);
+    }
+    for (oid, subject) in entries {
+        let made = ["commit", "cherry-pick", "revert", "am:"]
+            .iter()
+            .any(|p| subject.starts_with(p))
+            || (subject.starts_with("merge ") && subject.contains("Merge made by"))
+            // A rebase's picks are on the detached HEAD; the branch gets "…(finish):
+            // refs/heads/x onto <commit>", which made commits when it ended elsewhere.
+            || (subject.contains("(finish):")
+                && subject
+                    .rsplit_once(" onto ")
+                    .is_some_and(|(_, onto)| onto.trim() != oid));
+        if made && contains(git, tip, &oid)? && !contains(git, before, &oid)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
