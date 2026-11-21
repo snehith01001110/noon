@@ -309,10 +309,14 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Cancel")
             let discard = alert.addButton(withTitle: FileWriteText.quitDiscard)
             discard.hasDestructiveAction = true
-            switch alert.runModal() { // modal: in AppKit's quit callback
+            switch alert.runModal() { // modal: in AppKit's quit callback (re-entered from a callout after Save All)
             case .alertFirstButtonReturn:
                 Task { @MainActor in
-                    if await workbench.saveAll() { sender.terminate(nil) }
+                    // OG5 review: quit again from a run-loop callout, not this task, so
+                    // the questions it asks next don't hold the window.
+                    if await workbench.saveAll() {
+                        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+                    }
                     else if let unsaved = workbench.dirtyDocuments.first {
                         // Show one that wasn't saved, with its reason.
                         workbench.activate(.file(unsaved.root, fileID: unsaved.id))
@@ -337,7 +341,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = warning.detail
             alert.addButton(withTitle: GitWriteText.quitWait)
             alert.addButton(withTitle: GitWriteText.quitAnyway)
-            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel } // modal: in AppKit's quit callback
+            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel } // modal: in AppKit's quit callback (re-entered from a callout after Save All)
         }
         if store.localActiveSessionCount > 0 {
             let alert = NSAlert()
@@ -345,7 +349,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "Noon has \(store.localActiveSessionCount) running \(store.localActiveSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces, and Resume continues each conversation when you open Noon again." + store.remoteTasksQuitMessage
             alert.addButton(withTitle: "Keep Noon Running")
             alert.addButton(withTitle: "Stop Tasks and Quit")
-            if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel } // modal: in AppKit's quit callback
+            if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel } // modal: in AppKit's quit callback (re-entered from a callout after Save All)
         }
         Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater

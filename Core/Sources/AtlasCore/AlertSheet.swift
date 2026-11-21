@@ -22,12 +22,21 @@ public enum AlertSheet {
             panel.beginSheetModal(for: window) { continuation.resume(returning: $0) }
         }
     }
-    /// The window a sheet attaches to: the main window, visible, with no sheet up.
+    /// The window a sheet attaches to (OG5 review): AppKit's main and key windows are
+    /// nil while Noon isn't the active app, so the front window that can be main is
+    /// chosen from the ordered windows instead, and a sheet already up on it hosts
+    /// the question (a sheet on a sheet), so it is never queued behind one.
     public static var window: @MainActor () -> NSWindow? = {
-        guard let window = NSApp?.mainWindow ?? NSApp?.keyWindow, window.isVisible, window.attachedSheet == nil else {
-            return nil
-        }
-        return window
+        host(among: NSApp?.orderedWindows ?? [])
+    }
+
+    /// The front window that can host a sheet: visible, able to be main, not itself
+    /// a sheet, not a panel; then its topmost attached sheet.
+    public static func host<W: SheetHosting>(among windows: [W]) -> W? {
+        guard var host = windows.first(where: { $0.isVisible && $0.canBecomeMain && !$0.isSheet && !$0.isPanel })
+        else { return nil }
+        while let sheet = host.attachedSheetHost { host = sheet }
+        return host
     }
 
     /// The alert's answer.
@@ -41,4 +50,19 @@ public enum AlertSheet {
         guard let window = window() else { return panel.runModal() } // modal: no window to attach a sheet to
         return await presentPanel(panel, window)
     }
+}
+
+/// What `AlertSheet.host(among:)` reads of a window (a test supplies its own).
+@MainActor
+public protocol SheetHosting: AnyObject {
+    var isVisible: Bool { get }
+    var canBecomeMain: Bool { get }
+    var isSheet: Bool { get }
+    var isPanel: Bool { get }
+    var attachedSheetHost: Self? { get }
+}
+
+extension NSWindow: SheetHosting {
+    public var isPanel: Bool { self is NSPanel }
+    public var attachedSheetHost: Self? { attachedSheet as? Self }
 }

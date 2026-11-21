@@ -22,5 +22,6 @@ RunLoop.main.add(Port(), forMode: .default)
 Timer.scheduledTimer(withTimeInterval: 0.2, repeats: false) { _ in nested("timer callout", .default) }
 Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { _ in nested("timer callout", modal) }
 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { nested("main-queue block", .default) }
-DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { exit(0) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { Task { @MainActor in nested("main-actor task", .default) } }
+DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { exit(0) }
 RunLoop.main.run()

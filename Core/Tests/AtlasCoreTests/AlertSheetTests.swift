@@ -30,4 +30,29 @@ import Testing
         AlertSheet.presentPanel = { _, on in on === window ? .OK : .cancel }
         #expect(await AlertSheet.choose(NSOpenPanel()) == .OK)
     }
+
+    final class Fake: SheetHosting {
+        let name: String
+        var isVisible = true, canBecomeMain = true, isSheet = false, isPanel = false
+        var attachedSheetHost: Fake?
+        init(_ name: String) { self.name = name }
+    }
+
+    @Test func theFrontWindowHostsWhetherOrNotNoonIsActiveAndASheetUpHostsTheNext() {
+        let hidden = Fake("hidden"); hidden.isVisible = false
+        let panel = Fake("panel"); panel.isPanel = true
+        let main = Fake("main")
+        let behind = Fake("behind")
+        // Ordered front to back, as NSApp.orderedWindows: no activation consulted.
+        #expect(AlertSheet.host(among: [hidden, panel, main, behind])?.name == "main")
+        // A sheet up on it (Remove Noon's data…): the question goes on that sheet,
+        // and on a sheet on that one.
+        let sheet = Fake("sheet"); sheet.isSheet = true
+        main.attachedSheetHost = sheet
+        #expect(AlertSheet.host(among: [sheet, main])?.name == "sheet")
+        let second = Fake("second"); second.isSheet = true
+        sheet.attachedSheetHost = second
+        #expect(AlertSheet.host(among: [main])?.name == "second")
+        #expect(AlertSheet.host(among: [hidden, panel]) == nil)
+    }
 }

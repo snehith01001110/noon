@@ -11,4 +11,5 @@ out=$("$work/proof")
 echo "$out"
 grep -qx 'timer callout, kCFRunLoopDefaultMode: queued main block ran: true' <<<"$out"
 grep -qx 'main-queue block, kCFRunLoopDefaultMode: queued main block ran: false' <<<"$out"
+grep -qx 'main-actor task, kCFRunLoopDefaultMode: queued main block ran: false' <<<"$out"
 echo "test_modal_hold: a nested run loop holds the main queue only inside a main-queue job"

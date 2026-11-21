@@ -723,7 +723,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         alert.addButton(withTitle: "Stop Task")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
-        guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the Stop button
+        guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the task menu's Stop
         control("session.stop", id: session.id)
     }
     /// The latest task started from New Task or the composer, so the composer can
@@ -752,7 +752,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
-            guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the Remove button, before the operation
+            guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the task menu's Remove, before the operation
             perform(.session(session.id)) { client in try await self.archive(session, client: client) }
             return
         }
