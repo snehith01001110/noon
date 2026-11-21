@@ -305,3 +305,14 @@ struct FootprintTests {
         #expect(CoordinationText.definitionsSentence(3, atLeast: false) == "3 definitions")
     }
 }
+
+/// PA6: a finished task that running tasks change or import from says to merge it first.
+@Test func aFinishedTaskOthersBuildOnSaysToMergeItFirst() {
+    var note = CoordinationNote()
+    #expect(note.mergeFirst(running: ["b", "c"]) == nil)
+    note.importedBy = ["b": 2]
+    #expect(note.mergeFirst(running: ["b", "c"]) == "A running task changes or uses files this changed. Merge it first.")
+    note.shared = ["c": 1, "gone": 3]
+    #expect(note.mergeFirst(running: ["b", "c"]) == "2 running tasks change or use files this changed. Merge it first.")
+    #expect(note.mergeFirst(running: []) == nil)
+}

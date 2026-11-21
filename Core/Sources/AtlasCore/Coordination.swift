@@ -373,6 +373,18 @@ public struct CoordinationNote: Sendable, Equatable {
         }
     }
 
+    /// PA6: for a finished task (its agent done, not merged), how many of
+    /// `running` change files it changed or import its changes: merged sooner,
+    /// they work from it, and a change waiting only drifts further (order beats
+    /// awareness; bigger changes conflict more). Nil when none does.
+    public func mergeFirst(running: Set<String>) -> String? {
+        let builders = Set(importedBy.keys).union(shared.keys).intersection(running)
+        guard !builders.isEmpty else { return nil }
+        return builders.count == 1
+            ? "A running task changes or uses files this changed. Merge it first."
+            : "\(builders.count) running tasks change or use files this changed. Merge it first."
+    }
+
     public var isEmpty: Bool {
         shared.isEmpty && deletedTheirs.isEmpty && changedTheirDeleted.isEmpty && importsFrom.isEmpty && importedBy.isEmpty
             && forecastConflicts.isEmpty && targetConflicts == nil && sharedSymbols.isEmpty && !unchecked

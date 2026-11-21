@@ -517,6 +517,11 @@ private struct SessionCoordinationPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
                 Text("Where its changes meet").font(.system(size: AtlasTheme.TextSize.body, weight: .semibold))
+                // PA6: finished work others build on, merged first.
+                if let first = store.mergeFirstLine(session) {
+                    Label(first, systemImage: "arrow.triangle.merge").foregroundStyle(AtlasTheme.amber)
+                        .font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
+                }
                 // AC5: what Noon told the agent and what it asked.
                 NoonExchangesSection(session: session)
                 if let target = coordination?.task(session.id)?.targetForecast {

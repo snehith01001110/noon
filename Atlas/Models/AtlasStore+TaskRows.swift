@@ -60,11 +60,13 @@ import Foundation
     func taskRowContent(_ id: String) -> TaskRowContent? {
         guard let session = listedSession(id), !session.isArchived else { return nil }
         let note = coordinationNote(session)
+        let mergeFirst = mergeFirstLine(session)
         var content = TaskRowContent.make(
             session: session, agent: agent(id), project: projectName(for: session), selected: selectedLiveSessionID == id,
             busy: isBusy(session), activity: agentBoard.activity[id], changed: reviews(forSession: id).snapshot(sessionID: id).changes?.listedCount,
             told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
-            coordination: note.lines(names: agentNames), coordinationWarns: note.warns, integrated: integratedTargets[id],
+            coordination: (mergeFirst.map { [$0] } ?? []) + note.lines(names: agentNames), coordinationWarns: note.warns,
+            integrated: integratedTargets[id],
             canRemove: !busy && connection(forSession: id)?.ready == true,
             canRename: !busy && connection(forSession: id)?.ready == true && connection(forSession: id)?.sessionRenameAvailable == true,
             hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 },
@@ -84,6 +86,14 @@ import Foundation
         if !also.isEmpty { content.metaParts.append(TaskCopiesText.alsoIn(also)) }
         return content
     }
+    /// PA6: a finished task (its agent done, not merged) that running tasks
+    /// change or use files of says to merge it first; nil otherwise.
+    func mergeFirstLine(_ session: SessionRecord) -> String? {
+        guard session.agentState == "review" || !session.state.isActive else { return nil }
+        let running = Set(liveSessions.filter { $0.id != session.id && $0.state.isActive && $0.agentState != "review" }.map(\.id))
+        return coordinationNote(session).mergeFirst(running: running)
+    }
+
     /// XP5: where a task's agent is, from the runtime's last touch (both agents).
     func agentWhereLine(_ session: SessionRecord) -> (text: String, warns: Bool)? {
         let whereabouts = agentLastTouches.touches[session.id].map {

@@ -510,6 +510,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   task): its agent is told which files arrived, once. Where a forecast is
   clean, the words read "no text conflicts" (rows, popover, Changes' "Merges
   into 'main' with no text conflicts."), and nothing reads "merges cleanly".
+- [ ] **Merge finished work first (PA6, pending):** let one task's agent finish
+  (in review) while another task changes or imports a file it changed: the
+  finished task's row reads "A running task changes or uses files this
+  changed. Merge it first." (or "N running tasks …"), and its coordination
+  popover leads with the same line in amber; it goes away once merged.
 
 - [ ] **Feedback and crash reports (PL23, pending):** Help → Send Feedback…
   (what happened, an optional reply address, Attach diagnostics with Show What's
