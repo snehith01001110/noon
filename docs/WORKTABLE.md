@@ -33,6 +33,19 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **Tasks land with one command** (OG4, November 21): `scripts/land.sh`,
+  run in a task's workspace, refuses with the reason unless the branch is
+  clean and contains `main` and origin's `main`, the main checkout is clean
+  and on `main`, `scripts/verify.sh static` passes and no commit it would
+  push touches the Sparkle key; then fast-forwards `main` to the checked
+  commit, pushes it, deletes origin's task branch only when what landed
+  contains it, and moves Play (exit 3: Play not updated; 4: not pushed).
+  AGENTS.md: the worktable is edited only in a task's last commit, after
+  taking `main`. `scripts/test_land.sh` (36 checks, in the fast tier) and
+  `verify.sh fast` exit 0. One fresh review: five majors (origin ahead,
+  the key in history twice, an unchecked commit landing, a remote copy
+  deleted with unlanded work, the resume steps), repaired and confirmed.
+  Opus 5.5 (the sprint's tag; session metadata).
 - **The parallel agents sprint is on `main`** (PA0–PA8, November 20–21;
   [PARALLEL_SPRINT.md](PARALLEL_SPRINT.md)): a running task is told, once,
   what a merge changed in its work and how to see it (PA1), at its next tool
@@ -213,18 +226,19 @@ below pass. No readiness percentage or date.
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check. Each item goes
 as AGENTS.md says: in a Noon task, the task's own workspace (outside Noon,
-a worktree from `main`), checks, one fresh review, merge, push, then update
-the Play checkout without launching it.
+a worktree from `main`), checks, one fresh review, then the worktable in the
+last commit and `scripts/land.sh` (merge, push, the Play checkout; never
+launching it).
 
 1. **The outside Git sprint, OG1–OG7**
    ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md); [Opus 5.5, high+];
-   written November 20 from watching three tasks run here; nothing
-   started). Two lines of work: OG1 → OG2 → OG3 (a merge made in a
-   terminal is merged for Noon; a task that took `main` itself isn't told
-   again; what Git writes isn't an agent's edit), and OG4 → OG5 → OG6 →
-   OG7 (landing with one command and the worktable last; dialogs that
-   don't hold the window; the code graph forgetting deleted folders; Swift
-   files without project entries, once no open task adds one).
+   written November 20 from watching three tasks run here). OG4 is on
+   `main`; OG1 is being implemented (November 21). Two lines of work: OG1
+   → OG2 → OG3 (a merge made in a terminal is merged for Noon; a task that
+   took `main` itself isn't told again; what Git writes isn't an agent's
+   edit), and OG5 → OG6 → OG7 (dialogs that don't hold the window; the
+   code graph forgetting deleted folders; Swift files without project
+   entries, once no open task adds one).
 2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
@@ -957,8 +971,10 @@ sample the process (`sample <pid> 2`) before quitting it.
 2. Do the user's newer request, else the first open item in **Next**.
    Check the model (AGENTS.md's model check) against the item's tag. Define
    the result and its checks, implement on a task branch, run the affected
-   checks and a private Debug build, get one fresh review, then
-   fast-forward and push `main`.
-3. Update the Xcode Play folder (CLAUDE.md), then **State**, **Next**,
-   **Waiting on the user** and **Known limits** here: replace what
-   changed, keep finished detail in commit messages, don't append history.
+   checks and a private Debug build, and get one fresh review.
+3. Then take `main` (`git merge main`) and make the task's last commit,
+   documentation only: **State**, **Next**, **Waiting on the user** and
+   **Known limits** here (replace what changed, keep finished detail in
+   commit messages, don't append history). Land with `scripts/land.sh`: it
+   fast-forwards and pushes `main` and moves the Xcode Play folder
+   (CLAUDE.md); report what it says blocks.
