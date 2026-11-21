@@ -18,7 +18,8 @@ and contact them only when needed.
   worktable and docs, committing finished work on a task branch, merging it
   into local `main` after its review passes, and moving on to the next item.
 - **Push as you go** (the user's instruction, November 4): push `main` to
-  `origin` after each merge, and task branches while they're in review.
+  `origin` after each merge (`scripts/land.sh` does), and task branches
+  while they're in review.
   Delete a task branch's remote copy once it's merged. Check first that no
   secret is tracked (`noon-sparkle-key.txt` stays untracked).
 - **Contact the user only when blocked:** a model-check warning (below), a
@@ -64,9 +65,11 @@ and contact them only when needed.
   file it last touched inside and the map reads as a quiet agent (found
   November 6; since N10 the card and row say so). Worktrees in
   `~/Developer` are for sessions started outside Noon. To land the task's
-  branch, fast-forward `main` in `~/Documents/atlas` (`git -C
-  ~/Documents/atlas merge --ff-only <branch>`) while that checkout is clean
-  and on `main`; otherwise report what blocks it. Read with the Read, Grep
+  branch, run `scripts/land.sh` in its workspace (OG4; `--dry-run` shows
+  the plan): it refuses with the reason unless the branch contains `main`,
+  the main checkout (`~/Documents/atlas`) is clean and on `main` and the
+  static checks pass, then fast-forwards `main` there, pushes it and moves
+  the Play folder to it; report what it says blocks. Read with the Read, Grep
   and Glob tools when you can: their hooks name the files, while a shell
   command counts only as one plain, literal read (the provider contract's
   rule), so `cd …; grep …` chains move nothing.
@@ -90,7 +93,10 @@ and contact them only when needed.
   diagnosis.
 - **Concise evidence:** the commit message and the worktable entry carry the
   result, the checks run (with their exit status), the review outcome and any
-  check not performed. Put long logs under `build/<Task>/`. Don't write
+  check not performed. Put long logs under `build/<Task>/`.
+- **The worktable last** (OG4; parallel tasks always conflicted there):
+  edit `docs/WORKTABLE.md` only in a task's last commit, made after it took
+  `main` (`git merge main`) and immediately before `scripts/land.sh`. Don't write
   per-ticket handoff documents; update the lasting docs (ARCHITECTURE,
   PROTOCOL, the provider contract, the checklist) when behavior changes.
 

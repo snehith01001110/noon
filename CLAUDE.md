@@ -9,7 +9,9 @@ That folder is a Git worktree detached at local `main`. It exists only to be
 built; Xcode builds it into `/Users/nayak/Developer/atlas-play/build/XcodePlay`.
 
 - **After every change you integrate into local `main`,** update the Play folder
-  so that pressing Play builds it. Check that
+  so that pressing Play builds it. `scripts/land.sh` does this when it lands a
+  task (exit 3 and a line saying why when it can't); after a merge made any
+  other way, do it by hand: check that
   `git -C /Users/nayak/Developer/atlas-play status` is clean, run
   `git -C /Users/nayak/Developer/atlas-play checkout --detach main`, and confirm
   its HEAD equals `main`. Do the same before ending any chat in which `main`

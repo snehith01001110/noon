@@ -57,8 +57,11 @@ always installs a new helper on a host.
 the Atlas Rust tests, every Python runtime suite, the architecture
 oracles, the layout helper tests, the Core and Terminal Swift tests and the
 Swift harness scripts. The Terminal tests create AppKit windows. It runs in
-tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full|linux|remote]`:
+tiers (P0.10), `scripts/verify.sh [static|fast|runtime|app|full|linux|remote]`:
 
+- `static` (OG4): the static checks alone (generated files, file sizes,
+  wording, spacing, `cargo fmt`), a few seconds; `scripts/land.sh` runs it
+  on the tree it lands.
 - `fast`: the static checks (vendored SwiftTerm, notices, architecture
   vectors and oracle shapes) and the Rust crate (fmt, Clippy, tests, the
   debug build); about a minute here. The hosted gate

@@ -1,6 +1,8 @@
 #!/bin/bash
-# The local gate, in tiers (P0.10). Usage: scripts/verify.sh [fast|runtime|app|full|agents|soak]
-#   fast     static checks and the Rust crate (fmt, clippy, tests, debug build):
+# The local gate, in tiers (P0.10). Usage: scripts/verify.sh [static|fast|runtime|app|full|agents|soak]
+#   static   OG4: the static checks alone (generated files, sizes, wording, `cargo fmt`),
+#            under a minute: what `scripts/land.sh` runs before a task lands;
+#   fast     the static checks and the Rust crate (clippy, tests, debug build):
 #            the hosted CI gate (.github/workflows/fast.yml), on pull requests and by hand;
 #   runtime  the runtime's Python suites against the debug runtime;
 #   app      the Swift packages, the layout helper and the app harnesses;
@@ -33,8 +35,8 @@ unset GIT_TRACE2_EVENT GIT_TRACE2_ENV_VARS GIT_TRACE2_PARENT_SID ATLAS_SESSION_I
 mkdir -p "${ATLAS_TEST_TMPDIR}"
 tier="${1:-full}"
 case "${tier}" in
-  fast | runtime | app | full | agents | soak | linux | remote) ;;
-  *) echo "usage: scripts/verify.sh [fast|runtime|app|full|agents|soak|linux|remote]" >&2; exit 2 ;;
+  static | fast | runtime | app | full | agents | soak | linux | remote) ;;
+  *) echo "usage: scripts/verify.sh [static|fast|runtime|app|full|agents|soak|linux|remote]" >&2; exit 2 ;;
 esac
 runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 # Each step's duration, in the log and in build/verify-times.txt (the regression's profile).
@@ -60,7 +62,8 @@ if [ "${tier}" = full ] && [ -z "${overrides}" ] && [ -z "${CARGO_TARGET_DIR:-}"
   record_tree=$(git rev-parse 'HEAD^{tree}')
 fi
 
-if runs fast; then
+# OG4: one list, run by `static` alone and by `fast` (and so `full`).
+static_checks() {
   python3 scripts/check_swiftterm_vendor.py
   python3 scripts/generate-notices.py --check
   python3 scripts/architecture_vectors.py --check
@@ -83,6 +86,16 @@ if runs fast; then
   # 0.4.2's launch freeze: the app's scenes never observe user defaults.
   python3 scripts/check_app_scenes.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
+}
+
+if [ "${tier}" = static ]; then
+  step static_checks
+fi
+
+if runs fast; then
+  static_checks
+  # OG4: scripts/land.sh on disposable repositories.
+  bash scripts/test_land.sh
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
