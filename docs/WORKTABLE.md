@@ -200,21 +200,31 @@ as AGENTS.md says: in a Noon task, the task's own workspace (outside Noon,
 a worktree from `main`), checks, one fresh review, merge, push, then update
 the Play checkout without launching it.
 
-1. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+1. **The outside Git sprint, OG1–OG7**
+   ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md); [Opus 5.5, high+];
+   written November 20 from watching three tasks run here; nothing
+   started). Two lines of work: OG1 → OG2 → OG3 (a merge made in a
+   terminal is merged for Noon; a task that took `main` itself isn't told
+   again; what Git writes isn't an agent's edit), and OG4 → OG5 → OG6 →
+   OG7 (landing with one command and the worktable last; dialogs that
+   don't hold the window; the code graph forgetting deleted folders; Swift
+   files without project entries, once no open task adds one).
+2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
-2. **The terminal sprint's full regression** (runtime, app and Linux
+3. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 only if a host's
    `runtime.health` shows the need (FOLLOW_UPS.md).
-3. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+4. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-4. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+5. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `server.rs` is at its 3,310
 lines, `RuntimeClient.swift` at its 1,000): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
-are `F…090`/`B…090` for files and `A…021` for groups and phases), and stage
+are `F…0D2`/`B…0D2` for files and `A…021` for groups and phases; OG7 ends
+this), and stage
 `scripts/file_sizes.txt` lowerings only for the files being committed.
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -282,6 +292,19 @@ the Linux host runtimes; a Release build fails without them), and the
 Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
+
+- **The outside Git sprint (OUTSIDE_GIT_SPRINT.md), before it starts:**
+  - **Free some workspaces:** the project holds 18 of its 20 worktrees
+    (November 20, 22:30); 13 are archived tasks already in `main`. File →
+    Workspace Cleanup…, or choose the days for automatic freeing.
+  - **Seven decisions taken for you** (its "Decisions taken for the
+    user"): a task merged in a terminal counts as merged; only a task
+    landing is recorded, not your own commits or pulls; a squash or rebase
+    in a terminal isn't recognised; what Git writes isn't an edit; tasks
+    land with `scripts/land.sh` and edit the worktable last (AGENTS.md
+    changes); confirmations asked mid-operation become sheets; the Xcode
+    project lists `Atlas/Models` and `Atlas/Views` as folders. Say if any
+    should change.
 
 - **The Agents list, acceptance:** from Play, the checklist's "The Agents
   list" row with a few agents, one of them merged: whether the rows feel
@@ -552,8 +575,9 @@ In the order that unblocks the most:
 - **Rust pinning (P0.10):** whether to pin Rust locally with
   `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
   before the next build, Play's included).
-- **The 20-worktree limit (decision only):** the project holds 5 worktrees
-  since the November 20 removal. The limit of 20 is fixed inside iso-code
+- **The 20-worktree limit (decision only):** the project held 5 worktrees
+  after the November 20 removal and 18 that evening (13 of them merged,
+  archived tasks). The limit of 20 is fixed inside iso-code
   and counts every worktree of the project, yours included; raising it
   means a change in ISO-Framework and a push there, which waits for your
   word.
