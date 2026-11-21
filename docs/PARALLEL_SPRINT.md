@@ -17,7 +17,10 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
 
 ## Status (November 20)
 
-- PA0–PA10: not started.
+- PA8 done (`f35ba2f7`, review repair `c4d37045`): names and paths can't
+  start a line or close their quotes in what an agent is told; one fresh
+  review's blocker and major repaired and confirmed.
+- PA0–PA7, PA9, PA10: not started.
 
 ## The problem, in Noon's own numbers
 
