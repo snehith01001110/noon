@@ -72,6 +72,8 @@ struct TaskListSection: View {
     let showsProject: Bool
     let multipleProjects: Bool
     var searching = false
+    /// PA5 review: the list's project filter (nil: all projects).
+    var projectID: String? = nil
 
     var body: some View {
         TaskListView(order: order, mergeNotes: mergeNotes(notesFor), waiting: searching ? [] : waitingItems,
@@ -80,7 +82,7 @@ struct TaskListSection: View {
     }
     /// PA5: the waiting tasks, each saying what it waits for.
     private var waitingItems: [WaitingItem] {
-        store.waitingTasks.map { task in
+        store.waitingTasks.filter { task in projectID.map { $0.lowercased() == task.projectID.lowercased() } ?? true }.map { task in
             let awaited = store.taskRowContent(task.after)?.title
                 ?? store.liveSessions.first { $0.id == task.after }.map { TaskInstructions.headline($0.title) } ?? "another task"
             return WaitingItem(task: task, line: task.line(awaitedName: "“\(awaited)”"),

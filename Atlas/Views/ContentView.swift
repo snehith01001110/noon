@@ -292,7 +292,7 @@ struct ContentView: View {
                                                          finished: matchingTasks(order.finished), merged: matchingTasks(order.merged)),
                                     notesFor: agentQuery.isEmpty ? order.running : [],
                                     showsProject: agentProjectID == nil && realProjects.count > 1, multipleProjects: realProjects.count > 1,
-                                    searching: !agentQuery.isEmpty)
+                                    searching: !agentQuery.isEmpty, projectID: agentProjectID)
                     let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in
                         (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)

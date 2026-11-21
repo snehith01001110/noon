@@ -155,6 +155,19 @@ class StartAfterRepairTests(StartAfterTests):
         self.until(lambda: waiting in self.sessions(), 'the interrupted start', 30)
         self.assertNotIn(waiting, self.waiting())
 
+    def test_the_draft_a_waiter_starts_from_isnt_offered(self):
+        """PA5b review: the draft a waiting task will start from isn't listed
+        as a draft to launch; cancelled, it is again."""
+        a = self.merged_a()
+        draft = {'id': str(uuid.uuid4()), 'project_id': self.project, 'title': 'After A', 'provider': 'Shell'}
+        self.client.call('draft.save', draft)
+        start = dict(self.launch_params('After A'), draft_id=draft['id'])
+        self.client.call('session.after.create', {'start': start, 'after': a['id']})
+        drafts = lambda: [d['id'] for d in self.client.call('snapshot')['drafts']]
+        self.assertNotIn(draft['id'], drafts())
+        self.client.call('session.after.cancel', {'id': start['id']})
+        self.assertIn(draft['id'], drafts())
+
     def test_a_failed_start_now_stays_waiting_with_its_error(self):
         a = self.merged_a()
         start = self.launch_params('After A')

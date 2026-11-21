@@ -52,7 +52,8 @@
    "task_setup_v1",
    "diff_highlights_v1",
    "auto_free_v1",
-   "agent_options_v1"
+   "agent_options_v1",
+   "start_after_v1"
   ]
  },
  "snapshot": {

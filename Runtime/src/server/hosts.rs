@@ -20,8 +20,20 @@ impl Server {
             Instant::now(),
         );
         snapshot["busy"] = json!(busy);
-        // PA5: tasks waiting for another to be merged.
-        snapshot["waiting"] = self.waiting_list()?;
+        // PA5: tasks waiting for another to be merged; the draft each will
+        // start from isn't offered as a draft to launch (PA5b's review: a
+        // second task, or a removed draft breaking the waiter).
+        let waiting = self.waiting_list()?;
+        let held: HashSet<&str> = waiting
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|w| w["start"]["draft_id"].as_str())
+            .collect();
+        if let Some(drafts) = snapshot["drafts"].as_array_mut() {
+            drafts.retain(|d| d["id"].as_str().is_none_or(|id| !held.contains(id)));
+        }
+        snapshot["waiting"] = waiting;
         // SK2b: the tasks whose workspace waits its turn for the
         // project's lock, behind other tasks' checkouts.
         // XP6: a copy waiting its turn names its task.
