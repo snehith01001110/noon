@@ -34,7 +34,13 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
   the agent is told once which files arrived; the button and Help say when
   updating suits a task. One fresh review's two majors repaired and
   confirmed; two minors in FOLLOW_UPS.md.
-- PA3–PA6, PA9, PA10: not started.
+- PA3 done (`da9a6864`, review repair `cdeb4af4`): clean forecasts read "no
+  text conflicts" everywhere; a dependency on another running task is told
+  once at the prompt. Three majors repaired and confirmed.
+- PA6 done (`e79e6b65`, review repair `6652f51c`): a finished task that
+  running tasks build on says to merge it first, on its row and popover;
+  one major repaired and confirmed.
+- PA4, PA5, PA9, PA10: not started.
 
 ## The problem, in Noon's own numbers
 
