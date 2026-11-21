@@ -118,6 +118,20 @@ below pass. No readiness percentage or date.
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
 - **On `main` since 0.4.3, not released** (each commit carries its checks
   and review; acceptance is the user's, below):
+  - The terminal panel (T1; the user's request, November 20: "a small
+    indicator at the bottom that opens up the terminal panel … new shells";
+    reliability, scalability, maintainability first): a status bar whose
+    Terminal button (View → Terminal, ⌃`) shows a panel under the map and
+    files, a tab per shell, New Terminal (⌃⇧`, +) in the focused project or
+    a selected task's workspace. Shells are the runtime's, never tasks
+    (`terminal.*`, `terminals_v1`; memory only; PTY on its own threads;
+    16 at most); × and quitting end what ran in them, a program ignoring
+    SIGHUP included; on a host they outlive a dropped connection; a cleanup
+    and a helper's if-idle shutdown are refused while one runs. One fresh
+    review: four majors (a reused process id signalled; HUP-ignoring
+    programs surviving × and quit; a helper update ending host terminals; a
+    Linux PTY keeping a closed terminal's threads), repaired and confirmed
+    (`741c362c`…`69470134`); checks exit 0 in `build/Terminals/`;
   - Find in Files (FF1; the user's request, November 20: search across files
     as VS Code does, "prioritize reliability, scalability, and
     maintainability"): Edit → Find in Files… (⇧⌘F) and a Search tab in the
@@ -355,6 +369,20 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   in the project's folder while another runs; its row reads "Merged into
   main" within seconds and the other agent is told once.
 
+- **The terminal panel (T1), acceptance:** from Play, the checklist's "The
+  terminal panel (T1)" row: the status bar's Terminal, ⌃` and ⌃⇧`, your
+  prompt and PATH as in Terminal, `npm run dev` and ⌃C, several tabs, ×,
+  `exit`, resizing, a host terminal across a reconnect. The off-screen
+  render draws the panel and status bar but not the emulator's text, so the
+  look of a running shell is yours to judge. Decisions taken for you (say
+  if any should change): the panel lives under the map and files, not the
+  whole window; × and quitting Noon end what ran in a terminal (after a
+  2 s hang-up), except jobs started with `nohup … &`; `exit` closes the tab,
+  a failing shell keeps it; terminals aren't reopened after a quit on this
+  Mac; a host's terminals don't keep its helper running (they end 15
+  minutes after Noon leaves, with no task); at most 16 at once; the shell
+  is your login shell with `-l`, `TERM=xterm-256color`; no split panes,
+  terminal profiles or moving the panel.
 - **Find in Files (FF1), acceptance:** from Play, the checklist's "Find in
   Files (FF1)" row: ⇧⌘F, typing, the three switches, files to include and
   exclude, a result opening at its match, a large repository. Decisions
@@ -675,6 +703,13 @@ In the order that unblocks the most:
   landing (your own commit, others' work pulled) tells running tasks
   nothing; a look waits while any of Noon's own merges runs.
 
+- **The terminal panel (T1, November 21):** the panel shows only beside the
+  map and files (Focus Details hides it with them); the terminals list is
+  polled every 1.5 s while some show, so a shell's exit shows within that;
+  a new terminal starts at 80 × 24 until its first layout sends the
+  panel's size; output past the newest 1 MiB (or 8,192 chunks) is dropped
+  for a terminal not on screen; the emulator's text isn't drawn in
+  off-screen renders; the SSH fixture wasn't run.
 - **Find in Files (FF1, November 20):** a match never spans lines; files
   over 8 MB, binary files (a NUL byte) and ignored files aren't searched;
   opening a result near the end of a 2 MiB file lays the text out up to it
