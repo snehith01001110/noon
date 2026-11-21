@@ -6,6 +6,65 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.5.0 release notes
+
+Noon 0.5.0 is about many agents at once: they hear when work lands, start
+after each other, and Noon sees merges you make yourself. It also brings a
+terminal panel, Find in Files, a Git history you can read, and typing that
+keeps up over SSH.
+
+**Agents working side by side**
+- **Told what landed:** when a task is merged, each running agent is told
+  at its next step which of its files changed and the one Git command that
+  shows the change. "Update from 'main'" tells it which files arrived.
+- **Merges made in a terminal count:** a task merged with `git merge` in
+  your project's folder, or by a pull, reads "Merged into main" within
+  seconds and the other agents are told, as after Merge…. An agent that
+  takes `main` itself isn't told again.
+- **Start after another task:** in New Task, Start → "After … is merged"
+  waits and starts on the merged result.
+- **Who is working where:** New Task lists the running tasks and warns when
+  the systems you pick are being changed; finished work others build on
+  says to merge it first; clean forecasts read "no text conflicts".
+- **One name** for a task and its agent, no more "Agent 2"; Rename…
+  changes it everywhere.
+
+**New places to work**
+- **A terminal panel** (⌃`): your own shells under the map and files, with
+  your prompt and PATH; several tabs; on a host over SSH too.
+- **Find in Files** (⇧⌘F): a Search tab in the sidebar, with case, whole
+  word and regular expressions, files to include and exclude.
+- **Git history:** the project's Repository tab shows its whole history;
+  a commit or a task's changes open as a tab with their diff.
+- **The Agents list** (was Tasks): roomier rows with each task's commits
+  and lines changed.
+
+**Seeing agents**
+- **A working agent is plain to see:** its token pulses with a halo, and
+  tokens keep their size at every zoom. Settings → Notifications → "In the
+  window": Subtle, Bold or Loud.
+- **The map stays still when Git writes:** an agent's own merge or
+  checkout no longer moves its token or counts as its edits.
+
+**Details**
+- **Typing over SSH keeps up:** echo stays under 100 ms with busy agents
+  (was seconds), and locally under a millisecond.
+- **Workspace Cleanup is easier to read:** a summary, why each workspace is
+  kept, and Free This Workspace… for one.
+- **Questions asked mid-operation drop down as sheets,** so the window
+  keeps updating behind them.
+- **The task box remembers Model and Effort,** and follows `/model` or
+  `/effort` typed in the task's terminal.
+- **Full screen beside the camera** (Settings → Appearance), off by
+  default.
+
+**Mac requirements** are unchanged: Apple silicon, macOS 27 (tested on
+27.0.1), Apple's Command Line Tools. Noon → Check for Updates… offers 0.5.0
+from 0.4.3 and earlier (0.4.2 can't check: download it by hand).
+
+**Acceptance:** automated checks cover these changes; hands-on acceptance
+of most of them is still pending.
+
 ## 0.4.3 release notes
 
 Noon 0.4.3 fixes 0.4.2's freeze at launch.
