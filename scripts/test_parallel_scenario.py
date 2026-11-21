@@ -311,6 +311,29 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
         self.assertEqual(self.prompt(c), '')
         self.assertEqual(self.read(c, 'shop/cart.py'), '')
 
+    def test_a_task_updated_from_main_isnt_told_of_what_it_has(self):
+        """PA1 review: after "Update from 'main'" brings A's merge into B, B is
+        told nothing of that merge: not at its prompt, not on a merged file."""
+        b = self.stand_in_b('Sort the catalog')
+        a = self.start_shell()
+        self.start(b)
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        fixture.write(b['workspace'], fixture.b_files())
+        self.until(lambda: any(f[0] == 'shop/receipt.py' for f in self.files(b['record'])), "B's change listed", 30)
+        self.commit(a, 'A')
+        self.merge(a)
+        self.finished(a)
+        self.hook(b['record'], b['endpoint'], b['env'], {'hook_event_name': 'Stop', 'stop_hook_active': False,
+                                                         'cwd': str(b['workspace'])})
+        self.until(lambda: self.state(b['record']['id']).get('agent_state') != 'working', "B's turn ended", 10)
+        head = self.commit(b['record'], 'B')
+        tip = self.git('rev-parse', 'main')
+        updated = self.client.call('session.git.update', {'id': b['record']['id'], 'target_ref': 'refs/heads/main',
+                                                          'expected_target': tip, 'expected_head': head}, timeout=60)
+        self.assertEqual(updated.get('result'), 'ok', updated)
+        self.assertNotIn('was merged', self.prompt(b))
+        self.assertEqual(self.read(b, 'shop/cart.py'), '')
+
     def check_together(self, result):
         # Briefed before A changed anything: "no changes listed yet".
         self.assertIn('no changes listed yet', self.told(result, 'start'))
@@ -337,15 +360,12 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
 
     def check_merge_during(self, result):
         self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
-        # B's edit of its new file gets nothing (the merge didn't change it;
-        # PA2 brings the news to this tool call).
-        self.assertEqual(self.told(result, 'edit shop/receipt.py'), '')
-        # PA1: B's next prompt says A was merged, that B's changes import the
-        # merged helper, and how to see the change; A isn't also "ended".
-        prompt = self.told(result, 'prompt')
-        self.assertRegex(prompt, r'^Noon: “.*” was merged into main\. It changed 1 file your changes import '
-                                 r'\(shop/text\.py\)\. .*git diff HEAD\.\.\.main -- shop/text\.py')
-        self.assertNotIn('ended', prompt)
+        # PA2: the merge reaches B at its first tool call after it (the edit),
+        # naming the helper B read before; the prompt doesn't repeat it.
+        self.assertRegex(self.told(result, 'edit shop/receipt.py'),
+                         r'^Noon: “.*” was merged into main\. It changed 1 file you read \(shop/text\.py\)\. '
+                         r'.*git diff HEAD\.\.\.main -- shop/text\.py')
+        self.assertNotIn('was merged', self.told(result, 'prompt'))
         self.assertTrue(result['score']['interference'], result['score'])
 
     def check_after(self, result):

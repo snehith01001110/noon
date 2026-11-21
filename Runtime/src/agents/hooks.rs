@@ -131,6 +131,13 @@ pub struct Told {
     /// is told once.
     #[serde(default)]
     pub merge_told: std::collections::BTreeSet<String>,
+    /// PA2: when urgent news was last told at a tool call (at most one a
+    /// minute), and when a tool call last looked at the forecasts (the
+    /// costlier look, at most once a minute).
+    #[serde(default)]
+    pub urgent_at: i64,
+    #[serde(default)]
+    pub forecasts_at: i64,
 }
 
 impl Told {
@@ -142,6 +149,8 @@ impl Told {
         }
         self.brief_at = self.brief_at.max(other.brief_at);
         self.merge_told.extend(other.merge_told);
+        self.urgent_at = self.urgent_at.max(other.urgent_at);
+        self.forecasts_at = self.forecasts_at.max(other.forecasts_at);
         for (path, noted) in other.notes {
             match self.notes.get(&path) {
                 Some(mine) if mine.at >= noted.at => {}
@@ -261,16 +270,29 @@ pub fn answer(
             let mut delta = facts.since(&told.known)?;
             told.known = delta.known.clone();
             told.known_at = now;
-            // PA1: each merge this copy predates, told once.
+            // PA1: the merges this copy predates, told once: marked told only
+            // when their sentence is in the text, and never crowding out the
+            // prompt's other news (a merge left out comes at the next tool
+            // call or prompt).
             late(started)?;
-            delta.merged = facts
-                .merges()?
-                .into_iter()
-                .filter(|m| !told.merge_told.contains(&m.request))
-                .collect();
-            for merged in &delta.merged {
-                told.merge_told.insert(merged.request.clone());
+            delta.merged = facts.merges(&told.merge_told)?;
+            // The prompt's other news, as it reads beside the merges (a
+            // merged task isn't also said to have ended).
+            let mut rest = delta.clone();
+            rest.ended
+                .retain(|t| !delta.merged.iter().any(|m| m.task.session == t.session));
+            rest.merged.clear();
+            let others = text::delta(&rest);
+            let with = text::delta(&delta);
+            let fits = match (&others, &with) {
+                (None, _) => true,
+                (Some(others), Some(with)) => with.ends_with(others.as_str()),
+                (Some(_), None) => false,
+            };
+            if !fits {
+                delta.merged.clear();
             }
+            mark_merges(&mut told, &delta.merged, text::delta(&delta).as_deref());
             if let Some(text) = text::delta(&delta) {
                 advice.push(Advice {
                     kind: "delta",
@@ -280,6 +302,23 @@ pub fn answer(
             }
         }
         Moment::Read(paths) | Moment::Edit(paths) => {
+            // PA2: urgent news first, then the files' notes.
+            let before = told.merge_told.clone();
+            if let Some(text) = urgent(&facts, &mut told, now)? {
+                advice.push(Advice {
+                    kind: "delta",
+                    path: None,
+                    text,
+                });
+            }
+            late(started)?;
+            // A merge just told isn't noted again for these files.
+            let just: Vec<String> = told.merge_told.difference(&before).cloned().collect();
+            for request in &just {
+                for path in &paths {
+                    told.merge_told.insert(format!("{request}:{path}"));
+                }
+            }
             notes(
                 &facts,
                 &paths,
@@ -638,6 +677,68 @@ pub fn codex_moment(value: &Value, workspace: &Path) -> Option<Moment> {
     }
 }
 
+/// PA2: urgent news is told at a tool call at most this often, and the
+/// forecasts are looked at at most this often.
+pub const URGENT_EVERY_MS: i64 = 60_000;
+
+/// PA2: what can't wait for the user's next prompt, told at a working
+/// agent's next tool call: a merge its copy predates (PA1; one indexed read
+/// each call, the code graph only when one is untold) and a forecast that
+/// turned to conflicts (looked at once a minute). At most one such telling a
+/// minute; news held back waits for a later call or the prompt. What is told
+/// here is marked told, so the prompt doesn't repeat it; other news (a task
+/// started or ended, a newly shared path) waits for the prompt.
+fn urgent(facts: &Facts, told: &mut Told, now: i64) -> anyhow::Result<Option<String>> {
+    if now - told.urgent_at < URGENT_EVERY_MS {
+        return Ok(None);
+    }
+    let mut merged = Vec::new();
+    if facts.untold_merge(&told.merge_told)? {
+        merged = facts.merges(&told.merge_told)?;
+    }
+    let mut conflicts = Vec::new();
+    if now - told.forecasts_at >= URGENT_EVERY_MS {
+        told.forecasts_at = now;
+        conflicts = facts.since(&told.known)?.conflicts;
+    }
+    if merged.is_empty() && conflicts.is_empty() {
+        return Ok(None);
+    }
+    told.urgent_at = now;
+    // A forecast told here is known as told; the rest of `known` is kept for
+    // the prompt.
+    for task in &conflicts {
+        told.known
+            .forecast
+            .insert(task.session.clone(), "conflicts".into());
+    }
+    let delta = super::facts::Delta {
+        started: Vec::new(),
+        ended: Vec::new(),
+        shared: Vec::new(),
+        conflicts,
+        merged,
+        known: Default::default(),
+        as_of: now,
+        behind: None,
+    };
+    let text = text::delta(&delta);
+    mark_merges(told, &delta.merged, text.as_deref());
+    Ok(text)
+}
+
+/// PA1: a merge is told once its sentence is in what is printed.
+fn mark_merges(told: &mut Told, merged: &[super::facts::Merged], printed: Option<&str>) {
+    let Some(printed) = printed else {
+        return;
+    };
+    for m in merged {
+        if printed.contains(&text::merged(m)) {
+            told.merge_told.insert(m.request.clone());
+        }
+    }
+}
+
 /// The notes on `paths` (at most `MAX_NOTES` in all, at most `MAX_PATHS`
 /// looked at) from `facts`; `prefix` keeps a copy's paths apart in `told`.
 #[allow(clippy::too_many_arguments)]
@@ -653,24 +754,27 @@ fn notes(
 ) -> anyhow::Result<()> {
     // PA1: a file a merge changed after this copy was made, once per file
     // per merge (the task's own project only: a copy's merges are its own).
-    let merges = if prefix.is_empty() && !paths.is_empty() {
-        facts.merged_files()?
-    } else {
-        Vec::new()
-    };
+    let merges_here = prefix.is_empty();
     for path in paths.iter().take(MAX_PATHS) {
-        if advice.len() >= MAX_NOTES {
+        if advice.iter().filter(|a| a.kind == "note").count() >= MAX_NOTES {
             break;
         }
         late(started)?;
-        if let Some(merged) = merges.iter().rev().find(|m| {
-            m.all.contains(path) && !told.merge_told.contains(&format!("{}:{path}", m.request))
-        }) {
+        let merged = if merges_here {
+            facts
+                .merges_of(path)?
+                .into_iter()
+                .rev()
+                .find(|m| !told.merge_told.contains(&format!("{}:{path}", m.request)))
+        } else {
+            None
+        };
+        if let Some(merged) = merged {
             told.merge_told.insert(format!("{}:{path}", merged.request));
             advice.push(Advice {
                 kind: "note",
                 path: Some(path.clone()),
-                text: text::merge_note(merged, path, now),
+                text: text::merge_note(&merged, path, now),
             });
             continue;
         }

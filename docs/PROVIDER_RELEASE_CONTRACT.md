@@ -294,8 +294,19 @@ moments, and nothing otherwise:
   work is one short sentence. It is never told to merge or rebase, and its
   copy is left alone. Reading or editing a file a merge changed gets one
   note per file per merge. `noon_status` lists such merges, `noon_file`
-  leads with one. Measured (release, 10 tasks × 5,000 files, a 2,000-file
-  merge): read 2.6 ms, edit 1.3 ms, prompt 8.0 ms, brief 24 ms at p95.
+  leads with one. A task that took the merge since ("Update from …") or was
+  still preparing when it began isn't told. A merge's sentence is marked
+  told only once it is printed, and never crowds out the prompt's other
+  news (it waits for the next call). **News at a tool call** (PA2): a merge
+  and a forecast turned to conflicts don't wait for the user's prompt; a
+  working agent's next read or edit carries them, ahead of its notes, at
+  most once a minute (the forecasts looked at once a minute; a merge costs
+  one indexed read a call), and the prompt doesn't repeat them. No hook
+  definition changed (no new trust prompt); Claude Code's `PostToolBatch`
+  is where this would move if the definitions change for another reason.
+  Measured (release, 10 tasks × 5,000 files, a 2,000-file merge, the
+  forecasts looked at every call): read 8.6 ms, edit 1.1 ms, prompt 6.4 ms,
+  brief 24 ms at p95.
 - **A read** (Claude's Read, Grep, Glob; both agents' plainly read shell
   commands) and **an edit about to happen** (Claude's Edit, Write,
   MultiEdit; a Codex patch, through its `apply_patch` or a shell command

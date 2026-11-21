@@ -1027,6 +1027,7 @@ impl Server {
             session,
             common: PathBuf::from(common),
             operation,
+            database: self.dir.join("atlas.sqlite3"),
             cancel: Arc::clone(&cancel),
         };
         let tx = self.tx.clone();

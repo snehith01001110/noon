@@ -25,7 +25,8 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
   `scripts/test_parallel_scenario.py`; records `build/Agents2/pa0/`); all
   three variants pass at its commit (14 tests); one fresh review's three
   majors repaired and confirmed.
-- PA1–PA7, PA9, PA10: not started.
+- PA1 (`52f7e70e`) and PA2: in review, with PA1's review repairs.
+- PA3–PA7, PA9, PA10: not started.
 
 ## The problem, in Noon's own numbers
 

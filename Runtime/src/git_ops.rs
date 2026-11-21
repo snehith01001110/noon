@@ -299,6 +299,8 @@ pub struct Job {
     pub session: Session,
     pub common: PathBuf,
     pub operation: Operation,
+    /// PA1: the runtime's database, for `merge_news::updated` after an update.
+    pub database: PathBuf,
     /// Set at shutdown: Git is asked to stop (SIGINT first, so it removes its lock
     /// files), then killed.
     pub cancel: Arc<AtomicBool>,
@@ -332,7 +334,17 @@ pub fn run(job: Job) -> Result<Value> {
             skip_hooks,
         } => commit(&reader, &root, &message, skip_hooks, &job.cancel),
         Operation::Update(request) => {
-            crate::git_update::update(&reader, &root, &job.session.branch, &request, &job.cancel)
+            let reply = crate::git_update::update(
+                &reader,
+                &root,
+                &job.session.branch,
+                &request,
+                &job.cancel,
+            )?;
+            if reply["result"] == "ok" {
+                crate::merge_news::updated(&job.database, &job.session, &reader);
+            }
+            Ok(reply)
         }
     }
 }

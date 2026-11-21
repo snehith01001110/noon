@@ -581,8 +581,9 @@ started with notes off, AC4); `ATLAS_AGENT_TOOLS=1` when Noon's server is
 declared (AC4). The hook keeps `told.json` beside the task's events socket:
 `{brief_at, known: {tasks: {session: state}, shared: {session: [paths]},
 forecast: {session: result}}, known_at, notes: {path: {at, fact}},
-merge_told: [request or request:path]}` (notes older than an hour are
-dropped; `merge_told`, PA1, is kept; a corrupt file is replaced). Parallel
+merge_told: [request or request:path], urgent_at, forecasts_at}` (notes
+older than an hour are dropped; `merge_told`, PA1, is kept; `urgent_at` and
+`forecasts_at`, PA2, pace a tool call's news; a corrupt file is replaced). Parallel
 hooks write it under an exclusive `flock` on `told.json.lock`, merging what
 is on disk first: the newer `known` (by `known_at`) and brief, each path's
 newer note (AF1), every `merge_told` entry.
@@ -597,8 +598,10 @@ journal's other later columns, so an older runtime reads the table as
 before; a journal without them has no merge news. The hooks read them (no
 Git) for the tasks listed: a prompt's `delta` names the merge once, a
 `note` names a merged file once per merge, and `noon_status` and
-`noon_file` add the same facts. A merge recovered after a restart, and
-merges made outside Noon, record nothing.
+`noon_file` add the same facts. A task still preparing when the merge
+began isn't listed; after a successful `session.git.update` the task is
+taken out of every merge its HEAD now contains. A merge recovered after a
+restart, and merges made outside Noon, record nothing.
 
 ### Last touches (AG-R2)
 

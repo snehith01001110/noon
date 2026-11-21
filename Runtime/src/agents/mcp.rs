@@ -371,7 +371,7 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             } else {
                 text::STATUS_CONCISE
             };
-            for line in text::merged_status(&facts.merges()?, now) {
+            for line in text::merged_status(&facts.merges(&Default::default())?, now) {
                 let line = text::one(&line);
                 if answer.chars().count() + 2 + line.chars().count() > limit {
                     break;
@@ -447,12 +447,7 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
         Ask::File { path, copy: None } => {
             let mut answer = text::file(&facts.file(&path)?, now);
             // PA1: a merge that changed this file after the copy was made.
-            if let Some(merged) = facts
-                .merged_files()?
-                .iter()
-                .rev()
-                .find(|m| m.all.contains(&path))
-            {
+            if let Some(merged) = facts.merges_of(&path)?.last() {
                 let note = text::one(&text::merge_note(merged, &path, now));
                 // The note first; the rest of the answer as fits FILE_REPLY.
                 let room = text::FILE_REPLY.saturating_sub(note.chars().count() + 2);

@@ -267,6 +267,7 @@ pub fn merged(merged: &Merged) -> String {
         .iter()
         .chain(&merged.imports)
         .chain(&merged.imported_by)
+        .chain(&merged.looked_at)
         .next()
         .cloned()
         .unwrap_or_default();
@@ -294,6 +295,12 @@ pub fn merged(merged: &Merged) -> String {
                 &merged.imported_by,
                 "file that imports your changes",
                 "files that import your changes",
+                &mut left,
+            ),
+            group(
+                &merged.looked_at,
+                "file you read",
+                "files you read",
                 &mut left,
             ),
         ]
@@ -362,6 +369,7 @@ pub fn merged_status(merges: &[Merged], now: i64) -> Vec<String> {
                 group(&m.changed, "you changed", "you changed", &mut named),
                 group(&m.imports, "your changes import", "your changes import", &mut named),
                 group(&m.imported_by, "import your changes", "import your changes", &mut named),
+                group(&m.looked_at, "you read", "you read", &mut named),
             ]
             .into_iter()
             .flatten()

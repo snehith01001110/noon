@@ -23,12 +23,7 @@ fn merged(changed: &[&str], imports: &[&str], imported_by: &[&str]) -> Merged {
         changed: owned(changed),
         imports: owned(imports),
         imported_by: owned(imported_by),
-        all: changed
-            .iter()
-            .chain(imports)
-            .chain(imported_by)
-            .map(|s| s.to_string())
-            .collect(),
+        looked_at: vec![],
     }
 }
 
@@ -218,4 +213,124 @@ fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
             "{what} {took:?} past 30 ms"
         );
     }
+}
+
+/// A merge of `a` into main that changed `paths`, made while `me` ran.
+fn merge_row(db: &crate::database::Database, request: &str, paths: &[&str]) {
+    use base64::Engine as _;
+    let paths: Vec<(String, String)> = paths
+        .iter()
+        .map(|p| {
+            (
+                "modified".into(),
+                base64::engine::general_purpose::STANDARD.encode(p),
+            )
+        })
+        .collect();
+    db.0.execute(
+        "INSERT INTO integrations(request_id,session_id,project_id,target_ref,expected_source,
+         expected_target,skip_hooks,state,created_at,updated_at,changed_paths,live_sessions)
+         VALUES(?1,'a','p','refs/heads/main','x','y',0,'completed',1,2,?2,'[\"me\",\"b\"]')",
+        rusqlite::params![request, serde_json::to_string(&paths).unwrap()],
+    )
+    .unwrap();
+}
+
+fn said(reply: Option<hooks::Reply>) -> String {
+    reply
+        .map(|r| {
+            r.advice
+                .iter()
+                .map(|a| a.text.clone())
+                .collect::<Vec<_>>()
+                .join(" | ")
+        })
+        .unwrap_or_default()
+}
+
+/// PA2: a merge reaches a working agent at its next tool call, once, ahead
+/// of the file's notes and without a note repeating it; the next prompt and
+/// later reads don't repeat it; urgent news is told at most once a minute,
+/// and news held back comes at a later call.
+#[test]
+fn urgent_news_rides_the_next_tool_call_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store, context) = super::tests::noted(dir.path());
+    let now = 1_000_000_000;
+    let start = std::time::Instant::now;
+    let at = |moment: Moment, event: &str, t: i64| {
+        said(told_answer(event, moment, &context, start(), now + t).unwrap())
+    };
+    let read = |path: &str, t: i64| at(Moment::Read(vec![path.into()]), "PostToolUse", t);
+    at(Moment::Start, "SessionStart", 0);
+    // Nothing pending: a read says only the file's note (a changed it).
+    let first = read("src/a.ts", 1_000);
+    assert!(!first.contains("was merged"), "{first}");
+    // A merge lands: the next tool call tells it, first, with no note on the
+    // same merge repeating it.
+    merge_row(&db, "r1", &["src/b.ts"]);
+    let news = at(Moment::Edit(vec!["src/b.ts".into()]), "PreToolUse", 2_000);
+    assert!(
+        news.starts_with("Noon: “Task a” was merged into main"),
+        "{news}"
+    );
+    assert!(
+        !news.contains("changed this file after your copy"),
+        "{news}"
+    );
+    // A second merge within a minute of that telling waits: a read of its
+    // file gets the file's note meanwhile, and the news comes at the first
+    // call after the minute.
+    merge_row(&db, "r2", &["src/d.ts"]);
+    let spaced = read("src/d.ts", 10_000);
+    assert!(
+        spaced.starts_with("Noon: main changed this file"),
+        "{spaced}"
+    );
+    assert!(!spaced.contains("was merged into main"), "{spaced}");
+    let after = read("src/c.ts", 2_001 + hooks::URGENT_EVERY_MS);
+    assert!(after.contains("was merged into main"), "{after}");
+    // The next prompt and a later read don't say either again.
+    let prompt = at(
+        Moment::Prompt,
+        "UserPromptSubmit",
+        3 * hooks::URGENT_EVERY_MS,
+    );
+    assert!(!prompt.contains("was merged"), "{prompt}");
+    assert!(!read("src/g.ts", 5 * hooks::URGENT_EVERY_MS).contains("was merged"));
+    let _ = db;
+}
+
+/// PA1 review: merges that don't all fit one prompt's update are told at the
+/// next one; none is marked told before it is said, none is said twice.
+#[test]
+fn merges_that_dont_fit_one_prompt_come_at_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store, context) = super::tests::noted(dir.path());
+    let now = 1_000_000_000;
+    let start = std::time::Instant::now;
+    told_answer("SessionStart", Moment::Start, &context, start(), now).unwrap();
+    for n in 1..=4 {
+        merge_row(&db, &format!("r{n}"), &[&format!("src/m{n}.ts")]);
+    }
+    let prompt = |t: i64| {
+        said(
+            told_answer(
+                "UserPromptSubmit",
+                Moment::Prompt,
+                &context,
+                start(),
+                now + t,
+            )
+            .unwrap(),
+        )
+    };
+    let first = prompt(1_000);
+    let second = prompt(2_000);
+    let third = prompt(3_000);
+    let count = |s: &str| s.matches("was merged into main").count();
+    assert!(count(&first) >= 1, "{first}");
+    assert!(first.chars().count() <= text::DELTA_CHARS, "{first}");
+    assert_eq!(count(&first) + count(&second), 4, "{first} || {second}");
+    assert_eq!(count(&third), 0, "{third}");
 }

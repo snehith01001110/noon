@@ -47,10 +47,14 @@ impl Pending {
             let live = db
                 .sessions()?
                 .iter()
+                // A task still preparing may get its workspace after the
+                // merge, with the merged files: left out.
                 .filter(|s| {
                     s.project_id == job.session.project_id
                         && s.id != job.session.id
                         && crate::agents::facts::is_live(s)
+                        && s.state != "preparing"
+                        && s.base_commit.is_some()
                 })
                 .map(|s| s.id.clone())
                 .collect();
@@ -147,6 +151,58 @@ fn parse(raw: &[u8]) -> Vec<(String, String)> {
 pub fn record(news: Option<Pending>) {
     if let Some(news) = news {
         news.record();
+    }
+}
+
+/// After "Update from …" (PL11) succeeded in `session`'s workspace: the task
+/// now has every merge whose commit its HEAD contains, so it is no longer
+/// told about them (taken out of their `live_sessions`). A failure is logged;
+/// the task may then be told about a merge it has.
+pub fn updated(
+    database: &std::path::Path,
+    session: &crate::database::Session,
+    reader: &crate::review::GitReader,
+) {
+    let run = || -> Result<()> {
+        let conn = Connection::open(database)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let rows: Vec<(String, String, String)> = conn
+            .prepare(
+                "SELECT request_id, result_commit, live_sessions FROM integrations
+                 WHERE project_id=?1 AND state='completed' AND result_commit IS NOT NULL
+                   AND live_sessions IS NOT NULL AND instr(live_sessions, ?2) > 0",
+            )?
+            .query_map(
+                params![session.project_id, format!("\"{}\"", session.id)],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        for (request, commit, live) in rows {
+            // `merge-base --is-ancestor`: 0 contained, 1 not; anything else
+            // (an unknown commit) counts as not.
+            let contained = reader
+                .run_with(
+                    &["merge-base", "--is-ancestor", &commit, "HEAD"],
+                    4096,
+                    None,
+                    &[],
+                )
+                .map(|(code, _, _)| code == 0)
+                .unwrap_or(false);
+            if !contained {
+                continue;
+            }
+            let mut live: Vec<String> = serde_json::from_str(&live).unwrap_or_default();
+            live.retain(|id| id != &session.id);
+            conn.execute(
+                "UPDATE integrations SET live_sessions=?2 WHERE request_id=?1",
+                params![request, serde_json::to_string(&live)?],
+            )?;
+        }
+        Ok(())
+    };
+    if let Err(error) = run() {
+        diag!("merge news after an update of {}: {error:#}", session.id);
     }
 }
 

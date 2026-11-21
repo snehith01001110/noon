@@ -1,7 +1,10 @@
 //! PA1: the merges this task's copy predates (it was running when each was
-//! made), and what each touched of its work. Read from the merge journal's
-//! `changed_paths` and `live_sessions` (`merge_news`) and the code graph; no
-//! Git runs here.
+//! made, and hasn't taken them since), and what each touched of its work.
+//! Read from the merge journal's `changed_paths` and `live_sessions`
+//! (`merge_news`), the code graph and the activity journal; no Git runs here.
+//! Bounded: the newest `RECENT` merges are read, merges already told are
+//! skipped before anything is decoded, and a note checks one path by its
+//! encoded name.
 
 use super::{Facts, TaskRef};
 use anyhow::Result;
@@ -11,6 +14,10 @@ use std::collections::BTreeSet;
 
 /// At most this many merges are told about at once (the newest).
 pub const MAX_MERGES: usize = 4;
+/// The merges read at all: the newest this many the task was running for.
+const RECENT: usize = 16;
+/// A file read or edited this recently counts as what the task works from.
+pub const LOOKED_MS: i64 = 10 * 60 * 1000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Merged {
@@ -29,47 +36,50 @@ pub struct Merged {
     pub imports: Vec<String>,
     /// Merged files that import this task's changes.
     pub imported_by: Vec<String>,
-    /// Every file the merge changed (for a note on a read or an edit).
-    #[serde(skip)]
-    pub all: BTreeSet<String>,
+    /// Merged files this task read or edited in the last ten minutes (the
+    /// activity journal) and didn't change: what it is working from.
+    pub looked_at: Vec<String>,
 }
 
 impl Merged {
     /// Whether the merge touched any of this task's work.
     pub fn touches(&self) -> bool {
-        !(self.changed.is_empty() && self.imports.is_empty() && self.imported_by.is_empty())
+        !(self.changed.is_empty()
+            && self.imports.is_empty()
+            && self.imported_by.is_empty()
+            && self.looked_at.is_empty())
     }
 }
 
+/// One merge journal row this task was running for.
+struct Row {
+    request: String,
+    session: String,
+    target: String,
+    at: i64,
+    paths: String,
+}
+
 impl Facts {
-    /// The merges this task's copy predates, oldest first, at most
-    /// `MAX_MERGES`, with what each touched of this task's work. A journal
-    /// without PA1's columns (an older runtime's data) has none.
-    pub fn merges(&self) -> Result<Vec<Merged>> {
-        self.merges_with(true)
-    }
-
-    /// The same without what each touched (`changed`, `imports`,
-    /// `imported_by` empty): a read's or an edit's note needs only the
-    /// merged files, and skips the code graph's queries.
-    pub fn merged_files(&self) -> Result<Vec<Merged>> {
-        self.merges_with(false)
-    }
-
-    fn merges_with(&self, touched: bool) -> Result<Vec<Merged>> {
-        let rows = match self.merge_rows() {
-            Ok(rows) => rows,
-            Err(error) if error.to_string().contains("no such column") => return Ok(Vec::new()),
-            Err(error) => return Err(error),
-        };
-        let store = if touched { self.store() } else { None };
+    /// The merges this task's copy predates and `told` doesn't hold, oldest
+    /// first, at most `MAX_MERGES` (the newest), with what each touched of
+    /// this task's work.
+    pub fn merges(&self, told: &BTreeSet<String>) -> Result<Vec<Merged>> {
+        let rows: Vec<Row> = self
+            .merge_rows()?
+            .into_iter()
+            .filter(|r| !told.contains(&r.request))
+            .collect();
+        let skip = rows.len().saturating_sub(MAX_MERGES);
+        let rows: Vec<Row> = rows.into_iter().skip(skip).collect();
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let store = self.store();
+        let looked = self.looked_at()?;
         let mut out = Vec::new();
-        for (request, session, target, at, paths, live) in rows {
-            let live: Vec<String> = serde_json::from_str(&live).unwrap_or_default();
-            if !live.contains(&self.session) || session == self.session {
-                continue;
-            }
-            let pairs: Vec<(String, String)> = serde_json::from_str(&paths).unwrap_or_default();
+        for row in rows {
+            let pairs: Vec<(String, String)> = serde_json::from_str(&row.paths).unwrap_or_default();
             let mut raw = BTreeSet::new();
             let mut files = 0;
             for (status, path) in &pairs {
@@ -86,58 +96,139 @@ impl Facts {
                 Some(store) => crate::codegraph::merge_touch::touched(store, &self.session, &raw)?,
                 None => Default::default(),
             };
-            let lossy = |paths: Vec<Vec<u8>>| -> Vec<String> {
+            let lossy = |paths: &[Vec<u8>]| -> Vec<String> {
                 paths
                     .iter()
                     .map(|p| String::from_utf8_lossy(p).into_owned())
                     .collect()
             };
-            out.push(Merged {
-                request,
-                task: self.task_ref_of(&session),
-                branch: target
-                    .strip_prefix("refs/heads/")
-                    .unwrap_or(&target)
-                    .to_owned(),
-                at,
-                files,
-                changed: lossy(touched.changed),
-                imports: lossy(touched.imports),
-                imported_by: lossy(touched.imported_by),
-                all: raw
-                    .iter()
-                    .map(|p| String::from_utf8_lossy(p).into_owned())
-                    .collect(),
-            });
+            let looked_at: Vec<Vec<u8>> = looked
+                .iter()
+                .filter(|p| {
+                    raw.contains(*p)
+                        && !touched.changed.contains(*p)
+                        && !touched.imports.contains(*p)
+                        && !touched.imported_by.contains(*p)
+                })
+                .cloned()
+                .collect();
+            out.push(self.merged_of(&row, files, &touched, &looked_at, &lossy));
         }
-        let skip = out.len().saturating_sub(MAX_MERGES);
-        Ok(out.into_iter().skip(skip).collect())
+        Ok(out)
     }
 
-    #[allow(clippy::type_complexity)]
-    fn merge_rows(&self) -> Result<Vec<(String, String, String, i64, String, String)>> {
-        let mut statement = self.db.0.prepare(
-            "SELECT request_id, session_id, target_ref, updated_at, changed_paths, live_sessions
-             FROM integrations
-             WHERE project_id = ?1 AND state = 'completed' AND live_sessions IS NOT NULL
-               AND changed_paths IS NOT NULL AND instr(live_sessions, ?2) > 0
-             ORDER BY updated_at",
+    /// Whether a merge this copy predates isn't in `told` (one read, nothing
+    /// decoded): what a tool call checks before anything costlier.
+    pub fn untold_merge(&self, told: &BTreeSet<String>) -> Result<bool> {
+        Ok(self
+            .merge_rows()?
+            .iter()
+            .any(|r| !told.contains(&r.request)))
+    }
+
+    /// The merges this copy predates that changed `path`, oldest first (the
+    /// file's own encoded name looked for in each; nothing else decoded or
+    /// counted: `files` is 0 and the touched lists are empty).
+    pub fn merges_of(&self, path: &str) -> Result<Vec<Merged>> {
+        let needle = format!(
+            "\"{}\"",
+            base64::engine::general_purpose::STANDARD.encode(path.as_bytes())
+        );
+        let none = crate::codegraph::merge_touch::Touched::default();
+        let lossy = |_: &[Vec<u8>]| Vec::new();
+        Ok(self
+            .merge_rows()?
+            .iter()
+            .filter(|r| r.paths.contains(&needle))
+            .map(|r| self.merged_of(r, 0, &none, &[], &lossy))
+            .collect())
+    }
+
+    fn merged_of(
+        &self,
+        row: &Row,
+        files: usize,
+        touched: &crate::codegraph::merge_touch::Touched,
+        looked_at: &[Vec<u8>],
+        lossy: &dyn Fn(&[Vec<u8>]) -> Vec<String>,
+    ) -> Merged {
+        Merged {
+            request: row.request.clone(),
+            task: self.task_ref_of(&row.session),
+            branch: row
+                .target
+                .strip_prefix("refs/heads/")
+                .unwrap_or(&row.target)
+                .to_owned(),
+            at: row.at,
+            files,
+            changed: lossy(&touched.changed),
+            imports: lossy(&touched.imports),
+            imported_by: lossy(&touched.imported_by),
+            looked_at: lossy(looked_at),
+        }
+    }
+
+    /// The files this task read or edited in the last `LOOKED_MS`.
+    fn looked_at(&self) -> Result<BTreeSet<Vec<u8>>> {
+        let mut statement = self.db.0.prepare_cached(
+            "SELECT DISTINCT json_extract(data,'$.file_id') FROM activity
+             WHERE session_id = ?1 AND json_extract(data,'$.kind') IN ('read','edit')
+               AND json_extract(data,'$.at') >= ?2 AND json_extract(data,'$.file_id') IS NOT NULL",
         )?;
-        let rows = statement
-            .query_map(
-                rusqlite::params![self.project, format!("\"{}\"", self.session)],
+        let ids = statement
+            .query_map(rusqlite::params![self.session, self.now - LOOKED_MS], |r| {
+                r.get::<_, String>(0)
+            })?;
+        let mut paths = BTreeSet::new();
+        for id in ids {
+            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(id?) {
+                paths.insert(bytes);
+            }
+        }
+        Ok(paths)
+    }
+
+    /// The newest `RECENT` completed merges this task was running for (and
+    /// hasn't taken since), oldest first. A journal without PA1's columns
+    /// (an older runtime's data) has none.
+    fn merge_rows(&self) -> Result<Vec<Row>> {
+        let read = || -> Result<Vec<Row>> {
+            let mut statement = self.db.0.prepare_cached(
+                "SELECT request_id, session_id, target_ref, updated_at, changed_paths, live_sessions
+                 FROM integrations
+                 WHERE project_id = ?1 AND state = 'completed' AND live_sessions IS NOT NULL
+                   AND changed_paths IS NOT NULL AND instr(live_sessions, ?2) > 0
+                 ORDER BY updated_at DESC LIMIT ?3",
+            )?;
+            let mut rows = Vec::new();
+            for row in statement.query_map(
+                rusqlite::params![self.project, format!("\"{}\"", self.session), RECENT as i64],
                 |r| {
                     Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
+                        Row {
+                            request: r.get(0)?,
+                            session: r.get(1)?,
+                            target: r.get(2)?,
+                            at: r.get(3)?,
+                            paths: r.get(4)?,
+                        },
+                        r.get::<_, String>(5)?,
                     ))
                 },
-            )?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
+            )? {
+                let (row, live) = row?;
+                let live: Vec<String> = serde_json::from_str(&live).unwrap_or_default();
+                if live.contains(&self.session) && row.session != self.session {
+                    rows.push(row);
+                }
+            }
+            rows.reverse();
+            Ok(rows)
+        };
+        match read() {
+            Err(error) if format!("{error:#}").contains("no such column") => Ok(Vec::new()),
+            other => other,
+        }
     }
 }
