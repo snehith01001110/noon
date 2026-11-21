@@ -592,6 +592,13 @@ private struct Hosted {
     try check(RepositoryBranchRow.spokenName(gone, agent: nil) == "old, upstream gone", "row name: upstream gone")
     try check(RepositoryBranchRow.spokenName(list[2], agent: RepositoryAgentLabel(slot: 1, title: "Fix the parser")) == "Fix the parser",
               "row name: an agent's task")
+    // GH1 review: only polls refused for want of a slot are asked again unseen.
+    let slot = RuntimeFailure("Two repository reads are still pending.", code: "not_sent")
+    try check(InspectionCoordinator.retriesNextTick(.repository("p"), slot)
+              && InspectionCoordinator.retriesNextTick(.changes("s"), RuntimeFailure("busy", code: "busy")), "a refused poll is shown")
+    try check(!InspectionCoordinator.retriesNextTick(.fileList(root: .project("p"), dirID: "", includeIgnored: false), slot),
+              "a read asked for once is asked again at once (it would spin)")
+    try check(!InspectionCoordinator.retriesNextTick(.repository("p"), RuntimeFailure("Not a commit ID")), "a real failure is hidden")
     // GH1: a removed task's branch isn't listed at all (it stays in the repository).
     let groups = RepositoryBranchGroups(list, liveTasks: ["t1"])
     try check((groups.own + groups.tasks).map(\.name) == ["main", "topic", "atlas/\(id)"], "a removed task's branch is listed")

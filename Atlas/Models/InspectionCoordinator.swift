@@ -1330,8 +1330,8 @@ final class InspectionCoordinator: ObservableObject {
                     architecture[id] = state
                 }
             }
-        } catch let failure as RuntimeFailure where failure.code == "not_sent" || failure.code == "busy" {
-            finishedAt[key] = nil  // GH1 review: refused for want of a slot (commit and history tabs share it): asked again next tick.
+        } catch let failure as RuntimeFailure where Self.retriesNextTick(key, failure) {
+            finishedAt[key] = nil  // GH1 review: a poll refused for want of a slot, asked again next tick.
         } catch {
             if case .changes(let id) = key { finalRefreshIDs.remove(id) }
             publishError(key, error: error)

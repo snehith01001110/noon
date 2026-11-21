@@ -23,6 +23,19 @@ extension InspectionCoordinator {
                      interval: read ? (untracked && index < 4 ? 3 : 30) : (section?.error == nil ? 0 : 3), now: now)
         }
     }
+    /// GH1 review: a poll (a read asked for again on an interval: Changes, a patch or
+    /// diff, a file, Repository, the map) refused before it ran, for want of one of the
+    /// two slots the commit and history tabs also read on, is asked again at the next
+    /// tick instead of showing "Two repository reads are still pending". Reads asked for
+    /// once (map pages, folders, Go to File, forecasts, footprints) keep their failure,
+    /// callbacks and backoffs: asked again at once, they would spin while the slots stay full.
+    static func retriesNextTick(_ key: InspectionKey, _ failure: RuntimeFailure) -> Bool {
+        guard failure.code == "not_sent" || failure.code == "busy" else { return false }
+        switch key {
+        case .changes, .repository, .graph, .architecture, .diff, .patch, .file, .highlightedFile: return true
+        default: return false
+        }
+    }
     /// What a Changes entry says about its file's patch.
     static func entrySignature(_ file: ChangedFile) -> String {
         [file.status, file.headStatus ?? "", file.indexStatus ?? "", file.worktreeStatus ?? "",
