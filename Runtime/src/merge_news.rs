@@ -185,17 +185,18 @@ pub fn updated(
             .collect::<rusqlite::Result<_>>()?;
         let branch = format!("refs/heads/{}", session.branch);
         for (request, commit, live) in rows {
-            // `merge-base --is-ancestor`: 0 contained, 1 not; anything else
-            // (an unknown commit) counts as not.
-            let contained = reader
-                .run_with(
-                    &["merge-base", "--is-ancestor", &commit, &branch],
-                    4096,
-                    None,
-                    &[],
-                )
-                .map(|(code, _, _)| code == 0)
-                .unwrap_or(false);
+            // `merge-base --is-ancestor`: 0 contained, 1 not; anything else (a
+            // deadline, an unknown commit) leaves the row as it is (OG2 review).
+            let contained = match reader.run_with(
+                &["merge-base", "--is-ancestor", &commit, &branch],
+                4096,
+                None,
+                &[],
+            ) {
+                Ok((0, _, _)) => true,
+                Ok((1, _, _)) => false,
+                _ => continue,
+            };
             let (from, to) = match (live, contained) {
                 (true, true) => ("live_sessions", "took_sessions"),
                 (false, false) => ("took_sessions", "live_sessions"),
