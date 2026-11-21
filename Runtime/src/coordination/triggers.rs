@@ -150,14 +150,17 @@ fn meaning(source: &str, kind: &str, value: &str, file_id: Option<&str>) -> Mean
         // SK2a review: a commit rewrites no file, but an overlay is set right
         // by the listing it used to make.
         ("git_trace2", "git_operation") if value == "commit:finished" => Meaning::Paced,
-        // A merge, rebase, checkout, reset or stash moved many paths.
+        // A merge, rebase, checkout, reset or stash moved many paths; one that
+        // failed may have too (OG3 review: a rebase stopped at a conflict has
+        // rewritten files, and the watcher no longer reports what Git writes).
         ("git_trace2", "git_operation") => {
-            let finished = value.ends_with(":finished");
+            let finished = value.ends_with(":finished") || value.ends_with(":failed");
             let moves = [
                 "merge",
                 "rebase",
                 "checkout",
                 "switch",
+                "restore",
                 "reset",
                 "stash",
                 "pull",

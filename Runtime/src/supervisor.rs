@@ -888,7 +888,7 @@ fn run_owned() -> Result<()> {
                 }
                 Control::GitWriting { until } => {
                     if let Some(observer) = &git_observer {
-                        let left = (until - crate::protocol::now()).clamp(0, 120_000);
+                        let left = (until - crate::protocol::now()).clamp(0, 330_000);
                         observer
                             .writing()
                             .hold_until(Instant::now() + Duration::from_millis(left as u64));

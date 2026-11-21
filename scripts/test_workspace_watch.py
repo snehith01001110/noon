@@ -95,7 +95,20 @@ class WorkspaceWatchTests(unittest.TestCase):
         self.assertEqual((workspace/'src/app.js').read_text(), 'mine\n')
         # Two seconds after the last command, a write is the agent's again.
         self.command(session, 'sed -i.bak s/mine/later/ src/app.js && rm src/app.js.bak')
-        self.wait_event(session, 'workspace_watch', 'edit', 'write', 'src/app.js', after=mine['seq'])
+        later = self.wait_event(session, 'workspace_watch', 'edit', 'write', 'src/app.js', after=mine['seq'])
+        # A merge Git refuses over 200 untracked files it would overwrite: its error
+        # event is past the trace socket's datagram limit, so no exit arrives (OG3
+        # review). The reader finds its process gone: the merge fails (a relist) and
+        # the agent's next write is an edit within seconds, not ten minutes.
+        for n in range(200):
+            (workspace/f'src/wide{n}.js').write_text('mine\n')
+        time.sleep(2)
+        self.command(session, 'git merge -q wide 2>/dev/null; true')
+        self.wait_event(session, 'git_trace2', 'git_operation', 'merge:failed', after=later['seq'])
+        before = self.mark(session)
+        time.sleep(1)
+        (workspace/'src/app.js').write_text('after the refused merge\n')
+        self.wait_event(session, 'workspace_watch', 'edit', 'write', 'src/app.js', after=before)
 
     def test_saves_become_edits_and_repeated_saves_repeat(self):
         session = self.start_shell()

@@ -1062,7 +1062,9 @@ impl Server {
                     Response::new(reply_id, result),
                 ));
             })?;
-        self.own_git_write(&id, 60_000);
+        // The longest a write may take (a commit's hooks: COMMIT_DEADLINE); its end
+        // shortens the hold to the settle.
+        self.own_git_write(&id, 310_000);
         self.git_writes.insert(id, GitWrite { cancel, thread });
         Ok(None)
     }

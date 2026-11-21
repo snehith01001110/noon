@@ -318,7 +318,58 @@ struct TraceReducer {
     /// OG3: which rewriting commands run, for the workspace watcher.
     writing: Arc<crate::git_writing::GitWriting>,
 }
+/// OG3 review: how often the reader looks for commands whose process is gone.
+const REAP_EVERY: Duration = Duration::from_millis(250);
+
+/// The process id Git puts at the end of a Trace2 session id (`…-P<hex>`), of the
+/// innermost process (a child's id follows its parent's after a `/`).
+fn sid_pid(sid: &str) -> Option<i32> {
+    let last = sid.rsplit('/').next()?;
+    let (_, hex) = last.rsplit_once("-P")?;
+    i32::from_str_radix(hex, 16).ok().filter(|pid| *pid > 0)
+}
+
+/// Whether no process has this id (another user's process exists, so counts).
+fn gone(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists; nothing is sent.
+    let failed = unsafe { libc::kill(pid, 0) } == -1;
+    failed && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
 impl TraceReducer {
+    /// OG3 review: a command whose process is gone without its `exit` (killed by a
+    /// signal, its trace target disabled by an event over the socket's datagram
+    /// limit, a completion dropped in a burst) ends now: `<command>:failed` when it
+    /// had started (a moving command relists its worktree), and the workspace
+    /// watcher counts writes again after the settle.
+    fn reap(&mut self) -> Vec<Metadata> {
+        let dead: Vec<String> = self
+            .active
+            .keys()
+            .filter(|sid| sid_pid(sid).is_some_and(gone))
+            .cloned()
+            .collect();
+        let mut out = Vec::new();
+        for sid in dead {
+            let Some(state) = self.active.remove(&sid) else {
+                continue;
+            };
+            if state.started && state.repo == Some(true) && self.binding.check().is_ok() {
+                if let Some(command) = &state.command {
+                    out.push(metadata(
+                        "git_trace2",
+                        "git_operation",
+                        &format!("{command}:failed"),
+                        None,
+                    ));
+                }
+            }
+            self.writing.ended(&sid);
+            self.completed.insert(sid);
+        }
+        out
+    }
+
     fn accept(&mut self, raw: &[u8]) -> Vec<Metadata> {
         if self.disabled {
             return vec![];
@@ -574,23 +625,32 @@ impl Observer {
                     writing: reducer_writing,
                 };
                 let mut buf = [0; PACKET_LIMIT + 1];
+                let mut reaped = Instant::now();
                 while !stop.load(Ordering::Relaxed) {
-                    match socket.recv(&mut buf) {
-                        Ok(n) => {
-                            for event in reducer.accept(&buf[..n]) {
-                                if trace_tx.try_send(event).is_err() {
-                                    pressure.store(true, Ordering::Relaxed);
-                                }
-                            }
-                        }
+                    let events = match socket.recv(&mut buf) {
+                        Ok(n) => reducer.accept(&buf[..n]),
                         Err(e)
                             if matches!(
                                 e.kind(),
                                 std::io::ErrorKind::WouldBlock
                                     | std::io::ErrorKind::TimedOut
                                     | std::io::ErrorKind::Interrupted
-                            ) => {}
+                            ) =>
+                        {
+                            Vec::new()
+                        }
                         Err(_) => break,
+                    };
+                    let events = if reaped.elapsed() >= REAP_EVERY && !reducer.disabled {
+                        reaped = Instant::now();
+                        events.into_iter().chain(reducer.reap()).collect()
+                    } else {
+                        events
+                    };
+                    for event in events {
+                        if trace_tx.try_send(event).is_err() {
+                            pressure.store(true, Ordering::Relaxed);
+                        }
                     }
                 }
             }));
@@ -1127,6 +1187,67 @@ mod tests {
             send(&mut r, "atlas-owner/a", "exit", json!({"code":0}))[0].value,
             "add:finished"
         );
+    }
+    #[test]
+    fn a_command_whose_process_is_gone_without_its_exit_ends_and_fails() {
+        let (_dir, binding) = fixture();
+        let root = binding.root.clone();
+        let mut r = reducer(binding);
+        let writing = Arc::clone(&r.writing);
+        // A process that has ended: its id is free (a reuse within the test is
+        // vanishingly unlikely).
+        let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        let alive = std::process::id();
+        for (sid, command) in [
+            (
+                format!("atlas-owner/20261121T000000.000000Z-H00000000-P{pid:08x}"),
+                "merge",
+            ),
+            (
+                format!("atlas-owner/20261121T000000.000000Z-H00000000-P{alive:08x}"),
+                "checkout",
+            ),
+        ] {
+            send(&mut r, &sid, "version", json!({"evt":"4"}));
+            send(&mut r, &sid, "cmd_name", json!({"name":command}));
+            let git_dir = r.binding.git_dir.clone();
+            send(
+                &mut r,
+                &sid,
+                "def_param",
+                json!({"scope":"command","param":"GIT_DIR","value":git_dir}),
+            );
+            send(
+                &mut r,
+                &sid,
+                "def_param",
+                json!({"scope":"command","param":"GIT_TRACE2_ENV_VARS","value":TRACE_ENV_VARS}),
+            );
+            assert_eq!(
+                send(&mut r, &sid, "def_repo", json!({"repo":1,"worktree":root}))[0].value,
+                format!("{command}:started")
+            );
+        }
+        assert!(writing.writing(Instant::now()));
+        let reaped = r.reap();
+        assert_eq!(
+            reaped.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(),
+            ["merge:failed"]
+        );
+        // The live one still counts; once it exits, the settle is all that is left.
+        assert!(writing.writing(Instant::now()));
+        let live = format!("atlas-owner/20261121T000000.000000Z-H00000000-P{alive:08x}");
+        send(&mut r, &live, "exit", json!({"code":0}));
+        assert!(!writing
+            .writing(Instant::now() + crate::git_writing::settle() + Duration::from_millis(1)));
+        assert!(r.reap().is_empty());
+        assert_eq!(
+            sid_pid("a/b/20261121T000000.000000Z-Hff-P0000002a"),
+            Some(42)
+        );
+        assert_eq!(sid_pid("atlas-owner/no-pid"), None);
     }
     #[test]
     fn trace_input_tracking_and_lifetime_bounds_fail_advisory() {
