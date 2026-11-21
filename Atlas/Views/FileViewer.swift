@@ -128,7 +128,8 @@ struct FileTextEditor: NSViewRepresentable {
         let document = self.document
         scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
                       selection: document.selection, onScroll: onScroll,
-                      onSelection: { [weak document] in document?.selection = $0 }, reveal: reveal)
+                      onSelection: { [weak document] in document?.selection = $0 }, reveal: document.pendingReveal,
+                      onRevealed: { [weak document] in document?.revealed($0) })
     }
     static func dismantleNSView(_ scroll: FileTextScrollView, coordinator: ()) {
         scroll.savePosition()
@@ -632,14 +633,14 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// the position and selection. Font and wrapping changes are attribute changes.
     func attach(document next: TextBuffer, editable: Bool, fontSize: CGFloat, wraps: Bool, position: CGPoint,
                 selection: NSRange, onScroll: @escaping (CGPoint) -> Void, onSelection: @escaping (NSRange) -> Void,
-                reveal: DocumentModel.Reveal? = nil) {
+                reveal: DocumentModel.Reveal? = nil, onRevealed: (Int) -> Void = { _ in }) {
         self.onScroll = onScroll; self.onSelection = onSelection
         textView.highlightedLines = [:]
         if wraps != self.wraps { setWraps(wraps) }
         if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
         let switching = buffer !== next
         if switching { use(next) }
-        let revealing = reveal.map { $0.serial != next.revealedSerial } ?? false
+        let revealing = reveal != nil
         guard switching || revealing || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
         // Never while an input method composes: its marked text lives in the storage.
         guard switching || !textView.hasMarkedText() else { return }
@@ -663,7 +664,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             rebuildCount += 1
         }
         if revealing, let reveal {
-            next.revealedSerial = reveal.serial
+            onRevealed(reveal.serial)
             if let range = FileSearchLocation.range(in: next.storage.string as NSString, line: reveal.line, bytes: reveal.bytes) {
                 textView.setSelectedRange(range)
                 onSelection(range)

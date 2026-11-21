@@ -334,7 +334,7 @@ struct DocumentEditorBody: View {
                 if content.kind == .text, let buffer = document.buffer {
                     FileTextEditor(document: document, buffer: buffer, generation: document.generation, editable: document.canEdit,
                                    fontSize: fontSize, wraps: wraps, position: position, onScroll: onScroll,
-                                   reveal: document.revealRequest)
+                                   reveal: document.pendingReveal)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     FileContentView(content: content, fontSize: fontSize, wraps: wraps, position: position, onScroll: onScroll,

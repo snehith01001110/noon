@@ -33,9 +33,6 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     private(set) var changeCount = 0
     /// Bumped each time the whole text is replaced (`load`).
     private(set) var generation = 0
-    /// FF1: the last search result shown in this text (`DocumentModel.Reveal.serial`),
-    /// kept with the document so a tab shown again doesn't jump back to it.
-    var revealedSerial = 0
     /// What Return types: the file's own line break (ED1 keeps CRLF files CRLF).
     var lineEnding = "\n"
     private(set) var font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -212,10 +209,17 @@ final class DocumentModel: ObservableObject {
     }
     @Published private(set) var revealRequest: Reveal?
     private static var reveals = 0
+    /// The last one a view showed: kept here, not with the text, so a tab shown again
+    /// (its buffer rebuilt after `release`, too) never jumps back to it.
+    private var revealedSerial = 0
     func show(line: Int, bytes: Range<Int>) {
         Self.reveals += 1
         revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals)
     }
+    /// The request no view has shown yet.
+    var pendingReveal: Reveal? { revealRequest.flatMap { $0.serial == revealedSerial ? nil : $0 } }
+    /// A view showed it (not published: views call this while they update).
+    func revealed(_ serial: Int) { revealedSerial = max(revealedSerial, serial) }
     private var cleanChangeCount = 0
     /// Reads observed before this (the runtime's clock) are older than what is shown.
     private var observedFloor: Int64 = .min

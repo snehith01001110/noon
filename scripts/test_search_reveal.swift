@@ -33,7 +33,7 @@ private func check(_ value: Bool, _ message: @autoclosure () -> String) throws {
     let host = window(scroll)
     scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero,
                   selection: model.selection, onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 },
-                  reveal: model.revealRequest)
+                  reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
     settle(scroll)
     return (scroll, host)
 }
@@ -82,10 +82,21 @@ private func check(_ value: Bool, _ message: @autoclosure () -> String) throws {
     model.show(line: 1, bytes: 0..<4)
     again.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero,
                  selection: model.selection, onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 },
-                 reveal: model.revealRequest)
+                 reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
     settle(again)
     try check(selected(again) == "line", "a newer result wasn't shown: \(selected(again))")
+    again.textView.setSelectedRange(NSRange(location: 2, length: 0))
     again.detach(); againHost.close()
+
+    // Past the eight recent files a clean document's text is released, then read again
+    // when its tab comes back: still no jump (the review of 467ba0b1).
+    model.release()
+    try check(model.buffer == nil, "the clean document kept its text")
+    model.load(read)
+    let (reread, rereadHost) = show(model)
+    try check(reread.textView.selectedRange() == NSRange(location: 2, length: 0),
+              "the text read again jumped back to the match: \(reread.textView.selectedRange())")
+    reread.detach(); rereadHost.close()
 
     // CRLF: the line's "\r" isn't counted; the match is the text the runtime matched.
     let crlf = "first\r\nsecond needle\r\n"
