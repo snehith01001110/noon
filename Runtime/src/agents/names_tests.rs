@@ -53,6 +53,7 @@ fn a_path_cant_start_a_line() {
             with: with.clone(),
         }],
         conflicts: vec![],
+        merged: vec![],
         known: Known::default(),
         as_of: 0,
         behind: None,

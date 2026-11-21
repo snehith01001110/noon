@@ -19,6 +19,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod merges;
+pub use merges::Merged;
+
 /// Other tasks listed at most (the rest are counted).
 pub const MAX_OTHERS: usize = 8;
 /// A task's title: its first line, at most this many characters.
@@ -273,6 +276,9 @@ pub struct Delta {
     pub shared: Vec<NewlyShared>,
     /// Pairs whose forecast turned to conflicts.
     pub conflicts: Vec<TaskRef>,
+    /// PA1: merges this task's copy predates that it wasn't told about yet
+    /// (filled by the hook, which remembers what it told).
+    pub merged: Vec<Merged>,
     pub known: Known,
     pub as_of: i64,
     pub behind: Option<String>,
@@ -286,6 +292,7 @@ impl Delta {
             && self.ended.is_empty()
             && self.shared.is_empty()
             && self.conflicts.is_empty()
+            && self.merged.is_empty()
     }
 }
 
@@ -1036,6 +1043,7 @@ impl Facts {
             ended,
             shared: newly,
             conflicts,
+            merged: Vec::new(),
             known,
             as_of: shared.as_of,
             behind: shared.behind,

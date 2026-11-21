@@ -963,7 +963,9 @@ impl Server {
             let tx = self.tx.clone();
             self.merging = true;
             std::thread::spawn(move || {
+                let news = crate::merge_news::Pending::of(&job);
                 crate::merge::run(job, crate::merge::DEADLINE);
+                crate::merge_news::record(news);
                 let _ = tx.send(Message::Merged);
             });
         }

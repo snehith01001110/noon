@@ -285,6 +285,17 @@ moments, and nothing otherwise:
   600 characters.
 - **A prompt:** what changed since the agent was last told (a task started
   or ended, a file newly shared, a forecast turned to conflicts), or nothing.
+  **A merge** (PA1): when a task is merged into the project's branch, each
+  task that was running then (its copy predates the merge) is told once, at
+  its next prompt, which of its files the merge touched (files it changed,
+  files its changes import, files that import them; three named) and the
+  command that shows the change (`git diff HEAD...<branch> -- <path>`),
+  said as final and not its to change; a merge that touched none of its
+  work is one short sentence. It is never told to merge or rebase, and its
+  copy is left alone. Reading or editing a file a merge changed gets one
+  note per file per merge. `noon_status` lists such merges, `noon_file`
+  leads with one. Measured (release, 10 tasks × 5,000 files, a 2,000-file
+  merge): read 2.6 ms, edit 1.3 ms, prompt 8.0 ms, brief 24 ms at p95.
 - **A read** (Claude's Read, Grep, Glob; both agents' plainly read shell
   commands) and **an edit about to happen** (Claude's Edit, Write,
   MultiEdit; a Codex patch, through its `apply_patch` or a shell command

@@ -19,6 +19,7 @@ pub mod index_main;
 pub mod indexer;
 mod languages;
 pub mod live;
+pub mod merge_touch;
 pub mod overlay;
 pub mod query;
 pub mod store;

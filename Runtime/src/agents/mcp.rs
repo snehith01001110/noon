@@ -365,6 +365,20 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             let others = facts.others()?;
             let shared = facts.shared()?;
             let mut answer = text::status(&own, &others, &shared, full, now);
+            // PA1: the merges this task's copy predates, each one line.
+            let limit = if full {
+                text::STATUS_FULL
+            } else {
+                text::STATUS_CONCISE
+            };
+            for line in text::merged_status(&facts.merges()?, now) {
+                let line = text::one(&line);
+                if answer.chars().count() + 2 + line.chars().count() > limit {
+                    break;
+                }
+                answer.push_str("\n\n");
+                answer.push_str(&line);
+            }
             // XP10: then each copy's project, briefly (its other tasks), naming
             // at most 8 tasks in all; past that, a count.
             let mut named = others
@@ -430,7 +444,29 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             }
             answer
         }
-        Ask::File { path, copy: None } => text::file(&facts.file(&path)?, now),
+        Ask::File { path, copy: None } => {
+            let mut answer = text::file(&facts.file(&path)?, now);
+            // PA1: a merge that changed this file after the copy was made.
+            if let Some(merged) = facts
+                .merged_files()?
+                .iter()
+                .rev()
+                .find(|m| m.all.contains(&path))
+            {
+                let note = text::one(&text::merge_note(merged, &path, now));
+                // The note first; the rest of the answer as fits FILE_REPLY.
+                let room = text::FILE_REPLY.saturating_sub(note.chars().count() + 2);
+                if answer.chars().count() > room {
+                    answer = answer
+                        .chars()
+                        .take(room.saturating_sub(1))
+                        .collect::<String>()
+                        + "…";
+                }
+                answer = format!("{note}\n\n{answer}");
+            }
+            answer
+        }
         Ask::File {
             path,
             copy: Some((project, session)),

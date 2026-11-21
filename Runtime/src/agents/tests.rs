@@ -227,7 +227,7 @@ fn the_read_only_opener_refuses_what_isn_t_a_database() {
 /// The bars' store: 20,000 base files in 20 systems, each importing two
 /// others; ten live tasks each changing 5,000 files (overlapping their
 /// neighbours'), with their own edges; this task changing 100.
-fn large(data: &Path) -> Database {
+pub(super) fn large(data: &Path) -> Database {
     use crate::codegraph::store::{
         BaseMeta, Confidence, Edge, EdgeKind, FileRow, FileStatus, OverlayRow, OverlayStatus,
         SessionRow, Status, Store, Target,
@@ -950,6 +950,7 @@ fn a_delta_says_each_change_and_nothing_when_nothing_changed() {
         ended: vec![],
         shared: vec![],
         conflicts: vec![],
+        merged: vec![],
         known: Known::default(),
         as_of: 0,
         behind: None,
@@ -963,6 +964,7 @@ fn a_delta_says_each_change_and_nothing_when_nothing_changed() {
             with: task("b", "Agent 3", "Claude Code", "Add the cache"),
         }],
         conflicts: vec![task("a", "Agent 2", "Codex", "y")],
+        merged: vec![],
         known: Known::default(),
         as_of: 0,
         behind: None,
@@ -1437,58 +1439,6 @@ fn a_hook_past_its_deadline_or_failing_says_nothing() {
         &context
     )
     .is_some());
-}
-
-#[test]
-#[ignore]
-fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
-    // AC2's bar (a hook adds at most 30 ms at p95), release build:
-    // `cargo test --release -- --ignored bench_hooks --nocapture`.
-    let dir = tempfile::tempdir().unwrap();
-    let _writer = large(dir.path());
-    let folder = dir.path().join("hooks");
-    std::fs::create_dir(&folder).unwrap();
-    let context = Context {
-        data: dir.path().to_path_buf(),
-        project: "p".into(),
-        session: "me".into(),
-        folder,
-        tools: true,
-    };
-    let p95 = |event: &str, moment: Moment| {
-        let mut runs: Vec<std::time::Duration> = (0..40)
-            .map(|n| {
-                let now = 100_000_000 + n as i64 * hooks::REPEAT_MS; // every note is due again
-                let started = std::time::Instant::now();
-                let reply = told_answer(event, moment.clone(), &context, started, now).unwrap();
-                let took = started.elapsed();
-                assert!(
-                    matches!(moment, Moment::Prompt) || reply.is_some(),
-                    "{event} said nothing"
-                );
-                took
-            })
-            .collect();
-        runs.sort();
-        runs[runs.len() * 95 / 100 - 1]
-    };
-    let read = p95(
-        "PostToolUse",
-        Moment::Read(vec!["src/s01/f00001.ts".into()]),
-    );
-    let edit = p95(
-        "PreToolUse",
-        Moment::Edit(vec!["src/s02/f01502.ts".into(), "src/s03/f03003.ts".into()]),
-    );
-    let prompt = p95("UserPromptSubmit", Moment::Prompt);
-    let start = p95("SessionStart", Moment::Start);
-    eprintln!("hook p95 of 40 (facts opened each call): read {read:?}, edit {edit:?}, prompt {prompt:?}, start {start:?}");
-    for (what, took) in [("read", read), ("edit", edit), ("prompt", prompt)] {
-        assert!(
-            took.as_secs_f64() * 1000.0 <= 30.0,
-            "{what} {took:?} past 30 ms"
-        );
-    }
 }
 
 // AC3: the MCP server.

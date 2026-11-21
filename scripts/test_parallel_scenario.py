@@ -246,6 +246,10 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
             if timing != 'merge-during':
                 merged = self.merge(a)
                 self.finished(a)
+            # B's new file is in its change list before its next prompt (the
+            # code graph's overlay follows a write within seconds).
+            self.until(lambda: any(f[0] == 'shop/receipt.py' for f in self.files(b['record'])),
+                       "B's change listed", 30)
             self.prompt(b)
         # B's turn ends (its Stop hook), so Noon lets the task be committed.
         self.hook(b['record'], b['endpoint'], b['env'], {'hook_event_name': 'Stop', 'stop_hook_active': False,
@@ -269,24 +273,79 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
         printed = [t['text'] for t in result['told'] if t['text']]
         self.assertEqual(sorted(a['text'] for a in result['advice']), sorted(printed), result)
 
+    def test_merge_news_is_told_once_and_noted_once(self):
+        """PA1: B changed a file A's merge changed (catalog.py): its prompt
+        names it, once; a read of a merged file gets the note once; a task
+        started after the merge, and one that ended without merging, are told
+        as before."""
+        b = self.stand_in_b('Sort the catalog')
+        a = self.start_shell()
+        self.start(b)
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        fixture.write(b['workspace'], {'shop/catalog.py': fixture.CATALOG.replace(
+            'return [label(i) for i in items]', 'return sorted(label(i) for i in items)')})
+        self.until(lambda: self.listed(b, a), "A's change listed", 30)
+        self.until(lambda: any(f[0] == 'shop/catalog.py' for f in self.files(b['record'])), "B's change listed", 30)
+        stopped = self.start_shell()
+        self.until(lambda: self.state(stopped['id'])['state'] == 'running', 'the third task', 20)
+        self.prompt(b)
+        self.commit(a, 'A')
+        self.merge(a)
+        self.finished(a)
+        self.finished(stopped)
+        prompt = self.prompt(b)
+        self.assertRegex(prompt, r'^Noon: “.*” was merged into main\. It changed 1 file you changed '
+                                 r'\(shop/catalog\.py\) and 1 file your changes import \(shop/text\.py\)\. '
+                                 r'.*-- shop/catalog\.py shows the change')
+        # The task that ended without merging is still said to have ended.
+        self.assertRegex(prompt, r'Noon: “.*” ended\.$')
+        self.assertEqual(self.prompt(b), '', 'told once')
+        note = self.read(b, 'shop/cart.py')
+        self.assertRegex(note, r'^Noon: main changed this file after your copy was made \(“.*”, merged '
+                               r'.*\); your copy has the old version\. git diff HEAD\.\.\.main -- shop/cart\.py')
+        self.assertEqual(self.read(b, 'shop/cart.py'), '', 'noted once')
+        self.assertEqual(self.read(b, 'shop/__init__.py'), '', 'a file the merge didn\'t change')
+        # A task started after the merge has the merged files: told nothing.
+        c = self.stand_in_b('Later task')
+        self.start(c)
+        self.assertEqual(self.prompt(c), '')
+        self.assertEqual(self.read(c, 'shop/cart.py'), '')
+
     def check_together(self, result):
         # Briefed before A changed anything: "no changes listed yet".
         self.assertIn('no changes listed yet', self.told(result, 'start'))
         self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        # PA1: B's next prompt says A was merged, that B's changes import the
+        # merged helper, and how to see the change; A isn't also "ended".
+        prompt = self.told(result, 'prompt')
+        self.assertRegex(prompt, r'^Noon: “.*” was merged into main\. It changed 1 file your changes import '
+                                 r'\(shop/text\.py\)\. .*git diff HEAD\.\.\.main -- shop/text\.py')
+        self.assertNotIn('ended', prompt)
         self.assertTrue(result['score']['interference'], result['score'])
 
     def check_staggered(self, result):
         self.assertRegex(self.told(result, 'start'), r'1 other task runs')
         self.assertNotIn('no changes listed yet', self.told(result, 'start'))
         self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        # PA1: B's next prompt says A was merged, that B's changes import the
+        # merged helper, and how to see the change; A isn't also "ended".
+        prompt = self.told(result, 'prompt')
+        self.assertRegex(prompt, r'^Noon: “.*” was merged into main\. It changed 1 file your changes import '
+                                 r'\(shop/text\.py\)\. .*git diff HEAD\.\.\.main -- shop/text\.py')
+        self.assertNotIn('ended', prompt)
         self.assertTrue(result['score']['interference'], result['score'])
 
     def check_merge_during(self, result):
         self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
-        # Today (before PA1): after A is merged, B's edit of a caller gets
-        # nothing, and its next prompt says only that A ended.
+        # B's edit of its new file gets nothing (the merge didn't change it;
+        # PA2 brings the news to this tool call).
         self.assertEqual(self.told(result, 'edit shop/receipt.py'), '')
-        self.assertRegex(self.told(result, 'prompt'), r'^Noon: .* ended\.$')
+        # PA1: B's next prompt says A was merged, that B's changes import the
+        # merged helper, and how to see the change; A isn't also "ended".
+        prompt = self.told(result, 'prompt')
+        self.assertRegex(prompt, r'^Noon: “.*” was merged into main\. It changed 1 file your changes import '
+                                 r'\(shop/text\.py\)\. .*git diff HEAD\.\.\.main -- shop/text\.py')
+        self.assertNotIn('ended', prompt)
         self.assertTrue(result['score']['interference'], result['score'])
 
     def check_after(self, result):

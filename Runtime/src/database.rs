@@ -262,6 +262,7 @@ impl Database {
             tx.commit()?;
         }
         crate::merge::migrate(&conn)?;
+        crate::merge_news::migrate(&conn)?;
         // Derived data: a failure leaves the touches as they were, never the
         // database unopened (the transaction rolls back).
         if let Err(error) = crate::presence::catch_up(&conn) {

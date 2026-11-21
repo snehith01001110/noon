@@ -126,6 +126,11 @@ pub struct Told {
     pub known_at: i64,
     #[serde(default)]
     pub notes: BTreeMap<String, Noted>,
+    /// PA1: the merges told about at a prompt (their request ids) and each
+    /// file noted for one (`request:path`); kept, unlike `notes`, so a merge
+    /// is told once.
+    #[serde(default)]
+    pub merge_told: std::collections::BTreeSet<String>,
 }
 
 impl Told {
@@ -136,6 +141,7 @@ impl Told {
             self.known_at = other.known_at;
         }
         self.brief_at = self.brief_at.max(other.brief_at);
+        self.merge_told.extend(other.merge_told);
         for (path, noted) in other.notes {
             match self.notes.get(&path) {
                 Some(mine) if mine.at >= noted.at => {}
@@ -252,9 +258,19 @@ pub fn answer(
             }
         }
         Moment::Prompt => {
-            let delta = facts.since(&told.known)?;
+            let mut delta = facts.since(&told.known)?;
             told.known = delta.known.clone();
             told.known_at = now;
+            // PA1: each merge this copy predates, told once.
+            late(started)?;
+            delta.merged = facts
+                .merges()?
+                .into_iter()
+                .filter(|m| !told.merge_told.contains(&m.request))
+                .collect();
+            for merged in &delta.merged {
+                told.merge_told.insert(merged.request.clone());
+            }
             if let Some(text) = text::delta(&delta) {
                 advice.push(Advice {
                     kind: "delta",
@@ -635,11 +651,29 @@ fn notes(
     started: Instant,
     now: i64,
 ) -> anyhow::Result<()> {
+    // PA1: a file a merge changed after this copy was made, once per file
+    // per merge (the task's own project only: a copy's merges are its own).
+    let merges = if prefix.is_empty() && !paths.is_empty() {
+        facts.merged_files()?
+    } else {
+        Vec::new()
+    };
     for path in paths.iter().take(MAX_PATHS) {
         if advice.len() >= MAX_NOTES {
             break;
         }
         late(started)?;
+        if let Some(merged) = merges.iter().rev().find(|m| {
+            m.all.contains(path) && !told.merge_told.contains(&format!("{}:{path}", m.request))
+        }) {
+            told.merge_told.insert(format!("{}:{path}", merged.request));
+            advice.push(Advice {
+                kind: "note",
+                path: Some(path.clone()),
+                text: text::merge_note(merged, path, now),
+            });
+            continue;
+        }
         let key = format!("{prefix}{path}");
         let file = facts.file(path)?;
         let mut touches: Vec<Touch> = file

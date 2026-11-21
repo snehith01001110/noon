@@ -66,6 +66,7 @@ mod lfs;
 mod login_env;
 mod merge;
 mod merge_name;
+mod merge_news;
 mod output_ring;
 mod outside;
 mod stop_tree;

@@ -2,7 +2,7 @@
 //! agents named as the user sees them, each text bounded. Golden-tested in
 //! `agents::tests`.
 
-use super::facts::{Delta, Others, Shared, TaskRef};
+use super::facts::{Delta, Merged, Others, Shared, TaskRef};
 
 /// A brief (session start, resume, compaction) is at most this long.
 pub const BRIEF_CHARS: usize = 600;
@@ -197,10 +197,17 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
 /// nothing changed.
 pub fn delta(delta: &Delta) -> Option<String> {
     let mut sentences = Vec::new();
+    // PA1: a merge first, the newest last; a merged task isn't also "ended".
+    for merged in &delta.merged {
+        sentences.push(self::merged(merged));
+    }
     for task in &delta.started {
         sentences.push(format!("Noon: {} started.", who(task)));
     }
     for task in &delta.ended {
+        if delta.merged.iter().any(|m| m.task.session == task.session) {
+            continue;
+        }
         sentences.push(format!("Noon: {} ended.", task.name));
     }
     for shared in &delta.shared {
@@ -217,6 +224,164 @@ pub fn delta(delta: &Delta) -> Option<String> {
     }
     let text = fit(sentences, DELTA_CHARS);
     (!text.is_empty()).then_some(text)
+}
+
+/// PA1: at most this many of the merged files are named in one sentence.
+const MERGED_NAMED: usize = 3;
+
+/// "2 files you changed (a.py, b.py)": a group of the merged files, naming
+/// what is left of `named`.
+fn group(paths: &[String], one: &str, many: &str, named: &mut usize) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    let shown: Vec<&str> = paths.iter().take(*named).map(String::as_str).collect();
+    *named -= shown.len();
+    let what = if paths.len() == 1 { one } else { many };
+    Some(if shown.is_empty() {
+        format!("{} {what}", paths.len())
+    } else {
+        format!("{} {what} ({})", paths.len(), shown.join(", "))
+    })
+}
+
+/// PA1: a prompt's sentence for a merge this task's copy predates: which of
+/// its files the merge touched and how to see the change, said as final and
+/// not this task's to change (the research: describe a finished change and
+/// who owns it; never present it as another agent's attempt, never ask to
+/// merge or rebase). Within `DELTA_CHARS`: the files' names go first.
+pub fn merged(merged: &Merged) -> String {
+    if !merged.touches() {
+        let text = format!(
+            "Noon: {} was merged into {}; nothing you changed or import.",
+            merged.task.name, merged.branch
+        );
+        return text.chars().take(DELTA_CHARS).collect();
+    }
+    let head = format!(
+        "Noon: {} was merged into {}.",
+        merged.task.name, merged.branch
+    );
+    let first = merged
+        .changed
+        .iter()
+        .chain(&merged.imports)
+        .chain(&merged.imported_by)
+        .next()
+        .cloned()
+        .unwrap_or_default();
+    let tail = format!(
+        "Your copy still has the old versions; git diff HEAD...{} -- {first} shows the change. \
+         It is final: fit your work to it and leave those lines as they are.",
+        merged.branch
+    );
+    for named in [MERGED_NAMED, 1, 0] {
+        let mut left = named;
+        let parts: Vec<String> = [
+            group(
+                &merged.changed,
+                "file you changed",
+                "files you changed",
+                &mut left,
+            ),
+            group(
+                &merged.imports,
+                "file your changes import",
+                "files your changes import",
+                &mut left,
+            ),
+            group(
+                &merged.imported_by,
+                "file that imports your changes",
+                "files that import your changes",
+                &mut left,
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let text = format!("{head} It changed {}. {tail}", and_list(&parts));
+        if text.chars().count() <= DELTA_CHARS {
+            return text;
+        }
+    }
+    // Long names or paths: the command without its path, then cut. Always
+    // within `DELTA_CHARS`, or `fit` would drop the merge altogether.
+    let text = format!(
+        "{head} It changed files your work uses. Your copy still has the old versions; \
+         git diff HEAD...{} shows the change. It is final: fit your work to it.",
+        merged.branch
+    );
+    if text.chars().count() <= DELTA_CHARS {
+        return text;
+    }
+    text.chars().take(DELTA_CHARS - 1).collect::<String>() + "…"
+}
+
+/// "a, b and c".
+fn and_list(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// PA1: the note on reading or editing a file a merge changed after this
+/// task's copy was made, once per file per merge.
+pub fn merge_note(merged: &Merged, path: &str, now: i64) -> String {
+    let text = format!(
+        "Noon: {} changed this file after your copy was made ({}, merged {}); your copy has the old version. \
+         git diff HEAD...{} -- {path} shows it. It is final: don't redo or undo it.",
+        merged.branch,
+        merged.task.name,
+        ago(now, merged.at),
+        merged.branch
+    );
+    if text.chars().count() <= NOTE_CHARS {
+        return text;
+    }
+    let text = format!(
+        "Noon: {} changed this file after your copy was made; your copy has the old version. \
+         git diff HEAD...{} shows it. It is final: don't redo or undo it.",
+        merged.branch, merged.branch
+    );
+    if text.chars().count() <= NOTE_CHARS {
+        return text;
+    }
+    text.chars().take(NOTE_CHARS - 1).collect::<String>() + "…"
+}
+
+/// PA1: `noon_status`'s lines for the merges this task's copy predates.
+pub fn merged_status(merges: &[Merged], now: i64) -> Vec<String> {
+    merges
+        .iter()
+        .map(|m| {
+            let mut named = MERGED_NAMED;
+            let parts: Vec<String> = [
+                group(&m.changed, "you changed", "you changed", &mut named),
+                group(&m.imports, "your changes import", "your changes import", &mut named),
+                group(&m.imported_by, "import your changes", "import your changes", &mut named),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            format!(
+                "Merged into {} since your copy was made: {} ({}), {} {}{}; git diff HEAD...{} shows it.",
+                m.branch,
+                m.task.name,
+                ago(now, m.at),
+                m.files,
+                if m.files == 1 { "file" } else { "files" },
+                if parts.is_empty() {
+                    ", none of yours".to_owned()
+                } else {
+                    format!(": {}", and_list(&parts))
+                },
+                m.branch
+            )
+        })
+        .collect()
 }
 
 /// What another task did with a file, for the note.
