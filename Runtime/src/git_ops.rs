@@ -342,16 +342,22 @@ pub fn run(job: Job) -> Result<Value> {
                 &job.cancel,
             )?;
             if reply["result"] == "ok" {
-                crate::merge_news::updated(&job.database, &job.session, &reader);
-                if let Some(commit) = reply["commit"].as_str() {
-                    crate::merge_news::arrived(
-                        &job.database,
-                        &job.session,
-                        &reader,
-                        &request.expected_head,
-                        commit,
-                        &request.target_ref,
-                    );
+                // A reader of its own: the update's may have spent its deadline.
+                match GitReader::until(&root, Instant::now() + Duration::from_secs(READ_SECONDS)) {
+                    Ok(after) => {
+                        crate::merge_news::updated(&job.database, &job.session, &after);
+                        if let Some(commit) = reply["commit"].as_str() {
+                            crate::merge_news::arrived(
+                                &job.database,
+                                &job.session,
+                                &after,
+                                &request.expected_head,
+                                commit,
+                                &request.target_ref,
+                            );
+                        }
+                    }
+                    Err(error) => diag!("merge news after an update: {error:#}"),
                 }
             }
             Ok(reply)

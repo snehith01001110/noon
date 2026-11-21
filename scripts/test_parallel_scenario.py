@@ -339,6 +339,41 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
         self.assertEqual(self.prompt(b), '', 'told once')
         self.assertEqual(self.read(b, 'shop/cart.py'), '')
 
+    def test_two_updates_before_the_next_step_are_told_together(self):
+        """PA7 review: B updated twice before its next step hears every file
+        both updates brought."""
+        b = self.stand_in_b('Receipt')
+        a = self.start_shell()
+        self.start(b)
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        fixture.write(b['workspace'], fixture.b_files())
+        self.until(lambda: any(f[0] == 'shop/receipt.py' for f in self.files(b['record'])), "B's change listed", 30)
+        self.commit(a, 'A')
+        self.merge(a)
+        self.finished(a)
+        self.hook(b['record'], b['endpoint'], b['env'], {'hook_event_name': 'Stop', 'stop_hook_active': False,
+                                                         'cwd': str(b['workspace'])})
+        self.until(lambda: self.state(b['record']['id']).get('agent_state') != 'working', "B's turn ended", 10)
+        head = self.commit(b['record'], 'B')
+
+        def update(head):
+            tip = self.git('rev-parse', 'main')
+            done = self.client.call('session.git.update', {'id': b['record']['id'], 'target_ref': 'refs/heads/main',
+                                                           'expected_target': tip, 'expected_head': head}, timeout=60)
+            self.assertEqual(done.get('result'), 'ok', done)
+            return done['commit']
+
+        head = update(head)
+        c = self.start_shell()
+        fixture.write(c['workspace'], {'shop/extra.py': 'EXTRA = 1\n'})
+        self.commit(c, 'C')
+        self.merge(c)
+        self.finished(c)
+        update(head)
+        prompt = self.prompt(b)
+        self.assertRegex(prompt, r'^Noon: the user merged main into your branch\. 5 files changed under you '
+                                 r'\(shop/cart\.py, shop/catalog\.py, shop/extra\.py, …\)')
+
     def check_together(self, result):
         # Briefed before A changed anything: "no changes listed yet".
         self.assertIn('no changes listed yet', self.told(result, 'start'))

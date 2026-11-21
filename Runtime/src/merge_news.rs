@@ -206,6 +206,10 @@ pub fn updated(
     }
 }
 
+/// PA7: updates this close together are told as one (an idle stretch in
+/// which the project's branch moved twice).
+const CHAIN_MS: i64 = 30 * 60 * 1000;
+
 /// PA7: after "Update from …" succeeded, which files arrived in the task's
 /// branch (its old head against the new merge commit), kept in `metadata` as
 /// `update_news:<session>` (`{id, at, branch, paths}`, the newest update
@@ -219,27 +223,47 @@ pub fn arrived(
     target_ref: &str,
 ) {
     let run = || -> Result<()> {
+        let conn = Connection::open(database)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let key = format!("update_news:{}", session.id);
+        // Updates in a row (this one starts where the last ended): one news
+        // from the first one's start, so no update's files are lost. The
+        // agent may then hear the earlier files again, never miss them.
+        let earlier: Option<String> = conn
+            .query_row("SELECT value FROM metadata WHERE key=?1", [&key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let earlier: serde_json::Value = earlier
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
+        let recent = earlier["at"]
+            .as_i64()
+            .is_some_and(|at| crate::protocol::now() - at < CHAIN_MS);
+        let from = match (earlier["id"].as_str(), earlier["from"].as_str()) {
+            (Some(id), Some(from)) if id == old_head && recent => from.to_owned(),
+            _ => old_head.to_owned(),
+        };
         let raw = reader.bytes(&[
             "diff-tree",
             "-r",
             "--no-renames",
             "--name-status",
             "-z",
-            old_head,
+            &from,
             new_head,
         ])?;
         let news = serde_json::json!({
             "id": new_head,
+            "from": from,
             "at": crate::protocol::now(),
             "branch": target_ref.strip_prefix("refs/heads/").unwrap_or(target_ref),
             "paths": parse(&raw),
         });
-        let conn = Connection::open(database)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute(
             "INSERT INTO metadata(key,value) VALUES(?1,?2)
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![format!("update_news:{}", session.id), news.to_string()],
+            params![key, news.to_string()],
         )?;
         Ok(())
     };
