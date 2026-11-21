@@ -315,6 +315,8 @@ struct TraceReducer {
     active: BTreeMap<String, CommandState>,
     completed: BTreeSet<String>,
     disabled: bool,
+    /// OG3: which rewriting commands run, for the workspace watcher.
+    writing: Arc<crate::git_writing::GitWriting>,
 }
 impl TraceReducer {
     fn accept(&mut self, raw: &[u8]) -> Vec<Metadata> {
@@ -325,6 +327,7 @@ impl TraceReducer {
             // A discarded packet may contain a repository-redirection veto.
             self.disabled = true;
             self.active.clear();
+            self.writing.clear();
             return vec![metadata("git_trace2", "observer_gap", "packet_limit", None)];
         }
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(raw) else {
@@ -351,6 +354,7 @@ impl TraceReducer {
             if self.active.len() >= TRACKING_LIMIT || self.completed.len() >= COMPLETED_LIMIT {
                 self.disabled = true;
                 self.active.clear();
+                self.writing.clear();
                 return vec![metadata(
                     "git_trace2",
                     "observer_gap",
@@ -422,6 +426,7 @@ impl TraceReducer {
         if !state.started && state.repo == Some(true) && state.environment_verified {
             if let Some(command) = &state.command {
                 state.started = true;
+                self.writing.began(sid, command);
                 out.push(metadata(
                     "git_trace2",
                     "git_operation",
@@ -445,12 +450,14 @@ impl TraceReducer {
                 }
             }
             self.active.remove(sid);
+            self.writing.ended(sid);
             self.completed.insert(sid.into());
             // Several commands may have started below the lifetime bound. Apply
             // it at completion too, before a concurrent batch can exceed it.
             if self.completed.len() >= COMPLETED_LIMIT {
                 self.disabled = true;
                 self.active.clear();
+                self.writing.clear();
                 out.push(metadata(
                     "git_trace2",
                     "observer_gap",
@@ -475,6 +482,14 @@ pub struct Observer {
     workers: Vec<JoinHandle<()>>,
     pub trace_environment: Option<(String, String)>,
     next_poll: Instant,
+    writing: Arc<crate::git_writing::GitWriting>,
+}
+impl Observer {
+    /// OG3: whether Git is rewriting this workspace now (the reader's view, and the
+    /// runtime's holds), for the workspace watcher.
+    pub fn writing(&self) -> Arc<crate::git_writing::GitWriting> {
+        Arc::clone(&self.writing)
+    }
 }
 fn bind_trace_socket(path: &Path) -> std::io::Result<UnixDatagram> {
     let socket = UnixDatagram::bind(path)?;
@@ -543,9 +558,11 @@ impl Observer {
         });
         let initial =
             VecDeque::from([metadata("git_trace2", "observer_state", target_state, None)]);
+        let writing = Arc::new(crate::git_writing::GitWriting::default());
         if target_free {
             let stop = stop.clone();
             let pressure = trace_pressure.clone();
+            let reducer_writing = Arc::clone(&writing);
             let binding = binding.clone();
             workers.push(std::thread::spawn(move || {
                 let mut reducer = TraceReducer {
@@ -554,6 +571,7 @@ impl Observer {
                     active: BTreeMap::new(),
                     completed: BTreeSet::new(),
                     disabled: false,
+                    writing: reducer_writing,
                 };
                 let mut buf = [0; PACKET_LIMIT + 1];
                 while !stop.load(Ordering::Relaxed) {
@@ -652,6 +670,7 @@ impl Observer {
         }));
         // Keep initial state publication inside the same bounded poll contract.
         Ok(Self {
+            writing,
             _directory: directory,
             stop,
             status_cancel,
@@ -886,6 +905,7 @@ mod tests {
             active: BTreeMap::new(),
             completed: BTreeSet::new(),
             disabled: false,
+            writing: Default::default(),
         }
     }
     fn send(

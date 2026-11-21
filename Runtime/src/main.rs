@@ -51,6 +51,7 @@ mod git_activity;
 mod git_ops;
 mod git_panel;
 mod git_update;
+mod git_writing;
 mod graph;
 mod graph_cache;
 mod graph_config;

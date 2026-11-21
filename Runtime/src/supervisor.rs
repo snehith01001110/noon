@@ -39,6 +39,12 @@ pub enum Control {
         path: String,
         until: i64,
     },
+    /// OG3: Noon's own Git write in the workspace runs until `until` (ms since the
+    /// epoch; its deadline when it starts, its settle when it ends): what it writes
+    /// isn't the agent's.
+    GitWriting {
+        until: i64,
+    },
     /// PL3: after a failed setup, run its command again, or start the agent anyway.
     SetupRetry,
     SetupSkip,
@@ -304,7 +310,9 @@ fn run_owned() -> Result<()> {
                     early.retain(|c| !matches!(c, Control::Resize { .. }));
                     early.push_back(control);
                 }
-                Control::OwnWrite { .. } => early.borrow_mut().push_back(control),
+                Control::OwnWrite { .. } | Control::GitWriting { .. } => {
+                    early.borrow_mut().push_back(control)
+                }
                 Control::SetupRetry => setup_choice.set(Some(crate::setup_run::Choice::RunAgain)),
                 Control::SetupSkip => setup_choice.set(Some(crate::setup_run::Choice::StartAnyway)),
                 _ => {}
@@ -403,6 +411,10 @@ fn run_owned() -> Result<()> {
         )
         .ok()
     });
+    // OG3: what the agent's Git (traced) or Noon's writes there isn't its edit.
+    if let (Some(observer), Some(watcher)) = (&git_observer, &workspace_watch) {
+        watcher.follow_git(observer.writing());
+    }
     // XP8: the task's copies of other projects: a watcher each, and the agent
     // given them as working folders.
     let all_copies: Vec<crate::place::CopySpec> =
@@ -872,6 +884,14 @@ fn run_owned() -> Result<()> {
                             path,
                             Instant::now() + Duration::from_millis(left as u64),
                         );
+                    }
+                }
+                Control::GitWriting { until } => {
+                    if let Some(observer) = &git_observer {
+                        let left = (until - crate::protocol::now()).clamp(0, 120_000);
+                        observer
+                            .writing()
+                            .hold_until(Instant::now() + Duration::from_millis(left as u64));
                     }
                 }
                 _ => {}

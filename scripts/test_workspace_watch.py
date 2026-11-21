@@ -54,6 +54,49 @@ class WorkspaceWatchTests(unittest.TestCase):
         records = self.events(session)
         return records[-1]['seq'] if records else 0
 
+    def test_what_git_writes_in_the_workspace_isnt_an_edit(self):
+        """OG3: a fast-forward bringing 200 files, a switch across 1,000, a
+        reset --hard, a stash and its pop, run by the task in its terminal (so
+        Trace2 sees them), journal no edit and no gap, ten times each; a file
+        written two seconds after the last command ends is an edit again."""
+        base = self.git('rev-parse', 'HEAD')
+        self.git('switch', '-q', '-c', 'wide')
+        for n in range(200):
+            (self.repo/f'src/wide{n}.js').write_text(f'wide {n}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'wide')
+        self.git('switch', '-q', '-c', 'thousand', base)
+        for n in range(1000):
+            (self.repo/f'src/many{n}.js').write_text(f'many {n}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'thousand')
+        self.git('switch', '-q', 'main')
+        session = self.start_shell()
+        workspace = Path(session['workspace'])
+        branch = session['branch']
+        self.command(session, 'git status --short >/dev/null')
+        time.sleep(1)
+        before = self.mark(session)
+        for _ in range(10):
+            self.command(session, 'git merge -q --ff-only wide && git reset -q --hard ' + base)
+            self.command(session, f'git switch -q --detach thousand && git switch -q {branch}')
+        time.sleep(2)
+        records = [e for e in self.events(session) if e['seq'] > before]
+        self.assertEqual([e for e in records if e['source'] == 'workspace_watch' and e['kind'] in ('edit', 'observer_gap')], [])
+        operations = [e['value'] for e in records if e['kind'] == 'git_operation']
+        self.assertGreaterEqual(operations.count('merge:finished'), 10, operations)
+        # A stash and its pop: the agent's own change is an edit, Git's aren't.
+        (workspace/'src/app.js').write_text('mine\n')
+        mine = self.wait_event(session, 'workspace_watch', 'edit', 'write', 'src/app.js', after=before)
+        for _ in range(10):
+            self.command(session, 'git stash -q && git stash pop -q')
+        time.sleep(2)
+        self.assertEqual(self.edits(session, mine['seq']), [])
+        self.assertEqual((workspace/'src/app.js').read_text(), 'mine\n')
+        # Two seconds after the last command, a write is the agent's again.
+        self.command(session, 'sed -i.bak s/mine/later/ src/app.js && rm src/app.js.bak')
+        self.wait_event(session, 'workspace_watch', 'edit', 'write', 'src/app.js', after=mine['seq'])
+
     def test_saves_become_edits_and_repeated_saves_repeat(self):
         session = self.start_shell()
         workspace = Path(session['workspace'])

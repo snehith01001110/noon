@@ -146,6 +146,8 @@ impl State {
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
+    /// OG3: while Git rewrites the workspace, what it writes isn't queued.
+    writing: std::sync::OnceLock<Arc<crate::git_writing::GitWriting>>,
 }
 
 impl Shared {
@@ -221,11 +223,17 @@ impl Watcher {
         Ok(watcher)
     }
 
+    /// OG3: drop what Git writes while `writing` says it rewrites the workspace.
+    pub fn follow_git(&self, writing: Arc<crate::git_writing::GitWriting>) {
+        let _ = self.shared.writing.set(writing);
+    }
+
     /// The worker without a native watcher: tests feed [`observe`] directly.
     fn detached(root: &Path, common: &Path) -> Watcher {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             wake: Condvar::new(),
+            writing: std::sync::OnceLock::new(),
         });
         let (sender, events) = mpsc::sync_channel(QUEUE);
         let pressure = Arc::new(AtomicBool::new(false));
@@ -303,6 +311,12 @@ impl Drop for Watcher {
 
 /// The native watcher's callback: queues changed paths under `root`.
 fn observe(shared: &Shared, root: &Path, result: notify::Result<Event>) {
+    // OG3: Git's own writes (a merge, a checkout, a stash in this workspace) aren't
+    // the agent's edits; the relist a finished Git command asks for follows them.
+    let git = shared
+        .writing
+        .get()
+        .is_some_and(|w| w.writing(Instant::now()));
     let mut state = shared.lock();
     let event = match result {
         Ok(event) => event,
@@ -346,6 +360,9 @@ fn observe(shared: &Shared, root: &Path, result: notify::Result<Event>) {
             }
             if file_name(raw) == b".gitignore" {
                 state.forget_rules();
+            }
+            if git {
+                continue;
             }
             if state.pending.len() >= MAX_PENDING && !state.pending.contains(raw) {
                 state.overflow = true;

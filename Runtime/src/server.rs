@@ -1062,6 +1062,7 @@ impl Server {
                     Response::new(reply_id, result),
                 ));
             })?;
+        self.own_git_write(&id, 60_000);
         self.git_writes.insert(id, GitWrite { cancel, thread });
         Ok(None)
     }
@@ -1287,6 +1288,20 @@ impl Server {
     }
     /// OwnWrite: tells a task's watcher a save is the user's. Nothing to tell
     /// when the task's agent no longer runs (no watcher).
+    /// OG3: Noon's own Git write in a task's workspace: its files aren't the
+    /// agent's edits for `hold_ms` (its deadline as it starts, the settle at its end).
+    fn own_git_write(&mut self, session: &str, hold_ms: i64) {
+        if let Some(input) = self
+            .runners
+            .get(session)
+            .filter(|r| !r.preparing)
+            .and_then(|r| r.input.as_ref())
+        {
+            let _ = input.try_send(Control::GitWriting {
+                until: protocol::now() + hold_ms,
+            });
+        }
+    }
     fn own_write(&mut self, session: &str, file_id: String, until: i64) {
         if let Some(input) = self
             .runners
@@ -2968,6 +2983,7 @@ pub fn run() -> Result<()> {
                 // LM4 review: a Git panel write in the task (no observer reports
                 // it once the task has ended): its worktree is listed again.
                 server.live.relist(&id, Instant::now(), protocol::now());
+                server.own_git_write(&id, crate::git_writing::settle().as_millis() as i64);
                 server.reply(response);
             }
             Ok(Message::FileWrite(key, response)) => {

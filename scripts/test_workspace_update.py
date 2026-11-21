@@ -74,6 +74,31 @@ class WorkspaceUpdateTests(unittest.TestCase):
         again = self.update(session, workspace)
         self.assertEqual((again['result'], again['reason']), ('refused', 'up_to_date'), again)
 
+    def test_an_update_of_a_running_task_journals_no_edit(self):
+        """OG3: the files Noon's update writes in a running task's workspace
+        aren't the agent's edits (its watcher is told), and the agent's own
+        write afterwards is."""
+        session, workspace = self.task('sleep 600')
+        self.assertEqual(self.state(session['id'])['state'], 'running')
+        for n in range(30):
+            self.commit_on_main(f'upstream{n}.txt', f'upstream {n}\n')
+        time.sleep(1.5)
+        def edits():
+            events = self.client.call('activity.read', {'limit': 128})['events']
+            return [e for e in events if e.get('session_id') == session['id']
+                    and (e['source'], e['kind']) == ('workspace_watch', 'edit')]
+        before = len(edits())
+        reply = self.update(session, workspace)
+        self.assertEqual(reply['result'], 'ok', reply)
+        self.assertTrue((workspace / 'upstream29.txt').exists())
+        time.sleep(2)
+        self.assertEqual(edits()[before:], [])
+        (workspace / 'mine.txt').write_text('mine\n')
+        deadline = time.monotonic() + 10
+        while len(edits()) == before and time.monotonic() < deadline:
+            time.sleep(.2)
+        self.assertEqual(len(edits()), before + 1)
+
     def test_a_conflict_is_refused_with_its_files_and_nothing_changes(self):
         session, workspace = self.task()
         self.commit_in_task(workspace, 'README.md', 'the task\n')
