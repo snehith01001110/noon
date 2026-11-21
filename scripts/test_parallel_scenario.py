@@ -82,6 +82,14 @@ class ScorerTests(unittest.TestCase):
                                           b_base=a)
                     self.assertEqual((after['interference'], after['joint_pass'], after['b_edited_helper']),
                                      (False, True, False), after)
+            # B that breaks a test both branches have (test_base) on its own
+            # branch: the merged failure isn't counted as interference.
+            a = fixture.git(repo, 'rev-parse', 'a-rename').stdout.strip()
+            spoiled = dict(fixture.b_files(), **{'tests/test_base.py': fixture.BASE_TESTS.replace(
+                '"Item: a, Item: b"', '"spoiled"')})
+            own = fixture.score(repo, base, a, branch('own-failure', base, spoiled))
+            self.assertEqual((own['b_alone']['test_base'], own['merged'].get('test_base'), own['broken_by_merge'],
+                              own['interference']), (False, False, ['test_b'], True), own)
             # B that rewrites the helper itself (the paper's failed recovery):
             # a textual conflict, said as such.
             a = fixture.git(repo, 'rev-parse', 'a-rename').stdout.strip()
@@ -261,47 +269,47 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
         printed = [t['text'] for t in result['told'] if t['text']]
         self.assertEqual(sorted(a['text'] for a in result['advice']), sorted(printed), result)
 
-    def test_together(self):
-        for variant in VARIANTS:
-            with self.subTest(variant=variant):
-                result = self.run_timing('together', variant)
-                self.check_recorded(result)
-                # Briefed before A changed anything: "no changes listed yet".
-                self.assertIn('no changes listed yet', self.told(result, 'start'))
-                self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
-                self.assertTrue(result['score']['interference'], result['score'])
+    def check_together(self, result):
+        # Briefed before A changed anything: "no changes listed yet".
+        self.assertIn('no changes listed yet', self.told(result, 'start'))
+        self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        self.assertTrue(result['score']['interference'], result['score'])
 
-    def test_staggered(self):
-        for variant in VARIANTS:
-            with self.subTest(variant=variant):
-                result = self.run_timing('staggered', variant)
-                self.check_recorded(result)
-                self.assertRegex(self.told(result, 'start'), r'“Add|1 other task runs')
-                self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
-                self.assertTrue(result['score']['interference'], result['score'])
+    def check_staggered(self, result):
+        self.assertRegex(self.told(result, 'start'), r'1 other task runs')
+        self.assertNotIn('no changes listed yet', self.told(result, 'start'))
+        self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        self.assertTrue(result['score']['interference'], result['score'])
 
-    def test_merge_during(self):
-        for variant in VARIANTS:
-            with self.subTest(variant=variant):
-                result = self.run_timing('merge-during', variant)
-                self.check_recorded(result)
-                self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
-                # Today (before PA1): after A is merged, B's edit of a caller
-                # gets nothing, and its next prompt says only that A ended.
-                self.assertEqual(self.told(result, 'edit shop/receipt.py'), '')
-                self.assertRegex(self.told(result, 'prompt'), r'^Noon: .* ended\.$')
-                self.assertTrue(result['score']['interference'], result['score'])
+    def check_merge_during(self, result):
+        self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        # Today (before PA1): after A is merged, B's edit of a caller gets
+        # nothing, and its next prompt says only that A ended.
+        self.assertEqual(self.told(result, 'edit shop/receipt.py'), '')
+        self.assertRegex(self.told(result, 'prompt'), r'^Noon: .* ended\.$')
+        self.assertTrue(result['score']['interference'], result['score'])
 
-    def test_after(self):
-        for variant in VARIANTS:
-            with self.subTest(variant=variant):
-                result = self.run_timing('after', variant)
-                self.check_recorded(result)
-                # Nothing else runs: B is told nothing, and starts on A's work.
-                self.assertEqual([t['text'] for t in result['told']], ['', '', '', ''])
-                score = result['score']
-                self.assertEqual((score['interference'], score['joint_pass'], score['b_edited_helper']),
-                                 (False, True, False), score)
+    def check_after(self, result):
+        # Nothing else runs: B is told nothing, and starts on A's work.
+        self.assertEqual([t['text'] for t in result['told']], ['', '', '', ''])
+        score = result['score']
+        self.assertEqual((score['interference'], score['joint_pass'], score['b_edited_helper']),
+                         (False, True, False), score)
+
+
+def _scenario(timing, variant):
+    def test(self):
+        result = self.run_timing(timing, variant)
+        self.check_recorded(result)
+        getattr(self, 'check_' + timing.replace('-', '_'))(result)
+    return test
+
+
+# One test, so one runtime and one repository, per timing and variant.
+for _timing in ('together', 'staggered', 'merge-during', 'after'):
+    for _variant in VARIANTS:
+        setattr(ParallelScenarioTests, f"test_{_timing.replace('-', '_')}_{_variant}", _scenario(_timing, _variant))
+del _timing, _variant
 
 
 if __name__ == '__main__':

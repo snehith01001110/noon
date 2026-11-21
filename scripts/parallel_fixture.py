@@ -165,10 +165,12 @@ def score(repo, base, a, b, b_base=None):
             commit = git(repo, 'commit-tree', tree, '-p', a, '-p', b, '-m', 'PA0 score merge').stdout.strip()
             out['merged'] = tests_at(repo, commit, Path(scratch) / 'm')
     if not conflict:
-        # A test fails "because of the merge" only if it passed on its own
-        # branch: a branch's own failure isn't interference.
-        alone = {**out['b_alone'], **out['a_alone']}
-        out['broken_by_merge'] = sorted(m for m, ok in out['merged'].items() if not ok and alone.get(m))
+        # A test fails "because of the merge" only if it passed on every
+        # branch that has it: a branch's own failure isn't interference.
+        def passed_alone(module):
+            runs = [r[module] for r in (out['a_alone'], out['b_alone']) if module in r]
+            return bool(runs) and all(runs)
+        out['broken_by_merge'] = sorted(m for m, ok in out['merged'].items() if not ok and passed_alone(m))
         out['interference'] = bool(out['broken_by_merge'])
     out['joint_pass'] = (not conflict) and bool(out['merged']) and all(out['merged'].values())
     return out
