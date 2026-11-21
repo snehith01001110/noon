@@ -26,15 +26,15 @@ pub fn is_line_break(c: char) -> bool {
 /// PA8: characters that are invisible or reorder what an agent reads: controls
 /// (C0, C1), zero-width and direction marks, embeddings and isolates.
 fn hidden(c: char) -> bool {
-    c.is_control()
+    // A tab is kept: it can't start a line or hide text (a path may hold one).
+    (c.is_control() && c != '\t')
         || matches!(c,
             '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
             | '\u{061C}' | '\u{FEFF}')
 }
 
-/// PA8: one line as told to an agent: hidden characters become spaces and
-/// runs of whitespace one space. Names and paths are placed in texts whole, so
-/// every text passes here (`told`) before it is printed.
+/// PA8: a name as told: hidden characters become spaces and runs of
+/// whitespace one space (`short_title`).
 pub fn clean(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut space = false;
@@ -54,10 +54,20 @@ pub fn clean(line: &str) -> String {
     out
 }
 
-/// PA8: a text as printed: each of its lines `clean`, the lines kept (the
-/// tools' replies are several lines; a hook's text is one).
-pub fn told(text: &str) -> String {
-    text.split('\n').map(clean).collect::<Vec<_>>().join("\n")
+/// PA8: one line as printed to an agent: hidden characters and line breaks
+/// (a path or a system's name can hold them) become spaces; nothing else
+/// changes, so an ordinary path is told exactly as it is. A hook's text is one
+/// line; a tool's reply is lines each made one before they are joined.
+pub fn one(line: &str) -> String {
+    line.chars()
+        .map(|c| {
+            if hidden(c) || is_line_break(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// "just now", "4 min ago", "2 h ago".
@@ -321,7 +331,11 @@ fn lines_within(lines: Vec<String>, footer: String, limit: usize, more: &str) ->
         out.push(line);
     }
     out.push(footer);
-    out.join("\n")
+    // PA8: each line is one line, whatever a path or a name in it held.
+    out.iter()
+        .map(|line| one(line))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn counts(files: &super::facts::FileCounts) -> String {

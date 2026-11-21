@@ -355,12 +355,7 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// PA8: every reply passes `text::told` (names and paths are placed whole).
 fn run(server: &Server, ask: Ask) -> Result<String> {
-    reply(server, ask).map(|text| text::told(&text))
-}
-
-fn reply(server: &Server, ask: Ask) -> Result<String> {
     let started = std::time::Instant::now();
     let facts = Facts::open_waiting(&server.data, &server.project, &server.session, READ_WAIT)?;
     let now = now_ms();
@@ -405,11 +400,13 @@ fn reply(server: &Server, ask: Ask) -> Result<String> {
                     Ok(read) => read,
                     Err(error) => {
                         diag!("noon mcp: copy {}: {error:#}", copy.id);
-                        answer.push_str(&format!(
-                            "\n\nIn your copy of {name} ({}): {}",
+                        // PA8: one line, whatever the name or path held.
+                        answer.push_str("\n\n");
+                        answer.push_str(&text::one(&format!(
+                            "In your copy of {name} ({}): {}",
                             copy.workspace,
                             text::COPY_UNREADABLE
-                        ));
+                        )));
                         continue;
                     }
                 };
@@ -425,10 +422,11 @@ fn reply(server: &Server, ask: Ask) -> Result<String> {
                         .map(|b| b.replacen("Noon: ", "", 1))
                         .unwrap_or_else(|| "no other task works there.".into())
                 };
-                answer.push_str(&format!(
-                    "\n\nIn your copy of {name} ({}): {line}",
+                answer.push_str("\n\n");
+                answer.push_str(&text::one(&format!(
+                    "In your copy of {name} ({}): {line}",
                     copy.workspace
-                ));
+                )));
             }
             answer
         }

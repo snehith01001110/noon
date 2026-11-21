@@ -303,9 +303,11 @@ moments, and nothing otherwise:
   A task's name (which can be the title its agent gave the conversation)
   is told as its first line, at most 60 characters, with control,
   zero-width and direction characters removed and Noon's own quotation
-  marks “ ” replaced, so it can't start a line or close its quotes; every
-  text Noon prints to an agent, the tools' replies included, has its
-  hidden characters made spaces, line by line (PA8).
+  marks “ ” replaced, so it can't start a line or close its quotes. In
+  every text Noon prints to an agent, the tools' replies included, a line
+  break or hidden character that a path, a system's or a project's name
+  holds becomes a space; an ordinary path is told exactly, spaces
+  included (PA8).
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook

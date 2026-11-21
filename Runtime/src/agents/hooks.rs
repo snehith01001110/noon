@@ -334,9 +334,9 @@ pub fn answer(
         write_told(&context.folder, &mut told, now);
         return Ok(None);
     }
-    // PA8: names and paths are placed whole; nothing hidden is printed.
+    // PA8: each text is one line, whatever a path or a name in it held.
     for a in &mut advice {
-        a.text = text::told(&a.text);
+        a.text = text::one(&a.text);
     }
     let context_text = advice
         .iter()
