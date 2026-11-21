@@ -130,6 +130,17 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   size; clicking, resting on and dragging a mark or tag still open its task,
   show its card and pan the map. Say whether they look right
   (`scripts/render_screens.sh --only map-tokens` draws them off screen).
+- [ ] **Agent attention, Subtle, Bold and Loud (November 20):** Settings →
+  Notifications → Agent attention. Subtle looks as before. Bold: a working
+  token's halo and ring are wider; when an agent finishes (or waits for you,
+  or fails) its Tasks row is lit in its colour, outlined, until you open the
+  task. Loud: a working token is a huge disc of its colour beating with its
+  ring, other agents' tokens still drawn over it and clickable; a finished
+  agent's row flashes in its colour until opened; with Reduce Motion both are
+  still. Say at a glance which agent works and which is done, with three or
+  four agents; whether Loud is loud enough or too much; and whether the
+  names (Subtle, Bold, Loud) fit. `scripts/render_screens.sh --only
+  attention-levels` draws the three side by side.
 - [ ] **The map's reads under load (UI10):** with several tasks working
   on large workspaces, zoom into a few frames of the whole map and pan to
   neighbours (MZ8: file lines are a pointed or selected file's own; a failed

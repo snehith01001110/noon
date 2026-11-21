@@ -368,6 +368,17 @@ other's, merge that one first: the API before the app that calls it.
 
 ## Notifications
 
+**How hard Noon's own window calls for you:** Noon → Settings… → Notifications →
+**Agent attention**:
+
+- **Subtle** (the default): a working agent's token glows on the map and its
+  row's bar breathes; a task with news gets an amber dot.
+- **Bold:** working agents' glows are wider, and a task whose agent finished,
+  waits for an answer or an approval, or failed stays lit in its agent's colour
+  in the Tasks list until you open it.
+- **Loud:** a working agent's token is drawn huge on the map, and that row
+  flashes in its agent's colour until you open it (steady with Reduce Motion).
+
 Noon sends macOS notifications when an agent finishes a response, needs input or
 approval, or reports an error. A successful process exit also counts as finished;
 a failed exit or interruption is an error. Stopping a task yourself is silent.

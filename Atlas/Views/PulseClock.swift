@@ -8,7 +8,7 @@ import SwiftUI
 /// `keyframeAnimator` per pulse (three per working agent) and a `Task` with two sleeps
 /// per agent trail. One display link (`PulseClockView`, installed once at the window's
 /// root) advances `time` once a frame; the pulses (`WorkingPulse`, `WorkingCapsulePulse`,
-/// `AgentRowMark`'s bar) and the trails (`AgentTrailLine`) read it, so a row or token
+/// `AgentRowMark`'s bar and flash, Loud's discs) and the trails (`AgentTrailLine`) read it, so a row or token
 /// that appears mid-cycle takes the shared phase. The link runs only while something
 /// needs it (a pulse is shown, or a trail is fading) and the window is visible (not
 /// occluded, not miniaturized), and never with Reduce Motion (the pulses are then still
@@ -226,6 +226,18 @@ private struct BreathPulse: ViewModifier {
         content.opacity(clock.breath)
     }
 }
+/// A fill's flash (Loud attention, `AgentAttention`): `high` as the mark's pulse leaves,
+/// fading to `low` with it, then resting at `low`, every 1.5 s (well under three flashes a
+/// second), on the pulse's own value, so it beats with the ring.
+private struct FlashPulse: ViewModifier {
+    let low: Double
+    let high: Double
+    func body(content: Content) -> some View {
+        let clock = PulseClock.shared
+        let _ = clock.markRead()
+        content.opacity(low + (high - low) * min(clock.glow.opacity / 0.9, 1))
+    }
+}
 /// An outline growing outward from a shape's edge (a capsule, a circle): it starts just
 /// outside the edge, so the view it surrounds never hides it at its brightest, and is
 /// drawn outset, so its growth changes no layout (the old animator padded it).
@@ -260,7 +272,7 @@ struct OutlineRing<S: InsettableShape>: View {
     }
 }
 
-enum PulseKind { case scale(reach: CGFloat), breath }
+enum PulseKind { case scale(reach: CGFloat), breath, flash(low: Double, high: Double) }
 
 extension View {
     /// SP7: moved by the window's one clock (`PulseClock`) while shown.
@@ -268,6 +280,7 @@ extension View {
         switch kind {
         case .scale(let reach): modifier(ScalePulse(reach: reach)).modifier(PulseClockReader())
         case .breath: modifier(BreathPulse()).modifier(PulseClockReader())
+        case .flash(let low, let high): modifier(FlashPulse(low: low, high: high)).modifier(PulseClockReader())
         }
     }
 }

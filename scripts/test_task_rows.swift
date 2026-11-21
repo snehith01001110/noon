@@ -19,13 +19,44 @@ private func check(_ value: @autoclosure () throws -> Bool, _ message: String) t
     if try !value() { throw FixtureFailure(message: message) }
 }
 
-private func task(_ id: String, state: SessionState, agentState: String?, created: Int64) -> SessionRecord {
+private func task(_ id: String, state: SessionState, agentState: String?, created: Int64, attention: Bool = false,
+                  error: String? = nil) -> SessionRecord {
     try! JSONValue.object([
         "id": .string(id), "project_id": .string("p"), "title": .string("Task \(id)"), "provider": .string("Claude Code"),
         "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/" + id),
         "branch": .string("atlas/" + id), "state": .string(state.rawValue), "created_at": .number(Double(created)),
-        "attention": .bool(false), "draft_id": .null, "agent_state": agentState.map(JSONValue.string) ?? .null, "archived": .bool(false),
+        "attention": .bool(attention), "draft_id": .null, "agent_state": agentState.map(JSONValue.string) ?? .null, "archived": .bool(false),
+        "error": error.map(JSONValue.string) ?? .null,
     ]).decode(SessionRecord.self)
+}
+
+/// Agent attention (November 20): a row calls for you (Bold lights it, Loud flashes it)
+/// only on unseen attention from an agent that stopped for you, never on a start's
+/// attention, while it works, or once the task was opened.
+@MainActor private func checkCallsYou() throws {
+    let cases: [(String, SessionRecord, Bool)] = [
+        ("finished its turn, unseen", task("a", state: .running, agentState: "review", created: 0, attention: true), true),
+        ("needs approval, unseen", task("a", state: .running, agentState: "approval", created: 0, attention: true), true),
+        ("needs input, unseen", task("a", state: .running, agentState: "input", created: 0, attention: true), true),
+        ("agent error, unseen", task("a", state: .running, agentState: "error", created: 0, attention: true), true),
+        ("a terminal task's error, unseen", task("a", state: .running, agentState: nil, created: 0, attention: true, error: "x"), true),
+        ("exited, unseen", task("a", state: .exited, agentState: nil, created: 0, attention: true), true),
+        ("failed, unseen", task("a", state: .failed, agentState: nil, created: 0, attention: true), true),
+        ("finished its turn, opened", task("a", state: .running, agentState: "review", created: 0), false),
+        ("exited, opened", task("a", state: .exited, agentState: nil, created: 0), false),
+        ("ready at its start", task("a", state: .running, agentState: "ready", created: 0, attention: true), false),
+        ("connecting at its start", task("a", state: .running, agentState: "connecting", created: 0, attention: true), false),
+        ("working", task("a", state: .running, agentState: "working", created: 0), false),
+        ("preparing", task("a", state: .preparing, agentState: nil, created: 0, attention: true), false),
+    ]
+    for (name, session, want) in cases {
+        try check(TaskRowContent.callsYou(session) == want, "calls for you, \(name): \(!want) (want \(want))")
+        let row = TaskRowContent.make(session: session, agent: nil, project: "p", selected: false, busy: false, activity: nil,
+                                      changed: nil, told: 0, outside: nil, coordination: [], coordinationWarns: false,
+                                      integrated: nil, canRemove: true)
+        try check(row.calls == want, "row.calls, \(name): \(row.calls) (want \(want))")
+    }
+    print("calls for you: \(cases.filter(\.2).count) unseen stops call, \(cases.filter { !$0.2 }.count) other states don't")
 }
 
 /// The store's stand-in: what a snapshot, a Changes result and the selection publish.
@@ -145,6 +176,7 @@ private func sessions(replacing id: String? = nil, with record: SessionRecord? =
 }
 
 @MainActor private func run() throws {
+    try checkCallsYou()
     let fixture = Fixture(sessions: sessions())
     let host = fixture.host, rows = fixture.rows
     // Lazy: only the rows in view were made and reported shown (decision 5's input).

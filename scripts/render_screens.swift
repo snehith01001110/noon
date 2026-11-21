@@ -314,6 +314,80 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
     .background(PulseClockDriver().frame(width: 0, height: 0)))
 }
 
+/// The three `AgentAttention` levels side by side (Settings → Notifications → "In the
+/// window"), each in the window's environment as the setting gives it: a working mark
+/// beside an idle one, on the map's background and on tiles lit in its colour, a working
+/// tag, and the Tasks rows of a working agent, one that finished unseen and one waiting
+/// for you. Made-up places; the tasks are the fixture's.
+@MainActor private func attentionGallery(_ store: AtlasStore) -> AnyView {
+    typealias P = ArchitectureTokenPlacement
+    let sessions = store.liveSessions
+    guard let working = sessions.first(where: { $0.id == taskWorking }), let finished = sessions.first(where: { $0.id == taskFinished })
+    else { return AnyView(Text("no fixture tasks")) }
+    let touch = ArchitectureTouch(path: Array("Core/Sources/AtlasCore/ArchitectureMap.swift".utf8), seq: 1,
+                                  at: Int64(Date().timeIntervalSince1970 * 1000), kind: .edit)
+    func token(_ session: SessionRecord, slot: Int, form: P.Form, room: Double, busy: Bool, glow: TokenGlow) -> some View {
+        AgentTokenView(session: session, identity: AgentIdentity(sessionID: session.id, slot: slot), form: form, room: room,
+                       touch: touch, live: true, busy: busy, place: "AtlasCore", scale: 1, selected: false,
+                       open: {}, showChanges: {}, rename: {}, hover: { _ in }, pan: { _ in }, glow: glow)
+    }
+    // As the map draws them: the working glow under both marks, 19 pt apart (far out).
+    func marks(tiles: Bool) -> some View {
+        let colour = AtlasTheme.agentColor(slot: 1), pitch = 20.0, side = pitch * 0.82, middle = CGPoint(x: 170, y: 70)
+        return ZStack(alignment: .topLeading) {
+            if tiles {
+                ForEach(-9..<10, id: \.self) { i in
+                    ForEach(-4..<4, id: \.self) { j in
+                        let lit = (i == 0 && j == 0) || (i == 1 && j == 0) || (i == 0 && j == 1)
+                        RoundedRectangle(cornerRadius: 2).fill(lit ? colour.opacity(0.9) : Color(white: (i + j) % 3 == 0 ? 0.24 : 0.31))
+                            .frame(width: side, height: side)
+                            .offset(x: middle.x + Double(i) * pitch - side / 2, y: middle.y + Double(j) * pitch - side / 2)
+                    }
+                }
+            }
+            ForEach(Array([(TokenGlow.only, working, 1, true, 0.0), (.none, finished, 2, false, 19.0), (.none, working, 1, true, 0.0)].enumerated()),
+                    id: \.offset) { _, item in
+                let (glow, session, slot, busy, dx) = item
+                token(session, slot: slot, form: .mark, room: 0, busy: busy, glow: glow)
+                    .frame(width: P.dot, height: P.dot).offset(x: middle.x - P.dot / 2 + dx, y: middle.y - P.dot / 2)
+            }
+        }
+        .frame(width: 400, height: 140, alignment: .topLeading).clipped()
+    }
+    func tag() -> some View {
+        ZStack(alignment: .topLeading) {
+            token(working, slot: 1, form: .tag, room: 300, busy: true, glow: .only).frame(height: P.height).offset(x: 60, y: 44)
+            token(working, slot: 1, form: .tag, room: 300, busy: true, glow: .none).frame(height: P.height).offset(x: 60, y: 44)
+        }
+        .frame(width: 400, height: 110, alignment: .topLeading).clipped()
+    }
+    func row(_ id: String, _ change: (inout TaskRowContent) -> Void = { _ in }) -> some View {
+        var content = store.taskRowContent(id) ?? TaskRowContent(id: id)
+        content.selected = false
+        change(&content)
+        return AgentTaskRow(model: TaskRowModel(content), showsProject: false, actions: TaskRowActions()).frame(width: 300)
+    }
+    func column(_ level: AgentAttention) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(level.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(AtlasTheme.text).padding(.leading, 16)
+            marks(tiles: false)
+            marks(tiles: true)
+            tag()
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+                row(taskWorking)
+                row(taskFinished) { $0.attention = true; $0.calls = true }
+                row(taskInput)
+            }
+            .padding(.vertical, 8).padding(.horizontal, 50).background(AtlasTheme.sidebar)
+        }
+        .frame(width: 400, alignment: .topLeading)
+        .environment(\.agentAttention, level)
+    }
+    return AnyView(HStack(alignment: .top, spacing: 12) { ForEach(AgentAttention.allCases) { column($0) } }
+        .padding(12).frame(width: 1240, height: 760, alignment: .topLeading).background(AtlasTheme.background)
+        .background(PulseClockDriver().frame(width: 0, height: 0)))
+}
+
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
@@ -407,6 +481,12 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                    let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 0.35
                    PulseClock.shared.advance(to: 300 + phase)
                }, view: tokenGallery),
+        // The user's request (November 20): Subtle, Bold and Loud, at the pulse's moment as above.
+        Screen(name: "attention-levels", summary: "Agent attention: Subtle, Bold and Loud",
+               size: CGSize(width: 1240, height: 760), prepare: { _ in
+                   let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 0.35
+                   PulseClock.shared.advance(to: 300 + phase)
+               }, view: attentionGallery),
     ]
 }
 

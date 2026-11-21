@@ -340,6 +340,20 @@ private final class Flag: @unchecked Sendable { var value = false }
     try check(glowOn > 0.3 && glowRest < 0.1, "mark pulse alpha at 0.1 s \(glowOn), at 0.9 s \(glowRest)")
     print(String(format: "continuity: a row bar made at the breath's trough draws alpha %.2f (steady %.2f; the old animator made then, %.2f); a mark's pulse draws %.2f at 0.1 s into the shared cycle and %.2f at 0.9 s", fresh, steady, control, glowOn, glowRest))
 
+    // Agent attention (November 20): a row whose agent stopped for you is lit under
+    // Bold, flashes under Loud (bright as the pulse leaves, dim late in its fade), and
+    // isn't lit under Subtle. Read in the row's middle, past the wash.
+    let middle = CGPoint(x: 30, y: 20), wide = CGSize(width: 40, height: 40)
+    func calling(_ level: AgentAttention) -> some View { AgentRowMark(slot: 1, calls: true).environment(\.agentAttention, level) }
+    shared.advance(to: 1.5 * 1000 + 0.1)
+    let subtle = alpha(calling(.subtle), size: wide, at: middle), bold = alpha(calling(.bold), size: wide, at: middle)
+    let loudOn = alpha(calling(.loud), size: wide, at: middle)
+    shared.advance(to: 1.5 * 1000 + 1.2)
+    let loudRest = alpha(calling(.loud), size: wide, at: middle), boldRest = alpha(calling(.bold), size: wide, at: middle)
+    try check(subtle < 0.1 && bold > 0.25 && abs(bold - boldRest) < 0.02 && loudOn > 0.4 && loudRest < 0.25,
+              "a calling row's fill: Subtle \(subtle), Bold \(bold) then \(boldRest), Loud \(loudOn) then \(loudRest)")
+    print(String(format: "attention: a calling row's fill is %.2f under Subtle, a steady %.2f under Bold, and flashes %.2f → %.2f under Loud", subtle, bold, loudOn, loudRest))
+
     // 5. Frames redraw pulses, not relative times; the 30 s tick redraws relative times.
     let glowChanged = Flag(), relativeChanged = Flag()
     withObservationTracking { _ = shared.glow } onChange: { glowChanged.value = true }

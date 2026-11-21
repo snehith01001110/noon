@@ -496,6 +496,43 @@ struct NoonMark: View {
     }
 }
 
+/// How hard Noon calls for your eye about its agents, in the window (Settings →
+/// Notifications → "In the window"; the user's request, November 20). Subtle is the
+/// look before it: a working token's halo and ring, a working row's breathing bar, an
+/// amber dot on a task with news. Bold widens a working token's halo and ring and
+/// keeps a task's row lit in its agent's colour while its agent has stopped for you
+/// (`TaskRowContent.callsYou`) until the task is opened. Loud draws a working token
+/// huge (a disc of its colour beating under it) and flashes that row instead.
+enum AgentAttention: String, CaseIterable, Identifiable, Sendable {
+    case subtle, bold, loud
+    static let settingKey = "noon.agentAttention"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .subtle: "Subtle"
+        case .bold: "Bold"
+        case .loud: "Loud"
+        }
+    }
+    /// The setting's line under it.
+    var note: String {
+        switch self {
+        case .subtle: "A working agent’s token glows, and a task with news gets an amber dot."
+        case .bold: "Working agents glow wider, and a task whose agent finished or waits for you stays lit in its colour until you open it."
+        case .loud: "Working agents’ tokens grow huge, and a task whose agent finished or waits for you flashes in its colour until you open it."
+        }
+    }
+}
+
+/// The window's `AgentAttention` (ContentView sets it from the setting; a render sets its own).
+private struct AgentAttentionKey: EnvironmentKey { static let defaultValue = AgentAttention.subtle }
+extension EnvironmentValues {
+    var agentAttention: AgentAttention {
+        get { self[AgentAttentionKey.self] }
+        set { self[AgentAttentionKey.self] = newValue }
+    }
+}
+
 /// PL15: opens Noon Help at a section (set by the window; nil in a harness).
 private struct OpenHelpSectionKey: EnvironmentKey { static let defaultValue: (@MainActor (String) -> Void)? = nil }
 extension EnvironmentValues {

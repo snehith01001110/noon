@@ -344,7 +344,9 @@ in one store publish, laid out in one pass with animation turned off.
 row's `AgentRowMark` bar),
 the agents' trails and the rows' relative times read the window's one
 `@Observable PulseClock` (`PulseClock.swift`; the map draws working tokens'
-halos and pulses in a layer under every token, `TokenGlow`): a 30 Hz display link installed
+halos and pulses in a layer under every token, `TokenGlow`, as large as the
+window's `AgentAttention` asks; Loud's disc and a calling row's fill flash on the
+same pulse, `PulseKind.flash`): a 30 Hz display link installed
 once at the window's root, running only while a pulse is shown (and read
 within 60 frames) or a trail fades, the window is neither occluded nor
 miniaturized and Reduce Motion is off, plus one 30 s tick (`relativeNow`).

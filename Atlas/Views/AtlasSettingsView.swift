@@ -139,9 +139,18 @@ private struct NotificationSettings: View {
     @AppStorage(AgentNotificationService.errorKey) private var errors = true
     @AppStorage(AgentNotificationService.soundKey) private var sound = true
     @AppStorage(AgentNotificationService.titlesKey) private var titles = true
+    @AppStorage(AgentAttention.settingKey) private var windowAttention = AgentAttention.subtle
 
     var body: some View {
         SettingsForm {
+            // How hard the window itself calls for your eye (the user's request, November 20).
+            Section("In the window") {
+                Picker("Agent attention", selection: $windowAttention) {
+                    ForEach(AgentAttention.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                SettingNote(windowAttention.note)
+            }
             Section {
                 Toggle("Notify me about agents", isOn: $enabled)
                 permission

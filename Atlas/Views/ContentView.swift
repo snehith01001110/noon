@@ -26,6 +26,8 @@ struct ContentView: View {
     /// only `narrow` (PL18), which changes as the width crosses one line.
     @State private var paneLayout = PaneLayout()
     @State private var taskRenameText = ""
+    /// How hard agents call for the eye in this window (Settings → Notifications).
+    @AppStorage(AgentAttention.settingKey) private var agentAttention = AgentAttention.subtle
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     /// The details pane has something to show: a selection, or a project's Repository (WB2).
     private var hasDetail: Bool { store.workspace.hasDetailContent }
@@ -65,6 +67,7 @@ struct ContentView: View {
         .font(.system(size: AtlasTheme.TextSize.body)).controlSize(.regular)
         // PL15: an error's Learn More opens Help at its section (sheets inherit it).
         .environment(\.openHelpSection) { anchor in HelpModel.shared.show(anchor: anchor); openWindow(id: HelpModel.windowID) }
+        .environment(\.agentAttention, agentAttention)
         .toolbar { toolbar }
         .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
         .toolbarRole(.editor)

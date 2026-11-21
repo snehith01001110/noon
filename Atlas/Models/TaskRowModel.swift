@@ -30,6 +30,9 @@ struct TaskRowContent: Equatable {
     var busy = false
     var awaitsUser = false
     var attention = false
+    /// Its agent stopped for you and the task wasn't opened since (`callsYou`): Bold
+    /// and Loud attention light or flash its row (`AgentAttention`).
+    var calls = false
     var isActive = false
     /// On the map: a running or attention task, or the selected one (`mapSessions`).
     var onMap = false
@@ -90,7 +93,7 @@ struct TaskRowContent: Equatable {
         content.title = session.headline
         content.slot = agent?.slot
         content.selected = selected; content.busy = busy; content.awaitsUser = session.awaitsUser
-        content.attention = session.attention; content.isActive = session.state.isActive
+        content.attention = session.attention; content.calls = callsYou(session); content.isActive = session.state.isActive
         content.onMap = session.state.isActive || session.attention || selected
         content.canRemove = canRemove; content.canRename = canRename
         if !session.state.isActive {
@@ -121,6 +124,15 @@ struct TaskRowContent: Equatable {
         content.accessibilityLabel = ([spoken.joined(separator: ", ")] + statusHelp + coordination).joined(separator: ", ")
         content.projectID = session.projectID; content.workspace = session.workspace; content.branch = session.branch
         return content
+    }
+
+    /// New attention (unseen) because the agent stopped for you: it finished its turn
+    /// or its run, waits for an answer or an approval, or failed. Not a start's
+    /// attention ("connecting", "ready"), nor while it works.
+    static func callsYou(_ session: SessionRecord) -> Bool {
+        guard session.attention, session.state != .preparing else { return false }
+        guard session.state == .running else { return true }
+        return session.error != nil || ["review", "approval", "input", "error"].contains(session.agentState ?? "")
     }
 
     /// "atlas · Claude Code · 3 files changed"; the project only when several are

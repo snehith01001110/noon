@@ -2,6 +2,75 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
+/// A working mark's halo and travelling ring, as large as `AgentAttention` asks: Subtle
+/// a 24 pt halo and a 2 pt ring travelling 10 pt out (November 20); Bold a 36 pt halo
+/// and a 3 pt ring travelling 18 pt; Loud a 60 pt disc of its colour ringed in cream,
+/// beating with the ring that leaves it, 4 pt, 30 pt out. Each has a dark rim so it
+/// reads on a tile of its own colour; with Reduce Motion the disc is still and the ring
+/// a still outline.
+struct WorkingMarkGlow: View {
+    let color: Color
+    let attention: AgentAttention
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        switch attention {
+        case .subtle:
+            halo(opacity: 0.45, out: 4)
+            WorkingOutlinePulse(shape: Circle(), color: color, reach: 10, lineWidth: 2)
+        case .bold:
+            halo(opacity: 0.55, out: 10)
+            WorkingOutlinePulse(shape: Circle(), color: color, reach: 18, lineWidth: 3)
+        case .loud:
+            Group {
+                let disc = Circle().fill(color)
+                    .overlay(Circle().strokeBorder(AtlasTheme.text, lineWidth: 2))
+                    .overlay(Circle().strokeBorder(AtlasTheme.background.opacity(0.8), lineWidth: 1))
+                if reduceMotion { disc.opacity(0.85) } else { disc.pulse(.flash(low: 0.6, high: 1)) }
+                WorkingOutlinePulse(shape: Circle(), color: color, reach: 30, lineWidth: 4)
+            }
+            .padding(-Self.loudOut)
+        }
+    }
+    /// How far Loud's disc reaches past the 16 pt mark, each side.
+    static let loudOut: CGFloat = 22
+
+    private func halo(opacity: Double, out: CGFloat) -> some View {
+        Circle().fill(color.opacity(opacity))
+            .overlay(Circle().strokeBorder(AtlasTheme.background.opacity(0.7), lineWidth: 1)).padding(-out)
+    }
+}
+
+/// A working tag's glow, likewise: Subtle a soft 4 pt ring and an outline travelling
+/// 10 pt; Bold a 6 pt ring and 18 pt; Loud a capsule of its colour 12 pt past the tag,
+/// beating, and an outline travelling 28 pt. `scale` is the tag's.
+struct WorkingTagGlow: View {
+    let color: Color
+    let attention: AgentAttention
+    let scale: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        switch attention {
+        case .subtle:
+            Capsule().strokeBorder(color.opacity(0.4), lineWidth: 4 * scale).padding(-3 * scale)
+            WorkingCapsulePulse(color: color, reach: 10 * scale, lineWidth: 2 * scale)
+        case .bold:
+            Capsule().strokeBorder(color.opacity(0.55), lineWidth: 6 * scale).padding(-5 * scale)
+            WorkingCapsulePulse(color: color, reach: 18 * scale, lineWidth: 3 * scale)
+        case .loud:
+            Group {
+                let band = Capsule().fill(color)
+                    .overlay(Capsule().strokeBorder(AtlasTheme.text, lineWidth: 2))
+                    .overlay(Capsule().strokeBorder(AtlasTheme.background.opacity(0.8), lineWidth: 1))
+                if reduceMotion { band.opacity(0.85) } else { band.pulse(.flash(low: 0.6, high: 1)) }
+                WorkingCapsulePulse(color: color, reach: 28 * scale, lineWidth: 4 * scale)
+            }
+            .padding(-12 * scale)
+        }
+    }
+}
+
 /// An agent's color mark. Slots 7–12 are hollow; an unknown agent is gray. While the
 /// agent works, a disc and ring of its color swell from the mark and fade, about every
 /// 1.5 seconds (`WorkingPulse`); a map token's whole capsule glows and pulses too.
@@ -88,12 +157,14 @@ func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
 /// border with a dark hairline outside, so it reads on the map's background, on grey
 /// tiles and on its own changes' tiles of its own colour; a ring of its colour around a
 /// dark middle for slots 7–12, as `AgentDot`. While it works a halo of its colour
-/// surrounds it and a ring leaves its edge every 1.5 s;
+/// surrounds it and a ring leaves its edge every 1.5 s (larger under Bold and Loud,
+/// `WorkingMarkGlow`);
 /// selected, a second cream ring circles it; when it needs you (a question, an approval,
 /// an error) a badge sits on it. Always `ArchitectureTokenPlacement.dot` points on
 /// screen, whatever the zoom.
 struct AgentMapMark: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.agentAttention) private var attention
     let slot: Int?
     let busy: Bool
     let selected: Bool
@@ -121,13 +192,9 @@ struct AgentMapMark: View {
         // so it shows on a tile of its own colour too, and a ring that leaves the mark's
         // edge and travels 10 pt out as it fades, on the window's one clock. The pulse grew
         // from inside the mark before, so the mark hid it at its brightest and working read
-        // almost as idle (the user, November 20).
+        // almost as idle (the user, November 20). Bold and Loud draw it larger (`AgentAttention`).
         .background {
-            if busy, glow != .none {
-                Circle().fill(color.opacity(0.45))
-                    .overlay(Circle().strokeBorder(AtlasTheme.background.opacity(0.7), lineWidth: 1)).padding(-4)
-                WorkingOutlinePulse(shape: Circle(), color: color, reach: 10, lineWidth: 2)
-            }
+            if busy, glow != .none { WorkingMarkGlow(color: color, attention: attention) }
         }
         .overlay { if selected, glow != .only { Circle().strokeBorder(AtlasTheme.text, lineWidth: 1.5).padding(-3) } }
         .overlay(alignment: .topTrailing) {
@@ -156,6 +223,7 @@ enum TokenGlow { case own, none, only }
 /// tiles and cards around a token keep their clicks (N3).
 struct AgentTokenView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.agentAttention) private var attention
     let session: SessionRecord
     let identity: AgentIdentity?
     let form: ArchitectureTokenPlacement.Form
@@ -260,12 +328,9 @@ struct AgentTokenView: View {
         .overlay { if selected, glow != .only { Capsule().strokeBorder(AtlasTheme.text.opacity(0.85), lineWidth: 1).padding(-2.5 * scale) } }
         // Working: a steady glow and an outline that leaves the edge, grows and fades. UI9:
         // the glow is a soft ring, not a blurred shadow (an offscreen pass per busy token,
-        // every frame of its pulse).
+        // every frame of its pulse). Bold and Loud draw it larger (`AgentAttention`).
         .background {
-            if busy, glow != .none {
-                Capsule().strokeBorder(color.opacity(0.4), lineWidth: 4 * scale).padding(-3 * scale)
-                WorkingCapsulePulse(color: color, reach: 10 * scale, lineWidth: 2 * scale)
-            }
+            if busy, glow != .none { WorkingTagGlow(color: color, attention: attention, scale: scale) }
         }
         .contentShape(Capsule())
     }

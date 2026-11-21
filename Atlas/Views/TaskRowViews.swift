@@ -89,21 +89,51 @@ struct TaskListView: View, Equatable {
 /// An agent's color along the left edge of its Tasks row: a faint wash fading to the right
 /// and a bar, dashed for the hollow colors (slots 7–12). While the agent works the bar
 /// breathes; with Reduce Motion it stays steady. It never changes layout.
+/// `AgentAttention`: under Bold and Loud a working row's wash is stronger and its bar
+/// wider; a row whose agent stopped for you (`calls`) is lit in its colour, edge to edge
+/// and outlined, until the task is opened: steady under Bold, flashing under Loud
+/// (steady with Reduce Motion).
 struct AgentRowMark: View {
     let slot: Int?
     var working = false
+    var calls = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.agentAttention) private var attention
 
     var body: some View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
         let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
+        let shape = RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)
         ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)
-                .fill(LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .leading, endPoint: .trailing))
+            shape.fill(LinearGradient(colors: [color.opacity(washOpacity), color.opacity(0)], startPoint: .leading, endPoint: .trailing))
+            if calls, attention != .subtle {
+                let fill = shape.fill(color)
+                if attention == .bold || reduceMotion { fill.opacity(0.32) } else { fill.pulse(.flash(low: 0.14, high: 0.5)) }
+                shape.strokeBorder(color, lineWidth: attention == .loud ? 2 : 1.5)
+            }
             bar(color: color, hollow: hollow)
                 .padding(.vertical, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
         }
         .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var emphasized: Bool { working || calls }
+    private var washOpacity: Double {
+        guard emphasized else { return 0.16 }
+        switch attention {
+        case .subtle: return 0.16
+        case .bold: return 0.24
+        case .loud: return 0.32
+        }
+    }
+    /// 3 pt; working or calling, 4 pt under Bold and 6 under Loud.
+    private var barWidth: CGFloat {
+        guard emphasized else { return 3 }
+        switch attention {
+        case .subtle: return 3
+        case .bold: return 4
+        case .loud: return 6
+        }
     }
 
     @ViewBuilder private func bar(color: Color, hollow: Bool) -> some View {
@@ -115,16 +145,17 @@ struct AgentRowMark: View {
         }
     }
 
-    /// A 3 pt bar; one dashed line for the hollow colors.
+    /// A bar `barWidth` wide; one dashed line for the hollow colors.
     @ViewBuilder private func solid(color: Color, hollow: Bool) -> some View {
+        let width = barWidth
         if hollow {
             GeometryReader { proxy in
                 Path { path in
-                    path.move(to: CGPoint(x: 1.5, y: 0)); path.addLine(to: CGPoint(x: 1.5, y: proxy.size.height))
-                }.stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .butt, dash: [5, 3]))
-            }.frame(width: 3)
+                    path.move(to: CGPoint(x: width / 2, y: 0)); path.addLine(to: CGPoint(x: width / 2, y: proxy.size.height))
+                }.stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .butt, dash: [5, 3]))
+            }.frame(width: width)
         } else {
-            Capsule().fill(color).frame(width: 3)
+            Capsule().fill(color).frame(width: width)
         }
     }
 }
@@ -239,7 +270,7 @@ struct AgentTaskRow: View {
         }
         // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
         // in front of the selected and hover fill (an earlier `.background` draws in front).
-        .background(AgentRowMark(slot: row.slot, working: row.busy))
+        .background(AgentRowMark(slot: row.slot, working: row.busy, calls: row.calls))
         .background(AtlasTheme.rowFill(selected: row.selected, hovering: hovering),
                     in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
         .onHover { hovering = $0 }
