@@ -100,6 +100,17 @@ below pass. No readiness percentage or date.
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
 - **On `main` since 0.4.3, not released** (each commit carries its checks
   and review; acceptance is the user's, below):
+  - Find in Files (FF1; the user's request, November 20: search across files
+    as VS Code does, "prioritize reliability, scalability, and
+    maintainability"): Edit → Find in Files… (⇧⌘F) and a Search tab in the
+    sidebar with Match Case, Whole Word, Regular Expression, files to include
+    and exclude, and the project or task searched; a result opens its file at
+    the match. The runtime searches (`files.search`, its own lane; a newer
+    search stops an older one; bounded by 2,000 lines, 250,000 paths, 15 s);
+    Kubernetes (31,435 files) 0.6 s release (`build/FindInFiles/`). One
+    fresh review: four majors over two rounds (CRLF `$`, a reveal re-applied
+    on every tab return, a stop not seen while a filter skips the listing),
+    repaired and confirmed (`56849b20`…);
   - The Repository panel is the project's overview and Changes opens diffs
     as tabs (GH1, GH2; the user's requests, November 20): a header card,
     counts, no Removed tasks, Most imported files or task setup in it (setup
@@ -323,6 +334,15 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **Find in Files (FF1), acceptance:** from Play, the checklist's "Find in
+  Files (FF1)" row: ⇧⌘F, typing, the three switches, files to include and
+  exclude, a result opening at its match, a large repository. Decisions
+  taken for you (say if any should change): no Replace across files yet;
+  results don't follow later edits (the arrow searches again); at most 2,000
+  lines a search (VS Code's default is 20,000); regular expressions are
+  ripgrep's (Rust `regex`), one line at a time; Whole Word is VS Code's rule;
+  Noon reopens on Explorer after a quit with Search showing (older Noons
+  can't read a Search tab in the saved layout).
 - **The Repository overview and diff tabs (GH1, GH2), acceptance:** from
   Play, the checklist's rows "Repository pane (GP4)" (its GH1 part),
   "Changes lists files; a diff opens as a tab" and "A diff tab": scroll a
@@ -625,6 +645,13 @@ In the order that unblocks the most:
   word.
 
 ## Known limits
+
+- **Find in Files (FF1, November 20):** a match never spans lines; files
+  over 8 MB, binary files (a NUL byte) and ignored files aren't searched;
+  opening a result near the end of a 2 MiB file lays the text out up to it
+  first (about 0.2–0.5 s once, the review's measurement); clearing the field
+  stops a search on the computer it runs on (a search on another computer
+  ends by its own bounds).
 
 - **Skill suggestions (SK1–SK3, November 18):** listed only from a runtime
   with `agent_skills_v1` (an older host helper lists none); a project's skills
