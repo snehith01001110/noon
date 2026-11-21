@@ -220,3 +220,118 @@ impl Server {
         Ok(())
     }
 }
+
+impl Server {
+    /// GP3 and GH1: `project.repository.status`, and the history's `.log`,
+    /// `.commit` and `.commit_diff` (`crate::repository_history`): reads of the
+    /// project's checkout on the inspection lane.
+    pub(super) fn repository_inspect(&mut self, request: &Request) -> Result<()> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Status {
+            id: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Log {
+            id: String,
+            #[serde(default)]
+            from: Option<String>,
+            #[serde(default)]
+            skip: usize,
+            #[serde(default = "page")]
+            limit: usize,
+            #[serde(default)]
+            count: bool,
+        }
+        fn page() -> usize {
+            100
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Commit {
+            id: String,
+            sha: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct CommitDiff {
+            id: String,
+            sha: String,
+            file_id: String,
+            #[serde(default)]
+            highlight: bool,
+        }
+        let id = request.id.clone();
+        let params = request.params.clone();
+        let checkout = |server: &Self, project: &str| -> Result<(PathBuf, PathBuf)> {
+            server.db.require_visible_project(project)?;
+            let (root, common): (String, String) = server.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [project],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            Ok((PathBuf::from(root), PathBuf::from(common)))
+        };
+        match request.method.as_str() {
+            "project.repository.status" => {
+                let p: Status = serde_json::from_value(params)?;
+                let (root, common) = checkout(self, &p.id)?;
+                let sessions: std::collections::HashSet<String> = self
+                    .db
+                    .sessions()?
+                    .into_iter()
+                    .filter(|s| s.project_id == p.id)
+                    .map(|s| s.id)
+                    .collect();
+                let operation = self
+                    .repository_operations
+                    .get(&p.id)
+                    .map_or(Value::Null, |o| {
+                        o.record
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .to_json(true)
+                    });
+                self.queue_inspection(id, move || {
+                    crate::git_panel::status(&root, &common, &sessions, operation)
+                })
+            }
+            "project.repository.log" => {
+                let p: Log = serde_json::from_value(params)?;
+                let (root, common) = checkout(self, &p.id)?;
+                self.queue_inspection(id, move || {
+                    crate::repository_history::log(
+                        &root,
+                        &common,
+                        p.from.as_deref(),
+                        p.skip,
+                        p.limit,
+                        p.count,
+                    )
+                })
+            }
+            "project.repository.commit" => {
+                let p: Commit = serde_json::from_value(params)?;
+                let (root, common) = checkout(self, &p.id)?;
+                self.queue_inspection(id, move || {
+                    crate::repository_history::commit(&root, &common, &p.sha)
+                })
+            }
+            "project.repository.commit_diff" => {
+                let p: CommitDiff = serde_json::from_value(params)?;
+                let (root, common) = checkout(self, &p.id)?;
+                self.queue_inspection(id, move || {
+                    crate::repository_history::commit_diff(
+                        &root,
+                        &common,
+                        &p.sha,
+                        &p.file_id,
+                        p.highlight,
+                    )
+                })
+            }
+            other => bail!("unknown method {other}"),
+        }
+    }
+}

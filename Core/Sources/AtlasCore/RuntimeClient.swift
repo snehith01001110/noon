@@ -89,8 +89,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private static let inspectionMethods: Set<String> = [
         "project.graph", "project.graph.files", "project.graph.evidence", "host.folders",
         "session.changes", "session.diff", "session.integration.preflight",
-        "project.architecture.evidence", "files.list", "files.read", "project.repository.status",
-        "files.find", "project.architecture.files", "files.highlight",
+        "project.architecture.evidence", "files.list", "files.read", "project.repository.status", "project.repository.log",
+        "files.find", "project.architecture.files", "files.highlight", "project.repository.commit", "project.repository.commit_diff",
         // LM8a review: the whole map's reads run on the same two workers.
         "project.map.files", "project.map.edges", "project.map.live",
         // LM5d review: and each task's overlay edges.

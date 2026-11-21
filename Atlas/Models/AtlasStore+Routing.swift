@@ -107,8 +107,7 @@ import Foundation
     func makeConnection(_ endpoint: RuntimeEndpoint) -> RuntimeConnection {
         let connection = RuntimeConnection(endpoint: endpoint, directory: runtimeDirectory, workspace: workspace)
         connection.files.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")
-        connection.reviews.previewMode = UserDefaults.standard.string(forKey: ChangesPreviewMode.preferenceKey)
-            .flatMap(ChangesPreviewMode.init(rawValue:)) ?? .diff
+        connection.reviews.previewMode = .diff  // GH2: no File preview in Changes.
         connection.inspections.isPresented = { NSApp?.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } ?? false }
         connection.inspections.externalFileFind = { [weak self] in self?.fileLookup.isOpen == true ? self?.fileLookup.wanted : nil }
         connection.inspections.onExternalFileFind = { [weak self] result, request in

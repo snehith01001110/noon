@@ -83,6 +83,40 @@ def answer(method, params):
         if params.get('highlight') and spans:
             reply.update(language='typescript', highlights=spans, highlights_truncated=False)
         return reply
+    if method == 'project.repository.log':
+        # GH1: the status's commits are the whole history.
+        commits = fixture['project.repository.status']['default']['commits']
+        return {'from': commits[0]['sha'], 'commits': [], 'more': False, 'total': len(commits) if params.get('count') else None}
+    if method == 'project.repository.commit':
+        # GH1: a status commit, changing the files the fixture has patches for (and two more).
+        commits = fixture['project.repository.status']['default']['commits']
+        found = next((c for c in commits if c['sha'] == params['sha']), commits[0])
+        files = [{'id': base64.b64encode(p.encode()).decode(), 'path': p, 'old_path': None, 'status': 'M',
+                  'additions': sum(1 for l in patch.split('\n') if l.startswith('+') and not l.startswith('+++')),
+                  'deletions': sum(1 for l in patch.split('\n') if l.startswith('-') and not l.startswith('---')), 'binary': False}
+                 for p, patch in fixture.get('_patches', {}).items()]
+        files.append({'id': base64.b64encode(b'src/webhooks/backoff.ts').decode(), 'path': 'src/webhooks/backoff.ts', 'old_path': None,
+                      'status': 'A', 'additions': 3, 'deletions': 0, 'binary': False})
+        files.append({'id': base64.b64encode(b'docs/retries.md').decode(), 'path': 'docs/retries.md', 'old_path': 'docs/old-retries.md',
+                      'status': 'R', 'additions': 0, 'deletions': 0, 'binary': False})
+        return {'sha': found['sha'], 'short': found['short'], 'parents': found['parents'] or ['1f3a9c0000000000000000000000000000000000'],
+                'compared_to': (found['parents'] or ['1f3a9c0000000000000000000000000000000000'])[0], 'author': found['author'],
+                'time': found['time'], 'committer': found['author'], 'committed': found['time'], 'refs': found['refs'],
+                'subject': found['subject'], 'body': 'Deliveries that fail are tried again after 1, 4 and 16 seconds,\nthen given up with a note in the log.',
+                'files': files, 'files_truncated': False, 'changed': len(files),
+                'additions': sum(f['additions'] for f in files), 'deletions': sum(f['deletions'] for f in files), 'observed_at': 1794800600000}
+    if method == 'project.repository.commit_diff':
+        path = base64.b64decode(params['file_id']).decode()
+        patch = fixture.get('_patches', {}).get(path)
+        if patch is None:
+            body = ''.join(f'+{line}\n' for line in [f'// {path}', 'export const made = "up";', ''])
+            patch = f'diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,3 @@\n{body}'
+        reply = {'session_id': '', 'file_id': params['file_id'], 'path': path, 'patch': patch, 'binary': False,
+                 'truncated': False, 'observed_at': 1794800600000}
+        spans = fixture.get('_patch_highlights', {}).get(path)
+        if params.get('highlight') and spans:
+            reply.update(language='typescript', highlights=spans, highlights_truncated=False)
+        return reply
     if method == 'files.read':
         # A file's text: the new side of its patch in "_patches", else a made-up line.
         file_id = params['id']

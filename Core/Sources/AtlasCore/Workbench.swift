@@ -4,25 +4,45 @@ import Foundation
 // open file another; the tabs, the active one and (WB2) the Explorer's folders are
 // saved in `workbench-v1.json`, apart from the panes' presentation file.
 
-/// One tab of the document area. `.diff` (a file's diff) is reserved for later.
+/// One tab of the document area.
 public enum WorkbenchDocument: Hashable, Sendable {
     case map
     /// A file of a task's workspace or a project's checkout, by its `files.read` ID.
     case file(FilesRoot, fileID: String)
+    /// GH2: a task's changed file as a diff, by its Changes ID (an editor's diff tab).
+    case changes(sessionID: String, fileID: String)
+    /// GH1: a commit of a project's checkout: its message and every changed file's diff.
+    case commit(projectID: String, sha: String)
 
     public var root: FilesRoot? { if case .file(let root, _) = self { return root }; return nil }
     public var fileID: String? { if case .file(_, let id) = self { return id }; return nil }
     public var isFile: Bool { if case .file = self { return true }; return false }
-    /// The repository-relative path, as raw bytes.
-    public var rawPath: [UInt8]? { fileID.flatMap { FilesNavigation.rawPath(fileID: $0) } }
+    /// Any tab but the map's: it closes, moves and counts toward the limit.
+    public var isTab: Bool { self != .map }
+    /// The task or project whose removal closes the tab.
+    public var owner: FilesRoot? {
+        switch self {
+        case .map: nil
+        case .file(let root, _): root
+        case .changes(let id, _): .session(id)
+        case .commit(let id, _): .project(id)
+        }
+    }
+    /// The repository-relative path, as raw bytes (a diff tab's too).
+    public var rawPath: [UInt8]? {
+        if case .changes(_, let id) = self { return FilesNavigation.rawPath(fileID: FilesNavigation.fileID(changesID: id)) }
+        return fileID.flatMap { FilesNavigation.rawPath(fileID: $0) }
+    }
     /// The path for display (bytes that aren't UTF-8 show as U+FFFD).
     public var displayPath: String? { rawPath.map { String(decoding: $0, as: UTF8.self) } }
 }
 
-/// `{"kind": "map"}` or `{"kind": "file", "root": "session:<id>", "file": "<id>"}`,
-/// exactly those keys; a file ID must name a valid relative path.
+/// `{"kind": "map"}`, `{"kind": "file", "root": "session:<id>", "file": "<id>"}`,
+/// `{"kind": "changes", "session": "<id>", "file": "<id>"}` or `{"kind": "commit",
+/// "project": "<id>", "sha": "<id>"}`, exactly those keys; a file ID must name a valid
+/// relative path. Only the map and files are saved (`WorkbenchStorage`).
 extension WorkbenchDocument: Codable {
-    private enum CodingKeys: String, CodingKey { case kind, root, file }
+    private enum CodingKeys: String, CodingKey { case kind, root, file, session, project, sha }
     /// Any key, to count them all (a keyed container lists only the keys it knows).
     private struct AnyKey: CodingKey {
         let stringValue: String
@@ -45,6 +65,16 @@ extension WorkbenchDocument: Codable {
             let file = try c.decode(String.self, forKey: .file)
             guard file.utf8.count <= 16 * 1024, FilesNavigation.rawPath(fileID: file) != nil else { throw corrupt("Not a file ID") }
             self = .file(root, fileID: file)
+        case "changes":
+            guard keys == ["kind", "session", "file"] else { throw corrupt("A diff document has a kind, a session and a file") }
+            let session = try c.decode(String.self, forKey: .session), file = try c.decode(String.self, forKey: .file)
+            guard !session.isEmpty, file.utf8.count <= 16 * 1024, !file.isEmpty else { throw corrupt("Not a changed file") }
+            self = .changes(sessionID: session, fileID: file)
+        case "commit":
+            guard keys == ["kind", "project", "sha"] else { throw corrupt("A commit document has a kind, a project and a sha") }
+            let project = try c.decode(String.self, forKey: .project), sha = try c.decode(String.self, forKey: .sha)
+            guard !project.isEmpty, RepositoryHistory.isObjectID(sha) else { throw corrupt("Not a commit") }
+            self = .commit(projectID: project, sha: sha)
         default: throw corrupt("Unknown document kind")
         }
     }
@@ -54,11 +84,16 @@ extension WorkbenchDocument: Codable {
         case .map: try c.encode("map", forKey: .kind)
         case .file(let root, let file):
             try c.encode("file", forKey: .kind); try c.encode(root, forKey: .root); try c.encode(file, forKey: .file)
+        case .changes(let session, let file):
+            try c.encode("changes", forKey: .kind); try c.encode(session, forKey: .session); try c.encode(file, forKey: .file)
+        case .commit(let project, let sha):
+            try c.encode("commit", forKey: .kind); try c.encode(project, forKey: .project); try c.encode(sha, forKey: .sha)
         }
     }
 }
 
-/// The open documents: the map first (never closed or moved), then at most 20 files in
+/// The open documents: the map first (never closed or moved), then at most 20 tabs (files,
+/// diffs and commits) in
 /// tab order; the active one; and which were activated most recently, for closing (the
 /// next most recent becomes active) and for the limit (the 21st file drops the least
 /// recently activated clean file that isn't active).
@@ -96,13 +131,13 @@ public struct WorkbenchState: Equatable, Sendable {
     @discardableResult
     public mutating func open(_ document: WorkbenchDocument, activate: Bool = true,
                               isDirty: (WorkbenchDocument) -> Bool = { _ in false }) -> Bool {
-        guard document.isFile else { if activate { self.activate(.map) }; return true }
+        guard document.isTab else { if activate { self.activate(.map) }; return true }
         if documents.contains(document) {
             if activate { self.activate(document) }
             return true
         }
         if files.count >= Self.maximumFiles {
-            guard let evicted = recency.first(where: { $0.isFile && $0 != active && !isDirty($0) }) else { return false }
+            guard let evicted = recency.first(where: { $0.isTab && $0 != active && !isDirty($0) }) else { return false }
             documents.removeAll { $0 == evicted }; recency.removeAll { $0 == evicted }
         }
         documents.append(document)
@@ -114,11 +149,11 @@ public struct WorkbenchState: Equatable, Sendable {
         return true
     }
 
-    /// Closes a file document; the map can't close. Closing the active one activates
-    /// the most recently activated of the rest.
+    /// Closes a tab; the map can't close. Closing the active one activates the most
+    /// recently activated of the rest.
     @discardableResult
     public mutating func close(_ document: WorkbenchDocument) -> Bool {
-        guard document.isFile, documents.contains(document) else { return false }
+        guard document.isTab, documents.contains(document) else { return false }
         documents.removeAll { $0 == document }; recency.removeAll { $0 == document }
         if active == document { active = recency.last ?? .map }
         return true
@@ -183,9 +218,9 @@ public struct WorkbenchState: Equatable, Sendable {
         if explorerExpanded[key] != value { explorerExpanded[key] = value }
     }
 
-    /// Moves a file tab to a tab position (1 is the first after the map).
+    /// Moves a tab to a tab position (1 is the first after the map).
     public mutating func move(_ document: WorkbenchDocument, to index: Int) {
-        guard document.isFile, let from = documents.firstIndex(of: document) else { return }
+        guard document.isTab, let from = documents.firstIndex(of: document) else { return }
         documents.remove(at: from)
         documents.insert(document, at: min(max(1, index), documents.count))
     }
@@ -200,7 +235,7 @@ public struct WorkbenchState: Equatable, Sendable {
             case .project(let id): projectIDs.contains(id)
             }
         }
-        for document in documents where document.root.map(kept) == false && !keeping.contains(document) { close(document) }
+        for document in documents where document.owner.map(kept) == false && !keeping.contains(document) { close(document) }
         let expanded = explorerExpanded.filter { FilesRoot(storageKey: $0.key).map(kept) ?? false }
         if expanded != explorerExpanded { explorerExpanded = expanded }
     }
@@ -314,7 +349,10 @@ public struct WorkbenchStorage: Sendable {
         func encode(_ keys: [String]) throws -> Data {
             var expanded: [String: [String]] = [:]
             for key in keys { expanded[key] = state.explorerExpanded[key]?.sorted() }
-            return try encoder.encode(Document(schemaVersion: 1, documents: state.documents, active: state.active, explorerExpanded: expanded))
+            // Diff and commit tabs aren't kept: an older Noon couldn't read them.
+            let saved = state.documents.filter { $0 == .map || $0.isFile }
+            return try encoder.encode(Document(schemaVersion: 1, documents: saved, active: saved.contains(state.active) ? state.active : .map,
+                                               explorerExpanded: expanded))
         }
         var bytes = try encode(kept)
         while bytes.count > Self.byteLimit, !kept.isEmpty {

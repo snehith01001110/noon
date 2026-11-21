@@ -179,6 +179,8 @@ if runs app; then
   step bash scripts/test_entity_files.sh
   step bash scripts/test_commit_controls.sh
   step bash scripts/test_repository_pane.sh
+  # GH1/GH2: the history's pages, a commit tab, and the diff and commit tabs.
+  step bash scripts/test_repository_history.sh
   step bash scripts/test_workspace_recovery.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_inspection_coordinator.sh
   # Workspace Cleanup's model: what it lists, Free one or all, a refused Free, Check Again.

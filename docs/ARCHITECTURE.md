@@ -619,8 +619,7 @@ until they come back. These are background reads (a folder not listed yet is
 a selected one), taken round robin across sections, at most 8 waiting, and
 never into the inspection queue's last 16 places, so Changes, diffs, the
 active document, Repository statuses and forced refreshes keep their turn.
-Listings stay cached while the Explorer is hidden. The Changes File mode reads
-its file only while shown. Status letters come from each task's Changes, so
+Listings stay cached while the Explorer is hidden. Status letters come from each task's Changes, so
 listings run no review. The expanded folders are saved per root in
 `workbench-v1.json` (`explorerExpanded`); folders a Reveal in Explorer opened
 above its file, and which sections are open, are kept in memory only. With nothing selected, the details pane shows the scoped (or only)
@@ -628,8 +627,15 @@ project's Repository (`WorkspaceState.detailContent`); a selection still
 reveals the pane as before.
 
 The window's center is a document area (WB1): a tab bar (the map pinned
-first, then at most 20 open files) over a stack that keeps the map canvas
-mounted, hidden behind the active file. Hidden, the canvas draws nothing,
+first, then at most 20 open tabs) over a stack that keeps the map canvas
+mounted, hidden behind the active tab. A tab is a file, a task's changed file
+as a diff (GH2: opened by double-clicking it in Changes, which lists files
+only; `ChangesScrollView` draws it and its patch is read while the tab is
+active, with the task's Changes every 3 s even when another task is
+selected) or a commit (GH1: opened from the Repository's history;
+`CommitDetailModel` reads `project.repository.commit`, then each file's
+`commit_diff` as its bar scrolls in, one at a time). Diff and commit tabs
+aren't saved in `workbench-v1.json`, so an older Noon can still read it. Hidden, the canvas draws nothing,
 takes no input and drops its event monitor, but keeps feeding agent activity
 to the Tasks list. Every "open this file" link opens a document tab
 (`WorkspaceModel.showFile`). The tabs and the active one are app-side state
@@ -706,8 +712,7 @@ Only Save, Save All, Overwrite and a confirmed close or quit write; a tab
 with unsaved text asks before closing, is never closed by the 20-tab limit or
 Close Others, survives a reconnect, and stays as a read-only "(deleted)" tab
 when its task or project is removed; `applicationShouldTerminate` asks about
-unsaved documents before the Git-write and running-task questions. Changes'
-File mode stays a read-only preview. Open in passes the cursor's line to
+unsaved documents before the Git-write and running-task questions. Open in passes the cursor's line to
 editors with a command-line tool (`EditorLauncher.invocation`).
 
 `session.git.stage`, `.discard` and `.commit` (GP1) and
@@ -725,7 +730,10 @@ after the merge's `untracked_in_target` check; push sends
 file update can't be cancelled, writes its output to a file so Git can
 finish if the runtime exits, and leaves a marker in the data folder so the
 next runtime reports the outcome. Status (`project.repository.status`) is a
-bounded read on the inspection lane.
+bounded read on the inspection lane; so are the history's pages and commits
+(GH1, `crate::repository_history`), which the panel reads a page of 100 at a
+time past the status's 60 as its list scrolls to the end
+(`RepositoryHistoryModel`).
 
 `files.write` (ED0) is the user's own save of a text file, and the first
 thing Noon writes in the user's files. `files.read` gives each exact reply a

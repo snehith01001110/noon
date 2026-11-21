@@ -28,6 +28,7 @@
    "repository_panel_v1",
    "repository_operations_v1",
    "repository_operations_v2",
+   "repository_history_v1",
    "agent_identities_v1",
    "project_setup_v1",
    "task_copies_v1",

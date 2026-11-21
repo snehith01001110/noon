@@ -57,17 +57,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     sidebar, toolbar, map, sheets and popovers.
   - New Task, Merge, Commit and the composer's send button are amber with dark
     text, in an inactive window too. New Task doesn't sit in a glass pill.
-  - The sidebar's Projects | Tasks | Explorer and Changes' Diff | File show
-    dark text on amber, keep working by keyboard, and icons appear on a narrow
-    sidebar. With VoiceOver on, each tab is read by its own name. A deleted
-    file's Diff | File tooltip still says why File is off.
+  - The sidebar's Projects | Tasks | Explorer and a diff tab's Unified | Split
+    show dark text on amber, keep working by keyboard, and icons appear on a
+    narrow sidebar. With VoiceOver on, each tab is read by its own name.
   - A working agent reads aqua and one waiting for you reads amber, side by side.
   - UI3: a selected task, system or file in a list is a neutral fill, never
     amber, beside a waiting one's amber dot or hand; on the map the selected
     card, frame or tile keeps its amber outline. Errors (a refused push, a
     failed merge, a file that can't be read) are red; warnings stay amber.
-    Every link (Show git output, Open, Reveal, "+N more", most imported
-    files) is aqua, and with Full Keyboard Access each takes a focus ring. A
+    Every link (Show git output, Open, Reveal, "+N more", a commit's
+    parents) is aqua, and with Full Keyboard Access each takes a focus ring. A
     failed push reads red both in the merge offer and in Repository; a
     failed map read is red, "Not mapped yet" amber. Agents 4 and 5 are blue
     and violet. Empty views ("No file open") show a grey icon.
@@ -269,7 +268,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   project; answer yes. A second task starts without asking. The same with
   Codex (which may also ask once to review Noon's hooks).
 - [ ] **Setup for new tasks (PL3):** in a project with an ignored `.env` and a
-  lock file, select the project: Setup for new tasks suggests `.env` ticked,
+  lock file, select the project, … → Setup for New Tasks…: it suggests `.env` ticked,
   `node_modules/` unticked and the install command. Save; start a task: its
   terminal says what was brought along, shows the command's output, then the
   agent starts; the row reads "Setting up" meanwhile. Make the command fail
@@ -626,23 +625,27 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the commit (not merged); quitting Noon during the merge (on reopening, Changes
   says the run didn't finish and what to check). The Merge… button is absent
   while the agent works.
-- [ ] **Side by side (PL9, pending):** with Focus Details (or a pane of 900 pt
-  or more), Unified | Side by side appears beside Diff | File, and not below
-  900 pt; side by side shows old lines left and new right, a changed line
-  facing its new version, extra lines facing a blank, the same colours,
-  marks, folds and keys; the choice is kept after quitting.
-- [ ] **The whole change in one scroll (PL8, pending):** a task with several
-  changed files in Diff mode: every file one after another, each under a bar
-  (path, status, +/−) that stays at the top while its file scrolls and folds
-  the file on a click; old and new line numbers; syntax colours on a Swift,
-  TypeScript or Rust file over the green and red; a changed line's changed
-  words marked, and none on two different lines; "N unchanged lines" between
-  far-apart changes, opening on a click to the file's lines; the file list
-  marks the file at the top and a click there scrolls to it; ⌥↓ ⌥↑ and ⌥⇧↓
-  ⌥⇧↑ after clicking the scroll, and ⌥↑ in an editor beside it still moving
-  by paragraph; a new untracked file, a deleted file, a binary file and a
-  mode change each said plainly; scrolling a 300-file change stays smooth
-  (the harness: `scripts/measure_changes.sh`, `build/PL8/`).
+- [ ] **Changes lists files; a diff opens as a tab (GH2, pending; the user's
+  request, November 20):** in a task's Changes (also with Focus Details), the
+  list has no diff beside or below it. A click marks that file and it stays
+  marked (also the last of a long list, and in a wide pane); a double-click,
+  or right-click → Open Diff, opens its diff as a tab in the center (Focus
+  Details gives the center back); double-clicking another opens a second tab;
+  ⌘W closes one. `render_screens.sh --only diff-tab`.
+- [ ] **A diff tab (PL8, PL9, GH2, pending):** old and new line numbers;
+  syntax colours on a Swift, TypeScript or Rust file over the green and red;
+  a changed line's changed words marked, and none on two different lines;
+  "N unchanged lines" between far-apart changes, opening on a click; the
+  file's bar folds it on a click; a new untracked file, a deleted file, a
+  binary file and a mode change each said plainly. Unified | Split shows when
+  the tab is 760 pt or wider: old lines left and new right, a changed line
+  facing its new version, extra lines facing a blank; the choice is kept
+  after quitting. While the agent edits the file the tab follows within a few
+  seconds, also with another task selected. ⌥↓ ⌥↑ (Navigate → Next Change)
+  move from change to change after clicking the diff; ⌥⇧↓ ⌥⇧↑ open the
+  next and previous changed file in the same tab. Open File and Open in
+  Editor in the tab's bar work; a file no longer changed says so with Close
+  Tab. The tabs aren't reopened after quitting (files are).
 
 - [ ] **File viewer (FV2):** open a file from the Explorer or View File.
   - A text file shows line numbers that stay on their lines with Wrap on and
@@ -658,19 +661,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Sublime Text, BBEdit, Nova, TextEdit) and Default App; the button opens
     the last one chosen. Reveal in Finder, Copy Path, Reveal in Explorer and,
     for a changed file, Show Changes (opens its diff) work.
-- [ ] **Changes: Diff | File (FV3):** in a task's Changes, the preview's
-  Diff | File control switches the selected file between its diff and the
-  whole working-tree file.
-  - In File mode, lines the task added are tinted green and lines it
-    changed amber (an untracked file is all green); removed lines tint
-    nothing. While the agent edits, the file and tints update within about
-    3 seconds. Wrap and Open in Editor sit beside the control.
-  - The choice is remembered for every task and after a relaunch.
-  - A deleted file shows its diff with the control disabled; its tooltip
-    says there's no file to show.
-  - A diff over 256 KiB, or a binary file, offers View File (File mode;
-    an image shows as an image) instead of "Open the workspace".
-  - Right-clicking a changed file offers View File (a document tab at that
+- [ ] **Changes' file menu (FV3, GH2):**
+  - Right-clicking a changed file offers Open Diff, View File (a document tab at that
     file in the center, WB1), Open in Editor (the editor last chosen in
     Open in ▸), Reveal in Finder and Copy Path; a deleted file offers only
     Copy Path.
@@ -904,16 +896,29 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     operation running).
   - Below it, scrolling: Branches (the current one first, your other
     branches, then Tasks: a task's branch shows its agent's dot and name and a
-    short `atlas/7dc8c1d9`). Removed tasks is collapsed with a count; opening
-    it lists their branches, greyed, without Show Task. No buttons show until
+    short `atlas/7dc8c1d9`). A removed task's branch isn't listed. No buttons show until
     you point at a row: Show Task selects the task and stays open, and Switch…
     is disabled with a tooltip for a branch checked out in a task's workspace
     or while the project has uncommitted changes. A row's context menu has the
     same actions plus Copy Branch Name and Copy Commit; with keyboard
-    navigation on, Tab shows them too. History (60 commits: subject, then
-    short sha, author, relative time and up to three ref pills, no `origin/HEAD`;
-    clicking a row copies the full sha and shows "Copied"), Remotes (URLs
-    without passwords).
+    navigation on, Tab shows them too. Remotes (URLs without passwords),
+    then History (GH1, below).
+  - GH1 (the user's request, November 20): the header is a card; under it
+    the counts (commits once counted, branches, tasks, remotes; symbols
+    alone in a narrow pane). History lists every commit, grouped under
+    "Commits on Today / Yesterday / Monday, November 17": an author's
+    initials badge, subject, author and time, up to three ref pills (no
+    `origin/HEAD`) and the short ID; scrolling to the end reads 100 older
+    ones ("Reading older commits…") until "The first commit". Clicking a
+    commit opens it as a tab: subject, body, author and time (hover: the
+    date), parents (each opens its commit), the short ID with Copy,
+    "Showing N changed files with X additions and Y deletions" and five
+    boxes, Unified | Split, Collapse All, and each file's bar (status,
+    path, a rename's old path, +/−, boxes) over its diff, read as it scrolls
+    in. A merge's files are its first parent's diff. Right-click a commit:
+    Open Commit, Copy Commit ID, Copy Message. A project on a host whose
+    helper is older shows the 60 newest and copies a commit's ID on a click.
+    `render_screens.sh --only repository,commit-tab`.
   - Pull… and Push… open a sheet with the exact command (`git push origin
     refs/heads/main:refs/heads/main`, `git fetch --prune origin && git merge
     --ff-only origin/main`, `git push --set-upstream origin <branch>`),
@@ -1271,8 +1276,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     with a file's lines drawn stays smooth.
   - MS9: on the whole map, a selected system's details show "Connections"
     (imports of and from other systems, likely ones counted); a selected
-    file's show its imports and importers, each opening that file; the
-    project's details list "Most imported files".
+    file's show its imports and importers, each opening that file.
   - MS10: the palette button (whole map only) tints the frames by community
     and names the largest in the header (hover: size and most imported
     files); off again, the tint goes; the choice is remembered next launch.

@@ -297,8 +297,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         attachTaskRows()
         subModelCounts = countSubModelPublishes()
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")
-        sessionReviews.previewMode = UserDefaults.standard.string(forKey: ChangesPreviewMode.preferenceKey)
-            .flatMap(ChangesPreviewMode.init(rawValue:)) ?? .diff
+        // GH2: Changes lists files only; diffs and files open as tabs, so no File preview.
+        sessionReviews.previewMode = .diff
         workspace.workbench.canWriteRoot = { [weak self] root in
             guard let owner = self?.connection(for: root) else { return false }
             return owner.ready && owner.filesWritable

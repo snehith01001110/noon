@@ -60,6 +60,8 @@ pub const ALL: &[&str] = &[
     crate::git_panel::PANEL_CAPABILITY,
     crate::git_panel::OPERATIONS_CAPABILITY,
     crate::git_panel::OPERATIONS_V2_CAPABILITY,
+    // GH1: `project.repository.log`, `.commit` and `.commit_diff`.
+    crate::repository_history::CAPABILITY,
     crate::task_context::CAPABILITY,
     // AC3: Noon's MCP server for agents (`atlas-runtime mcp`).
     "mcp_v1",

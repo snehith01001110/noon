@@ -97,7 +97,7 @@ struct ContentView: View {
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize },
             hasTasks: !store.taskOrder(projectID: agentProjectID).isEmpty, selectAdjacentTask: selectAdjacentTask,
             documentsVisible: paneState.mapVisible(hasSelection: hasDetail),
-            activeFileTab: store.workspace.workbench.active.isFile,
+            activeFileTab: store.workspace.workbench.active.isTab,
             hasOtherTabs: store.workspace.workbench.state.documents.count > 1,
             closeTab: store.workspace.workbench.closeActive,
             nextTab: store.workspace.workbench.activateNext, previousTab: store.workspace.workbench.activatePrevious,

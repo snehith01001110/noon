@@ -15,11 +15,6 @@ struct SessionChangesContent: View {
     @ObservedObject var review: SessionReviewModel
     /// Stage, discard and commit (GP2).
     @ObservedObject var commits: WorkspaceCommitModel
-    @AppStorage("atlas.fileViewerWraps") private var wraps = false
-    /// PL9: Unified or Side by side, remembered; side by side needs 900 pt.
-    @AppStorage("noon.changes.sideBySide") private var sideBySide = false
-    @State private var paneWidth: CGFloat = 0
-    private var showsSideBySide: Bool { sideBySide && paneWidth >= 900 }
     /// The files a Discard… waits to have confirmed.
     @State private var discarding: DiscardRequest?
 
@@ -28,39 +23,12 @@ struct SessionChangesContent: View {
     private var session: SessionRecord? { store.record(sessionID) }
     /// Whose agent may be writing here: a copy's is its task's (XP9 review).
     private var agentRecord: SessionRecord? { store.record(store.taskCopies.task(of: sessionID)) }
-    private var file: ChangedFile? {
-        let selected = store.workspace.state.selectedFileBySessionID[sessionID]
-        return changes?.files.first { $0.id == selected } ?? changes?.files.first
-    }
-    private var displayedDiff: FileDiff? {
-        guard let diff = snapshot.diff, diff.sessionID == sessionID, diff.fileID == file?.id else { return nil }
-        return diff
-    }
-    /// File mode (FV3) needs `files_v1` and a file still in the working tree.
-    private func canShowFile(_ file: ChangedFile) -> Bool {
-        store.inspections(forSession: sessionID).filesAvailable && FilesNavigation.existsInWorkingTree(file)
-    }
-    private var showsFile: Bool { review.previewMode == .file && file.map(canShowFile) == true }
-    /// The file the outline marks: in Diff mode the one at the top of the scroll (PL8).
-    private var outlineCurrent: String? { showsFile ? file?.id : (review.patches.current[sessionID] ?? file?.id) }
-    /// PL8: a folded stretch's lines, read from the workspace's file (they're unchanged,
-    /// so the new side's lines are the old side's too).
-    private func openGap(_ key: ReviewFileKey, _ gap: PatchGap) {
-        let section = review.patches.section(key)
-        guard let client = store.connection(forSession: sessionID)?.client else { section.failOpening(gap.hunk); return }
-        let fileID = FilesNavigation.fileID(changesID: key.fileID)
-        Task { @MainActor in
-            do {
-                let reply = try await client.request("files.read", params: .object(["root": RuntimeInspectionLoader.rootParam(.session(sessionID)), "id": .string(fileID)]))
-                let content = try reply.decode(FileContent.self)
-                guard content.kind == .text, !content.truncated, let text = content.content else { section.failOpening(gap.hunk); return }
-                // On the byte: "\r\n" is one Character.
-                let lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Substring($0) }
-                let start = gap.newStart - 1, end = start + gap.count
-                guard start >= 0, end <= lines.count else { section.failOpening(gap.hunk); return }
-                section.open(gap.hunk, lines: lines[start..<end].map { String($0.hasSuffix("\r") ? $0.dropLast() : $0) })
-            } catch { section.failOpening(gap.hunk) }
-        }
+    /// GH2: the file last clicked, marked in the list until another is.
+    private var selected: String? { store.workspace.state.selectedFileBySessionID[sessionID] }
+    /// GH2: a file's diff opens as a tab in the center (an editor's diff tab).
+    private func openDiff(_ item: ChangedFile) {
+        store.workspace.setSelectedFile(item.id, sessionID: sessionID)
+        store.workspace.openTab(.changes(sessionID: sessionID, fileID: item.id))
     }
     private var root: FilesRoot { .session(sessionID) }
     /// The working-tree file of a change, on disk.
@@ -83,31 +51,21 @@ struct SessionChangesContent: View {
             }
             if let changes {
                 // First claim on the height (up to its 200 pt cap, then it scrolls), after
-                // the minimums of the file list and preview below.
+                // the file list's minimum below.
                 CommitControls(sessionID: sessionID, session: agentRecord, changes: changes, model: commits)
                     .layoutPriority(2)
                 if changes.files.isEmpty {
                     Spacer()
                 } else {
-                    ViewThatFits(in: .horizontal) {
-                        HSplitView {
-                            fileList(changes).frame(minWidth: 210, idealWidth: 260, maxWidth: 340)
-                            preview.frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
-                        }.frame(minWidth: 660)
-                        // Narrow: the same lazy list above the preview (a menu of every file
-                        // was rebuilt on each redraw, 70 ms at 2,000 files).
-                        NarrowChangesStack(list: fileList(changes), preview: preview)
-                    }
+                    // GH2: the files alone; a double-click opens one's diff in the center.
+                    fileList(changes).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Text("Double-click a file to open its diff.")
+                        .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
                 }
             } else if snapshot.changesError == nil {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { Spacer() }
         }.padding(AtlasTheme.Space.xl)
-        // PL9: the Changes pane's width decides whether side by side is offered.
-        .background(GeometryReader { proxy in
-            Color.clear.onAppear { paneWidth = proxy.size.width }
-                .onChange(of: proxy.size.width) { _, width in paneWidth = width }
-        })
         .alert(discarding.map { GitWriteText.discardTitle(paths: $0.paths) } ?? "", isPresented: Binding(
             get: { discarding != nil }, set: { if !$0 { discarding = nil } }), presenting: discarding) { request in
             Button("Discard", role: .destructive) { commits.discard(sessionID: sessionID, fileIDs: request.ids) }
@@ -178,12 +136,7 @@ struct SessionChangesContent: View {
         let partners = store.inspections(forSession: sessionID).overlapPartners[sessionID]?[item.id] ?? []
         let action = commits.available ? CommitPlan.rowAction(kind) : nil
         return HStack(spacing: AtlasTheme.Space.xs) {
-            Button {
-                store.workspace.setSelectedFile(item.id, sessionID: sessionID)
-                // PL8: in Diff mode the list is the scroll's outline: go to the file.
-                if !showsFile { review.patches.go(to: item.id, sessionID: sessionID) }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
+            HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
                     Text(code.padding(toLength: 2, withPad: " ", startingAt: 0))
                         .font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold, design: .monospaced)).foregroundStyle(statusColor(code))
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
@@ -204,10 +157,17 @@ struct SessionChangesContent: View {
                 .padding(.leading, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.xxs)
                 .frame(minHeight: AtlasRowHeight.compact.minHeight)
                 .contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            // GH2: a click marks the file at once; a second click within the double-click
+            // time opens its diff.
+            .onTapGesture(count: 2) { openDiff(item) }
+            .simultaneousGesture(TapGesture().onEnded { store.workspace.setSelectedFile(item.id, sessionID: sessionID) })
+            .help("Double-click to open the diff")
+            .accessibilityElement(children: .combine)
             .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
                 + (partners.isEmpty ? "" : ", also changed by \(store.agentNames(partners))"))
-            .accessibilityAddTraits(outlineCurrent == item.id ? .isSelected : [])
+            .accessibilityAddTraits(selected == item.id ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { store.workspace.setSelectedFile(item.id, sessionID: sessionID) }
+            .accessibilityAction(named: "Open Diff") { openDiff(item) }
             // Stage or unstage in place (GP2); Discard… is in the menu.
             if let action {
                 Button { commits.stage(sessionID: sessionID, fileIDs: [item.id], unstage: action == .unstage) } label: {
@@ -219,7 +179,7 @@ struct SessionChangesContent: View {
             }
         }
         .padding(.trailing, AtlasTheme.Space.m)
-        .atlasRow(selected: outlineCurrent == item.id)
+        .atlasRow(selected: selected == item.id)
         .contextMenu { rowMenu(item, kind: kind) }
     }
 
@@ -230,6 +190,7 @@ struct SessionChangesContent: View {
     @ViewBuilder private func rowMenu(_ item: ChangedFile, kind: WorkspaceChanges.Section.Kind) -> some View {
         let exists = FilesNavigation.existsInWorkingTree(item)
         let raw = FilesNavigation.rawPath(fileID: FilesNavigation.fileID(changesID: item.id))
+        Button("Open Diff", systemImage: "plusminus") { openDiff(item) }
         Button("View File", systemImage: "doc.text.magnifyingglass") {
             if let raw { store.workspace.showFile(sessionID: sessionID, path: raw) }
         }.disabled(!exists || raw == nil || !store.inspections(forSession: sessionID).filesAvailable || session?.state == .preparing)
@@ -262,111 +223,6 @@ struct SessionChangesContent: View {
         }
     }
 
-    /// Diff | File (FV3), remembered for every task. A deleted file has only its diff.
-    @ViewBuilder private func modePicker(_ file: ChangedFile) -> some View {
-        if store.inspections(forSession: sessionID).filesAvailable {
-            let available = canShowFile(file)
-            AtlasSegmentedControl(segments: [.init(value: ChangesPreviewMode.diff, title: "Diff"), .init(value: .file, title: "File")],
-                                  selection: Binding(get: { showsFile ? ChangesPreviewMode.file : .diff },
-                                                     set: { store.setChangesPreviewMode($0) }),
-                                  label: "Preview as diff or file",
-                                  hint: available ? FilesText.fileModeHelp : FilesText.deletedNoFile, small: true)
-            .fixedSize()
-            .disabled(!available)
-        }
-    }
-
-    private var preview: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
-            if let file {
-                HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
-                    // In Diff mode each file's bar names it (PL8).
-                    if showsFile {
-                        Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(file.path)
-                    }
-                    Spacer(minLength: 4)
-                    if showsFile {
-                        Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
-                            .toggleStyle(.button).controlSize(.small).labelStyle(.iconOnly)
-                            .help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
-                        Button { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .session(sessionID)) } } label: {
-                            Label(store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal", systemImage: store.isLocalRoot(.session(sessionID)) ? "arrow.up.forward.app" : "terminal")
-                        }.controlSize(.small).labelStyle(.iconOnly).help(store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal")
-                    }
-                    // PL9: the diff's layout, offered when there's room for two columns.
-                    if !showsFile && paneWidth >= 900 {
-                        AtlasSegmentedControl(segments: [.init(value: false, title: "Unified"), .init(value: true, title: "Side by side")],
-                                              selection: $sideBySide, label: "Show the diff unified or side by side",
-                                              hint: "Old on the left, new on the right", small: true)
-                            .fixedSize()
-                    }
-                    modePicker(file)
-                }
-            }
-            if let file, showsFile {
-                filePreview(file)
-            } else if let changes {
-                // PL8: the whole change in one scroll.
-                ChangesScrollView(sessionID: sessionID, files: changes.files, model: review.patches,
-                                  fontSize: CGFloat(store.terminalFontSize - 1), sideBySide: showsSideBySide,
-                                  openGap: store.inspections(forSession: sessionID).filesAvailable ? { key, gap in openGap(key, gap) } : nil)
-            } else {
-                diffPreview
-            }
-        }.padding(AtlasTheme.Space.l).background(AtlasTheme.background)
-    }
-
-    /// File mode: the working-tree file, read like a document's (`files.read`, every
-    /// 3 s while shown), tinted from the diff.
-    private func filePreview(_ file: ChangedFile) -> some View {
-        let filesID = FilesNavigation.fileID(changesID: file.id)
-        let files = store.files(for: root).snapshot(root)
-        let content = files.requestedFileID == filesID && files.content?.id == filesID ? files.content : nil
-        let key = FilesKey(root: root, id: filesID)
-        return ChangesFilePreview(content: content, error: files.requestedFileID == filesID ? files.contentError : nil,
-                                  highlights: snapshot.highlights(changesFileID: file.id),
-                                  diffTruncated: displayedDiff?.truncated == true,
-                                  fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
-                                  position: store.files(for: root).scrollPosition(for: key),
-                                  onScroll: { store.files(for: root).setScrollPosition($0, for: key) },
-                                  openTitle: store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal",
-                                  open: { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .session(sessionID)) } })
-            .id(key)
-    }
-
-    @ViewBuilder private var diffPreview: some View {
-        let viewFile: (() -> Void)? = file.map(canShowFile) == true ? { store.setChangesPreviewMode(.file) } : nil
-        if let error = snapshot.diffError, snapshot.requestedFileID == file?.id {
-            Text(AtlasIssue(error).message).font(.caption).foregroundStyle(AtlasTheme.failure).textSelection(.enabled)
-        }
-        if let diff = displayedDiff {
-            if diff.truncated {
-                HStack(spacing: AtlasTheme.Space.m) {
-                    Label(viewFile == nil ? "Diff shortened. Open the file to see the rest." : "Diff shortened.",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(AtlasTheme.amber)
-                    if let viewFile { Button("View File", action: viewFile).controlSize(.small).help("Show the whole file") }
-                }
-            }
-            if diff.binary {
-                if let viewFile {
-                    EmptyState(icon: "doc", title: "Binary file", detail: "No diff for this file. View the file instead.",
-                               actionTitle: "View File", action: viewFile)
-                } else {
-                    EmptyState(icon: "doc", title: "Binary file", detail: "Open it in another app to see it.")
-                }
-            } else if diff.patch.isEmpty {
-                Text("No diff.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                Spacer()
-            } else {
-                let key = ReviewFileKey(sessionID: sessionID, fileID: diff.fileID)
-                DiffTextView(text: diff.patch, fontSize: CGFloat(store.terminalFontSize - 1), position: review.scrollPosition(for: key), onScroll: { review.setScrollPosition($0, for: key) })
-                    .id(key)
-            }
-        } else if snapshot.diffError == nil || snapshot.requestedFileID != file?.id {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else { Spacer() }
-    }
 }
 
 /// One line about the merge into the project's branch: the read-only check runs by itself

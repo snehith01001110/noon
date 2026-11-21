@@ -167,15 +167,15 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
     return try! JSONDecoder().decode(IntegrationPreflight.self, from: JSONSerialization.data(withJSONObject: check))
 }
 
-/// PL9: the finished task's Changes in Diff mode, side by side chosen.
+/// PL9, GH2: a finished task's changed file as a diff tab, side by side chosen.
+private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString()
 @MainActor private func sideBySide(_ store: AtlasStore) async throws {
     store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
     store.workspace.setDetailTab(.changes, sessionID: taskFinished)
     UserDefaults.standard.set(true, forKey: "noon.changes.sideBySide")
 }
-@MainActor private func changesPane(_ store: AtlasStore, _ size: CGSize) -> AnyView {
-    AnyView(SessionChangesContent(sessionID: taskFinished, review: store.reviews(forSession: taskFinished),
-                                  commits: (store.connection(forSession: taskFinished) ?? store.unavailable).commits)
+@MainActor private func diffTab(_ store: AtlasStore, _ size: CGSize) -> AnyView {
+    AnyView(ChangesDiffTab(sessionID: taskFinished, fileID: retryFileID)
         .frame(width: size.width, height: size.height).background(AtlasTheme.background))
 }
 
@@ -429,11 +429,23 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
             store.workspace.select(.none)
             store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("src/webhooks/retry.ts".utf8).base64EncodedString()))
         }, view: window),
-        // PL9: Changes side by side, at the two widths a details pane gets (Focus Details).
-        Screen(name: "changes-side-by-side-900", summary: "Changes side by side at 900 pt", size: CGSize(width: 900, height: 700),
-               prepare: sideBySide, view: { store in changesPane(store, CGSize(width: 900, height: 700)) }),
-        Screen(name: "changes-side-by-side-1400", summary: "Changes side by side at 1,400 pt", size: CGSize(width: 1400, height: 850),
-               prepare: sideBySide, view: { store in changesPane(store, CGSize(width: 1400, height: 850)) }),
+        // GH2: a changed file opened from Changes (double-click) as a tab in the center.
+        Screen(name: "diff-tab", summary: "A task's changed file as a diff tab", prepare: { store in
+            store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
+            store.workspace.setDetailTab(.changes, sessionID: taskFinished)
+            store.workspace.setSelectedFile(retryFileID, sessionID: taskFinished)
+            store.workspace.openTab(.changes(sessionID: taskFinished, fileID: retryFileID))
+        }, view: window),
+        // GH1: a commit clicked in the Repository's history, as a tab.
+        Screen(name: "commit-tab", summary: "A commit as a tab", prepare: { store in
+            store.workspace.showProject(projectAPI, tab: .repository)
+            store.workspace.openCommit(projectID: projectAPI, sha: "7c1e2d3000000000000000000000000000000000", subject: nil)
+        }, view: window),
+        // PL9: a diff tab side by side, at 900 and 1,400 pt.
+        Screen(name: "changes-side-by-side-900", summary: "A diff tab side by side at 900 pt", size: CGSize(width: 900, height: 700),
+               prepare: sideBySide, view: { store in diffTab(store, CGSize(width: 900, height: 700)) }),
+        Screen(name: "changes-side-by-side-1400", summary: "A diff tab side by side at 1,400 pt", size: CGSize(width: 1400, height: 850),
+               prepare: sideBySide, view: { store in diffTab(store, CGSize(width: 1400, height: 850)) }),
         Screen(name: "merge", summary: "Commit and Merge", size: CGSize(width: 520, height: 560), prepare: { store in
             store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
         }, view: { store in AnyView(MergeFlowSheet(flows: store.mergeFlows, sessionID: taskFinished)) }),

@@ -22,6 +22,8 @@ python3 scripts/test_workspace_update.py
 # PL12: a task's branch pushed under a readable name; where its work stands.
 python3 scripts/test_branch_push.py
 python3 scripts/test_repository.py
+# GH1: the Repository panel's history, a commit and its files' diffs.
+python3 scripts/test_repository_history.py
 python3 scripts/test_repository_identity.py
 # FD1–FD2: a folder becomes a project (`project.inspect`, `project.setup`).
 python3 scripts/test_project_setup.py

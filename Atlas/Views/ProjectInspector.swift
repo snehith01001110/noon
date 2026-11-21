@@ -2,18 +2,31 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// A project's details (FV3): its name and folder, then its Repository (GP4: branch,
-/// upstream, Fetch/Pull/Push, branches, history, remotes). Shown for a selected project
-/// and, with nothing selected, for the scoped or only project (WB2). Its files are in
-/// the sidebar's Explorer (WB2; the Files tab was retired).
+/// A project's details (FV3), the overview of its repository: its name and folder, then
+/// its Repository (GP4: branch, upstream, Fetch/Pull/Push; branches, remotes and, GH1,
+/// the whole history, whose commits open as tabs). Shown for a selected project and,
+/// with nothing selected, for the scoped or only project (WB2). Its files are in the
+/// sidebar's Explorer (WB2); its setup for new tasks (PL3) is a sheet from the … menu.
 struct ProjectInspector: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @EnvironmentObject private var observedInspections: InspectionCoordinator
-    @EnvironmentObject private var observedMap: ArchitectureMapController
     let projectID: String
+    @State private var showsTaskSetup = false
 
     private var project: AtlasProject? { store.projects.first { $0.id.uuidString.lowercased() == projectID } }
+    /// GH1: pages of history, from a runtime that reads them. The client is looked up at
+    /// each read, so a reconnect's new one is used.
+    private var historyLoad: RepositoryHistoryModel.Load? {
+        guard store.connection(forProject: projectID)?.repositoryHistoryAvailable == true else { return nil }
+        let (projectID, store) = (projectID, store)
+        return { from, skip, limit, count in
+            guard let client = await MainActor.run(body: { store.client(forProject: projectID) }) else {
+                throw RuntimeFailure(RepositoryHistoryText.unavailable)
+            }
+            return try await client.repositoryLog(projectID: projectID, from: from, skip: skip, limit: limit, count: count)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
@@ -28,7 +41,11 @@ struct ProjectInspector: View {
                                    taskIsLive: liveTasks.contains,
                                    showTask: { task in store.workspace.select(.session(task)) },
                                    refresh: { store.inspections(forProject: projectID).refreshRepository(projectID: projectID) },
-                                   mergeOrder: store.mergeOrderLines(projectID: projectID))
+                                   mergeOrder: store.mergeOrderLines(projectID: projectID),
+                                   historyLoad: historyLoad,
+                                   openCommit: historyLoad == nil ? nil : { sha, subject in
+                                       store.workspace.openCommit(projectID: projectID, sha: sha, subject: subject)
+                                   })
                         .id(projectID)
                 } else {
                     EmptyState(icon: "arrow.triangle.branch", title: "Repository unavailable",
@@ -44,7 +61,17 @@ struct ProjectInspector: View {
         InspectorHeader(expanded: store.workspace.inspectorExpanded,
                         toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
                         hide: { store.workspace.hideDetails() }) {
-            Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+            HStack(spacing: AtlasTheme.Space.m) {
+                Image(systemName: project.hostID == nil ? "folder.fill" : "server.rack")
+                    .font(.system(size: AtlasTheme.TextSize.body)).foregroundStyle(AtlasTheme.amber)
+                    .frame(width: 28, height: 28)
+                    .background(AtlasTheme.amber.opacity(0.14), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
+                    Text(project.name).lineLimit(1).truncationMode(.middle)
+                    Text(project.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).fontWeight(.regular)
+                        .foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(project.path)
+                }
+            }
         } accessory: {
             Button { store.workspace.revealInExplorer(root: .project(projectID)) } label: { Image(systemName: "sidebar.left") }
                 .buttonStyle(AtlasIconButtonStyle()).disabled(!store.inspections(forProject: projectID).filesAvailable)
@@ -55,31 +82,19 @@ struct ProjectInspector: View {
             }
             Button { store.openTerminal(root: .project(projectID)) } label: { Image(systemName: "terminal") }
                 .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open in Terminal").help("Open in Terminal")
+            Menu {
+                Button("Setup for New Tasks…", systemImage: "wand.and.stars") { showsTaskSetup = true }
+                Button("Copy Path", systemImage: "doc.on.doc") {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(project.path, forType: .string)
+                }
+            } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("More").help("More")
         } detail: {
-            Text(project.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
-                .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(project.path)
-            hubs
-            // PL3: the files and the command each new task starts with.
-            ProjectTaskSetupSection(projectID: projectID)
+            EmptyView()
         }
-    }
-
-    /// MS9: the project's most imported files, from the whole map's summary.
-    @ViewBuilder private var hubs: some View {
-        if let summary = store.architectureMap.currentSummary(projectID), !summary.hubs.isEmpty {
-            DisclosureGroup("Most imported files") {
-                VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-                    ForEach(summary.hubs, id: \.path) { hub in
-                        Button { store.workspace.showFile(projectID: projectID, path: Array(hub.path.utf8)) } label: {
-                            HStack(spacing: AtlasTheme.Space.xs) {
-                                Text(hub.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                Spacer(minLength: 4)
-                                Text(hub.importers.formatted()).font(.caption2).foregroundStyle(AtlasTheme.muted)
-                            }
-                        }.buttonStyle(.atlasLink).help("Imported by \(Plural.count(hub.importers, "file"))")
-                    }
-                }.padding(.leading, AtlasTheme.Space.xs)
-            }.font(.callout).padding(.top, AtlasTheme.Space.xs)
+        .sheet(isPresented: $showsTaskSetup) {
+            ProjectTaskSetupSheet(projectID: projectID, projectName: project.name).atlasSheet()
         }
     }
 }

@@ -15,6 +15,8 @@ struct DocumentTabItem: Identifiable, Equatable {
     let tooltip: String
     /// The document has unsaved text (ED1): a dot where the × is, until hovered.
     var dirty = false
+    /// GH1/GH2: a diff's or a commit's symbol; a file's page otherwise.
+    var symbol = "doc.text"
     var id: WorkbenchDocument { document }
 }
 
@@ -49,7 +51,7 @@ struct DocumentTabBar: View {
                     }
                 }
                 .onChange(of: active, initial: true) { _, active in
-                    guard active.isFile else { return }
+                    guard active.isTab else { return }
                     withAnimation(nil) { proxy.scrollTo(active) }
                 }
             }
@@ -100,7 +102,7 @@ private struct DocumentTabView: View {
         HStack(spacing: AtlasTheme.Space.xs) {
             Button(action: activate) {
                 HStack(spacing: AtlasTheme.Space.xs) {
-                    Image(systemName: "doc.text").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
+                    Image(systemName: tab.symbol).font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
                     Text(tab.title.name).font(.system(size: AtlasTheme.TextSize.small, weight: active ? .semibold : .regular))
                         .foregroundStyle(active ? AtlasTheme.text : AtlasTheme.muted)
                         .lineLimit(1).truncationMode(.middle)
@@ -178,12 +180,14 @@ struct MiddleClickCatcher: NSViewRepresentable {
 }
 
 /// The center's stack: the map, always mounted (hidden behind a file: invisible, no
-/// hit testing, out of accessibility), and the active file over it. A file's view is
-/// made per document, so switching tabs starts each from its own state.
-struct DocumentDeck<Map: View, Document: View>: View {
+/// hit testing, out of accessibility), and the active file, diff or commit over it. A
+/// document's view is made per document, so switching tabs starts each from its own state.
+struct DocumentDeck<Map: View, Document: View, Other: View>: View {
     let active: WorkbenchDocument
     @ViewBuilder let map: (_ hidden: Bool) -> Map
     @ViewBuilder let document: (FilesRoot, String) -> Document
+    /// GH1/GH2: a diff or a commit.
+    @ViewBuilder let other: (WorkbenchDocument) -> Other
 
     var body: some View {
         let showsMap = active == .map
@@ -197,9 +201,21 @@ struct DocumentDeck<Map: View, Document: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(AtlasTheme.background)
                     .id(active)
+            } else if active.isTab {
+                other(active)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(AtlasTheme.background)
+                    .id(active)
             }
         }
         .clipped()
+    }
+}
+
+extension DocumentDeck where Other == EmptyView {
+    init(active: WorkbenchDocument, @ViewBuilder map: @escaping (_ hidden: Bool) -> Map,
+         @ViewBuilder document: @escaping (FilesRoot, String) -> Document) {
+        self.init(active: active, map: map, document: document, other: { _ in EmptyView() })
     }
 }
 

@@ -430,6 +430,17 @@ final class WorkspaceModel: ObservableObject {
     /// the Explorer marks the file's row (expanding nothing and leaving the sidebar's
     /// tab as it is; Reveal in Explorer shows it there). Focus Details gives the center
     /// back so the tab shows.
+    /// GH1/GH2: a diff or a commit as a tab in the center; Focus Details gives the center
+    /// back so the tab shows, as for a file.
+    func openTab(_ document: WorkbenchDocument) {
+        if !panes.mapVisible(hasSelection: hasDetailContent) { panes.restore() }
+        workbench.open(document)
+    }
+    func openCommit(projectID: String, sha: String, subject: String?) {
+        if let subject { workbench.noteCommitSubject(subject, sha: sha) }
+        openTab(.commit(projectID: projectID, sha: sha))
+    }
+    func closeTab(_ document: WorkbenchDocument) { workbench.close(document) }
     func showFile(sessionID: String, path: [UInt8]) { showFile(root: .session(sessionID), path: path) }
     func showFile(projectID: String, path: [UInt8]) { showFile(root: .project(projectID), path: path) }
     func showFile(root: FilesRoot, path: [UInt8]) {

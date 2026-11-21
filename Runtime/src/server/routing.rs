@@ -35,6 +35,9 @@ pub(super) fn is_inspection(method: &str) -> bool {
             | "project.map.communities"
             | "project.map.file_edges"
             | "project.repository.status"
+            | "project.repository.log"
+            | "project.repository.commit"
+            | "project.repository.commit_diff"
             | "tools.check"
             | "agent.skills"
     )

@@ -46,7 +46,7 @@ values (for `.env` files it reads the names only).
 - **Connections in the details (whole map):** a selected system lists its
   imports of other systems and theirs of it, with how many are likely; a
   selected file lists the files it imports and the files importing it, each
-  opening that file; the project's details list its most imported files.
+  opening that file.
 - **Colours on the whole map's tiles:** a file a task changed is filled in
   its agent's colour (a deleted one dashed in it); a file two tasks changed
   has a dashed amber ring, a possible conflict; the selected file has an

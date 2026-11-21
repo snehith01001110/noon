@@ -86,6 +86,7 @@ mod private_tmp;
 mod probe_cache;
 mod protocol;
 mod provider;
+mod repository_history;
 mod repository_identity;
 mod review;
 mod review_retry;

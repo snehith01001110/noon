@@ -46,10 +46,10 @@ const REMOTES: usize = 50;
 /// Worktrees read for `checked_out_at`.
 const WORKTREES: usize = 2_000;
 /// Decorations listed per commit.
-const REFS_PER_COMMIT: usize = 10;
+pub(crate) const REFS_PER_COMMIT: usize = 10;
 /// Longest kept name (a branch, a ref, an upstream) and other texts, in bytes.
-const NAME_LIMIT: usize = 255;
-const SUBJECT_LIMIT: usize = 300;
+pub(crate) const NAME_LIMIT: usize = 255;
+pub(crate) const SUBJECT_LIMIT: usize = 300;
 const PATH_LIMIT: usize = 1024;
 /// The largest status reply; branches, then commits, are dropped past it.
 const REPLY_LIMIT: usize = 1024 * 1024;
@@ -73,7 +73,7 @@ fn deadline(normal: Duration) -> Duration {
 }
 
 /// Text from Git, valid UTF-8 (lossy) and at most `limit` bytes.
-fn text(raw: &[u8], limit: usize) -> String {
+pub(crate) fn text(raw: &[u8], limit: usize) -> String {
     let mut out = String::from_utf8_lossy(raw).into_owned();
     if out.len() > limit {
         let mut cut = limit;
@@ -496,56 +496,6 @@ fn last_fetch(reader: &GitReader) -> Option<i64> {
     )
 }
 
-fn read_commits(reader: &GitReader) -> Result<Vec<Value>> {
-    let count = format!("--max-count={COMMITS}");
-    let mut fields: Vec<Vec<u8>> = vec![];
-    let mut commits = vec![];
-    reader.records(
-        &[
-            "log",
-            "-z",
-            &count,
-            "--no-show-signature",
-            "--no-color",
-            "--format=%H%x00%h%x00%s%x00%an%x00%at%x00%P%x00%D",
-            "HEAD",
-            "--",
-        ],
-        None,
-        4 * 1024 * 1024,
-        READ_SECONDS,
-        &mut |record| {
-            fields.push(record.to_vec());
-            if fields.len() == 7 {
-                let f = std::mem::take(&mut fields);
-                let refs: Vec<String> = f[6]
-                    .split(|b| *b == b',')
-                    .map(|r| text(r.trim_ascii(), NAME_LIMIT))
-                    .filter(|r| !r.is_empty())
-                    .take(REFS_PER_COMMIT)
-                    .collect();
-                let parents: Vec<String> = f[5]
-                    .split(|b| *b == b' ')
-                    .filter(|p| !p.is_empty())
-                    .take(8)
-                    .map(|p| text(p, 64))
-                    .collect();
-                commits.push(json!({
-                    "sha": text(&f[0], 64),
-                    "short": text(&f[1], 64),
-                    "subject": text(&f[2], SUBJECT_LIMIT),
-                    "author": text(&f[3], NAME_LIMIT),
-                    "time": String::from_utf8_lossy(&f[4]).parse::<i64>().unwrap_or(0),
-                    "parents": parents,
-                    "refs": refs,
-                }));
-            }
-            commits.len() < COMMITS
-        },
-    )?;
-    Ok(commits)
-}
-
 /// Remote-tracking branches, without `<remote>/HEAD` links.
 fn remote_branch_count(reader: &GitReader) -> Result<u64> {
     let output = reader.bytes(&[
@@ -630,7 +580,7 @@ pub fn status(
         .map(|(name, url)| json!({"name":name,"url":url}))
         .collect();
     let commits = if status.head.is_some() {
-        read_commits(&reader)?
+        crate::repository_history::commits(&reader, "HEAD", 0, COMMITS)?.0
     } else {
         vec![]
     };

@@ -14,9 +14,10 @@ struct WorkspaceActionsPublisher: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedInspections: InspectionCoordinator
     @EnvironmentObject private var observedMap: ArchitectureMapController
-    // PL8: the Changes tab's mode and patches decide the Navigate menu's items.
+    // PL8, GH2: the active diff tab and its task's changes decide the Navigate menu's items.
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @EnvironmentObject private var observedReviews: SessionReviewModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @State private var hostRevision = 0
     let actions: AtlasWorkspaceActions
     let scope: CanvasScope
@@ -30,13 +31,25 @@ struct WorkspaceActionsPublisher: View {
         filled.repositoryAvailable = observedInspections.repositoryAvailable
         filled.canGoBack = mapProjectForBack.flatMap { observedMap.navigation[$0]?.canGoBack } == true
         filled.canOpenSystem = canOpenSelectedSystem
-        // PL8: the shown Changes (a copy's when one is chosen) in Diff mode.
-        if let task = store.selectedLiveSessionID, store.workspace.state.detailTabBySessionID[task] == .changes,
-           store.workspace.detailsVisible {
-            let shown = store.workspace.shownChanges(task: task)
-            let reviews = store.reviews(forSession: shown)
-            filled.changesShown = reviews.previewMode == .diff
-            filled.stepChanges = { reviews.patches.step($0, sessionID: shown) }
+        // PL8, GH2: the diff tab in the center: change to change in it, and file to file
+        // through its task's changed files (the next one's diff takes the tab's place).
+        if case .changes(let sessionID, let fileID) = store.workspace.workbench.active {
+            let reviews = store.reviews(forSession: sessionID)
+            let workbench = store.workspace.workbench
+            filled.changesShown = true
+            filled.stepChanges = { step in
+                switch step {
+                case .nextChange, .previousChange: reviews.patches.step(step, sessionID: sessionID)
+                case .nextFile, .previousFile:
+                    let files = reviews.snapshot(sessionID: sessionID).changes?.files.map(\.id) ?? []
+                    guard let index = files.firstIndex(of: fileID) else { return }
+                    let next = index + (step == .nextFile ? 1 : -1)
+                    guard files.indices.contains(next) else { return }
+                    let current = WorkbenchDocument.changes(sessionID: sessionID, fileID: fileID)
+                    workbench.open(.changes(sessionID: sessionID, fileID: files[next]))
+                    workbench.closeNow(current)
+                }
+            }
         }
         return Color.clear.allowsHitTesting(false).accessibilityHidden(true)
             .focusedSceneValue(\.atlasWorkspaceActions, filled)

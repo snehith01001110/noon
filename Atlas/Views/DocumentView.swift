@@ -23,6 +23,17 @@ struct WorkbenchDocumentArea: View {
                 WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden).modifier(PaneResizeHold())
             } document: { root, fileID in
                 DocumentView(root: root, fileID: fileID, files: store.files(for: root))
+            } other: { document in
+                switch document {
+                case .changes(let sessionID, let fileID):
+                    ChangesDiffTab(sessionID: sessionID, fileID: fileID)
+                case .commit(let projectID, let sha):
+                    CommitDocumentView(projectID: projectID, sha: sha, client: {
+                        store.connection(forProject: projectID)?.repositoryHistoryAvailable == true ? store.client(forProject: projectID) : nil
+                    }, openCommit: { workbench.open(.commit(projectID: projectID, sha: $0)) },
+                       noteSubject: { workbench.noteCommitSubject($0, sha: sha) })
+                default: EmptyView()
+                }
             }
         }
         // ED1: closing a tab with unsaved text (its × , ⌘W, Close Others never does).
@@ -49,6 +60,7 @@ struct WorkbenchDocumentArea: View {
         let files = workbench.state.files
         let titles = WorkbenchTabTitles.titles(files, rootLabel: rootLabel)
         return files.map { document in
+            if let tab = otherTab(document) { return tab }
             var title = titles[document] ?? WorkbenchTabTitle(name: document.displayPath ?? "File")
             var dirty = false
             if case .file(let root, let id) = document {
@@ -59,6 +71,24 @@ struct WorkbenchDocumentArea: View {
                 }
             }
             return DocumentTabItem(document: document, title: title, tooltip: tooltip(document), dirty: dirty)
+        }
+    }
+    /// GH1/GH2: a diff tab reads its file's name, then "diff"; a commit tab its subject.
+    private func otherTab(_ document: WorkbenchDocument) -> DocumentTabItem? {
+        switch document {
+        case .changes(let sessionID, _):
+            let path = document.displayPath ?? "File"
+            let task = store.agentName(sessionID).map { TaskInstructions.shortened($0, to: 24) } ?? "a task"
+            return DocumentTabItem(document: document, title: WorkbenchTabTitle(name: path.split(separator: "/").last.map(String.init) ?? path, qualifier: "diff"),
+                                   tooltip: "\(path)\nChanges in \(task)", symbol: "plusminus")
+        case .commit(let projectID, let sha):
+            let subject = workbench.commitSubjects[sha]
+                ?? store.inspections(forProject: projectID).repository.status(projectID)?.commits.first { $0.sha == sha }?.subject
+            // The subject, as a commit is known; its short ID until the subject is read.
+            return DocumentTabItem(document: document, title: WorkbenchTabTitle(name: subject.map { TaskInstructions.shortened($0, to: 32) } ?? String(sha.prefix(7))),
+                                   tooltip: "Commit \(sha.prefix(10))\(subject.map { "\n\($0)" } ?? "")\nProject: \(rootLabel(.project(projectID)))",
+                                   symbol: "smallcircle.filled.circle")
+        default: return nil
         }
     }
     /// A task by its name (cut short), a project by its name.
@@ -77,6 +107,31 @@ struct WorkbenchDocumentArea: View {
         case .project:
             return "\(path)\nProject: \(rootLabel(root))"
         }
+    }
+}
+
+/// GH1: a commit tab, filled in from the store: its model is made once per tab.
+struct CommitDocumentView: View {
+    @EnvironmentObject private var store: AtlasStore
+    let projectID: String
+    let sha: String
+    @StateObject private var model: CommitDetailModel
+
+    let openCommit: (String) -> Void
+    let noteSubject: (String) -> Void
+
+    init(projectID: String, sha: String, client: @escaping CommitDetailModel.Reader,
+         openCommit: @escaping (String) -> Void, noteSubject: @escaping (String) -> Void) {
+        self.projectID = projectID; self.sha = sha; self.openCommit = openCommit; self.noteSubject = noteSubject
+        _model = StateObject(wrappedValue: CommitDetailModel(projectID: projectID, sha: sha, client: client))
+    }
+
+    var body: some View {
+        CommitPage(model: model, fontSize: CGFloat(store.terminalFontSize - 1), openCommit: openCommit)
+            .task {
+                await model.load()
+                if let subject = model.detail?.subject { noteSubject(subject) }
+            }
     }
 }
 

@@ -201,6 +201,11 @@ final class WorkbenchModel: ObservableObject {
     }
     /// A sentence for the user (the app shows it as an error alert).
     var onNotice: ((String) -> Void)?
+    /// GH1: the subjects of commits opened as tabs, for their titles (not saved).
+    @Published private(set) var commitSubjects: [String: String] = [:]
+    func noteCommitSubject(_ subject: String, sha: String) {
+        if commitSubjects[sha] != subject { commitSubjects[sha] = subject }
+    }
 
     /// The names of a root's files with unsaved changes.
     func unsavedFileNames(_ root: FilesRoot) -> [String] {

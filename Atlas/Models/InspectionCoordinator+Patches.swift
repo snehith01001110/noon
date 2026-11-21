@@ -1,18 +1,18 @@
 import AtlasCore
 import Foundation
 
-/// PL8: Changes' whole-change scroll reads each open file whose bar is on screen (the
-/// first four in the scroll ahead of the rest), while the selected task's Changes show
-/// in Diff mode: once, then again when its Changes entry (status, counts) changes, and
-/// every 30 s for an edit that keeps them. An untracked file's entry has no counts, so
-/// the first four on screen are read every 3 s (an agent writing a new file shows it
-/// growing); the rest every 30 s, since each read runs the task's whole review. A
-/// file scrolled away is read again when it comes back and its patch was dropped.
+/// PL8, GH2: a task's diff tab (a changed file opened from Changes) reads its file while
+/// the tab shows in the center: once, then again when its Changes entry (status, counts)
+/// changes, and every 30 s for an edit that keeps them; the task's Changes are read every
+/// 3 s meanwhile, even when another task is selected. An untracked file's entry has no
+/// counts, so it is read every 3 s (an agent writing a new file shows it growing). A
+/// patch dropped from the cache is read again when its tab comes back.
 extension InspectionCoordinator {
     func schedulePatches(now: Date) {
-        guard isPresented(), workspace.detailsVisible, reviews.previewMode == .diff, let id = selectedSessionID,
-              let session = sessions.first(where: { $0.id == id }), session.state != .preparing,
-              reviews.snapshot(sessionID: id).changes != nil else { return }
+        guard isPresented(), documentAreaVisible, case .changes(let id, _) = workspace.workbench.active,
+              let session = sessions.first(where: { $0.id == id }), session.state != .preparing else { return }
+        schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
+        guard reviews.snapshot(sessionID: id).changes != nil else { return }
         let entries = Dictionary(reviews.snapshot(sessionID: id).changes?.files.map { ($0.id, $0) } ?? [], uniquingKeysWith: { a, _ in a })
         for (index, fileID) in reviews.patches.shownFiles(id).enumerated() {
             let section = reviews.patches.existing(ReviewFileKey(sessionID: id, fileID: fileID))

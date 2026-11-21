@@ -2166,39 +2166,8 @@ impl Server {
                 crate::architecture::entity_files::page(&identity, query)
             });
         }
-        if request.method == "project.repository.status" {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Status {
-                id: String,
-            }
-            let p: Status = serde_json::from_value(request.params.clone())?;
-            self.db.require_visible_project(&p.id)?;
-            let (root, common): (String, String) = self.db.0.query_row(
-                "SELECT path,common_dir FROM projects WHERE id=?1",
-                [&p.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            let sessions: std::collections::HashSet<String> = self
-                .db
-                .sessions()?
-                .into_iter()
-                .filter(|s| s.project_id == p.id)
-                .map(|s| s.id)
-                .collect();
-            let operation = self
-                .repository_operations
-                .get(&p.id)
-                .map_or(Value::Null, |o| {
-                    o.record
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .to_json(true)
-                });
-            let id = request.id.clone();
-            return self.queue_inspection(id, move || {
-                crate::git_panel::status(Path::new(&root), Path::new(&common), &sessions, operation)
-            });
+        if request.method.starts_with("project.repository.") {
+            return self.repository_inspect(request);
         }
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]

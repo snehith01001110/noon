@@ -88,8 +88,9 @@ workspace takes disk space until it is freed: in Workspace Cleanup, when you
 remove a merged task, or by itself once you turn that on (below, "Cleaning up
 workspaces").
 
-**Setup for new tasks:** in a project's details (select the project), **Setup
-for new tasks** chooses once what each new task starts with:
+**Setup for new tasks:** in a project's details (select the project), the
+**…** menu's **Setup for New Tasks…** chooses once what each new task starts
+with:
 - **Bring along:** files Git ignores that are copied from the project's folder
   into each new workspace, such as `.env`. Noon suggests local settings files
   it finds and what a `.worktreeinclude` file lists; dependency folders are
@@ -598,22 +599,20 @@ push; Noon never forces it. Once a fetch shows the task's work in your remote's
 branch (merged, squashed or rebased), its row says "Its changes are in
 origin/main".
 
-**Reading the change:** in **Diff** mode, Changes shows every changed file
-one after another in one scroll, each under a bar with its path, status and
-+/− counts; click a bar to fold that file away. Lines carry their old and new
-numbers and their code colours over the green and red (for JavaScript,
+**Reading the change:** Changes lists the changed files; a click marks one.
+**Double-click** a file (or right-click it, **Open Diff**) to open its diff as
+a tab in the center, beside the map and your open files, as an editor opens a
+diff: one tab per file, closed with its × or ⌘W. Lines carry their old and
+new numbers and their code colours over the green and red (for JavaScript,
 TypeScript, HTML, CSS, Swift, Python, Go and Rust), and the words that
 changed inside a changed line are marked. Unchanged stretches Git leaves out
-show as "42 unchanged lines": click to open them. The file list beside it is
-the outline: click a file to go there; the file at the top of the scroll is
-marked. With the scroll focused (click it), **⌥↓** and **⌥↑** go to the next
-and previous change, **⌥⇧↓** and **⌥⇧↑** to the next and previous file (also
-in the Navigate menu). When the Changes pane is 900 points wide or more
-(View → Focus Details gives it that), **Unified** or **Side by side** shows
-beside Diff and File: side by side puts the old lines on the left and the new
-on the right, with the same colours, marks, folds and keys. Noon remembers
-the choice. **File** mode still shows one whole file with its
-changed lines tinted, where text can be selected and copied.
+show as "42 unchanged lines": click to open them. The tab follows the agent's
+edits as they happen. **Unified** or **Split** (when the tab is wide enough)
+puts the old lines on the left and the new on the right; Noon remembers the
+choice. **⌥↓** and **⌥↑** go to the next and previous change, **⌥⇧↓** and
+**⌥⇧↑** open the next and previous changed file in the same tab (also in the
+Navigate menu). The tab's bar opens the whole file (**Open File**, a document
+tab) or opens it in your editor.
 
 **Committing in Changes:** when the agent isn't working (it has stopped, or
 it's waiting for you), Changes shows a message field with **Stage All**,
@@ -653,13 +652,22 @@ with files under another filter is kept.
 ## Your repository: fetch, pull, push
 
 Click a project's name in the sidebar (or View → Project Repository, ⇧⌘R) to
-see its **Repository** tab: the branch your project folder is on, how many
-commits it is ahead of (⇡) and behind (⇣) its upstream, when it last
-fetched, uncommitted changes, branches, recent history and remotes. Branches
-are listed as yours, then Tasks (each with its agent). Branches left by tasks
-you removed stay in the repository, folded under Removed tasks. Point at a
-branch, or right-click it, for Switch… and Show Task. The sidebar shows ⇡ and
-⇣ beside a project too.
+see its **Repository** tab, the project's overview: a card with the branch
+your project folder is on, how many commits it is ahead of (⇡) and behind (⇣)
+its upstream, when it last fetched and its uncommitted changes, with Fetch,
+Pull and Push; how many commits, branches, tasks and remotes it has; then
+its branches, remotes and whole history. Branches are listed as yours, then
+Tasks (each with its agent); branches left by tasks you removed stay in the
+repository but aren't listed. Point at a branch, or right-click it, for
+Switch… and Show Task. The sidebar shows ⇡ and ⇣ beside a project too.
+
+**History:** every commit of the branch, newest first and grouped by day;
+scroll to the end and older ones are read. Click a commit to open it as a
+tab, as GitHub shows one: its message, author and time, its parents (each
+opens the same way), "Showing N changed files with X additions and Y
+deletions", and every file's diff (click a file's bar to fold it; Unified or
+Split). A merge is shown against its first parent. Right-click a commit to
+copy its ID or message.
 
 - **Fetch** downloads from the upstream's remote (or `origin`) without
   changing your files.
@@ -811,7 +819,6 @@ other.
 - **Details:** select a system to see its connections with other systems.
   Click a tile to select its file: the files it imports and the files
   importing it, each one a click away. Double-click a tile to open the file.
-  The project's details list its most imported files.
 - **An agent in another project:** when an agent reads or edits a file of
   another project you added to Noon, its token moves there (Noon adds that
   project to the map if it isn't shown). The task's row says where it is; in

@@ -1,13 +1,16 @@
 import AtlasCore
 import SwiftUI
 
-/// PL3: a project's "Setup for new tasks" in its details: the ignored files each new
-/// workspace gets ("Bring along", a checklist the runtime fills with suggestions)
-/// and a command run in it before the agent ("Then run"). Nothing runs until the
-/// user saves; a command found in the repository is only a suggestion.
-struct ProjectTaskSetupSection: View {
+/// PL3: a project's "Setup for New Tasks", a sheet opened from its details' … menu
+/// (GH1: it left the Repository overview): the ignored files each new workspace gets
+/// ("Bring along", a checklist the runtime fills with suggestions) and a command run in
+/// it before the agent ("Then run"). Nothing runs until the user saves; a command found
+/// in the repository is only a suggestion.
+struct ProjectTaskSetupSheet: View {
     @EnvironmentObject private var store: AtlasStore
+    @Environment(\.dismiss) private var dismiss
     let projectID: String
+    var projectName = ""
     @State private var rows: [TaskSetupChecklist.Row] = []
     @State private var commands: [TaskSetupSuggestions.Command] = []
     @State private var command = ""
@@ -23,7 +26,7 @@ struct ProjectTaskSetupSection: View {
     private var changed: Bool { edited != (saved ?? TaskSetup()) }
 
     var body: some View {
-        DisclosureGroup("Setup for new tasks") {
+        AtlasSheetLayout("Setup for New Tasks", subtitle: projectName.isEmpty ? nil : projectName) {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                 if !available {
                     Text("Update Noon on this computer to set up new tasks.").foregroundStyle(AtlasTheme.muted)
@@ -62,15 +65,17 @@ struct ProjectTaskSetupSection: View {
                     Text("Runs in the task’s terminal before the agent starts, with NOON_PROJECT_ROOT, NOON_WORKSPACE and NOON_TASK_ID set.")
                         .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                     if let error { Text(error).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.failure) }
-                    HStack {
-                        Spacer()
-                        Button("Revert") { apply(saved) }.disabled(!changed || loading)
-                        Button("Save") { save() }.buttonStyle(.atlasProminent).disabled(!changed || loading)
-                    }
                 }
-            }.padding(.top, AtlasTheme.Space.xs)
+            }
+            .font(.callout)
+        } leading: {
+            if loading { ProgressView().controlSize(.small) }
+        } buttons: {
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Save") { save() }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
+                .disabled(!changed || loading || !available)
         }
-        .font(.callout)
+        .frame(width: 520)
         .task(id: projectID) { await load() }
     }
 
@@ -80,11 +85,6 @@ struct ProjectTaskSetupSection: View {
         if let index = rows.firstIndex(where: { $0.pattern == pattern }) { rows[index].ticked = true }
         else { rows.append(.init(pattern: pattern, ticked: true, reason: nil)) }
         newPattern = ""
-    }
-
-    private func apply(_ setup: TaskSetup?) {
-        rows = rows.map { row in var row = row; row.ticked = setup?.bring.contains(row.pattern) ?? false; return row }
-        command = setup?.command ?? ""
     }
 
     private func load() async {
@@ -113,6 +113,7 @@ struct ProjectTaskSetupSection: View {
                 try await client.saveTaskSetup(projectID: projectID, setup)
                 saved = setup.isEmpty ? nil : setup
                 error = nil
+                dismiss()
             } catch { self.error = error.localizedDescription }
         }
     }
