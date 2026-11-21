@@ -129,6 +129,14 @@ below pass. No readiness percentage or date.
   and `tools/check-site.py` (README, "Writing a post"). Every number is a
   row of `build/Blog1/claims.md`; two fresh fact-checks, their findings
   repaired and confirmed (`build/Blog1/review.md`). BL0–BL5 done.
+- **The site's header, pushed** (November 20, the user's word; site `main`
+  `6249991`, Pages deployed, live checked): top links Blog, Feedback (mail
+  to the support address), Issues, Releases; the buttons read "Download
+  Mac Beta"; the blog's index has no title or description; the intro's
+  swarm now also draws the lede and the bottom Release notes line, which
+  showed before the rest. A support address at thenoonlight.com stays
+  optional: free forwarding (ImprovMX, MX records at GoDaddy) is the
+  user's to set up; then the site's and the app's Gmail address change.
 - **Codex's upstream review is done through 0.169.0** (November 19: nothing
   Noon reads changed; `build/CodexUpstream/review.md`). **Incident (XP0,
   November 13):** a measurement run accepted Codex's "Update now" and
