@@ -35,7 +35,7 @@ import SwiftUI
         panel.message = ProjectSetupText.panelMessage
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         panel.prompt = "Add Project"
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil } // modal: from the Add Project button
         return url
     }
 

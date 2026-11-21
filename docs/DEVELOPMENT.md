@@ -271,7 +271,12 @@ Test notes:
   <activity>)` at once for 1 s or more, stalls under 1 s summed into one
   line per 10 s, and `not answering for N s so far` the moment a stall
   passes 2 s (so a freeze that never ends still leaves a line). A
-  breakpoint in a Debug build counts as a stall. The activity is the
+  breakpoint in a Debug build counts as a stall, as does a dialog's
+  `runModal()` inside async code: a run loop nested in a main-queue job
+  holds every other main-queue block and main-actor job until it closes
+  (OG5, `scripts/test_modal_hold.sh`), so such questions are sheets
+  (`AlertSheet` in AtlasCore) and `scripts/check_modal_calls.py` (static
+  tier) makes every other `runModal()` say why it is safe. The activity is the
   innermost `MainThreadActivity.run("…")` label
   (refresh, activity, inspection result, terminal output, map overlays, map
   agent tokens, save layout/presentation). Those labels are also signpost

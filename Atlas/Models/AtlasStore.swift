@@ -501,7 +501,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         panel.prompt = "Confirm Folder"
         panel.directoryURL = URL(fileURLWithPath: project.path)
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard await AlertSheet.choose(panel) == .OK, let url = panel.url else { return false }
         guard url.resolvingSymlinksInPath().standardizedFileURL == URL(fileURLWithPath: project.path).resolvingSymlinksInPath().standardizedFileURL else {
             throw RuntimeFailure("That isn’t the original folder for “\(project.name)” (\(project.path)). To use another folder, add it as a new project.")
         }
@@ -657,7 +657,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 alert.addButton(withTitle: "Cancel")
                 let acknowledgement = AlertAcknowledgement(alert: alert, enabling: cleanButton,
                     title: "Editors and terminals using these workspaces are closed")
-                switch alert.runModal() {
+                switch await AlertSheet.ask(alert) {
                 case .alertFirstButtonReturn: clean = false
                 case .alertSecondButtonReturn: clean = acknowledgement.checked
                 default: return
@@ -723,7 +723,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         alert.addButton(withTitle: "Stop Task")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the Stop button
         control("session.stop", id: session.id)
     }
     /// The latest task started from New Task or the composer, so the composer can
@@ -752,7 +752,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the Remove button, before the operation
             perform(.session(session.id)) { client in try await self.archive(session, client: client) }
             return
         }
@@ -784,7 +784,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 alert.addButton(withTitle: "Cancel")
                 let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete,
                     title: "Editors and terminals using its workspace are closed")
-                switch alert.runModal() {
+                switch await AlertSheet.ask(alert) {
                 case .alertFirstButtonReturn: deleteWorkspace = false
                 case .alertSecondButtonReturn: deleteWorkspace = acknowledgement.checked
                 default: return
@@ -797,7 +797,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 alert.addButton(withTitle: "Remove")
                 alert.addButton(withTitle: "Cancel")
                 alert.alertStyle = .warning
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                guard await AlertSheet.ask(alert) == .alertFirstButtonReturn else { return }
             }
             try await self.archive(session, client: client)
             if deleteWorkspace, let preview {
@@ -860,7 +860,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             let alert = NSAlert()
             alert.messageText = "Couldn’t stop Noon’s background process"
             alert.informativeText = "Nothing was deleted. Reopen Noon and try again."
-            alert.runModal()
+            _ = await AlertSheet.ask(alert)
             return
         }
         var failure: String?
@@ -876,7 +876,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             let alert = NSAlert()
             alert.messageText = "Some of Noon’s data couldn’t be deleted"
             alert.informativeText = "Delete this folder after Noon quits:\n" + failure
-            alert.runModal()
+            _ = await AlertSheet.ask(alert)
         }
         exit(0)
     }
@@ -898,7 +898,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             let alert = NSAlert()
             alert.messageText = "There’s no log yet"
             alert.informativeText = "The log starts once Noon is running. Try again in a moment."
-            alert.runModal()
+            alert.runModal() // modal: from the Reveal Logs menu item
         }
     }
 }

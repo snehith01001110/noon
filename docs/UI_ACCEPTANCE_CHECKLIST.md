@@ -530,6 +530,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   task): its agent is told which files arrived, once. Where a forecast is
   clean, the words read "no text conflicts" (rows, popover, Changes' "Merges
   into 'main' with no text conflicts."), and nothing reads "merges cleanly".
+- [ ] **Questions asked mid-operation are sheets (OG5, pending):** with an
+  agent working on the map, remove a finished task (and a project with
+  merged workspaces): "Remove this task?" (and the cleanup question) drop
+  down from the window as a sheet; the tokens keep moving behind it while
+  you read; its buttons, the checkbox and Escape work, Full Keyboard Access
+  reaches them; `Logs/runtime.log` gains no "main thread stalled" line.
+  Also Help → Save Diagnostics… failing, the crash report offer at launch,
+  and Confirm Project Folder: each a sheet.
 - [ ] **Merged in a terminal (OG1, pending):** with two tasks on one project,
   commit one and run `git merge --ff-only atlas/<its id>` in the project's
   folder: within a few seconds its row reads "Merged into main", the other

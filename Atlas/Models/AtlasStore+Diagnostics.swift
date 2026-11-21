@@ -17,7 +17,7 @@ import Foundation
         alert.suppressionButton?.state = .off
         alert.addButton(withTitle: "Save…")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() /* modal: from the Save Diagnostics menu item */ == .alertFirstButtonReturn else { return }
         let includeMaps = alert.suppressionButton?.state == .on
         let stamp: String = {
             let formatter = DateFormatter()
@@ -28,14 +28,14 @@ import Foundation
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Noon Diagnostics \(stamp).zip"
         panel.allowedContentTypes = [.zip]
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        guard panel.runModal() /* modal: from the Save Diagnostics menu item */ == .OK, let destination = panel.url else { return }
         Task {
             let failure = await writeDiagnostics(includeMaps: includeMaps, to: destination)
             if let failure {
                 let alert = NSAlert()
                 alert.messageText = "Couldn’t save diagnostics"
                 alert.informativeText = failure
-                alert.runModal()
+                _ = await AlertSheet.ask(alert)
             } else {
                 NSWorkspace.shared.activateFileViewerSelecting([destination])
             }
@@ -130,7 +130,7 @@ import Foundation
 
     /// PL23: crash reports macOS wrote for Noon or its background service since it was
     /// last opened, offered once at this opening.
-    func offerCrashReports() {
+    func offerCrashReports() async {
         let key = "noon.lastOpened"
         let last = UserDefaults.standard.object(forKey: key) as? Date
         UserDefaults.standard.set(Date(), forKey: key)
@@ -147,7 +147,7 @@ import Foundation
             alert.addButton(withTitle: "Send…")
             alert.addButton(withTitle: "Don’t Send")
             alert.addButton(withTitle: "Show Report")
-            switch alert.runModal() {
+            switch await AlertSheet.ask(alert) {
             case .alertFirstButtonReturn: feedbackRequest = FeedbackRequest(crashes: reports); return
             case .alertThirdButtonReturn: NSWorkspace.shared.activateFileViewerSelecting(reports)
             default: return

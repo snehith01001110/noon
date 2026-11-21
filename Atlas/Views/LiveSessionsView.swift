@@ -257,7 +257,7 @@ struct RemoveAtlasDataView: View {
                 alert.informativeText = kept.map { "\($0["path"].string ?? "") — \($0["reason"].string ?? "")" }.joined(separator: "\n")
                     + "\n\nIf a project moved, delete .git/atlas-iso and .git/atlas-operation.lock inside it. Everything else was removed."
                 alert.addButton(withTitle: "Continue")
-                alert.runModal()
+                _ = await AlertSheet.ask(alert)
             }
             await store.eraseAllDataAndQuit()
             problem = "Noon’s data couldn’t be removed."

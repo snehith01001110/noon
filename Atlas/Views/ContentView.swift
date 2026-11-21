@@ -58,7 +58,7 @@ struct ContentView: View {
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)
         .sheet(item: $store.feedbackRequest) { FeedbackSheet(request: $0) }
-        .task { store.offerCrashReports() }
+        .task { await store.offerCrashReports() }
         .onReceive(store.guide.$suggestion) { suggestion in
             guard let suggestion else { return }
             composerText.text = suggestion; composerText.focusRequest += 1

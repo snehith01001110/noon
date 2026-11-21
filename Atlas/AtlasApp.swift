@@ -309,7 +309,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Cancel")
             let discard = alert.addButton(withTitle: FileWriteText.quitDiscard)
             discard.hasDestructiveAction = true
-            switch alert.runModal() {
+            switch alert.runModal() { // modal: in AppKit's quit callback
             case .alertFirstButtonReturn:
                 Task { @MainActor in
                     if await workbench.saveAll() { sender.terminate(nil) }
@@ -337,7 +337,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = warning.detail
             alert.addButton(withTitle: GitWriteText.quitWait)
             alert.addButton(withTitle: GitWriteText.quitAnyway)
-            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel } // modal: in AppKit's quit callback
         }
         if store.localActiveSessionCount > 0 {
             let alert = NSAlert()
@@ -345,7 +345,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "Noon has \(store.localActiveSessionCount) running \(store.localActiveSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces, and Resume continues each conversation when you open Noon again." + store.remoteTasksQuitMessage
             alert.addButton(withTitle: "Keep Noon Running")
             alert.addButton(withTitle: "Stop Tasks and Quit")
-            if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel }
+            if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel } // modal: in AppKit's quit callback
         }
         Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater

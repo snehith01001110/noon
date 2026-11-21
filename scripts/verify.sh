@@ -85,6 +85,9 @@ static_checks() {
   python3 scripts/check_store_observers.py
   # 0.4.2's launch freeze: the app's scenes never observe user defaults.
   python3 scripts/check_app_scenes.py
+  # OG5: no dialog nested inside an operation (sheets instead).
+  python3 scripts/check_modal_calls.py --self-test
+  python3 scripts/check_modal_calls.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
 }
 
@@ -151,6 +154,7 @@ if runs app; then
   step bash scripts/test_architecture_projection.sh
   step bash scripts/test_architecture_map.sh
   step bash scripts/test_file_cards.sh
+  step bash scripts/test_modal_hold.sh
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
   step bash scripts/measure_tile_render.sh > /dev/null

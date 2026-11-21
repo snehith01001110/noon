@@ -70,7 +70,7 @@ import Foundation
         panel.canCreateDirectories = true
         panel.prompt = "Save Report"
         panel.message = "The report holds counts and timings only, no file names or task text."
-        guard panel.runModal() == .OK, let directory = panel.url else { return }
+        guard panel.runModal() == .OK, let directory = panel.url else { return } // modal: from the Save Performance Report menu item
         var report = PerformanceLog.shared.report(performanceContext)
         Task { @MainActor in
             // PL1: the runtimes' timed starts beside the app's stamps.

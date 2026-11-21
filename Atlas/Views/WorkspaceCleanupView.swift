@@ -455,7 +455,7 @@ struct WorkspaceCleanupView: View {
         alert.addButton(withTitle: "Cancel")
         let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete,
                                                    title: one ? "Editors and terminals in this folder are closed" : "Editors and terminals in these folders are closed")
-        guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return }
+        guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return } // modal: from the Free button
         Task { await model.cleanAll(selected, client: client) }
     }
 
@@ -469,7 +469,7 @@ struct WorkspaceCleanupView: View {
             + "If the folder is gone, Noon forgets the workspace and deletes its branch if merged."
         alert.addButton(withTitle: "Finish Cleanup")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the Finish Interrupted Cleanup button
         Task { await model.finishInterrupted(item.id, client: client) }
     }
 
@@ -484,7 +484,7 @@ struct WorkspaceCleanupView: View {
         delete.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete, title: "Editors and terminals in this folder are closed")
-        guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return }
+        guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return } // modal: from the Retry button
         Task { await model.cleanAll([item], client: client) }
     }
 
