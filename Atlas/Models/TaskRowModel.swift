@@ -128,9 +128,10 @@ struct TaskRowContent: Equatable {
 
     /// New attention (unseen) because the agent stopped for you: it finished its turn
     /// or its run, waits for an answer or an approval, or failed. Not a start's
-    /// attention ("connecting", "ready"), nor while it works.
+    /// attention ("connecting", "ready"), nor while it works (also with an earlier
+    /// error left on the task, which the runtime's attention keeps following).
     static func callsYou(_ session: SessionRecord) -> Bool {
-        guard session.attention, session.state != .preparing else { return false }
+        guard session.attention, session.state != .preparing, !session.isWorking else { return false }
         guard session.state == .running else { return true }
         return session.error != nil || ["review", "approval", "input", "error"].contains(session.agentState ?? "")
     }

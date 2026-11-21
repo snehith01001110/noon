@@ -376,8 +376,9 @@ other's, merge that one first: the API before the app that calls it.
 - **Bold:** working agents' glows are wider, and a task whose agent finished,
   waits for an answer or an approval, or failed stays lit in its agent's colour
   in the Tasks list until you open it.
-- **Loud:** a working agent's token is drawn huge on the map, and that row
-  flashes in its agent's colour until you open it (steady with Reduce Motion).
+- **Loud:** a working agent's token is drawn huge on the map, and the row of a
+  task whose agent finished, waits for you or failed flashes in its agent's
+  colour until you open it (steady with Reduce Motion).
 
 Noon sends macOS notifications when an agent finishes a response, needs input or
 approval, or reports an error. A successful process exit also counts as finished;

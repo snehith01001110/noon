@@ -9,12 +9,16 @@ map tickets.
 
 ## Open follow-ups
 
-- Found by Workspace Cleanup's polish (November 20): `verify.sh fast` fails
-  on `main` since PA4/PA5b: `check_store_observers.py` says New Task
-  (`NewTaskView.swift`) reads `SessionReviewModel` and `WorkspaceModel`
-  through the store without observing them, so it may not redraw when they
-  change. Not fixed there: the "Agent attention level setting" task was
-  editing that file at the time.
+- From the agent attention review (November 20, measured off screen by the
+  reviewer): `@AppStorage` re-runs the view holding it on any write to the
+  app's preferences, and the main window saves its frame there at each step
+  of a move or resize. AL1's `@AppStorage(MapAgentLines.settingKey)` in
+  `WorkspaceCanvasView` (line 85) so re-runs the map canvas's body on every
+  window move, resize step and unrelated setting. The fix the attention
+  setting uses: hold it in a small modifier that sets an environment value
+  (`AgentAttentionEnvironment`, AtlasTheme.swift). `test_panes.swift`'s
+  "live resize: ContentView +0" runs on a stand-in window, so it can't
+  catch this.
 
 - From PA5's reviews (November 20): `session.after.create` doesn't check
   the stored start against `session.start`'s own checks (fields, the title's

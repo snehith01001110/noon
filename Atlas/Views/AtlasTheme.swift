@@ -524,6 +524,15 @@ enum AgentAttention: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// The setting as the window's `\.agentAttention`. `@AppStorage` re-runs the view holding
+/// it on any write to the app's preferences (the window's saved frame, each step of a
+/// move or resize), so it is held here, a modifier whose body is this line alone, never
+/// in the window's body.
+struct AgentAttentionEnvironment: ViewModifier {
+    @AppStorage(AgentAttention.settingKey) private var attention = AgentAttention.subtle
+    func body(content: Content) -> some View { content.environment(\.agentAttention, attention) }
+}
+
 /// The window's `AgentAttention` (ContentView sets it from the setting; a render sets its own).
 private struct AgentAttentionKey: EnvironmentKey { static let defaultValue = AgentAttention.subtle }
 extension EnvironmentValues {

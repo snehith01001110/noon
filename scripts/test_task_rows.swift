@@ -47,6 +47,7 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
         ("ready at its start", task("a", state: .running, agentState: "ready", created: 0, attention: true), false),
         ("connecting at its start", task("a", state: .running, agentState: "connecting", created: 0, attention: true), false),
         ("working", task("a", state: .running, agentState: "working", created: 0), false),
+        ("working with an earlier error", task("a", state: .running, agentState: "working", created: 0, attention: true, error: "x"), false),
         ("preparing", task("a", state: .preparing, agentState: nil, created: 0, attention: true), false),
     ]
     for (name, session, want) in cases {

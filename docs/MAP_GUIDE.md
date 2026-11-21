@@ -173,9 +173,10 @@ values (for `.env` files it reads the names only).
   halo of its colour surrounds the mark and a ring leaves its edge every
   1.5 s, travelling 10 pt out as it fades (a tag's outline does the same).
   Settings → Notifications → Agent attention makes this louder: Bold widens
-  the halo and the ring's travel; Loud draws a working token huge, a disc of
-  its colour about 60 pt across that beats with the ring (it covers the tiles
-  under it, never the other agents' tokens, and takes no clicks).
+  the halo and the ring's travel; Loud draws a working token huge: a mark
+  sits on a disc of its colour about 60 pt across, and a tag in a band of its
+  colour 12 pt wide, beating with the ring (they cover the tiles under them,
+  never the other agents' tokens, and take no clicks).
   The mark is circled when selected and carries an amber badge when the
   agent needs you (red when it failed). On the whole map an agent's mark sits
   on the middle of its file's tile; zoomed out until a tag would be under
