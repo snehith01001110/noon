@@ -510,6 +510,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   task): its agent is told which files arrived, once. Where a forecast is
   clean, the words read "no text conflicts" (rows, popover, Changes' "Merges
   into 'main' with no text conflicts."), and nothing reads "merges cleanly".
+- [ ] **Running now in New Task (PA4, pending):** with tasks running in a
+  project, open New Task and choose it: under Project, "Running now" lists up
+  to three (name, agent, files changed, where it works; "and N more running");
+  pick Systems a running task is changing and each is named in amber ("Runtime:
+  “…” is changing it"), as is a most imported file a task is changing. Nothing
+  shows with no task running, and a start is never refused.
 - [ ] **Merge finished work first (PA6, pending):** let one task's agent finish
   (in review) while another task changes or imports a file it changed: the
   finished task's row reads "A running task changes or uses files this

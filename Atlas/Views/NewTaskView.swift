@@ -217,6 +217,8 @@ struct NewTaskView: View {
                 ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
             }
             if let projectID, store.projectsNeedingConfirmation.contains(projectID) { ProjectFolderConfirmation(projectID: projectID) }
+            // PA4: the project's running tasks, seen before the instruction is written.
+            runningNow
             alsoWorksIn
             Picker("Agent", selection: $store.preferredAgent) {
                 ForEach(agentChoices) { choice in
@@ -250,6 +252,58 @@ struct NewTaskView: View {
             }
             .buttonStyle(.atlasLink).font(.caption).disabled(!canSave)
             .help("Run another agent or command")
+        }
+    }
+
+    /// PA4: the project's running tasks, as their rows know them.
+    private var runningTasks: [SessionRecord] {
+        guard let key = projectKey else { return [] }
+        return store.liveSessions.filter { $0.projectID.lowercased() == key && $0.state.isActive && !$0.isArchived }
+    }
+
+    /// PA4: who is working where, the selected systems a running task is
+    /// changing, and the most imported files being changed. Facts only.
+    private func runningSummary(_ running: [SessionRecord], key: String) -> (lines: [String], warnings: [String]) {
+        let inspections = connection.inspections
+        let facts = running.map { session in
+            RunningTasksText.Task(
+                id: session.id, name: store.taskRowContent(session.id)?.title ?? session.title, agent: session.provider,
+                files: store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.listedCount,
+                place: store.agentWhereLine(session)?.text)
+        }
+        let names = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0.name) })
+        var changing: [String: [String]] = [:]
+        var changedBy: [String: [String]] = [:]
+        for session in running {
+            let name = names[session.id] ?? ""
+            for system in inspections.footprints[session.id]?.systems ?? [] {
+                if let owner = system.owner { changing[owner, default: []].append(name) }
+            }
+            for file in store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.files ?? [] {
+                changedBy[file.path, default: []].append(name)
+            }
+        }
+        let selected = selectedSystems.map { (id: $0, name: mapProjection?.entities[$0]?.name ?? "A system") }
+        let hubs = store.architectureMap.currentSummary(key)?.hubs.map(\.path) ?? []
+        return (RunningTasksText.lines(facts),
+                RunningTasksText.systemMarks(selected: selected, changing: changing) + RunningTasksText.hubs(hubs, changedBy: changedBy))
+    }
+
+    /// PA4: never a refusal; nothing when no task runs.
+    @ViewBuilder private var runningNow: some View {
+        let running = runningTasks
+        if !running.isEmpty, let key = projectKey {
+            let summary = runningSummary(running, key: key)
+            let inspections = connection.inspections
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                Text("Running now").font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                ForEach(summary.lines, id: \.self) { Text($0) }
+                ForEach(summary.warnings, id: \.self) { Label($0, systemImage: "arrow.triangle.merge").foregroundStyle(AtlasTheme.amber) }
+            }
+            .font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            .onAppear { running.forEach { inspections.wantFootprintIfIdle(sessionID: $0.id) } }
+            .onDisappear { running.forEach { inspections.releaseNewTaskFootprint(sessionID: $0.id) } }
         }
     }
 

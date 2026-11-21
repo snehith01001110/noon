@@ -224,6 +224,17 @@ final class InspectionCoordinator: ObservableObject {
         footprintWanted[sessionID] = nil
         footprintAsked[sessionID] = nil
     }
+    /// PA4: New Task asks for a running task's footprint only where nothing
+    /// else wants it, and releases only its own want (a Changes tab keeps its).
+    static let newTaskWant = "new-task"
+    func wantFootprintIfIdle(sessionID: String) {
+        guard footprintWanted[sessionID] == nil else { return }
+        footprintWanted[sessionID] = Self.newTaskWant
+        scheduleLookups()
+    }
+    func releaseNewTaskFootprint(sessionID: String) {
+        if footprintWanted[sessionID] == Self.newTaskWant { unwantFootprint(sessionID: sessionID) }
+    }
     /// CO4 (CO2's review): a busy project is read at most this often.
     static let coordinationInterval: TimeInterval = 3
     /// The runtime serves the whole map's files (`whole_map_v1`).

@@ -96,6 +96,9 @@ def answer(method, params):
         return {'id': file_id, 'path': path, 'size': len(text.encode()), 'kind': 'text', 'truncated': False,
                 'lossy': False, 'observed_at': 1794800600000, 'content': text, 'line_count': text.count('\n'),
                 'language': 'typescript' if path.endswith('.ts') else None, 'highlights_truncated': False}
+    if method == 'session.footprint':
+        # PA4: New Task asks for running tasks' footprints; the renders have none.
+        return {'status': 'none'}
     if method == 'session.workspace.cleanup.status':
         return {'version': 1, 'session_id': params['id'], 'kind': 'not_requested'}
     if method == 'session.workspace.cleanup.preview':
