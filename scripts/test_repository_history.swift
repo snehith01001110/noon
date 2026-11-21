@@ -171,14 +171,19 @@ private final class FakeReader: RepositoryCommitReading, @unchecked Sendable {
     var diffs: [String] = []
     var inFlight = 0, most = 0
     let detail: RepositoryCommitDetail
-    init(detail: RepositoryCommitDetail) { self.detail = detail }
+    /// Past 0, each patch is 1,000 added lines this long (the memory budget's check).
+    let lineBytes: Int
+    init(detail: RepositoryCommitDetail, lineBytes: Int = 0) { self.detail = detail; self.lineBytes = lineBytes }
     func repositoryCommit(projectID: String, sha: String, timeout: TimeInterval) async throws -> RepositoryCommitDetail { detail }
     func repositoryCommitDiff(projectID: String, sha: String, fileID: String, highlight: Bool, timeout: TimeInterval) async throws -> FileDiff {
         lock.withLock { diffs.append(fileID); inFlight += 1; most = max(most, inFlight) }
         try await Task.sleep(for: .milliseconds(20))
         lock.withLock { inFlight -= 1 }
         if fileID == "bad" { throw RuntimeFailure("That file isn't changed in this commit") }
-        let patch = "diff --git a/\(fileID) b/\(fileID)\n--- a/\(fileID)\n+++ b/\(fileID)\n@@ -1,3 +1,3 @@ func main\n a\n-b\n+B\n c\n"
+        let patch = lineBytes > 0
+            ? "diff --git a/\(fileID) b/\(fileID)\n--- a/\(fileID)\n+++ b/\(fileID)\n@@ -0,0 +1,1000 @@\n"
+                + String(repeating: "+" + String(repeating: "x", count: lineBytes) + "\n", count: 1000)
+            : "diff --git a/\(fileID) b/\(fileID)\n--- a/\(fileID)\n+++ b/\(fileID)\n@@ -1,3 +1,3 @@ func main\n a\n-b\n+B\n c\n"
         let value = JSONValue.object(["session_id": .string(""), "file_id": .string(fileID), "path": .string(fileID), "patch": .string(patch),
                                       "binary": .bool(false), "truncated": .bool(false), "observed_at": .number(1)])
         return try value.decode(FileDiff.self)
@@ -215,10 +220,28 @@ private func detail(files: Int) -> RepositoryCommitDetail {
     model.setShown("f2", false)
     await pause(0.1)
     try check(!reader.lock.withLock { reader.diffs }.contains("f2"), "a file never shown isn't read")
+    // Review: a failed file reads again on Try Again.
+    let before = reader.lock.withLock { reader.diffs.count }
+    model.retry("bad")
+    let retried = await eventually { model.section("bad").loaded && reader.lock.withLock { reader.diffs.count } == before + 1 }
+    try check(retried && model.section("bad").error != nil, "Try Again reads the file again")
+    // Review: past 48 MiB, patches off screen are dropped and read again when shown.
+    let big = FakeReader(detail: detail(files: 4), lineBytes: 10_000)
+    let heavy = CommitDetailModel(projectID: "p", sha: sha(7), client: { big })
+    await heavy.load()
+    heavy.setShown("f0", true)
+    let first = await eventually(10) { heavy.section("f0").loaded }
+    heavy.setShown("f0", false); heavy.setShown("f2", true)
+    let second = await eventually(10) { heavy.section("f2").loaded }
+    try check(first && second && !heavy.section("f0").loaded && heavy.section("f2").file != nil,
+              "an off-screen patch past the budget is dropped, the shown one kept")
+    heavy.setShown("f0", true)
+    let again = await eventually(10) { heavy.section("f0").loaded }
+    try check(again && big.lock.withLock { big.diffs } == ["f0", "f2", "f0"], "a dropped patch is read again when shown")
     let unavailable = CommitDetailModel(projectID: "p", sha: sha(7), client: { nil })
     await unavailable.load()
     try check(unavailable.error != nil && unavailable.detail == nil, "no runtime: an error, not a spinner")
-    print("PASS a commit tab: its files read as they show, top first, one at a time, closed ones not; a failure says so")
+    print("PASS a commit tab: its files read as they show, top first, one at a time, closed ones not; a failure says so and reads again on Try Again; past 48 MiB off-screen patches are dropped")
 
     // The page at 600 pt (unified) and 1,200 pt (split offered), every file open.
     for (width, split) in [(CGFloat(600), false), (1200, true)] {

@@ -6,6 +6,7 @@ parents and changed files with counts) and `project.repository.commit_diff`
 private runtime data only; reads change nothing.
 """
 import base64
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -149,6 +150,23 @@ class RepositoryHistoryTests(unittest.TestCase):
         self.assertEqual([f['path'] for f in detail['files']], ['b.txt'])
         self.assertEqual(self.log(count=True)['total'], 5)
         self.assertNotEqual(base, merge)
+
+    def test_a_commit_with_long_paths_stays_under_the_line(self):
+        # Review: 3,200 files with paths of about 1.4 KB made a 10 MB reply, past the
+        # app's 8 MiB line (which ends the connection). Built in the index alone.
+        blob = subprocess.run(['/usr/bin/git', '-C', str(self.repo), 'hash-object', '-w', '--stdin'], input=b'x\n',
+                              capture_output=True, check=True).stdout.decode().strip()
+        deep = '/'.join(['d' * 200] * 7)
+        lines = ''.join(f'100644 {blob}\t{deep}/{n:05}.txt\n' for n in range(3200))
+        subprocess.run(['/usr/bin/git', '-C', str(self.repo), 'update-index', '--index-info'], input=lines.encode(), check=True)
+        self.git('commit', '-q', '-m', 'many long paths')
+        sha = self.git('rev-parse', 'HEAD')
+        detail = self.client.call('project.repository.commit', {'id': self.project, 'sha': sha}, timeout=30)
+        size = len(json.dumps(detail))
+        self.assertLess(size, 3 * 1024 * 1024)
+        self.assertTrue(detail['files_truncated'])
+        self.assertLess(len(detail['files']), 3200)
+        self.assertEqual((detail['changed'], detail['additions'], detail['deletions']), (3200, 3200, 0))
 
     def test_odd_paths_round_trip_by_id(self):
         name = 'dir/tab\there é.txt'

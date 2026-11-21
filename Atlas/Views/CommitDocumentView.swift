@@ -31,7 +31,8 @@ struct CommitPage: View {
                             let section = model.section(file.id)
                             Section {
                                 if !section.closed {
-                                    CommitFileDiff(section: section, file: file, sideBySide: showsSideBySide)
+                                    CommitFileDiff(section: section, file: file, sideBySide: showsSideBySide,
+                                                   retry: { model.retry(file.id) })
                                         .font(Font(code.font(size: fontSize)))
                                         .environment(\.codeLinePadding, code.linePadding(size: fontSize))
                                 }
@@ -231,6 +232,7 @@ struct CommitFileDiff: View {
     let section: CommitFileSection
     let file: RepositoryCommitDetail.File
     let sideBySide: Bool
+    let retry: () -> Void
 
     var body: some View {
         if let patch = section.file {
@@ -249,7 +251,11 @@ struct CommitFileDiff: View {
                 if patch.truncated { note("Diff shortened at 256 KB.", warns: true) }
             }
         } else if let error = section.error {
-            note(AtlasIssue(error).message, warns: true)
+            HStack(spacing: AtlasTheme.Space.m) {
+                note(AtlasIssue(error).message, warns: true).fixedSize(horizontal: true, vertical: false)
+                Button("Try Again", action: retry).buttonStyle(.atlasLink)
+                Spacer(minLength: 0)
+            }
         } else {
             HStack(spacing: AtlasTheme.Space.m) { ProgressView().controlSize(.small); Text("Reading changes…").foregroundStyle(AtlasTheme.muted) }
                 .font(.system(size: AtlasTheme.TextSize.caption))

@@ -31,6 +31,9 @@ const FILES: usize = 3_000;
 const PATCH_LIMIT: usize = 256 * 1024;
 /// A commit's message body.
 const BODY_LIMIT: usize = 64 * 1024;
+/// The files a commit's reply lists, in bytes: far under the app's 8 MiB line (a
+/// longer line ends the connection), however long the paths; the rest are counted.
+const FILES_BUDGET: usize = 2 * 1024 * 1024;
 const PATH_LIMIT: usize = 4096;
 /// How long one listing may take.
 const READ_SECONDS: u64 = 8;
@@ -336,7 +339,7 @@ pub fn commit(root: &Path, common: &Path, sha: &str) -> Result<Value> {
     let parent = parents.first().map(String::as_str);
     let time = |raw: &[u8]| String::from_utf8_lossy(raw).parse::<i64>().unwrap_or(0);
     let body = f[9].strip_suffix(b"\0").unwrap_or(f[9]).trim_ascii_end();
-    let (entries, truncated) = entries(&reader, &sha, parent, FILES)?;
+    let (entries, mut truncated) = entries(&reader, &sha, parent, FILES)?;
     let counts = counts(&reader, &sha, parent, entries.len())?;
     // Counts line up with the listing only when both list the same files.
     let counts = if counts.len() == entries.len() {
@@ -344,13 +347,9 @@ pub fn commit(root: &Path, common: &Path, sha: &str) -> Result<Value> {
     } else {
         vec![None; entries.len()]
     };
-    let (mut files, mut added, mut removed) = (vec![], 0, 0);
+    let (mut files, mut added, mut removed, mut size) = (vec![], 0, 0, 0);
     for (entry, count) in entries.iter().zip(&counts) {
-        if let Some((a, r)) = count {
-            added += a;
-            removed += r;
-        }
-        files.push(json!({
+        let file = json!({
             "id": STANDARD.encode(&entry.path),
             "path": text(&entry.path, PATH_LIMIT),
             "old_path": entry.old.as_deref().map(|old| text(old, PATH_LIMIT)),
@@ -358,7 +357,17 @@ pub fn commit(root: &Path, common: &Path, sha: &str) -> Result<Value> {
             "additions": count.map(|c| c.0),
             "deletions": count.map(|c| c.1),
             "binary": count.is_none(),
-        }));
+        });
+        size += serde_json::to_vec(&file).map_or(0, |bytes| bytes.len()) + 1;
+        if size > FILES_BUDGET {
+            truncated = true;
+            break;
+        }
+        if let Some((a, r)) = count {
+            added += a;
+            removed += r;
+        }
+        files.push(file);
     }
     let changed = if truncated {
         let (files, a, r) = shortstat(&reader, &sha, parent)?;

@@ -80,14 +80,18 @@ enum InspectionRetry {
     private(set) var binary = false
     private(set) var loaded = false
     var closed = false
+    /// What the parsed patch and its rows hold, roughly (as `PatchSection.cost`).
+    @ObservationIgnored private(set) var cost = 0
     init(fileID: String) { self.fileID = fileID }
 
-    func publish(_ file: PatchFile, binary: Bool) {
-        self.file = file; self.binary = binary; loaded = true; error = nil
+    func publish(_ file: PatchFile, binary: Bool, bytes: Int) {
+        self.file = file; self.binary = binary; loaded = true; error = nil; cost = bytes * 3
         rows = PatchRow.rows(file, opened: [:])
         pairedRows = PatchRow.rows(file, opened: [:], paired: true)
     }
     func fail(_ message: String) { error = message; loaded = true }
+    /// Read again: after a failure (Try Again), or when dropped for room and shown again.
+    func reset() { file = nil; rows = []; pairedRows = []; error = nil; loaded = false; cost = 0 }
 }
 
 /// What a commit tab reads (the runtime's client; a fake in fixtures).
@@ -109,6 +113,10 @@ extension RuntimeClient: RepositoryCommitReading {}
     private var sections: [String: CommitFileSection] = [:]
     /// Files whose bars are on screen.
     private var shown: Set<String> = []
+    /// Read files, least recently read first: past `cacheBytes`, those off screen drop
+    /// their patches (read again when shown), as task diffs do (`ChangesPatchModel`).
+    private var order: [String] = []
+    static let cacheBytes = 48 * 1024 * 1024
     private var reading = false
     private let client: Reader
 
@@ -140,6 +148,20 @@ extension RuntimeClient: RepositoryCommitReading {}
         if isShown { shown.insert(fileID) } else { shown.remove(fileID) }
         pump()
     }
+    /// A file whose read failed, read again.
+    func retry(_ fileID: String) {
+        section(fileID).reset()
+        pump()
+    }
+    private func trim() {
+        var total = sections.values.reduce(0) { $0 + $1.cost }
+        for id in order where total > Self.cacheBytes {
+            guard let section = sections[id], section.cost > 0, !shown.contains(id) else { continue }
+            total -= section.cost
+            section.reset()
+        }
+        order.removeAll { sections[$0]?.cost == 0 }
+    }
     /// Opens or closes every file.
     func setAllClosed(_ closed: Bool) {
         for file in detail?.files ?? [] { section(file.id).closed = closed }
@@ -152,17 +174,20 @@ extension RuntimeClient: RepositoryCommitReading {}
         reading = true
         let (projectID, sha, fileID, binary) = (projectID, sha, next.id, next.binary)
         Task { [weak self] in
-            let result: Result<(PatchFile, Bool), any Error>
+            let result: Result<(PatchFile, Bool, Int), any Error>
             do {
                 let diff = try await InspectionRetry.run {
                     try await client.repositoryCommitDiff(projectID: projectID, sha: sha, fileID: fileID, highlight: !binary, timeout: 25)
                 }
                 let parsed = await Task.detached { PatchFile.parse(diff.patch, spans: diff.highlights ?? [], truncated: diff.truncated) }.value
-                result = .success((parsed, diff.binary))
+                result = .success((parsed, diff.binary, diff.patch.utf8.count))
             } catch { result = .failure(error) }
             guard let self else { return }
             switch result {
-            case .success(let (file, binary)): section(fileID).publish(file, binary: binary)
+            case .success(let (file, binary, bytes)):
+                section(fileID).publish(file, binary: binary, bytes: bytes)
+                order.removeAll { $0 == fileID }; order.append(fileID)
+                trim()
             case .failure(let error): section(fileID).fail(error.localizedDescription)
             }
             reading = false
