@@ -56,7 +56,16 @@ impl Server {
                 if exists {
                     bail!("session id already belongs to a task");
                 }
-                let record = json!({"id": id, "after": after, "start": start,
+                // PA5 review: only a merge after this one counts (a task merged
+                // once and still working isn't "merged" for a new waiter); an
+                // awaited task already ended and merged lets it start at once.
+                let latest = self.latest_merge(after)?;
+                let since = match latest {
+                    Some(at) if !crate::agents::facts::is_live(&awaited) => at - 1,
+                    Some(at) => at,
+                    None => 0,
+                };
+                let record = json!({"id": id, "after": after, "start": start, "since": since,
                                     "created_at": crate::protocol::now(), "state": "waiting"});
                 if let Some(existing) = self.after_record(&id)? {
                     if existing["after"] != record["after"] || existing["start"] != record["start"]
@@ -75,7 +84,7 @@ impl Server {
                 let Some(record) = self.after_record(id)? else {
                     bail!("No task waits with that id");
                 };
-                self.start_after(id, record)
+                self.start_or_keep(id, record)
             }
             "session.after.cancel" => {
                 let id = params["id"].as_str().context("id is required")?;
@@ -103,10 +112,10 @@ impl Server {
             let after = record["after"].as_str().unwrap_or_default().to_owned();
             let reason = match self.db.session(&after) {
                 Err(_) => Some("The task it waits for was removed. Start it now or cancel it."),
-                Ok(s) if s.archived && !self.merged_task(&after)? => {
+                Ok(s) if s.archived && !self.merged_task(&after, 0)? => {
                     Some("The task it waits for was archived without being merged. Start it now or cancel it.")
                 }
-                Ok(s) if !crate::agents::facts::is_live(&s) && !self.merged_task(&after)? => {
+                Ok(s) if !crate::agents::facts::is_live(&s) && !self.merged_task(&after, 0)? => {
                     Some("The task it waits for ended without being merged. Merge it, or start this one now.")
                 }
                 _ => None,
@@ -129,20 +138,35 @@ impl Server {
         };
         for (id, record) in records {
             let after = record["after"].as_str().unwrap_or_default().to_owned();
-            match self.merged_task(&after) {
-                Ok(true) => {
-                    if let Err(error) = self.start_after(&id, record.clone()) {
-                        diag!("waiting task {id}: {error:#}");
-                        let mut failed = record;
-                        failed["state"] = json!("waiting");
-                        failed["error"] = json!(format!("{error:#}"));
-                        let _ = self.save_after(&id, &failed);
-                    }
-                }
-                Ok(false) => {}
-                Err(error) => diag!("waiting task {id}: {error:#}"),
+            let since = record["since"].as_i64().unwrap_or(0);
+            // One left `starting` (a stop mid-start) starts again: session.start
+            // is idempotent for its id.
+            let due =
+                record["state"] == "starting" || self.merged_task(&after, since).unwrap_or(false);
+            if due {
+                let _ = self.start_or_keep(&id, record);
             }
         }
+    }
+
+    /// PA5 review: starts one waiting task; a failure keeps it waiting, with
+    /// the error, for the person (never left `starting`).
+    fn start_or_keep(&mut self, id: &str, record: Value) -> Result<Value> {
+        let started = self.start_after(id, record.clone());
+        if let Err(error) = &started {
+            diag!("waiting task {id}: {error:#}");
+            let mut failed = record;
+            failed["state"] = json!("waiting");
+            failed["error"] = json!(format!("{error:#}"));
+            let _ = self.save_after(id, &failed);
+        }
+        started
+    }
+
+    /// At startup (PA5 review): a merge that completed just before a stop, or
+    /// a start a stop interrupted, isn't left waiting for another merge.
+    pub(super) fn start_waiting_at_startup(&mut self) {
+        self.start_waiting();
     }
 
     /// Starts one waiting task: marked `starting` first (durable), then the
@@ -157,10 +181,19 @@ impl Server {
         Ok(started)
     }
 
-    /// Whether `session` has a completed merge Noon made.
-    fn merged_task(&self, session: &str) -> Result<bool> {
+    /// Whether `session` has a completed merge Noon made after `since`.
+    fn merged_task(&self, session: &str, since: i64) -> Result<bool> {
         Ok(self.db.0.query_row(
-            "SELECT EXISTS(SELECT 1 FROM integrations WHERE session_id=?1 AND state='completed')",
+            "SELECT EXISTS(SELECT 1 FROM integrations WHERE session_id=?1 AND state='completed' AND updated_at>?2)",
+            rusqlite::params![session, since],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// When `session`'s newest completed merge ended, if it has one.
+    fn latest_merge(&self, session: &str) -> Result<Option<i64>> {
+        Ok(self.db.0.query_row(
+            "SELECT max(updated_at) FROM integrations WHERE session_id=?1 AND state='completed'",
             [session],
             |r| r.get(0),
         )?)

@@ -9,6 +9,8 @@ Real runtime, real merges, stand-in tasks (shell programs).
   start now and cancel work at any time.
 - Two waiting tasks start in the order they were made.
 - A waiting task survives a runtime restart, and starts at the next merge."""
+import json
+import sqlite3
 import subprocess
 import time
 import unittest
@@ -115,6 +117,54 @@ class StartAfterTests(scenario.ParallelScenarioTests):
         merged = self.merge(a)
         self.until(lambda: self.sessions().get(waiting, {}).get('state') == 'running', 'the waiting task started', 60)
         self.assertEqual(self.sessions()[waiting]['base_commit'], merged)
+
+
+class StartAfterRepairTests(StartAfterTests):
+    for _name in [n for n in dir(StartAfterTests) if n.startswith('test_')]:
+        locals()[_name] = None
+    del _name
+
+    def test_only_a_merge_after_the_waiter_was_made_counts(self):
+        """PA5 review: A merged once and still working doesn't release a new
+        waiter; A's next merge does."""
+        a = self.merged_a()
+        first = self.merge(a)
+        waiting = self.wait_for(a, 'After A again')
+        time.sleep(1)
+        self.assertNotIn(waiting, self.sessions())
+        self.assertIn(waiting, self.waiting())
+        fixture.write(a['workspace'], {'shop/extra.py': 'EXTRA = 1\n'})
+        self.commit(a, 'A again')
+        second = self.merge(a)
+        self.assertNotEqual(first, second)
+        self.until(lambda: self.sessions().get(waiting, {}).get('state') == 'running', 'the waiter started', 60)
+        self.assertEqual(self.sessions()[waiting]['base_commit'], second)
+
+    def test_a_start_a_stop_interrupted_starts_at_the_next_start(self):
+        a = self.merged_a()
+        waiting = self.wait_for(a, 'After A')
+        self.client.close()
+        database = sqlite3.connect(self.directory / 'atlas.sqlite3')
+        key = f'start_after:{waiting}'
+        record = json.loads(database.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()[0])
+        record['state'] = 'starting'
+        database.execute('UPDATE metadata SET value=? WHERE key=?', (json.dumps(record), key))
+        database.commit()
+        database.close()
+        self.client = runtime.Client(self.directory)
+        self.until(lambda: waiting in self.sessions(), 'the interrupted start', 30)
+        self.assertNotIn(waiting, self.waiting())
+
+    def test_a_failed_start_now_stays_waiting_with_its_error(self):
+        a = self.merged_a()
+        start = self.launch_params('After A')
+        start['not_a_field'] = True
+        self.client.call('session.after.create', {'start': start, 'after': a['id']})
+        with self.assertRaises(Exception):
+            self.client.call('session.after.start', {'id': start['id']})
+        record = self.waiting()[start['id']]
+        self.assertEqual(record['state'], 'waiting')
+        self.assertIn('not_a_field', record['error'])
 
 
 if __name__ == '__main__':

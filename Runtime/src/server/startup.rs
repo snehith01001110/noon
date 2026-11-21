@@ -172,6 +172,8 @@ impl Server {
                 let _ = tx.send(Message::Merged);
             });
         }
+        // PA5: waiting tasks a stop left (a merge completed, a start begun).
+        self.start_waiting_at_startup();
         Ok(())
     }
 }
