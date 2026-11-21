@@ -92,15 +92,27 @@ below pass. No readiness percentage or date.
   - full screen beside the camera, a setting, off by default (`46f36e00`,
     `1a5800b5`);
   - shell edits before a subshell or `$(…)` are told, and shell writes into
-    a task's copy get their note (`1be04fd8`); the November 20 follow-ups.
+    a task's copy get their note (`1be04fd8`); the November 20 follow-ups;
+  - the terminal sprint's leftovers (`51b1eb09`): `test_runtime_health.py`
+    and `test_output_ring.py` join the Linux tier (pass on Debian 12), and
+    four review minors fixed (a supervisor spin once both wake senders are
+    gone, empty input chunks never queued, the journal written before
+    shutdown's `stopping`, a survivor check that waits 1 s). One fresh
+    review: no blockers or majors.
 - **Every sprint is implemented and on `main`:** the systems map, the
   agents' coordination (AC0–AC6), hosts over SSH (SH0–SH8), folders and
   speed (FD1–FD3, SP0–SP7), across projects (XP0–XP11), the map at any zoom
   (MZ0–MZ12), the public launch (PL0–PL27; PL28 is the user's), the UI
   polish pass and the terminal sprint. Their hands-on acceptance is the
   user's (Waiting on the user); none is inferred.
-- **The blog's first post is ticketed, not started**
-  ([BLOG_SPRINT.md](BLOG_SPRINT.md), BL0–BL5); website only.
+- **The blog's first post is written and checked, not published**
+  ([BLOG_SPRINT.md](BLOG_SPRINT.md), BL0–BL4 done November 20): the site's
+  local `blog` branch in `~/Developer/noon-site-blog` (`5cac6cf` the blog,
+  `c1ab4be` the post, `4f2f552` and `b9497ac` the fact-check's repairs), never pushed.
+  Every number is a row of `build/Blog1/claims.md`, re-read at its source;
+  one fresh fact-check found four majors (a rate its own authors withdrew,
+  table cells, an overclaim, a denominator), repaired (`build/Blog1/review.md`).
+  BL5 is yours (Waiting on the user).
 - **Codex's upstream review is done through 0.169.0** (November 19: nothing
   Noon reads changed; `build/CodexUpstream/review.md`). **Incident (XP0,
   November 13):** a measurement run accepted Codex's "Update now" and
@@ -135,20 +147,12 @@ as AGENTS.md says: in a Noon task, the task's own workspace (outside Noon,
 a worktree from `main`), checks, one fresh review, merge, push, then update
 the Play checkout without launching it.
 
-1. **The blog's first post** ([BLOG_SPRINT.md](BLOG_SPRINT.md), the user's
-   request of November 20; **[Opus 5.5 or Fable 5.2, high+]**): ready, and
-   independent of the app since it touches only the website
-   (`snehith01001110/theNoonLight`, in a worktree at
-   `~/Developer/noon-site-blog`). Read its "For the executor", then BL0
-   (the site holds a blog) and BL1 (the ledger of every number), in either
-   order; then BL2 (the text), BL3 (the page), BL4 (one fresh fact-check)
-   and BL5 (the user reads it; the push waits for their word).
-2. **The terminal sprint's leftovers:** its full regression (runtime, app
-   and Linux tiers; stopped at the user's word, "why is this taking so
-   long") runs with the next release candidate. Add
-   `test_runtime_health.py` and `test_output_ring.py` to
-   `scripts/linux/suites.txt` once they pass there (they passed in the one
-   Linux run that reached them). TP2, TP6–TP8 are in FOLLOW_UPS.md.
+1. **The terminal sprint's full regression** (runtime, app and Linux
+   tiers) runs with the next release candidate. TP8 waits for a Release
+   performance report (the user's); TP2, TP6, TP7 only if a host's
+   `runtime.health` shows the need (FOLLOW_UPS.md).
+2. **The blog's BL5** waits on the user (below); then later posts, each a
+   template away (BLOG_SPRINT.md, "Later posts").
 3. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `server.rs` is at 3,303 of 3,310
@@ -230,7 +234,16 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   ring) now reads at a glance, on its own lit tiles too (try Reduce Motion
   once). `scripts/render_screens.sh --only map-tokens` draws the gallery
   (`NOON_RENDER_PULSE=0.7` for another moment of the pulse).
-- **The blog (BLOG_SPRINT.md), yours to decide; none of it blocks BL0–BL4:**
+- **The blog's first post, ready for you to read (BL5):** start the preview
+  with `python3 -m http.server 8080 --directory ~/Developer/noon-site-blog`
+  and open `http://localhost:8080/blog/`. Pick a title (the three are at
+  the top of `build/Blog1/draft.md`; the page uses "Agents don't talk to
+  each other"), say what to change, then say "publish": the date is set,
+  the site's `main` fast-forwarded to `blog` and pushed. It cites two
+  preprints against the design (one shared workspace beat a worktree per
+  agent on one benchmark; warnings arrive after the edit) and says our own
+  notes didn't reduce conflicts (8 of 17 against 4 of 7).
+- **The blog (BLOG_SPRINT.md), yours to decide:**
   - **The post can't say Noon's notes prevent conflicts.** Noon's own runs
     didn't show it (8 of 17 conflicted with the notes on, 4 of 7 without).
     As ticketed it argues this is the best trade among the alternatives,
@@ -242,8 +255,6 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   - **Whether an agent may render the blog pages off screen** (a headless
     browser, no window) to check the layout. Until you say, the looks are
     yours from the local preview.
-  - **At the end (BL5):** read the preview, pick the title, and say
-    "publish".
   - **Noon itself:** seven candidates the research suggests are in
     FOLLOW_UPS.md ("From the blog's research"). The strongest: tell
     running tasks what a merged task changed. Say which to ticket.

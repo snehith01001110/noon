@@ -17,7 +17,17 @@ Written by Fable 5.2 at high effort (session metadata).
 
 ## Status (November 20)
 
-- BL0–BL5: not started.
+- BL0 done (`5cac6cf` on the site's local `blog` branch, not pushed): the
+  blog, template, feed, preview cards, `tools/check-site.py`.
+- BL1 done: `build/Blog1/claims.md` (48 rows re-read at the source on
+  November 20: 35 confirmed, 12 changed, 1 cut; plus three newer preprints,
+  two against the design, which the post cites).
+- BL2 done: `build/Blog1/draft.md` (2,374 words, three titles).
+- BL3 done (`c1ab4be`): the page, generated from the draft by
+  `build/Blog1/make_page.py` with `figures.py`.
+- BL4 done: one fresh fact-check (`build/Blog1/review.md`): four majors
+  and five minors, repaired (`4f2f552`, `b9497ac`) and confirmed.
+- BL5 waits for the user: the preview, a title, "publish".
 
 ## For the executor: how to work these tickets
 
