@@ -31,28 +31,50 @@ import Testing
         #expect(await AlertSheet.choose(NSOpenPanel()) == .OK)
     }
 
-    final class Fake: SheetHosting {
-        let name: String
-        var isVisible = true, canBecomeMain = true, isSheet = false, isPanel = false
-        var attachedSheetHost: Fake?
-        init(_ name: String) { self.name = name }
+    /// Never ordered in: what host(among:) reads is overridden. Two classes, as a
+    /// SwiftUI scene window and a `.sheet`'s window are (the OG5 re-review's blocker).
+    class SceneWindow: NSWindow {
+        var shown = true, sheetUp: NSWindow?
+        override var isVisible: Bool { shown }
+        override var canBecomeMain: Bool { true }
+        override var attachedSheet: NSWindow? { sheetUp }
+    }
+    final class SheetWindow: NSWindow {
+        var sheetUp: NSWindow?
+        override var isVisible: Bool { true }
+        override var isSheet: Bool { true }
+        override var attachedSheet: NSWindow? { sheetUp }
+    }
+    static func made<W: NSWindow>(_ type: W.Type) -> W {
+        W(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
     }
 
     @Test func theFrontWindowHostsWhetherOrNotNoonIsActiveAndASheetUpHostsTheNext() {
-        let hidden = Fake("hidden"); hidden.isVisible = false
-        let panel = Fake("panel"); panel.isPanel = true
-        let main = Fake("main")
-        let behind = Fake("behind")
+        let hidden = Self.made(SceneWindow.self); hidden.shown = false
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        let main = Self.made(SceneWindow.self)
+        let behind = Self.made(SceneWindow.self)
         // Ordered front to back, as NSApp.orderedWindows: no activation consulted.
-        #expect(AlertSheet.host(among: [hidden, panel, main, behind])?.name == "main")
-        // A sheet up on it (Remove Noon's data…): the question goes on that sheet,
-        // and on a sheet on that one.
-        let sheet = Fake("sheet"); sheet.isSheet = true
-        main.attachedSheetHost = sheet
-        #expect(AlertSheet.host(among: [sheet, main])?.name == "sheet")
-        let second = Fake("second"); second.isSheet = true
-        sheet.attachedSheetHost = second
-        #expect(AlertSheet.host(among: [main])?.name == "second")
+        #expect(AlertSheet.host(among: [hidden, panel, main, behind]) === main)
+        // A `.sheet` up on it (Remove Noon's data…), of another class: the question
+        // goes on that sheet, and on a sheet on that one.
+        let sheet = Self.made(SheetWindow.self)
+        main.sheetUp = sheet
+        #expect(AlertSheet.host(among: [sheet, main]) === sheet)
+        let second = Self.made(SheetWindow.self)
+        sheet.sheetUp = second
+        #expect(AlertSheet.host(among: [main]) === second)
         #expect(AlertSheet.host(among: [hidden, panel]) == nil)
+    }
+
+    @Test func aHostThatStillHasASheetUpIsNoHostSoNothingQueues() {
+        let find = AlertSheet.window
+        defer { AlertSheet.window = find }
+        let main = Self.made(SceneWindow.self)
+        AlertSheet.window = { main }
+        #expect(AlertSheet.sheetHost() === main)
+        main.sheetUp = Self.made(SheetWindow.self)
+        // ask() and choose() then use runModal() instead of queueing behind it.
+        #expect(AlertSheet.sheetHost() == nil)
     }
 }

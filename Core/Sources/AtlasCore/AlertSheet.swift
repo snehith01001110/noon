@@ -31,38 +31,40 @@ public enum AlertSheet {
     }
 
     /// The front window that can host a sheet: visible, able to be main, not itself
-    /// a sheet, not a panel; then its topmost attached sheet.
-    public static func host<W: SheetHosting>(among windows: [W]) -> W? {
-        guard var host = windows.first(where: { $0.isVisible && $0.canBecomeMain && !$0.isSheet && !$0.isPanel })
+    /// a sheet, not a panel; then its topmost attached sheet, whatever its class (a
+    /// SwiftUI `.sheet`'s window isn't the scene window's class), at most 8 deep.
+    public static func host(among windows: [NSWindow]) -> NSWindow? {
+        guard var host = windows.first(where: { $0.isVisible && $0.canBecomeMain && !$0.isSheet && !($0 is NSPanel) })
         else { return nil }
-        while let sheet = host.attachedSheetHost { host = sheet }
+        for _ in 0..<8 {
+            guard let sheet = host.attachedSheet else { break }
+            host = sheet
+        }
         return host
+    }
+
+    /// The window a question goes on as a sheet now, or nil: no window, or one that
+    /// still has a sheet up (deeper than the walk), behind which the question would be
+    /// queued, perhaps for good; then `ask` and `choose` use `runModal()`.
+    public static func sheetHost() -> NSWindow? {
+        guard let window = window(), window.attachedSheet == nil else { return nil }
+        return window
     }
 
     /// The alert's answer.
     public static func ask(_ alert: NSAlert) async -> NSApplication.ModalResponse {
-        guard let window = window() else { return alert.runModal() } // modal: no window to attach a sheet to
+        guard let window = sheetHost() else {
+            return alert.runModal() // modal: no window to attach a sheet to
+        }
         return await present(alert, window)
     }
 
     /// The panel's answer (`.OK` with its URLs set, or `.cancel`).
     public static func choose(_ panel: NSSavePanel) async -> NSApplication.ModalResponse {
-        guard let window = window() else { return panel.runModal() } // modal: no window to attach a sheet to
+        guard let window = sheetHost() else {
+            return panel.runModal() // modal: no window to attach a sheet to
+        }
         return await presentPanel(panel, window)
     }
 }
 
-/// What `AlertSheet.host(among:)` reads of a window (a test supplies its own).
-@MainActor
-public protocol SheetHosting: AnyObject {
-    var isVisible: Bool { get }
-    var canBecomeMain: Bool { get }
-    var isSheet: Bool { get }
-    var isPanel: Bool { get }
-    var attachedSheetHost: Self? { get }
-}
-
-extension NSWindow: SheetHosting {
-    public var isPanel: Bool { self is NSPanel }
-    public var attachedSheetHost: Self? { attachedSheet as? Self }
-}
