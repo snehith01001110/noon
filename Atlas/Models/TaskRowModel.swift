@@ -185,6 +185,12 @@ struct TaskRowContent: Equatable {
         return session.error != nil || ["review", "approval", "input", "error"].contains(session.agentState ?? "")
     }
 
+    /// An ended task whose work is merged or landed shows no Git figures: its last
+    /// Changes can predate the merge (a freed workspace keeps the old result), and its
+    /// row says where the work went. A running one keeps them: its agent may go on, and
+    /// its workspace is never freed under it (review).
+    static func hidesGit(active: Bool, merged: Bool) -> Bool { merged && !active }
+
     /// AC5, said in words: what the count is of.
     static func toldLine(_ told: Int) -> String {
         "Noon told this agent about other agents’ work \(told) \(told == 1 ? "time" : "times") recently."

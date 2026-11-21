@@ -81,6 +81,10 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
     var partial = TaskRowGit(files: 2, added: 5, removed: 1)
     partial.linesCounted = false
     try check(!partial.showsLines && partial.spoken == "2 files changed", "uncounted lines: \(partial.spoken)")
+    // Review: merged work hides its figures only once the task ended; a running one
+    // that goes on after a merge keeps them.
+    try check(TaskRowContent.hidesGit(active: false, merged: true) && !TaskRowContent.hidesGit(active: true, merged: true)
+              && !TaskRowContent.hidesGit(active: false, merged: false), "Git figures hidden for ended merged tasks only")
     let ended = TaskRowContent.make(session: task("b", state: .exited, agentState: nil, created: 0), agent: nil, project: "atlas",
                                     selected: false, busy: false, activity: nil, changed: 6, told: 0, outside: nil, coordination: [],
                                     coordinationWarns: false, integrated: nil, canRemove: true)

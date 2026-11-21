@@ -66,9 +66,8 @@ import Foundation
         let changes = reviews(forSession: id).snapshot(sessionID: id).changes
         // PL12: its work is already in its branch's target, seen by a fetch.
         let landedBase = mergeFlows.branchStatuses[id].flatMap { $0.contained == true ? $0.base : nil }
-        // Merged or landed work shows no Git figures: its last Changes can predate the
-        // merge (a freed workspace keeps the old result, review), and its row says where it went.
-        let merged = !(integratedTargets[id] ?? []).isEmpty || landedBase != nil
+        let merged = TaskRowContent.hidesGit(active: session.state.isActive,
+                                             merged: !(integratedTargets[id] ?? []).isEmpty || landedBase != nil)
         var content = TaskRowContent.make(
             session: session, agent: agent(id), project: projectName(for: session), selected: selectedLiveSessionID == id,
             busy: isBusy(session), activity: agentBoard.activity[id], changed: merged ? nil : changes?.listedCount,
