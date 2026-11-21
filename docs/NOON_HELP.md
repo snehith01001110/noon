@@ -557,8 +557,8 @@ without hooks can report process exits, but not response completion or input.
   project you're focused on; the arrow beside **+** chooses another project
   or a running task's workspace. Over SSH the shell runs on that computer.
 - Each terminal has a tab; **×** closes it, which ends the shell and what
-  runs in it (as closing a Terminal window does: programs you detached with
-  `nohup` keep running). Typing `exit` closes the tab; a shell that fails
+  runs in it (as closing a Terminal window does: programs you started in
+  the background with `nohup … &` keep running). Typing `exit` closes the tab; a shell that fails
   keeps its tab and says how it ended. Drag the line above the panel to
   resize it (double-click for the default); the chevron hides it. The
   status bar counts the terminals running.

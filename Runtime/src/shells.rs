@@ -497,7 +497,10 @@ impl Shells {
                 .map(|shell| shell.id.clone());
             match oldest {
                 Some(id) => {
-                    self.shells.remove(&id);
+                    // Its reader stops too (a detached job may still hold its PTY).
+                    if let Some(shell) = self.shells.remove(&id) {
+                        shell.closing.store(true, Ordering::SeqCst);
+                    }
                 }
                 None => break,
             }
@@ -531,10 +534,12 @@ fn read_output(
                 events: libc::POLLIN,
                 revents: 0,
             };
-            if unsafe { libc::poll(&mut poll, 1, 250) } == 0 {
-                if shell.closing.load(Ordering::SeqCst) && shell.ended() {
-                    break;
-                }
+            let ready = unsafe { libc::poll(&mut poll, 1, 250) } != 0;
+            // Asked before each read too: a job that keeps printing doesn't keep it.
+            if shell.closing.load(Ordering::SeqCst) && shell.ended() {
+                break;
+            }
+            if !ready {
                 continue;
             }
         }
