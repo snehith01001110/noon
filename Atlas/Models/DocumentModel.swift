@@ -33,6 +33,9 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     private(set) var changeCount = 0
     /// Bumped each time the whole text is replaced (`load`).
     private(set) var generation = 0
+    /// FF1: the last search result shown in this text (`DocumentModel.Reveal.serial`),
+    /// kept with the document so a tab shown again doesn't jump back to it.
+    var revealedSerial = 0
     /// What Return types: the file's own line break (ED1 keeps CRLF files CRLF).
     var lineEnding = "\n"
     private(set) var font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)

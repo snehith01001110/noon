@@ -533,8 +533,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private var desiredPosition: CGPoint = .zero
     private var restoring = false
     private var pendingRestore = false
-    /// FF1: the last search result shown, and the range to centre at the next layout.
-    private var shownReveal = 0
+    /// FF1: a search result's range to centre at the next layout.
     private var pendingReveal: NSRange?
     private var text = ""
     private var fontSize: CGFloat = 0
@@ -640,7 +639,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
         let switching = buffer !== next
         if switching { use(next) }
-        let revealing = reveal.map { $0.serial != shownReveal } ?? false
+        let revealing = reveal.map { $0.serial != next.revealedSerial } ?? false
         guard switching || revealing || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
         // Never while an input method composes: its marked text lives in the storage.
         guard switching || !textView.hasMarkedText() else { return }
@@ -664,7 +663,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             rebuildCount += 1
         }
         if revealing, let reveal {
-            shownReveal = reveal.serial
+            next.revealedSerial = reveal.serial
             if let range = FileSearchLocation.range(in: next.storage.string as NSString, line: reveal.line, bytes: reveal.bytes) {
                 textView.setSelectedRange(range)
                 onSelection(range)
@@ -802,8 +801,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// FF1: scrolls a search result to the middle (and into view sideways), and points at it.
     private func centre(_ range: NSRange) {
         guard let manager = textView.layoutManager, let container = textView.textContainer else { return }
+        // Everything above it laid out: the layout is non-contiguous, and an estimated
+        // height of the lines before would put the match elsewhere.
+        manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
         let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-        manager.ensureLayout(forGlyphRange: glyphs)
         textView.sizeToFit()
         var rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
         rect.origin.x += textView.textContainerInset.width

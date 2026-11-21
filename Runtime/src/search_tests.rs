@@ -347,3 +347,27 @@ fn replies_stay_within_their_budget() {
     assert_eq!(value["stopped"], "size");
     assert_eq!(value["line_count"], MAX_LIMIT);
 }
+
+#[test]
+fn a_line_end_pattern_finds_lines_ending_in_crlf() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = tree(
+        dir.path(),
+        &[("win.c", b"int a;\r\nint b;\r\n"), ("unix.c", b"int c;\n")],
+    );
+    let m = matcher(Query {
+        regex: true,
+        ..query(";$")
+    });
+    for raw in &paths {
+        let Outcome::Hits(found) = search_file(dir.path(), raw, &m, 10) else {
+            panic!("{}: no match", String::from_utf8_lossy(raw));
+        };
+        assert!(found
+            .hits
+            .iter()
+            .all(|hit| hit.ranges[0][1] == hit.preview.len()));
+    }
+    let found = run(dir.path(), &paths, &m, 10);
+    assert_eq!(found.files.values().map(|f| f.line_count).sum::<usize>(), 3);
+}

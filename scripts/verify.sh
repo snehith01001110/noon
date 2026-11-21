@@ -175,6 +175,7 @@ if runs app; then
   step bash scripts/test_session_inspector.sh
   step bash scripts/test_agent_notifications.sh
   step bash scripts/test_file_viewer.sh
+  step bash scripts/test_search_reveal.sh
   step bash scripts/test_workbench.sh
   # SP3: a divider drag re-runs neither the window nor the panes; the map holds until rest.
   step bash scripts/test_panes.sh

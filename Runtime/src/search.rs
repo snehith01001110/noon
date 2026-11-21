@@ -79,6 +79,8 @@ impl Matcher {
         let regex = RegexBuilder::new(&source)
             .case_insensitive(!query.case_sensitive)
             .multi_line(true)
+            // The whole-file check sees `\r\n`: `$` holds before it too.
+            .crlf(true)
             .size_limit(REGEX_BYTES)
             .dfa_size_limit(REGEX_BYTES)
             .build()
@@ -616,15 +618,17 @@ pub fn search(root: Root, query: Query, cancelled: &dyn Fn() -> bool) -> Result<
         {
             return true;
         }
+        // Asked of every listed path, kept or not: a stopped or late search
+        // ends here even while a filter keeps nothing.
+        if Instant::now() >= deadline || cancelled() {
+            listed = Some(Stop::Time);
+            return false;
+        }
         if !matcher.wants(path) {
             return true;
         }
-        if paths.len() >= limit_paths || Instant::now() >= deadline || cancelled() {
-            listed = Some(if paths.len() >= limit_paths {
-                Stop::Files
-            } else {
-                Stop::Time
-            });
+        if paths.len() >= limit_paths {
+            listed = Some(Stop::Files);
             return false;
         }
         paths.push(path.to_vec());

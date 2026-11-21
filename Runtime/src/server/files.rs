@@ -130,14 +130,13 @@ impl Server {
             #[serde(deny_unknown_fields)]
             struct Cancel {}
             let _: Cancel = serde_json::from_value(request.params.clone())?;
-            let running = self
-                .searches
-                .0
-                .iter()
-                .filter(|(key, _)| self.inspections.contains_key(key));
-            let stopped = running
-                .filter(|(_, stop)| !stop.swap(true, Ordering::SeqCst))
-                .count();
+            let mut stopped = 0;
+            for (key, stop) in &self.searches.0 {
+                if let Some(job) = self.inspections.get(key) {
+                    stopped += usize::from(!stop.swap(true, Ordering::SeqCst));
+                    job.cancel();
+                }
+            }
             self.reply(Response::new(
                 request.id.clone(),
                 Ok(json!({ "stopped": stopped })),
@@ -177,8 +176,12 @@ impl Server {
         self.searches
             .0
             .retain(|(key, _)| inspections.contains_key(key));
-        for (_, stop) in &self.searches.0 {
+        for (key, stop) in &self.searches.0 {
             stop.store(true, Ordering::SeqCst);
+            // Its Git listing ends too, even while Git prints nothing.
+            if let Some(job) = self.inspections.get(key) {
+                job.cancel();
+            }
         }
         if self.searches.0.len() >= SEARCHES {
             return Err(protocol::Busy("An earlier search is still stopping; search again").into());
