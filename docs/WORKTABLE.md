@@ -64,8 +64,10 @@ below pass. No readiness percentage or date.
   `3b2afe038b3a2c7a645f6e8e6724ba584e596ca7300047f1014ba76710756ec1`; site
   `78d9c53` and tap `43eae7e` pushed. Copies on 0.4.2 can't update
   themselves (frozen before Sparkle runs): the notes say to download by
-  hand. No gate opens the app, so a launch was never checked (Waiting on
-  the user). Earlier: 0.4.2 (RC17, `11f0f080`, freezes at launch), 0.4.1
+  hand. No gate opens the app; the user confirmed from Play that it gets
+  past "Connecting…" (November 20). The user declined a launch check in
+  the release gates (November 20): agents still never launch the app, so
+  a candidate's first launch stays the user's. Earlier: 0.4.2 (RC17, `11f0f080`, freezes at launch), 0.4.1
   (RC16, `ea5f28ff`), 0.4.0 (RC15, `732fc75c`), 0.3.0 (RC14,
   `4bc1f6f385`), 0.2.0 (RC13, `05436ed`), 0.1.0 (RC10, `d054465`); each
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
@@ -265,15 +267,6 @@ In the order that unblocks the most:
   and press the green button on the built-in display (the checklist's row):
   no black strip, no toolbar button under the notch, Exit puts the window
   back. Say if it should become the default.
-- **0.4.3's launch:** press Play (it builds 0.4.3's fix) and confirm the
-  window gets past "Connecting…" and the menu bar icon shows; nothing
-  automated starts the app.
-- **A launch check in the release gates (decision):** 0.4.2's freeze passed
-  every gate because none opens the app. Proposed: start the signed
-  candidate with throwaway data, confirm it gets past "Connecting…" with
-  the CPU settled, then quit, about two minutes. AGENTS.md denies agents
-  launching the app, so it needs your permission. (The rest of November
-  19's "why does releasing take so long" is done, November 20: State.)
 - **UI polish, acceptance:** from Play, open Noon → Settings… (its four
   tabs and the new switches) and look over the main window, sheets and
   messages for anything now too terse or missing; say what to bring back.
