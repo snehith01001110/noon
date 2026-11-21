@@ -455,6 +455,21 @@ without hooks can report process exits, but not response completion or input.
   Files you opened recently come first, and with nothing typed Go to File
   lists them. Pressing Return while it is still searching opens the first
   match once it's found. Ignored files aren't searched.
+- **Find in Files (⇧⌘F, Edit → Find in Files…)** searches the text of every
+  file: the sidebar's Search tab (the magnifying glass). Type, and results
+  appear by file as you pause; **Aa** matches case, **ab** whole words, and
+  **.\*** takes a regular expression (as ripgrep's). The filter button shows
+  **Files to include** and **Files to exclude**: comma-separated patterns
+  such as `*.ts`, `src` (a folder anywhere) or `./docs` (only at the top).
+  The line under the field says where it searches: your project's folder or
+  a task's workspace, as Go to File does; click it to choose another. Click a
+  line to open its file with the match selected; right-click a file for
+  Reveal in Explorer and Copy Path. Ignored files, binary files and files
+  over 8 MB aren't searched. A search shows at most 2,000 lines and stops
+  after 15 seconds; when it stops early it says so (narrow it with Files to
+  include). Results don't follow later edits: press the arrow to search
+  again. Searching never slows Changes or the map, and over SSH the search
+  runs on the host.
 - **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
   others you have installed); Noon remembers your choice. VS Code, Cursor,
   Zed, Sublime Text and Xcode open it at the line where your cursor is in

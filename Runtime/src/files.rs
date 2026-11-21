@@ -178,7 +178,7 @@ pub fn open_regular(root: &Path, raw: &[u8]) -> Result<File> {
 
 /// Whether one path component is Git's own folder. macOS folders ignore case,
 /// so `.GIT` is the same folder.
-fn is_dot_git(name: &[u8]) -> bool {
+pub(crate) fn is_dot_git(name: &[u8]) -> bool {
     name.eq_ignore_ascii_case(b".git")
 }
 

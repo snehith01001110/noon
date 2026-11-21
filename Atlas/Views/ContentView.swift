@@ -104,7 +104,8 @@ struct ContentView: View {
             canSave: paneState.mapVisible(hasSelection: hasDetail) && store.workspace.workbench.canSaveActive,
             save: store.workspace.workbench.saveActive,
             canSaveAll: store.workspace.workbench.canSaveAll,
-            saveAll: { Task { await store.workspace.workbench.saveAll() } }),
+            saveAll: { Task { await store.workspace.workbench.saveAll() } },
+            findInFilesAvailable: store.fileSearchAvailable, findInFiles: openFileSearch),
             scope: store.workspace.state.canvasScope, selection: store.workspace.state.selection))
         .background(WindowEditedMarker(edited: !store.workspace.workbench.dirtyDocuments.isEmpty))
         .background(MergeFlowPresenter(flows: store.mergeFlows, store: store))
@@ -259,12 +260,26 @@ struct ContentView: View {
             case .agents: agentsRail
             case .projects: projectRail
             case .explorer: explorerRail
+            case .search: searchRail
             }
             // PL13: finished workspaces' total, and the one-time choice.
             FinishedWorkspacesFoot(model: store.autoFree)
         }.background(AtlasTheme.sidebar)
     }
     private var explorerRail: some View { ExplorerRail(realProjects: realProjects) }
+    /// FF1: Search looks where Go to File looks, and starts in the same place.
+    private var searchRail: some View {
+        let scopes = goToFileScopes
+        return FileSearchRail(model: store.fileSearch, scopes: scopes.scope, available: store.fileSearchAvailable,
+                              actions: FileSearchActions(open: store.openSearchResult, reveal: { root, file in
+                                  store.workspace.revealInExplorer(root: root, fileID: file.id)
+                              }, copyPath: store.copySearchResultPath))
+            .onAppear { store.fileSearch.open(preferred: scopes.preferred) }
+    }
+    private func openFileSearch() {
+        store.workspace.showSearch()
+        store.fileSearch.open(preferred: goToFileScopes.preferred)
+    }
     private var agentsRail: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             // The tab already says Agents, and New Task is in the toolbar and the box below.

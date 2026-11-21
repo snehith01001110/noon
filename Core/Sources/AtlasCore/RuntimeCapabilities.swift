@@ -82,4 +82,5 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case branchPushV1 = "branch_push_v1"
     case autoFreeV1 = "auto_free_v1"
     case taskSetupV1 = "task_setup_v1"
+    case filesSearchV1 = "files_search_v1"
 }

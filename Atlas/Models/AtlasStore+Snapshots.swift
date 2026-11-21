@@ -62,9 +62,11 @@ import Foundation
         if waitingTasks != waiting { waitingTasks = waiting }
         workspace.update(projectIDs: projectIDs, sessions: sessions, projectOrder: records.map { $0.id.uuidString.lowercased() },
                          complete: connections.allSatisfy { $0.snapshot != nil }, copies: split.copies)
-        fileLookup.retain { root in
+        let known: (FilesRoot) -> Bool = { root in
             switch root { case .project(let id): projectIDs.contains(id); case .session(let id): started.contains(id) }
         }
+        fileLookup.retain(known)
+        fileSearch.retain(known)
         reconcileAgents(sessions)
         followAgentChoices(sessions)
         autoFree.refreshIfDue(connections)

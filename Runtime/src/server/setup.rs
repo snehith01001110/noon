@@ -104,6 +104,7 @@ impl Server {
         self.inspections.len()
             - usize::from(self.inspecting_folder().is_some())
             - self.running_tools_checks().len()
+            - self.running_searches()
     }
 
     /// Each loop: a setup whose first commit is made enters as `project.add`

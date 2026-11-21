@@ -46,6 +46,8 @@ import Foundation
     private(set) var autoFreeAvailable = false
     /// PA5: a task can wait for another to be merged (`start_after_v1`).
     private(set) var startAfterAvailable = false
+    /// FF1: the runtime searches files' text (`files_search_v1`).
+    private(set) var fileSearchAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -91,6 +93,7 @@ import Foundation
                     branchPushAvailable = capabilities.contains(.string("branch_push_v1"))
                     autoFreeAvailable = capabilities.contains(.string("auto_free_v1"))
                     startAfterAvailable = capabilities.contains(.string("start_after_v1"))
+                    fileSearchAvailable = capabilities.contains(.string("files_search_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()

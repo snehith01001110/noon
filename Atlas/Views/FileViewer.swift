@@ -120,13 +120,15 @@ struct FileTextEditor: NSViewRepresentable {
     let wraps: Bool
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
+    /// FF1: a search result to show (a new one makes SwiftUI update the view).
+    var reveal: DocumentModel.Reveal? = nil
 
     func makeNSView(context: Context) -> FileTextScrollView { FileTextScrollView() }
     func updateNSView(_ scroll: FileTextScrollView, context: Context) {
         let document = self.document
         scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
                       selection: document.selection, onScroll: onScroll,
-                      onSelection: { [weak document] in document?.selection = $0 })
+                      onSelection: { [weak document] in document?.selection = $0 }, reveal: reveal)
     }
     static func dismantleNSView(_ scroll: FileTextScrollView, coordinator: ()) {
         scroll.savePosition()
@@ -531,6 +533,9 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private var desiredPosition: CGPoint = .zero
     private var restoring = false
     private var pendingRestore = false
+    /// FF1: the last search result shown, and the range to centre at the next layout.
+    private var shownReveal = 0
+    private var pendingReveal: NSRange?
     private var text = ""
     private var fontSize: CGFloat = 0
     /// PL21: the font last shown (the user's family and line height at `fontSize`).
@@ -627,14 +632,16 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// replaces it (a read of a clean document, or Reload) and this view then keeps
     /// the position and selection. Font and wrapping changes are attribute changes.
     func attach(document next: TextBuffer, editable: Bool, fontSize: CGFloat, wraps: Bool, position: CGPoint,
-                selection: NSRange, onScroll: @escaping (CGPoint) -> Void, onSelection: @escaping (NSRange) -> Void) {
+                selection: NSRange, onScroll: @escaping (CGPoint) -> Void, onSelection: @escaping (NSRange) -> Void,
+                reveal: DocumentModel.Reveal? = nil) {
         self.onScroll = onScroll; self.onSelection = onSelection
         textView.highlightedLines = [:]
         if wraps != self.wraps { setWraps(wraps) }
         if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
         let switching = buffer !== next
         if switching { use(next) }
-        guard switching || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
+        let revealing = reveal.map { $0.serial != shownReveal } ?? false
+        guard switching || revealing || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
         // Never while an input method composes: its marked text lives in the storage.
         guard switching || !textView.hasMarkedText() else { return }
         let reloaded = !switching && next.generation != shownGeneration
@@ -655,6 +662,14 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             if reloaded { textView.breakUndoCoalescing() } else { desiredPosition = position }
             pendingRestore = true
             rebuildCount += 1
+        }
+        if revealing, let reveal {
+            shownReveal = reveal.serial
+            if let range = FileSearchLocation.range(in: next.storage.string as NSString, line: reveal.line, bytes: reveal.bytes) {
+                textView.setSelectedRange(range)
+                onSelection(range)
+                pendingReveal = range
+            }
         }
         ruler.fit(lineCount: next.lines.lineCount)
         restoring = false
@@ -754,6 +769,13 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if wraps, abs(textView.frame.width - textWidth) > 0.5 {
             textView.setFrameSize(NSSize(width: textWidth, height: textView.frame.height))
         }
+        var revealed = false
+        if let range = pendingReveal, contentSize.height > 0, contentSize.width > 0 {
+            pendingReveal = nil
+            pendingRestore = false
+            centre(range)
+            revealed = true
+        }
         if pendingRestore, contentSize.height > 0, contentSize.width > 0 {
             if let manager = textView.layoutManager, let container = textView.textContainer {
                 manager.ensureLayout(forBoundingRect: NSRect(origin: desiredPosition, size: contentSize), in: container)
@@ -767,12 +789,30 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         }
         reflectScrolledClipView(contentView)
         restoring = false
+        // The result's place is where the tab comes back to.
+        if revealed { savePosition() }
     }
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         ruler.needsDisplay = true
         if !restoring, !pendingRestore { savePosition() }
+    }
+
+    /// FF1: scrolls a search result to the middle (and into view sideways), and points at it.
+    private func centre(_ range: NSRange) {
+        guard let manager = textView.layoutManager, let container = textView.textContainer else { return }
+        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        manager.ensureLayout(forGlyphRange: glyphs)
+        textView.sizeToFit()
+        var rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
+        rect.origin.x += textView.textContainerInset.width
+        rect.origin.y += textView.textContainerInset.height
+        let visible = contentSize
+        let x = rect.maxX + 40 > visible.width ? rect.minX - 80 : 0
+        let y = min(max(0, rect.midY - visible.height / 2), max(0, textView.frame.height - visible.height))
+        contentView.scroll(to: NSPoint(x: max(0, x) - contentView.contentInsets.left, y: y))
+        DispatchQueue.main.async { [weak self] in self?.textView.showFindIndicator(for: range) }
     }
 
     func savePosition() {

@@ -16,6 +16,8 @@ python3 scripts/test_terminal_busy.py
 python3 scripts/test_integration.py
 python3 scripts/test_files.py
 python3 scripts/test_files_write.py
+# FF1: Find in Files (`files.search`).
+python3 scripts/test_files_search.py
 python3 scripts/test_workspace_commit.py
 # PL11: Update from the project's branch.
 python3 scripts/test_workspace_update.py

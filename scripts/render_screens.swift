@@ -429,6 +429,15 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
             store.workspace.select(.none)
             store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("src/webhooks/retry.ts".utf8).base64EncodedString()))
         }, view: window),
+        // FF1: Find in Files: the sidebar's results, and one opened at its match.
+        Screen(name: "search", summary: "Find in Files: results by file, one open at its match", prepare: { store in
+            store.workspace.select(.none); store.workspace.showSearch()
+            store.fileSearch.open(preferred: .project(projectAPI)); store.fileSearch.setText("attempt")
+            try await wait("the search's results") { store.fileSearch.phase == .done }
+            if let file = store.fileSearch.result?.files.first(where: { $0.path.hasSuffix("retry.ts") }), let line = file.lines.dropFirst().first {
+                store.openSearchResult(.project(projectAPI), file, line)
+            }
+        }, view: window),
         // GH2: a changed file opened from Changes (double-click) as a tab in the center.
         Screen(name: "diff-tab", summary: "A task's changed file as a diff tab", prepare: { store in
             store.workspace.showTasks(); store.workspace.select(.session(taskFinished))

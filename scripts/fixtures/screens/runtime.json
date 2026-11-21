@@ -22,6 +22,7 @@
    "session_resume_v1",
    "files_v1",
    "files_find_v1",
+   "files_search_v1",
    "workspace_commit_v1",
    "frames_v2",
    "files_highlight_v1",
@@ -894,5 +895,6 @@
   "can_free": 3,
   "kept": [],
   "freed": []
- }
+ },
+  "_search": [["docs/webhooks/README.md", null], ["src/webhooks/queue.ts", ["import { deliver } from \"./retry\";", "", "/** Deliveries waiting for their next attempt, soonest first. */", "export function schedule(delivery: Delivery, attempt: number) {", "  queue.push({ delivery, attempt, at: Date.now() + nextDelay(attempt, delivery.id) });", "}"]], ["src/webhooks/retry.ts", null], ["tests/webhooks/retry.test.ts", ["test(\"gives up after MAX_ATTEMPTS\", async () => {", "  const result = await deliver(failing);", "  expect(result.attempts).toBe(MAX_ATTEMPTS);", "});"]]]
 }

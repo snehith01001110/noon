@@ -57,6 +57,15 @@ def map_answer(method, params):
     return None
 
 
+def new_text(path):
+    """A file's text: the new side of its patch in "_patches", else a made-up line."""
+    patch = fixture.get('_patches', {}).get(path)
+    if patch:
+        body = patch.split('\n@@', 1)[1].split('\n', 1)[1]
+        return ''.join(line[1:] + '\n' for line in body.split('\n') if line and line[0] in ' +')
+    return f'// {path}: made-up content for the renders.\n'
+
+
 def answer(method, params):
     if method == 'snapshot' and empty:
         return {'projects': [], 'drafts': [], 'sessions': [], 'login_environment_ready': True}
@@ -121,15 +130,35 @@ def answer(method, params):
         # A file's text: the new side of its patch in "_patches", else a made-up line.
         file_id = params['id']
         path = base64.b64decode(file_id.removeprefix('untracked:')).decode()
-        patch = fixture.get('_patches', {}).get(path)
-        if patch:
-            body = patch.split('\n@@', 1)[1].split('\n', 1)[1]
-            text = ''.join(line[1:] + '\n' for line in body.split('\n') if line and line[0] in ' +')
-        else:
-            text = f'// {path}: made-up content for the renders.\n'
+        text = new_text(path)
         return {'id': file_id, 'path': path, 'size': len(text.encode()), 'kind': 'text', 'truncated': False,
                 'lossy': False, 'observed_at': 1794800600000, 'content': text, 'line_count': text.count('\n'),
                 'language': 'typescript' if path.endswith('.ts') else None, 'highlights_truncated': False}
+    if method == 'files.search':
+        # FF1: made-up lines holding the query (any case), from "_search": [[path, [lines]]].
+        query = params['query'].lower()
+        files = []
+        for path, lines in fixture.get('_search', []):
+            lines = lines if lines is not None else new_text(path).split('\n')
+            found = []
+            for number, text in enumerate(lines, 1):
+                at = text.lower().find(query)
+                if not query or at < 0:
+                    continue
+                start = len(text) - len(text.lstrip(' '))
+                ranges, offset = [], at
+                while offset >= 0:
+                    ranges.append([len(text[:offset].encode()), len(text[:offset + len(query)].encode())])
+                    offset = text.lower().find(query, offset + len(query))
+                found.append({'line': number, 'preview_start': start, 'preview': text[start:], 'ranges': ranges})
+            if found:
+                files.append({'id': base64.b64encode(path.encode()).decode(), 'path': path, 'lines': found, 'line_count': len(found)})
+        return {'root_path': '/Users/demo/noon', 'files': files, 'file_count': len(files),
+                'line_count': sum(len(f['lines']) for f in files), 'searched': 412,
+                'skipped': {'binary': 3, 'too_large': 0, 'unreadable': 0}, 'truncated': False, 'stopped': None,
+                'observed_at': 1794800600000}
+    if method == 'files.search.cancel':
+        return {'stopped': 0}
     if method == 'session.footprint':
         # PA4: New Task asks for running tasks' footprints; the renders have none.
         return {'status': 'none'}

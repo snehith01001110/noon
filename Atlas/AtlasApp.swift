@@ -227,6 +227,8 @@ struct AtlasWorkspaceCommands: Commands {
             Divider()
             Button("Find in Workspace…") { actions?.find() }
                 .keyboardShortcut("f", modifiers: .command).disabled(actions == nil)
+            Button("Find in Files…") { actions?.findInFiles() }
+                .keyboardShortcut("f", modifiers: [.command, .shift]).disabled(actions?.findInFilesAvailable != true)
         }
     }
 }

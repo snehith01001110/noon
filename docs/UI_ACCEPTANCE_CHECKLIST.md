@@ -760,6 +760,23 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     earlier results that no longer match disappear, the rest are dimmed.
   - With an older task service (no `files_find_v1` / `architecture_files_v1`)
     neither Go to File nor Files (N) shows.
+- [ ] **Find in Files (FF1):** visual and hands-on check pending.
+  - ⇧⌘F (Edit → Find in Files…) shows the sidebar's Search tab with the
+    keyboard in its field; the magnifying-glass tab does the same.
+  - Type a word: results appear by file as you pause, the matches marked in
+    amber, each file's count beside it. Aa, ab and .* change the results;
+    a broken pattern (`(`) says why in red.
+  - Click a line: its file opens in a tab, scrolled to the line, the match
+    selected and pointed at; switch tabs and back, it stays there.
+  - The filter button: Files to include `*.md` and Files to exclude `docs`
+    narrow the list. The line under the field switches between the project
+    and a running task's workspace.
+  - In a large repository (cal.com, Kubernetes): typing stays smooth, Changes
+    keep updating while it searches, and a common word says it shows the
+    first 2,000 results.
+  - Clear (the ⊗) empties the list; Collapse all folds every file.
+  - On an SSH host the search runs there; with an older host helper the tab
+    says Search needs a newer Noon there.
 - [ ] **Editing (ED1):** visual and hands-on check pending.
   - Open a file of a task whose agent is stopped (or a terminal-only task),
     type, undo and redo (⌘Z, ⇧⌘Z): the tab shows a dot, the window's close

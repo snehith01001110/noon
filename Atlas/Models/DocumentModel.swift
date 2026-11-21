@@ -199,6 +199,20 @@ final class DocumentModel: ObservableObject {
     private(set) var buffer: TextBuffer?
     /// The text view's selection, for Open in at the current line and switching back.
     var selection = NSRange(location: 0, length: 0)
+    /// FF1: a place to show once (a search result): a line and bytes in it, counted as
+    /// the runtime counts them. Each request has its own number, so the same place can
+    /// be shown again.
+    struct Reveal: Equatable {
+        let line: Int
+        let bytes: Range<Int>
+        let serial: Int
+    }
+    @Published private(set) var revealRequest: Reveal?
+    private static var reveals = 0
+    func show(line: Int, bytes: Range<Int>) {
+        Self.reveals += 1
+        revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals)
+    }
     private var cleanChangeCount = 0
     /// Reads observed before this (the runtime's clock) are older than what is shown.
     private var observedFloor: Int64 = .min

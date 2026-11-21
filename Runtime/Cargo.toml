@@ -29,6 +29,9 @@ notify = "=8.2.0"
 tree-sitter-go = "=0.25.0"
 tree-sitter-rust = "=0.24.2"
 semver = "=1.0.28"
+# FF1: Find in Files (both already built for tree-sitter).
+regex = "=1.13.1"
+memchr = "=2.8.3"
 yaml-rust2 = { version = "=0.13.0", default-features = false }
 
 # SH0: musl's allocator is slow under threads; a host runtime uses mimalloc.

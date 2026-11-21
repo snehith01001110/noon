@@ -1,0 +1,203 @@
+//! The `files.*` requests (FV1, WB0, FF1): their roots, resolved from the
+//! database, and the jobs that read them. `files.search` runs on a lane of
+//! its own, so a long search never takes one of the two shared inspection
+//! slots (Changes, diffs, the map), and a newer search stops an older one.
+
+use super::{FilesRoot, Request, Server};
+use crate::protocol::{self, Response};
+use anyhow::{bail, Result};
+use serde::Deserialize;
+use serde_json::json;
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+
+/// Searches at once: the newest, and an older one still stopping.
+const SEARCHES: usize = 2;
+
+/// The running searches' inspection keys and stop flags.
+#[derive(Default)]
+pub(super) struct Searches(Vec<(u64, Arc<AtomicBool>)>);
+
+impl Server {
+    /// FV1: `files.list` and `files.read` (and WB0's `files.find`) on the inspection lane. The root is
+    /// resolved here from the database; all filesystem and Git reads happen in
+    /// the job.
+    pub(super) fn inspect_files(&mut self, request: &Request) -> Result<()> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesList {
+            root: FilesRoot,
+            #[serde(default)]
+            dir: String,
+            #[serde(default)]
+            limit: Option<usize>,
+            #[serde(default)]
+            include_ignored: bool,
+            /// Off: skip the review that supplies `status` (FV2's app).
+            #[serde(default = "status_default")]
+            status: bool,
+        }
+        fn status_default() -> bool {
+            true
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesRead {
+            root: FilesRoot,
+            id: String,
+            /// HL0: spans for a text file of a known language.
+            #[serde(default)]
+            highlight: bool,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesFind {
+            root: FilesRoot,
+            query: String,
+            #[serde(default)]
+            limit: Option<usize>,
+        }
+        let id = request.id.clone();
+        if request.method == "files.list" {
+            let p: FilesList = serde_json::from_value(request.params.clone())?;
+            let limit = p.limit.unwrap_or(crate::files::LIST_LIMIT);
+            let root = self.ready_root(p.root)?;
+            self.queue_inspection(id, move || {
+                crate::files::list(root, &p.dir, limit, p.include_ignored, p.status)
+            })
+        } else if request.method == "files.find" {
+            let p: FilesFind = serde_json::from_value(request.params.clone())?;
+            let limit = p.limit.unwrap_or(crate::files::FIND_LIMIT);
+            let root = self.ready_root(p.root)?;
+            self.queue_inspection(id, move || crate::files::find(root, &p.query, limit))
+        } else {
+            let p: FilesRead = serde_json::from_value(request.params.clone())?;
+            let root = self.ready_root(p.root)?;
+            self.queue_inspection(id, move || crate::files::read(root, &p.id, p.highlight))
+        }
+    }
+    /// The root a `files.*` request names, from the database. Nothing on
+    /// disk is read here.
+    pub(super) fn files_root(&self, root: FilesRoot) -> Result<crate::files::Root> {
+        let project = |id: &str| -> Result<(String, String)> {
+            Ok(self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        };
+        match root {
+            FilesRoot::Session(id) => {
+                let session = self.db.session(&id)?;
+                let (path, common) = project(&session.project_id)?;
+                Ok(crate::files::Root::Session {
+                    session: Box::new(session),
+                    common: PathBuf::from(common),
+                    project_root: PathBuf::from(path),
+                })
+            }
+            FilesRoot::Project(id) => {
+                self.db.require_visible_project(&id)?;
+                let (path, common) = project(&id)?;
+                Ok(crate::files::Root::Project {
+                    path: PathBuf::from(path),
+                    common: PathBuf::from(common),
+                })
+            }
+        }
+    }
+    /// A root that can be read now: a task still preparing has no files yet.
+    fn ready_root(&self, root: FilesRoot) -> Result<crate::files::Root> {
+        if let FilesRoot::Session(id) = &root {
+            if self.db.session(id)?.state == "preparing" {
+                bail!("Workspace is still preparing");
+            }
+        }
+        self.files_root(root)
+    }
+
+    /// FF1: `files.search`. Every older search is told to stop; at most
+    /// [`SEARCHES`] run, so one still stopping makes a third wait (`busy`).
+    /// `files.search.cancel` stops them all (the app's query was cleared).
+    pub(super) fn files_search(&mut self, request: &Request) -> Result<()> {
+        if request.method == "files.search.cancel" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Cancel {}
+            let _: Cancel = serde_json::from_value(request.params.clone())?;
+            let running = self
+                .searches
+                .0
+                .iter()
+                .filter(|(key, _)| self.inspections.contains_key(key));
+            let stopped = running
+                .filter(|(_, stop)| !stop.swap(true, Ordering::SeqCst))
+                .count();
+            self.reply(Response::new(
+                request.id.clone(),
+                Ok(json!({ "stopped": stopped })),
+            ));
+            return Ok(());
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesSearch {
+            root: FilesRoot,
+            query: String,
+            #[serde(default)]
+            regex: bool,
+            #[serde(default)]
+            case_sensitive: bool,
+            #[serde(default)]
+            whole_word: bool,
+            #[serde(default)]
+            include: String,
+            #[serde(default)]
+            exclude: String,
+            #[serde(default)]
+            limit: Option<usize>,
+        }
+        let p: FilesSearch = serde_json::from_value(request.params.clone())?;
+        let root = self.ready_root(p.root)?;
+        let query = crate::search::Query {
+            text: p.query,
+            regex: p.regex,
+            case_sensitive: p.case_sensitive,
+            whole_word: p.whole_word,
+            include: p.include,
+            exclude: p.exclude,
+            limit: p.limit.unwrap_or(crate::search::DEFAULT_LIMIT),
+        };
+        let inspections = &self.inspections;
+        self.searches
+            .0
+            .retain(|(key, _)| inspections.contains_key(key));
+        for (_, stop) in &self.searches.0 {
+            stop.store(true, Ordering::SeqCst);
+        }
+        if self.searches.0.len() >= SEARCHES {
+            return Err(protocol::Busy("An earlier search is still stopping; search again").into());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let key = self.next_inspection;
+        self.queue_inspection(request.id.clone(), move || {
+            let cancelled =
+                || flag.load(Ordering::SeqCst) || crate::inspection::check_cancelled().is_err();
+            crate::search::search(root, query, &cancelled)
+        })?;
+        self.searches.0.push((key, stop));
+        Ok(())
+    }
+
+    /// Searches still running (they don't count against the shared slots).
+    pub(super) fn running_searches(&self) -> usize {
+        let running = |(key, _): &&(u64, Arc<AtomicBool>)| self.inspections.contains_key(key);
+        self.searches.0.iter().filter(running).count()
+    }
+}

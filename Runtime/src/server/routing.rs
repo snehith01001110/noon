@@ -20,6 +20,8 @@ pub(super) fn is_inspection(method: &str) -> bool {
             | "files.list"
             | "files.read"
             | "files.find"
+            | "files.search"
+            | "files.search.cancel"
             | "host.folders"
             | "files.highlight"
             | "project.architecture.files"

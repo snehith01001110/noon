@@ -2,7 +2,7 @@ import Foundation
 
 /// The sidebar's tabs: Projects, Tasks (`agents`), and the Explorer's files (WB2).
 /// Saved by name, so the presentation file's keys are unchanged.
-public enum WorkspaceNavigatorTab: String, Codable, Sendable { case projects, agents, explorer }
+public enum WorkspaceNavigatorTab: String, Codable, Sendable { case projects, agents, explorer, search }
 public enum WorkspaceFocusMode: Equatable, Sendable { case workspace, map, details }
 
 /// Ordinary presentation preferences contain no selected identities or process state.
@@ -156,7 +156,10 @@ public struct WorkspacePresentationStorage: Sendable {
     public func save(_ preferences: WorkspacePresentationPreferences) throws {
         guard preferences.isValid else { throw WorkspacePresentationStorageError.invalidPreferences }
         let document = Document(schemaVersion: 1, navigatorVisible: preferences.navigatorVisible,
-                                detailsVisible: preferences.detailsVisible, navigatorTab: preferences.navigatorTab,
+                                // FF1: Search reopens as Explorer, a tab every Noon reads (an older
+                                // one would refuse the whole layout over an unknown tab).
+                                detailsVisible: preferences.detailsVisible,
+                                navigatorTab: preferences.navigatorTab == .search ? .explorer : preferences.navigatorTab,
                                 navigatorWidth: preferences.navigatorWidth, detailWidth: preferences.detailWidth,
                                 relationshipCategories: preferences.relationshipCategories.map(\.rawValue).sorted(),
                                 selectedAreaOnly: preferences.selectedAreaOnly)

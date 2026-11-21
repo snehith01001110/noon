@@ -659,6 +659,18 @@ newer search waits and the older reply is dropped), selected priority, never
 into the inspection queue's last 16 places, and nothing is sent once the
 inspector leaves the system or the panel closes.
 
+Find in Files (FF1, ⇧⌘F) is the sidebar's Search tab. `FileSearchModel`
+waits 250 ms after a keystroke, sends `files.search` straight to the root's
+runtime (not through the inspection queue: the runtime runs searches on a
+lane of their own, so they never take Changes' slots), and keeps the last
+answer on screen until the next one arrives; an answer to anything but the
+newest request is dropped. The runtime stops an older search when a newer one
+comes, `busy` is retried for two seconds, and clearing the text sends
+`files.search.cancel`. A result opens its file in a tab with the match
+selected: the document records the place (`DocumentModel.show`), and the text
+view finds it by counting `\n` line ends as the runtime does
+(`FileSearchLocation`), then centres it at its next layout.
+
 The map ends at files (FC1): a source group with files and no scene
 children opens like any card, onto a focus scene of its box alone (and its
 ports). File cards are an app-side layer, not scene nodes: the scene, its

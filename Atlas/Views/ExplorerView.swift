@@ -282,6 +282,7 @@ struct NavigatorTabPicker: View {
             .init(value: WorkspaceNavigatorTab.projects, title: "Projects", symbol: "folder"),
             .init(value: .agents, title: runningTasks > 0 ? "Agents \(runningTasks)" : "Agents", symbol: "terminal"),
             .init(value: .explorer, title: "Explorer", symbol: "doc.on.doc"),
+            .init(value: .search, title: "Search", symbol: "magnifyingglass"),
         ], selection: Binding(get: { tab }, set: select), label: "Sidebar", showsTitles: titles)
         .fixedSize()
     }

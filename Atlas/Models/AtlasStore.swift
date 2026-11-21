@@ -77,6 +77,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     let workspace = WorkspaceModel()
     let fileLookup = GoToFileModel()
+    let fileSearch = FileSearchModel()
     let terminalRegistry = TerminalRegistry()
     let notifications: AgentNotificationService
     var pendingNotificationSessionID: String?
@@ -294,6 +295,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         publishObservation = objectWillChange.sink { _ in PerformanceLog.shared.storePublished() }
         fileLookup.recents = { [weak self] in self?.workspace.workbench.state.recentFiles ?? [] }
         fileLookup.onWant = { [weak self] in self?.scheduleFileLookup() }
+        fileSearch.client = { [weak self] root in self?.searchClient(for: root) }
+        fileSearch.unavailable = { [weak self] root in self?.searchUnavailable(root) ?? FileSearchText.notConnected }
         attachTaskRows()
         subModelCounts = countSubModelPublishes()
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")

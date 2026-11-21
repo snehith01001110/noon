@@ -90,6 +90,7 @@ mod repository_history;
 mod repository_identity;
 mod review;
 mod review_retry;
+mod search;
 mod server;
 mod setup_run;
 mod shell_reads;

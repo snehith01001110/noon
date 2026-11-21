@@ -344,6 +344,11 @@ final class WorkspaceModel: ObservableObject {
         panes.showNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); panes.preferences.navigatorTab = .agents
         persistPresentation()
     }
+    /// FF1: Find in Files shows the sidebar's Search tab.
+    func showSearch() {
+        panes.showNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); panes.preferences.navigatorTab = .search
+        persistPresentation()
+    }
     func setNavigatorTab(_ tab: WorkspaceNavigatorTab) {
         // The sidebar's picker can set its tab during a redraw; an unchanged tab
         // publishes nothing, so it can't start another redraw (PF6).

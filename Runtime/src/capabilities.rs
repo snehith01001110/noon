@@ -104,4 +104,6 @@ pub const ALL: &[&str] = &[
     // PL3: `project.task_setup.get`/`.set`, `session.setup.retry`/`.skip`, the
     // snapshot's `setup`.
     crate::task_setup::CAPABILITY,
+    // FF1: `files.search` (Find in Files).
+    crate::search::CAPABILITY,
 ];

@@ -103,6 +103,8 @@ mod auto_free;
 mod repository;
 // SK1: the skills an agent offers, for the task box.
 mod skills;
+// FV1's `files.*` requests and FF1's search lane.
+mod files;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -229,6 +231,7 @@ struct Server {
     repository_operations: HashMap<String, RepositoryOperation>,
     setups: crate::project_setup::job::Setups,
     startup: startup::Startup,
+    searches: files::Searches,
     auto_free: auto_free::AutoFree,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
@@ -1516,6 +1519,9 @@ impl Server {
         if request.method == "agent.skills" {
             return self.agent_skills(request);
         }
+        if request.method.starts_with("files.search") {
+            return self.files_search(request);
+        }
         if self.shared_inspections() >= 2 {
             return Err(protocol::Busy(
                 "Two repository inspections are already in progress; refresh shortly",
@@ -2206,101 +2212,6 @@ impl Server {
                 crate::review_retry::retrying(|| review.summary())
             }
         })
-    }
-    /// FV1: `files.list` and `files.read` (and WB0's `files.find`) on the inspection lane. The root is
-    /// resolved here from the database; all filesystem and Git reads happen in
-    /// the job.
-    fn inspect_files(&mut self, request: &Request) -> Result<()> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct FilesList {
-            root: FilesRoot,
-            #[serde(default)]
-            dir: String,
-            #[serde(default)]
-            limit: Option<usize>,
-            #[serde(default)]
-            include_ignored: bool,
-            /// Off: skip the review that supplies `status` (FV2's app).
-            #[serde(default = "status_default")]
-            status: bool,
-        }
-        fn status_default() -> bool {
-            true
-        }
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct FilesRead {
-            root: FilesRoot,
-            id: String,
-            /// HL0: spans for a text file of a known language.
-            #[serde(default)]
-            highlight: bool,
-        }
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct FilesFind {
-            root: FilesRoot,
-            query: String,
-            #[serde(default)]
-            limit: Option<usize>,
-        }
-        let resolve = |server: &Self, root: FilesRoot| -> Result<crate::files::Root> {
-            if let FilesRoot::Session(id) = &root {
-                if server.db.session(id)?.state == "preparing" {
-                    bail!("Workspace is still preparing");
-                }
-            }
-            server.files_root(root)
-        };
-        let id = request.id.clone();
-        if request.method == "files.list" {
-            let p: FilesList = serde_json::from_value(request.params.clone())?;
-            let limit = p.limit.unwrap_or(crate::files::LIST_LIMIT);
-            let root = resolve(self, p.root)?;
-            self.queue_inspection(id, move || {
-                crate::files::list(root, &p.dir, limit, p.include_ignored, p.status)
-            })
-        } else if request.method == "files.find" {
-            let p: FilesFind = serde_json::from_value(request.params.clone())?;
-            let limit = p.limit.unwrap_or(crate::files::FIND_LIMIT);
-            let root = resolve(self, p.root)?;
-            self.queue_inspection(id, move || crate::files::find(root, &p.query, limit))
-        } else {
-            let p: FilesRead = serde_json::from_value(request.params.clone())?;
-            let root = resolve(self, p.root)?;
-            self.queue_inspection(id, move || crate::files::read(root, &p.id, p.highlight))
-        }
-    }
-    /// The root a `files.*` request names, from the database. Nothing on
-    /// disk is read here.
-    fn files_root(&self, root: FilesRoot) -> Result<crate::files::Root> {
-        let project = |id: &str| -> Result<(String, String)> {
-            Ok(self.db.0.query_row(
-                "SELECT path,common_dir FROM projects WHERE id=?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?)
-        };
-        match root {
-            FilesRoot::Session(id) => {
-                let session = self.db.session(&id)?;
-                let (path, common) = project(&session.project_id)?;
-                Ok(crate::files::Root::Session {
-                    session: Box::new(session),
-                    common: PathBuf::from(common),
-                    project_root: PathBuf::from(path),
-                })
-            }
-            FilesRoot::Project(id) => {
-                self.db.require_visible_project(&id)?;
-                let (path, common) = project(&id)?;
-                Ok(crate::files::Root::Project {
-                    path: PathBuf::from(path),
-                    common: PathBuf::from(common),
-                })
-            }
-        }
     }
     fn queue_inspection(
         &mut self,
@@ -3036,6 +2947,7 @@ pub fn run() -> Result<()> {
         forecasted: HashMap::new(),
         forecast_check: None,
         startup: Default::default(),
+        searches: Default::default(),
         auto_free: Default::default(),
     };
     server.restore()?;
