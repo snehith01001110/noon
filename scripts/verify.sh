@@ -200,6 +200,7 @@ if runs app; then
   # Workspace Cleanup's model: what it lists, Free one or all, a refused Free, Check Again.
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_workspace_cleanup_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_file_search_model.sh
+  step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_terminal_panel_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Terminal
 fi
 

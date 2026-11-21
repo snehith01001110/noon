@@ -4,6 +4,38 @@
 use super::*;
 
 impl Server {
+    /// Each loop turn: a task whose workspace preparation took too long fails.
+    pub(super) fn fail_late_preparations(&mut self) -> Result<()> {
+        // SK2b: 45 s for the checkout once its lock is held; a task still
+        // waiting its turn behind other checkouts has the queue's limit.
+        let timed_out: Vec<_> = self
+            .runners
+            .iter()
+            .filter(|(_, r)| {
+                r.preparing
+                    && r.since.elapsed()
+                        > if r.locked {
+                            Duration::from_secs(45)
+                        } else {
+                            crate::repository_identity::PREPARATION_QUEUE_LIMIT
+                        }
+            })
+            .map(|(id, r)| (id.clone(), r.locked))
+            .collect();
+        for (id, locked) in timed_out {
+            self.preparation_failed(
+                    &id,
+                    if locked {
+                        "Workspace preparation exceeded 45 seconds. Any created checkout is retained."
+                    } else {
+                        "Workspace preparation waited more than 10 minutes for the project's lock (other tasks' workspaces, a merge or a cleanup). Any created checkout is retained."
+                    }
+                    .into(),
+                )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn start(&mut self, value: Value) -> Result<Value> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]

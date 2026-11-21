@@ -65,6 +65,9 @@ struct AtlasWorkspaceActions {
     /// FF1: Find in Files (⇧⌘F) shows the sidebar's Search.
     var findInFilesAvailable = false
     var findInFiles: () -> Void = {}
+    /// T1: View → Terminal (⌃`) and New Terminal (⌃⇧`).
+    var toggleTerminal: () -> Void = {}
+    var newTerminal: () -> Void = {}
     /// ⌘W closes the active file tab; on the map it closes the window, as before.
     var closesTab: Bool { documentsVisible && activeFileTab }
     var switchesTabs: Bool { documentsVisible && hasOtherTabs }

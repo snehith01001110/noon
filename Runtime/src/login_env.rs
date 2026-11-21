@@ -151,7 +151,7 @@ pub fn apply(command: &mut Command) {
 }
 
 /// The account's login shell (Users & Groups), else `$SHELL`, else zsh.
-fn login_shell() -> PathBuf {
+pub(crate) fn login_shell() -> PathBuf {
     let mut record: libc::passwd = unsafe { std::mem::zeroed() };
     let mut buffer = vec![0 as libc::c_char; 16 * 1024];
     let mut found: *mut libc::passwd = std::ptr::null_mut();

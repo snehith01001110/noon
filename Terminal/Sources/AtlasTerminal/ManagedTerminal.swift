@@ -27,6 +27,13 @@ public struct ManagedTerminal: NSViewRepresentable {
         }
     }
 
+    /// T1: one of the user's own terminals (the window's bottom panel).
+    public init(registry: TerminalRegistry, client: RuntimeClient, terminalID: String, state: SessionState, focusRequest: UInt64? = nil) {
+        self.init(sessionID: terminalID, focusRequest: focusRequest) {
+            registry.terminalPresentation(client: client, terminalID: terminalID, state: state)
+        }
+    }
+
     /// Harnesses resolve presentations made with a stand-in transport.
     init(sessionID: String, focusRequest: UInt64? = nil, startingText: String? = nil, onColumns: ((Int) -> Void)? = nil,
          resolve: @escaping @MainActor () -> TerminalPresentation) {

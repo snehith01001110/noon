@@ -236,6 +236,7 @@ import Foundation
         }
         await store.hosts[id]?.close()
         if let previous { store.terminalRegistry.dispose(client: previous) }
+        if let previous { store.terminalPanel.registry.dispose(client: previous) }
         consoles[id]?.clear(); consoles[id] = nil; authenticationSessions[id] = nil
         store.hosts[id] = nil; store.hostManagers[id] = nil; store.hostStates[id] = nil
         store.hostAliases[id] = nil; store.connectionBindings[.host(id)] = nil

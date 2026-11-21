@@ -777,6 +777,25 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Clear (the ⊗) empties the list; Collapse all folds every file.
   - On an SSH host the search runs there; with an older host helper the tab
     says Search needs a newer Noon there.
+- [ ] **The terminal panel (T1):** visual and hands-on check pending.
+  - The status bar along the window's bottom says Terminal; clicking it (or
+    View → Terminal, ⌃`) shows the panel under the map and files, and again
+    hides it. View → New Terminal (⌃⇧`) or **+** opens your login shell in the
+    focused project's folder (a selected task's workspace when one is
+    selected): your prompt, colours, aliases and PATH as in Terminal; the
+    arrow beside **+** opens one elsewhere.
+  - Run `npm run dev` (or any server): output streams, ⌃C stops it, the
+    status bar counts running terminals. Typing stays instant.
+  - Several tabs: switching keeps each one's output; × closes one and ends
+    what ran in it (`ps` shows it gone); `exit` closes the tab; `exit 3`
+    keeps it, saying how the shell ended.
+  - Drag the line above the panel: it resizes, and the shell's size follows
+    (`stty size`); quit and reopen Noon: the panel shows or hides as before at
+    that height, with no terminal (they ended with Noon).
+  - On an SSH host: a terminal opens there; drop the network and reconnect:
+    it is still there with its output.
+  - Map, tasks and Workspace Cleanup: no terminal shows as a task or an
+    agent; a terminal open in a task's workspace keeps it from being freed.
 - [ ] **Editing (ED1):** visual and hands-on check pending.
   - Open a file of a task whose agent is stopped (or a terminal-only task),
     type, undo and redo (⌘Z, ⇧⌘Z): the tab shows a dot, the window's close

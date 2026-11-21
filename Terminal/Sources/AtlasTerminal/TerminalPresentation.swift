@@ -56,13 +56,19 @@ private struct TerminalControlEnded: Error {
 
 @MainActor
 final class RuntimeTerminalTransport: TerminalTransport {
+    /// Whose terminal: a task's (`session.*`) or one of the user's own (`terminal.*`, T1),
+    /// which take the same requests and answer the same pages.
+    enum Kind: String, Sendable { case session, terminal }
     let client: RuntimeClient
+    let kind: Kind
     private let sender: TerminalTransportActor
     private var waits: Bool?
-    init(_ client: RuntimeClient) { self.client = client; sender = TerminalTransportActor(client) }
+    init(_ client: RuntimeClient, kind: Kind = .session) { self.client = client; self.kind = kind; sender = TerminalTransportActor(client) }
     /// The runtime holds a waited poll up to 5 s; 2 s keeps a hidden terminal's idle polls rare.
     static let outputWait: Duration = .seconds(2)
     func outputWait() async -> Duration? {
+        // A runtime with terminals always holds their polls.
+        if kind == .terminal { return Self.outputWait }
         if waits == nil { waits = await client.supportsOutputWait() }
         return waits == true ? Self.outputWait : nil
     }
@@ -73,23 +79,30 @@ final class RuntimeTerminalTransport: TerminalTransport {
         if let wait { params["wait_ms"] = .number(Double(wait.components.seconds * 1000)) }
         // A held reply is never late: the client's timeout runs from the request, past the wait.
         // SP2: the page is decoded straight into its type on the client's decoding queue.
-        let page = try await client.request("session.output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0),
+        let page = try await client.request("\(kind.rawValue).output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0),
                                             as: OutputPage.self)
         // The chunks' base64 too: a full page of busy output is about 1 ms per read.
         return try TerminalOutputPage(page)
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
-        let reply = await sender.submit("session.input", sessionID: sessionID, bytes: bytes)
-        let client = client
-        return TerminalInputReceipt(sent: { await reply.sent() }) { try await Self.control(client, sessionID: sessionID) { try await reply.value() } }
+        let reply = await sender.submit("\(kind.rawValue).input", sessionID: sessionID, bytes: bytes)
+        let (client, kind) = (client, kind)
+        return TerminalInputReceipt(sent: { await reply.sent() }) {
+            try await Self.control(client, kind: kind, sessionID: sessionID) { try await reply.value() }
+        }
     }
     func resize(sessionID: String, columns: Int, rows: Int) async throws {
         let params = JSONValue.object(["id": .string(sessionID), "cols": .number(Double(columns)), "rows": .number(Double(rows))])
-        try await Self.control(client, sessionID: sessionID) { [client] in try await client.request("session.resize", params: params) }
+        try await Self.control(client, kind: kind, sessionID: sessionID) { [client, kind] in
+            try await client.request("\(kind.rawValue).resize", params: params)
+        }
     }
-    private nonisolated static func control(_ client: RuntimeClient, sessionID: String, _ request: @Sendable () async throws -> JSONValue) async throws {
+    private nonisolated static func control(_ client: RuntimeClient, kind: Kind, sessionID: String,
+                                            _ request: @Sendable () async throws -> JSONValue) async throws {
         do { _ = try await request() }
         catch {
+            // A user's terminal says itself that it ended (`terminal.list`).
+            guard kind == .session else { throw error }
             // A single read after a rejected control closes the exit/poll race.
             // Do not retry input or hide transport failures, unknown sessions,
             // or errors while the authoritative process is still active.

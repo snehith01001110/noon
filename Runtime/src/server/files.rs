@@ -112,7 +112,7 @@ impl Server {
         }
     }
     /// A root that can be read now: a task still preparing has no files yet.
-    fn ready_root(&self, root: FilesRoot) -> Result<crate::files::Root> {
+    pub(super) fn ready_root(&self, root: FilesRoot) -> Result<crate::files::Root> {
         if let FilesRoot::Session(id) = &root {
             if self.db.session(id)?.state == "preparing" {
                 bail!("Workspace is still preparing");

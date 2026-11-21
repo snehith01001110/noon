@@ -71,6 +71,8 @@ enum Message {
     Repository(String, Option<Response>),
     /// PL13: a look at a finished workspace (and maybe its freeing) ended.
     AutoFree(Box<auto_free::Looked>),
+    /// T1: a terminal printed or ended.
+    Terminal(String),
 }
 /// A project's running or last repository operation (GP3).
 // SH1: a host runtime's idle and shutdown decisions.
@@ -105,6 +107,8 @@ mod repository;
 mod skills;
 // FV1's `files.*` requests and FF1's search lane.
 mod files;
+// T1: the user's own terminals (`terminal.*`).
+mod terminals;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -232,6 +236,7 @@ struct Server {
     setups: crate::project_setup::job::Setups,
     startup: startup::Startup,
     searches: files::Searches,
+    terminals: terminals::Terminals,
     auto_free: auto_free::AutoFree,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
@@ -1557,6 +1562,10 @@ impl Server {
             {
                 bail!("Stop the session before cleanup; no files removed");
             }
+            // T1: never from under the user's own terminal there.
+            if self.terminals.shells.open_in(Path::new(&session.workspace)) {
+                bail!("A terminal is open in this workspace; close it, then free the workspace. No files removed");
+            }
             if self.merging
                 || self.git_writing(&id)
                 || self.reconciling.values().any(|pending| pending == &id)
@@ -2661,6 +2670,7 @@ impl Server {
     }
     fn shutdown(&mut self, messages: &mpsc::Receiver<Message>) -> Result<()> {
         self.architecture.shutdown();
+        self.terminals.shells.close_all();
         self.stop_git_writes();
         for job in self.inspections.values() {
             job.cancel();
@@ -2709,6 +2719,7 @@ impl Server {
         self.flush_all_output()?;
         self.store_output(true);
         self.architecture.shutdown();
+        self.terminals.shells.close_all();
         self.stop_git_writes();
         for job in self.inspections.values() {
             job.cancel();
@@ -2880,6 +2891,7 @@ pub fn run() -> Result<()> {
     }
     let disconnected = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(256);
+    let terminals = terminals::Terminals::new(tx.clone());
     let (deliver, invalid) = (tx.clone(), tx.clone());
     // SH1: stdin and stdout are the one client (the app); with `--listen`,
     // clients come and go on the control socket (listen.rs).
@@ -2948,6 +2960,7 @@ pub fn run() -> Result<()> {
         forecast_check: None,
         startup: Default::default(),
         searches: Default::default(),
+        terminals,
         auto_free: Default::default(),
     };
     server.restore()?;
@@ -3000,6 +3013,8 @@ pub fn run() -> Result<()> {
                     server.shutdown(&rx)?;
                     server.reply(Response::new(request.id, Ok(json!({"stopped":true}))));
                     break;
+                } else if request.method.starts_with("terminal.") {
+                    server.terminal(&request);
                 } else if server.wait_for_output(&request).unwrap_or(false) {
                     // SH7: answered once output arrives or its wait ends.
                 } else {
@@ -3057,6 +3072,7 @@ pub fn run() -> Result<()> {
             }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
+            Ok(Message::Terminal(id)) => server.terminal_changed(&id),
             Ok(Message::Inspection(key, response)) => {
                 // LM4 review: a cleanup that removed a task's workspace drops it.
                 if let Some(id) = server.reconciling.remove(&key) {
@@ -3149,33 +3165,8 @@ pub fn run() -> Result<()> {
         if let Err(error) = server.auto_free_tick() {
             diag!("looking at finished workspaces failed: {error:#}");
         }
-        // SK2b: 45 s for the checkout once its lock is held; a task still
-        // waiting its turn behind other checkouts has the queue's limit.
-        let timed_out: Vec<_> = server
-            .runners
-            .iter()
-            .filter(|(_, r)| {
-                r.preparing
-                    && r.since.elapsed()
-                        > if r.locked {
-                            Duration::from_secs(45)
-                        } else {
-                            crate::repository_identity::PREPARATION_QUEUE_LIMIT
-                        }
-            })
-            .map(|(id, r)| (id.clone(), r.locked))
-            .collect();
-        for (id, locked) in timed_out {
-            server.preparation_failed(
-                &id,
-                if locked {
-                    "Workspace preparation exceeded 45 seconds. Any created checkout is retained."
-                } else {
-                    "Workspace preparation waited more than 10 minutes for the project's lock (other tasks' workspaces, a merge or a cleanup). Any created checkout is retained."
-                }
-                .into(),
-            )?;
-        }
+        server.fail_late_preparations()?;
+        server.terminal_waits_due();
         crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());
     }
     server.shutdown(&rx)?;

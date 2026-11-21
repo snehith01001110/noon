@@ -48,6 +48,8 @@ import Foundation
     private(set) var startAfterAvailable = false
     /// FF1: the runtime searches files' text (`files_search_v1`).
     private(set) var fileSearchAvailable = false
+    /// T1: the runtime runs the user's own terminals (`terminals_v1`).
+    private(set) var terminalsAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -94,6 +96,7 @@ import Foundation
                     autoFreeAvailable = capabilities.contains(.string("auto_free_v1"))
                     startAfterAvailable = capabilities.contains(.string("start_after_v1"))
                     fileSearchAvailable = capabilities.contains(.string("files_search_v1"))
+                    terminalsAvailable = capabilities.contains(.string("terminals_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()

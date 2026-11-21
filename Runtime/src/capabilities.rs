@@ -106,4 +106,6 @@ pub const ALL: &[&str] = &[
     crate::task_setup::CAPABILITY,
     // FF1: `files.search` (Find in Files).
     crate::search::CAPABILITY,
+    // T1: `terminal.*` (the user's own terminals).
+    crate::shells::CAPABILITY,
 ];

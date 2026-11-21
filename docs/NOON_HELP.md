@@ -548,6 +548,28 @@ without hooks can report process exits, but not response completion or input.
   off, as in minified code), so typing and scrolling stay smooth. Colouring
   never delays Changes or other reads: it waits for them.
 
+## Terminals
+
+- **View → Terminal (⌃`)**, or **Terminal** in the status bar at the window's
+  bottom, shows the terminal panel under the map and your files, as VS
+  Code's. **View → New Terminal (⌃⇧`)**, or the panel's **+**, opens your
+  login shell where Go to File looks: the selected task's workspace, else the
+  project you're focused on; the arrow beside **+** chooses another project
+  or a running task's workspace. Over SSH the shell runs on that computer.
+- Each terminal has a tab; **×** closes it, which ends the shell and what
+  runs in it (as closing a Terminal window does: programs you detached with
+  `nohup` keep running). Typing `exit` closes the tab; a shell that fails
+  keeps its tab and says how it ended. Drag the line above the panel to
+  resize it (double-click for the default); the chevron hides it. The
+  status bar counts the terminals running.
+- **Your terminals aren't tasks.** No agent runs in them, Noon doesn't watch
+  them for the map, and they aren't merged or cleaned up. While a terminal
+  open in a task's workspace runs, that workspace isn't freed (Free says to
+  close the terminal first). Terminals on this Mac end when you quit Noon; on an SSH host they keep
+  running while Noon is away and come back when it reconnects, until the
+  host's helper stops (15 minutes after Noon left, with no task running).
+  At most 16 run at once.
+
 ## Reviewing and merging
 
 1. Open the task's **Changes** tab. It reads like `git status` for the

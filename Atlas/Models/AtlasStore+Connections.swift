@@ -26,6 +26,7 @@ import Foundation
                 connect(firstLaunch: false, reusing: previous)
             } else {
                 if let previous { terminalRegistry.dispose(client: previous) }
+                if let previous { terminalPanel.registry.dispose(client: previous) }
                 connect(firstLaunch: false)
             }
         }

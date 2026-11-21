@@ -79,6 +79,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let fileLookup = GoToFileModel()
     let fileSearch = FileSearchModel()
     let terminalRegistry = TerminalRegistry()
+    /// T1: the bottom panel's own terminals.
+    let terminalPanel = TerminalPanelModel()
     let notifications: AgentNotificationService
     var pendingNotificationSessionID: String?
     var sessionReviews: SessionReviewModel { displayedConnection.reviews }
@@ -202,6 +204,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     func applyCodeFont() {
         CodeFont.current = codeFont
         terminalRegistry.font = codeFont
+        terminalPanel.registry.font = codeFont
     }
     static let defaultFontSize = 13.0
     private static func storedFontSize() -> Double {
@@ -282,6 +285,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         // A window that can become main and is on screen (not the menu bar extra).
         inspections.isPresented = { NSApp?.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } ?? false }
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
+        attachTerminalPanel()
         // After any write, Changes reads the workspace again; Merge follows through its check.
         workspaceCommits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
         // A save in a task's workspace shows in its Changes at once (ED1).
@@ -838,6 +842,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         for connection in connections { await connection.close(); connection.inspections.shutdown() }
         workspace.workbench.disconnectFiles()
         terminalRegistry.dispose()
+        terminalPanel.stopPolling(); terminalPanel.registry.dispose()
 
     }
 

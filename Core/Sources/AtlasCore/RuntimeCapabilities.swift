@@ -83,4 +83,5 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case autoFreeV1 = "auto_free_v1"
     case taskSetupV1 = "task_setup_v1"
     case filesSearchV1 = "files_search_v1"
+    case terminalsV1 = "terminals_v1"
 }

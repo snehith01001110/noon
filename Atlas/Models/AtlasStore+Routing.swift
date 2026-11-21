@@ -207,7 +207,7 @@ import Foundation
         if let current = hosts[host.id] { connection = current }
         else { connection = makeConnection(.host(host.id)); hosts[host.id] = connection; attachTaskRows() }
         guard connection.client !== client else { return }
-        if let previous = connection.client { terminalRegistry.dispose(client: previous) }
+        if let previous = connection.client { terminalRegistry.dispose(client: previous); terminalPanel.registry.dispose(client: previous) }
         connection.start(client: client)
         objectWillChange.send()
     }

@@ -106,6 +106,52 @@ struct RuntimeTerminalTests {
         } catch { await fixture.close(); throw error }
     }
 
+    // T1: a user's own terminal (`terminal.*`) in a host as the panel shows it: typed keys
+    // reach the shell and its echo comes back, the shell takes the host's size, and an
+    // exited shell stops taking input. The runtime runs /bin/sh (ATLAS_TERMINAL_SHELL).
+    @Test func aUserTerminalRunsInAHostAsATasksDoes() async throws {
+        _ = NSApplication.shared
+        setenv("ATLAS_TERMINAL_SHELL", "/bin/sh", 1)
+        let fixture = try RuntimeFixture()
+        unsetenv("ATLAS_TERMINAL_SHELL")
+        do {
+            try await fixture.client.handshake()
+            let project = try await fixture.project("user-terminal")
+            let opened = try await fixture.client.openTerminal(id: "term-fixture", root: .project(project), columns: 80, rows: 24)
+            #expect(opened.root == .project(project) && !opened.ended)
+            let value = fixture.registry.terminalPresentation(client: fixture.client, terminalID: opened.id, state: .running)
+            let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 700, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = TerminalHostView(frame: window.contentView!.bounds)
+            window.contentView = host; window.orderFront(nil); host.bind(value); host.layoutSubtreeIfNeeded()
+            for key in Array("echo hal\"\"lo\n".utf8) { value.send(source: value.terminalView, data: [key][...]) }
+            do { try await waitFor { text(value).contains("hallo") } } catch { Issue.record("no echo: \(text(value).suffix(400))"); throw error }
+            // The host's size reaches the shell a moment after its first layout, as a task's does.
+            let terminal = value.terminalView.getTerminal()
+            let size = "\(terminal.rows) \(terminal.cols)"
+            for _ in 0..<20 where !text(value).contains(size) {
+                for key in Array("stty size\n".utf8) { value.send(source: value.terminalView, data: [key][...]) }
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            #expect(text(value).contains(size), "the shell never took the host's size \(size): \(text(value).suffix(300))")
+            #expect(terminal.cols != 80, "the shell kept 80 columns in a 700-point host")
+            for key in Array("exit 4\n".utf8) { value.send(source: value.terminalView, data: [key][...]) }
+            var list = try await fixture.client.listTerminals()
+            for _ in 0..<300 where list.terminals.first?.ended != true {
+                try await Task.sleep(for: .milliseconds(10)); list = try await fixture.client.listTerminals()
+            }
+            #expect(list.terminals.first?.exitCode == 4)
+            fixture.registry.update(client: fixture.client, terminals: [opened.id: .exited])
+            #expect(value.state == .exited)
+            #expect(value.paste("x") != nil)
+            try await fixture.client.closeTerminal(id: opened.id)
+            #expect(try await fixture.client.listTerminals().terminals.isEmpty)
+            #expect(fixture.errors.isEmpty)
+            await fixture.close()
+        } catch { await fixture.close(); throw error }
+    }
+
     @Test func controlFailuresForLiveOrUnknownSessionsAreNotHidden() async throws {
         let fixture = try RuntimeFixture()
         do {

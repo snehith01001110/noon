@@ -23,6 +23,7 @@
    "files_v1",
    "files_find_v1",
    "files_search_v1",
+   "terminals_v1",
    "workspace_commit_v1",
    "frames_v2",
    "files_highlight_v1",
@@ -896,5 +897,7 @@
   "kept": [],
   "freed": []
  },
-  "_search": [["docs/webhooks/README.md", null], ["src/webhooks/queue.ts", ["import { deliver } from \"./retry\";", "", "/** Deliveries waiting for their next attempt, soonest first. */", "export function schedule(delivery: Delivery, attempt: number) {", "  queue.push({ delivery, attempt, at: Date.now() + nextDelay(attempt, delivery.id) });", "}"]], ["src/webhooks/retry.ts", null], ["tests/webhooks/retry.test.ts", ["test(\"gives up after MAX_ATTEMPTS\", async () => {", "  const result = await deliver(failing);", "  expect(result.attempts).toBe(MAX_ATTEMPTS);", "});"]]]
+  "_search": [["docs/webhooks/README.md", null], ["src/webhooks/queue.ts", ["import { deliver } from \"./retry\";", "", "/** Deliveries waiting for their next attempt, soonest first. */", "export function schedule(delivery: Delivery, attempt: number) {", "  queue.push({ delivery, attempt, at: Date.now() + nextDelay(attempt, delivery.id) });", "}"]], ["src/webhooks/retry.ts", null], ["tests/webhooks/retry.test.ts", ["test(\"gives up after MAX_ATTEMPTS\", async () => {", "  const result = await deliver(failing);", "  expect(result.attempts).toBe(MAX_ATTEMPTS);", "});"]]],
+  "_terminals": [{"id": "term-1", "root": {"project": "f0466c34-c3d9-4295-9d38-04c3cf415f9c"}, "folder": "/Users/demo/noon", "program": "/bin/zsh", "pid": 4242, "title": "zsh · noon", "created_at": 1794800600000, "ended": false, "exit_code": null}],
+  "_terminal_output": "~/noon main ❯ npm run dev\n\n> noon-web@0.4.3 dev\n> vite --port 5173\n\n  VITE v6.0.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n  ➜  press h + enter to show help\n"
 }

@@ -199,6 +199,10 @@ struct AtlasWorkspaceCommands: Commands {
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
             Button("Task Changes") { actions?.showChanges() }
                 .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
+            Button("Terminal") { actions?.toggleTerminal() }
+                .keyboardShortcut("`", modifiers: .control).disabled(actions == nil)
+            Button("New Terminal") { actions?.newTerminal() }
+                .keyboardShortcut("`", modifiers: [.control, .shift]).disabled(actions == nil)
             Button("Reveal Task in Explorer") { actions?.revealTaskInExplorer() }
                 .keyboardShortcut("3", modifiers: .command).disabled(actions?.hasSession != true || actions?.filesAvailable != true)
             Button("Browse Project Files") { actions?.showProjectFiles() }

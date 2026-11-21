@@ -157,6 +157,17 @@ def answer(method, params):
                 'line_count': sum(len(f['lines']) for f in files), 'searched': 412,
                 'skipped': {'binary': 3, 'too_large': 0, 'unreadable': 0}, 'truncated': False, 'stopped': None,
                 'observed_at': 1794800600000}
+    if method == 'terminal.list':
+        # T1: the user's own terminals, from "_terminals" (none for an empty store).
+        terminals = [] if empty else fixture.get('_terminals', [])
+        return {'terminals': terminals, 'running': len(terminals), 'limit': 16}
+    if method == 'terminal.output':
+        text = fixture.get('_terminal_output', '') if params.get('after', 0) == 0 else ''
+        data = base64.b64encode(text.replace('\n', '\r\n').encode()).decode()
+        return {'chunks': [{'seq': 1, 'data': data}] if text else [], 'first_available': 1, 'retention_bytes': 1048576,
+                'truncated': False, 'more': False, 'ended': False, 'exit_code': None}
+    if method in ('terminal.input', 'terminal.resize', 'terminal.close'):
+        return {'queued': True}
     if method == 'files.search.cancel':
         return {'stopped': 0}
     if method == 'session.footprint':

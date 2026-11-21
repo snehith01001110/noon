@@ -508,6 +508,19 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                    let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 0.35
                    PulseClock.shared.advance(to: 300 + phase)
                }, view: attentionGallery),
+        // T1: the terminal panel under the documents, and the status bar's Terminal button.
+        // Last: the panel stays shown for the screens after it.
+        Screen(name: "terminal-panel", summary: "The terminal panel with a dev server running", prepare: { store in
+            store.workspace.select(.none)
+            store.terminalPanel.show()
+            await store.terminalPanel.refresh()
+            try await wait("the terminal's tab") { store.terminalPanel.activeTab != nil }
+            guard let tab = store.terminalPanel.activeTab, let client = store.terminalPanel.client(for: tab) else { return }
+            let shown = store.terminalPanel.registry.terminalPresentation(client: client, terminalID: tab.id, state: .running)
+            try await wait("the terminal's output") { shown.outputCursor > 0 }
+            // The emulator's text isn't drawn off screen here (it is in Play): the render
+            // checks the panel's layout, the status bar and the tab.
+        }, view: window),
     ]
 }
 

@@ -38,6 +38,25 @@ public final class TerminalRegistry {
         presentation(identity: client, transport: RuntimeTerminalTransport(client), sessionID: sessionID, state: state, generation: generation)
     }
 
+    /// T1: one of the user's own terminals (`terminal.*`); `state` is `.running` until its
+    /// shell exits.
+    public func terminalPresentation(client: RuntimeClient, terminalID: String, state: SessionState) -> TerminalPresentation {
+        presentation(identity: client, transport: RuntimeTerminalTransport(client, kind: .terminal), sessionID: terminalID, state: state)
+    }
+
+    /// T1: the states of one client's terminals; one not listed has ended.
+    public func update(client: RuntimeClient, terminals: [String: SessionState]) {
+        for (key, entry) in entries where key.client == ObjectIdentifier(client) {
+            entry.presentation.update(state: terminals[key.sessionID] ?? .exited)
+        }
+        trimStopped()
+    }
+
+    /// Forgets one terminal's emulator (its tab closed).
+    public func dispose(client: RuntimeClient, sessionID: String) {
+        entries.removeValue(forKey: Key(client: ObjectIdentifier(client), sessionID: sessionID))?.presentation.dispose()
+    }
+
     /// Called on every `updateNSView` (SP1): an existing presentation costs a lookup; the
     /// transport is made only for a new one, and the state is applied only when it differs.
     func presentation(identity: AnyObject, transport: @autoclosure () -> any TerminalTransport, sessionID: String, state: SessionState,

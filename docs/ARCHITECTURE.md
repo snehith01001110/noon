@@ -671,6 +671,19 @@ selected: the document records the place (`DocumentModel.show`), and the text
 view finds it by counting `\n` line ends as the runtime does
 (`FileSearchLocation`), then centres it at its next layout.
 
+The user's own terminals (T1) are the runtime's, not tasks: `shells.rs` keeps
+each in memory with its PTY, a reader thread filling a 1 MiB ring, a writer
+thread draining an input queue and a thread waiting for the shell, so the
+control loop only takes their buffered state under a short lock; a reader
+tells the loop once (`Message::Terminal`) when output arrives, and the loop
+answers the polls waiting for it (`server/terminals.rs`). The app's
+`TerminalPanelModel` lists each computer's terminals every 1.5 s while any
+show (a host's come back after a reconnect) and owns its own
+`TerminalRegistry`; the emulator, the host view and the transport are the
+tasks' (`RuntimeTerminalTransport` with kind `.terminal`). The panel sits
+under the document area (`TerminalPanelColumn`), the status bar under the
+panes.
+
 The map ends at files (FC1): a source group with files and no scene
 children opens like any card, onto a focus scene of its box alone (and its
 ports). File cards are an app-side layer, not scene nodes: the scene, its

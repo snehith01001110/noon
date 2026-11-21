@@ -48,8 +48,12 @@ struct ContentView: View {
                                setNavigatorWidth: store.workspace.setNavigatorWidth, setDetailWidth: store.workspace.setDetailWidth) {
                 navigator.guideAnchor(.navigator)
             } documents: {
-                WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
+                // T1: the terminal panel under the documents, as VS Code's.
+                TerminalPanelColumn(panel: store.terminalPanel, scopes: { goToFileScopes }) {
+                    WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
+                }
             } inspector: { inspector }
+            TerminalStatusBar(panel: store.terminalPanel)
         }
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)
@@ -105,7 +109,8 @@ struct ContentView: View {
             save: store.workspace.workbench.saveActive,
             canSaveAll: store.workspace.workbench.canSaveAll,
             saveAll: { Task { await store.workspace.workbench.saveAll() } },
-            findInFilesAvailable: store.fileSearchAvailable, findInFiles: openFileSearch),
+            findInFilesAvailable: store.fileSearchAvailable, findInFiles: openFileSearch,
+            toggleTerminal: store.terminalPanel.toggle, newTerminal: openTerminal),
             scope: store.workspace.state.canvasScope, selection: store.workspace.state.selection))
         .background(WindowEditedMarker(edited: !store.workspace.workbench.dirtyDocuments.isEmpty))
         .background(MergeFlowPresenter(flows: store.mergeFlows, store: store))
@@ -275,6 +280,12 @@ struct ContentView: View {
                                   store.workspace.revealInExplorer(root: root, fileID: file.id)
                               }, copyPath: store.copySearchResultPath))
             .onAppear { store.fileSearch.open(preferred: scopes.preferred) }
+    }
+    /// T1: a new terminal where Go to File would look (the selected task's workspace,
+    /// else the project in focus).
+    private func openTerminal() {
+        guard let root = goToFileScopes.preferred else { store.terminalPanel.show(); return }
+        Task { await store.terminalPanel.open(root: root) }
     }
     private func openFileSearch() {
         store.workspace.showSearch()
