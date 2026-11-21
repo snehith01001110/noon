@@ -154,10 +154,14 @@ pub fn record(news: Option<Pending>) {
     }
 }
 
-/// After "Update from …" (PL11) succeeded in `session`'s workspace: the task
-/// now has every merge whose commit its HEAD contains, so it is no longer
-/// told about them (taken out of their `live_sessions`). A failure is logged;
-/// the task may then be told about a merge it has.
+/// After "Update from …" (PL11) succeeded in `session`'s workspace, or (OG2) its own
+/// Git that may have taken the project's branch finished: a merge whose commit the
+/// task's branch now contains is no longer told to it (moved from the row's
+/// `live_sessions` to its `took_sessions`), and one it took and no longer contains
+/// (the merge undone, a reset) is told again (moved back). The task's own branch is
+/// what counts, not whatever its workspace has checked out. Each row changes in one
+/// statement, so two tasks updated at once both land. A failure is logged; the task
+/// may then be told about a merge it has.
 pub fn updated(
     database: &std::path::Path,
     session: &crate::database::Session,
@@ -166,37 +170,48 @@ pub fn updated(
     let run = || -> Result<()> {
         let conn = Connection::open(database)?;
         conn.busy_timeout(Duration::from_secs(5))?;
-        let rows: Vec<(String, String, String)> = conn
+        let quoted = format!("\"{}\"", session.id);
+        let rows: Vec<(String, String, bool)> = conn
             .prepare(
-                "SELECT request_id, result_commit, live_sessions FROM integrations
+                "SELECT request_id, result_commit, instr(coalesce(live_sessions, ''), ?2) > 0
+                 FROM integrations
                  WHERE project_id=?1 AND state='completed' AND result_commit IS NOT NULL
-                   AND live_sessions IS NOT NULL AND instr(live_sessions, ?2) > 0",
+                   AND (instr(coalesce(live_sessions, ''), ?2) > 0
+                        OR instr(coalesce(took_sessions, ''), ?2) > 0)",
             )?
-            .query_map(
-                params![session.project_id, format!("\"{}\"", session.id)],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?
+            .query_map(params![session.project_id, quoted], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
+        let branch = format!("refs/heads/{}", session.branch);
         for (request, commit, live) in rows {
             // `merge-base --is-ancestor`: 0 contained, 1 not; anything else
             // (an unknown commit) counts as not.
             let contained = reader
                 .run_with(
-                    &["merge-base", "--is-ancestor", &commit, "HEAD"],
+                    &["merge-base", "--is-ancestor", &commit, &branch],
                     4096,
                     None,
                     &[],
                 )
                 .map(|(code, _, _)| code == 0)
                 .unwrap_or(false);
-            if !contained {
-                continue;
-            }
-            let mut live: Vec<String> = serde_json::from_str(&live).unwrap_or_default();
-            live.retain(|id| id != &session.id);
+            let (from, to) = match (live, contained) {
+                (true, true) => ("live_sessions", "took_sessions"),
+                (false, false) => ("took_sessions", "live_sessions"),
+                _ => continue,
+            };
             conn.execute(
-                "UPDATE integrations SET live_sessions=?2 WHERE request_id=?1",
-                params![request, serde_json::to_string(&live)?],
+                &format!(
+                    "UPDATE integrations SET
+                       {from}=(SELECT json_group_array(value)
+                               FROM json_each(coalesce(integrations.{from}, '[]')) WHERE value<>?2),
+                       {to}=(SELECT json_group_array(value) FROM (
+                               SELECT value FROM json_each(coalesce(integrations.{to}, '[]')) WHERE value<>?2
+                               UNION ALL SELECT ?2))
+                     WHERE request_id=?1"
+                ),
+                params![request, session.id],
             )?;
         }
         Ok(())
@@ -274,7 +289,8 @@ pub fn arrived(
 
 /// The merge journal's two columns, added as `merge::migrate` adds its own.
 pub fn migrate(conn: &Connection) -> Result<()> {
-    for column in ["changed_paths", "live_sessions"] {
+    // OG2: `took_sessions`, the tasks a merge isn't told to because they took it.
+    for column in ["changed_paths", "live_sessions", "took_sessions"] {
         let present: i64 = conn.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('integrations') WHERE name=?1",
             [column],

@@ -192,6 +192,44 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertRegex(self.prompt(c), r'^Noon: “.*” was merged into main')
         self.assertEqual(self.prompt(c), '', 'told once')
 
+    def test_a_task_told_again_when_its_branch_loses_the_merge(self):
+        """OG2 review: what counts is the task's own branch, both ways. B takes
+        main and then undoes it (reset): it is told again. C only looks at main
+        on a detached HEAD and goes back to its branch: it is told."""
+        b = self.stand_in_b('Takes and undoes')
+        c = self.stand_in_b('Looks at main')
+        a = self.start_shell()
+        self.start(b)
+        self.start(c)
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        self.commit(a, 'A')
+        self.land(a)
+        self.landed(a)
+        self.finished(a)
+
+        def git_in(task, *args):
+            subprocess.run(['git', '-C', str(task['workspace']), *args], env=task['env'], check=True,
+                           capture_output=True)
+
+        def finished(task, value, count):
+            events = self.client.call('activity.read', {'limit': 128})['events']
+            return sum(1 for e in events if e.get('session_id') == task['record']['id']
+                       and e['kind'] == 'git_operation' and e['value'] == value) >= count
+
+        git_in(b, 'merge', '--quiet', 'main')
+        self.until(lambda: finished(b, 'merge:finished', 1), "B's merge seen", 15)
+        time.sleep(1.5)
+        git_in(b, 'reset', '--quiet', '--hard', 'HEAD@{1}')
+        self.until(lambda: finished(b, 'reset:finished', 1), "B's reset seen", 15)
+        time.sleep(1.5)
+        self.assertRegex(self.prompt(b), r'^Noon: “.*” was merged into main', 'told again once undone')
+        git_in(c, 'checkout', '--quiet', '--detach', 'main')
+        self.until(lambda: finished(c, 'checkout:finished', 1), "C's checkout seen", 15)
+        git_in(c, 'checkout', '--quiet', c['record']['branch'])
+        self.until(lambda: finished(c, 'checkout:finished', 2), "C's return seen", 15)
+        time.sleep(1.5)
+        self.assertRegex(self.prompt(c), r'^Noon: “.*” was merged into main', 'its branch lacks it')
+
     def test_a_waiting_task_starts_when_its_task_lands(self):
         a = self.start_shell()
         self.worked(a, 'notes/a.txt', 'A')

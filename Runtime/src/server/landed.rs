@@ -297,6 +297,8 @@ fn record(conn: &rusqlite::Connection, project: &str, landing: &Landing, at: i64
 /// OG2: Git commands that can bring the project's branch into a task's own branch
 /// when they finish in its workspace.
 const TAKES: &[&str] = &[
+    // A conflicted merge or pull ends with the agent's own commit.
+    "commit",
     "merge",
     "pull",
     "rebase",
@@ -332,7 +334,8 @@ impl Server {
             .0
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM integrations WHERE project_id=?1 AND state='completed'
-                     AND live_sessions IS NOT NULL AND instr(live_sessions, ?2) > 0)",
+                     AND (instr(coalesce(live_sessions, ''), ?2) > 0
+                          OR instr(coalesce(took_sessions, ''), ?2) > 0))",
                 params![session.project_id, format!("\"{}\"", session.id)],
                 |r| r.get(0),
             )
