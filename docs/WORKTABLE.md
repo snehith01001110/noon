@@ -107,8 +107,11 @@ below pass. No readiness percentage or date.
   user's (Waiting on the user); none is inferred.
 - **The blog's first post is written and checked, not published**
   ([BLOG_SPRINT.md](BLOG_SPRINT.md), BL0–BL4 done November 20): the site's
-  local `blog` branch in `~/Developer/noon-site-blog` (`5cac6cf` the blog,
-  `c1ab4be` the post, `4f2f552` and `b9497ac` the fact-check's repairs), never pushed.
+  local `blog` branch in `~/Developer/noon-site-blog` (head `1f04109`),
+  never pushed. At the user's word (November 20) it was reworded in plain
+  language (1,686 words, 11 references; the first wording is
+  `build/Blog1/draft-v1.md`), posts gained a contents column beside them
+  (`blog/blog.js`, from the `h2`s) and the table fits without scrolling.
   Every number is a row of `build/Blog1/claims.md`, re-read at its source;
   one fresh fact-check found four majors (a rate its own authors withdrew,
   table cells, an overclaim, a denominator), repaired (`build/Blog1/review.md`).
@@ -237,7 +240,8 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 - **The blog's first post, ready for you to read (BL5):** start the preview
   with `python3 -m http.server 8080 --directory ~/Developer/noon-site-blog`
   and open `http://localhost:8080/blog/`. The title is yours: "How Noon's
-  agents learn about each other" (option 2, November 20; `bcb9232`). Say
+  agents learn about each other" (option 2, November 20). The plain-language
+  rewrite and its layout are fact-checked and confirmed (`review.md`). Say
   what to change, then say "publish": the date is set,
   the site's `main` fast-forwarded to `blog` and pushed. It cites two
   preprints against the design (one shared workspace beat a worktree per
