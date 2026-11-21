@@ -20,8 +20,11 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
 - PA8 done (`f35ba2f7`, review repair `c4d37045`): names and paths can't
   start a line or close their quotes in what an agent is told; one fresh
   review's blocker and major repaired and confirmed.
-- PA0: in review (`scripts/parallel_fixture.py`,
-  `scripts/test_parallel_scenario.py`; records `build/Agents2/pa0/`).
+- PA0 done (`6b3b4215`, review repair `05b3955e`): the shop fixture, its
+  score and four timings with stand-ins (`scripts/parallel_fixture.py`,
+  `scripts/test_parallel_scenario.py`; records `build/Agents2/pa0/`); all
+  three variants pass at its commit (14 tests); one fresh review's three
+  majors repaired and confirmed.
 - PA1–PA7, PA9, PA10: not started.
 
 ## The problem, in Noon's own numbers
