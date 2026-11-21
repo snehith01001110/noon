@@ -334,3 +334,48 @@ fn merges_that_dont_fit_one_prompt_come_at_the_next() {
     assert_eq!(count(&first) + count(&second), 4, "{first} || {second}");
     assert_eq!(count(&third), 0, "{third}");
 }
+
+/// PA2 review: a tool call's news marks told only what it printed: a
+/// forecast cut by a long merge sentence stays untold for a later call.
+#[test]
+fn a_cut_forecast_stays_untold() {
+    // A merge sentence just under the prompt's bound, naming its file.
+    let m = (1..400)
+        .map(|n| merged(&[&format!("src/{}.py", "x".repeat(n))], &[], &[]))
+        .find(|m| {
+            let said = text::merged(m);
+            said.chars().count() > text::DELTA_CHARS - 40 && said.contains(" (src/")
+        })
+        .expect("a sentence just under the bound");
+    let delta = Delta {
+        started: vec![],
+        ended: vec![],
+        shared: vec![],
+        conflicts: vec![task("c", "Conflicting")],
+        merged: vec![m.clone()],
+        known: Known::default(),
+        as_of: 0,
+        behind: None,
+    };
+    let printed = text::delta(&delta).unwrap();
+    assert!(printed.contains("was merged"), "{printed}");
+    assert!(
+        !printed.contains("turned to conflicts"),
+        "the forecast is cut: {printed}"
+    );
+    let mut told = hooks::Told::default();
+    hooks::mark_told(&mut told, &delta, Some(&printed));
+    assert!(told.merge_told.contains("r1"));
+    assert!(!told.known.forecast.contains_key("c"), "cut, so untold");
+    // Printed in full, both are told.
+    let short = Delta {
+        merged: vec![merged(&[], &[], &[])],
+        ..delta
+    };
+    let printed = text::delta(&short).unwrap();
+    hooks::mark_told(&mut told, &short, Some(&printed));
+    assert_eq!(
+        told.known.forecast.get("c").map(String::as_str),
+        Some("conflicts")
+    );
+}

@@ -705,13 +705,6 @@ fn urgent(facts: &Facts, told: &mut Told, now: i64) -> anyhow::Result<Option<Str
         return Ok(None);
     }
     told.urgent_at = now;
-    // A forecast told here is known as told; the rest of `known` is kept for
-    // the prompt.
-    for task in &conflicts {
-        told.known
-            .forecast
-            .insert(task.session.clone(), "conflicts".into());
-    }
     let delta = super::facts::Delta {
         started: Vec::new(),
         ended: Vec::new(),
@@ -723,8 +716,26 @@ fn urgent(facts: &Facts, told: &mut Told, now: i64) -> anyhow::Result<Option<Str
         behind: None,
     };
     let text = text::delta(&delta);
-    mark_merges(told, &delta.merged, text.as_deref());
+    mark_told(told, &delta, text.as_deref());
     Ok(text)
+}
+
+/// PA2 review: what a tool call printed is told: each merge and each
+/// forecast turned to conflicts whose sentence is in `printed` (a forecast
+/// is then known as told; the rest of `known` stays for the prompt). One cut
+/// by the text's bound stays untold, for a later call or the prompt.
+pub(super) fn mark_told(told: &mut Told, delta: &super::facts::Delta, printed: Option<&str>) {
+    mark_merges(told, &delta.merged, printed);
+    let Some(printed) = printed else {
+        return;
+    };
+    for task in &delta.conflicts {
+        if printed.contains(&text::turned(task)) {
+            told.known
+                .forecast
+                .insert(task.session.clone(), "conflicts".into());
+        }
+    }
 }
 
 /// PA1: a merge is told once its sentence is in what is printed.

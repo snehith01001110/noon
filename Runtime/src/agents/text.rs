@@ -217,10 +217,7 @@ pub fn delta(delta: &Delta) -> Option<String> {
         ));
     }
     for task in &delta.conflicts {
-        sentences.push(format!(
-            "Noon: the merge forecast with {} turned to conflicts.",
-            task.name
-        ));
+        sentences.push(turned(task));
     }
     let text = fit(sentences, DELTA_CHARS);
     (!text.is_empty()).then_some(text)
@@ -390,6 +387,14 @@ pub fn merged_status(merges: &[Merged], now: i64) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// A prompt's sentence for a pair whose forecast turned to conflicts.
+pub fn turned(task: &TaskRef) -> String {
+    format!(
+        "Noon: the merge forecast with {} turned to conflicts.",
+        task.name
+    )
 }
 
 /// What another task did with a file, for the note.
