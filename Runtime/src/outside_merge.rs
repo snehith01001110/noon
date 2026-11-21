@@ -310,7 +310,11 @@ fn made_some(git: &GitReader, branch: &str, tip: &str, before: &str) -> Result<b
                 && subject
                     .rsplit_once(" onto ")
                     .is_some_and(|(_, onto)| onto.trim() != oid));
-        if made && contains(git, tip, &oid)? && !contains(git, before, &oid)? {
+        // An entry naming an object gone since (reflog expiry, gc) is skipped.
+        if made
+            && contains(git, tip, &oid).unwrap_or(false)
+            && !contains(git, before, &oid).unwrap_or(true)
+        {
             return Ok(true);
         }
     }

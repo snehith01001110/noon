@@ -619,8 +619,11 @@ worker, never during Noon's own merge. When the branch moved forward from
 the commit last seen (`metadata` `branch_seen:<project>`: branch → commit),
 each task whose branch tip arrived in that move (`for-each-ref --merged
 <after> --no-merged <before>`), has commits of its own, isn't recorded at
-that tip already and didn't take the commit from another task (the
-branch's reflog, the task branch's own newest reflog entry) gets a
+that tip already, didn't take the commit from another task (the branch's
+reflog) and made some of what arrived (an entry of its own branch's reflog
+that made a commit, naming one in its tip the branch lacked; or the
+branch's reflog names it; a branch without a reflog falls back to
+ancestry alone) gets a
 `completed` row: `request_id` `outside:<task>:<after>`, `expected_source`
 its tip, `expected_target` the commit seen before, `result_commit` the
 branch's new commit, `skip_hooks` false, no worktree, output or trees, and
@@ -630,8 +633,9 @@ whose branch doesn't have the new commit). Everything that reads the
 journal follows: `integrated`, merge news, PA5's waiting tasks (started
 when a row is written), automatic freeing's days (its exception for a task
 with no commits stays Noon's own merges). A move that doesn't contain the
-commit seen (a reset), the user's own commits and squash or rebase landings
-record nothing. The same rows are what an older runtime reads.
+commit seen (a reset), or whose commit seen no longer exists, the user's
+own commits, a task that only caught up with the branch, and squash or
+rebase landings record nothing. The same rows are what an older runtime reads.
 
 **What a merge changed (PA1, `merge_news_v1`).** When a merge Noon makes
 completes, its thread records in the merge journal's `changed_paths` (a
