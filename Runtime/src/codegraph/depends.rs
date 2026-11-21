@@ -31,14 +31,18 @@ pub fn depends(
     limit: usize,
 ) -> Result<Vec<Depends>> {
     let mut out = BTreeSet::new();
+    // PA3 review: the other live tasks are kept in SQL, before the LIMIT, so
+    // ended tasks' kept overlays can't crowd them out.
+    let live = serde_json::to_string(others)?;
     let mut imports = store.conn.prepare_cached(
         "SELECT e.source, e.target, e.confidence, o.session FROM overlay_edges e
          JOIN overlays o ON o.path = e.target
          WHERE e.session = ?1 AND e.kind = 'imports' AND e.target IS NOT NULL AND o.session != ?1
+           AND o.session IN (SELECT value FROM json_each(?3))
            AND NOT EXISTS (SELECT 1 FROM overlays m WHERE m.session = ?1 AND m.path = e.target)
          ORDER BY e.target, e.source LIMIT ?2",
     )?;
-    let rows = imports.query_map(rusqlite::params![session, (limit * 4) as i64], |r| {
+    let rows = imports.query_map(rusqlite::params![session, (limit * 4) as i64, live], |r| {
         Ok((
             r.get::<_, Vec<u8>>(0)?,
             r.get::<_, Vec<u8>>(1)?,
@@ -62,10 +66,11 @@ pub fn depends(
         "SELECT e.session, e.source, e.target, e.confidence FROM overlay_edges e
          JOIN overlays m ON m.session = ?1 AND m.path = e.target
          WHERE e.session != ?1 AND e.kind = 'imports'
+           AND e.session IN (SELECT value FROM json_each(?3))
            AND NOT EXISTS (SELECT 1 FROM overlays s WHERE s.session = ?1 AND s.path = e.source)
          ORDER BY e.source, e.target LIMIT ?2",
     )?;
-    let rows = importers.query_map(rusqlite::params![session, (limit * 4) as i64], |r| {
+    let rows = importers.query_map(rusqlite::params![session, (limit * 4) as i64, live], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, Vec<u8>>(1)?,

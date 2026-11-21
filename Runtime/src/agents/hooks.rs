@@ -246,7 +246,15 @@ pub fn answer(
         Moment::Start => {
             let others = facts.others()?;
             late(started)?;
-            let (known, shared) = facts.known()?;
+            let (mut known, shared) = facts.known()?;
+            // PA3 review: the brief doesn't name dependencies, so those
+            // known before (and still true) stay known, and new ones wait
+            // for the prompt.
+            known.depends = known
+                .depends
+                .intersection(&told.known.depends)
+                .cloned()
+                .collect();
             told.known = known;
             told.known_at = now;
             told.brief_at = Some(now);
@@ -268,7 +276,11 @@ pub fn answer(
         }
         Moment::Prompt => {
             let mut delta = facts.since(&told.known)?;
+            let before = std::mem::take(&mut told.known.depends);
             told.known = delta.known.clone();
+            // PA3 review: a dependency is known once told (printed below),
+            // or if it was known before and is still true.
+            told.known.depends = told.known.depends.intersection(&before).cloned().collect();
             told.known_at = now;
             // PA1: the merges this copy predates, told once: marked told only
             // when their sentence is in the text, and never crowding out the
@@ -736,6 +748,12 @@ pub(super) fn mark_told(told: &mut Told, delta: &super::facts::Delta, printed: O
     let Some(printed) = printed else {
         return;
     };
+    // PA3: a dependency told.
+    for depends in &delta.depends {
+        if printed.contains(&text::depends(depends)) {
+            told.known.depends.insert(depends.key.clone());
+        }
+    }
     // PA7: an update's news.
     if let Some(arrived) = &delta.arrived {
         if printed.contains(&text::arrived(arrived)) {

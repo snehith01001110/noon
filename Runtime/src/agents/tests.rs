@@ -484,7 +484,7 @@ fn forecast_json_reads_back_and_stays_under_its_bound() {
 /// A small project: live tasks `me`, `a` and `b` in the database, a code
 /// graph whose base holds `base` (path, owner, imports) and overlays
 /// (session, path, status, imports). Returns the writer and the store.
-fn small(
+pub(super) fn small(
     data: &Path,
     base: &[(&str, &str, &[&str])],
     overlays: &[(&str, &str, crate::codegraph::store::OverlayStatus, &[&str])],

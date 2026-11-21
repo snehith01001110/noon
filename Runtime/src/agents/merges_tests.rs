@@ -421,6 +421,7 @@ fn an_update_names_what_arrived_within_the_bound() {
 fn a_dependency_names_both_files_and_how_sure() {
     use super::facts::Depends;
     let d = |direction, likely| Depends {
+        key: String::new(),
         with: task("a", "Rename the helper"),
         theirs: "shop/text.py".into(),
         mine: "shop/receipt.py".into(),
@@ -463,4 +464,63 @@ fn a_clean_forecast_is_told_as_text_only() {
         "{status}"
     );
     assert!(!status.contains(": clean"), "{status}");
+}
+
+/// PA3 review: dependencies are told two a prompt; one not printed isn't
+/// marked known and comes at the next prompt; a brief (a resume) doesn't
+/// mark them known.
+#[test]
+fn dependencies_are_told_two_a_prompt_and_none_is_lost() {
+    use crate::codegraph::store::OverlayStatus::Modified;
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, _store) = super::tests::small(
+        dir.path(),
+        &[
+            ("src/x1.ts", "o", &[]),
+            ("src/x2.ts", "o", &[]),
+            ("src/x3.ts", "o", &[]),
+            ("src/y1.ts", "o", &[]),
+            ("src/y2.ts", "o", &[]),
+            ("src/y3.ts", "o", &[]),
+        ],
+        &[
+            ("me", "src/x1.ts", Modified, &["src/y1.ts"]),
+            ("me", "src/x2.ts", Modified, &["src/y2.ts"]),
+            ("me", "src/x3.ts", Modified, &["src/y3.ts"]),
+            ("a", "src/y1.ts", Modified, &[]),
+            ("b", "src/y2.ts", Modified, &[]),
+            ("a", "src/y3.ts", Modified, &[]),
+        ],
+    );
+    let folder = dir.path().join("hooks");
+    std::fs::create_dir(&folder).unwrap();
+    let context = Context {
+        data: dir.path().to_path_buf(),
+        project: "p".into(),
+        session: "me".into(),
+        folder,
+        tools: true,
+    };
+    let now = 1_000_000_000;
+    let start = std::time::Instant::now;
+    let at = |moment: Moment, event: &str, t: i64| {
+        said(told_answer(event, moment, &context, start(), now + t).unwrap())
+    };
+    // A brief (a session start) doesn't make them known.
+    at(Moment::Start, "SessionStart", 0);
+    let first = at(Moment::Prompt, "UserPromptSubmit", 1_000);
+    assert_eq!(first.matches("which your src/x").count(), 2, "{first}");
+    // A resume's brief between prompts keeps what was told.
+    at(Moment::Start, "SessionStart", 1_500);
+    let second = at(Moment::Prompt, "UserPromptSubmit", 2_000);
+    assert_eq!(second.matches("which your src/x").count(), 1, "{second}");
+    let mut all = format!("{first} {second}");
+    for n in 1..=3 {
+        assert!(
+            all.contains(&format!("src/y{n}.ts, which your src/x{n}.ts imports")),
+            "{all}"
+        );
+    }
+    all = at(Moment::Prompt, "UserPromptSubmit", 3_000);
+    assert!(!all.contains("which your src/x"), "told once: {all}");
 }

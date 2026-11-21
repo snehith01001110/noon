@@ -9,6 +9,9 @@ use serde::Serialize;
 /// true since the agent was last told.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Depends {
+    /// Its key in `Known::depends`.
+    #[serde(skip)]
+    pub key: String,
     pub with: TaskRef,
     /// The file the other task changed.
     pub theirs: String,
@@ -50,6 +53,7 @@ impl Facts {
                     let mine = String::from_utf8_lossy(&d.mine).into_owned();
                     let key = format!("{}|{theirs}|{mine}|{}", d.other, d.direction);
                     let depends = Depends {
+                        key: key.clone(),
                         with: self.task_ref_of(&d.other),
                         theirs,
                         mine,
