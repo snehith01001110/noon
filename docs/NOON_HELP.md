@@ -579,6 +579,16 @@ without hooks can report process exits, but not response completion or input.
    ignored file such as `.env`), Noon won't merge, because Git would
    replace your copy: move it aside, then check again.
 
+**Merging in a terminal:** a task's branch merged into your project's branch
+any other way (`git merge` in your project's folder, a pull that brings a
+merged pull request) is seen within a few seconds: the task reads
+**Merged into 'main'**, its running neighbours are told what it changed, as
+after Merge…, and a task waiting for it starts. Noon looks at the branch
+your project's folder has checked out, and counts a task as merged when its
+own commits arrive there. A squash or a rebase done outside Noon makes new
+commits, so it isn't recognised; neither is a task that only took your
+branch's commits.
+
 **Behind or in conflict with your branch:** when your branch has commits the
 task's doesn't, Changes offers **Update from 'main'**: Noon merges your branch
 into the task's in its workspace, but only when that merge is clean, the

@@ -121,7 +121,7 @@ impl Pending {
 
 /// `diff-tree --name-status -z`: status, NUL, path, NUL, …; at most
 /// `MAX_PATHS`, then `["…", count of the rest]` in base64-free form.
-fn parse(raw: &[u8]) -> Vec<(String, String)> {
+pub(crate) fn parse(raw: &[u8]) -> Vec<(String, String)> {
     let mut fields = raw.split(|b| *b == 0).filter(|f| !f.is_empty());
     let mut paths = Vec::new();
     let mut rest = 0usize;

@@ -530,6 +530,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   task): its agent is told which files arrived, once. Where a forecast is
   clean, the words read "no text conflicts" (rows, popover, Changes' "Merges
   into 'main' with no text conflicts."), and nothing reads "merges cleanly".
+- [ ] **Merged in a terminal (OG1, pending):** with two tasks on one project,
+  commit one and run `git merge --ff-only atlas/<its id>` in the project's
+  folder: within a few seconds its row reads "Merged into main", the other
+  task's terminal shows "“…” was merged into main. It changed …" at its next
+  step, once, and a task set to start after it starts.
 - [ ] **Running now in New Task (PA4, pending):** with tasks running in a
   project, open New Task and choose it: under Project, "Running now" lists up
   to three (name, agent, files changed, where it works; "and N more running");

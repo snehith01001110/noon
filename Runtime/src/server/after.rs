@@ -5,7 +5,8 @@
 //! A waiting task is a `metadata` row `start_after:<id>` holding the whole
 //! `session.start` request it will make, the task it waits for (`after`),
 //! when it was made and its state (`waiting`, `starting`). When a merge Noon
-//! makes ends (`Message::Merged`, a recovered merge at startup included),
+//! makes ends (`Message::Merged`, a recovered merge at startup included), or
+//! (OG1) a merge made outside Noon is seen in the branch (`server::landed`),
 //! every waiting task whose awaited task has a completed merge starts through
 //! the ordinary `session.start`, in creation order, on the branch as it is
 //! then. `session.start` is idempotent for one id, so a runtime that stops
@@ -128,7 +129,7 @@ impl Server {
 
     /// Starts each waiting task whose awaited task has a completed merge, in
     /// creation order; a failure is kept on its record, for the person.
-    fn start_waiting(&mut self) {
+    pub(super) fn start_waiting(&mut self) {
         let records = match self.after_records() {
             Ok(records) => records,
             Err(error) => {
@@ -181,7 +182,8 @@ impl Server {
         Ok(started)
     }
 
-    /// Whether `session` has a completed merge Noon made after `since`.
+    /// Whether `session` has a completed merge after `since`: Noon's, or (OG1) one
+    /// made outside Noon and seen in the branch.
     fn merged_task(&self, session: &str, since: i64) -> Result<bool> {
         Ok(self.db.0.query_row(
             "SELECT EXISTS(SELECT 1 FROM integrations WHERE session_id=?1 AND state='completed' AND updated_at>?2)",
@@ -214,7 +216,7 @@ impl Server {
     }
 
     /// Every waiting task, oldest first.
-    fn after_records(&self) -> Result<Vec<(String, Value)>> {
+    pub(super) fn after_records(&self) -> Result<Vec<(String, Value)>> {
         let mut statement = self
             .db
             .0

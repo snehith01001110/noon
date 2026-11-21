@@ -61,6 +61,8 @@ python3 scripts/test_agent_facts.py
 python3 scripts/test_parallel_scenario.py
 # PA5: a task that starts after another is merged.
 python3 scripts/test_start_after.py
+# OG1: a task merged in a terminal is merged for Noon.
+python3 scripts/test_outside_merge.py
 python3 scripts/test_mcp.py
 # Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
 python3 scripts/run_architecture_oracles.py --ticket AM3

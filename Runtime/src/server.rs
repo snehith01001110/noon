@@ -71,6 +71,8 @@ enum Message {
     Repository(String, Option<Response>),
     /// PL13: a look at a finished workspace (and maybe its freeing) ended.
     AutoFree(Box<auto_free::Looked>),
+    /// OG1: a look at a project's branch, and what landed in it, ended.
+    Landed(Box<crate::outside_merge::Found>),
 }
 /// A project's running or last repository operation (GP3).
 // SH1: a host runtime's idle and shutdown decisions.
@@ -99,6 +101,8 @@ pub(crate) mod start_timing;
 mod task_setups;
 // PL13: freeing merged workspaces without a click.
 mod auto_free;
+// OG1: tasks merged into their project's branch by anyone, not only by Noon.
+mod landed;
 // GP3's operations, and PL12's push of a task's branch.
 mod repository;
 // SK1: the skills an agent offers, for the task box.
@@ -233,6 +237,7 @@ struct Server {
     startup: startup::Startup,
     searches: files::Searches,
     auto_free: auto_free::AutoFree,
+    landed: landed::Landed,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -2949,6 +2954,7 @@ pub fn run() -> Result<()> {
         startup: Default::default(),
         searches: Default::default(),
         auto_free: Default::default(),
+        landed: Default::default(),
     };
     server.restore()?;
     timer.lap("restore_ms");
@@ -3055,6 +3061,11 @@ pub fn run() -> Result<()> {
                     diag!("recording a workspace's look failed: {error:#}");
                 }
             }
+            Ok(Message::Landed(found)) => {
+                if let Err(error) = server.landed_done(*found) {
+                    diag!("recording what landed in a branch failed: {error:#}");
+                }
+            }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
             Ok(Message::Inspection(key, response)) => {
@@ -3149,33 +3160,10 @@ pub fn run() -> Result<()> {
         if let Err(error) = server.auto_free_tick() {
             diag!("looking at finished workspaces failed: {error:#}");
         }
-        // SK2b: 45 s for the checkout once its lock is held; a task still
-        // waiting its turn behind other checkouts has the queue's limit.
-        let timed_out: Vec<_> = server
-            .runners
-            .iter()
-            .filter(|(_, r)| {
-                r.preparing
-                    && r.since.elapsed()
-                        > if r.locked {
-                            Duration::from_secs(45)
-                        } else {
-                            crate::repository_identity::PREPARATION_QUEUE_LIMIT
-                        }
-            })
-            .map(|(id, r)| (id.clone(), r.locked))
-            .collect();
-        for (id, locked) in timed_out {
-            server.preparation_failed(
-                &id,
-                if locked {
-                    "Workspace preparation exceeded 45 seconds. Any created checkout is retained."
-                } else {
-                    "Workspace preparation waited more than 10 minutes for the project's lock (other tasks' workspaces, a merge or a cleanup). Any created checkout is retained."
-                }
-                .into(),
-            )?;
+        if let Err(error) = server.landed_tick() {
+            diag!("looking at the projects' branches failed: {error:#}");
         }
+        server.time_out_preparations()?;
         crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());
     }
     server.shutdown(&rx)?;

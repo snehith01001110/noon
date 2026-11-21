@@ -611,6 +611,28 @@ hooks write it under an exclusive `flock` on `told.json.lock`, merging what
 is on disk first: the newer `known` (by `known_at`) and brief, each path's
 newer note (AF1), every `merge_told` entry.
 
+**Merges made outside Noon (OG1).** The runtime looks at the branch each
+project's folder has checked out when its refs change (their files compared
+each second, no Git) and at least once a minute, for projects with a task
+not archived or a task waiting for another; one look at a time, on a
+worker, never during Noon's own merge. When the branch moved forward from
+the commit last seen (`metadata` `branch_seen:<project>`: branch → commit),
+each task whose branch tip arrived in that move (`for-each-ref --merged
+<after> --no-merged <before>`), has commits of its own, isn't recorded at
+that tip already and didn't take the commit from another task (the
+branch's reflog, the task branch's own newest reflog entry) gets a
+`completed` row: `request_id` `outside:<task>:<after>`, `expected_source`
+its tip, `expected_target` the commit seen before, `result_commit` the
+branch's new commit, `skip_hooks` false, no worktree, output or trees, and
+`changed_paths` (what the task's own commits changed, from its merge base
+with the commit seen before) and `live_sessions` (the other running tasks
+whose branch doesn't have the new commit). Everything that reads the
+journal follows: `integrated`, merge news, PA5's waiting tasks (started
+when a row is written), automatic freeing's days (its exception for a task
+with no commits stays Noon's own merges). A move that doesn't contain the
+commit seen (a reset), the user's own commits and squash or rebase landings
+record nothing. The same rows are what an older runtime reads.
+
 **What a merge changed (PA1, `merge_news_v1`).** When a merge Noon makes
 completes, its thread records in the merge journal's `changed_paths` (a
 JSON list of `[status, base64 path]`, `status` `added`, `modified` or
