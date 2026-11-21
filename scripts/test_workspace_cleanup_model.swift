@@ -162,7 +162,7 @@ struct WorkspaceCleanupModelFixture {
                 throw Failure(description: "the stale workspace needs another check: \(String(describing: state(empty)))")
             }
             try check(WorkspaceCleanupText.shortReason(state(empty)!) == "Needs another check", "its row says to check it again")
-            try check(model.notice == "Freed under 1 KB from 2 workspaces. Couldn’t clean up 1 workspace: select it to see why.",
+            try check(model.notice == "Freed under 1 KB from 2 workspaces. Couldn’t clean up 1 workspace.",
                       "the notice says what was freed and what wasn't: \(model.notice ?? "nil")")
             try check(model.item(empty)?.section == .kept, "it moves out of Ready to free")
             print("free all: \(model.notice ?? "")")

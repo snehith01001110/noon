@@ -71,7 +71,9 @@ struct WorkspaceCleanupView: View {
         }
         .onDisappear { model.stop() }
         .onChange(of: computer) { _, _ in
-            model.stop(); selectedID = nil
+            // Opened on a host's task, the window picks that host: its selection stays.
+            model.stop()
+            if let id = selectedID, !connection.sessions.contains(where: { $0.id == id }) { selectedID = nil }
             model.load(sessions: connection.sessions, client: client)
         }
         .onChange(of: model.deletable) { _, ids in store.cleanedWorkspaces.formUnion(ids) }
@@ -307,7 +309,8 @@ struct WorkspaceCleanupView: View {
         case .running: ("Running", AtlasTheme.muted)
         case .resumable: ("Cleanup not finished", AtlasTheme.amber)
         case .needsSetup: ("Needs a check", AtlasTheme.amber)
-        case .requested, .interrupted, .attention: ("Cleanup interrupted", AtlasTheme.amber)
+        case .requested, .interrupted: ("Cleanup interrupted", AtlasTheme.amber)
+        case .attention: ("Kept", AtlasTheme.amber)
         case .failed: ("Needs another check", AtlasTheme.failure)
         case .kept: ("Kept", AtlasTheme.amber)
         }
@@ -384,7 +387,7 @@ struct WorkspaceCleanupView: View {
                 .font(.system(size: AtlasTheme.TextSize.caption))
                 .padding(.leading, AtlasTheme.Space.xxl)
             }
-            fact("arrow.triangle.branch", "Its branch, merged into \(preview.targetRef.replacingOccurrences(of: "refs/heads/", with: ""))")
+            fact("arrow.triangle.branch", "Its branch, merged into \(preview.targetRef.replacingOccurrences(of: "refs/heads/", with: "")), unless it’s checked out elsewhere")
             Eyebrow(text: "Stays").padding(.top, AtlasTheme.Space.xs)
             fact("checkmark", "Your project and its commits")
             fact("clock", "The task’s history in Noon")

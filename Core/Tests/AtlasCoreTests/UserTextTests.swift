@@ -98,9 +98,10 @@ import Testing
     #expect(WorkspaceCleanupText.outcome(cleaned: 0, freed: 0, failed: 0) == nil)
     #expect(WorkspaceCleanupText.outcome(cleaned: 1, freed: 0, failed: 0) == "Cleaned up 1 workspace.")
     #expect(WorkspaceCleanupText.outcome(cleaned: 2, freed: 2_000_000, failed: 0) == "Freed 2 MB from 2 workspaces.")
-    #expect(WorkspaceCleanupText.outcome(cleaned: 0, freed: 0, failed: 1) == "Couldn’t clean up 1 workspace: select it to see why.")
-    #expect(WorkspaceCleanupText.outcome(cleaned: 1, freed: 0, failed: 2)
-            == "Cleaned up 1 workspace. Couldn’t clean up 2 workspaces: select one to see why.")
+    #expect(WorkspaceCleanupText.outcome(cleaned: 0, freed: 0, failed: 1) == "Couldn’t clean up 1 workspace.")
+    #expect(WorkspaceCleanupText.outcome(cleaned: 1, freed: 0, failed: 2) == "Cleaned up 1 workspace. Couldn’t clean up 2 workspaces.")
+    // Unsaved text in Noon isn't an interrupted cleanup.
+    #expect(WorkspaceCleanupText.shortReason(.attention("Kept: unsaved changes")) == "Needs attention")
     #expect(WorkspaceCleanupText.counts(ready: 2, kept: 1, running: 4, checking: 0) == "2 ready · 1 kept · 4 running")
     #expect(WorkspaceCleanupText.counts(ready: 0, kept: 0, running: 0, checking: 3) == "checking 3…")
     #expect(WorkspaceCleanupText.counts(ready: 0, kept: 0, running: 0, checking: 0).isEmpty)

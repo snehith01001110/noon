@@ -206,7 +206,9 @@ public enum WorkspaceCleanupText {
         case .removed: return "Removed"
         case .resumable: return "Finishes an earlier cleanup"
         case .needsSetup: return "Needs a check"
-        case .requested, .interrupted, .attention: return "An earlier cleanup was interrupted"
+        case .requested, .interrupted: return "An earlier cleanup was interrupted"
+        // Unsaved text in Noon, or an older version's cleanup: its sentence says which.
+        case .attention: return "Needs attention"
         case .failed: return "Needs another check"
         case .kept(let preview):
             switch preview.reason {
@@ -226,17 +228,16 @@ public enum WorkspaceCleanupText {
         }
     }
 
-    /// What one Free did: "Freed 1.8 GB from 2 workspaces.", with what it couldn't
-    /// clean up; nil when it did nothing.
+    /// What one Free did: "Freed 1.8 GB from 2 workspaces.", with how many it couldn't
+    /// clean up (Workspace Cleanup marks those rows; Remove All Data lists them); nil
+    /// when it did nothing.
     public static func outcome(cleaned: Int, freed: UInt64, failed: Int) -> String? {
         var parts: [String] = []
         if cleaned > 0 {
             parts.append(freed > 0 ? "Freed \(WorkspaceCleanupFormat.size(freed)) from \(Plural.count(cleaned, "workspace"))."
                                    : "Cleaned up \(Plural.count(cleaned, "workspace")).")
         }
-        if failed > 0 {
-            parts.append("Couldn’t clean up \(Plural.count(failed, "workspace")): select \(failed == 1 ? "it" : "one") to see why.")
-        }
+        if failed > 0 { parts.append("Couldn’t clean up \(Plural.count(failed, "workspace")).") }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 

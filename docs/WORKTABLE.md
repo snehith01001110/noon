@@ -87,6 +87,14 @@ below pass. No readiness percentage or date.
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
 - **On `main` since 0.4.3, not released** (each commit carries its checks
   and review; acceptance is the user's, below):
+  - Workspace Cleanup reads at a glance and works as its buttons say (the
+    user's request, November 20): one sentence on what a workspace is, a
+    summary bar, rows that show their size or reason (a lazy list kept their
+    "checking" spinners), and a selected workspace's state, what freeing it
+    deletes and keeps, and its own action (Free This Workspace…, Check
+    Again); nothing in a … menu; a refused Free is reported. The model
+    is driven against a real runtime by `test_workspace_cleanup_model.sh`
+    (app tier); renders and logs in `build/Cleanup/` of the main checkout;
   - a working agent's token is plainly unlike an idle one (the user's
     report, November 20: the glow "barely looks different"): a halo of its
     colour and a ring leaving the mark's edge every 1.5 s, drawn under
@@ -291,6 +299,12 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   - **One product question it leaves to you:** whether a task may be told
     another task's full instruction (worth much in one study; today Noon
     tells only a task's name).
+- **Workspace Cleanup, acceptance:** from Play, File → Workspace Cleanup…
+  with a merged task, a kept one and a running one (the checklist's
+  "Workspace Cleanup" rows): rows stop spinning once checked, Free This
+  Workspace… frees only that one, Check Again after merging a kept one.
+  Say if the summary bar, the "Deleted / Stays" lists or the wording should
+  change.
 - **One name per task, acceptance:** from Play, the checklist's "One name
   for a task and its agent" row: no "Agent N" anywhere, Rename… changes the
   name everywhere, empty goes back to the agent's own title.

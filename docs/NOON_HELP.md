@@ -735,14 +735,14 @@ tab offers **Free This Workspace…**, which opens the same window on that task.
 - **Before you confirm:** close any editors or terminals using those
   workspaces; the confirmation asks you to tick that they are closed.
 - **What stays:** your source repositories, other branches and the task
-  history. After cleanup, a task's history can be deleted for good: **Delete
-  History of N Cleaned Tasks…** at the window's bottom left, or **Delete
-  History…** beside a cleaned task.
+  history. After cleanup, a task's history can be deleted for good with
+  **Delete History of N Cleaned Tasks…** at the window's bottom left.
 - **Tasks from older Noon versions** need one confirmed **Check Older
   Tasks…** step first; the window says so above the list.
 - **If a cleanup can't be done,** for example because the project's branch
-  moved after the check, nothing is deleted, the window says how many weren't
-  cleaned up, and selecting one shows why, with **Check Again**.
+  moved after the check, nothing of it is deleted, the window says how many
+  weren't cleaned up, and their rows read "Needs another check": select one
+  to see why, then **Check Again**.
 - **If cleanup is interrupted,** it says so and never retries the deletion on
   its own; cleaning up again finishes an interrupted Git bookkeeping step. If
   it stopped while deleting files, select the workspace and choose **Finish
