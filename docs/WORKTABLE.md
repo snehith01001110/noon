@@ -469,18 +469,22 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   commit tabs aren't reopened after quitting; a merge shows its first
   parent's diff, as GitHub does; authors show initials, no pictures
   fetched; Split appears when a tab is 760 pt or wider.
-- **The outside Git sprint (OUTSIDE_GIT_SPRINT.md), before it starts:**
+- **The outside Git sprint (OUTSIDE_GIT_SPRINT.md), done; yours:**
   - **Free some workspaces:** the project holds 18 of its 20 worktrees
-    (November 20, 22:30); 13 are archived tasks already in `main`. File →
-    Workspace Cleanup…, or choose the days for automatic freeing.
-  - **Seven decisions taken for you** (its "Decisions taken for the
-    user"): a task merged in a terminal counts as merged; only a task
-    landing is recorded, not your own commits or pulls; a squash or rebase
-    in a terminal isn't recognised; what Git writes isn't an edit; tasks
-    land with `scripts/land.sh` and edit the worktable last (AGENTS.md
-    changes); confirmations asked mid-operation become sheets; the Xcode
+    (November 21), mostly archived tasks already in `main`; each new task
+    takes one. File → Workspace Cleanup…, or choose the days for automatic
+    freeing.
+  - **Seven decisions taken for you, as shipped** (its "Decisions taken
+    for the user"): a task merged in a terminal counts as merged; only a
+    task landing is recorded, not your own commits or pulls; a squash or
+    rebase in a terminal isn't recognised; what Git writes isn't an edit;
+    tasks land with `scripts/land.sh` and edit the worktable last
+    (AGENTS.md); confirmations asked mid-operation are sheets; the Xcode
     project lists `Atlas/Models` and `Atlas/Views` as folders. Say if any
     should change.
+  - **An old task branch:** `atlas/8eb0ff31…` ("UI5: text that is
+    right", two weeks old, not merged) edits `project.pbxproj` the old way;
+    merged now it would conflict there. Free or drop it if it's done with.
 
 - **The Agents list, acceptance:** from Play, the checklist's "The Agents
   list" row with a few agents, one of them merged: whether the rows feel
@@ -760,6 +764,18 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **Telling a task what it took (OG2, November 21):** read from Trace2, so
+  with your own Trace2 target set (Noon doesn't trace then) a task that
+  takes `main` itself is still told of the merge it has; a task told of a
+  merge before it took it isn't told again after undoing it (told once).
+- **Questions as sheets (OG5, November 21):** with no window to attach to,
+  or a stack of sheets deeper than eight, a question is still a modal
+  dialog (`runModal()`), which holds the window while it's open; the front
+  window is chosen by stacking order, so one brought forward during a
+  wait (Help, Settings) gets the question.
+- **Landing (OG4, November 21):** `scripts/land.sh` needs origin
+  reachable (it fetches origin's `main` first; offline it refuses and
+  changes nothing).
 - **What Git writes (OG3, November 21):** not seen as Git's (so still an
   edit): Git under your own Trace2 target, a command whose start event is
   over the trace socket's 2 KiB limit (a very long command line), a session
