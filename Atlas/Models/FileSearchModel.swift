@@ -169,9 +169,7 @@ enum FileSearchText {
     /// "12 results in 3 files", or that there are none.
     static func summary(_ result: FileSearchResult) -> String {
         if result.lineCount == 0 { return "No results" }
-        let lines = result.lineCount == 1 ? "1 result" : "\(result.lineCount.formatted()) results"
-        let files = result.fileCount == 1 ? "1 file" : "\(result.fileCount.formatted()) files"
-        return "\(lines) in \(files)"
+        return "\(Plural.count(result.lineCount, "result")) in \(Plural.count(result.fileCount, "file"))"
     }
 
     /// Why the list may be incomplete, or nil when it is whole.
@@ -180,7 +178,7 @@ enum FileSearchText {
         case nil: nil
         case .limit: "Showing the first \(result.shownLines.formatted()) results. Narrow the search to see the rest."
         case .size: "Showing the first \(result.shownLines.formatted()) results, as many as fit. Narrow the search to see the rest."
-        case .time: "The search stopped after 15 seconds, \(result.searched.formatted()) files in. Narrow it with Files to include."
+        case .time: "The search stopped after 15 seconds, \(Plural.count(result.searched, "file")) in. Narrow it with Files to include."
         case .files: "Only the first 250,000 files were searched. Narrow the search with Files to include."
         case .other: "Some files weren’t searched."
         }
