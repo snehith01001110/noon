@@ -1,25 +1,44 @@
 //! OG1 (OUTSIDE_GIT_SPRINT.md): the runtime's side of `outside_merge`. A project with
-//! a task not archived, or a task waiting for another (PA5), is looked at when its
-//! checkout's refs change (their files compared each second, without Git) and at
-//! least once a minute; one look at a time, on a worker, never beside Noon's own
-//! merge. What landed is written to the merge journal here, on the control loop, as a
-//! completed row of its own (`outside:<task>:<commit>`), and waiting tasks start.
+//! a task not archived, or a task waiting for another (PA5), is looked at once 10 s
+//! after the runtime starts, then when its checkout's refs change (their files
+//! compared each second, without Git); once a minute only where the files can't show
+//! a move (a reftable repository) or after a look that failed. One look at a time, on
+//! a worker, never beside Noon's own merge. What landed is written to the merge
+//! journal here, on the control loop, as a completed row of its own
+//! (`outside:<task>:<commit>`), and waiting tasks start. The commit each branch had
+//! is remembered in `branches-seen-v1.json` in the data folder, not the database: a
+//! look that finds nothing landed writes nothing there (RC19's regression: read-only
+//! inspections and restarts must leave the database as it was).
 
 use super::*;
 use crate::outside_merge::{Found, Landing, Look, Task};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 
 /// How often the projects' refs are compared (no Git).
 const SCAN: Duration = Duration::from_secs(1);
-/// A look at least this often: what the refs' files may not show (a reftable
-/// repository, a write that kept a file's identity).
+/// A look this often where the refs' files can't show a move (a reftable repository)
+/// or after a look that failed.
 const RELOOK: Duration = Duration::from_secs(60);
+/// The first look, this long after the runtime starts (none of its Git beside the
+/// start's own work).
+const START: u64 = 10_000;
 /// The branches remembered a project; past it only the checked-out one stays.
 const SEEN_BRANCHES: usize = 8;
-const SEEN: &str = "branch_seen:";
+const SEEN_FILE: &str = "branches-seen-v1.json";
+
+fn start_delay() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("ATLAS_TEST_LANDED_START_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_millis(START)
+}
 
 /// The checkout's HEAD and the identities of the files a branch move rewrites.
 type Refs = (Vec<u8>, Vec<Option<(u64, u64, i64, i64)>>);
@@ -35,6 +54,8 @@ pub(super) struct Landed {
     /// OG2: tasks whose news is being brought up to date on a worker (true: once
     /// more after it, a later Git command having finished meanwhile).
     updating: std::sync::Arc<std::sync::Mutex<HashMap<String, bool>>>,
+    /// The first tick: the first look waits `start_delay()` from it.
+    born: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -45,6 +66,8 @@ struct Watched {
     looked: Option<Instant>,
     /// The last look's failure, logged once while it repeats.
     failure: Option<String>,
+    /// A reftable repository: its moves don't show in the files compared.
+    reftable: bool,
 }
 
 fn refs_of(root: &Path, common: &Path) -> Refs {
@@ -77,8 +100,10 @@ impl Server {
     /// Each turn: at most once a second, the projects' refs compared; one look
     /// started when a project's changed or its last is a minute old.
     pub(super) fn landed_tick(&mut self) -> Result<()> {
+        let born = *self.landed.born.get_or_insert_with(Instant::now);
         if self.landed.running
             || self.merging
+            || born.elapsed() < start_delay()
             || self.landed.last_scan.is_some_and(|at| at.elapsed() < SCAN)
         {
             return Ok(());
@@ -101,12 +126,16 @@ impl Server {
             projects.into_iter().partition(|p| *p > last);
         let due = later.into_iter().chain(rest).find(|project| {
             let watched = self.landed.projects.entry(project.clone()).or_default();
-            // Unknown places (a look that couldn't start) wait for RELOOK too.
-            watched.looked.is_none_or(|at| at.elapsed() >= RELOOK)
-                || watched
-                    .places
-                    .as_ref()
-                    .is_some_and(|(root, common)| Some(refs_of(root, common)) != watched.refs)
+            // The first look; then a move the files show; a minute on only where
+            // they can't (reftable) or after a failure (unknown places included).
+            let Some(looked) = watched.looked else {
+                return true;
+            };
+            let moved = watched
+                .places
+                .as_ref()
+                .is_some_and(|(root, common)| Some(refs_of(root, common)) != watched.refs);
+            moved || ((watched.reftable || watched.failure.is_some()) && looked.elapsed() >= RELOOK)
         });
         if let Some(project) = due {
             self.landed.last = Some(project.clone());
@@ -152,13 +181,14 @@ impl Server {
         let look = Look {
             project: project.to_owned(),
             repository,
-            seen: seen(&self.db.0, project)?,
+            seen: seen(&self.dir).remove(project).unwrap_or_default(),
             tasks,
             recorded,
         };
         let watched = self.landed.projects.entry(project.to_owned()).or_default();
         // Read before the look: a move during it is looked at again.
         watched.refs = Some(refs_of(&places.0, &places.1));
+        watched.reftable = places.1.join("reftable").is_dir();
         watched.places = Some(places);
         let tx = self.tx.clone();
         std::thread::Builder::new()
@@ -213,23 +243,27 @@ impl Server {
             return Ok(());
         };
         let at = crate::protocol::now();
-        let transaction = self.db.0.unchecked_transaction()?;
         let mut recorded = Vec::new();
-        for landing in &found.landed {
-            if record(&transaction, &found.project, landing, at)? {
-                recorded.push(landing);
+        if !found.landed.is_empty() {
+            let transaction = self.db.0.unchecked_transaction()?;
+            for landing in &found.landed {
+                if record(&transaction, &found.project, landing, at)? {
+                    recorded.push(landing);
+                }
             }
+            transaction.commit()?;
         }
-        let mut branches = seen(&transaction, &found.project)?;
-        branches.insert(reference.clone(), commit);
-        if branches.len() > SEEN_BRANCHES {
-            branches.retain(|r, _| *r == reference);
+        // After the rows: a failure between the two looks at the same move again,
+        // and the rows already written aren't written twice.
+        let mut all = seen(&self.dir);
+        let branches = all.entry(found.project.clone()).or_default();
+        if branches.get(&reference) != Some(&commit) {
+            branches.insert(reference.clone(), commit);
+            if branches.len() > SEEN_BRANCHES {
+                branches.retain(|r, _| *r == reference);
+            }
+            save_seen(&self.dir, &all)?;
         }
-        transaction.execute(
-            "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![format!("{SEEN}{}", found.project), serde_json::to_string(&branches)?],
-        )?;
-        transaction.commit()?;
         for landing in &recorded {
             diag!(
                 "task {} landed in {} outside Noon ({}..{}, {} files)",
@@ -247,18 +281,22 @@ impl Server {
     }
 }
 
-/// The commit each branch of `project` had at its last look.
-fn seen(conn: &rusqlite::Connection, project: &str) -> Result<BTreeMap<String, String>> {
-    let value: Option<String> = conn
-        .query_row(
-            "SELECT value FROM metadata WHERE key=?1",
-            [format!("{SEEN}{project}")],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(value
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_default())
+/// The commit each branch of each project had at its last look (project → branch →
+/// commit); unreadable or absent, nothing (every branch is then first seen).
+fn seen(data: &Path) -> BTreeMap<String, BTreeMap<String, String>> {
+    std::fs::read(data.join(SEEN_FILE))
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// Written whole, through a temporary file renamed over it.
+fn save_seen(data: &Path, all: &BTreeMap<String, BTreeMap<String, String>>) -> Result<()> {
+    let path = data.join(SEEN_FILE);
+    let temporary = data.join(format!(".{SEEN_FILE}.{}", std::process::id()));
+    std::fs::write(&temporary, serde_json::to_vec(all)?)?;
+    std::fs::rename(&temporary, &path)?;
+    Ok(())
 }
 
 /// One landing's row, unless Noon's merge or an earlier look recorded that commit

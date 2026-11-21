@@ -604,8 +604,9 @@ Git, and recovery after a restart checks the journaled repository identity.
 
 A task merged any other way (OG1: `git merge` in the project's folder, a
 pull) is seen in the branch: `server/landed.rs` compares each watched
-project's ref files once a second (no Git) and looks at least once a minute,
-one project at a time on a worker (`outside_merge.rs`), never beside Noon's
+project's ref files once a second (no Git) and looks when they change (and
+10 s after the runtime starts; once a minute only for reftable or after a
+failure), one project at a time on a worker (`outside_merge.rs`), never beside Noon's
 own merge; what landed becomes a completed journal row of its own
 (`outside:<task>:<commit>`), so labels, merge news and waiting tasks follow
 as after Noon's merge. Measured by `test_outside_merge.py`: 20 landings,

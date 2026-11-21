@@ -54,6 +54,9 @@ class WorkspaceWatchTests(unittest.TestCase):
         records = self.events(session)
         return records[-1]['seq'] if records else 0
 
+    # OG3 reads Git's start and end from Trace2, which Noon projects from Git 2.54
+    # (Debian 12's 2.39 isn't read: Git's writes there stay edits, a Known limit).
+    @git_activity.requires_pinned_git
     def test_what_git_writes_in_the_workspace_isnt_an_edit(self):
         """OG3: a fast-forward bringing 200 files, a switch across 1,000, a
         reset --hard, a stash and its pop, run by the task in its terminal (so

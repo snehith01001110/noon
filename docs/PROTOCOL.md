@@ -627,11 +627,13 @@ is on disk first: the newer `known` (by `known_at`) and brief, each path's
 newer note (AF1), every `merge_told` entry.
 
 **Merges made outside Noon (OG1).** The runtime looks at the branch each
-project's folder has checked out when its refs change (their files compared
-each second, no Git) and at least once a minute, for projects with a task
-not archived or a task waiting for another; one look at a time, on a
+project's folder has checked out once 10 s after it starts, then when its
+refs change (their files compared each second, no Git); once a minute only
+in a reftable repository or after a look that failed; for projects with a
+task not archived or a task waiting for another; one look at a time, on a
 worker, never during Noon's own merge. When the branch moved forward from
-the commit last seen (`metadata` `branch_seen:<project>`: branch → commit),
+the commit last seen (`branches-seen-v1.json` in the data folder: project →
+branch → commit; the database changes only when a task landed),
 each task whose branch tip arrived in that move (`for-each-ref --merged
 <after> --no-merged <before>`), has commits of its own, isn't recorded at
 that tip already, didn't take the commit from another task (the branch's

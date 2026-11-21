@@ -17,6 +17,9 @@ tasks (`test_parallel_scenario`'s).
 - The released runtime (0.4.3, built once from its commit into
   build/upgrade-runtimes/, or `ATLAS_RELEASED_RUNTIME`) reads the rows."""
 import os
+
+# OG1's first look waits 10 s after a runtime starts; these tests look at once.
+os.environ.setdefault('ATLAS_TEST_LANDED_START_MS', '0')
 import shutil
 import statistics
 import subprocess
@@ -29,6 +32,7 @@ import parallel_fixture as fixture
 import test_parallel_scenario as scenario
 import test_runtime as runtime
 import test_start_after as after
+import test_git_activity as git_activity
 
 
 RELEASED_COMMIT = '801a05e3'  # Noon 0.4.3, RC18
@@ -164,6 +168,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
                                r'.*\); your copy has the old version\. git diff HEAD\.\.\.main -- shop/cart\.py')
         self.assertEqual(self.read(b, 'shop/cart.py'), '', 'noted once')
 
+    @git_activity.requires_pinned_git  # OG2 reads the task's own Git from Trace2
     def test_a_task_that_took_main_itself_isnt_told_again(self):
         """OG2: after A lands, B's agent runs `git merge main` in its workspace (with
         its terminal's environment, so Trace2 sees it): B isn't told of the merge it
@@ -192,6 +197,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertRegex(self.prompt(c), r'^Noon: “.*” was merged into main')
         self.assertEqual(self.prompt(c), '', 'told once')
 
+    @git_activity.requires_pinned_git
     def test_a_task_told_again_when_its_branch_loses_the_merge(self):
         """OG2 review: what counts is the task's own branch, both ways. B takes
         main and then undoes it (reset): it is told again. C only looks at main
