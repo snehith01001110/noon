@@ -33,6 +33,23 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **Questions asked mid-operation are sheets** (OG5, November 21): the
+  9.69 s "freeze" of November 20 was "Remove this task?" from runModal()
+  inside an operation's task, which holds every main-queue block until the
+  dialog closes (`scripts/test_modal_hold.sh` proves it). Nine such
+  questions (removing a task or project, erasing Noon's data, Confirm
+  Project Folder, a failed Save Diagnostics, the crash report offer, the
+  cleanup list's erase notice) now drop down as sheets on the front window,
+  or on a sheet already up, whether or not Noon is active (`AlertSheet` in
+  AtlasCore); quit after Save All re-enters from a callout; every other
+  runModal() says why it is safe (`check_modal_calls.py`, static tier).
+  Checks exit 0: Core AlertSheetTests and MainThreadWatchdogTests, the
+  proof, the static tier, the session inspector, store idle and store
+  hosts harnesses, a private Debug build (`build/OG5/`). One fresh review:
+  two majors then a blocker (no window while Noon was in the background;
+  quit from a task; the walk stopping at a SwiftUI sheet's window, which
+  would have queued the question for good), repaired and confirmed. How
+  the sheets look is the user's (checklist OG5 row). Opus 5.5.
 - **A task that took `main` itself isn't told about it** (OG2, November
   21): when a task's own commit, merge, pull, rebase, reset, checkout,
   switch or cherry-pick finishes (Trace2) and a merge lists it, a worker
@@ -305,9 +322,8 @@ launching it).
 1. **The outside Git sprint, OG1–OG7**
    ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md); [Opus 5.5, high+];
    written November 20 from watching three tasks run here). OG4, OG1, OG6
-   OG3 and OG2 are on `main`; OG5 (questions mid-operation as sheets) is
-   in review (November 21). Left: OG7 (Swift files without project
-   entries; no open task adds one now).
+   OG3, OG2 and OG5 are on `main` (November 21). Left: OG7 (Swift files
+   without project entries; no open task adds one now).
 2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
@@ -391,6 +407,11 @@ the Linux host runtimes; a Release build fails without them), and the
 Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
+
+- **Questions mid-operation as sheets (OG5), acceptance:** from Play, the
+  checklist's OG5 row: remove a finished task with an agent working, from
+  Noon and with another app in front; the question drops down as a sheet
+  and the map keeps moving behind it.
 
 - **Merged in a terminal (OG1), acceptance:** from Play, the checklist's
   "Merged in a terminal (OG1)" row: land a task with `git merge --ff-only`
