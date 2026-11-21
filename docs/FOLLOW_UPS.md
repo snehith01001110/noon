@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From OG7's review (November 21): `architecture/launch.rs` (around line
+  1109) treats any `explicitFileTypes` or `explicitFolders` key on a
+  synchronized folder as an exception, even an empty one. Xcode writes
+  `explicitFileTypes = {}; explicitFolders = ();` when it re-saves a
+  project, which would drop the `atlas → atlas-runtime` launch link from
+  Noon's own map; `swift_modules.rs` already accepts an empty
+  `explicitFileTypes`. Treat empty ones as none.
+
 - From GH2 (November 20): Changes no longer has a File preview, so its
   leftovers can go with their harness checks: `ChangesFilePreview`
   (FileViewer.swift, `test_file_viewer`), `NarrowChangesStack`

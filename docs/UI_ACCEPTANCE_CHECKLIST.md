@@ -1100,10 +1100,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   `.github`; opening it shows those five folders only, none of the packages
   repeated inside, and Back returns to the overview (MR1). No "architecture"
   card: `Runtime/src/architecture/dockerfile.rs` is not a Dockerfile (MR2).
-  The `atlas` app card keeps its plain name and previews the
-  `Atlas` folder (AM3); opening it shows the `Atlas` folder and the two
-  build steps, and an agent editing `Atlas/Views/*.swift` stands on
-  the `atlas` card.
+  The `atlas` app card keeps its plain name and (since OG7) previews
+  `Atlas/Models` and `Atlas/Views`; opening it shows those two folders and
+  the four build steps, and an agent editing `Atlas/Views/*.swift` stands on
+  the `atlas` card. `AtlasApp.swift`, `Info.plist`, the assets and
+  `Resources/elk` are in an `Atlas` folder group beside it (AM3's rule for a
+  folder holding synchronized folders).
 - [ ] **Project title:** each project's name sits on its panel like a group
   title, with no dark box, agent dots or pencil counts. The ⓘ button shows
   beside it on hover, and always when the map is partial or failed. Zoomed in

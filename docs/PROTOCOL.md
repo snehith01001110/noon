@@ -2861,8 +2861,12 @@ through PBXGroups, so without this their targets owned nothing.
   is derived when the project sets its own directory (`projectDirPath` or
   `projectRoot`). More than 256 folders are truncated with an
   `owned_paths_truncated` note on the target.
-- The target's group then sits inside it (`structure` version 5), so on Atlas's
-  own map the `Atlas` folder is inside the `atlas` application card.
+- The target's group then sits inside it (`structure` version 5). On Atlas's
+  own map since OG7 (`Atlas/Models` and `Atlas/Views` are synchronized
+  folders), the `atlas` application card holds those two folders; `Atlas`
+  itself holds synchronized folders, so it belongs to no target and its own
+  files (`AtlasApp.swift`, `Info.plist`, the assets, `Resources/elk`) are in
+  an `Atlas` folder group beside the card.
 
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
