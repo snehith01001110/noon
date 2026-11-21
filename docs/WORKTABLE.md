@@ -157,7 +157,20 @@ below pass. No readiness percentage or date.
   (next candidate). The soak stays 15 min and alone (it flags load).
   Opus 5.5 (untagged; session metadata).
 
-- **Published: Noon 0.4.3 / build 8 / RC18** (November 19, frozen
+- **Published: Noon 0.5.0 / build 9 / RC20** (November 21, frozen
+  `90af7417`, the user's word: "drop a new release"; 0.5.0 build 9 chosen
+  in the question they answered): everything listed below as on `main`
+  since 0.4.3. Gates exit 0: the candidate (upgrade probe from 18 older
+  runtimes), the full regression (3,015 s), the Linux tier (Debian 12),
+  the realistic soak (worst-task p95 4.47 s), notarization (Accepted,
+  stapled, Gatekeeper), the signed appcast; published as the latest
+  `noon-releases` v0.5.0, downloaded back and verified; ZIP SHA-256
+  `e7d98552f9de0f0373029a7a5fc887e97b8c95b6c14fbf54f12f2bf236f093bb`; site
+  `252f5c0` (live checked) and tap `51f3b81`. RC19 (`94b19555`) wasn't
+  shipped: its regression and Linux tier failed five suites from the
+  outside Git sprint, fixed in `6d95c9ac` (`build/RC19/gates.txt`). As
+  before, no gate opens the app: its first launch is the user's.
+- **Published before: Noon 0.4.3 / build 8 / RC18** (November 19, frozen
   `801a05e3`, the user's word: "Only ship 0.4.3"). It fixes 0.4.2's freeze
   at launch on every Mac: "Show Noon in the menu bar" bound
   `MenuBarExtra(isInserted:)` to `@AppStorage`, so the scenes re-ran
@@ -173,8 +186,8 @@ below pass. No readiness percentage or date.
   (RC16, `ea5f28ff`), 0.4.0 (RC15, `732fc75c`), 0.3.0 (RC14,
   `4bc1f6f385`), 0.2.0 (RC13, `05436ed`), 0.1.0 (RC10, `d054465`); each
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
-- **On `main` since 0.4.3, not released** (each commit carries its checks
-  and review; acceptance is the user's, below):
+- **In 0.5.0, since 0.4.3** (each commit carries its checks and review;
+  acceptance is the user's, below):
   - The terminal panel (T1; the user's request, November 20: "a small
     indicator at the bottom that opens up the terminal panel … new shells";
     reliability, scalability, maintainability first): a status bar whose
@@ -403,7 +416,7 @@ day.
   drawn at the level the boxes are; the check is an off-screen render,
   never a screenshot.
 
-**Future releases still need explicit instruction.** RC18 / 0.4.3 build 8
+**Future releases still need explicit instruction.** RC20 / 0.5.0 build 9
 is the latest. Raise the build for the next candidate (Sparkle compares
 it). Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the
 old runtime upgrade probes, freeze/check/notarize, publish ZIP and signed
@@ -731,8 +744,8 @@ In the order that unblocks the most:
      Line Tools: Install Command Line Tools and Rescan; no agents
      installed), then add a project and run a task; install and upgrade
      keeping project and task history; the first real Sparkle update from
-     0.1.0, 0.2.0, 0.4.0 or 0.4.1 to the now-published 0.4.3 (0.4.2 can't
-     update itself). Remove an old Atlas.app first (one bundle id).
+     0.1.0, 0.2.0, 0.4.0, 0.4.1 or 0.4.3 to the now-published 0.5.0 (0.4.2
+     can't update itself). Remove an old Atlas.app first (one bundle id).
   6. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
      Mac (the latest 14.x or 15.x), the checklist's "Older macOS (14 and
      15)" with its `git --version`, and the Git row's LFS and sparse cases
