@@ -374,6 +374,21 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
         self.assertRegex(prompt, r'^Noon: the user merged main into your branch\. 5 files changed under you '
                                  r'\(shop/cart\.py, shop/catalog\.py, shop/extra\.py, …\)')
 
+    def test_a_dependency_on_a_running_task_is_told_once(self):
+        """PA3: B's new file imports the helper A (still running) changed: B's
+        next prompt names both files, once."""
+        b = self.stand_in_b('Receipt')
+        a = self.start_shell()
+        self.start(b)
+        fixture.write(a['workspace'], {fixture.HELPER: fixture.TEXT.replace('"Item: "', '"Item:  "')})
+        fixture.write(b['workspace'], fixture.b_files())
+        self.until(lambda: self.listed(b, a), "A's change listed", 30)
+        self.until(lambda: any(f[0] == 'shop/receipt.py' for f in self.files(b['record'])), "B's change listed", 30)
+        prompt = self.prompt(b)
+        self.assertRegex(prompt, r'Noon: “.*” changed shop/text\.py, which your shop/receipt\.py imports; '
+                                 r'check it before you rely on it \(noon_file shop/text\.py\)\.')
+        self.assertNotIn('shop/text.py, which', self.prompt(b), 'told once')
+
     def check_together(self, result):
         # Briefed before A changed anything: "no changes listed yet".
         self.assertIn('no changes listed yet', self.told(result, 'start'))

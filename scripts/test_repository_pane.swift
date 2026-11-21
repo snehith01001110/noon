@@ -616,7 +616,7 @@ private struct Hosted {
     await runner.script(records: [failure])
     repository.publishStatus(status(dirty: .init(staged: 3, unstaged: 40, untracked: 9), operation: failure), projectID: "p", cost: 1)
     // ND1 review: a long merge order too, bounded as the banner is.
-    let order = ["Agent 1 and Agent 2 first: they merge cleanly together"]
+    let order = ["Agent 1 and Agent 2 first: they merge together with no text conflicts"]
         + (3...8).map { "Then Agent \($0): conflicts with 'main' in 2 files, Agent \($0 - 1) in 3 files; may conflict with Agent 1 (not forecast)" }
     for (width, height, merge) in [(CGFloat(340), CGFloat(520), false), (500, 520, false), (900, 480, false), (340, 420, false),
                                    (340, 520, true), (500, 520, true), (900, 480, true), (340, 420, true)] {

@@ -475,7 +475,7 @@ private struct MergeLine: View {
                     } else if let check {
                         switch check.result {
                         case .clean:
-                            Label("Merges cleanly into '\(target)'.", systemImage: "checkmark.circle").foregroundStyle(AtlasTheme.success)
+                            Label("Merges into '\(target)' with no text conflicts.", systemImage: "checkmark.circle").foregroundStyle(AtlasTheme.success)
                         case .conflicts:
                             Label(check.summary, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
                         case .stale, .upToDate, .noCommits:

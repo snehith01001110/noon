@@ -11,6 +11,7 @@
 pub mod base;
 pub mod communities;
 pub mod coordination;
+pub mod depends;
 pub mod export;
 pub mod extract;
 pub mod facts;

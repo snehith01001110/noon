@@ -428,7 +428,7 @@ public struct IntegrationPreflight: Decodable, Sendable {
     public var summary: String {
         let target = targetName ?? "the target"
         switch result {
-        case .clean: return "Merges cleanly into \(target)"
+        case .clean: return "Merges into \(target) with no text conflicts"
         case .conflicts: return "\(conflicts.count)\(conflictsTruncated ? "+" : "") conflicting \(conflicts.count == 1 && !conflictsTruncated ? "file" : "files") with \(target)"
         case .upToDate: return "\(target) already contains these commits"
         case .noCommits: return "No commits to merge yet"

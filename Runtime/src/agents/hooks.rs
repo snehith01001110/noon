@@ -715,6 +715,7 @@ fn urgent(facts: &Facts, told: &mut Told, now: i64) -> anyhow::Result<Option<Str
         ended: Vec::new(),
         shared: Vec::new(),
         conflicts,
+        depends: vec![],
         merged,
         arrived,
         known: Default::default(),

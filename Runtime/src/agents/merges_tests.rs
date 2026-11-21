@@ -68,6 +68,7 @@ fn merge_texts_keep_their_bounds() {
         ended: vec![],
         shared: vec![],
         conflicts: vec![],
+        depends: vec![],
         merged: vec![m.clone()],
         arrived: None,
         known: Known::default(),
@@ -100,6 +101,7 @@ fn a_merged_task_isnt_also_said_to_have_ended() {
         ended: vec![task("a", "Rename the helper"), task("c", "Other")],
         shared: vec![],
         conflicts: vec![],
+        depends: vec![],
         merged: vec![merged(&["x.py"], &[], &[])],
         arrived: None,
         known: Known::default(),
@@ -354,6 +356,7 @@ fn a_cut_forecast_stays_untold() {
         ended: vec![],
         shared: vec![],
         conflicts: vec![task("c", "Conflicting")],
+        depends: vec![],
         merged: vec![m.clone()],
         arrived: None,
         known: Known::default(),
@@ -410,4 +413,54 @@ fn an_update_names_what_arrived_within_the_bound() {
     assert!(said.contains("3 files changed under you;"), "{said}");
     let said = text::arrived(&arrived(3, &["a"], &"b".repeat(500)));
     assert!(said.chars().count() <= text::DELTA_CHARS, "{said}");
+}
+
+/// PA3: a dependency between two tasks' changes, said once per pair and
+/// file, in both directions; a likely import is said as one that may be.
+#[test]
+fn a_dependency_names_both_files_and_how_sure() {
+    use super::facts::Depends;
+    let d = |direction, likely| Depends {
+        with: task("a", "Rename the helper"),
+        theirs: "shop/text.py".into(),
+        mine: "shop/receipt.py".into(),
+        direction,
+        likely,
+    };
+    assert_eq!(
+        text::depends(&d("imports", false)),
+        "Noon: “Rename the helper” changed shop/text.py, which your shop/receipt.py imports; check it \
+         before you rely on it (noon_file shop/text.py)."
+    );
+    assert_eq!(
+        text::depends(&d("imported_by", true)),
+        "Noon: “Rename the helper” changed shop/text.py, which may import your shop/receipt.py; your \
+         change may affect it (noon_file shop/text.py)."
+    );
+}
+
+/// PA3: noon_status words a clean forecast as a merge of text only.
+#[test]
+fn a_clean_forecast_is_told_as_text_only() {
+    use super::facts::{FileCounts, Others, Own};
+    let mut shared = super::tests::no_shared();
+    shared.target.result = "clean".into();
+    let own = Own {
+        files: FileCounts::default(),
+        systems: vec![],
+        as_of: 0,
+        behind: None,
+    };
+    let others = Others {
+        tasks: vec![],
+        total: 0,
+        as_of: 0,
+        behind: None,
+    };
+    let status = text::status(&own, &others, &shared, false, 0);
+    assert!(
+        status.contains("forecast into the branch: no text conflicts."),
+        "{status}"
+    );
+    assert!(!status.contains(": clean"), "{status}");
 }

@@ -809,7 +809,7 @@ fn other(t: TaskRef, files: usize, system: &str, live: bool, edit_at: Option<i64
     }
 }
 
-fn no_shared() -> Shared {
+pub(super) fn no_shared() -> Shared {
     Shared {
         with: vec![],
         target: Forecast {
@@ -950,6 +950,7 @@ fn a_delta_says_each_change_and_nothing_when_nothing_changed() {
         ended: vec![],
         shared: vec![],
         conflicts: vec![],
+        depends: vec![],
         merged: vec![],
         arrived: None,
         known: Known::default(),
@@ -965,6 +966,7 @@ fn a_delta_says_each_change_and_nothing_when_nothing_changed() {
             with: task("b", "Agent 3", "Claude Code", "Add the cache"),
         }],
         conflicts: vec![task("a", "Agent 2", "Codex", "y")],
+        depends: vec![],
         merged: vec![],
         arrived: None,
         known: Known::default(),

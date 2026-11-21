@@ -19,7 +19,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod depends;
 mod merges;
+pub use depends::Depends;
 pub use merges::{Arrived, Merged};
 
 /// Other tasks listed at most (the rest are counted).
@@ -260,6 +262,11 @@ pub struct Known {
     pub shared: BTreeMap<String, BTreeSet<String>>,
     #[serde(default)]
     pub forecast: BTreeMap<String, String>,
+    /// PA3: the dependencies known (`other|theirs|mine|direction`): a file
+    /// another task changed that this task's changes import, or that imports
+    /// them.
+    #[serde(default)]
+    pub depends: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -276,6 +283,8 @@ pub struct Delta {
     pub shared: Vec<NewlyShared>,
     /// Pairs whose forecast turned to conflicts.
     pub conflicts: Vec<TaskRef>,
+    /// PA3: dependencies newly true, at most `NEWLY_DEPENDS`.
+    pub depends: Vec<Depends>,
     /// PA1: merges this task's copy predates that it wasn't told about yet
     /// (filled by the hook, which remembers what it told).
     pub merged: Vec<Merged>,
@@ -295,6 +304,7 @@ impl Delta {
             && self.ended.is_empty()
             && self.shared.is_empty()
             && self.conflicts.is_empty()
+            && self.depends.is_empty()
             && self.merged.is_empty()
             && self.arrived.is_none()
     }
@@ -997,6 +1007,7 @@ impl Facts {
                 .forecast
                 .insert(with.task.session.clone(), with.forecast.result.clone());
         }
+        known.depends = self.depends_now()?.into_iter().map(|(k, _)| k).collect();
         Ok((known, shared))
     }
 
@@ -1042,11 +1053,13 @@ impl Facts {
             })
             .map(|(s, _)| self.task_ref_of(s))
             .collect();
+        let depends = self.newly_depends(told)?;
         Ok(Delta {
             started,
             ended,
             shared: newly,
             conflicts,
+            depends,
             merged: Vec::new(),
             arrived: None,
             known,

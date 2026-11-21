@@ -41,7 +41,7 @@ public struct Coordination: Sendable, Equatable {
         public var text: String {
             switch self {
             case .pending: "Forecasting…"
-            case .clean: "Predicted to merge cleanly"
+            case .clean: "No text conflicts predicted"
             case .conflicts(let count, _, let truncated):
                 count == 0 ? "Predicted to conflict"
                     : "Predicted to conflict in \(truncated ? "at least " : "")\(count == 1 ? "1 file" : "\(count) files")"
@@ -498,9 +498,9 @@ extension CoordinationText {
         guard let order, !order.first.isEmpty || !order.then.isEmpty else { return nil }
         var lines: [String] = []
         if order.first.count == 1 {
-            lines.append("\(names(order.first)) first: it merges cleanly into '\(branch ?? "the branch")'")
+            lines.append("\(names(order.first)) first: it merges into '\(branch ?? "the branch")' with no text conflicts")
         } else if !order.first.isEmpty {
-            lines.append("\(names(order.first)) first: they merge cleanly together")
+            lines.append("\(names(order.first)) first: they merge together with no text conflicts")
         }
         for (index, step) in order.then.enumerated() {
             // A count of 0 is a pair that couldn't be forecast (CO7 review).

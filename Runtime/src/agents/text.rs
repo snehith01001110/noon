@@ -2,7 +2,7 @@
 //! agents named as the user sees them, each text bounded. Golden-tested in
 //! `agents::tests`.
 
-use super::facts::{Arrived, Delta, Merged, Others, Shared, TaskRef};
+use super::facts::{Arrived, Delta, Depends, Merged, Others, Shared, TaskRef};
 
 /// A brief (session start, resume, compaction) is at most this long.
 pub const BRIEF_CHARS: usize = 600;
@@ -223,6 +223,9 @@ pub fn delta(delta: &Delta) -> Option<String> {
     for task in &delta.conflicts {
         sentences.push(turned(task));
     }
+    for depends in &delta.depends {
+        sentences.push(self::depends(depends));
+    }
     let text = fit(sentences, DELTA_CHARS);
     (!text.is_empty()).then_some(text)
 }
@@ -418,6 +421,37 @@ pub fn arrived(arrived: &Arrived) -> String {
     text.chars().take(DELTA_CHARS - 1).collect::<String>() + "…"
 }
 
+/// PA3: a prompt's sentence for a dependency newly true between this task's
+/// changes and another task's: a clean merge of text isn't a working one
+/// (most clean merges that break, break on a name, signature or data shape).
+pub fn depends(depends: &Depends) -> String {
+    let verb = if depends.likely {
+        "may import"
+    } else {
+        "imports"
+    };
+    if depends.direction == "imports" {
+        format!(
+            "Noon: {} changed {}, which your {} {verb}; check it before you rely on it (noon_file {}).",
+            depends.with.name, depends.theirs, depends.mine, depends.theirs
+        )
+    } else {
+        format!(
+            "Noon: {} changed {}, which {verb} your {}; your change may affect it (noon_file {}).",
+            depends.with.name, depends.theirs, depends.mine, depends.theirs
+        )
+    }
+}
+
+/// PA3: a forecast's result as told: a clean one is a merge of text only.
+fn forecast_words(result: &str) -> &str {
+    if result == "clean" {
+        "no text conflicts"
+    } else {
+        result
+    }
+}
+
 /// A prompt's sentence for a pair whose forecast turned to conflicts.
 pub fn turned(task: &TaskRef) -> String {
     format!(
@@ -586,7 +620,7 @@ pub fn status(
     }
     mine.push_str(&format!(
         "; forecast into the branch: {}.",
-        shared.target.result
+        forecast_words(&shared.target.result)
     ));
     lines.push(mine);
     let live = others.tasks.iter().filter(|t| t.live).count();
@@ -638,7 +672,10 @@ pub fn status(
         if with.paths.count > paths.len() {
             line.push_str(&format!(", and {} more", with.paths.count - paths.len()));
         }
-        line.push_str(&format!("; forecast: {}", with.forecast.result));
+        line.push_str(&format!(
+            "; forecast: {}",
+            forecast_words(&with.forecast.result)
+        ));
         if !with.forecast.paths.is_empty() {
             line.push_str(&format!(" in {}", with.forecast.paths.join(", ")));
         }

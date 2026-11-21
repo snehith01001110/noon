@@ -195,7 +195,7 @@ struct CoordinationForecastTests {
     }
 
     @Test func eachForecastSaysItselfInASentence() {
-        #expect(Coordination.Forecast.clean.text == "Predicted to merge cleanly")
+        #expect(Coordination.Forecast.clean.text == "No text conflicts predicted")
         #expect(Coordination.Forecast.pending.text == "Forecasting…")
         #expect(Coordination.Forecast.conflicts(count: 1, paths: [], truncated: false).text == "Predicted to conflict in 1 file")
         #expect(Coordination.Forecast.conflicts(count: 3, paths: [], truncated: false).text == "Predicted to conflict in 3 files")
@@ -220,7 +220,7 @@ struct CoordinationForecastTests {
         #expect(order.then[1].conflicts.first?.with == nil && order.then[1].conflicts.first?.count == 2)
         let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
         #expect(CoordinationText.mergeOrder(order, branch: "main", names: names) == [
-            "A and C first: they merge cleanly together",
+            "A and C first: they merge together with no text conflicts",
             "Then B: conflicts with A in 1 file",
             "Then D: conflicts with 'main' in 2 files, B in 3 files",
             "Not forecast: E"])

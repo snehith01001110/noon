@@ -307,7 +307,11 @@ moments, and nothing otherwise:
   **An update** (PA7): after the user's "Update from …", the agent is told
   once, first, at its next tool call or prompt, which files arrived in its
   branch (three named) and to read them again before relying on them,
-  said as final.
+  said as final. **A dependency** (PA3): the first time another task changes
+  a file this task's changes import, or that imports them (one import deep,
+  each task's own edges; a likely edge said as "may import"), the prompt
+  names both files once (two a prompt) and points at `noon_file`; a clean
+  forecast is told as "no text conflicts" everywhere.
   Measured (release, 10 tasks × 5,000 files, a 2,000-file merge, the
   forecasts looked at every call): read 8.6 ms, edit 1.1 ms, prompt 6.4 ms,
   brief 24 ms at p95.

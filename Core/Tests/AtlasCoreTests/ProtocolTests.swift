@@ -105,7 +105,7 @@ private func preflightJSON(result: String, reason: String? = nil, excluded: Stri
 }
 @Test func integrationPreflightDecodesResultsAndLabels() throws {
     let clean = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean"))
-    #expect(clean.result == .clean && clean.targetName == "main" && clean.summary == "Merges cleanly into main" && clean.notes.isEmpty)
+    #expect(clean.result == .clean && clean.targetName == "main" && clean.summary == "Merges into main with no text conflicts" && clean.notes.isEmpty)
     let conflicts = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "conflicts",
         conflicts: #"[{"id":"YQ==","path":"a","kinds":["contents"]}]"#))
     #expect(conflicts.summary == "1 conflicting file with main" && conflicts.conflicts.first?.kinds == ["contents"])

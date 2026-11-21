@@ -502,6 +502,15 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Merges and updates told to running agents (PA1–PA3, PA7, pending):**
+  with two tasks on one project, merge one while the other runs: the other's
+  terminal shows, at its next step, "“…” was merged into main. It changed …"
+  with the `git diff HEAD...main -- <file>` command, once. Update that task
+  from 'main' ("Update from 'main'", whose help now says when it suits a
+  task): its agent is told which files arrived, once. Where a forecast is
+  clean, the words read "no text conflicts" (rows, popover, Changes' "Merges
+  into 'main' with no text conflicts."), and nothing reads "merges cleanly".
+
 - [ ] **Feedback and crash reports (PL23, pending):** Help → Send Feedback…
   (what happened, an optional reply address, Attach diagnostics with Show What's
   in It) writes an email to snehithn5@gmail.com in Mail with the zip
