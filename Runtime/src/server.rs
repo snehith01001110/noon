@@ -103,6 +103,8 @@ pub(crate) mod start_timing;
 mod task_setups;
 // PL13: freeing merged workspaces without a click.
 mod auto_free;
+// ED0 and OG3: a task's watcher told what Noon writes.
+mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
 mod landed;
 // GP3's operations, and PL12's push of a task's branch.
@@ -1287,35 +1289,6 @@ impl Server {
             },
         );
         Ok(None)
-    }
-    /// OwnWrite: tells a task's watcher a save is the user's. Nothing to tell
-    /// when the task's agent no longer runs (no watcher).
-    /// OG3: Noon's own Git write in a task's workspace: its files aren't the
-    /// agent's edits for `hold_ms` (its deadline as it starts, the settle at its end).
-    fn own_git_write(&mut self, session: &str, hold_ms: i64) {
-        if let Some(input) = self
-            .runners
-            .get(session)
-            .filter(|r| !r.preparing)
-            .and_then(|r| r.input.as_ref())
-        {
-            let _ = input.try_send(Control::GitWriting {
-                until: protocol::now() + hold_ms,
-            });
-        }
-    }
-    fn own_write(&mut self, session: &str, file_id: String, until: i64) {
-        if let Some(input) = self
-            .runners
-            .get(session)
-            .filter(|r| !r.preparing)
-            .and_then(|r| r.input.as_ref())
-        {
-            let _ = input.try_send(Control::OwnWrite {
-                path: file_id,
-                until,
-            });
-        }
     }
     /// Whether a repository operation (GP3) runs in this project; with
     /// `merge_conflicts`, only one that can't run beside a merge (any but fetch).

@@ -2,7 +2,6 @@ use crate::{database::Session, protocol::read_frame};
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
-use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     io::{BufReader, Write},
@@ -20,35 +19,8 @@ const MERGED_OUTPUT: usize = 32 * 1024;
 const PASS: Duration = Duration::from_millis(10);
 const MERGE: Duration = Duration::from_millis(4);
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Control {
-    Input {
-        data: String,
-    },
-    Resize {
-        rows: u16,
-        cols: u16,
-    },
-    Interrupt,
-    Stop,
-    /// ED0: the user saves this file (`path`: the id, base64 of its raw path
-    /// in the workspace) now; its first edit before `until` (ms since the
-    /// epoch) is the user's, not the agent's.
-    OwnWrite {
-        path: String,
-        until: i64,
-    },
-    /// OG3: Noon's own Git write in the workspace runs until `until` (ms since the
-    /// epoch; its deadline when it starts, its settle when it ends): what it writes
-    /// isn't the agent's.
-    GitWriting {
-        until: i64,
-    },
-    /// PL3: after a failed setup, run its command again, or start the agent anyway.
-    SetupRetry,
-    SetupSkip,
-}
+mod control;
+pub use control::Control;
 mod events;
 pub use events::Event;
 // TP4: the PTY's reader and the wake that ends the main loop's wait.
