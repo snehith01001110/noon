@@ -33,6 +33,16 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **A task that took `main` itself isn't told about it** (OG2, November
+  21): when a task's own commit, merge, pull, rebase, reset, checkout,
+  switch or cherry-pick finishes (Trace2) and a merge lists it, a worker
+  checks its own branch: a merge it contains leaves its news (kept in the
+  row's new `took_sessions`), one it took and lost (a reset) comes back;
+  each row changes in one statement. Checks exit 0: cargo test (782),
+  clippy, `verify.sh static`, six suites two at a time, a private Debug
+  build (`build/OG2/`). One fresh review: three majors (a conflicted merge
+  ended by a commit, HEAD instead of the branch and one way only, a lost
+  update), repaired and confirmed; a minor taken. Opus 5.5.
 - **What Git writes isn't an agent's edit** (OG3, November 21): while the
   agent's own merge, checkout, reset, rebase, stash or pull (Trace2), or
   Noon's own Git write, rewrites a task's workspace, and 500 ms after, the
@@ -295,10 +305,9 @@ launching it).
 1. **The outside Git sprint, OG1–OG7**
    ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md); [Opus 5.5, high+];
    written November 20 from watching three tasks run here). OG4, OG1, OG6
-   and OG3 are on `main`; OG2 (a task that took `main` itself isn't told
-   again) and OG5 (questions mid-operation as sheets) are implemented and
-   reviewed or in review (November 21). Left: OG7 (Swift files without
-   project entries, once no open task adds one).
+   OG3 and OG2 are on `main`; OG5 (questions mid-operation as sheets) is
+   in review (November 21). Left: OG7 (Swift files without project
+   entries; no open task adds one now).
 2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
