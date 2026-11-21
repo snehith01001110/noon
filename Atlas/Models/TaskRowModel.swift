@@ -56,6 +56,14 @@ struct TaskRowContent: Equatable {
     /// XP5: where its agent is when not in its own workspace, and whether that warns.
     var whereabouts: String?
     var whereaboutsWarns = false
+    /// PA6: the merge-first line goes first, unless a line warns: then the
+    /// most serious line stays first (CO4) and it follows.
+    static func withMergeFirst(_ line: String?, _ lines: [String], warns: Bool) -> [String] {
+        guard let line else { return lines }
+        if warns, let first = lines.first { return [first, line] + lines.dropFirst() }
+        return [line] + lines
+    }
+
     /// CO4: the most serious coordination line ("… · +2"), and whether it warns.
     var coordination: String?
     var coordinationWarns = false
