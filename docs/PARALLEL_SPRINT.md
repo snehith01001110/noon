@@ -44,7 +44,13 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
   project's running tasks, the chosen systems a running task is changing
   and busy hub files; two majors repaired and confirmed, minors in
   FOLLOW_UPS.md.
-- PA5, PA9, PA10: not started.
+- PA5 done (runtime `06e591f2`, repair `9d062126`; app `6999c00f`, repair
+  `14128d65`): New Task's Start: "After … is merged"; a waiting task starts
+  by itself on the merged result; Waiting rows with Start Now and Cancel.
+  Five majors over two reviews, repaired and confirmed; minors in
+  FOLLOW_UPS.md.
+- PA9, PA10: paid runs; they wait for the user's word (the worktable has
+  the plan and the estimate).
 
 ## The problem, in Noon's own numbers
 

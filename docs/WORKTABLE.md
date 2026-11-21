@@ -33,6 +33,20 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **The parallel agents sprint is on `main`** (PA0–PA8, November 20–21;
+  [PARALLEL_SPRINT.md](PARALLEL_SPRINT.md)): a running task is told, once,
+  what a merge changed in its work and how to see it (PA1), at its next tool
+  call (PA2), and what an Update brought (PA7); a dependency on another
+  running task is named and clean forecasts read "no text conflicts" (PA3);
+  New Task shows who is working where (PA4) and can start a task after
+  another is merged (PA5); finished work others build on says to merge it
+  first (PA6); names can't break out of their quotes (PA8); PA0 is the
+  measuring scenario (`scripts/test_parallel_scenario.py`,
+  `test_start_after.py`, in the runtime tier). Each ticket had one fresh
+  review; every major (18 in all) was repaired and confirmed. Opus 5.5 high
+  (the sprint's tag; session metadata). Not measured with real agents yet:
+  PA9 and PA10 (Waiting on the user).
+
 - **The regression takes 21 minutes, not 86** (the user's request,
   November 20: "taking too long to run the full suite and to release …
   fix it"). Measured cause (RC17's log): the runtime tier's 74 suites ran
@@ -149,13 +163,9 @@ as AGENTS.md says: in a Noon task, the task's own workspace (outside Noon,
 a worktree from `main`), checks, one fresh review, merge, push, then update
 the Play checkout without launching it.
 
-1. **The parallel agents sprint**
-   ([PARALLEL_SPRINT.md](PARALLEL_SPRINT.md), PA0–PA10, the user's request
-   of November 20; **[Opus 5.5, high+]**): ready. Read its "For the
-   executor", then PA8 (small, independent) or PA0 (the measuring
-   scenario), then PA1 (a running task learns what a merge changed), PA2,
-   PA7, PA3, PA6, PA4, PA5. PA9 and PA10 are paid runs and wait for the
-   user's word.
+1. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+   user's word (Waiting on the user): build the paid driver first (free),
+   one paid run to measure the cost, then the runs.
 2. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 only if a host's
@@ -251,8 +261,17 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   - **Whether an agent may render the blog pages off screen** (a headless
     browser, no window) to check the layout. Until you say, the looks are
     yours from the local preview.
-- **The parallel agents sprint (PARALLEL_SPRINT.md), ticketed and ready;
-  none of this blocks PA0–PA8:**
+- **The parallel agents sprint (PARALLEL_SPRINT.md), on `main`:**
+  - **Paid runs (PA9, PA10), your word needed:** build the real-agent
+    driver (free), then one paid run to measure the cost a run, reported
+    before any more. Estimate: PA9 about 60 runs (two timings, the brief's
+    sentence on and off, three pairings, five each); PA10 about 140 (three
+    arms, four pairings, two timings, five each, plus the "after" timing).
+    No paid run has been made.
+  - **Acceptance from Play:** the checklist's rows "Merges and updates told
+    to running agents (PA1–PA3, PA7)", "Running now in New Task (PA4)",
+    "Start a task after another is merged (PA5)" and "Merge finished work
+    first (PA6)".
   - **Six decisions taken for you** (its "Decisions taken for the user"):
     Noon never updates a running task's files by itself; a merged change
     is shown to an agent by pointing at it, never summarised; "Start
