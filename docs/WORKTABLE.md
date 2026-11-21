@@ -105,17 +105,14 @@ below pass. No readiness percentage or date.
   (MZ0–MZ12), the public launch (PL0–PL27; PL28 is the user's), the UI
   polish pass and the terminal sprint. Their hands-on acceptance is the
   user's (Waiting on the user); none is inferred.
-- **The blog's first post is written and checked, not published**
-  ([BLOG_SPRINT.md](BLOG_SPRINT.md), BL0–BL4 done November 20): the site's
-  local `blog` branch in `~/Developer/noon-site-blog` (head `1f04109`),
-  never pushed. At the user's word (November 20) it was reworded in plain
-  language (1,686 words, 11 references; the first wording is
-  `build/Blog1/draft-v1.md`), posts gained a contents column beside them
-  (`blog/blog.js`, from the `h2`s) and the table fits without scrolling.
-  Every number is a row of `build/Blog1/claims.md`, re-read at its source;
-  one fresh fact-check found four majors (a rate its own authors withdrew,
-  table cells, an overclaim, a denominator), repaired (`build/Blog1/review.md`).
-  BL5 is yours (Waiting on the user).
+- **Published: the blog's first post** (November 20, the user's word):
+  "How Noon's agents learn about each other",
+  https://thenoonlight.com/blog/agents-dont-talk-to-each-other/ (site
+  `main` `1f04109`; live files identical to it). The site now has `/blog/`,
+  an Atom feed, a post template with a contents column (`blog/blog.js`)
+  and `tools/check-site.py` (README, "Writing a post"). Every number is a
+  row of `build/Blog1/claims.md`; two fresh fact-checks, their findings
+  repaired and confirmed (`build/Blog1/review.md`). BL0–BL5 done.
 - **Codex's upstream review is done through 0.169.0** (November 19: nothing
   Noon reads changed; `build/CodexUpstream/review.md`). **Incident (XP0,
   November 13):** a measurement run accepted Codex's "Update now" and
@@ -154,8 +151,8 @@ the Play checkout without launching it.
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 only if a host's
    `runtime.health` shows the need (FOLLOW_UPS.md).
-2. **The blog's BL5** waits on the user (below); then later posts, each a
-   template away (BLOG_SPRINT.md, "Later posts").
+2. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+   posts"); each is a copy of `tools/post-template.html`.
 3. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `server.rs` is at 3,303 of 3,310
@@ -237,21 +234,7 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   ring) now reads at a glance, on its own lit tiles too (try Reduce Motion
   once). `scripts/render_screens.sh --only map-tokens` draws the gallery
   (`NOON_RENDER_PULSE=0.7` for another moment of the pulse).
-- **The blog's first post, ready for you to read (BL5):** start the preview
-  with `python3 -m http.server 8080 --directory ~/Developer/noon-site-blog`
-  and open `http://localhost:8080/blog/`. The title is yours: "How Noon's
-  agents learn about each other" (option 2, November 20). The plain-language
-  rewrite and its layout are fact-checked and confirmed (`review.md`). Say
-  what to change, then say "publish": the date is set,
-  the site's `main` fast-forwarded to `blog` and pushed. It cites two
-  preprints against the design (one shared workspace beat a worktree per
-  agent on one benchmark; warnings arrive after the edit) and says our own
-  notes didn't reduce conflicts (8 of 17 against 4 of 7).
-- **The blog (BLOG_SPRINT.md), yours to decide:**
-  - **The post can't say Noon's notes prevent conflicts.** Noon's own runs
-    didn't show it (8 of 17 conflicted with the notes on, 4 of 7 without).
-    As ticketed it argues this is the best trade among the alternatives,
-    with the numbers, that result included. Say if you want another angle.
+- **The blog (BLOG_SPRINT.md), published; still yours to decide:**
   - **Decisions taken for you** (its "Decisions taken for the user"): the
     first post's subject; the series' name, "Design notes"; Claude Code
     and Codex named with their measured behaviour; no roadmap in the post;
