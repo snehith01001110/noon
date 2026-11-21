@@ -108,6 +108,19 @@ git -C "${root}/task" add deep && git -C "${root}/task" commit -qm "key in a fol
 run_land "${root}/task"
 expect 1 "adds or changes noon-sparkle-key.txt" "refused with the key in a folder"
 git -C "${root}/task" reset -q --hard HEAD~1
+# Added and removed on a side branch the task merged: still in what would be pushed.
+task_tip=$(git -C "${root}/task" rev-parse HEAD)
+git -C "${root}/task" switch -q -c side
+echo secret >"${root}/task/noon-sparkle-key.txt"
+git -C "${root}/task" add noon-sparkle-key.txt && git -C "${root}/task" commit -qm "side key"
+git -C "${root}/task" rm -q noon-sparkle-key.txt && git -C "${root}/task" commit -qm "side no key"
+echo side >"${root}/task/side.txt" && git -C "${root}/task" add side.txt && git -C "${root}/task" commit -qm side
+git -C "${root}/task" switch -q atlas/task
+git -C "${root}/task" merge -q --no-ff --no-edit side
+run_land "${root}/task"
+expect 1 "adds or changes noon-sparkle-key.txt" "refused with the key on a merged-in side"
+git -C "${root}/task" reset -q --hard "${task_tip}"
+git -C "${root}/task" branch -q -D side
 
 # Someone pushed to origin's main (a pull request merged on GitHub): refused until taken.
 git clone -q "${root}/origin.git" "${root}/elsewhere"
@@ -143,6 +156,8 @@ run_land "${root}/task"
 expect 3 "Play NOT updated" "a Play with changes is reported"
 grep -qF "deleted origin's atlas/task" <<<"${output}" && pass "the landed copy on origin is deleted" ||
   fail "the landed copy on origin is deleted: ${output}"
+git -C "${root}/main" reflog -1 --format=%gs main | grep -qF "merge atlas/task: Fast-forward" &&
+  pass "main's reflog names the task's branch" || fail "main's reflog: $(git -C "${root}/main" reflog -1 --format=%gs main)"
 task_head=$(git -C "${root}/task" rev-parse HEAD)
 [ "$(heads)" = "${task_head} ${task_head}" ] && pass "main landed and was pushed" ||
   fail "main landed and was pushed ($(heads), task ${task_head})"

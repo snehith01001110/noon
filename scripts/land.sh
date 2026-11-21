@@ -86,7 +86,8 @@ fi
 # those origin's main lacks (with no origin, those main lacks).
 pushed_from="${main_commit}"
 if [ "${has_origin}" = 1 ]; then pushed_from="${origin_commit}"; fi
-if [ -n "$(git rev-list -n 1 "${head}" --not "${pushed_from}" -- ':(glob)**/noon-sparkle-key.txt')" ]; then
+# --full-history: a merged-in side whose commits add and remove it is looked at too.
+if [ -n "$(git rev-list --full-history -n 1 "${head}" --not "${pushed_from}" -- ':(glob)**/noon-sparkle-key.txt')" ]; then
   refuse "a commit of ${branch} not yet in ${target} adds or changes noon-sparkle-key.txt; remove it from the branch's history before anything is pushed"
 fi
 
@@ -110,7 +111,7 @@ if [ "${dry_run}" = 1 ]; then
   say "dry run: nothing changed. The plan:"
   say "  ${merge_plan}"
   if [ "${has_origin}" = 1 ]; then
-    say "  push ${target} to origin, and delete origin's ${branch} if it has one"
+    say "  push ${target} to origin, and delete origin's ${branch} if what lands contains it"
   else
     say "  no origin: nothing to push"
   fi
@@ -122,7 +123,8 @@ if [ "${head}" != "${main_commit}" ]; then
   # The very commit checked above: one committed meanwhile isn't landed unchecked.
   [ "$(git -C "${main_dir}" symbolic-ref --quiet --short HEAD || true)" = "${target}" ] ||
     refuse "the main checkout left ${target} meanwhile; nothing was changed"
-  git -C "${main_dir}" merge --ff-only --quiet "${head}" ||
+  # The reflog names the task's branch (OG1 reads it), not only the commit.
+  GIT_REFLOG_ACTION="merge ${branch}" git -C "${main_dir}" merge --ff-only --quiet "${head}" ||
     refuse "the fast-forward failed (did ${target} move meanwhile?); take ${target} again and rerun"
 fi
 [ "$(git rev-parse "refs/heads/${target}")" = "${head}" ] ||

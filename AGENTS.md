@@ -66,10 +66,11 @@ and contact them only when needed.
   November 6; since N10 the card and row say so). Worktrees in
   `~/Developer` are for sessions started outside Noon. To land the task's
   branch, run `scripts/land.sh` in its workspace (OG4; `--dry-run` shows
-  the plan): it refuses with the reason unless the branch contains `main`,
-  the main checkout (`~/Documents/atlas`) is clean and on `main` and the
-  static checks pass, then fast-forwards `main` there, pushes it and moves
-  the Play folder to it; report what it says blocks. Read with the Read, Grep
+  the plan): it refuses with the reason unless the branch contains `main`
+  and origin's `main`, the main checkout (`~/Documents/atlas`) is clean and
+  on `main` and the static checks pass, then fast-forwards `main` there,
+  pushes it and moves the Play folder to it; report what it says blocks
+  (exit 3: Play not updated; 4: not pushed). Read with the Read, Grep
   and Glob tools when you can: their hooks name the files, while a shell
   command counts only as one plain, literal read (the provider contract's
   rule), so `cd …; grep …` chains move nothing.
