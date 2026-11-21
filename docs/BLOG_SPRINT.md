@@ -27,7 +27,8 @@ Written by Fable 5.2 at high effort (session metadata).
   `build/Blog1/make_page.py` with `figures.py`.
 - BL4 done: one fresh fact-check (`build/Blog1/review.md`): four majors
   and five minors, repaired (`4f2f552`, `b9497ac`) and confirmed.
-- BL5 waits for the user: the preview, a title, "publish".
+- BL5: the user chose title option 2, "How Noon's agents learn about each
+  other" (`bcb9232`); the preview and "publish" wait for them.
 
 ## For the executor: how to work these tickets
 

@@ -236,9 +236,9 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   (`NOON_RENDER_PULSE=0.7` for another moment of the pulse).
 - **The blog's first post, ready for you to read (BL5):** start the preview
   with `python3 -m http.server 8080 --directory ~/Developer/noon-site-blog`
-  and open `http://localhost:8080/blog/`. Pick a title (the three are at
-  the top of `build/Blog1/draft.md`; the page uses "Agents don't talk to
-  each other"), say what to change, then say "publish": the date is set,
+  and open `http://localhost:8080/blog/`. The title is yours: "How Noon's
+  agents learn about each other" (option 2, November 20; `bcb9232`). Say
+  what to change, then say "publish": the date is set,
   the site's `main` fast-forwarded to `blog` and pushed. It cites two
   preprints against the design (one shared workspace beat a worktree per
   agent on one benchmark; warnings arrive after the edit) and says our own
