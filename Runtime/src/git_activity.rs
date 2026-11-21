@@ -318,6 +318,30 @@ struct TraceReducer {
     /// OG3: which rewriting commands run, for the workspace watcher.
     writing: Arc<crate::git_writing::GitWriting>,
 }
+/// Reads one datagram already queued, without waiting.
+trait QueuedRecv {
+    fn recv_from_queue(&self, buf: &mut [u8]) -> std::io::Result<usize>;
+}
+impl QueuedRecv for UnixDatagram {
+    fn recv_from_queue(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+        // SAFETY: `buf` is valid for `buf.len()` bytes; MSG_DONTWAIT only makes this
+        // one call non-blocking.
+        let n = unsafe {
+            libc::recv(
+                std::os::fd::AsRawFd::as_raw_fd(self),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                libc::MSG_DONTWAIT,
+            )
+        };
+        if n < 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(n as usize)
+        }
+    }
+}
+
 /// OG3 review: how often the reader looks for commands whose process is gone.
 const REAP_EVERY: Duration = Duration::from_millis(250);
 
@@ -342,15 +366,20 @@ impl TraceReducer {
     /// limit, a completion dropped in a burst) ends now: `<command>:failed` when it
     /// had started (a moving command relists its worktree), and the workspace
     /// watcher counts writes again after the settle.
-    fn reap(&mut self) -> Vec<Metadata> {
-        let dead: Vec<String> = self
-            .active
+    /// The active commands whose process is gone now.
+    fn gone_now(&self) -> Vec<String> {
+        self.active
             .keys()
             .filter(|sid| sid_pid(sid).is_some_and(gone))
             .cloned()
-            .collect();
+            .collect()
+    }
+
+    /// Ends the commands in `dead` (from `gone_now`, before the queue was read) that
+    /// are still active.
+    fn reap(&mut self, dead: &[String]) -> Vec<Metadata> {
         let mut out = Vec::new();
-        for sid in dead {
+        for sid in dead.iter().cloned() {
             let Some(state) = self.active.remove(&sid) else {
                 continue;
             };
@@ -643,7 +672,17 @@ impl Observer {
                     };
                     let events = if reaped.elapsed() >= REAP_EVERY && !reducer.disabled {
                         reaped = Instant::now();
-                        events.into_iter().chain(reducer.reap()).collect()
+                        // OG3 re-review: what a process sent is queued before its send
+                        // returns, so once it is gone everything it sent is here. The
+                        // gone are noted first, the queue read whole, and only those
+                        // still unfinished then reaped (an `exit` still queued wins).
+                        let gone = reducer.gone_now();
+                        let mut events = events;
+                        while let Ok(n) = socket.recv_from_queue(&mut buf) {
+                            events.extend(reducer.accept(&buf[..n]));
+                        }
+                        events.extend(reducer.reap(&gone));
+                        events
                     } else {
                         events
                     };
@@ -1231,7 +1270,8 @@ mod tests {
             );
         }
         assert!(writing.writing(Instant::now()));
-        let reaped = r.reap();
+        let gone = r.gone_now();
+        let reaped = r.reap(&gone);
         assert_eq!(
             reaped.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(),
             ["merge:failed"]
@@ -1242,7 +1282,34 @@ mod tests {
         send(&mut r, &live, "exit", json!({"code":0}));
         assert!(!writing
             .writing(Instant::now() + crate::git_writing::settle() + Duration::from_millis(1)));
-        assert!(r.reap().is_empty());
+        let gone = r.gone_now();
+        assert!(r.reap(&gone).is_empty());
+        // A dead process whose `exit` was still queued when it was found gone: the
+        // queue is read before the reap, so it finishes, and isn't reaped.
+        let late = format!("atlas-owner/20261121T000000.000000Z-H00000001-P{pid:08x}");
+        send(&mut r, &late, "version", json!({"evt":"4"}));
+        send(&mut r, &late, "cmd_name", json!({"name":"commit"}));
+        let git_dir = r.binding.git_dir.clone();
+        send(
+            &mut r,
+            &late,
+            "def_param",
+            json!({"scope":"command","param":"GIT_DIR","value":git_dir}),
+        );
+        send(
+            &mut r,
+            &late,
+            "def_param",
+            json!({"scope":"command","param":"GIT_TRACE2_ENV_VARS","value":TRACE_ENV_VARS}),
+        );
+        send(&mut r, &late, "def_repo", json!({"repo":1,"worktree":root}));
+        let gone = r.gone_now();
+        assert_eq!(gone, std::slice::from_ref(&late));
+        assert_eq!(
+            send(&mut r, &late, "exit", json!({"code":0}))[0].value,
+            "commit:finished"
+        );
+        assert!(r.reap(&gone).is_empty(), "already finished");
         assert_eq!(
             sid_pid("a/b/20261121T000000.000000Z-Hff-P0000002a"),
             Some(42)
