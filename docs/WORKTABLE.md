@@ -149,13 +149,20 @@ as AGENTS.md says: in a Noon task, the task's own workspace (outside Noon,
 a worktree from `main`), checks, one fresh review, merge, push, then update
 the Play checkout without launching it.
 
-1. **The terminal sprint's full regression** (runtime, app and Linux
+1. **The parallel agents sprint**
+   ([PARALLEL_SPRINT.md](PARALLEL_SPRINT.md), PA0–PA10, the user's request
+   of November 20; **[Opus 5.5, high+]**): ready. Read its "For the
+   executor", then PA8 (small, independent) or PA0 (the measuring
+   scenario), then PA1 (a running task learns what a merge changed), PA2,
+   PA7, PA3, PA6, PA4, PA5. PA9 and PA10 are paid runs and wait for the
+   user's word.
+2. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 only if a host's
    `runtime.health` shows the need (FOLLOW_UPS.md).
-2. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+3. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-3. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+4. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `server.rs` is at 3,303 of 3,310
 lines, `RuntimeClient.swift` at its 1,000): split before adding (new Swift
@@ -244,9 +251,19 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   - **Whether an agent may render the blog pages off screen** (a headless
     browser, no window) to check the layout. Until you say, the looks are
     yours from the local preview.
-  - **Noon itself:** seven candidates the research suggests are in
-    FOLLOW_UPS.md ("From the blog's research"). The strongest: tell
-    running tasks what a merged task changed. Say which to ticket.
+- **The parallel agents sprint (PARALLEL_SPRINT.md), ticketed and ready;
+  none of this blocks PA0–PA8:**
+  - **Six decisions taken for you** (its "Decisions taken for the user"):
+    Noon never updates a running task's files by itself; a merged change
+    is shown to an agent by pointing at it, never summarised; "Start
+    after … merges" is built (the largest ticket); New Task shows what
+    running tasks change and never refuses a start; idle agents aren't
+    woken; paid runs wait for you. Say if any should change.
+  - **Paid measuring runs (PA9, PA10)** start only on your word, after a
+    cost estimate.
+  - **One product question it leaves to you:** whether a task may be told
+    another task's full instruction (worth much in one study; today Noon
+    tells only a task's name).
 - **One name per task, acceptance:** from Play, the checklist's "One name
   for a task and its agent" row: no "Agent N" anywhere, Rename… changes the
   name everywhere, empty goes back to the agent's own title.

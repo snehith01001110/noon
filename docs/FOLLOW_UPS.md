@@ -41,61 +41,10 @@ map tickets.
   tiles a mark's tile-sized hit circle lands on a neighbouring tile (as the
   old capsules' dots did).
 
-- **From the blog's research (November 20; the user: "If you find that
-  whatever we have implemented in Atlas can actually be improved, then make
-  a note of this, and we will improve it").** Candidates, none ticketed,
-  each to be checked against the code and measured before it is built.
-  Sources and quotes are in [BLOG_SPRINT.md](BLOG_SPRINT.md), "The
-  evidence" (the row named).
-  1. **Tell running tasks what a merged task changed.** Today a prompt's
-     update says only "<name> ended." (`Runtime/src/agents/text.rs`,
-     `delta.ended`). In "Passes Alone, Fails Together" a message describing
-     the completed change recovered 82 % of runs (89 of 108) that
-     otherwise broke each other (row I1; the message was the benchmark's,
-     not an agent's; its "about 130 tokens" is the paper's synthetic tier,
-     not these runs). Noon knows which files a merge changed
-     and, from the code graph, which live tasks changed or import them:
-     tell those tasks, and only those. This is the research's strongest
-     pointer, and it is the one kind of fact Noon's own runs found useful
-     (a fresh fact about a change already made moved the agent in 4 of 8).
-  2. **A forecast that says "merges as text", and looks one step past it.**
-     The forecast is Git's merge of the two tasks. In Brun et al. a third
-     of textually clean merges still failed to build or pass tests (row
-     A4); the benchmark above is built on that gap (row F2). Cheap first
-     step: word a clean forecast as a clean merge of text, and mark a pair
-     where one task changed a file the other imports (`noon_file` already
-     reads those edges). Costly second step, the user's decision: build or
-     test the forecast merge with the project's own command.
-  3. **Drop the brief's "Ask noon_status, noon_file or noon_find before
-     editing files others changed" and measure** (`text.rs`; AC6's own
-     "cheaper option to measure next", never done). 46 of 46 told tasks
-     called the tools because the brief asks, which is the one or two
-     extra requests a task (+30 to 33 % input on small tasks, row E6). The
-     notes already arrive when a contested file is touched.
-  4. **Pairs of different agents.** Claude Code with Codex was Noon's own
-     worst pairing with facts on (5 of 7). (A preprint's 41.7 % against
-     19.8 % for cross-agent pairs, row A3, was withdrawn by its own
-     authors' later preprint: the blog's fact-check.) Not enough to act
-     on; worth a row in the next real-agent measurement, and perhaps
-     a word in the Coordination popover for a mixed pair that shares files.
-  5. **Before a task starts.** Tasks started together choose where to edit
-     within 5–15 s, before either has changed anything, so no fact about
-     changes can help (AC6, point 5); every tool whose documentation was
-     read splits the work up front. Check what New Task shows of the
-     running tasks' names and areas, and whether a line there ("“X” is
-     working in Runtime/src/agents") would let the user split the work
-     before it collides.
-  6. **Size.** Agents' changes conflict more as they grow (9.9 % at 2
-     lines of churn, nearly 30 % at 25; row A2). The suggested merge order
-     exists; a nudge to merge a large finished task before others drift
-     isn't there. Low priority.
-  7. **A name is the one free text an agent can pass to another.** Since
-     the one-name change a task's name can be the title its agent gave the
-     conversation. It is one line, cut to the title's length and quoted
-     (`facts.rs` `short_title`, `text.rs` `who`). Given the research on
-     instructions passed between agents (row C8), check that control
-     characters and quote marks can't break out of the quoted name, and
-     add a test. No defect is known.
+- **From the blog's research (November 20):** the seven candidates were
+  checked against the code and a second reading of the papers and became
+  [PARALLEL_SPRINT.md](PARALLEL_SPRINT.md) (PA0–PA10, not started). What
+  wasn't ticketed, and why, is at its end ("Not ticketed, and why").
 
 - From the task-box fix's review (November 20): a task box or New Task
   sheet on a disconnected host's project is disabled with no reason given
