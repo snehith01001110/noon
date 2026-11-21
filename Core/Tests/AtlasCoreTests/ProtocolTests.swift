@@ -164,6 +164,14 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
     let future = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "a_future_state"))
     #expect(future.state == .unknown && future.summary.contains("check main in Git"), "unrecognized states must not look successful")
 }
+@Test func aLandingSeenOutsideNoonDecodesAsMerged() throws {
+    // OG1: the row a merge made in a terminal gets, as the runtime sends it.
+    let row = #"{"request_id":"outside:s:dddddddddddddddd","session_id":"s","project_id":"p","target_ref":"refs/heads/main","expected_source":"dddddddddddddddd","expected_target":"cccccccccccc","skip_hooks":false,"worktree":null,"state":"completed","reason":null,"detail":null,"result_commit":"dddddddddddddddd","result_tree":null,"preflight_tree":null,"tree_matches_preflight":null,"output":null,"output_truncated":false,"output_sha256":null,"created_at":5,"updated_at":5}"#
+    let landed = try JSONDecoder().decode(IntegrationAttempt.self, from: Data(row.utf8))
+    #expect(landed.state == .completed && landed.summary == "Merged into main as dddddddddd" && landed.worktree == nil)
+    let snapshot = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[],"integrations":[\#(row)],"integrated":[{"session_id":"s","target_ref":"refs/heads/main"}]}"#.utf8))
+    #expect(snapshot.integrations.first?.requestID == "outside:s:dddddddddddddddd" && snapshot.integrated?.first?.targetName == "main")
+}
 @Test func snapshotsWithoutIntegrationsStillDecode() throws {
     let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
     #expect(old.integrations.isEmpty)

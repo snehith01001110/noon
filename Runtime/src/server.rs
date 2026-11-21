@@ -71,6 +71,8 @@ enum Message {
     Repository(String, Option<Response>),
     /// PL13: a look at a finished workspace (and maybe its freeing) ended.
     AutoFree(Box<auto_free::Looked>),
+    /// OG1: a look at a project's branch, and what landed in it, ended.
+    Landed(Box<crate::outside_merge::Found>),
     /// T1: a terminal printed or ended.
     Terminal(String),
 }
@@ -101,6 +103,8 @@ pub(crate) mod start_timing;
 mod task_setups;
 // PL13: freeing merged workspaces without a click.
 mod auto_free;
+// OG1: tasks merged into their project's branch by anyone, not only by Noon.
+mod landed;
 // GP3's operations, and PL12's push of a task's branch.
 mod repository;
 // SK1: the skills an agent offers, for the task box.
@@ -240,6 +244,7 @@ struct Server {
     searches: files::Searches,
     terminals: terminals::Terminals,
     auto_free: auto_free::AutoFree,
+    landed: landed::Landed,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -1307,68 +1312,6 @@ impl Server {
                         .kind
                         .conflicts_with_merge())
         })
-    }
-    /// GP3: at start, each project's update marker becomes its last operation:
-    /// a stored outcome as is, an unknown one through `git_panel::recover` on
-    /// a worker (the project is busy meanwhile).
-    fn restore_repository_operations(&mut self) {
-        let folder = crate::git_panel::markers_folder(&self.dir);
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let Some(marker) = crate::git_panel::read_marker(&path) else {
-                continue;
-            };
-            let project = marker.project_id.clone();
-            let Ok((root, common)) = self.db.0.query_row(
-                "SELECT path,common_dir FROM projects WHERE id=?1",
-                [&project],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-            ) else {
-                continue;
-            };
-            let record = Arc::new(std::sync::Mutex::new(crate::git_panel::record_from_marker(
-                &folder, &marker,
-            )));
-            let cancel = Arc::new(AtomicBool::new(false));
-            let thread = if marker.report.is_none() {
-                let job = crate::git_panel::Job {
-                    root: PathBuf::from(root),
-                    common: PathBuf::from(common),
-                    project: project.clone(),
-                    data: folder.clone(),
-                    record: Arc::clone(&record),
-                    cancel: Arc::clone(&cancel),
-                    expected: Default::default(),
-                };
-                let tx = self.tx.clone();
-                let project_id = project.clone();
-                std::thread::Builder::new()
-                    .name("atlas-repository-recovery".into())
-                    .spawn(move || {
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            crate::git_panel::recover(job, marker)
-                        }));
-                        let _ = tx.send(Message::Repository(project_id, None));
-                    })
-                    .ok()
-            } else {
-                None
-            };
-            self.repository_operations.insert(
-                project,
-                RepositoryOperation {
-                    record,
-                    cancel,
-                    thread,
-                },
-            );
-        }
     }
     /// At shutdown: asks running Git writes to stop (SIGINT first, so Git
     /// removes its lock files and hook frameworks put set-aside changes back)
@@ -2964,6 +2907,7 @@ pub fn run() -> Result<()> {
         searches: Default::default(),
         terminals,
         auto_free: Default::default(),
+        landed: Default::default(),
     };
     server.restore()?;
     timer.lap("restore_ms");
@@ -3072,6 +3016,11 @@ pub fn run() -> Result<()> {
                     diag!("recording a workspace's look failed: {error:#}");
                 }
             }
+            Ok(Message::Landed(found)) => {
+                if let Err(error) = server.landed_done(*found) {
+                    diag!("recording what landed in a branch failed: {error:#}");
+                }
+            }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
             Ok(Message::Terminal(id)) => server.terminal_changed(&id),
@@ -3167,7 +3116,10 @@ pub fn run() -> Result<()> {
         if let Err(error) = server.auto_free_tick() {
             diag!("looking at finished workspaces failed: {error:#}");
         }
-        server.fail_late_preparations()?;
+        if let Err(error) = server.landed_tick() {
+            diag!("looking at the projects' branches failed: {error:#}");
+        }
+        server.time_out_preparations()?;
         server.terminal_waits_due();
         crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());
     }

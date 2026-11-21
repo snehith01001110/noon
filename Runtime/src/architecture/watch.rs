@@ -471,7 +471,7 @@ fn classifier(shared: Arc<Shared>, places: Places) {
 }
 
 /// A linked worktree's Git directory, from its `.git` file.
-fn own_git_dir(root: &Path) -> Option<PathBuf> {
+pub(crate) fn own_git_dir(root: &Path) -> Option<PathBuf> {
     let marker = root.join(".git");
     if !std::fs::symlink_metadata(&marker).ok()?.is_file() {
         return None;

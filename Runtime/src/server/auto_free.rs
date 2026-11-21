@@ -244,7 +244,13 @@ impl Server {
             key
         });
         self.auto_free.running = Some((session.id.clone(), key));
-        let noon_merged = merged_at.is_some();
+        // OG1: a merge seen outside Noon counts for the days, but only Noon's own
+        // lets a task with no commits of its own go (as before).
+        let noon_merged: bool = self.db.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM integrations WHERE session_id=?1 AND state='completed' AND request_id NOT LIKE 'outside:%')",
+            [&session.id],
+            |r| r.get(0),
+        )?;
         let data = self.dir.clone();
         let tx = self.tx.clone();
         std::thread::Builder::new()

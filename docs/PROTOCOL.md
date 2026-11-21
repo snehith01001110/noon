@@ -31,7 +31,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `draft.save` | UUID `id`, `project_id`, `title` (the instructions: nonblank, at most 32 KiB), `provider`, optional `requested_scope`, optional `requested_context` (SM12) | Atomic draft/context insert; repeated ID must match project, literal instructions, provider and scope |
 | `draft.remove` | `id` | Remove draft metadata only |
 | `session.start` | UUID `id`, `project_id`, `title` (at most 32 KiB, as for `draft.save`), `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks" \| "codex_terminal"`, optional `requested_scope`, optional `requested_context` (SM12), optional `also` (XP6, `task_copies_v1`: `[{id, project_id}]`, below), optional `agent_options` (PL5: at most 32 strings of at most 1 KiB, for `integration` tasks only: the agent's own options, placed before Noon's on its command line and kept for `session.resume`; refused: `--plugin-dir`, `--session-id`, `--mcp-config`, `--resume`, `--continue`, `--add-dir`, a bare `--`, and `-c`/`--config` of `hooks`, `mcp_servers.noon` or `projects`) | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
-| `session.after.create` | `start` (a whole `session.start` request), `after` (the task of the same project to wait for) | Negotiate `start_after_v1` (PA5). Keeps the start as a waiting task (`metadata` `start_after:<id>`); it starts through `session.start` once `after` has a completed merge (at the end of any merge Noon makes, a recovered one included), on the branch as it is then, oldest first. Refused for an id already a task's; the same request again returns the same record. Already merged: it starts at once |
+| `session.after.create` | `start` (a whole `session.start` request), `after` (the task of the same project to wait for) | Negotiate `start_after_v1` (PA5). Keeps the start as a waiting task (`metadata` `start_after:<id>`); it starts through `session.start` once `after` has a completed merge (at the end of any merge Noon makes, a recovered one included, or (OG1) when a merge made outside Noon is seen in the branch), on the branch as it is then, oldest first. Refused for an id already a task's; the same request again returns the same record. Already merged: it starts at once |
 | `session.after.start` | `id` | Starts a waiting task now (its `session.start` reply) |
 | `session.after.cancel` | `id` | Removes a waiting task; nothing starts |
 | `session.resume` | `id` (negotiate `session_resume_v1`) | Starts an ended (`stopped`, `exited` or `interrupted`) Claude Code or Codex task's agent again in its retained workspace, continuing its conversation (`claude --resume <id>`; `codex resume --last` in the task's own folder). Requires the recorded workspace identity and Atlas ownership to be unchanged, no merge, reconciliation or cleanup pending, and an installed program; Codex must pass the terminal-support check again. Writes a terminal reset and a "Resumed" line to the history, sets `running` (the only path out of an ended state), clears `exit_code`/`error`, and counts `resumes`. A failed spawn leaves the task `interrupted` with an error. A repeated request while it runs returns the record |
@@ -626,6 +626,32 @@ hooks write it under an exclusive `flock` on `told.json.lock`, merging what
 is on disk first: the newer `known` (by `known_at`) and brief, each path's
 newer note (AF1), every `merge_told` entry.
 
+**Merges made outside Noon (OG1).** The runtime looks at the branch each
+project's folder has checked out when its refs change (their files compared
+each second, no Git) and at least once a minute, for projects with a task
+not archived or a task waiting for another; one look at a time, on a
+worker, never during Noon's own merge. When the branch moved forward from
+the commit last seen (`metadata` `branch_seen:<project>`: branch → commit),
+each task whose branch tip arrived in that move (`for-each-ref --merged
+<after> --no-merged <before>`), has commits of its own, isn't recorded at
+that tip already, didn't take the commit from another task (the branch's
+reflog) and made some of what arrived (an entry of its own branch's reflog
+that made a commit, naming one in its tip the branch lacked; or the
+branch's reflog names it; a branch without a reflog falls back to
+ancestry alone) gets a
+`completed` row: `request_id` `outside:<task>:<after>`, `expected_source`
+its tip, `expected_target` the commit seen before, `result_commit` the
+branch's new commit, `skip_hooks` false, no worktree, output or trees, and
+`changed_paths` (what the task's own commits changed, from its merge base
+with the commit seen before) and `live_sessions` (the other running tasks
+whose branch doesn't have the new commit). Everything that reads the
+journal follows: `integrated`, merge news, PA5's waiting tasks (started
+when a row is written), automatic freeing's days (its exception for a task
+with no commits stays Noon's own merges). A move that doesn't contain the
+commit seen (a reset), or whose commit seen no longer exists, the user's
+own commits, a task that only caught up with the branch, and squash or
+rebase landings record nothing. The same rows are what an older runtime reads.
+
 **What a merge changed (PA1, `merge_news_v1`).** When a merge Noon makes
 completes, its thread records in the merge journal's `changed_paths` (a
 JSON list of `[status, base64 path]`, `status` `added`, `modified` or
@@ -639,7 +665,8 @@ Git) for the tasks listed: a prompt's `delta` names the merge once, a
 `noon_file` add the same facts. A task still preparing when the merge
 began isn't listed; after a successful `session.git.update` the task is
 taken out of every merge its HEAD now contains. A merge recovered after a
-restart, and merges made outside Noon, record nothing. PA7: a successful
+restart records nothing; a merge made outside Noon records them as OG1 sees
+it ("Merges made outside Noon" above). PA7: a successful
 `session.git.update` also writes `metadata` `update_news:<session>`
 (`{id, at, branch, paths}`, `paths` as `changed_paths`, the newest update
 only): the files the update brought, which the task's hook tells once

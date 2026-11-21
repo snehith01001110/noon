@@ -285,7 +285,8 @@ moments, and nothing otherwise:
   600 characters.
 - **A prompt:** what changed since the agent was last told (a task started
   or ended, a file newly shared, a forecast turned to conflicts), or nothing.
-  **A merge** (PA1): when a task is merged into the project's branch, each
+  **A merge** (PA1): when a task is merged into the project's branch (by
+  Noon, or since OG1 in a terminal or by a pull, seen in the branch), each
   task that was running then (its copy predates the merge) is told once, at
   its next prompt, which of its files the merge touched (files it changed,
   files its changes import, files that import them; three named) and the

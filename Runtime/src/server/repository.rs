@@ -334,4 +334,67 @@ impl Server {
             other => bail!("unknown method {other}"),
         }
     }
+
+    /// GP3: at start, each project's update marker becomes its last operation:
+    /// a stored outcome as is, an unknown one through `git_panel::recover` on
+    /// a worker (the project is busy meanwhile).
+    pub(super) fn restore_repository_operations(&mut self) {
+        let folder = crate::git_panel::markers_folder(&self.dir);
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(marker) = crate::git_panel::read_marker(&path) else {
+                continue;
+            };
+            let project = marker.project_id.clone();
+            let Ok((root, common)) = self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [&project],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            ) else {
+                continue;
+            };
+            let record = Arc::new(std::sync::Mutex::new(crate::git_panel::record_from_marker(
+                &folder, &marker,
+            )));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let thread = if marker.report.is_none() {
+                let job = crate::git_panel::Job {
+                    root: PathBuf::from(root),
+                    common: PathBuf::from(common),
+                    project: project.clone(),
+                    data: folder.clone(),
+                    record: Arc::clone(&record),
+                    cancel: Arc::clone(&cancel),
+                    expected: Default::default(),
+                };
+                let tx = self.tx.clone();
+                let project_id = project.clone();
+                std::thread::Builder::new()
+                    .name("atlas-repository-recovery".into())
+                    .spawn(move || {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            crate::git_panel::recover(job, marker)
+                        }));
+                        let _ = tx.send(Message::Repository(project_id, None));
+                    })
+                    .ok()
+            } else {
+                None
+            };
+            self.repository_operations.insert(
+                project,
+                RepositoryOperation {
+                    record,
+                    cancel,
+                    thread,
+                },
+            );
+        }
+    }
 }
