@@ -214,11 +214,14 @@ impl Server {
     pub(super) fn landed_done(&mut self, found: Found) {
         let project = found.project.clone();
         if let Err(error) = self.record_landed(found) {
-            diag!("recording what landed in a branch failed: {error:#}");
-            // The same move is looked at again (no minute's look would catch it).
-            if let Some(watched) = self.landed.projects.get_mut(&project) {
-                watched.refs = None;
+            // Looked at again after a minute (the failure rule), and logged once
+            // while the same failure holds.
+            let error = format!("{error:#}");
+            let watched = self.landed.projects.entry(project).or_default();
+            if watched.failure.as_deref() != Some(error.as_str()) {
+                diag!("recording what landed in a branch failed: {error}");
             }
+            watched.failure = Some(error);
         }
     }
 
