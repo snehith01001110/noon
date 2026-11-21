@@ -92,7 +92,9 @@ below pass. No readiness percentage or date.
     summary bar, rows that show their size or reason (a lazy list kept their
     "checking" spinners), and a selected workspace's state, what freeing it
     deletes and keeps, and its own action (Free This Workspace…, Check
-    Again); nothing in a … menu; a refused Free is reported. The model
+    Again); nothing in a … menu; a refused Free is reported; a Free waits
+    up to 60 s for one of the runtime's two inspection slots while the
+    window's checks pause, so they don't end "Needs another check". The model
     is driven against a real runtime by `test_workspace_cleanup_model.sh`
     (app tier); renders and logs in `build/Cleanup/` of the main checkout;
   - Agent attention, Subtle / Bold / Loud (the user's request, November

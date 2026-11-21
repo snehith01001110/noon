@@ -189,6 +189,115 @@ struct WorkspaceCleanupModelFixture {
             try git(repo, ["fsck", "--no-progress"])
             print("delete history and reopen: only the running task is left")
 
+            // 7. Free while the window is still checking and both inspection slots are taken
+            // (in the app: Changes, the map) for longer than the old 10 s of retries: the Free
+            // waits for a slot, the checks pause until it is done, and no row ends "Needs
+            // another check". Two reads of another project hold the slots: its config includes
+            // a FIFO, so each read's Git blocks until the runtime's 5 s limit, and is sent again.
+            let repo2 = root.appendingPathComponent("repo2")
+            try FileManager.default.createDirectory(at: repo2, withIntermediateDirectories: true)
+            try git(repo2, ["init", "-q", "-b", "main"])
+            try git(repo2, ["-c", "user.email=atlas-tests@example.invalid", "-c", "user.name=Atlas Tests", "commit", "-q", "--allow-empty", "-m", "creation"])
+            let project2 = try await client.request("project.add", params: .object(["path": .string(repo2.path)]))["id"].string ?? ""
+            func startIn(_ project: String, _ title: String) async throws -> SessionRecord {
+                let id = UUID().uuidString.lowercased()
+                _ = try await client.request("session.start", params: .object([
+                    "id": .string(id), "project_id": .string(project), "title": .string(title),
+                    "provider": .string("Shell"), "program": .string("/bin/sh"), "args": .array([.string("-c"), .string("printf held")])]))
+                return try await waitFor(id, [.exited])
+            }
+            var holders: [SessionRecord] = []
+            for number in 1...2 {
+                let holder = try await startIn(project2, "Holder \(number)")
+                // A change makes its Changes read run Git.
+                try Data("held\n".utf8).write(to: URL(fileURLWithPath: holder.workspace).appendingPathComponent("held.txt"))
+                holders.append(holder)
+            }
+            // The runtime's own first work on the new project (its map) uses the slots too: wait it out.
+            var free = 0
+            let quietBy = ContinuousClock.now.advanced(by: .seconds(60))
+            while free < 5 {
+                try check(ContinuousClock.now < quietBy, "the runtime never left its slots free")
+                do { _ = try await client.request("session.changes", params: .object(["id": .string(holders[0].id)]), timeout: 30); free += 1 }
+                catch { free = 0 }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            let config2 = repo2.appendingPathComponent(".git/config"), fifo = root.appendingPathComponent("hold")
+            try check(mkfifo(fifo.path, 0o600) == 0, "FIFO creation failed")
+            let originalConfig = try Data(contentsOf: config2)
+            var blockingConfig = originalConfig; blockingConfig.append(Data("\n[include]\n\tpath = \(fifo.path)\n".utf8))
+
+            @MainActor final class Holder { var running = true; var since: ContinuousClock.Instant? }
+            var passed = false
+            for attempt in 1...3 where !passed {
+                var rest: [SessionRecord] = []
+                for number in 0..<8 { rest.append(try await startIn(project, "Checked while busy \(attempt).\(number)")) }
+                // Created last, so checked first (the list is newest first).
+                let target = try await startIn(project, "Freed while busy \(attempt)")
+                let busyModel = WorkspaceCleanupModel()
+                busyModel.load(sessions: rest + [target], client: client)
+                let readyBy = ContinuousClock.now.advanced(by: .seconds(15))
+                while busyModel.item(target.id)?.isReady != true {
+                    try check(ContinuousClock.now < readyBy, "the first workspace was never checked: \(String(describing: busyModel.item(target.id)?.state))")
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                try blockingConfig.write(to: config2)
+                let holding = holders.map { _ in Holder() }
+                let cycles = zip(holders, holding).map { holder, state in
+                    Task { @MainActor in
+                        while state.running {
+                            state.since = .now
+                            do { _ = try await client.request("session.changes", params: .object(["id": .string(holder.id)]), timeout: 60) }
+                            catch let error as RuntimeFailure where error.safeToRepeat { state.since = nil; try? await Task.sleep(for: .milliseconds(2)) }
+                            catch {}
+                            state.since = nil
+                        }
+                    }
+                }
+                let heldBy = ContinuousClock.now.advanced(by: .seconds(15))
+                while !holding.allSatisfy({ $0.since.map { ContinuousClock.now - $0 > .milliseconds(150) } ?? false }) {
+                    try check(ContinuousClock.now < heldBy, "couldn't take both inspection slots")
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                let overlapped = rest.filter { busyModel.item($0.id)?.state == .checking }.count
+                let started = ContinuousClock.now
+                let freeing = Task { @MainActor in await busyModel.cleanAll([busyModel.item(target.id)!], client: client) }
+                try await Task.sleep(for: .seconds(12))
+                let waitedPastOldLimit = busyModel.working
+                // Release: the reads end, the Free gets a slot, then the checks go on.
+                for state in holding { state.running = false }
+                try originalConfig.write(to: config2)
+                for _ in 0..<10 {
+                    let descriptor = open(fifo.path, O_WRONLY | O_NONBLOCK)
+                    if descriptor >= 0 { close(descriptor) }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                await freeing.value
+                for cycle in cycles { await cycle.value }
+                let waited = ContinuousClock.now - started
+                let settleBy = ContinuousClock.now.advanced(by: .seconds(90))
+                while busyModel.checking || busyModel.working {
+                    try check(ContinuousClock.now < settleBy, "checks never finished: \(busyModel.items.map(\.state))")
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                try check(busyModel.item(target.id).map { if case .removed = $0.state { true } else { false } } == true,
+                          "the busy Free removed its workspace: \(String(describing: busyModel.item(target.id)?.state))")
+                try check(!FileManager.default.fileExists(atPath: target.workspace), "its folder is deleted")
+                try check(busyModel.notice?.hasPrefix("Freed ") == true && busyModel.notice?.hasSuffix("from 1 workspace.") == true,
+                          "the notice reports one freed workspace: \(busyModel.notice ?? "nil")")
+                let notReady = rest.filter { busyModel.item($0.id)?.isReady != true }
+                try check(notReady.isEmpty, "every other workspace is ready, none needs another check: \(notReady.map { busyModel.item($0.id)?.state as Any })")
+                busyModel.stop()
+                // A read's end gives the Free a rare instant to slip in; then this run proved nothing new.
+                if waitedPastOldLimit && overlapped > 0 {
+                    passed = true
+                    print("free while busy: the Free waited \(waited.components.seconds) s for a slot; \(overlapped) checks paused, then all ready")
+                } else {
+                    print("free while busy, attempt \(attempt): the Free found a slot early or no check was left (\(overlapped)); again")
+                }
+            }
+            try check(passed, "the busy scenario never held the slots past 10 s with checks left")
+
             model.stop()
             _ = try? await client.request("session.stop", params: .object(["id": .string(running)]))
             try await client.shutdown()

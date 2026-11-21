@@ -51,12 +51,23 @@ final class WorkspaceCleanupModel: ObservableObject {
                 notice = "This version of Noon can’t clean up workspaces. Reinstall Noon."; return
             }
             for id in items.filter({ $0.state == .checking }).map(\.id) {
-                guard generation == token, !Task.isCancelled else { return }
+                // Paused while Free (or another action here) runs: it holds one of the
+                // runtime's two inspection slots for as long as it takes.
+                guard await waitWhileWorking(token) else { return }
                 // A workspace checked again meanwhile (Check Again) isn't checked twice.
                 guard item(id)?.state == .checking else { continue }
                 await check(id, target: nil, client: client)
             }
         }
+    }
+
+    /// Waits until no action of this window runs; false once the window stops loading.
+    private func waitWhileWorking(_ token: UUID) async -> Bool {
+        while working {
+            guard generation == token, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return generation == token && !Task.isCancelled
     }
 
     /// Stops checking when the window closes; nothing is left using the runtime.
@@ -69,14 +80,14 @@ final class WorkspaceCleanupModel: ObservableObject {
         if let reason = refusal(id) { set(id, .attention(reason)); return }
         set(id, .checking)
         do {
-            let status = try await retrying { try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])) }
+            let status = try await retrying(pausing: true) { try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])) }
             if let state = WorkspaceCleanupItem.state(fromStatus: status) { set(id, state); return }
-            let preview = try await retrying { try await client.previewWorkspaceCleanup(sessionID: id, targetRef: target) }
+            let preview = try await retrying(pausing: true) { try await client.previewWorkspaceCleanup(sessionID: id, targetRef: target) }
             update(id) { $0.bytes = preview.workspaceBytes ?? $0.bytes }
             if preview.eligible { set(id, .ready(preview)); return }
             // A task from an older Noon has no recorded ownership yet.
             if preview.kind == .unavailable,
-               let inspection = try? await retrying({ try await client.inspectWorkspace(sessionID: id) }),
+               let inspection = try? await retrying(pausing: true, { try await client.inspectWorkspace(sessionID: id) }),
                let action = inspection.suggestedAction(capabilities: await client.workspaceRecoveryCapabilities(), state: .stopped),
                [.adopt, .reconcile].contains(action) {
                 set(id, .needsSetup(action)); return
@@ -124,7 +135,7 @@ final class WorkspaceCleanupModel: ObservableObject {
             }
             set(item.id, .cleaning)
             do {
-                let result = try await retrying {
+                let result = try await retrying(limit: Self.actionPatience) {
                     try await client.commitWorkspaceCleanup(request: request, externalWritersClosed: true,
                                                             timeout: WorkspaceCleanupFormat.commitTimeout)
                 }
@@ -153,7 +164,7 @@ final class WorkspaceCleanupModel: ObservableObject {
         progress = "Finishing cleanup…"
         set(id, .cleaning)
         do {
-            let result = try await retrying {
+            let result = try await retrying(limit: Self.actionPatience) {
                 try await client.finishInterruptedCleanup(sessionID: id, timeout: WorkspaceCleanupFormat.commitTimeout)
             }
             switch result["kind"].string {
@@ -192,14 +203,24 @@ final class WorkspaceCleanupModel: ObservableObject {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         change(&items[index])
     }
-    /// The runtime runs at most two workspace checks at once, shared with the
-    /// map. Only refusals made before anything happened are repeated.
-    private func retrying<T>(_ operation: () async throws -> T) async throws -> T {
-        var attempt = 0
+    /// How long a confirmed cleanup or finish waits for an inspection slot: a check
+    /// in flight, Changes or the map hold one for at most the runtime's 30 s read deadline.
+    static let actionPatience: Duration = .seconds(60)
+
+    /// The runtime runs at most two inspections at once (workspace checks and cleanups,
+    /// Changes, the map), so it refuses more as busy; only refusals made before anything
+    /// happened are repeated, for up to `limit`. With `pausing`, a check doesn't count
+    /// the time this window's own action runs (a cleanup can take minutes), up to the
+    /// longest one can take.
+    private func retrying<T>(limit: Duration = .seconds(10), pausing: Bool = false,
+                             _ operation: () async throws -> T) async throws -> T {
+        let step: Duration = .milliseconds(500)
+        var counted: Duration = .zero, paused: Duration = .zero
         while true {
             do { return try await operation() }
-            catch let error as RuntimeFailure where attempt < 20 && error.safeToRepeat {
-                attempt += 1; try await Task.sleep(for: .milliseconds(500))
+            catch let error as RuntimeFailure where error.safeToRepeat && counted < limit {
+                if pausing && working && paused < .seconds(WorkspaceCleanupFormat.commitTimeout) { paused += step } else { counted += step }
+                try await Task.sleep(for: step)
             }
         }
     }
