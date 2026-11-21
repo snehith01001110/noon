@@ -212,8 +212,13 @@ impl Server {
     /// A look ended: what landed becomes rows of the merge journal, the branch's
     /// commit is remembered, and waiting tasks whose task landed start.
     pub(super) fn landed_done(&mut self, found: Found) {
+        let project = found.project.clone();
         if let Err(error) = self.record_landed(found) {
             diag!("recording what landed in a branch failed: {error:#}");
+            // The same move is looked at again (no minute's look would catch it).
+            if let Some(watched) = self.landed.projects.get_mut(&project) {
+                watched.refs = None;
+            }
         }
     }
 

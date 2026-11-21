@@ -54,7 +54,9 @@ class McpTests(facts.AgentFactsTests):
         """Every file of the data folder but the runtime's own changing ones."""
         digest = hashlib.sha256()
         for path in sorted(self.directory.rglob('*')):
-            if path.is_file() and not path.name.startswith('atlas.sqlite3') and 'runtime.log' not in path.name:
+            # branches-seen-v1.json: OG1's memory of each branch, written by the runtime.
+            if (path.is_file() and not path.name.startswith('atlas.sqlite3') and 'runtime.log' not in path.name
+                    and 'branches-seen-v1.json' not in path.name):
                 digest.update(str(path.relative_to(self.directory)).encode())
         return digest.hexdigest()
 
