@@ -148,37 +148,43 @@ impl Shell {
         })
     }
 
-    /// Hangs up the terminal as closing a Terminal window does: the shell and
-    /// what runs in front of it get SIGHUP; whatever of them remains after the
-    /// grace period is killed. Never waits.
+    /// Hangs up the terminal as closing a Terminal window does: the shell's
+    /// process group and the PTY's foreground group get SIGHUP; whatever of
+    /// them remains after the grace period is killed. A shell that already
+    /// exited is never signalled (its process id may belong to another
+    /// program by now), and the foreground group is killed only while it is
+    /// still the terminal's. Never waits.
     fn hang_up(self: &Arc<Self>) {
         if self.closing.swap(true, Ordering::SeqCst) {
             return;
         }
-        let front = self
-            .master
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .process_group_leader();
-        let groups: Vec<i32> = [self.pid, front]
-            .into_iter()
-            .flatten()
-            .filter(|g| *g > 1)
-            .collect();
-        for group in &groups {
-            unsafe { libc::killpg(*group, libc::SIGHUP) };
+        let front = self.front_group();
+        let shell_group = self.pid.filter(|pid| *pid > 1 && !self.ended());
+        for group in [shell_group, front].into_iter().flatten() {
+            unsafe { libc::killpg(group, libc::SIGHUP) };
         }
         let shell = Arc::clone(self);
         let _ = std::thread::Builder::new()
             .name("atlas-terminal-close".into())
             .spawn(move || {
                 std::thread::sleep(CLOSE_GRACE);
-                if !shell.ended() {
-                    for group in &groups {
-                        unsafe { libc::killpg(*group, libc::SIGKILL) };
-                    }
+                if let Some(group) = shell_group.filter(|_| !shell.ended()) {
+                    unsafe { libc::killpg(group, libc::SIGKILL) };
+                }
+                if let Some(group) = front.filter(|group| shell.front_group() == Some(*group)) {
+                    unsafe { libc::killpg(group, libc::SIGKILL) };
                 }
             });
+    }
+
+    /// The PTY's foreground process group, while one holds it (not Noon's own).
+    fn front_group(&self) -> Option<i32> {
+        let group = self
+            .master
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .process_group_leader()?;
+        (group > 1 && group != unsafe { libc::getpgrp() }).then_some(group)
     }
 }
 
@@ -453,7 +459,27 @@ fn read_output(
     notify: Arc<dyn Fn(&str) + Send + Sync>,
 ) {
     let mut buffer = vec![0u8; READ_BYTES];
+    let fd = shell
+        .master
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_raw_fd();
     loop {
+        // A closed terminal's reader stops once its shell has ended, even while a
+        // background job still holds the PTY (its read would never return).
+        if let Some(fd) = fd {
+            let mut poll = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            if unsafe { libc::poll(&mut poll, 1, 250) } == 0 {
+                if shell.closing.load(Ordering::SeqCst) && shell.ended() {
+                    break;
+                }
+                continue;
+            }
+        }
         match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(n) => {

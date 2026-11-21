@@ -272,3 +272,51 @@ fn a_running_terminal_is_open_in_its_folder_and_those_above_it() {
         "an ended shell holds nothing"
     );
 }
+
+#[test]
+fn a_closed_terminal_is_let_go_while_a_detached_job_still_holds_its_pty() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut shells, _) = shells();
+    shells
+        .start(
+            "t6",
+            place(folder.path()),
+            80,
+            24,
+            Path::new("/bin/sh"),
+            &[],
+        )
+        .unwrap();
+    // A job that ignores the hang-up and keeps the PTY as its input.
+    shells
+        .input(
+            "t6",
+            b"nohup sleep 30 >/dev/null 2>&1 & echo jo''b:$!\n".to_vec(),
+        )
+        .unwrap();
+    let shown = wait_for(&shells, "t6", "job:");
+    assert!(shown.contains("job:"), "no job id: {shown:?}");
+    let job: i32 = shown
+        .split("job:")
+        .last()
+        .unwrap()
+        .trim()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let held = Arc::clone(&shells.shells["t6"]);
+    shells.close("t6").unwrap();
+    let deadline = Instant::now() + CLOSE_GRACE + Duration::from_secs(3);
+    while Arc::strong_count(&held) > 1 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let count = Arc::strong_count(&held);
+    unsafe { libc::kill(job, libc::SIGKILL) };
+    assert!(held.ended(), "the shell outlived its close");
+    assert_eq!(
+        count, 1,
+        "the terminal's threads still hold it while a job keeps its PTY"
+    );
+}
