@@ -20,6 +20,8 @@ impl Server {
             Instant::now(),
         );
         snapshot["busy"] = json!(busy);
+        // PA5: tasks waiting for another to be merged.
+        snapshot["waiting"] = self.waiting_list()?;
         // SK2b: the tasks whose workspace waits its turn for the
         // project's lock, behind other tasks' checkouts.
         // XP6: a copy waiting its turn names its task.

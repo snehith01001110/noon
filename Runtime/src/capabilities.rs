@@ -22,6 +22,7 @@ pub const ALL: &[&str] = &[
     "integration_preflight_v1",
     "integration_merge_v1",
     "merge_news_v1",
+    "start_after_v1",
     "workspace_inspection_v1",
     "workspace_reconciliation_v1",
     "workspace_legacy_adoption_v1",

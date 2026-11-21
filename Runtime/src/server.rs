@@ -76,6 +76,7 @@ enum Message {
 // SH1: a host runtime's idle and shutdown decisions.
 mod hosting;
 // SH4: host metadata and per-runtime agent identities.
+mod after;
 mod hosts;
 mod routing;
 // TP0: each loop turn's queue wait and name (crate::health).
@@ -305,6 +306,7 @@ impl Server {
             "runtime.health" => Ok(crate::health::read(&request.params)),
             "snapshot" => self.host_snapshot(),
             "starts.recent" => Ok(self.start_times.recent()),
+            m if m.starts_with("session.after.") => self.after_request(request),
             "workspace.auto_free.get"
             | "workspace.auto_free.set"
             | "workspace.auto_free.unsaved" => self.auto_free_request(request),
@@ -3130,7 +3132,7 @@ pub fn run() -> Result<()> {
                     Err(anyhow::anyhow!("invalid request: {error}")),
                 ));
             }
-            Ok(Message::Merged) => server.merging = false,
+            Ok(Message::Merged) => server.merged(),
             Ok(Message::GitWrite(id, response)) => {
                 if let Some(write) = server.git_writes.remove(&id) {
                     let _ = write.thread.join();
