@@ -87,6 +87,14 @@ below pass. No readiness percentage or date.
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
 - **On `main` since 0.4.3, not released** (each commit carries its checks
   and review; acceptance is the user's, below):
+  - the sidebar's Tasks tab is now **Agents**, with roomier rows (the user's
+    request, November 20): name, what it does, then the agent and project
+    beside its Git work (+added −removed, files, ↑ ahead / ↓ behind its
+    branch); "Noon told it N×" moved to the row's tooltip; nothing is cut
+    at the narrowest sidebar (`f0e46b49`, review repairs `c7af7bbb`,
+    `7a05a681`: line totals only when every file was counted, no figures
+    on ended merged rows; one fresh review, three majors repaired and
+    confirmed; checks exit 0, renders in `build/AgentsPanel/`);
   - Workspace Cleanup reads at a glance and works as its buttons say (the
     user's request, November 20): one sentence on what a workspace is, a
     summary bar, rows that show their size or reason (a lazy list kept their
@@ -275,6 +283,12 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **The Agents list, acceptance:** from Play, the checklist's "The Agents
+  list" row with a few agents, one of them merged: whether the rows feel
+  roomy but not too large, and whether the Git figures say what you need.
+  Decisions taken for you: menu verbs keep "Task" (Open Task, Remove Task…);
+  the line totals hide while an agent's new file isn't added to Git (its
+  lines aren't counted); the merge-order note is unchanged.
 - **Agent attention, acceptance and three choices** (`3a0d656e`): from
   Play, Settings → Notifications → Agent attention, the checklist's "Agent
   attention" row with three or four agents: whether you can tell at a
