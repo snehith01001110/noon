@@ -105,6 +105,13 @@ struct Live {
     announce: bool,
 }
 
+/// OG6: whether a task's folder is gone: nothing at its path. Any other error
+/// (permissions, a stale network mount, a file in its place) isn't: its delta
+/// fails as before and is logged once while the reason holds.
+pub fn folder_gone(path: &std::path::Path) -> bool {
+    matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
 #[derive(Default, Debug)]
 pub struct LiveSet {
     sessions: BTreeMap<String, Live>,
@@ -356,7 +363,6 @@ impl LiveSet {
         }
     }
 
-    /// The deltas due at `now`, oldest first; each session's is then in flight.
     /// Whether a task's delta is due now.
     fn ready(l: &Live, now: Instant) -> bool {
         !l.in_flight
@@ -373,6 +379,7 @@ impl LiveSet {
         std::mem::take(&mut self.gone)
     }
 
+    /// The deltas due at `now`, oldest first; each session's is then in flight.
     pub fn due(&mut self, now: Instant) -> Vec<Delta> {
         // Listings at a task's pace: while its sampler or watcher can't see
         // (again each pace), and once for a commit or a failed listing.
@@ -404,7 +411,7 @@ impl LiveSet {
                 Self::ready(l, now)
                     && !self
                         .folders
-                        .map_or_else(|| l.worktree.is_dir(), |f| f(&l.worktree))
+                        .map_or_else(|| !folder_gone(&l.worktree), |f| f(&l.worktree))
             })
             .map(|(id, _)| id.clone())
             .collect();

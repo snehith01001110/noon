@@ -134,7 +134,7 @@ impl Server {
                     .filter(|s| {
                         !crate::workspace_cleanup_journal::fully_removed(&self.db.0, &s.id)
                             .unwrap_or(false)
-                            && Path::new(&s.workspace).is_dir()
+                            && !crate::coordination::triggers::folder_gone(Path::new(&s.workspace))
                     })
                     .map(|s| s.id)
                     .collect();
@@ -154,7 +154,7 @@ impl Server {
             // OG6: a folder deleted by hand isn't followed (back at the next start).
             if !crate::workspace_cleanup_journal::fully_removed(&self.db.0, &session.id)
                 .unwrap_or(false)
-                && Path::new(&session.workspace).is_dir()
+                && !crate::coordination::triggers::folder_gone(Path::new(&session.workspace))
             {
                 self.live.retain(
                     &session.id,

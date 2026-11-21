@@ -646,3 +646,13 @@ fn a_task_whose_folder_is_gone_is_no_longer_followed_once() {
         .iter()
         .any(|d| d.session == "gone"));
 }
+
+#[test]
+fn only_a_folder_with_nothing_at_its_path_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(!folder_gone(dir.path()));
+    assert!(folder_gone(&dir.path().join("missing")));
+    // A file in its place isn't gone: its delta fails and is logged once.
+    std::fs::write(dir.path().join("file"), "").unwrap();
+    assert!(!folder_gone(&dir.path().join("file")));
+}
