@@ -22,6 +22,10 @@ func agentStatus(_ session: SessionRecord, busy: Bool = false) -> (text: String,
 struct TaskRowGit: Equatable {
     var files = 0
     var added = 0, removed = 0
+    /// Every listed text file has its lines counted. The runtime counts lines only for
+    /// files Git tracks, so an agent's new, unstaged file has none: then the row shows
+    /// no line totals rather than totals that leave it out (review).
+    var linesCounted = true
     var ahead = 0, behind = 0
     /// The branch it merges into ("main"), when the runtime reported one.
     var target: String?
@@ -34,6 +38,7 @@ struct TaskRowGit: Equatable {
         var seen = Set<String>()
         for file in changes.sections.flatMap(\.files) where seen.insert(file.id).inserted {
             added += file.additions ?? 0; removed += file.deletions ?? 0
+            if !file.binary, file.additions == nil || file.deletions == nil { linesCounted = false }
         }
         ahead = changes.ahead ?? 0; behind = changes.behind ?? 0
         target = changes.targetName
@@ -43,12 +48,14 @@ struct TaskRowGit: Equatable {
         self.ahead = ahead; self.behind = behind; self.target = target
     }
     var isEmpty: Bool { files == 0 && ahead == 0 && behind == 0 }
+    /// Lines added and removed are shown and said: some, and every file counted.
+    var showsLines: Bool { linesCounted && (added > 0 || removed > 0) }
 
     /// "2 files changed, 42 lines added, 8 removed, 1 commit ahead of main".
     var spoken: String {
         var parts: [String] = []
         if files > 0 { parts.append(Plural.count(files, "file") + " changed") }
-        if added > 0 || removed > 0 { parts.append("\(Plural.count(added, "line")) added, \(removed) removed") }
+        if showsLines { parts.append("\(Plural.count(added, "line")) added, \(removed) removed") }
         if ahead > 0 { parts.append(Plural.count(ahead, "commit") + " ahead" + (target.map { " of \($0)" } ?? "")) }
         if behind > 0 { parts.append(Plural.count(behind, "commit") + " behind" + (target.map { " \($0)" } ?? "")) }
         return parts.joined(separator: ", ")

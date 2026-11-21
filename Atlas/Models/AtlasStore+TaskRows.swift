@@ -64,9 +64,14 @@ import Foundation
         let note = coordinationNote(session)
         let mergeFirst = mergeFirstLine(session)
         let changes = reviews(forSession: id).snapshot(sessionID: id).changes
+        // PL12: its work is already in its branch's target, seen by a fetch.
+        let landedBase = mergeFlows.branchStatuses[id].flatMap { $0.contained == true ? $0.base : nil }
+        // Merged or landed work shows no Git figures: its last Changes can predate the
+        // merge (a freed workspace keeps the old result, review), and its row says where it went.
+        let merged = !(integratedTargets[id] ?? []).isEmpty || landedBase != nil
         var content = TaskRowContent.make(
             session: session, agent: agent(id), project: projectName(for: session), selected: selectedLiveSessionID == id,
-            busy: isBusy(session), activity: agentBoard.activity[id], changed: changes?.listedCount,
+            busy: isBusy(session), activity: agentBoard.activity[id], changed: merged ? nil : changes?.listedCount,
             told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
             coordination: TaskRowContent.withMergeFirst(mergeFirst, note.lines(names: agentNames), warns: note.warns),
             coordinationWarns: note.warns,
@@ -77,15 +82,13 @@ import Foundation
             whereabouts: session.state.isActive ? agentWhereLine(session) : nil,
             starting: session.state == .preparing ? TaskStartText.phrase(starting: agentBoard.starting[id], queued: agentBoard.queued.contains(id),
                                                                           provider: session.provider) : nil,
-            git: TaskRowGit(changes))
+            git: TaskRowGit(merged ? nil : changes))
         // PL10: Commit and Merge… while the agent isn't working and there is work to merge.
         content.canMerge = canOfferMergeFlow(session)
         // PL12.
         content.canPush = connection(forSession: id)?.branchPushAvailable == true && !CommitPlan.blockedByAgent(session)
             && ((changes?.ahead ?? 0) > 0 || session.pushTarget != nil)
-        if let status = mergeFlows.branchStatuses[id], status.contained == true, let base = status.base {
-            content.landed = "Its changes are in \(base)"
-        }
+        if let landedBase { content.landed = "Its changes are in \(landedBase)" }
         // XP9: the other projects it also works in.
         let also = (taskCopies.copies[id] ?? []).map { projectName(projectID: $0.projectID) }
         if !also.isEmpty { content.metaParts.append(TaskCopiesText.alsoIn(also)) }

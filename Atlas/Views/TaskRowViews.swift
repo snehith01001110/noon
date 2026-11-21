@@ -227,13 +227,13 @@ struct TaskRowGitBadge: View {
     var body: some View {
         if !git.isEmpty {
             HStack(spacing: AtlasTheme.Space.s) {
-                if git.added > 0 || git.removed > 0 {
+                if git.showsLines {
                     HStack(spacing: AtlasTheme.Space.xs) {
                         Text("+\(git.added)").foregroundStyle(AtlasTheme.success)
                         Text("−\(git.removed)").foregroundStyle(AtlasTheme.danger)
                     }
                 }
-                if git.files > 0, showsFiles || (git.added == 0 && git.removed == 0) {
+                if git.files > 0, showsFiles || !git.showsLines {
                     Text(Plural.count(git.files, "file")).foregroundStyle(AtlasTheme.muted)
                 }
                 if git.ahead > 0 { Text("↑\(git.ahead)").foregroundStyle(AtlasTheme.muted) }

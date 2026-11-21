@@ -77,6 +77,10 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
     try check(row.help.contains(told) && row.accessibilityLabel.contains(told) && !row.meta(showsProject: true).contains("told"),
               "Noon's notes in the help and VoiceOver only")
     try check(TaskRowGit(files: 0).isEmpty && TaskRowGit(nil).isEmpty, "no Git work, no badge")
+    // Review: a new, unstaged file has no line counts; then no totals are shown or said.
+    var partial = TaskRowGit(files: 2, added: 5, removed: 1)
+    partial.linesCounted = false
+    try check(!partial.showsLines && partial.spoken == "2 files changed", "uncounted lines: \(partial.spoken)")
     let ended = TaskRowContent.make(session: task("b", state: .exited, agentState: nil, created: 0), agent: nil, project: "atlas",
                                     selected: false, busy: false, activity: nil, changed: 6, told: 0, outside: nil, coordination: [],
                                     coordinationWarns: false, integrated: nil, canRemove: true)
