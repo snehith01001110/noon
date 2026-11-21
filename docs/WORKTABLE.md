@@ -33,6 +33,25 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **What Git writes isn't an agent's edit** (OG3, November 21): while the
+  agent's own merge, checkout, reset, rebase, stash or pull (Trace2), or
+  Noon's own Git write, rewrites a task's workspace, and 500 ms after, the
+  watcher journals nothing, so no token jumps, no "last edited" names a file
+  Git wrote. A command whose process is gone without its exit (killed, its
+  trace cut off by macOS's 2 KiB datagram limit) ends and reads failed; a
+  failed moving command relists. 50 runs each of a 200-file fast-forward, a
+  1,000-file switch, a reset and a stash: no edit. Files at their limits
+  split (`git_activity/tests.rs`, `workspace_watch/tests.rs`,
+  `supervisor/control.rs`, `server/own_writes.rs`).
+- **The code graph forgets tasks whose folder was deleted by hand** (OG6,
+  November 21): such a task's overlay is dropped once instead of a failed
+  listing at every move of `main`; only nothing at the path counts.
+- Checks for OG6 and OG3 exit 0: cargo test (773), clippy, the eleven
+  affected suites two at a time, `verify.sh static`, a private Debug build
+  (`build/OG3/`). Reviews: OG6 one major (any stat error counted as gone),
+  OG3 two then one (a lost exit silencing the watcher for 10 minutes; no
+  relist after a failed command; a 60 s hold; a queued exit losing to the
+  reap), each repaired and confirmed. Opus 5.5 (the sprint's tag).
 - **A task merged in a terminal is merged for Noon** (OG1, November 21):
   main moved 11 times on November 20, all by agents' own `git merge`, and
   Noon's merge journal stayed empty, so no running task heard of a landing
@@ -275,11 +294,11 @@ launching it).
 
 1. **The outside Git sprint, OG1–OG7**
    ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md); [Opus 5.5, high+];
-   written November 20 from watching three tasks run here). OG4 and OG1
-   are on `main`; OG6 and OG3 are in review (November 21). Left: OG2 (a
-   task that took `main` itself isn't told again; drafted), OG5 (dialogs
-   that don't hold the window) and OG7 (Swift files without project
-   entries, once no open task adds one).
+   written November 20 from watching three tasks run here). OG4, OG1, OG6
+   and OG3 are on `main`; OG2 (a task that took `main` itself isn't told
+   again) and OG5 (questions mid-operation as sheets) are implemented and
+   reviewed or in review (November 21). Left: OG7 (Swift files without
+   project entries, once no open task adds one).
 2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
@@ -695,6 +714,13 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **What Git writes (OG3, November 21):** not seen as Git's (so still an
+  edit): Git under your own Trace2 target, a command whose start event is
+  over the trace socket's 2 KiB limit (a very long command line), a session
+  past the reader's own limits (4,096 commands), Git in a task's copy of
+  another project, and another program writing during the command and its
+  500 ms settle. A lost end of Noon's own hold silences the watcher up to
+  310 s (needs a stalled supervisor).
 - **Merges made outside Noon (OG1, November 21):** seen only on the branch
   the project's folder has checked out; a squash or rebase landing isn't
   recognised (its commits are new); a task whose commits were made on a
