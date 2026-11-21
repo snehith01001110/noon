@@ -300,6 +300,12 @@ moments, and nothing otherwise:
   what it says changed. At most 240 characters. A task with no listed
   changes is said to be still working, with the file it last touched
   (the brief, `noon_file`), so "no changes" never reads as an all-clear.
+  A task's name (which can be the title its agent gave the conversation)
+  is told as its first line, at most 60 characters, with control,
+  zero-width and direction characters removed and Noon's own quotation
+  marks “ ” replaced, so it can't start a line or close its quotes; every
+  text Noon prints to an agent, the tools' replies included, has its
+  hidden characters made spaces, line by line (PA8).
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook

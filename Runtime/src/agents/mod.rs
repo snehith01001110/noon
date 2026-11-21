@@ -16,4 +16,6 @@ pub mod tools;
 #[cfg(test)]
 mod copies_tests;
 #[cfg(test)]
+mod names_tests;
+#[cfg(test)]
 mod tests;

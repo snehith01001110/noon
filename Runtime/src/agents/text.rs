@@ -15,6 +15,51 @@ pub const BRIEF_TASKS: usize = 3;
 /// XP10's review: `noon_status`'s line for a copy whose facts can't be read.
 pub const COPY_UNREADABLE: &str = "Noon can't read what happens there right now.";
 
+/// PA8: what ends a line for a name (as the app's `isNewline`).
+pub fn is_line_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// PA8: characters that are invisible or reorder what an agent reads: controls
+/// (C0, C1), zero-width and direction marks, embeddings and isolates.
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            | '\u{061C}' | '\u{FEFF}')
+}
+
+/// PA8: one line as told to an agent: hidden characters become spaces and
+/// runs of whitespace one space. Names and paths are placed in texts whole, so
+/// every text passes here (`told`) before it is printed.
+pub fn clean(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut space = false;
+    for c in line.chars() {
+        let c = if hidden(c) { ' ' } else { c };
+        if c.is_whitespace() {
+            if !space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = true;
+        } else {
+            out.push(c);
+            space = false;
+        }
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// PA8: a text as printed: each of its lines `clean`, the lines kept (the
+/// tools' replies are several lines; a hook's text is one).
+pub fn told(text: &str) -> String {
+    text.split('\n').map(clean).collect::<Vec<_>>().join("\n")
+}
+
 /// "just now", "4 min ago", "2 h ago".
 pub fn ago(now: i64, at: i64) -> String {
     let seconds = (now - at).max(0) / 1000;

@@ -355,7 +355,12 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
+/// PA8: every reply passes `text::told` (names and paths are placed whole).
 fn run(server: &Server, ask: Ask) -> Result<String> {
+    reply(server, ask).map(|text| text::told(&text))
+}
+
+fn reply(server: &Server, ask: Ask) -> Result<String> {
     let started = std::time::Instant::now();
     let facts = Facts::open_waiting(&server.data, &server.project, &server.session, READ_WAIT)?;
     let now = now_ms();

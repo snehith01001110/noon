@@ -334,6 +334,10 @@ pub fn answer(
         write_told(&context.folder, &mut told, now);
         return Ok(None);
     }
+    // PA8: names and paths are placed whole; nothing hidden is printed.
+    for a in &mut advice {
+        a.text = text::told(&a.text);
+    }
     let context_text = advice
         .iter()
         .map(|a| a.text.as_str())

@@ -310,12 +310,20 @@ fn now_ms() -> i64 {
 }
 
 /// A task's first line, at most `TITLE_CHARS` characters ("…" when cut).
+/// PA8: a name can be the title an agent gave its conversation and is told to
+/// other agents inside “…”, so it can't hold a line break, a control or
+/// direction character, or the quotation marks Noon wraps it in.
 pub fn short_title(title: &str) -> String {
-    let line = title
-        .lines()
+    let first = title
+        .split(super::text::is_line_break)
         .map(str::trim)
         .find(|l| !l.is_empty())
         .unwrap_or("");
+    let line: String = super::text::clean(first)
+        .chars()
+        .map(|c| if matches!(c, '“' | '”') { '"' } else { c })
+        .collect();
+    let line = line.as_str();
     if line.chars().count() <= TITLE_CHARS {
         return line.to_owned();
     }
