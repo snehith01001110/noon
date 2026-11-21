@@ -9,6 +9,8 @@ tasks (`test_parallel_scenario`'s).
 - Another running task is told at its next prompt and its next read of a merged
   file, in the words Noon's own merge gives, once.
 - A task waiting for it (PA5) starts on the result.
+- OG2: a task that then takes main itself (`git merge main` in its workspace)
+  isn't told of the merge it has; one that doesn't is, once.
 - The user's own commit, Noon's own merge (one row, its own) and a reset record
   nothing more.
 - A landing made while the runtime was stopped is recorded at the next start.
@@ -161,6 +163,34 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertRegex(note, r'^Noon: main changed this file after your copy was made \(“.*”, merged '
                                r'.*\); your copy has the old version\. git diff HEAD\.\.\.main -- shop/cart\.py')
         self.assertEqual(self.read(b, 'shop/cart.py'), '', 'noted once')
+
+    def test_a_task_that_took_main_itself_isnt_told_again(self):
+        """OG2: after A lands, B's agent runs `git merge main` in its workspace (with
+        its terminal's environment, so Trace2 sees it): B isn't told of the merge it
+        has; C, which didn't take it, is told once."""
+        b = self.stand_in_b('Takes main')
+        c = self.stand_in_b('Stays behind')
+        a = self.start_shell()
+        self.start(b)
+        self.start(c)
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        self.commit(a, 'A')
+        self.land(a)
+        self.landed(a)
+        self.finished(a)
+        subprocess.run(['git', '-C', str(b['workspace']), 'merge', '--quiet', '--no-edit', 'main'],
+                       env=b['env'], check=True, capture_output=True)
+
+        def took():
+            events = self.client.call('activity.read', {'limit': 128})['events']
+            return any(e.get('session_id') == b['record']['id'] and e['kind'] == 'git_operation'
+                       and e['value'] == 'merge:finished' for e in events)
+        self.until(took, "B's merge seen", 15)
+        time.sleep(1.5)  # the worker's merge-base, after the event
+        self.assertNotIn('was merged', self.prompt(b), 'B has the merge')
+        self.assertEqual(self.read(b, 'shop/cart.py'), '', 'nor a note of it')
+        self.assertRegex(self.prompt(c), r'^Noon: “.*” was merged into main')
+        self.assertEqual(self.prompt(c), '', 'told once')
 
     def test_a_waiting_task_starts_when_its_task_lands(self):
         a = self.start_shell()

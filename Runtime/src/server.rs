@@ -2388,6 +2388,7 @@ impl Server {
                 {
                     self.busy.wrote(id, Instant::now());
                 }
+                self.took_branch(&session, &observation);
                 self.live.observe(
                     id,
                     &observation.source,
@@ -2993,11 +2994,7 @@ pub fn run() -> Result<()> {
                     diag!("recording a workspace's look failed: {error:#}");
                 }
             }
-            Ok(Message::Landed(found)) => {
-                if let Err(error) = server.landed_done(*found) {
-                    diag!("recording what landed in a branch failed: {error:#}");
-                }
-            }
+            Ok(Message::Landed(found)) => server.landed_done(*found),
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
             Ok(Message::Terminal(id)) => server.terminal_changed(&id),

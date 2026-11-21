@@ -664,7 +664,9 @@ Git) for the tasks listed: a prompt's `delta` names the merge once, a
 `note` names a merged file once per merge, and `noon_status` and
 `noon_file` add the same facts. A task still preparing when the merge
 began isn't listed; after a successful `session.git.update` the task is
-taken out of every merge its HEAD now contains. A merge recovered after a
+taken out of every merge its HEAD now contains, and (OG2) so after its own
+`merge`, `pull`, `rebase`, `reset`, `checkout`, `switch` or `cherry-pick`
+finishes in its workspace (Trace2), on a worker, when a merge still lists it. A merge recovered after a
 restart records nothing; a merge made outside Noon records them as OG1 sees
 it ("Merges made outside Noon" above). PA7: a successful
 `session.git.update` also writes `metadata` `update_news:<session>`

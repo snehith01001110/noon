@@ -32,6 +32,9 @@ pub(super) struct Landed {
     /// The project looked at last: the next scan starts after it, so one project
     /// can't keep the others waiting.
     last: Option<String>,
+    /// OG2: tasks whose news is being brought up to date on a worker (true: once
+    /// more after it, a later Git command having finished meanwhile).
+    updating: std::sync::Arc<std::sync::Mutex<HashMap<String, bool>>>,
 }
 
 #[derive(Default)]
@@ -178,7 +181,13 @@ impl Server {
 
     /// A look ended: what landed becomes rows of the merge journal, the branch's
     /// commit is remembered, and waiting tasks whose task landed start.
-    pub(super) fn landed_done(&mut self, found: Found) -> Result<()> {
+    pub(super) fn landed_done(&mut self, found: Found) {
+        if let Err(error) = self.record_landed(found) {
+            diag!("recording what landed in a branch failed: {error:#}");
+        }
+    }
+
+    fn record_landed(&mut self, found: Found) -> Result<()> {
         self.landed.running = false;
         let watched = self
             .landed
@@ -283,4 +292,97 @@ fn record(conn: &rusqlite::Connection, project: &str, landing: &Landing, at: i64
         ],
     )?;
     Ok(written == 1)
+}
+
+/// OG2: Git commands that can bring the project's branch into a task's own branch
+/// when they finish in its workspace.
+const TAKES: &[&str] = &[
+    "merge",
+    "pull",
+    "rebase",
+    "reset",
+    "checkout",
+    "switch",
+    "cherry-pick",
+];
+
+impl Server {
+    /// OG2 (OUTSIDE_GIT_SPRINT.md): a task's own Git that may have brought the
+    /// project's branch into its branch finished in its workspace (Trace2). The merges
+    /// it now has are taken out of its news (`merge_news::updated`, as after Noon's
+    /// "Update from …"), on a worker since that runs Git; one at a time a task, a
+    /// second request meanwhile run once more after it. Nothing runs for a task no
+    /// merge would tell.
+    pub(super) fn took_branch(
+        &mut self,
+        session: &crate::database::Session,
+        observation: &crate::git_activity::Metadata,
+    ) {
+        if observation.source != "git_trace2" || observation.kind != "git_operation" {
+            return;
+        }
+        let Some((command, "finished")) = observation.value.split_once(':') else {
+            return;
+        };
+        if !TAKES.contains(&command) {
+            return;
+        }
+        let told: bool = self
+            .db
+            .0
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM integrations WHERE project_id=?1 AND state='completed'
+                     AND live_sessions IS NOT NULL AND instr(live_sessions, ?2) > 0)",
+                params![session.project_id, format!("\"{}\"", session.id)],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if !told {
+            return;
+        }
+        let updating = std::sync::Arc::clone(&self.landed.updating);
+        {
+            let mut running = updating.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(again) = running.get_mut(&session.id) {
+                *again = true;
+                return;
+            }
+            running.insert(session.id.clone(), false);
+        }
+        let database = self.dir.join("atlas.sqlite3");
+        let session = session.clone();
+        let spawned = std::thread::Builder::new()
+            .name("atlas-took-branch".into())
+            .spawn({
+                let updating = std::sync::Arc::clone(&updating);
+                let session = session.clone();
+                move || loop {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        match crate::review::GitReader::until(
+                            Path::new(&session.workspace),
+                            Instant::now() + crate::outside_merge::DEADLINE,
+                        ) {
+                            Ok(reader) => crate::merge_news::updated(&database, &session, &reader),
+                            Err(error) => {
+                                diag!("merge news after {}'s own Git: {error:#}", session.id)
+                            }
+                        }
+                    }));
+                    let mut running = updating.lock().unwrap_or_else(|p| p.into_inner());
+                    match running.get_mut(&session.id) {
+                        Some(again) if *again => *again = false,
+                        _ => {
+                            running.remove(&session.id);
+                            break;
+                        }
+                    }
+                }
+            });
+        if spawned.is_err() {
+            updating
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&session.id);
+        }
+    }
 }
