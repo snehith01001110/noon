@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From GH2 (November 20): Changes no longer has a File preview, so its
+  leftovers can go with their harness checks: `ChangesFilePreview`
+  (FileViewer.swift, `test_file_viewer`), `NarrowChangesStack`
+  (CommitControls.swift, `test_commit_controls`), `ChangesPreviewMode` and
+  `setChangesPreviewMode`, and the coordinator's File-mode reads
+  (`selectedDiff`'s `.diff` and the Changes file read, which never run now
+  that the mode stays Diff).
+
 - From the agent attention review (November 20, measured off screen by the
   reviewer): `@AppStorage` re-runs the view holding it on any write to the
   app's preferences, and the main window saves its frame there at each step

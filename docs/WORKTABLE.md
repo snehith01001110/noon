@@ -87,6 +87,22 @@ below pass. No readiness percentage or date.
   release's gates and evidence are in `build/RC<N>/` of the main checkout.
 - **On `main` since 0.4.3, not released** (each commit carries its checks
   and review; acceptance is the user's, below):
+  - The Repository panel is the project's overview and Changes opens diffs
+    as tabs (GH1, GH2; the user's requests, November 20): a header card,
+    counts, no Removed tasks, Most imported files or task setup in it (setup
+    is a sheet from the details' … menu), every commit grouped by day and
+    read 100 at a time as it scrolls; a click opens the commit as a tab as
+    GitHub shows one. Changes lists files only (the clicked one stays
+    marked); a double-click opens its diff as a tab. New runtime reads
+    `project.repository.log`, `.commit`, `.commit_diff`
+    (`repository_history_v1`). `7265f940`, review repairs `a1ba0380`,
+    `fee8235d`: one fresh review, three majors (a commit's reply could
+    pass the app's 8 MiB line and drop the connection; the new reads on
+    the shared slots showed "Two repository reads are still pending" in
+    the panels; a commit tab's memory had no cap) and two in the first
+    repair (a spin for reads asked for once; forecasts never retried),
+    repaired and confirmed; checks exit 0 in `build/GH1/` (renders in
+    `build/GH1/screens/`);
   - the sidebar's Tasks tab is now **Agents**, with roomier rows (the user's
     request, November 20): name, what it does, then the agent and project
     beside its Git work (+added −removed, files, ↑ ahead / ↓ behind its
@@ -293,6 +309,18 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **The Repository overview and diff tabs (GH1, GH2), acceptance:** from
+  Play, the checklist's rows "Repository pane (GP4)" (its GH1 part),
+  "Changes lists files; a diff opens as a tab" and "A diff tab": scroll a
+  long history to its first commit, open a commit and a merge, double-click
+  files in Changes (also with Focus Details). Decisions taken for you (say
+  if any should change): Setup for New Tasks moved to a sheet from the
+  details' … menu rather than going away; Changes' File mode is gone (Open
+  File or View File opens the whole file as a tab); a single click marks a
+  file and a double-click opens it (no VS Code preview tab); diff and
+  commit tabs aren't reopened after quitting; a merge shows its first
+  parent's diff, as GitHub does; authors show initials, no pictures
+  fetched; Split appears when a tab is 760 pt or wider.
 - **The outside Git sprint (OUTSIDE_GIT_SPRINT.md), before it starts:**
   - **Free some workspaces:** the project holds 18 of its 20 worktrees
     (November 20, 22:30); 13 are archived tasks already in `main`. File →
