@@ -776,6 +776,10 @@ In the order that unblocks the most:
 - **Landing (OG4, November 21):** `scripts/land.sh` needs origin
   reachable (it fetches origin's `main` first; offline it refuses and
   changes nothing).
+- **Git older than 2.54 (OG2, OG3; RC19's Linux tier):** Noon reads Trace2
+  from Git 2.54 on, so on a host with older Git (Debian 12: 2.39) what Git
+  writes in a task's workspace still counts as the agent's edits, and a
+  task that takes `main` itself is still told of the merge.
 - **What Git writes (OG3, November 21):** not seen as Git's (so still an
   edit): Git under your own Trace2 target, a command whose start event is
   over the trace socket's 2 KiB limit (a very long command line), a session
@@ -789,7 +793,11 @@ In the order that unblocks the most:
   detached HEAD and then fast-forwarded into its branch, landed by a pull
   that doesn't name it, isn't either; the branch moving without a task
   landing (your own commit, others' work pulled) tells running tasks
-  nothing; a look waits while any of Noon's own merges runs.
+  nothing; a look waits while any of Noon's own merges runs; the first
+  look comes 10 s after the runtime starts (a landing made while Noon was
+  closed is recorded then); a power cut while it writes
+  `branches-seen-v1.json` can make every branch first seen once, missing a
+  landing made meanwhile.
 
 - **The terminal panel (T1, November 21):** the panel shows only beside the
   map and files (Focus Details hides it with them); the terminals list is
