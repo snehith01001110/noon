@@ -93,12 +93,13 @@ and contact them only when needed.
   diagnosis.
 - **Concise evidence:** the commit message and the worktable entry carry the
   result, the checks run (with their exit status), the review outcome and any
-  check not performed. Put long logs under `build/<Task>/`.
-- **The worktable last** (OG4; parallel tasks always conflicted there):
-  edit `docs/WORKTABLE.md` only in a task's last commit, made after it took
-  `main` (`git merge main`) and immediately before `scripts/land.sh`. Don't write
+  check not performed. Put long logs under `build/<Task>/`. Don't write
   per-ticket handoff documents; update the lasting docs (ARCHITECTURE,
   PROTOCOL, the provider contract, the checklist) when behavior changes.
+- **The worktable last** (OG4; parallel tasks always conflicted there):
+  edit `docs/WORKTABLE.md` only in a task's last commit, made after it took
+  `main` (`git merge main`) and immediately before `scripts/land.sh`; its
+  review has passed by then, and that commit is documentation only.
 
 ## Model check
 

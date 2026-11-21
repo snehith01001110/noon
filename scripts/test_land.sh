@@ -1,9 +1,11 @@
 #!/bin/bash
 # OG4: scripts/land.sh on disposable repositories: a bare origin, a main checkout, a
 # task worktree and a Play worktree (detached), each refusal with its exit status and
-# nothing moved, a dry run, a landing that pushes, deletes the task's remote branch and
-# moves Play, a Play with changes left alone (exit 3), a rerun finishing what is left,
-# and a failing static check landing nothing.
+# nothing moved (origin's main ahead, the Sparkle key anywhere in what would be pushed, a
+# failing static check among them), a dry run, a landing that pushes, deletes the task's
+# remote branch and moves Play, a Play with changes left alone (exit 3), a rerun
+# finishing what is left, a remote task branch holding other commits kept, and a failed
+# push (exit 4) that still moves Play.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 land="${PWD}/scripts/land.sh"
@@ -85,6 +87,7 @@ git -C "${root}/main" branch -q -D other
 # main moves ahead of the task: refused until the task takes it.
 echo three >"${root}/main/other.txt"
 git -C "${root}/main" add other.txt && git -C "${root}/main" commit -qm "main moved"
+git -C "${root}/main" push -q origin main
 run_land "${root}/task"
 expect 1 "doesn't contain main (1 commits behind)" "refused when the branch doesn't contain main"
 git -C "${root}/task" merge -q --no-edit main
@@ -93,8 +96,31 @@ before=$(heads)
 echo secret >"${root}/task/noon-sparkle-key.txt"
 git -C "${root}/task" add noon-sparkle-key.txt && git -C "${root}/task" commit -qm key
 run_land "${root}/task"
-expect 1 "noon-sparkle-key.txt is committed" "refused with the Sparkle key committed"
+expect 1 "adds or changes noon-sparkle-key.txt" "refused with the Sparkle key committed"
+# Added, then removed: still in what would be pushed.
+git -C "${root}/task" rm -q noon-sparkle-key.txt && git -C "${root}/task" commit -qm "no key"
+run_land "${root}/task"
+expect 1 "adds or changes noon-sparkle-key.txt" "refused with the key in the branch's history"
+mkdir -p "${root}/task/deep"
+echo secret >"${root}/task/deep/noon-sparkle-key.txt"
+git -C "${root}/task" reset -q --hard HEAD~2
+git -C "${root}/task" add deep && git -C "${root}/task" commit -qm "key in a folder"
+run_land "${root}/task"
+expect 1 "adds or changes noon-sparkle-key.txt" "refused with the key in a folder"
 git -C "${root}/task" reset -q --hard HEAD~1
+
+# Someone pushed to origin's main (a pull request merged on GitHub): refused until taken.
+git clone -q "${root}/origin.git" "${root}/elsewhere"
+echo theirs >"${root}/elsewhere/theirs.txt"
+git -C "${root}/elsewhere" add theirs.txt && git -C "${root}/elsewhere" commit -qm theirs
+git -C "${root}/elsewhere" push -q origin main
+before=$(heads)
+run_land "${root}/task"
+expect 1 "origin's main has commits atlas/task doesn't (1)" "refused when origin's main is ahead"
+[ "$(heads)" = "${before}" ] && pass "nothing moved while origin was ahead" || fail "something moved while origin was ahead"
+git -C "${root}/main" pull -q --ff-only origin main
+git -C "${root}/task" merge -q --no-edit main
+before=$(heads)
 
 touch "${root}/task/STATIC_FAILS"
 git -C "${root}/task" add STATIC_FAILS && git -C "${root}/task" commit -qm "breaks a check"
@@ -115,6 +141,8 @@ expect 0 "dry run: nothing changed" "a dry run"
 echo edit >>"${root}/play/file.txt"
 run_land "${root}/task"
 expect 3 "Play NOT updated" "a Play with changes is reported"
+grep -qF "deleted origin's atlas/task" <<<"${output}" && pass "the landed copy on origin is deleted" ||
+  fail "the landed copy on origin is deleted: ${output}"
 task_head=$(git -C "${root}/task" rev-parse HEAD)
 [ "$(heads)" = "${task_head} ${task_head}" ] && pass "main landed and was pushed" ||
   fail "main landed and was pushed ($(heads), task ${task_head})"
@@ -142,6 +170,36 @@ expect 0 "now builds main" "a landing with a clean Play"
 second_head=$(git -C "${root}/second" rev-parse HEAD)
 [ "$(heads)" = "${second_head} ${second_head}" ] && [ "$(git -C "${root}/play" rev-parse HEAD)" = "${second_head}" ] &&
   pass "main, origin and Play are at the second task" || fail "main, origin and Play are at the second task"
+
+# A third task whose copy on origin has a commit it lacks: landed, the copy kept.
+git -C "${root}/main" worktree add -q -b atlas/third "${root}/third" main
+echo five >"${root}/third/five.txt"
+git -C "${root}/third" add five.txt && git -C "${root}/third" commit -qm "third task"
+git -C "${root}/third" push -q origin atlas/third
+git clone -q -b atlas/third "${root}/origin.git" "${root}/reviewer"
+echo suggestion >"${root}/reviewer/suggestion.txt"
+git -C "${root}/reviewer" add suggestion.txt && git -C "${root}/reviewer" commit -qm "a suggestion"
+git -C "${root}/reviewer" push -q origin atlas/third
+run_land "${root}/third"
+expect 0 "has commits that didn't land" "a remote task branch with other commits is kept"
+git -C "${root}/origin.git" rev-parse --verify --quiet refs/heads/atlas/third >/dev/null &&
+  pass "origin still has atlas/third" || fail "origin still has atlas/third"
+
+# A push origin refuses: landed locally (exit 4), and Play still follows main.
+git -C "${root}/main" worktree add -q -b atlas/fourth "${root}/fourth" main
+echo six >"${root}/fourth/six.txt"
+git -C "${root}/fourth" add six.txt && git -C "${root}/fourth" commit -qm "fourth task"
+printf '#!/bin/sh\necho "refused by the test" >&2\nexit 1\n' >"${root}/origin.git/hooks/pre-receive"
+chmod +x "${root}/origin.git/hooks/pre-receive"
+run_land "${root}/fourth"
+expect 4 "pushing it to origin failed" "a refused push exits 4"
+fourth_head=$(git -C "${root}/fourth" rev-parse HEAD)
+[ "$(git -C "${root}/main" rev-parse main)" = "${fourth_head}" ] && [ "$(git -C "${root}/play" rev-parse HEAD)" = "${fourth_head}" ] &&
+  pass "main and Play are at the fourth task though the push failed" || fail "main and Play after a failed push"
+rm "${root}/origin.git/hooks/pre-receive"
+run_land "${root}/fourth"
+expect 0 "pushed main to origin" "a rerun pushes"
+[ "$(heads)" = "${fourth_head} ${fourth_head}" ] && pass "origin has the fourth task" || fail "origin has the fourth task"
 
 if [ "${failures}" -gt 0 ]; then
   echo "test_land: ${failures} failed"

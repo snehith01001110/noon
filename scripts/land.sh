@@ -7,19 +7,22 @@
 #   scripts/land.sh --dry-run  # the same checks; prints the plan and changes nothing
 #
 # It refuses, with the reason and exit 1, when the workspace is on `main`, isn't on a
-# branch or has uncommitted changes; when its branch doesn't contain `main` (take `main`
-# first: a conflict needs judgement, so it never merges for you); when the main checkout
-# (the repository's first worktree) isn't clean and on `main`; when the static checks
-# (`scripts/verify.sh static`, of the tree being landed) fail; or when the Sparkle key is
-# tracked. Then it fast-forwards `main` in the main checkout, pushes it to `origin`,
-# deletes the task branch's copy on `origin` if there is one, and moves the Play folder
-# (CLAUDE.md; `ATLAS_LAND_PLAY`, default ~/Developer/atlas-play) to `main` when its status
-# is clean. A Play folder with changes is never stashed or overwritten: it is reported,
-# and the exit status is 3 (landed and pushed, Play not updated).
+# branch or has uncommitted changes; when its branch doesn't contain `main`, or
+# `origin`'s `main` (fetched first; take it first: a conflict needs judgement, so it
+# never merges for you); when the main checkout (the repository's first worktree) isn't
+# clean and on `main`; when the static checks (`scripts/verify.sh static`, of the tree
+# being landed) fail; or when any commit it would push touches the Sparkle key. Then it
+# fast-forwards `main` in the main checkout to the very commit it checked, pushes it to
+# `origin`, deletes the task branch's copy on `origin` when that copy is contained in
+# what landed (one holding other commits stays, and is named), and moves the Play folder
+# (CLAUDE.md; `ATLAS_LAND_PLAY`, default ~/Developer/atlas-play) to `main` when its
+# status is clean. A Play folder with changes is never stashed or overwritten.
 #
-# Running it again after a failed push or a blocked Play finishes what is left. It
-# doesn't replace the affected suites, the private Debug build or the fresh review, and
-# it makes no release.
+# Exit status: 0 landed, pushed and Play updated; 1 refused, nothing changed; 3 landed
+# and pushed, Play not updated (the line says why); 4 landed locally, the push failed
+# (Play updated if it could be). Running it again finishes what is left. It doesn't
+# replace the affected suites, the private Debug build or the fresh review, and it makes
+# no release.
 set -euo pipefail
 
 target=main
@@ -27,7 +30,7 @@ dry_run=0
 for argument in "$@"; do
   case "${argument}" in
     --dry-run) dry_run=1 ;;
-    -h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "usage: scripts/land.sh [--dry-run]" >&2; exit 2 ;;
   esac
 done
@@ -46,7 +49,7 @@ git rev-parse --verify --quiet "refs/heads/${target}^{commit}" >/dev/null ||
   refuse "the repository has no ${target} branch"
 
 if [ -n "$(git status --porcelain)" ]; then
-  git status --short | head -10 >&2
+  git status --short | sed -n '1,10p' >&2
   refuse "the workspace has uncommitted changes (above); commit or remove them first"
 fi
 
@@ -59,7 +62,7 @@ main_branch=$(git -C "${main_dir}" symbolic-ref --quiet --short HEAD || true)
 [ "${main_branch}" = "${target}" ] ||
   refuse "the main checkout (${main_dir}) is on ${main_branch:-a detached HEAD}, not ${target}"
 if [ -n "$(git -C "${main_dir}" status --porcelain)" ]; then
-  git -C "${main_dir}" status --short | head -10 >&2
+  git -C "${main_dir}" status --short | sed -n '1,10p' >&2
   refuse "the main checkout (${main_dir}) has changes (above); they aren't yours to move"
 fi
 
@@ -68,8 +71,23 @@ main_commit=$(git rev-parse "refs/heads/${target}")
 git merge-base --is-ancestor "${main_commit}" "${head}" ||
   refuse "${branch} doesn't contain ${target} ($(git rev-list --count "${head}..${main_commit}") commits behind); take ${target} first: git merge ${target}, then the checks again"
 
-if git cat-file -e "${head}:noon-sparkle-key.txt" 2>/dev/null; then
-  refuse "noon-sparkle-key.txt is committed in ${branch}; remove it from the history before anything is pushed"
+has_origin=0
+if git remote get-url origin >/dev/null 2>&1; then has_origin=1; fi
+if [ "${has_origin}" = 1 ]; then
+  # What the push will be compared with: origin's main as it is now.
+  git fetch --quiet origin "+refs/heads/${target}:refs/remotes/origin/${target}" ||
+    refuse "couldn't fetch origin's ${target} (above); landing needs to know it"
+  origin_commit=$(git rev-parse "refs/remotes/origin/${target}")
+  git merge-base --is-ancestor "${origin_commit}" "${head}" ||
+    refuse "origin's ${target} has commits ${branch} doesn't ($(git rev-list --count "${head}..${origin_commit}")); take them into ${target} in ${main_dir} (git pull --ff-only, or a merge if it diverged), then git merge ${target} here and the checks again"
+fi
+
+# Every commit the push would carry, not only the tip (a key added and removed again):
+# those origin's main lacks (with no origin, those main lacks).
+pushed_from="${main_commit}"
+if [ "${has_origin}" = 1 ]; then pushed_from="${origin_commit}"; fi
+if [ -n "$(git rev-list -n 1 "${head}" --not "${pushed_from}" -- ':(glob)**/noon-sparkle-key.txt')" ]; then
+  refuse "a commit of ${branch} not yet in ${target} adds or changes noon-sparkle-key.txt; remove it from the branch's history before anything is pushed"
 fi
 
 [ -x scripts/verify.sh ] || refuse "no scripts/verify.sh in this tree to run the static checks"
@@ -86,8 +104,6 @@ if [ "${head}" = "${main_commit}" ]; then
 else
   merge_plan="fast-forward ${target} in ${main_dir}: ${main_commit:0:8} → ${head:0:8} ($(git rev-list --count "${main_commit}..${head}") commits of ${branch})"
 fi
-has_origin=0
-if git remote get-url origin >/dev/null 2>&1; then has_origin=1; fi
 play="${ATLAS_LAND_PLAY:-${HOME}/Developer/atlas-play}"
 
 if [ "${dry_run}" = 1 ]; then
@@ -103,46 +119,71 @@ if [ "${dry_run}" = 1 ]; then
 fi
 
 if [ "${head}" != "${main_commit}" ]; then
-  git -C "${main_dir}" merge --ff-only --quiet "${branch}" ||
+  # The very commit checked above: one committed meanwhile isn't landed unchecked.
+  [ "$(git -C "${main_dir}" symbolic-ref --quiet --short HEAD || true)" = "${target}" ] ||
+    refuse "the main checkout left ${target} meanwhile; nothing was changed"
+  git -C "${main_dir}" merge --ff-only --quiet "${head}" ||
     refuse "the fast-forward failed (did ${target} move meanwhile?); take ${target} again and rerun"
 fi
 [ "$(git rev-parse "refs/heads/${target}")" = "${head}" ] ||
   refuse "${target} isn't at ${branch} after the fast-forward; look at ${main_dir}"
 say "${merge_plan}: done"
 
+pushed=1
 if [ "${has_origin}" = 1 ]; then
-  git -C "${main_dir}" push --quiet origin "${target}" ||
-    refuse "landed in ${target} locally, but pushing it to origin failed (above); rerun to push"
-  say "pushed ${target} to origin"
-  if git ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then
-    git push --quiet origin --delete "${branch}" ||
-      refuse "landed and pushed, but deleting origin's ${branch} failed (above)"
-    say "deleted origin's ${branch}"
+  if git -C "${main_dir}" push --quiet origin "${target}"; then
+    say "pushed ${target} to origin"
+    # Origin's copy of the task branch goes only when what landed contains it.
+    set +e
+    remote=$(git ls-remote --exit-code --heads origin "refs/heads/${branch}")
+    listed=$?
+    set -e
+    remote=${remote%%[[:space:]]*}
+    if [ "${listed}" = 0 ] && [ -n "${remote}" ]; then
+      if git merge-base --is-ancestor "${remote}" "${head}" 2>/dev/null; then
+        if git push --quiet --force-with-lease="refs/heads/${branch}:${remote}" origin --delete "${branch}"; then
+          say "deleted origin's ${branch}"
+        else
+          say "origin's ${branch} wasn't deleted (above); delete it by hand once you've looked"
+        fi
+      else
+        say "origin's ${branch} has commits that didn't land (${remote:0:8}); it was kept: look at it"
+      fi
+    elif [ "${listed}" != 2 ]; then
+      say "couldn't ask origin for ${branch} (above); its copy, if any, was kept"
+    fi
+  else
+    pushed=0
+    echo "land: landed in ${target} locally, but pushing it to origin failed (above); rerun to push" >&2
   fi
 else
   say "no origin: nothing pushed"
 fi
+# 4 when the push failed, whatever Play's outcome; else Play's.
+finish() { if [ "${pushed}" = 0 ]; then exit 4; fi; exit "$1"; }
 
 if [ ! -d "${play}" ]; then
   say "no Play folder at ${play}: skipped"
-  exit 0
+  finish 0
 fi
 play_status=$(git -C "${play}" status --porcelain 2>&1) || {
   echo "${play_status}" >&2
   echo "land: Play NOT updated: ${play} isn't a readable checkout (above)" >&2
-  exit 3
+  finish 3
 }
 if [ -n "${play_status}" ]; then
-  echo "${play_status}" | head -10 >&2
+  echo "${play_status}" | sed -n '1,10p' >&2
   echo "land: Play NOT updated: ${play} has changes (above); they were left alone. Tell the user what blocks Play." >&2
-  exit 3
+  finish 3
 fi
 git -C "${play}" checkout --quiet --detach "${target}" || {
   echo "land: Play NOT updated: the checkout of ${target} in ${play} failed (above)" >&2
-  exit 3
+  finish 3
 }
-[ "$(git -C "${play}" rev-parse HEAD)" = "${head}" ] || {
+now=$(git rev-parse "refs/heads/${target}")
+[ "$(git -C "${play}" rev-parse HEAD)" = "${now}" ] || {
   echo "land: Play NOT updated: ${play} isn't at ${target} after the checkout" >&2
-  exit 3
+  finish 3
 }
-say "Play (${play}) now builds ${target} at ${head:0:8}"
+say "Play (${play}) now builds ${target} at ${now:0:8}"
+finish 0
