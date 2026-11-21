@@ -220,7 +220,7 @@ struct AtlasWorkspaceCommands: Commands {
             Divider()
             Button("Attention Inbox") { actions?.showAttention() }
                 .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(actions == nil)
-            Button("All Tasks…") { actions?.showTasks() }
+            Button("All Agents…") { actions?.showTasks() }
                 .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(actions == nil)
         }
         CommandGroup(after: .textEditing) {

@@ -138,7 +138,7 @@ struct ContentView: View {
         } message: { Text(AtlasIssue(store.runtimeError ?? "").message) }
         .alert("Remove from Noon", isPresented: Binding(get: { projectRemoval != nil }, set: { if !$0 { projectRemoval = nil } }), presenting: projectRemoval) { project in
             if removalBlockReason(project) != nil {
-                Button("Show Tasks") { showProjectTasks(project) }
+                Button("Show Agents") { showProjectTasks(project) }
                 Button("OK", role: .cancel) { }
             } else {
                 Button("Remove", role: .destructive) { store.removeProject(project) }
@@ -226,7 +226,7 @@ struct ContentView: View {
             Button { store.showAttention.toggle() } label: {
                 AtlasToolbarLabel(title: store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge", reserving: "Attention (99)")
                     .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
-            }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Tasks that need you")
+            }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Agents that need you")
             Menu {
                 Button("Add Project…") { store.addProject() }
                 Button("Refresh Maps") {
@@ -267,16 +267,16 @@ struct ContentView: View {
     private var explorerRail: some View { ExplorerRail(realProjects: realProjects) }
     private var agentsRail: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
-            // The tab already says Tasks, and New Task is in the toolbar and the box below.
-            TextField("Search tasks", text: $agentQuery)
+            // The tab already says Agents, and New Task is in the toolbar and the box below.
+            TextField("Search agents", text: $agentQuery)
                 .textFieldStyle(.roundedBorder).padding(.horizontal, AtlasTheme.Space.l)
             if let project = taskProject {
                 HStack {
                     Label(project.name, systemImage: "folder").lineLimit(1)
                     Spacer()
                     Button { agentProjectID = nil } label: { Image(systemName: "xmark.circle.fill").frame(width: 24, height: 24).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).help("Show tasks from all projects")
-                        .accessibilityLabel("Show tasks from all projects")
+                        .buttonStyle(.plain).help("Show agents from all projects")
+                        .accessibilityLabel("Show agents from all projects")
                 }.font(.caption).padding(.horizontal, AtlasTheme.Space.l)
             }
             if let error = store.agentIdentityError {
@@ -324,7 +324,7 @@ struct ContentView: View {
                         TaskListWelcome(hasProjects: !realProjects.isEmpty, suggest: { composerText.text = $0; composerText.focusRequest += 1 })
                     }
                     if !agentQuery.isEmpty && drafts.isEmpty && matchingTasks(order.all).isEmpty {
-                        EmptyState(title: "No matching tasks.", compact: true)
+                        EmptyState(title: "No matching agents.", compact: true)
                     }
                 }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.l)
             }.guideAnchor(.taskList)

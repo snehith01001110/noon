@@ -3,7 +3,7 @@ import AtlasCore
 import Combine
 import Foundation
 
-/// SP4a: the Tasks list's rows. Each row draws a `TaskRowModel` the store refreshes from
+/// SP4a: the Agents list's rows. Each row draws a `TaskRowModel` the store refreshes from
 /// what it holds (`taskRowContent`); the list orders task IDs once per change of the
 /// sessions (`WorkspaceModel.taskOrder`).
 @MainActor extension AtlasStore {
@@ -63,9 +63,10 @@ import Foundation
         guard let session = listedSession(id), !session.isArchived else { return nil }
         let note = coordinationNote(session)
         let mergeFirst = mergeFirstLine(session)
+        let changes = reviews(forSession: id).snapshot(sessionID: id).changes
         var content = TaskRowContent.make(
             session: session, agent: agent(id), project: projectName(for: session), selected: selectedLiveSessionID == id,
-            busy: isBusy(session), activity: agentBoard.activity[id], changed: reviews(forSession: id).snapshot(sessionID: id).changes?.listedCount,
+            busy: isBusy(session), activity: agentBoard.activity[id], changed: changes?.listedCount,
             told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
             coordination: TaskRowContent.withMergeFirst(mergeFirst, note.lines(names: agentNames), warns: note.warns),
             coordinationWarns: note.warns,
@@ -75,12 +76,13 @@ import Foundation
             hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 },
             whereabouts: session.state.isActive ? agentWhereLine(session) : nil,
             starting: session.state == .preparing ? TaskStartText.phrase(starting: agentBoard.starting[id], queued: agentBoard.queued.contains(id),
-                                                                          provider: session.provider) : nil)
+                                                                          provider: session.provider) : nil,
+            git: TaskRowGit(changes))
         // PL10: Commit and Merge… while the agent isn't working and there is work to merge.
         content.canMerge = canOfferMergeFlow(session)
         // PL12.
         content.canPush = connection(forSession: id)?.branchPushAvailable == true && !CommitPlan.blockedByAgent(session)
-            && ((reviews(forSession: id).snapshot(sessionID: id).changes?.ahead ?? 0) > 0 || session.pushTarget != nil)
+            && ((changes?.ahead ?? 0) > 0 || session.pushTarget != nil)
         if let status = mergeFlows.branchStatuses[id], status.contained == true, let base = status.base {
             content.landed = "Its changes are in \(base)"
         }

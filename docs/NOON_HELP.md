@@ -67,7 +67,7 @@ npm, nvm, Volta and bun folders.
    one adds the whole repository, and Noon says which); a folder without Git,
    or a repository with no commits yet, gets "Set up version control" first
    (below).
-2. **Start a task:** type your instructions in the New Task box in the Tasks
+2. **Start a task:** type your instructions in the New Task box in the Agents
    list and press Return, or use New Task (⌘N) for more options. Choose
    Claude Code or Codex in the agent menu; Noon remembers your choice. You
    can also pick systems from the map as context for the agent. Instructions
@@ -276,15 +276,21 @@ up, and does nothing until you click **Set Up and Add**:
   a cleanup is using the repository), **Checking out**, **Preparing its other
   projects**, then **Starting Claude Code** (or Codex). Help → Troubleshooting → Save Performance
   Report… includes how long each of your last starts took, phase by phase.
-- **The Tasks list** shows your tasks in four sections, each with a count:
+- **The Agents list** (the sidebar's second tab) shows your tasks, each led
+  by its agent, in four sections, each with a count:
   **Needs you** (an agent waiting for an answer or an approval), **Working**,
   **Finished**, and **Merged** (tasks whose work is merged, folded until you
   open it), then your saved drafts. A task and its agent go by one name,
   with the agent's colour on the row's edge: the name you gave it, else the
   title its agent gave the conversation, else your instruction's first
   line. Under it, what the task is doing or waiting for ("Waiting for you",
-  "Needs approval", "Edited server.rs in Runtime", "Finished 4 min ago · 6
-  files"), then its project and agent kind. **Rename…** (the row's context
+  "Needs approval", "Edited server.rs in Runtime", "Finished 4 min ago"),
+  then its agent kind and project, and on the right its Git work: lines
+  added and removed (**+42 −8**), files changed, and commits ahead of (**↑**)
+  and behind (**↓**) the branch it merges into; point at them for the
+  sentence. A line follows only when there is something to know: where its
+  changes meet another task's, that it works outside its workspace, or that
+  it merged. **Rename…** (the row's context
   menu, the task's actions menu, the agent's menu on the map, or a click on
   the name at the top of the task) gives it your own name; leave it empty
   to go back. The map, the Attention list and notifications use the same
@@ -375,7 +381,7 @@ other's, merge that one first: the API before the app that calls it.
   row's bar breathes; a task with news gets an amber dot.
 - **Bold:** working agents' glows are wider, and a task whose agent finished,
   waits for an answer or an approval, or failed stays lit in its agent's colour
-  in the Tasks list until you open it.
+  in the Agents list until you open it.
 - **Loud:** a working agent's token is drawn huge on the map, and the row of a
   task whose agent finished, waits for you or failed flashes in its agent's
   colour until you open it (steady with Reduce Motion).
@@ -408,7 +414,7 @@ without hooks can report process exits, but not response completion or input.
   closes one. Files with the same name show the folder that tells them
   apart; point at a tab for its full path and task or project. Open tabs
   come back when you open Noon again.
-- **The Explorer** (the sidebar's third tab, beside Projects and Tasks)
+- **The Explorer** (the sidebar's third tab, beside Projects and Agents)
   shows files without starting a task: your project's own folder (with All
   projects, one section per project), then the workspace of each running
   task and of the selected task, named after its agent in its color. Click
@@ -885,8 +891,9 @@ and what it says when a map is partial.
   turn off Noon → Settings… → General → "Let agents see other tasks"; the
   notes are given either way. What Noon told an agent, and what it asked,
   shows on its card on the map and in the task's Coordination popover
-  ("Recently, Noon and the agent"); the task's row says "Noon told it 3×
-  recently". Both show what Noon still holds of the recent activity of all
+  ("Recently, Noon and the agent"); pointing at the task's row says how often
+  ("Noon told this agent about other agents' work 3 times recently"). Both
+  show what Noon still holds of the recent activity of all
   tasks, so an old note drops out on a busy project.
   A task that also works in other projects is told where each copy is and
   where its original is, hears about the other tasks in each of those

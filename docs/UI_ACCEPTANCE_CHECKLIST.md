@@ -188,6 +188,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Tasks welcome:** with a project and no tasks, the text says a task's
   workspace is a fresh checkout without uncommitted edits or ignored files,
   and fits the sidebar at its default and narrowest widths.
+- [ ] **The Agents list (November 20, pending):** the sidebar's tab reads
+  "Agents N" and its search "Search agents"; each row has room around it: the
+  name (up to two lines), what it is doing, then the agent and project on the
+  left and its Git work on the right (+added −removed in green and red, files,
+  ↑ commits ahead and ↓ behind its branch); pointing at the figures says them
+  in a sentence. No text is cut at the default sidebar; at the narrowest the
+  file count goes first, then the figures move under the agent. A line about
+  another task's overlap wraps instead of being cut. "Noon told it N×" is gone
+  from the row (its sentence is in the row's tooltip). Say if the row should be
+  smaller, or a figure should go or come back.
 - [ ] **One name for a task and its agent (November 19, pending):** no row,
   token, card, header, list or notification says "Agent N" or shows a number;
   the name is the title the agent gives its conversation (the instruction's
@@ -1341,7 +1351,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   task has no noon tools and still gets the notes. The agent's card and the
   task's Coordination popover list "Recently, Noon and the agent" (the
   newest five: "Told the agent: …", "Asked Noon about session.rs"), and the
-  task's row reads "Noon told it 3× recently".
+  pointing at the task's row says "Noon told this agent about other agents'
+  work 3 times recently" (the row itself no longer shows the count).
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

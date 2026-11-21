@@ -17,7 +17,45 @@ func agentStatus(_ session: SessionRecord, busy: Bool = false) -> (text: String,
     return (session.statusLabel, AtlasTheme.muted)
 }
 
-/// SP4a: everything a Tasks row draws, built once when its inputs change (not per
+/// What a row says about its task's Git work: lines added and removed, files changed,
+/// and commits ahead of and behind the branch it merges into (`git status`'s counts).
+struct TaskRowGit: Equatable {
+    var files = 0
+    var added = 0, removed = 0
+    var ahead = 0, behind = 0
+    /// The branch it merges into ("main"), when the runtime reported one.
+    var target: String?
+
+    /// From a Changes result: the files its Changes tab lists and their lines, and the
+    /// branch's counts.
+    init(_ changes: WorkspaceChanges?) {
+        guard let changes else { return }
+        files = changes.listedCount
+        var seen = Set<String>()
+        for file in changes.sections.flatMap(\.files) where seen.insert(file.id).inserted {
+            added += file.additions ?? 0; removed += file.deletions ?? 0
+        }
+        ahead = changes.ahead ?? 0; behind = changes.behind ?? 0
+        target = changes.targetName
+    }
+    init(files: Int, added: Int = 0, removed: Int = 0, ahead: Int = 0, behind: Int = 0, target: String? = nil) {
+        self.files = files; self.added = added; self.removed = removed
+        self.ahead = ahead; self.behind = behind; self.target = target
+    }
+    var isEmpty: Bool { files == 0 && ahead == 0 && behind == 0 }
+
+    /// "2 files changed, 42 lines added, 8 removed, 1 commit ahead of main".
+    var spoken: String {
+        var parts: [String] = []
+        if files > 0 { parts.append(Plural.count(files, "file") + " changed") }
+        if added > 0 || removed > 0 { parts.append("\(Plural.count(added, "line")) added, \(removed) removed") }
+        if ahead > 0 { parts.append(Plural.count(ahead, "commit") + " ahead" + (target.map { " of \($0)" } ?? "")) }
+        if behind > 0 { parts.append(Plural.count(behind, "commit") + " behind" + (target.map { " \($0)" } ?? "")) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// SP4a: everything an Agents row draws, built once when its inputs change (not per
 /// pass), so a row compares one value and redraws only when it changed.
 struct TaskRowContent: Equatable {
     var id: String
@@ -46,14 +84,18 @@ struct TaskRowContent: Equatable {
     /// PL7: an ended task's word ("Finished") and when it ended (Unix ms), so its
     /// state line reads "Finished 4 min ago · 6 files" on the 30 s tick.
     var endedAt: Int64?
-    var endedFiles: Int?
     /// What it is doing while it works (or runs unobserved), else its state.
     var line = ""
     var lineColor = AtlasTheme.muted
     var project = ""
     var hostAlias: String?
-    /// The meta line's parts after the project: provider, changed files, Noon's notes.
+    /// The footer's parts after the project: the computer, the agent, "also in" projects.
     var metaParts: [String] = []
+    /// The footer's Git side: lines, files, commits ahead and behind.
+    var git = TaskRowGit(files: 0)
+    /// How often Noon told its agent about the other agents' work recently (AC5); said
+    /// in the help and to VoiceOver, not on the row.
+    var told = 0
     /// N10: when it last worked in another checkout of its repository (Unix ms).
     var outsideAt: Int64?
     /// XP5: where its agent is when not in its own workspace, and whether that warns.
@@ -80,7 +122,7 @@ struct TaskRowContent: Equatable {
     static func make(session: SessionRecord, agent: AgentIdentity?, project: String, selected: Bool, busy: Bool,
                      activity mapActivity: String?, changed: Int?, told: Int, outside: SessionOutside?,
                      coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, canRename: Bool = false, hostAlias: String? = nil,
-                     whereabouts: (text: String, warns: Bool)? = nil, starting: String? = nil) -> TaskRowContent {
+                     whereabouts: (text: String, warns: Bool)? = nil, starting: String? = nil, git: TaskRowGit? = nil) -> TaskRowContent {
         // PL1: a starting task says what it waits for (TaskStartText).
         var status = agentStatus(session, busy: busy)
         if session.state == .preparing, let starting { status = (text: starting, color: AtlasTheme.muted) }
@@ -96,19 +138,16 @@ struct TaskRowContent: Equatable {
         content.attention = session.attention; content.calls = callsYou(session); content.isActive = session.state.isActive
         content.onMap = session.state.isActive || session.attention || selected
         content.canRemove = canRemove; content.canRename = canRename
-        if !session.state.isActive {
-            content.endedAt = session.endedAt
-            content.endedFiles = changed.flatMap { $0 > 0 ? $0 : nil }
-        }
+        if !session.state.isActive { content.endedAt = session.endedAt }
+        // The Changes tab's count wins over the lines' own files (they agree but for a result in flight).
+        var git = git ?? TaskRowGit(files: 0)
+        if let changed { git.files = changed }
+        content.git = git; content.told = told
         content.line = activity ?? status.text
         content.lineColor = activity == nil ? status.color : AtlasTheme.muted
         content.project = project; content.hostAlias = hostAlias
-        // AC5 review: the app keeps the newest 512 records of every task, so this is a
-        // recent count, and says so.
-        // An ended task's changed files are on its state line.
-        content.metaParts = (hostAlias.map { ["on " + $0] } ?? []) + [session.provider]
-            + (session.state.isActive ? (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? []) : [])
-            + (told > 0 ? ["Noon told it \(told)× recently"] : [])
+        // The changed files are on the footer's Git side.
+        content.metaParts = [session.provider] + (hostAlias.map { ["on " + $0] } ?? [])
         content.outsideAt = outside?.at
         content.whereabouts = whereabouts?.text; content.whereaboutsWarns = whereabouts?.warns ?? false
         if let first = coordination.first {
@@ -116,11 +155,14 @@ struct TaskRowContent: Equatable {
         }
         content.coordinationWarns = coordinationWarns
         content.integrated = integrated.map { "Merged into \($0.joined(separator: ", "))" }
-        content.help = ([session.headline, "\(project) · \(session.provider) · \(status.text)"] + statusHelp + coordination)
+        // AC5 review: the app keeps the newest 512 records of every task, so this is a
+        // recent count, and says so.
+        let toldLine = told > 0 ? TaskRowContent.toldLine(told) : nil
+        content.help = ([session.headline, "\(project) · \(session.provider) · \(status.text)"] + [git.spoken].filter { !$0.isEmpty }
+                        + statusHelp + coordination + (toldLine.map { [$0] } ?? []))
             .joined(separator: "\n")
         let spoken = [session.headline, hostAlias.map { "on " + $0 }, session.attention ? "new" : nil, activity ?? status.text, project, session.provider,
-                      changed.map { Plural.count($0, "file") + " changed" },
-                      told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil].compactMap { $0 }
+                      git.spoken.isEmpty ? nil : git.spoken, toldLine].compactMap { $0 }
         content.accessibilityLabel = ([spoken.joined(separator: ", ")] + statusHelp + coordination).joined(separator: ", ")
         content.projectID = session.projectID; content.workspace = session.workspace; content.branch = session.branch
         return content
@@ -136,21 +178,30 @@ struct TaskRowContent: Equatable {
         return session.error != nil || ["review", "approval", "input", "error"].contains(session.agentState ?? "")
     }
 
-    /// "atlas · Claude Code · 3 files changed"; the project only when several are
-    /// listed; "working outside its workspace" while that is recent (UI5: the row
-    /// redraws this line every 30 s).
-    func meta(showsProject: Bool, now: Date) -> String {
-        let outside = outsideAt.map { SessionOutside(reads: 0, searches: 0, edits: 0, at: $0).isRecent(now: Int64(now.timeIntervalSince1970 * 1000)) } == true
-        let place = whereabouts.map { [$0] } ?? (outside ? ["working outside its workspace"] : [])
-        return ((showsProject ? [project] : []) + metaParts + place).joined(separator: " · ")
+    /// AC5, said in words: what the count is of.
+    static func toldLine(_ told: Int) -> String {
+        "Noon told this agent about other agents’ work \(told) \(told == 1 ? "time" : "times") recently."
     }
 
-    /// PL7: the second line: what it is doing or waiting for, or "Finished 4 min ago ·
-    /// 6 files" once it ended.
+    /// The footer's left side: "Claude Code · atlas", the project only when several are
+    /// listed.
+    func meta(showsProject: Bool) -> String {
+        (metaParts.prefix(1) + (showsProject ? [project] : []) + metaParts.dropFirst()).joined(separator: " · ")
+    }
+
+    /// Where its agent works when that isn't its own workspace: "working outside its
+    /// workspace" while that is recent (UI5: redrawn every 30 s), or XP5's line.
+    func place(now: Date) -> String? {
+        if let whereabouts { return whereabouts }
+        let outside = outsideAt.map { SessionOutside(reads: 0, searches: 0, edits: 0, at: $0).isRecent(now: Int64(now.timeIntervalSince1970 * 1000)) } == true
+        return outside ? "Working outside its workspace" : nil
+    }
+
+    /// PL7: the second line: what it is doing or waiting for, or "Finished 4 min ago"
+    /// once it ended (its files are on the footer).
     func stateLine(now: Date) -> String {
         guard isActive == false else { return line }
-        let when = endedAt.map { " " + RepositoryText.relative(milliseconds: $0, now: now) } ?? ""
-        return ([line + when] + (endedFiles.map { [Plural.count($0, "file")] } ?? [])).joined(separator: " · ")
+        return line + (endedAt.map { " " + RepositoryText.relative(milliseconds: $0, now: now) } ?? "")
     }
 }
 

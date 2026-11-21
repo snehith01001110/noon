@@ -45,7 +45,7 @@ public struct AgentLaunchAttempt: Sendable {
     }
     public func retryMode(for mode: AgentLaunchMode?) throws -> AgentLaunchMode {
         guard mode == requested || mode == selected else {
-            throw RuntimeFailure("This task was already started with different settings. Open it from Tasks.", code: "pending")
+            throw RuntimeFailure("This task was already started with different settings. Open it from Agents.", code: "pending")
         }
         return selected
     }

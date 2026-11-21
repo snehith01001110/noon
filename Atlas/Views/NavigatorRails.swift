@@ -309,7 +309,7 @@ struct ProjectRail: View {
         }
         Button("New Task…", systemImage: "plus") { store.beginTask(projectID: id) }
             .disabled(store.connection(forProject: id)?.ready != true)
-        Button("Show Tasks", systemImage: "terminal") { showProjectTasks(project) }
+        Button("Show Agents", systemImage: "terminal") { showProjectTasks(project) }
         Button("Show Repository", systemImage: "arrow.triangle.branch") { store.workspace.showProject(id, tab: .repository) }
             .disabled(!store.inspections(forProject: id).repositoryAvailable || store.connection(forProject: id)?.ready != true)
         Button("Reveal in Explorer", systemImage: "sidebar.left") { store.workspace.revealInExplorer(root: .project(id)) }

@@ -417,7 +417,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 if let launchKey {
                     guard !launchRequests.values.contains(launchKey) else {
-                        continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Tasks when ready.", code: "pending")); return
+                        continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Agents when ready.", code: "pending")); return
                     }
                     guard launchRequests.count < 2 else {
                         continuation.resume(throwing: RuntimeFailure("Two tasks are still starting. Wait for them, then start another.")); return
@@ -520,7 +520,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if admittedInspection {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if launchKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Agents when ready.", code: "local_timeout"))
                     } else if pollKey != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))  // user-text: internal
                     } else if gitWriteSession != nil {

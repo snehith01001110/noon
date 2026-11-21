@@ -6,7 +6,7 @@ import Testing
     let busy = AtlasIssue("Runtime request 'session.stop' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.")
     #expect(busy.message.contains("busy") && busy.message.contains("will finish"))
     // A launch's own message is already plain, and the launch can still fail.
-    let launch = "Starting the task is taking longer than expected. It will appear in Tasks when ready."
+    let launch = "Starting the task is taking longer than expected. It will appear in Agents when ready."
     #expect(AtlasIssue(launch).message == launch)
     // A refused request was never sent, so it must not promise to finish.
     let refused = AtlasIssue("Too many pending runtime requests").message

@@ -4,7 +4,7 @@ import Combine
 import Observation
 import SwiftUI
 
-// SP4a: the Tasks list off screen (its window at −20000, −20000, never ordered front).
+// SP4a: the Agents list off screen (its window at −20000, −20000, never ordered front).
 // A parent standing in for ContentView observes a store-like model, as the window still
 // does while the store forwards its sub-models (SP4b removes that), and counts
 // `body.ContentView`; the list counts `body.TaskList`; each row counts its own passes.
@@ -58,6 +58,30 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
         try check(row.calls == want, "row.calls, \(name): \(row.calls) (want \(want))")
     }
     print("calls for you: \(cases.filter(\.2).count) unseen stops call, \(cases.filter { !$0.2 }.count) other states don't")
+}
+
+/// The Agents row's footer: the agent and project on the left, the Git work on the
+/// right, Noon's notes said in words (help, VoiceOver) and never on the row.
+@MainActor private func checkFooter() throws {
+    let working = task("a", state: .running, agentState: "working", created: 0)
+    let git = TaskRowGit(files: 9, added: 42, removed: 8, ahead: 1, behind: 2, target: "main")
+    let row = TaskRowContent.make(session: working, agent: nil, project: "atlas", selected: false, busy: false, activity: nil,
+                                  changed: 2, told: 3, outside: nil, coordination: [], coordinationWarns: false,
+                                  integrated: nil, canRemove: true, git: git)
+    try check(row.git.files == 2, "the Changes tab's count wins: \(row.git.files)")
+    try check(row.meta(showsProject: false) == "Claude Code" && row.meta(showsProject: true) == "Claude Code · atlas",
+              "footer: \(row.meta(showsProject: true))")
+    try check(row.git.spoken == "2 files changed, 42 lines added, 8 removed, 1 commit ahead of main, 2 commits behind main",
+              "git said: \(row.git.spoken)")
+    let told = "Noon told this agent about other agents’ work 3 times recently."
+    try check(row.help.contains(told) && row.accessibilityLabel.contains(told) && !row.meta(showsProject: true).contains("told"),
+              "Noon's notes in the help and VoiceOver only")
+    try check(TaskRowGit(files: 0).isEmpty && TaskRowGit(nil).isEmpty, "no Git work, no badge")
+    let ended = TaskRowContent.make(session: task("b", state: .exited, agentState: nil, created: 0), agent: nil, project: "atlas",
+                                    selected: false, busy: false, activity: nil, changed: 6, told: 0, outside: nil, coordination: [],
+                                    coordinationWarns: false, integrated: nil, canRemove: true)
+    try check(ended.stateLine(now: Date()) == "Finished" && ended.git.files == 6, "an ended row: \(ended.stateLine(now: Date()))")
+    print("footer: \(row.meta(showsProject: true)) | \(row.git.spoken); told only in help and VoiceOver")
 }
 
 /// The store's stand-in: what a snapshot, a Changes result and the selection publish.
@@ -178,6 +202,7 @@ private func sessions(replacing id: String? = nil, with record: SessionRecord? =
 
 @MainActor private func run() throws {
     try checkCallsYou()
+    try checkFooter()
     let fixture = Fixture(sessions: sessions())
     let host = fixture.host, rows = fixture.rows
     // Lazy: only the rows in view were made and reported shown (decision 5's input).
@@ -219,7 +244,7 @@ private func sessions(replacing id: String? = nil, with record: SessionRecord? =
     pump(host)
     after = Passes(rows)
     changed = after.rowsChanged(since: before)
-    try check(rows.models["t05"]?.content.metaParts.contains("4 files changed") == true, "t05's count shows")
+    try check(rows.models["t05"]?.content.git.files == 4, "t05's count shows")
     try check(changed == ["t05": 1] && after.list == before.list, "rows redrawn by t05's Changes: \(changed), list +\(after.list - before.list)")
     print("Changes result (t05): body.AgentTaskRow +\(after.rows - before.rows) (t05), none for the others, body.TaskList +0")
 

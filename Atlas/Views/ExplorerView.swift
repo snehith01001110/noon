@@ -262,11 +262,11 @@ struct ExplorerView: View {
     }
 }
 
-/// The sidebar's tabs: Projects | Tasks | Explorer (WB2). Titles with icons when they
+/// The sidebar's tabs: Projects | Agents | Explorer (WB2). Titles with icons when they
 /// fit the sidebar, icons alone when they don't (the narrowest sidebar is 200 pt).
 struct NavigatorTabPicker: View {
     let tab: WorkspaceNavigatorTab
-    /// Running tasks, shown on the Tasks tab so the count shows from the others too.
+    /// Running agents, shown on the Agents tab so the count shows from the others too.
     let runningTasks: Int
     let select: @MainActor (WorkspaceNavigatorTab) -> Void
 
@@ -280,14 +280,14 @@ struct NavigatorTabPicker: View {
     private func picker(titles: Bool) -> some View {
         AtlasTabBar(tabs: [
             .init(value: WorkspaceNavigatorTab.projects, title: "Projects", symbol: "folder"),
-            .init(value: .agents, title: runningTasks > 0 ? "Tasks \(runningTasks)" : "Tasks", symbol: "terminal"),
+            .init(value: .agents, title: runningTasks > 0 ? "Agents \(runningTasks)" : "Agents", symbol: "terminal"),
             .init(value: .explorer, title: "Explorer", symbol: "doc.on.doc"),
         ], selection: Binding(get: { tab }, set: select), label: "Sidebar", showsTitles: titles)
         .fixedSize()
     }
 }
 
-/// UI6: the one header the three sidebar rails share (Tasks, Projects, Explorer): its
+/// UI6: the one header the three sidebar rails share (Agents, Projects, Explorer): its
 /// title, then trailing controls, at the same size, inset and height under the tab picker.
 struct RailHeader<Trailing: View>: View {
     /// Empty: no title (the rail's tab already names it), the buttons kept at the right.
