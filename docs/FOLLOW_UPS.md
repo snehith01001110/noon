@@ -49,10 +49,11 @@ map tickets.
   evidence" (the row named).
   1. **Tell running tasks what a merged task changed.** Today a prompt's
      update says only "<name> ended." (`Runtime/src/agents/text.rs`,
-     `delta.ended`). In "Passes Alone, Fails Together" a message of about
-     130 tokens describing the completed change recovered 82 % of runs
-     that otherwise broke each other (row I1; the message was the
-     benchmark's, not an agent's). Noon knows which files a merge changed
+     `delta.ended`). In "Passes Alone, Fails Together" a message describing
+     the completed change recovered 82 % of runs (89 of 108) that
+     otherwise broke each other (row I1; the message was the benchmark's,
+     not an agent's; its "about 130 tokens" is the paper's synthetic tier,
+     not these runs). Noon knows which files a merge changed
      and, from the code graph, which live tasks changed or import them:
      tell those tasks, and only those. This is the research's strongest
      pointer, and it is the one kind of fact Noon's own runs found useful
@@ -71,11 +72,11 @@ map tickets.
      called the tools because the brief asks, which is the one or two
      extra requests a task (+30 to 33 % input on small tasks, row E6). The
      notes already arrive when a contested file is touched.
-  4. **Pairs of different agents.** Cross-agent pairs conflicted about
-     twice as often as same-agent pairs in one preprint (41.7 % against
-     19.8 %, a small cross-agent group; row A3), and Claude Code with Codex
-     was Noon's own worst pairing with facts on (5 of 7). Not enough to
-     act on; worth a row in the next real-agent measurement, and perhaps
+  4. **Pairs of different agents.** Claude Code with Codex was Noon's own
+     worst pairing with facts on (5 of 7). (A preprint's 41.7 % against
+     19.8 % for cross-agent pairs, row A3, was withdrawn by its own
+     authors' later preprint: the blog's fact-check.) Not enough to act
+     on; worth a row in the next real-agent measurement, and perhaps
      a word in the Coordination popover for a mixed pair that shares files.
   5. **Before a task starts.** Tasks started together choose where to edit
      within 5–15 s, before either has changed anything, so no fact about
