@@ -33,6 +33,24 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **A task merged in a terminal is merged for Noon** (OG1, November 21):
+  main moved 11 times on November 20, all by agents' own `git merge`, and
+  Noon's merge journal stayed empty, so no running task heard of a landing
+  and waiting tasks (PA5) could never start. The runtime now watches each
+  project's checked-out branch (ref files each second, a look a minute,
+  one at a time on a worker; `outside_merge.rs`, `server/landed.rs`) and
+  writes a completed `outside:<task>:<commit>` row for each task that
+  landed: one whose commits it made itself arrived (its branch's reflog),
+  not one that only caught up. Labels, merge news, waiting tasks and
+  automatic freeing's days follow. 20 landings recorded each in 0.5–0.6 s
+  (p95 0.63 s, bar 5 s); the released 0.4.3 runtime reads the rows.
+  Checks exit 0: 12 Rust who-landed cases, `test_outside_merge.py` (7),
+  the affected suites two at a time (seven at once timed out waiting for
+  map bases under load; rerun two at a time they pass), clippy, cargo
+  test, a private Debug build (`build/OG1/`). One fresh review: three
+  majors and a lasting failure (a task that only caught up counted, one
+  project starving the rest, PROTOCOL wrong twice, a vanished commit),
+  repaired and confirmed. Opus 5.5 (the sprint's tag; session metadata).
 - **Tasks land with one command** (OG4, November 21): `scripts/land.sh`,
   run in a task's workspace, refuses with the reason unless the branch is
   clean and contains `main` and origin's `main`, the main checkout is clean
@@ -243,12 +261,10 @@ launching it).
 
 1. **The outside Git sprint, OG1–OG7**
    ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md); [Opus 5.5, high+];
-   written November 20 from watching three tasks run here). OG4 is on
-   `main`; OG1 is being implemented (November 21). Two lines of work: OG1
-   → OG2 → OG3 (a merge made in a terminal is merged for Noon; a task that
-   took `main` itself isn't told again; what Git writes isn't an agent's
-   edit), and OG5 → OG6 → OG7 (dialogs that don't hold the window; the
-   code graph forgetting deleted folders; Swift files without project
+   written November 20 from watching three tasks run here). OG4 and OG1
+   are on `main`; OG6 and OG3 are in review (November 21). Left: OG2 (a
+   task that took `main` itself isn't told again; drafted), OG5 (dialogs
+   that don't hold the window) and OG7 (Swift files without project
    entries, once no open task adds one).
 2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
@@ -333,6 +349,11 @@ the Linux host runtimes; a Release build fails without them), and the
 Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
+
+- **Merged in a terminal (OG1), acceptance:** from Play, the checklist's
+  "Merged in a terminal (OG1)" row: land a task with `git merge --ff-only`
+  in the project's folder while another runs; its row reads "Merged into
+  main" within seconds and the other agent is told once.
 
 - **Find in Files (FF1), acceptance:** from Play, the checklist's "Find in
   Files (FF1)" row: ⇧⌘F, typing, the three switches, files to include and
@@ -645,6 +666,14 @@ In the order that unblocks the most:
   word.
 
 ## Known limits
+
+- **Merges made outside Noon (OG1, November 21):** seen only on the branch
+  the project's folder has checked out; a squash or rebase landing isn't
+  recognised (its commits are new); a task whose commits were made on a
+  detached HEAD and then fast-forwarded into its branch, landed by a pull
+  that doesn't name it, isn't either; the branch moving without a task
+  landing (your own commit, others' work pulled) tells running tasks
+  nothing; a look waits while any of Noon's own merges runs.
 
 - **Find in Files (FF1, November 20):** a match never spans lines; files
   over 8 MB, binary files (a NUL byte) and ignored files aren't searched;
