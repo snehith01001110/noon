@@ -174,7 +174,7 @@ the Play checkout without launching it.
    posts"); each is a copy of `tools/post-template.html`.
 4. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
-App files sit at their size limits (N9; `server.rs` is at 3,303 of 3,310
+App files sit at their size limits (N9; `server.rs` is at its 3,310
 lines, `RuntimeClient.swift` at its 1,000): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
 are `F…090`/`B…090` for files and `A…021` for groups and phases), and stage
