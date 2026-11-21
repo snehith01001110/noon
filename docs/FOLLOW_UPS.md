@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From PA4's review (November 20): New Task asks for footprints only if
+  the runtime has them when the sheet opens (one that gains them later
+  isn't asked again); switching between a local and a host project, both
+  with running tasks, releases the old ids on the new connection's
+  coordinator, so those asks stay until the tasks end; the map's scope is
+  rebuilt per owner in the sheet's body (cheap at today's sizes).
+
 - From PA7's review (November 20): an update's news keeps the files of an
   earlier untold update only when the new one starts at its commit within
   30 minutes; a commit by the user between the two updates, or updates

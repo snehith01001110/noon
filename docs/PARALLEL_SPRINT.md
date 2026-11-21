@@ -40,7 +40,11 @@ review per ticket (AGENTS.md). Written by Fable 5.2 (session metadata).
 - PA6 done (`e79e6b65`, review repair `6652f51c`): a finished task that
   running tasks build on says to merge it first, on its row and popover;
   one major repaired and confirmed.
-- PA4, PA5, PA9, PA10: not started.
+- PA4 done (`e68931d4`, review repair `e37893a2`): New Task shows the
+  project's running tasks, the chosen systems a running task is changing
+  and busy hub files; two majors repaired and confirmed, minors in
+  FOLLOW_UPS.md.
+- PA5, PA9, PA10: not started.
 
 ## The problem, in Noon's own numbers
 
