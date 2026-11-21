@@ -70,7 +70,7 @@ import Foundation
 
     func runTask(agent requested: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
                  requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], options: AgentOptions? = nil,
-                 onStarted: (() -> Void)? = nil) {
+                 after: String? = nil, onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
         let projectID = destination.uuidString.lowercased()
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, requested.available else { return }
@@ -128,6 +128,16 @@ import Foundation
                 self.launchCopies[sessionID] = copies
                 start["also"] = .array(zip(copies, also).map { .object(["id": .string($0), "project_id": .string($1)]) })
             }
+            // PA5: kept to start once `after` is merged, instead of now.
+            if let after {
+                _ = try await client.request("session.after.create", params: .object(["start": .object(start), "after": .string(after)]))
+                self.launchIDs[submission] = nil
+                self.launchModes[sessionID] = nil
+                self.launchCopies[sessionID] = nil
+                self.showNewTask = false; self.workspace.showTasks()
+                onStarted?()
+                return
+            }
             let result = try await client.request("session.start", params: .object(start))
             self.launchIDs[submission] = nil
             self.launchModes[sessionID] = nil
@@ -144,6 +154,18 @@ import Foundation
             }
             throw Self.explainingSize(error)
           }
+        }
+    }
+
+    /// PA5: a waiting task started now, or cancelled.
+    func startWaitingNow(_ task: WaitingTask) {
+        perform(.project(task.projectID)) { client in
+            _ = try await client.request("session.after.start", params: .object(["id": .string(task.id)]))
+        }
+    }
+    func cancelWaiting(_ task: WaitingTask) {
+        perform(.project(task.projectID)) { client in
+            _ = try await client.request("session.after.cancel", params: .object(["id": .string(task.id)]))
         }
     }
 }

@@ -38,6 +38,8 @@ struct TaskDraft: Identifiable, Codable, Equatable {
 struct StoreTick: Equatable {
     var projects: [AtlasProject] = [.demo]
     var drafts: [TaskDraft] = []
+    /// PA5: tasks waiting for another to be merged, from every runtime.
+    var waitingTasks: [WaitingTask] = []
     var projectsNeedingConfirmation: Set<UUID> = []
     /// The first snapshot after connecting has loaded the projects; before it, an
     /// empty project list means "not known yet", not "no projects".
@@ -95,6 +97,10 @@ struct StoreTick: Equatable {
     var drafts: [TaskDraft] {
         get { currentTick.drafts }
         set { updateTick { $0.drafts = newValue } }
+    }
+    var waitingTasks: [WaitingTask] {
+        get { currentTick.waitingTasks }
+        set { updateTick { $0.waitingTasks = newValue } }
     }
     var projectsNeedingConfirmation: Set<UUID> {
         get { currentTick.projectsNeedingConfirmation }

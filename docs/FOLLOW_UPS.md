@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From PA5's reviews (November 20): `session.after.create` doesn't check
+  the stored start against `session.start`'s own checks (fields, the title's
+  size, options), so a bad request fails only when it would start (it then
+  stays waiting with the error); a waiting task due at startup can delay
+  the runtime's first reply by up to 5 s while the login environment loads;
+  no notification says a waiting task started (NT1 has no category for it).
+
 - From PA4's review (November 20): New Task asks for footprints only if
   the runtime has them when the sheet opens (one that gains them later
   isn't asked again); switching between a local and a host project, both

@@ -42,6 +42,8 @@ import Foundation
     private(set) var branchPushAvailable = false
     /// PL13: the runtime frees merged workspaces by itself when allowed.
     private(set) var autoFreeAvailable = false
+    /// PA5: a task can wait for another to be merged (`start_after_v1`).
+    private(set) var startAfterAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -85,6 +87,7 @@ import Foundation
                     workspaceUpdateAvailable = capabilities.contains(.string("workspace_update_v1"))
                     branchPushAvailable = capabilities.contains(.string("branch_push_v1"))
                     autoFreeAvailable = capabilities.contains(.string("auto_free_v1"))
+                    startAfterAvailable = capabilities.contains(.string("start_after_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()

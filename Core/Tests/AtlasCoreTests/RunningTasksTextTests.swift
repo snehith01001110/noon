@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AtlasCore
 
@@ -42,5 +43,21 @@ import Testing
         #expect(credited["top"]?.count == 2)
         let marks = RunningTasksText.systemMarks(selected: [(id: "mid", name: "Runtime")], changing: credited)
         #expect(marks == ["Runtime: “A” is changing it"])
+    }
+}
+
+/// PA5: a waiting task from the snapshot, and its row's line.
+@Suite struct WaitingTaskTests {
+    @Test func decodesFromTheSnapshotAndSaysWhatItWaitsFor() throws {
+        let json = #"{"id":"w1","after":"a1","state":"waiting","created_at":1,"start":{"id":"w1","project_id":"p","title":"Add a receipt","provider":"Codex","program":"/bin/codex"}}"#
+        let task = try JSONDecoder().decode(WaitingTask.self, from: Data(json.utf8))
+        #expect(task.title == "Add a receipt" && task.projectID == "p" && task.after == "a1")
+        #expect(task.line(awaitedName: "“Rename”") == "Waiting for “Rename” to be merged")
+        let ended = WaitingTask(id: "w", after: "a", projectID: "p", title: "t", provider: "Codex", state: "waiting",
+                                reason: "The task it waits for ended without being merged. Merge it, or start this one now.", error: nil)
+        #expect(ended.line(awaitedName: "x").hasPrefix("The task it waits for ended"))
+        let failed = WaitingTask(id: "w", after: "a", projectID: "p", title: "t", provider: "Codex", state: "waiting",
+                                 reason: nil, error: "the project has 20 workspaces")
+        #expect(failed.line(awaitedName: "x") == "Couldn’t start: the project has 20 workspaces")
     }
 }

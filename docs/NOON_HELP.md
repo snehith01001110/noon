@@ -560,6 +560,14 @@ Noon opens the task's terminal (resuming an ended agent first) and pastes it
 into the agent's input. Read it there and press Return: Noon never sends it
 for you. It's off while the agent waits for an approval or is working.
 
+**Starting a task after another is merged:** in New Task, Start: "After …
+is merged" keeps the new task waiting (Tasks, under Waiting) until the task
+it names is merged; then it starts by itself on the branch as it is, with
+that task's work in it. Two tasks that touch the same code do much better
+one after the other than side by side. A waiting task never starts by
+surprise: if the task it waits for ends without being merged, it says so
+and keeps waiting; **Start Now** and **Cancel** are always there.
+
 **Pushing a task's branch for a pull request:** **Push Branch…** (in Changes or
 the task's menu) shows the exact command, the commit and the name the branch
 gets on the remote, `noon/<the task's title>-<four characters>` (editable), and

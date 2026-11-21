@@ -19,6 +19,8 @@ struct MergeNoteItem: Equatable, Identifiable {
 struct TaskListView: View, Equatable {
     let order: TaskListOrder
     let mergeNotes: [MergeNoteItem]
+    /// PA5: tasks waiting for another to be merged.
+    var waiting: [WaitingItem] = []
     /// Whether rows name their project (the list shows more than one).
     let showsProject: Bool
     /// Merged tasks show without opening their section (a search).
@@ -28,7 +30,8 @@ struct TaskListView: View, Equatable {
     @State private var mergedOpen = false
 
     nonisolated static func == (a: TaskListView, b: TaskListView) -> Bool {
-        a.order == b.order && a.mergeNotes == b.mergeNotes && a.showsProject == b.showsProject && a.showsMerged == b.showsMerged
+        a.order == b.order && a.mergeNotes == b.mergeNotes && a.waiting == b.waiting && a.showsProject == b.showsProject
+            && a.showsMerged == b.showsMerged
             && a.rows === b.rows && a.actions === b.actions
     }
 
@@ -40,6 +43,12 @@ struct TaskListView: View, Equatable {
             section("Needs you", order.needsYou)
             section("Working", order.working)
             ForEach(mergeNotes) { note in MergeOrderNote(lines: note.lines, project: note.project) }
+            // PA5: tasks waiting for another to be merged.
+            if !waiting.isEmpty {
+                RowSectionHeader(title: "Waiting", count: waiting.count)
+                    .padding(.top, AtlasTheme.Space.xs).padding(.leading, AtlasTheme.Space.xs)
+                ForEach(waiting) { item in WaitingTaskRow(item: item) }
+            }
             section("Finished", order.finished)
             if !order.merged.isEmpty {
                 let open = mergedOpen || showsMerged
@@ -260,6 +269,44 @@ struct AgentTaskRow: View {
             Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)).frame(width: 24, height: 22).contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help(help).accessibilityHidden(true)
+    }
+}
+
+/// PA5: a waiting task as the list shows it.
+struct WaitingItem: Equatable, Identifiable {
+    let task: WaitingTask
+    let line: String
+    /// Its project's name, when the list shows several.
+    let project: String?
+    var id: String { task.id }
+    var warns: Bool { task.reason != nil || task.error != nil }
+}
+
+/// PA5: a task waiting for another to be merged: what it waits for (or why it
+/// can't start), Start Now and Cancel.
+struct WaitingTaskRow: View {
+    @EnvironmentObject private var store: AtlasStore
+    let item: WaitingItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+            Text(TaskInstructions.headline(item.task.title)).font(.system(size: AtlasTheme.TextSize.body)).lineLimit(1)
+            Label(item.line, systemImage: item.warns ? "exclamationmark.triangle" : "hourglass")
+                .font(.system(size: AtlasTheme.TextSize.caption))
+                .foregroundStyle(item.warns ? AtlasTheme.amber : AtlasTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: AtlasTheme.Space.m) {
+                if let project = item.project { Text(project).font(.caption2).foregroundStyle(AtlasTheme.muted) }
+                Spacer(minLength: 0)
+                Button("Start Now") { store.startWaitingNow(item.task) }.buttonStyle(.atlasLink)
+                    .disabled(item.task.state == "starting")
+                Button("Cancel") { store.cancelWaiting(item.task) }.buttonStyle(.atlasLink)
+            }.font(.system(size: AtlasTheme.TextSize.caption))
+        }
+        .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Waiting: \(TaskInstructions.headline(item.task.title)). \(item.line)")
     }
 }
 

@@ -218,6 +218,21 @@
     "session_id": "00000000-0000-4000-8000-000000000006",
     "target_ref": "refs/heads/main"
    }
+  ],
+  "waiting": [
+   {
+    "id": "5a5a5a5a-0000-4000-8000-000000000005",
+    "after": "00000000-0000-4000-8000-000000000001",
+    "state": "waiting",
+    "created_at": 1794800000000,
+    "start": {
+     "id": "5a5a5a5a-0000-4000-8000-000000000005",
+     "project_id": "f0466c34-c3d9-4295-9d38-04c3cf415f9c",
+     "title": "Add rate limit headers to the docs",
+     "provider": "Codex",
+     "program": "/usr/local/bin/codex"
+    }
+   }
   ]
  },
  "providers": [

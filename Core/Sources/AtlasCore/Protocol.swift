@@ -525,6 +525,8 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// ends; and what a Stop couldn't end ("name (pid)"). `nil` from runtimes before it.
     public let commands: [String: Int]?
     public let leftAfterStop: [String: [String]]?
+    /// PA5: tasks waiting for another to be merged. `nil` from runtimes before it.
+    public let waiting: [WaitingTask]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -552,9 +554,10 @@ public struct RuntimeSnapshot: Decodable, Sendable {
             .compactMapValues(\.value)
         commands = (try? container.decodeIfPresent([String: Int].self, forKey: .commands)) ?? nil
         leftAfterStop = (try? container.decodeIfPresent([String: [String]].self, forKey: .leftAfterStop)) ?? nil
+        waiting = try container.decodeIfPresent([Lenient<WaitingTask>].self, forKey: .waiting)?.compactMap(\.value)
     }
     enum CodingKeys: String, CodingKey {
-        case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting, setup, commands
+        case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting, setup, commands, waiting
         case leftAfterStop = "left_after_stop"
         case lastTouches = "last_touches", loginEnvironmentReady = "login_environment_ready"
     }

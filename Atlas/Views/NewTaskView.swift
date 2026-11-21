@@ -93,8 +93,9 @@ struct NewTaskView: View {
             UserDefaults.standard.set(also, forKey: AlsoWorksIn.key(project: key))
             store.rememberAgentOptions(options, projectID: key, agent: taskAgent.name)
         }
+        let after = connection.startAfterAvailable && runningTasks.contains { $0.id == startAfter } ? startAfter : nil
         store.runTask(agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext,
-                      also: alsoShown ? also : [], options: options)
+                      also: alsoShown ? also : [], options: options, after: after)
     }
     private func loadOptions() {
         options = store.agentOptions(projectID: projectKey, agent: taskAgent.name)
@@ -219,6 +220,16 @@ struct NewTaskView: View {
             if let projectID, store.projectsNeedingConfirmation.contains(projectID) { ProjectFolderConfirmation(projectID: projectID) }
             // PA4: the project's running tasks, seen before the instruction is written.
             runningNow
+            // PA5: start now, or once a running task is merged (order beats awareness).
+            if connection.startAfterAvailable, !runningTasks.isEmpty {
+                Picker("Start", selection: $startAfter) {
+                    Text("Now").tag(nil as String?)
+                    ForEach(runningTasks, id: \.id) { task in
+                        Text("After \(store.taskRowContent(task.id)?.title ?? task.title) is merged").tag(Optional(task.id))
+                    }
+                }
+                .help("A task that waits starts by itself on the merged result, once that task is merged")
+            }
             alsoWorksIn
             Picker("Agent", selection: $store.preferredAgent) {
                 ForEach(agentChoices) { choice in
@@ -255,6 +266,8 @@ struct NewTaskView: View {
         }
     }
 
+    /// PA5: start now (nil) or once this running task is merged.
+    @State private var startAfter: String?
     /// PA4: the running tasks whose footprints this sheet asked for.
     @State private var footprintsAsked: Set<String> = []
     /// PA4: the project's running tasks, as their rows know them.

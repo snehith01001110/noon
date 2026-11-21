@@ -21,6 +21,7 @@ import Foundation
         var starting: [String: String] = [:], setupFailures: [String: TaskSetupFailure] = [:]
         var stopCommands: [String: Int] = [:], leftAfterStop: [String: [String]] = [:]
         var integrations: [IntegrationAttempt] = [], integrated: [RuntimeSnapshot.IntegratedTarget] = []
+        var waiting: [WaitingTask] = []
         for connection in connections {
             guard let snapshot = connection.snapshot else { continue }
             for record in snapshot.projects {
@@ -45,6 +46,7 @@ import Foundation
             leftAfterStop.merge(snapshot.leftAfterStop ?? [:]) { _, next in next }
             outside.merge((snapshot.outside ?? [:]).filter { entry in connection.sessions.contains { $0.id == entry.key } }) { _, next in next }
             integrations += snapshot.integrations; integrated += snapshot.integrated ?? []
+            waiting += snapshot.waiting ?? []
         }
         let started = Set(sessions.map(\.id)); launchIDs = launchIDs.filter { !started.contains($0.value.1) }
         if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
@@ -57,6 +59,7 @@ import Foundation
         let projectIDs = Set(records.map { $0.id.uuidString.lowercased() })
         architectureMap.pruneStoredGeometry(keeping: projectIDs)
         if drafts != savedDrafts { drafts = savedDrafts }
+        if waitingTasks != waiting { waitingTasks = waiting }
         workspace.update(projectIDs: projectIDs, sessions: sessions, projectOrder: records.map { $0.id.uuidString.lowercased() },
                          complete: connections.allSatisfy { $0.snapshot != nil }, copies: split.copies)
         fileLookup.retain { root in

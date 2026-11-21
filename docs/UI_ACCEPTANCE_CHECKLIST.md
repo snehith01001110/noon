@@ -516,6 +516,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   pick Systems a running task is changing and each is named in amber ("Runtime:
   “…” is changing it"), as is a most imported file a task is changing. Nothing
   shows with no task running, and a start is never refused.
+- [ ] **Start a task after another is merged (PA5, pending):** in New Task,
+  with a task running, choose Start: "After … is merged" and run: the task
+  appears under "Waiting" ("Waiting for “…” to be merged", Start Now, Cancel).
+  Merge the awaited task: the waiting one starts by itself on the merged
+  result. Stop the awaited task unmerged instead: the row says so and waits;
+  Start Now and Cancel work at any time.
 - [ ] **Merge finished work first (PA6, pending):** let one task's agent finish
   (in review) while another task changes or imports a file it changed: the
   finished task's row reads "A running task changes or uses files this

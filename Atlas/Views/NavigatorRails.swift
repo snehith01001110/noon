@@ -74,8 +74,18 @@ struct TaskListSection: View {
     var searching = false
 
     var body: some View {
-        TaskListView(order: order, mergeNotes: mergeNotes(notesFor), showsProject: showsProject, showsMerged: searching,
+        TaskListView(order: order, mergeNotes: mergeNotes(notesFor), waiting: searching ? [] : waitingItems,
+                     showsProject: showsProject, showsMerged: searching,
                      rows: store.taskRows, actions: store.taskRowActions).equatable()
+    }
+    /// PA5: the waiting tasks, each saying what it waits for.
+    private var waitingItems: [WaitingItem] {
+        store.waitingTasks.map { task in
+            let awaited = store.taskRowContent(task.after)?.title
+                ?? store.liveSessions.first { $0.id == task.after }.map { TaskInstructions.headline($0.title) } ?? "another task"
+            return WaitingItem(task: task, line: task.line(awaitedName: "“\(awaited)”"),
+                               project: multipleProjects ? store.projectName(projectID: task.projectID) : nil)
+        }
     }
     /// ND1: each project's suggested merge order for its running tasks, in project
     /// name order, as people read them (FU3, ND1's review).
