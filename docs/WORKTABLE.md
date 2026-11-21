@@ -95,6 +95,17 @@ below pass. No readiness percentage or date.
     Again); nothing in a … menu; a refused Free is reported. The model
     is driven against a real runtime by `test_workspace_cleanup_model.sh`
     (app tier); renders and logs in `build/Cleanup/` of the main checkout;
+  - Agent attention, Subtle / Bold / Loud (the user's request, November
+    20: "option for it to be obnoxious"): Settings → Notifications → "In
+    the window". Bold widens a working token's glow and lights a row whose
+    agent stopped for you until opened; Loud draws a working token as a
+    60 pt beating disc and flashes that row in its colour (`3a0d656e`;
+    `render_screens.sh --only attention-levels`). With it, `e1c62900`
+    repaired two checks failing on `main` since PA4/PA5b (the row
+    harnesses didn't compile, `check_store_observers` failed). One fresh
+    review: one major (an `@AppStorage` in ContentView re-ran the window's
+    body at each move and resize step), repaired in `460e9cd3` and
+    confirmed; checks exit 0 in `build/Attention/`;
   - a working agent's token is plainly unlike an idle one (the user's
     report, November 20: the glow "barely looks different"): a halo of its
     colour and a ring leaving the mark's edge every 1.5 s, drawn under
@@ -262,6 +273,16 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **Agent attention, acceptance and three choices** (`3a0d656e`): from
+  Play, Settings → Notifications → Agent attention, the checklist's "Agent
+  attention" row with three or four agents: whether you can tell at a
+  glance who works and who is done, and whether Loud is loud enough.
+  Decisions taken for you (say if any should change): the names Subtle,
+  Bold and Loud, default Subtle; the row also lights or flashes when the
+  agent waits for an answer or approval or failed, not only when it
+  finished; it stops when you open the task (as the amber dot does); Loud's
+  disc covers the tiles under it, never another agent's token. Not added:
+  bouncing the Dock icon under Loud while Noon isn't in front.
 - **Agents' tokens, acceptance:** from Play, the checklist's "Agents' tokens
   at any zoom" row: zoom from half of Fit to the closest with a few agents
   working and one waiting; say if the mark (16 pt, cream border) or the tag
