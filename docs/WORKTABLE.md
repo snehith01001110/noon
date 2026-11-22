@@ -33,6 +33,14 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **Noon has no menu bar icon** (the user's request, November 22:
+  "unnecessary"; `0eb751a8`, `a9ca4ddd`): the `MenuBarExtra` and its menu
+  are gone (each item is in the main menus). Closing the window still
+  leaves Noon running; the Dock icon reopens it through the window scene's
+  own action (a minimized one is restored), as does Window → Noon. Checks
+  exit 0: a private Debug build, `verify.sh static` (`build/MenuBarRemoved/`).
+  One fresh review: no blockers or majors; its two optional points taken
+  and confirmed. Opus 5.5 (untagged).
 - **New Terminal opens in the project's own folder** (the user's request,
   November 22, `02fd2dd9`): never a task's workspace (its folder and
   branch, named by an ID, read as a new worktree); the selected task's
@@ -445,6 +453,10 @@ the Linux host runtimes; a Release build fails without them), and the
 Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
+
+- **No menu bar icon, acceptance:** from Play, no Noon icon in the menu
+  bar; close the window and click the Dock icon (it comes back), minimize
+  it and click the Dock icon, and Window → Noon.
 
 - **Noon's own map after OG7, one choice:** the `atlas` card now holds
   `Atlas/Models` and `Atlas/Views`, and the app's entry point, plist,
