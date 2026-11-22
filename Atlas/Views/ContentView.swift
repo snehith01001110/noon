@@ -326,7 +326,6 @@ struct ContentView: View {
                     let order = store.taskOrder(projectID: agentProjectID)
                     TaskListSection(order: TaskListOrder(needsYou: matchingTasks(order.needsYou), working: matchingTasks(order.working),
                                                          finished: matchingTasks(order.finished), merged: matchingTasks(order.merged)),
-                                    notesFor: agentQuery.isEmpty ? order.running : [],
                                     showsProject: agentProjectID == nil && realProjects.count > 1, multipleProjects: realProjects.count > 1,
                                     searching: !agentQuery.isEmpty, projectID: agentProjectID)
                     let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)

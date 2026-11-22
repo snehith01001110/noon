@@ -32,8 +32,6 @@ struct RepositoryPane: View {
     let taskIsLive: (String) -> Bool
     var showTask: ((String) -> Void)? = nil
     var refresh: () -> Void = {}
-    /// ND1: the suggested merge order of the project's running tasks, in lines.
-    var mergeOrder: [String]? = nil
     /// GH1: reads a page of history (nil: the runtime doesn't, and only the newest show).
     var historyLoad: RepositoryHistoryModel.Load? = nil
     /// GH1: opens a commit (its ID and subject) as a tab; nil copies its ID instead.
@@ -63,7 +61,7 @@ struct RepositoryPane: View {
                 RepositorySections(status: status, busy: busy, operationsAvailable: model.operationsAvailable,
                                    agents: agentLabels(status), liveTasks: liveTasks,
                                    showTask: showTask,
-                                   requestSwitch: { switchTarget = $0 }, mergeOrder: mergeOrder,
+                                   requestSwitch: { switchTarget = $0 },
                                    history: RepositorySections.History(pages: history.pages, more: history.more,
                                                                        loading: history.loading, error: history.error),
                                    loadMore: { history.loadMore(shown: $0) }, openCommit: openCommit)
@@ -445,10 +443,6 @@ struct RepositorySections: View, Equatable {
     let liveTasks: Set<String>
     let showTask: ((String) -> Void)?
     let requestSwitch: (String) -> Void
-    /// ND1: the suggested merge order, the list's first part, so it scrolls
-    /// with the branches (ND1 review: on its own it either overflowed a short
-    /// pane or was squeezed to its label).
-    var mergeOrder: [String]? = nil
     var history = History()
     /// Reads the next page after this many commits.
     var loadMore: (Int) -> Void = { _ in }
@@ -471,7 +465,7 @@ struct RepositorySections: View, Equatable {
             && lhs.status.branchesTruncated == rhs.status.branchesTruncated && lhs.status.commitsTruncated == rhs.status.commitsTruncated
             && lhs.status.remoteBranches == rhs.status.remoteBranches
             && lhs.busy == rhs.busy && lhs.operationsAvailable == rhs.operationsAvailable && lhs.agents == rhs.agents
-            && lhs.liveTasks == rhs.liveTasks && lhs.mergeOrder == rhs.mergeOrder && lhs.history == rhs.history
+            && lhs.liveTasks == rhs.liveTasks && lhs.history == rhs.history
     }
 
     var body: some View {
@@ -479,10 +473,6 @@ struct RepositorySections: View, Equatable {
             LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
                 // Removed tasks' branches aren't listed: the task is gone from Noon.
                 let groups = RepositoryBranchGroups(status.branches, liveTasks: liveTasks)
-                if let mergeOrder {
-                    RepositoryMergeOrder(lines: mergeOrder)
-                    Rectangle().fill(AtlasTheme.line).frame(height: 1).padding(.horizontal, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.xs)
-                }
                 header("Branches", count: groups.own.count + groups.tasks.count, more: branchesNote)
                 if status.branches.isEmpty {
                     Text("No local branches yet.").foregroundStyle(AtlasTheme.muted).padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.xs)
@@ -850,24 +840,3 @@ struct MergePushOffer: View {
     }
 }
 
-/// ND1: the project's suggested merge order (CO7), the first part of the
-/// pane's scrolling list (above its branches), kept apart from the store so the
-/// pane's harness builds it alone.
-struct RepositoryMergeOrder: View {
-    let lines: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-            Label("Suggested merge order", systemImage: "arrow.triangle.merge")
-                .font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Predicted from each task’s files.")
-                .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}

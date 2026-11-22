@@ -41,7 +41,6 @@ struct ProjectInspector: View {
                                    taskIsLive: liveTasks.contains,
                                    showTask: { task in store.workspace.select(.session(task)) },
                                    refresh: { store.inspections(forProject: projectID).refreshRepository(projectID: projectID) },
-                                   mergeOrder: store.mergeOrderLines(projectID: projectID),
                                    historyLoad: historyLoad,
                                    openCommit: historyLoad == nil ? nil : { sha, subject in
                                        store.workspace.openCommit(projectID: projectID, sha: sha, subject: subject)

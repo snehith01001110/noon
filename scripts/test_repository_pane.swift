@@ -471,10 +471,10 @@ private struct Hosted {
     }
 }
 
-@MainActor private func pane(_ repository: RepositoryModel, mergeOrder: [String]? = nil) -> some View {
+@MainActor private func pane(_ repository: RepositoryModel) -> some View {
     RepositoryPane(projectID: "p", model: repository, projectName: "atlas",
                    agent: { $0 == "t1" ? RepositoryAgentLabel(slot: 2, title: "Fix the parser") : nil },
-                   taskIsLive: { $0 == "t1" }, showTask: { _ in }, mergeOrder: mergeOrder)
+                   taskIsLive: { $0 == "t1" }, showTask: { _ in })
 }
 
 /// Each state at 340, 500 and 900 pt: what shows, which buttons are enabled, no overflow.
@@ -624,12 +624,8 @@ private struct Hosted {
                          paths: paths, output: String(repeating: "$ git merge\nerror\n", count: 3000))
     await runner.script(records: [failure])
     repository.publishStatus(status(dirty: .init(staged: 3, unstaged: 40, untracked: 9), operation: failure), projectID: "p", cost: 1)
-    // ND1 review: a long merge order too, bounded as the banner is.
-    let order = ["Agent 1 and Agent 2 first: they merge together with no text conflicts"]
-        + (3...8).map { "Then Agent \($0): conflicts with 'main' in 2 files, Agent \($0 - 1) in 3 files; may conflict with Agent 1 (not forecast)" }
-    for (width, height, merge) in [(CGFloat(340), CGFloat(520), false), (500, 520, false), (900, 480, false), (340, 420, false),
-                                   (340, 520, true), (500, 520, true), (900, 480, true), (340, 420, true)] {
-        let shown = hosted(pane(repository, mergeOrder: merge ? order : nil), width: width, height: height)
+    for (width, height) in [(CGFloat(340), CGFloat(520)), (500, 520), (900, 480), (340, 420)] {
+        let shown = hosted(pane(repository), width: width, height: height)
         defer { shown.window.close() }
         try withinBounds(shown, width: width, height: height, "short pane \(Int(width))×\(Int(height))")
         try check(shown.needed.height <= height + 0.5, "the pane needs \(shown.needed.height) pt of \(height)")
@@ -646,23 +642,8 @@ private struct Hosted {
         try check(sections.1 > sections.0.height, "the history doesn't scroll (\(sections.1) in \(sections.0.height))")
         print("  \(Int(width))×\(Int(height)): banner \(Int(banner.0.height)) pt, sections \(Int(sections.0.height)) pt of \(Int(sections.1))")
     }
-    // ND1 review: in a roomy idle pane the order shows in full, its lines on
-    // screen above the branches, in the list that scrolls.
-    let idle = RepositoryModel()
-    idle.setPanelAvailable(true)
-    idle.publishStatus(status(), projectID: "p", cost: 1)
-    func listHeight(_ mergeOrder: [String]?) throws -> CGFloat {
-        let shown = hosted(pane(idle, mergeOrder: mergeOrder), width: 340, height: 900)
-        defer { shown.window.close() }
-        try withinBounds(shown, width: 340, height: 900, "roomy pane")
-        let scrolls = all(NSScrollView.self, in: shown.host)
-        return try scrolls.map { $0.documentView?.frame.height ?? 0 }.max().unwrap("no list")
-    }
-    let without = try listHeight(nil), with = try listHeight(Array(order.prefix(2)))
-    try check(with - without >= 50, "the order isn't shown in full in the list (\(without) pt without, \(with) pt with)")
-    print("  roomy 340×900: the list is \(Int(with - without)) pt taller with a 2-line order")
     repository.disconnect()
-    print("PASS a short pane holds the header, a long failure with 200 files (bounded), and a scrolling history; a merge order scrolls with the branches")
+    print("PASS a short pane holds the header, a long failure with 200 files (bounded), and a scrolling history")
 }
 
 /// The confirmation shows the command the runtime will run and what Push never does.

@@ -42,12 +42,6 @@ import Foundation
         inspections(forSession: session.id).coordinationNotes[session.id] ?? CoordinationNote()
     }
 
-    /// ND1: a project's suggested merge order (CO7), in lines; nil without one.
-    func mergeOrderLines(projectID: String) -> [String]? {
-        let coordination = inspections(forProject: projectID).coordination[projectID]
-        return CoordinationText.mergeOrder(coordination?.mergeOrder, branch: coordination?.targetBranch, names: agentNames)
-    }
-
     /// Agents by name in slot order, quoted and cut short for a sentence
     /// (“Fix the parser” and “Add a cache”); a removed task is "another task".
     func agentNames(_ sessionIDs: [String]) -> String {
