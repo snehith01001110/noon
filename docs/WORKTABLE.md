@@ -49,6 +49,16 @@ below pass. No readiness percentage or date.
   exit 0: a private Debug build, `verify.sh static` (`build/MenuBarRemoved/`).
   One fresh review: no blockers or majors; its two optional points taken
   and confirmed. Opus 5.5 (untagged).
+- **Closing the last terminal hides the panel, with no "No such
+  terminal" alert** (the user's report, November 22, `82e35fac`): a
+  terminal list asked before × and answered after it brought the closed
+  terminal back as the active tab, whose output poll failed. The panel
+  now remembers what it closed until a list leaves it out, and an
+  emulator for a terminal the runtime no longer has ends quietly.
+  Checks exit 0: `test_terminal_panel_model.sh` (fails on the old code),
+  the Terminal package tests (60), `verify.sh static`, a private Debug
+  build (`build/TerminalClose/`). One fresh review: no blockers or
+  majors. Opus 5.5 (untagged).
 - **New Terminal opens in the project's own folder** (the user's request,
   November 22, `02fd2dd9`): never a task's workspace (its folder and
   branch, named by an ID, read as a new worktree); the selected task's
@@ -491,7 +501,9 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   if any should change): the panel lives under the map and files, not the
   whole window; × and quitting Noon end what ran in a terminal (after a
   2 s hang-up), except jobs started with `nohup … &`; `exit` closes the tab,
-  a failing shell keeps it; terminals aren't reopened after a quit on this
+  a failing shell keeps it; closing the last tab hides the panel, and
+  showing it again shows an empty panel with New Terminal (VS Code opens
+  a new terminal there instead); terminals aren't reopened after a quit on this
   Mac; a host's terminals don't keep its helper running (they end 15
   minutes after Noon leaves, with no task); at most 16 at once; the shell
   is your login shell with `-l`, `TERM=xterm-256color`; no split panes,
@@ -857,7 +869,9 @@ In the order that unblocks the most:
   a new terminal starts at 80 × 24 until its first layout sends the
   panel's size; output past the newest 1 MiB (or 8,192 chunks) is dropped
   for a terminal not on screen; the emulator's text isn't drawn in
-  off-screen renders; the SSH fixture wasn't run.
+  off-screen renders; the SSH fixture wasn't run; a close that times out
+  on a busy runtime says "Couldn't close the terminal" and its tab can
+  come back for one list.
 - **Find in Files (FF1, November 20):** a match never spans lines; files
   over 8 MB, binary files (a NUL byte) and ignored files aren't searched;
   opening a result near the end of a 2 MiB file lays the text out up to it
