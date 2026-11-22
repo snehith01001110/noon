@@ -291,8 +291,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Stop Task…** asks first.
 - [ ] **The window, edge to edge (PL18b):** a task's header shows its
   agent's colour only as a thin top edge (no wash under it); the details
-  pane's blocks (a system's agents, its evidence and languages) and the
-  suggested merge order are sections with a hairline, not cards, and a
+  pane's blocks (a system's agents, its evidence and languages) are
+  sections with a hairline, not cards, and a
   click anywhere on an agent's row there selects it.
   - System Settings → Accessibility → Display → **Increase Contrast** on,
     with Noon open: hairlines, secondary text and the selected row get
@@ -429,12 +429,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     grows by about the rows whose task changed, not every row per tick.
 - [ ] **The window stops redrawing on every tick (SP4b, pending):**
   - with ten tasks (some working) everything still updates as before: the
-    Tasks list's merge order, the Explorer's Changes letters and listings,
+    Tasks list's waiting tasks, the Explorer's Changes letters and listings,
     the Projects list's map status and systems, the selected task's Changes,
     Activity and Coordination, the map (tokens, tiles, status line), the
     inspectors (project, system, file, area), Go to File (⌘P), Back, Fit and
     Open Selected System in the menus, File → New Task enabled once a project
-    exists, the menu bar extra's running count;
+    exists, the Agents tab's running count;
   - the Rename dialog, Merge and its result, Workspace Cleanup, Remove
     All Noon Data and New Task (with its system picker) work as before;
   - in the performance report, the routine's idle minute with ten tasks:
@@ -927,7 +927,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     without clipping; a long message grows the field to four lines. In a
     short window (720 pt tall) a long result scrolls inside its block
     (at most 200 pt) and the file list and preview stay visible.
-  - Quitting (⌘Q, the menu bar's Quit Noon, or an update's Install and
+  - Quitting (⌘Q, Noon → Quit Noon, or an update's Install and
     Relaunch) while a commit runs asks "A commit is running in …" with
     Wait / Quit Anyway; Wait keeps Noon open.
 - [ ] **Repository pane (GP4):** visual check pending. Click a project's

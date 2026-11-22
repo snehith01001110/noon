@@ -363,12 +363,12 @@ their own and are never forwarded through the store: `workspace`
 (`WorkbenchModel`: tabs, unsaved files), `inspections`
 (`InspectionCoordinator`: activity, coordination, maps' state, availability),
 `sessionReviews` (Changes), `workspaceFiles` (listings, documents),
-`workspaceRecovery` and `architectureMap` (scenes, tiles). The window, the
-menu bar extra and the sheets install the store and all seven
+`workspaceRecovery` and `architectureMap` (scenes, tiles). The window and the
+sheets install the store and all seven
 (`View.atlasStore`, `StoreEnvironment.swift`); a view that observes the store
 and reads a sub-model through it (`store.inspections.…`, or a store helper
 that reads one: `liveSessions`, `isBusy` and `taskOrder` read the workspace;
-`coordinationNote`, `mergeOrderLines` and `overlapPartners` the inspections)
+`coordinationNote` and `overlapPartners` the inspections)
 declares an `@EnvironmentObject` of that sub-model, or it would stop
 redrawing. `scripts/check_store_observers.py` (the fast gate) fails on a
 gap. The store's own per-snapshot properties (projects, drafts, the folders
@@ -380,7 +380,7 @@ Sheets, alerts and requests stay their own `@Published`.
 
 **Who observes what.** `ContentView` (the window) observes the store, the
 workspace and the workbench, none of which publishes while idle. What
-publishes on a tick is read below it: `TaskListSection` (the merge order,
+publishes on a tick is read below it: `TaskListSection` (waiting tasks,
 inspections), `ExplorerRail` (Changes letters, listings), `ProjectRail`
 (map status, systems) and `WorkspaceActionsPublisher` (the View and Navigate
 menus' availability and Back/Open, inspections and map), all in
@@ -412,7 +412,7 @@ row only, and (SP4b) not the window.
 to `InspectionCoordinator.rowVisibility` (`TaskRowVisibility`). Each tick
 reads Changes every 3 s for the selected task and tasks whose row shows, and
 every 15 s (`offscreenChangesInterval`) for the rest, so an off-screen task's
-counts, overlaps and merge order can lag by that much.
+counts and overlaps can lag by that much.
 `scripts/test_task_rows.sh` checks the counts off screen.
 
 ## Terminals and output
@@ -1489,13 +1489,11 @@ environment.
       the branch and what was merged before. Only running tasks are ordered
       (CO7 review: ended ones aren't forecast again). Under the pairwise
       forecasts no order lessens the conflicts in all; this one merges the
-      most before the first. The task's Coordination popover shows it
-      ("Codex and Claude first: they merge cleanly together", "Then Gemini:
-      conflicts with Codex in 1 file").
-    - ND1: the Tasks list shows the order under the running tasks for each
-      project that has one, and the project's Repository pane above its
-      branches (`MergeOrderNote`, `RepositoryMergeOrder`, from
-      `AtlasStore.mergeOrderLines`).
+      most before the first. The app no longer shows it (the user's
+      request, November 22: the Agents list, the Repository pane and a
+      task's Coordination popover showed it from CO7 and ND1);
+      `CoordinationText.mergeOrder` still words it, and the agents' facts
+      still give a task its place in it.
     - The app (CO5) decodes them (`Coordination.Forecast`).
       - A task's note puts predicted conflicts first: "Merging with Codex
         is predicted to conflict in 2 files", then "Merging into 'main' is

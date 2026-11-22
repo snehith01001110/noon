@@ -2,23 +2,12 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// ND1 / SP4a: one project's suggested merge order under the running tasks.
-struct MergeNoteItem: Equatable, Identifiable {
-    let projectID: String
-    let lines: [String]
-    /// The project's name, when the list shows several.
-    let project: String?
-    var id: String { projectID }
-}
-
-/// SP4a, PL7: the Agents list's rows in four sections: Needs you, Working (then each
-/// project's merge order), Finished, and Merged, folded until opened (or while
-/// searching). It observes no store: the window hands it task IDs and the merge notes,
-/// and it is compared by those (`Equatable`), so a tick that leaves the order alone
+/// SP4a, PL7: the Agents list's rows in four sections: Needs you, Working, Finished,
+/// and Merged, folded until opened (or while searching). It observes no store: the
+/// window hands it task IDs, and it is compared by those (`Equatable`), so a tick that leaves the order alone
 /// doesn't run it; each row observes only its own model (`TaskRowModel`).
 struct TaskListView: View, Equatable {
     let order: TaskListOrder
-    let mergeNotes: [MergeNoteItem]
     /// PA5: tasks waiting for another to be merged.
     var waiting: [WaitingItem] = []
     /// Whether rows name their project (the list shows more than one).
@@ -30,7 +19,7 @@ struct TaskListView: View, Equatable {
     @State private var mergedOpen = false
 
     nonisolated static func == (a: TaskListView, b: TaskListView) -> Bool {
-        a.order == b.order && a.mergeNotes == b.mergeNotes && a.waiting == b.waiting && a.showsProject == b.showsProject
+        a.order == b.order && a.waiting == b.waiting && a.showsProject == b.showsProject
             && a.showsMerged == b.showsMerged
             && a.rows === b.rows && a.actions === b.actions
     }
@@ -42,7 +31,6 @@ struct TaskListView: View, Equatable {
         LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             section("Needs you", order.needsYou)
             section("Working", order.working)
-            ForEach(mergeNotes) { note in MergeOrderNote(lines: note.lines, project: note.project) }
             // PA5: tasks waiting for another to be merged.
             if !waiting.isEmpty {
                 RowSectionHeader(title: "Waiting", count: waiting.count).sectionHeaderInset()
@@ -403,29 +391,6 @@ struct WaitingTaskRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Waiting: \(TaskInstructions.headline(item.task.title)). \(item.line)")
-    }
-}
-
-/// ND1: a project's suggested merge order (CO7) under its running tasks: who merges cleanly first, then who conflicts with what,
-/// all predicted from the tasks' files as they are now.
-struct MergeOrderNote: View {
-    let lines: [String]
-    /// The project's name, when the list shows several.
-    var project: String? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-            Label(project.map { "Suggested merge order · \($0)" } ?? "Suggested merge order", systemImage: "arrow.triangle.merge")
-                .font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // PL18: a section of its pane, not a card on it.
-        .atlasPaneSection()
-        .accessibilityElement(children: .combine)
     }
 }
 

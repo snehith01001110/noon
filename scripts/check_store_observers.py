@@ -22,7 +22,7 @@ HELPERS = {
                        "taskOrder", "isBusy", "viewedSessionID"],
     "SessionReviewModel": ["reviews"],
     "FilesModel": ["files"],
-    "InspectionCoordinator": ["coordinationNote", "mergeOrderLines", "overlapPartners", "repositoryOperationsInProgress"],
+    "InspectionCoordinator": ["coordinationNote", "overlapPartners", "repositoryOperationsInProgress"],
 }
 WINDOW = {"ContentView": {"WorkspaceModel", "WorkbenchModel"}}
 # The window's references to models it doesn't observe: each runs only in an action.

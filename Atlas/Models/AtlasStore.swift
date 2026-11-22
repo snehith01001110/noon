@@ -282,7 +282,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     init(startLocal: Bool = true, notifications: AgentNotificationService = AgentNotificationService()) {
         self.notifications = notifications
-        // A window that can become main and is on screen (not the menu bar extra).
+        // A window that can become main and is on screen.
         inspections.isPresented = { NSApp?.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } ?? false }
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
         attachTerminalPanel()

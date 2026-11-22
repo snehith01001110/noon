@@ -119,7 +119,7 @@ private struct ContentStandIn: View {
                         ForEach(order.all, id: \.self) { id in StoreRowStandIn(store: store, id: id) }
                     }
                 } else {
-                    TaskListView(order: order, mergeNotes: [], showsProject: false,
+                    TaskListView(order: order, showsProject: false,
                                  rows: rows, actions: actions).equatable()
                 }
                 Text("Drafts").font(.caption)

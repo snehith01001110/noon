@@ -72,16 +72,13 @@ struct WorkspaceActionsPublisher: View {
     }
 }
 
-/// The Tasks list with each project's merge order (ND1), which the coordination
-/// results (inspections) carry.
+/// The Tasks list with the tasks waiting for another to be merged (PA5).
 struct TaskListSection: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @EnvironmentObject private var observedInspections: InspectionCoordinator
     /// PL7: the list's sections (already filtered by a search).
     let order: TaskListOrder
-    /// Running tasks whose projects' merge orders show (none while searching).
-    let notesFor: [String]
     let showsProject: Bool
     let multipleProjects: Bool
     var searching = false
@@ -89,7 +86,7 @@ struct TaskListSection: View {
     var projectID: String? = nil
 
     var body: some View {
-        TaskListView(order: order, mergeNotes: mergeNotes(notesFor), waiting: searching ? [] : waitingItems,
+        TaskListView(order: order, waiting: searching ? [] : waitingItems,
                      showsProject: showsProject, showsMerged: searching,
                      rows: store.taskRows, actions: store.taskRowActions).equatable()
     }
@@ -100,19 +97,6 @@ struct TaskListSection: View {
                 ?? store.liveSessions.first { $0.id == task.after }.map { TaskInstructions.headline($0.title) } ?? "another task"
             return WaitingItem(task: task, line: task.line(awaitedName: "“\(awaited)”"),
                                project: multipleProjects ? store.projectName(projectID: task.projectID) : nil)
-        }
-    }
-    /// ND1: each project's suggested merge order for its running tasks, in project
-    /// name order, as people read them (FU3, ND1's review).
-    private func mergeNotes(_ running: [String]) -> [MergeNoteItem] {
-        guard !running.isEmpty else { return [] }
-        let ids = Set(running)
-        let projects = Set(store.liveSessions.filter { ids.contains($0.id) }.map(\.projectID))
-            .sorted { (store.projectName(projectID: $0).localizedLowercase, $0) < (store.projectName(projectID: $1).localizedLowercase, $1) }
-        return projects.compactMap { projectID in
-            store.mergeOrderLines(projectID: projectID).map {
-                MergeNoteItem(projectID: projectID, lines: $0, project: multipleProjects ? store.projectName(projectID: projectID) : nil)
-            }
         }
     }
 }
