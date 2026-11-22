@@ -434,7 +434,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Activity and Coordination, the map (tokens, tiles, status line), the
     inspectors (project, system, file, area), Go to File (⌘P), Back, Fit and
     Open Selected System in the menus, File → New Task enabled once a project
-    exists, the menu bar extra's running count;
+    exists, the Agents tab's running count;
   - the Rename dialog, Merge and its result, Workspace Cleanup, Remove
     All Noon Data and New Task (with its system picker) work as before;
   - in the performance report, the routine's idle minute with ten tasks:
@@ -927,7 +927,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     without clipping; a long message grows the field to four lines. In a
     short window (720 pt tall) a long result scrolls inside its block
     (at most 200 pt) and the file list and preview stay visible.
-  - Quitting (⌘Q, the menu bar's Quit Noon, or an update's Install and
+  - Quitting (⌘Q, Noon → Quit Noon, or an update's Install and
     Relaunch) while a commit runs asks "A commit is running in …" with
     Wait / Quit Anyway; Wait keeps Noon open.
 - [ ] **Repository pane (GP4):** visual check pending. Click a project's

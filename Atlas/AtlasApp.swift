@@ -19,7 +19,7 @@ struct AtlasApp: App {
                 // Full screen around the camera, when chosen in Settings.
                 .background(NotchFullScreenAnchor().frame(width: 0, height: 0))
                 .onAppear { delegate.store = store }
-                .modifier(AtlasNotificationNavigation(store: store))
+                .modifier(AtlasNotificationNavigation(store: store, delegate: delegate))
                 .preferredColorScheme(.dark)
                 .frame(minWidth: Self.minimumWindow.width, minHeight: Self.minimumWindow.height)
         }
@@ -91,14 +91,6 @@ struct AtlasApp: App {
             AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, updater: updater)
                 .preferredColorScheme(.dark)
         }
-
-        // Always inserted, never bound: SwiftUI writes the item's visibility back through an
-        // `isInserted` binding on every scene update, so a binding that invalidates the app
-        // (0.4.2's `@AppStorage`) re-ran the scenes forever (0.4.2's freeze at launch).
-        MenuBarExtra("Noon", systemImage: "square.stack.3d.up") {
-            AtlasMenu()
-                .atlasStore(store)
-        }
     }
 
     #if DEBUG
@@ -117,8 +109,11 @@ struct AtlasApp: App {
 private struct AtlasNotificationNavigation: ViewModifier {
     @Environment(\.openWindow) private var openWindow
     let store: AtlasStore
+    weak var delegate: AtlasApplicationDelegate?
     func body(content: Content) -> some View {
         content.onAppear {
+            // No menu bar item (removed November 22): the Dock icon reopens the window.
+            delegate?.openMainWindow = { openWindow(id: "atlas") }
             store.notifications.onOpen = { [weak store, openWindow] id in
                 openWindow(id: "atlas")
                 NSApp.activate(ignoringOtherApps: true)
@@ -237,31 +232,11 @@ struct AtlasWorkspaceCommands: Commands {
     }
 }
 
-private struct AtlasMenu: View {
-    @Environment(\.openWindow) private var openWindow
-    @EnvironmentObject private var store: AtlasStore
-    @EnvironmentObject private var observedWorkspace: WorkspaceModel
-
-    var body: some View {
-        Button("Open Noon") {
-            openWindow(id: "atlas")
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        // Both open Atlas's window first, so the panel and any error have a place to appear.
-        Button("Add Project…") { openWindow(id: "atlas"); NSApp.activate(ignoringOtherApps: true); store.addProject() }
-        Button("Workspace Cleanup…") { openWindow(id: "atlas"); NSApp.activate(ignoringOtherApps: true); store.showWorkspaceCleanup = true }
-        Divider()
-        if store.activeSessionCount > 0 {
-            Text("\(store.activeSessionCount) \(store.activeSessionCount == 1 ? "task" : "tasks") running")
-        }
-        Button("Quit Noon") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
-    }
-}
-
 @MainActor
 final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var store: AtlasStore?
+    /// The main window's own open action, so the Dock icon brings it back once closed.
+    var openMainWindow: (() -> Void)?
     private var textSizeMonitor: Any?
     func applicationDidFinishLaunching(_ notification: Notification) {
         PerformanceRecording.shared.start()
@@ -366,8 +341,9 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { sender.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil) }
-        return true
+        guard !flag else { return true }
+        if let openMainWindow { openMainWindow() } else { sender.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil) }
+        return false
     }
 }
 

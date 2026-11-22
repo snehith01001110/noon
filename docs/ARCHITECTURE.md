@@ -363,8 +363,8 @@ their own and are never forwarded through the store: `workspace`
 (`WorkbenchModel`: tabs, unsaved files), `inspections`
 (`InspectionCoordinator`: activity, coordination, maps' state, availability),
 `sessionReviews` (Changes), `workspaceFiles` (listings, documents),
-`workspaceRecovery` and `architectureMap` (scenes, tiles). The window, the
-menu bar extra and the sheets install the store and all seven
+`workspaceRecovery` and `architectureMap` (scenes, tiles). The window and the
+sheets install the store and all seven
 (`View.atlasStore`, `StoreEnvironment.swift`); a view that observes the store
 and reads a sub-model through it (`store.inspections.…`, or a store helper
 that reads one: `liveSessions`, `isBusy` and `taskOrder` read the workspace;
