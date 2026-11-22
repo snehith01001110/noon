@@ -255,6 +255,7 @@ struct ProjectRail: View {
         let id = project.id.uuidString.lowercased()
         let mapState = store.inspections(forProject: id).architecture[id]
         let mapStatus = ArchitectureMapStatus.from(read: mapState?.read, publication: mapState?.publication, error: mapState?.error)
+        let shown = store.workspace.state.canvasScope.shows(id)
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             HStack(spacing: AtlasTheme.Space.zero) {
                 Button { if expandedNavigator.contains(id) { expandedNavigator.remove(id) } else { expandedNavigator.insert(id) } } label: {
@@ -274,7 +275,9 @@ struct ProjectRail: View {
                     }
                         .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading)
                         .padding(.trailing, AtlasTheme.Space.s).contentShape(Rectangle())
+                        .opacity(MapScopeRowLook.opacity(shown: shown))
                 }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
+                    .accessibilityValue(MapScopeRowLook.accessibilityValue(shown: shown))
                     .accessibilityAddTraits(store.workspace.state.selection == .project(id) ? .isSelected : [])
                 MapScopeEyeButton(projectID: id, name: project.name).padding(.trailing, AtlasTheme.Space.xs)
             }
@@ -306,7 +309,7 @@ struct ProjectRail: View {
                             Spacer(minLength: 0)
                         }.padding(.leading, AtlasTheme.Space.xxl).padding(.trailing, AtlasTheme.Space.m)
                             .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading)
-                            .contentShape(Rectangle())
+                            .contentShape(Rectangle()).opacity(MapScopeRowLook.opacity(shown: shown))
                     }.buttonStyle(.plain).atlasRow(selected: selected).accessibilityLabel("\(card.title), \(project.name)")
                         .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
                 }

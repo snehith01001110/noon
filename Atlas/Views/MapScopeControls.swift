@@ -44,6 +44,18 @@ struct MapScopeMenuItems: View {
     }
 }
 
+/// How a project's row in the Projects list says whether the map shows it (the user's
+/// report, November 22: the eye's two greys were too alike). A shown project reads at
+/// full strength with a bright, filled eye; a hidden one's whole row fades and its eye is struck
+/// through, as a hidden layer reads in a design tool. Neutral, never amber or aqua (UI3).
+enum MapScopeRowLook {
+    /// The opacity of a hidden project's icon, name and systems.
+    static let hiddenOpacity = 0.42
+    static func opacity(shown: Bool) -> Double { shown ? 1 : hiddenOpacity }
+    /// The row's state for VoiceOver.
+    static func accessibilityValue(shown: Bool) -> String { shown ? "Shown on the map" : "Hidden from the map" }
+}
+
 /// A project row's eye (XP2): shows or hides the project on the map without selecting
 /// it. The last shown project can't be hidden.
 struct MapScopeEyeButton: View {
@@ -56,9 +68,11 @@ struct MapScopeEyeButton: View {
         let shown = scope.shows(projectID)
         let last = shown && scope.shown(in: store.mapScopeProjects.map(\.id)) == [projectID]
         Button { store.setShownOnMap(projectID, !shown) } label: {
-            Image(systemName: shown ? "eye" : "eye.slash")
+            // Filled when shown, struck through when hidden: the shapes differ even where
+            // the last shown project's eye is dimmed as disabled.
+            Image(systemName: shown ? "eye.fill" : "eye.slash")
                 .font(.system(size: AtlasTheme.TextSize.caption))
-                .foregroundStyle(shown ? AtlasTheme.muted : AtlasTheme.muted.opacity(0.45))
+                .foregroundStyle(shown ? AtlasTheme.text : AtlasTheme.muted.opacity(0.7))
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(last)

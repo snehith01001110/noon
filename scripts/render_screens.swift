@@ -508,10 +508,21 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                    let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 0.35
                    PulseClock.shared.advance(to: 300 + phase)
                }, view: attentionGallery),
+        // The user's report (November 22): a hidden project's row must read as hidden.
+        // Next to last: the screens share one store, and the next shows every project again.
+        Screen(name: "projects-hidden", summary: "The Projects list, one project hidden from the map",
+               size: CGSize(width: 320, height: 240), prepare: { store in
+            store.workspace.select(.none)
+            store.setShownOnMap("00000000-0000-4000-8000-00000000a002", false)
+        }, view: { store in
+            AnyView(ProjectRail(realProjects: store.projects.filter { !$0.isDemo }, expandedNavigator: .constant([]),
+                                collapsed: .constant([]), projectRemoval: .constant(nil), showProjectTasks: { _ in })
+                .frame(width: 320, height: 240))
+        }),
         // T1: the terminal panel under the documents, and the status bar's Terminal button.
         // Last: the panel stays shown for the screens after it.
         Screen(name: "terminal-panel", summary: "The terminal panel with a dev server running", prepare: { store in
-            store.workspace.select(.none)
+            store.workspace.select(.none); store.workspace.focus(.allProjects)
             store.terminalPanel.show()
             await store.terminalPanel.refresh()
             try await wait("the terminal's tab") { store.terminalPanel.activeTab != nil }
