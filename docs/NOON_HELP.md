@@ -553,8 +553,8 @@ without hooks can report process exits, but not response completion or input.
 - **View → Terminal (⌃`)**, or **Terminal** in the status bar at the window's
   bottom, shows the terminal panel under the map and your files, as VS
   Code's. **View → New Terminal (⌃⇧`)**, or the panel's **+**, opens your
-  login shell where Go to File looks: the selected task's workspace, else the
-  project you're focused on; the arrow beside **+** chooses another project
+  login shell in the project's own folder: the selected task's project, else
+  the project you're focused on; the arrow beside **+** chooses another project
   or a running task's workspace. Over SSH the shell runs on that computer.
 - Each terminal has a tab; **×** closes it, which ends the shell and what
   runs in it (as closing a Terminal window does: programs you started in

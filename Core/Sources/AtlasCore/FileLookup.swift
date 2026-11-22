@@ -158,6 +158,21 @@ public enum GoToFileScopes {
         }
         return (roots, preferred)
     }
+
+    /// Where New Terminal starts (T1; the user's request, November 22): always a
+    /// project's own folder, never a task's workspace, whose folder and branch are
+    /// named by an ID: the selected task's project, else the scoped project, else
+    /// the first. A task's workspace is still offered by the menu's arrow.
+    public static func terminalRoot(scope: CanvasScope, projectIDs: [String], sessions: [SessionRecord],
+                                    selectedSessionID: String?) -> FilesRoot? {
+        let projects = projectIDs.map { $0.lowercased() }
+        if let selectedSessionID, let task = sessions.first(where: { $0.id == selectedSessionID }),
+           projects.contains(task.projectID.lowercased()) {
+            return .project(task.projectID.lowercased())
+        }
+        if let id = scope.only, projects.contains(id.lowercased()) { return .project(id.lowercased()) }
+        return projects.first.map { .project($0) }
+    }
 }
 
 /// Go to File's rows: with no query, the recently opened documents (any root, most

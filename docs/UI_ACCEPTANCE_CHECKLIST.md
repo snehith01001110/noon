@@ -794,8 +794,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The status bar along the window's bottom says Terminal; clicking it (or
     View → Terminal, ⌃`) shows the panel under the map and files, and again
     hides it. View → New Terminal (⌃⇧`) or **+** opens your login shell in the
-    focused project's folder (a selected task's workspace when one is
-    selected): your prompt, colours, aliases and PATH as in Terminal; the
+    project's own folder (a selected task's project, else the focused one;
+    never a task's workspace): your prompt, colours, aliases and PATH as in Terminal; the
     arrow beside **+** opens one elsewhere.
   - Run `npm run dev` (or any server): output streams, ⌃C stops it, the
     status bar counts running terminals. Typing stays instant.

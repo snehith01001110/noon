@@ -159,6 +159,18 @@ private func session(_ id: String, state: SessionState = .running, created: Int6
     #expect(GoToFileText.summary(shown: 1, matched: 1, truncated: false, scanned: 3) == "1 match")
 }
 
+@Test func newTerminalStartsInAProjectFolderNeverATaskWorkspace() throws {
+    let sessions = [try session("t1"), try session("arch", archived: true)]
+    // A selected task: its project's folder, not its workspace, even when another project is scoped.
+    #expect(GoToFileScopes.terminalRoot(scope: .project("q"), projectIDs: ["P", "q"], sessions: sessions, selectedSessionID: "t1") == .project("p"))
+    #expect(GoToFileScopes.terminalRoot(scope: .allProjects, projectIDs: ["p", "q"], sessions: sessions, selectedSessionID: "arch") == .project("p"))
+    // No task selected (or one unknown, or of a project not listed): the scoped project, else the first.
+    #expect(GoToFileScopes.terminalRoot(scope: .project("Q"), projectIDs: ["p", "q"], sessions: sessions, selectedSessionID: nil) == .project("q"))
+    #expect(GoToFileScopes.terminalRoot(scope: .project("q"), projectIDs: ["q"], sessions: sessions, selectedSessionID: "t1") == .project("q"))
+    #expect(GoToFileScopes.terminalRoot(scope: .allProjects, projectIDs: ["p", "q"], sessions: [], selectedSessionID: "gone") == .project("p"))
+    #expect(GoToFileScopes.terminalRoot(scope: .allProjects, projectIDs: [], sessions: sessions, selectedSessionID: "t1") == nil)
+}
+
 @Test func goToFileNarrowsAnOlderReplyLikeTheRuntime() {
     #expect(GoToFileList.stillMatches(query: "appdel", path: "Sources/AppDelegate.swift"))
     #expect(GoToFileList.stillMatches(query: "src app", path: "src/app.js"))

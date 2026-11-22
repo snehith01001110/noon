@@ -49,7 +49,7 @@ struct ContentView: View {
                 navigator.guideAnchor(.navigator)
             } documents: {
                 // T1: the terminal panel under the documents, as VS Code's.
-                TerminalPanelColumn(panel: store.terminalPanel, scopes: { goToFileScopes }) {
+                TerminalPanelColumn(panel: store.terminalPanel, scopes: { terminalScopes }) {
                     WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
                 }
             } inspector: { inspector }
@@ -281,10 +281,16 @@ struct ContentView: View {
                               }, copyPath: store.copySearchResultPath))
             .onAppear { store.fileSearch.open(preferred: scopes.preferred) }
     }
-    /// T1: a new terminal where Go to File would look (the selected task's workspace,
-    /// else the project in focus).
+    /// T1: New Terminal's places (Go to File's) and where it starts: a project's own
+    /// folder, the selected task's project or the one in focus (`terminalRoot`).
+    private var terminalScopes: (scope: [GoToFileScope], preferred: FilesRoot?) {
+        let workspace = store.workspace
+        return (goToFileScopes.scope,
+                GoToFileScopes.terminalRoot(scope: workspace.state.canvasScope, projectIDs: realProjects.map { $0.id.uuidString.lowercased() },
+                                            sessions: store.liveSessions, selectedSessionID: workspace.state.selection.sessionID))
+    }
     private func openTerminal() {
-        guard let root = goToFileScopes.preferred else { store.terminalPanel.show(); return }
+        guard let root = terminalScopes.preferred else { store.terminalPanel.show(); return }
         Task { await store.terminalPanel.open(root: root) }
     }
     private func openFileSearch() {
