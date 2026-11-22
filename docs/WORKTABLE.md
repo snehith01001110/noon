@@ -33,6 +33,14 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **A project hidden from the map reads as hidden** (November 22, the
+  user's report: the eye's two greys were too alike): in the Projects
+  list a hidden project's icon, name, badge and systems fade to 42 % and
+  its eye is struck through; a shown one's eye is filled and bright;
+  VoiceOver reads the state (`MapScopeRowLook`). Render
+  `render_screens.sh --only projects-hidden` (also `--accessibility`) and
+  `verify.sh static` exit 0 (`build/ProjectsEye/`). One fresh review: no
+  blockers or majors. Opus 5.5 (untagged).
 - **A new Swift file needs no Xcode project entry** (OG7, November 21):
   `Atlas/Models` and `Atlas/Views` are synchronized folders (objectVersion
   77), so two tasks adding files no longer conflict in `project.pbxproj`.
@@ -515,6 +523,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   finished; it stops when you open the task (as the amber dot does); Loud's
   disc covers the tiles under it, never another agent's token. Not added:
   bouncing the Dock icon under Loud while Noon isn't in front.
+- **Projects shown or hidden, acceptance:** from Play, hide and show a
+  project with its row's eye (and from the toolbar's map menu): a hidden
+  row should be plainly faded with a struck-through eye. Say if it should
+  fade more or less (42 % now), or say "Hidden" in words.
 - **Agents' tokens, acceptance:** from Play, the checklist's "Agents' tokens
   at any zoom" row: zoom from half of Fit to the closest with a few agents
   working and one waiting; say if the mark (16 pt, cream border) or the tag
