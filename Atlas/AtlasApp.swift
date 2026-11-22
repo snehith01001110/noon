@@ -113,7 +113,7 @@ private struct AtlasNotificationNavigation: ViewModifier {
     func body(content: Content) -> some View {
         content.onAppear {
             // No menu bar item (removed November 22): the Dock icon reopens the window.
-            delegate?.openMainWindow = { openWindow(id: "atlas") }
+            delegate?.openMainWindow = { [openWindow] in openWindow(id: "atlas") }
             store.notifications.onOpen = { [weak store, openWindow] id in
                 openWindow(id: "atlas")
                 NSApp.activate(ignoringOtherApps: true)
@@ -342,7 +342,13 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !flag else { return true }
-        if let openMainWindow { openMainWindow() } else { sender.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil) }
+        // A minimized window comes back as it was; a closed one through its scene.
+        if let minimized = sender.windows.first(where: { $0.canBecomeMain && $0.isMiniaturized }) {
+            minimized.deminiaturize(nil)
+            return false
+        }
+        guard let openMainWindow else { return true }
+        openMainWindow()
         return false
     }
 }
