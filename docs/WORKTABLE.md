@@ -33,6 +33,13 @@ below pass. No readiness percentage or date.
 
 ## State (November 20, 2026)
 
+- **New Terminal opens in the project's own folder** (the user's request,
+  November 22, `02fd2dd9`): never a task's workspace (its folder and
+  branch, named by an ID, read as a new worktree); the selected task's
+  project, else the one in focus. The arrow beside + still offers task
+  workspaces. Checks exit 0: Core FileLookupTests, `verify.sh static`, a
+  private Debug build (`build/TerminalRoot/`). One fresh review: no
+  blockers or majors. Opus 5.5 (untagged).
 - **A project hidden from the map reads as hidden** (November 22, the
   user's report: the eye's two greys were too alike): in the Projects
   list a hidden project's icon, name, badge and systems fade to 42 % and
@@ -200,8 +207,8 @@ below pass. No readiness percentage or date.
     indicator at the bottom that opens up the terminal panel … new shells";
     reliability, scalability, maintainability first): a status bar whose
     Terminal button (View → Terminal, ⌃`) shows a panel under the map and
-    files, a tab per shell, New Terminal (⌃⇧`, +) in the focused project or
-    a selected task's workspace. Shells are the runtime's, never tasks
+    files, a tab per shell, New Terminal (⌃⇧`, +) in a project's own folder
+    (since November 22; the arrow chooses a task's workspace). Shells are the runtime's, never tasks
     (`terminal.*`, `terminals_v1`; memory only; PTY on its own threads;
     16 at most); × and quitting end what ran in them, a program ignoring
     SIGHUP included; on a host they outlive a dropped connection; a cleanup
