@@ -6,7 +6,8 @@ import Foundation
 /// the status bar's Terminal button. The terminals belong to each computer's task service
 /// (`terminal.*`): the panel lists them, so a terminal on an SSH host comes back after a
 /// reconnect, and one the service no longer has goes. A shell that exits cleanly closes
-/// its tab, as VS Code's does; one that fails keeps it, with its last output.
+/// its tab, as VS Code's does; one that fails keeps it, with its last output. Closing the
+/// last tab hides the panel.
 @MainActor
 final class TerminalPanelModel: ObservableObject {
     struct Tab: Identifiable, Equatable {
@@ -40,6 +41,10 @@ final class TerminalPanelModel: ObservableObject {
     }
     private let defaults: UserDefaults
     private var polling: Task<Void, Never>?
+    /// Terminals closed here, by id, with their computer: a list asked before the close
+    /// (the poll's) still names one, and must not bring its tab back. Each is forgotten
+    /// once a list of its computer leaves it out, or when its close fails.
+    private var closing: [String: String] = [:]
 
     static let minimumHeight = 120.0
     static let defaultHeight = 260.0
@@ -107,16 +112,23 @@ final class TerminalPanelModel: ObservableObject {
     }
 
     /// Closes a tab: its shell is hung up (what runs in it gets SIGHUP, then is killed).
+    /// The last tab closing hides the panel, as VS Code's does.
     func close(_ id: String) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         let tab = tabs.remove(at: index)
         if active == id { active = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
+        if tabs.isEmpty { hide() }
         guard let client = client(for: tab) else { return }
         registry.dispose(client: client, sessionID: tab.id)
+        closing[tab.id] = tab.computer
         Task { [weak self] in
             do { try await client.closeTerminal(id: tab.id) }
             catch let failure as RuntimeFailure where failure.message.hasPrefix("No such terminal") {}
-            catch { self?.error = TerminalPanelText.closeFailed(error) }
+            catch {
+                // It may still run: the next list shows its tab again.
+                self?.closing[tab.id] = nil
+                self?.error = TerminalPanelText.closeFailed(error)
+            }
         }
     }
 
@@ -132,6 +144,7 @@ final class TerminalPanelModel: ObservableObject {
 
     func apply(_ list: UserTerminalList, computer: String, client: RuntimeClient) {
         let listed = Dictionary(list.terminals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        closing = closing.filter { $0.value != computer || listed[$0.key] != nil }
         var next: [Tab] = []
         var finished: [String] = []
         for var tab in tabs {
@@ -145,7 +158,8 @@ final class TerminalPanelModel: ObservableObject {
             next.append(tab)
         }
         let known = Set(next.map(\.id))
-        for terminal in list.terminals where !known.contains(terminal.id) && !(terminal.ended && terminal.exitCode == 0) {
+        for terminal in list.terminals where !known.contains(terminal.id) && closing[terminal.id] == nil
+            && !(terminal.ended && terminal.exitCode == 0) {
             next.append(Tab(id: terminal.id, computer: computer, root: terminal.root, title: terminal.title, folder: terminal.folder,
                             ended: terminal.ended, exitCode: terminal.exitCode))
         }

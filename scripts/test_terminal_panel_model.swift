@@ -4,8 +4,10 @@ import Foundation
 // T1: the terminal panel's model (Atlas/Models/TerminalPanelModel.swift) against a real
 // runtime: a terminal opens as a tab and shows the panel; its shown state and height
 // are kept between launches; a shell that exits with 0 closes its tab and one that fails
-// keeps it; a new model (Noon opened again, a host's helper still running) finds the
-// terminals that run; Close ends one; a computer that isn't connected keeps its tabs; a
+// keeps it; the last tab closing hides the panel, and a list asked before × doesn't
+// bring its tab back; an emulator for a gone terminal ends without an error; a new
+// model (Noon opened again, a host's helper still running) finds the terminals that
+// run; Close ends one; a computer that isn't connected keeps its tabs; a
 // task service that restarted loses them; a place that can't have a terminal says why.
 
 private struct Failure: Error, CustomStringConvertible { let description: String }
@@ -108,6 +110,35 @@ struct TerminalPanelModelFixture {
         try await type(connected, clean, "exit 0\n")
         try await wait("the clean exit") { await model.refresh(); return model.tabs.isEmpty }
         try await wait("the runtime forgetting it") { (try? await connected.listTerminals().terminals.isEmpty) == true }
+        try check(!model.visible, "the last tab closing kept the panel shown")
+
+        // × on the last tab while a list is on its way: the list, answered after the
+        // close, still names the terminal; it doesn't come back as a tab (it would be
+        // the active one, its output polls failing "No such terminal; it was closed").
+        // Closing the last tab hides the panel.
+        for _ in 0..<5 {
+            await model.open(root: .project(project))
+            let raced = model.tabs[0].id
+            let listing = Task { await model.refresh() }
+            await Task.yield()
+            model.close(raced)
+            await listing.value
+            try check(model.tabs.isEmpty && model.active == nil, "a list from before × brought the tab back: \(model.tabs)")
+            try check(!model.visible, "× on the last tab kept the panel shown")
+            try await wait("the raced terminal gone") { (try? await connected.listTerminals().terminals.isEmpty) == true }
+            await model.refresh()
+            try check(model.tabs.isEmpty, "a later list brought the raced tab back: \(model.tabs)")
+        }
+
+        // An emulator for a terminal that is gone ends quietly: no error for the window.
+        var reported: [String] = []
+        model.registry.onError = { reported.append($0) }
+        let gone = model.registry.terminalPresentation(client: connected, terminalID: "term-gone", state: .running)
+        try await wait("the gone terminal's emulator ending") { gone.state == .exited }
+        try await Task.sleep(for: .milliseconds(300))
+        try check(reported.isEmpty, "a gone terminal reported \(reported)")
+        model.registry.dispose(client: connected, sessionID: "term-gone")
+        model.registry.onError = { _ in }
 
         // One that fails keeps its tab, ended, with its code.
         await model.open(root: .project(project))

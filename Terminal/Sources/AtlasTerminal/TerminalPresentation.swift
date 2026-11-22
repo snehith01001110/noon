@@ -79,8 +79,11 @@ final class RuntimeTerminalTransport: TerminalTransport {
         if let wait { params["wait_ms"] = .number(Double(wait.components.seconds * 1000)) }
         // A held reply is never late: the client's timeout runs from the request, past the wait.
         // SP2: the page is decoded straight into its type on the client's decoding queue.
-        let page = try await client.request("\(kind.rawValue).output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0),
+        let page: OutputPage
+        do {
+            page = try await client.request("\(kind.rawValue).output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0),
                                             as: OutputPage.self)
+        } catch where kind == .terminal && Self.gone(error) { throw TerminalControlEnded(state: .exited) }
         // The chunks' base64 too: a full page of busy output is about 1 ms per read.
         return try TerminalOutputPage(page)
     }
@@ -101,8 +104,9 @@ final class RuntimeTerminalTransport: TerminalTransport {
                                             _ request: @Sendable () async throws -> JSONValue) async throws {
         do { _ = try await request() }
         catch {
-            // A user's terminal says itself that it ended (`terminal.list`).
-            guard kind == .session else { throw error }
+            // A user's terminal says itself that it ended (`terminal.list`); one the
+            // runtime no longer has (closed, its service restarted) has ended.
+            guard kind == .session else { throw gone(error) ? TerminalControlEnded(state: .exited) : error }
             // A single read after a rejected control closes the exit/poll race.
             // Do not retry input or hide transport failures, unknown sessions,
             // or errors while the authoritative process is still active.
@@ -113,6 +117,10 @@ final class RuntimeTerminalTransport: TerminalTransport {
             }
             throw error
         }
+    }
+    /// T1: the runtime's answer for a user's terminal it no longer has.
+    private nonisolated static func gone(_ error: any Error) -> Bool {
+        (error as? RuntimeFailure)?.message.hasPrefix("No such terminal") == true
     }
 }
 
@@ -287,6 +295,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     }
                 }
             } catch is CancellationError { }
+            catch let ended as TerminalControlEnded { if !disposed { finishedOutput = true; update(state: ended.state) } }
             catch { if !Task.isCancelled && !disposed { outputFailed = true; onError(error.localizedDescription) } }
         }
     }
