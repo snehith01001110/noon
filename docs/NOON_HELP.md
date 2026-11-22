@@ -907,9 +907,9 @@ and what it says when a map is partial.
   Your tasks and files are kept.
 - **Most error messages** have **Copy Details** for the technical
   information.
-- **Closing the window** leaves Noon and its tasks running; use the menu bar
-  icon or the Dock icon to open it again. When you quit with tasks running,
-  Noon asks whether to keep it running or stop them.
+- **Closing the window** leaves Noon and its tasks running; click the Dock
+  icon (or choose Window → Noon) to open it again. When you quit with tasks
+  running, Noon asks whether to keep it running or stop them.
 
 ## Your data and privacy
 
