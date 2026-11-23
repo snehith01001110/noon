@@ -12,6 +12,12 @@ started.
 Opus-or-stronger review per ticket (AGENTS.md). Written by Fable 5.2 at
 high effort (session metadata). Line numbers are as of `aa09c3bd`.
 
+## Status
+
+- ST10 on `main` (November 23, `fdb9eaab`, repair `3c3c56ed`): the Stop
+  record's looks run on their own thread. It reaches a host in the next
+  release, once that host's helper updates (ST2).
+
 ## What the user gets
 
 Typing in a task's terminal, or in one of Noon's own terminals, on a

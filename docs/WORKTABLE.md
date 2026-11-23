@@ -33,6 +33,22 @@ below pass. No readiness percentage or date.
 
 ## State (November 23, 2026)
 
+- **A task's terminal on a host no longer waits for Stop's process looks**
+  (ST10, `fdb9eaab`, repair `3c3c56ed`; the user's report: the whole
+  terminal slow on a large shared host, "faster a few releases ago"):
+  since 0.4.1 each supervisor looked at the process tree on the loop that
+  carries its terminal; the looks now run on a thread of their own, on
+  Linux read the boot time once (not `/proc/stat` per process) and search
+  only the account's own processes (root: all, as before); Stop ends what
+  it ended before. Reaches a host only in a release, and then as ST2 says
+  (the helper updates when the host is idle). Checks exit 0 on macOS and
+  Linux (the `noon-linux` container): `stop_tree` (9, three new), cargo
+  test (795 / 796), clippy, fmt, `test_stop_tree.py`,
+  `test_terminal_busy.py`, `test_terminal_shutdown.py`; `test_terminals.py`
+  on macOS; `verify.sh static`; a private Debug build (`build/ST10/`).
+  One fresh review: one major (a look in flight at Stop recorded what
+  started after it), repaired and confirmed; its minors taken. Not
+  measured: the user's own host. Opus 5.5 high (the sprint's tag).
 - **Typing over SSH is still slow on 0.5.0** (the user's report, November
   23: "unusable"); reviewed and planned, nothing built:
   [SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md) (ST0–ST11). Not reproduced
@@ -457,10 +473,10 @@ last commit and `scripts/land.sh` (merge, push, the Play checkout; never
 launching it).
 
 1. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
-   ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 (the process looks
-   off the terminal's loop) and ST1 (a measurement that can fail) first,
-   ST2 and ST8 beside them; ST3–ST7 and ST11 are kept or cut by ST1's
-   numbers. ST0 is the user's (Waiting on the user).
+   ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
+   (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
+   beside it; ST3–ST7 and ST11 are kept or cut by ST1's numbers. ST0 is
+   the user's (Waiting on the user).
 2. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
