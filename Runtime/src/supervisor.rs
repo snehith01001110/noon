@@ -707,6 +707,9 @@ fn run_owned() -> Result<()> {
         ),
     );
     record.watch_forks(pid);
+    // ST10: its looks on a thread of their own, never on this loop, which carries
+    // the terminal's keys, output and resizes.
+    let looker = crate::stop_tree::Looker::start(record, pid);
     let mut commands_sent = 0;
     // `agent_choice`: a model or effort changed in the agent's own terminal.
     let mut choices = crate::agent_choice::Tracker::new(&session.agent_options, &session.provider);
@@ -715,8 +718,8 @@ fn run_owned() -> Result<()> {
     let mut output_sent: Option<Instant> = None;
     let mut pending = terminal::PendingInput::default();
     loop {
-        if stopping.is_none() && exit_code.is_none() && record.look(pid, false) {
-            let count = record.commands(pid);
+        if stopping.is_none() && exit_code.is_none() {
+            let count = looker.commands();
             if count != commands_sent {
                 commands_sent = count;
                 emit(Event::Commands { count })?;
@@ -845,7 +848,7 @@ fn run_owned() -> Result<()> {
                 }
                 Control::Stop if stopping.is_none() => {
                     pending.clear();
-                    record.stopping(pid);
+                    looker.stopping(pid);
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
                 }
@@ -875,9 +878,10 @@ fn run_owned() -> Result<()> {
         }
         if exit_code.is_none() && owned.exited()? {
             exit_code = Some(owned.reap()?);
+            looker.pause();
             // PL22: after a Stop, what the agent started ends with it.
             if stopping.is_some() {
-                let names = record.end(Duration::from_millis(750));
+                let names = looker.end(Duration::from_millis(750));
                 if !names.is_empty() {
                     emit(Event::LeftAfterStop { names })?;
                 }

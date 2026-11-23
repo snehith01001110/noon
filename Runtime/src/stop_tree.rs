@@ -173,33 +173,49 @@ impl Record {
     /// Looks at the tree at most every `LOOK` (`now` forces a look, as Stop does);
     /// forgets processes that ended. Whether it looked.
     pub fn look(&mut self, agent: i32, now: bool) -> bool {
-        if !now && self.looked.is_some_and(|at| at.elapsed() < LOOK) {
+        let Some(due) = self.due(now) else {
             return false;
+        };
+        let found = due.gather(agent);
+        self.absorb(found);
+        true
+    }
+
+    /// What a look now would read (ST10: read without the record, by `Looker`),
+    /// or nothing when no look is due; marks it as done.
+    fn due(&mut self, now: bool) -> Option<Due> {
+        if !now && self.looked.is_some_and(|at| at.elapsed() < LOOK) {
+            return None;
         }
         self.looked = Some(Instant::now());
-        self.seen.retain(|&process| alive(process));
-        let mut found = tree(agent);
-        #[cfg(target_os = "macos")]
-        if let Some(forks) = &self.forks {
-            found.extend(std::mem::take(&mut *forks.found.lock().unwrap()));
-        }
-        if now || self.searched.is_none_or(|at| at.elapsed() >= SEARCH) {
+        let search = now || self.searched.is_none_or(|at| at.elapsed() >= SEARCH);
+        if search {
             self.searched = Some(Instant::now());
-            if let Some(marker) = &self.marker {
-                found.extend(holding(marker));
-            }
-            #[cfg(not(target_os = "macos"))]
-            if !self.task.is_empty() {
-                found.extend(carrying(&self.task));
-            }
         }
+        Some(Due {
+            search,
+            marker: self.marker.clone(),
+            task: self.task.clone(),
+        })
+    }
+
+    /// Takes in what a look found: forgets processes that ended, adds the new.
+    fn absorb(&mut self, found: Vec<Process>) {
+        self.seen.retain(|&process| alive(process));
+        #[cfg(target_os = "macos")]
+        let found = {
+            let mut found = found;
+            if let Some(forks) = &self.forks {
+                found.extend(std::mem::take(&mut *forks.found.lock().unwrap()));
+            }
+            found
+        };
         for process in found {
             if self.seen.len() >= LIMIT {
                 break;
             }
             self.seen.insert(process);
         }
-        true
     }
 
     /// The commands still running in sessions other than the agent's own (one per
@@ -241,6 +257,138 @@ impl Record {
     #[cfg(test)]
     pub fn seen(&self) -> &BTreeSet<Process> {
         &self.seen
+    }
+}
+
+/// What one look reads: the tree always, and every `SEARCH` what holds the marker
+/// and (Linux) what carries the task's ID.
+struct Due {
+    search: bool,
+    marker: Option<std::path::PathBuf>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    task: String,
+}
+
+impl Due {
+    fn gather(&self, agent: i32) -> Vec<Process> {
+        #[cfg(test)]
+        {
+            let slow = tests::SLOW_GATHER_MS.load(std::sync::atomic::Ordering::SeqCst);
+            if slow > 0 {
+                std::thread::sleep(Duration::from_millis(slow));
+            }
+        }
+        let mut found = tree(agent);
+        if self.search {
+            if let Some(marker) = &self.marker {
+                found.extend(holding(marker));
+            }
+            #[cfg(not(target_os = "macos"))]
+            if !self.task.is_empty() {
+                found.extend(carrying(&self.task));
+            }
+        }
+        found
+    }
+}
+
+/// ST10: the record's looks on a thread of their own. A look reads `/proc` for
+/// the agent's tree every `LOOK` and, every `SEARCH`, for every process of the
+/// account; on a large shared host that took long enough to hold the
+/// supervisor's loop, which carries the terminal's keys, output and resizes
+/// (PL22 put it there in 0.4.1). The loop now only reads the commands count;
+/// the record is locked only to take in what a look found, never while reading.
+pub struct Looker {
+    record: std::sync::Arc<std::sync::Mutex<Record>>,
+    commands: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    paused: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    quit: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Looker {
+    /// Starts looking at `agent`'s tree for `record` (its forks watched already).
+    pub fn start(record: Record, agent: i32) -> Self {
+        use std::sync::{
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+            Arc, Mutex,
+        };
+        let record = Arc::new(Mutex::new(record));
+        let commands = Arc::new(AtomicUsize::new(0));
+        let paused = Arc::new(AtomicBool::new(false));
+        let quit = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let (record, commands, paused, quit) = (
+                record.clone(),
+                commands.clone(),
+                paused.clone(),
+                quit.clone(),
+            );
+            std::thread::Builder::new()
+                .name("stop-record".into())
+                .spawn(move || loop {
+                    if quit.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if !paused.load(Ordering::SeqCst) {
+                        let due = record.lock().unwrap().due(false);
+                        if let Some(due) = due {
+                            let found = due.gather(agent);
+                            let mut record = record.lock().unwrap();
+                            // A Stop meanwhile took its own look; this one adds to it.
+                            record.absorb(found);
+                            if !paused.load(Ordering::SeqCst) {
+                                commands.store(record.commands(agent), Ordering::SeqCst);
+                            }
+                        }
+                    }
+                    std::thread::park_timeout(LOOK);
+                })
+                .ok()
+        };
+        Self {
+            record,
+            commands,
+            paused,
+            quit,
+            thread,
+        }
+    }
+
+    /// The commands in sessions other than the agent's after the latest look.
+    pub fn commands(&self) -> usize {
+        self.commands.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// No more looks (the agent exited, or Stop took the last one).
+    pub fn pause(&self) {
+        self.paused.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// At Stop: the last look, on the caller, as `Record::stopping`.
+    pub fn stopping(&self, agent: i32) {
+        self.pause();
+        self.record.lock().unwrap().stopping(agent);
+    }
+
+    /// Ends what Stop ends (`Record::end`).
+    pub fn end(&self, grace: Duration) -> Vec<String> {
+        self.record.lock().unwrap().end(grace)
+    }
+
+    #[cfg(test)]
+    fn with<T>(&self, read: impl FnOnce(&Record) -> T) -> T {
+        read(&self.record.lock().unwrap())
+    }
+}
+
+impl Drop for Looker {
+    fn drop(&mut self) {
+        self.quit.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
     }
 }
 
@@ -358,7 +506,7 @@ impl Drop for ForkWatch {
 
 /// Processes holding `marker` open (the task's descriptor 9, inherited).
 pub fn holding(marker: &std::path::Path) -> Vec<Process> {
-    crate::workspace_holders::using(marker, LIMIT)
+    crate::workspace_holders::using_own(marker, LIMIT)
         .into_iter()
         .filter_map(|(pid, _)| Some((pid as i32, crate::platform::process_started(pid)?)))
         .collect()
@@ -372,7 +520,9 @@ pub fn carrying(task: &str) -> Vec<Process> {
     let me = std::process::id() as i32;
     let mut found = Vec::new();
     for pid in pids() {
-        if pid <= 1 || pid == me {
+        // ST10: another account's environment can't be read anyway; skip it
+        // before anything else is read.
+        if pid <= 1 || pid == me || !crate::platform::owned(pid as u32) {
             continue;
         }
         let Some(started) = crate::platform::process_started(pid as u32) else {
@@ -509,6 +659,63 @@ mod tests {
 
     fn running(pid: i32) -> bool {
         crate::platform::process_started(pid as u32).is_some()
+    }
+
+    /// ST10: a look takes this long (0: as fast as it reads).
+    pub(super) static SLOW_GATHER_MS: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+    /// Tests that set `SLOW_GATHER_MS` run one at a time.
+    static SLOW: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn the_looker_counts_and_ends_a_command_without_the_loop() {
+        let _slow = SLOW.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let mut agent = agent_in(dir.path(), &format!(
+            "/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}/server\"); print F $$; close F; sleep 60' & wait",
+            dir.path().display()
+        ));
+        let server = pid_file(dir.path(), "server");
+        let pid = agent.id() as i32;
+        let mut record = Record::new("", None).places([dir.path().to_path_buf()]);
+        record.watch_forks(pid);
+        let looker = Looker::start(record, pid);
+        // Nobody calls it: its own thread looks and counts.
+        assert!(until(|| looker.commands() == 1), "counted by the looker");
+        looker.stopping(pid);
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+        agent.wait().unwrap();
+        assert!(running(server), "the agent's own signals don't reach it");
+        assert!(looker.end(Duration::from_millis(750)).is_empty());
+        assert!(until(|| !running(server)), "ended by Stop");
+        drop(looker);
+    }
+
+    #[test]
+    fn a_slow_look_holds_neither_the_count_nor_the_record() {
+        let _slow = SLOW.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let mut agent = agent_in(dir.path(), "sleep 30");
+        let pid = agent.id() as i32;
+        SLOW_GATHER_MS.store(400, std::sync::atomic::Ordering::SeqCst);
+        let looker = Looker::start(Record::new("", None), pid);
+        // Inside the first look's read.
+        std::thread::sleep(Duration::from_millis(150));
+        let started = Instant::now();
+        let _ = looker.commands();
+        let seen = looker.with(|record| record.seen().len());
+        let waited = started.elapsed();
+        SLOW_GATHER_MS.store(0, std::sync::atomic::Ordering::SeqCst);
+        assert!(
+            waited < Duration::from_millis(20),
+            "the loop's side waited {waited:?} during a look ({seen} seen)"
+        );
+        // Dropping it ends its thread promptly, mid-look or not.
+        let dropped = Instant::now();
+        drop(looker);
+        assert!(dropped.elapsed() < Duration::from_secs(2));
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+        agent.wait().unwrap();
     }
 
     #[test]

@@ -268,14 +268,34 @@ pub fn process_started(pid: u32) -> Option<u64> {
     }
     // `starttime` is field 22; `state` (field 3) was just consumed.
     let ticks: u64 = fields.nth(18)?.parse().ok()?;
-    let boot: u64 = std::fs::read_to_string("/proc/stat")
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
-    let hertz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
-        .ok()
-        .filter(|&h| h > 0)?;
+    let (boot, hertz) = boot_clock()?;
     Some(boot * 1_000_000 + ticks * 1_000_000 / hertz)
+}
+
+/// The boot time (seconds since the epoch) and the clock's ticks a second, read
+/// once (ST10): `/proc/stat` grows with the machine's CPUs and interrupts, and
+/// a large shared host made reading it for every process the cost of a look.
+#[cfg(not(target_os = "macos"))]
+fn boot_clock() -> Option<(u64, u64)> {
+    static CLOCK: std::sync::OnceLock<Option<(u64, u64)>> = std::sync::OnceLock::new();
+    *CLOCK.get_or_init(|| {
+        let boot: u64 = std::fs::read_to_string("/proc/stat")
+            .ok()?
+            .lines()
+            .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+        let hertz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+            .ok()
+            .filter(|&h| h > 0)?;
+        Some((boot, hertz))
+    })
+}
+
+/// Whether this account owns the process (ST10: on a shared host, other
+/// people's processes are skipped before anything else about them is read).
+#[cfg(not(target_os = "macos"))]
+pub fn owned(pid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == unsafe { libc::geteuid() })
 }
 
 /// Peak resident memory (`getrusage`'s `ru_maxrss`) in bytes: macOS reports

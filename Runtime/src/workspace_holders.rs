@@ -31,6 +31,16 @@ use std::path::{Path, PathBuf};
 
 /// Up to `limit` processes using `folder`, as `(pid, name)`.
 pub fn using(folder: &Path, limit: usize) -> Vec<(u32, String)> {
+    search(folder, limit, false)
+}
+
+/// As `using`, among this account's processes only (ST10: the Stop record's
+/// search on a shared host skips everyone else's before reading anything).
+pub fn using_own(folder: &Path, limit: usize) -> Vec<(u32, String)> {
+    search(folder, limit, true)
+}
+
+fn search(folder: &Path, limit: usize, own: bool) -> Vec<(u32, String)> {
     let Ok(folder) = folder.canonicalize() else {
         return Vec::new();
     };
@@ -40,6 +50,12 @@ pub fn using(folder: &Path, limit: usize) -> Vec<(u32, String)> {
         if pid == me || pid == 0 {
             continue;
         }
+        #[cfg(not(target_os = "macos"))]
+        if own && !crate::platform::owned(pid) {
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        let _ = own;
         if paths_of(pid).iter().any(|p| p.starts_with(&folder)) {
             let name = name_of(pid);
             if SYSTEM_READERS.contains(&name.as_str()) {
