@@ -33,6 +33,19 @@ below pass. No readiness percentage or date.
 
 ## State (November 23, 2026)
 
+- **Typing over SSH is still slow on 0.5.0** (the user's report, November
+  23: "unusable"); reviewed and planned, nothing built:
+  [SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md) (ST0–ST9). Not reproduced
+  (this Mac's Noon has no hosts). Most likely: the host still runs the
+  pre-0.5.0 helper, which updates only when no task runs there (an agent
+  idle at its prompt counts) and none of Noon's terminals is open. Also
+  found: one stream for everything, a page of output a round trip, no
+  lanes for Noon's own terminals, disk work around a key on the host; the
+  92 ms figure came from a local relay, one key at a time. Ruled out by a
+  probe: Nagle on the Mac (`TCP_NODELAY` is set), `ssh`'s traffic class.
+  The container fixture can't shape real traffic (no `netem`); its relay
+  can model delay, bandwidth and stalls. Fable 5.2 high (session
+  metadata).
 - **Settings' code font size follows ⌘+ and ⌘−** (PL21's review, November
   23, `7eb8357f`): with Settings open, the stepper showed the old size and
   its next click set the size from it; it now follows the store. Checks
@@ -436,21 +449,25 @@ a worktree from `main`), checks, one fresh review, then the worktable in the
 last commit and `scripts/land.sh` (merge, push, the Play checkout; never
 launching it).
 
-1. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
+1. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
+   ST0–ST9; [Opus 5.5 or Fable 5.2, high+]): ST1 first (a measurement
+   that can fail), ST2 and ST8 beside it; ST3–ST7 are kept or cut by
+   ST1's numbers. ST0 is the user's (Waiting on the user).
+2. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
    if wanted (news when `main` moves without a task landing, the journal's
    mix).
-2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+3. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
-3. **The terminal sprint's full regression** (runtime, app and Linux
+4. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
-   performance report (the user's); TP2, TP6, TP7 only if a host's
-   `runtime.health` shows the need (FOLLOW_UPS.md).
-4. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+   performance report (the user's); TP2, TP6, TP7 are now the SSH typing
+   sprint's ST7 and ST3.
+5. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-5. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
@@ -523,6 +540,17 @@ the Linux host runtimes; a Release build fails without them), and the
 Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
+
+- **Typing over SSH (SSH_TYPING_SPRINT.md), yours first (ST0):** on the
+  computer where it is slow, read the host's status line. "Noon's helper
+  on … updates when …" means that host still runs the old runtime: stop
+  its tasks, close its Noon terminals, reconnect, type again. If it says
+  "Connected" and is still slow, Help → Troubleshooting → Save Diagnostics
+  while it is slow, and say where the file is. Five decisions taken for
+  you are in the sprint's "Decisions taken for the user" (an Update Now
+  button that stops the host's tasks on your click; hidden terminals on a
+  host catch up when shown; no typing prediction; no second SSH
+  connection; a hosted test server optional and yours to make).
 
 - **Merged on GitHub (OG8), acceptance:** from Play, with a task whose
   pull request was merged on GitHub and the project's `main` not pulled

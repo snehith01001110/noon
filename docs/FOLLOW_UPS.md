@@ -67,7 +67,9 @@ map tickets.
   channel for terminal traffic) and TP7 (saying when a computer's disk is
   the problem) weren't built: after TP1, TP3 and TP4 the numbers didn't call
   for them (ARCHITECTURE.md, "Terminals and output", has the bars); build
-  one only if a host's `runtime.health` shows the need.
+  one only if a host's `runtime.health` shows the need. Since November 23
+  they are SSH_TYPING_SPRINT.md's ST7 (TP2, TP7) and ST3 (TP6), kept or cut
+  by its ST1.
 
 - From the map tokens' review (November 20): during a zoom-in glide a tag's
   frame already has its end slot's width, so two tags on one system can
