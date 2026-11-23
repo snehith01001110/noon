@@ -384,21 +384,47 @@ a worktree from `main`), checks, one fresh review, then the worktable in the
 last commit and `scripts/land.sh` (merge, push, the Play checkout; never
 launching it).
 
-1. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
+1. **OG8, a task merged on GitHub reads as merged there** (the user's
+   report, November 23; a ticket only, not started, implement only at the
+   user's word; untagged). Seen: a task's branch at `481cce7`, equal to
+   `origin/main` (its PRs #19–#25 merged on GitHub), read "+2,964 −3 ↑21"
+   because the project folder's `main` was 21 commits behind, never
+   pulled. Cause: `Review::until` (`Runtime/src/review.rs`) compares only
+   with the local checked-out branch, never its upstream. Result:
+   `session.changes` also reports the target's upstream from the
+   remote-tracking ref on disk (no fetch, no network, no GitHub API): its
+   short name, how far the target is behind it, whether the task's HEAD is
+   in it; null with no upstream or a gone one; additive (`ahead`,
+   `behind`, `compare_commit` and the files keep meaning the local target,
+   what Merge merges into). A task with commits of its own, its HEAD in
+   the upstream and no uncommitted files reads "In origin/main" on its row
+   instead of the figures (tooltip and VoiceOver: "Merged into
+   origin/main. main is 21 commits behind it; pull main to bring it in.");
+   Changes says the same and offers the Repository pane's Pull; with
+   uncommitted files the figures stay, with the note. After the pull, OG1
+   records the landing ("Merged into main"); a test confirms it. Out:
+   background fetching; squash or rebase merges on GitHub (Known limits).
+   Checks: Rust cases on a disposable repository with a bare origin
+   (upstream ahead and containing the task, ahead and not, none, gone, a
+   diverged target, no commits of its own, uncommitted files),
+   `test_task_rows.sh`, a render of the row, PROTOCOL's `session.changes`,
+   cargo test, clippy, `verify.sh static`, a private Debug build. The
+   row's label is the user's to change.
+2. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
    if wanted (news when `main` moves without a task landing, the journal's
    mix).
-2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+3. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
-3. **The terminal sprint's full regression** (runtime, app and Linux
+4. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 only if a host's
    `runtime.health` shows the need (FOLLOW_UPS.md).
-4. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+5. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-5. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
