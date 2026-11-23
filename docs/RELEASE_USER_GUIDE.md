@@ -6,6 +6,57 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.5.1 release notes
+
+Noon 0.5.1 makes terminals on a computer reached over SSH respond again,
+shows tasks merged on GitHub as merged, and smooths a few rough edges from
+0.5.0.
+
+**Terminals over SSH**
+- **A task's terminal no longer stalls on a large shared computer.** Since
+  0.4.1, Noon's helper paused each task's terminal every few seconds to
+  look at the computer's running programs (so Stop can end what the agent
+  started); on a big machine used by many people that look took long
+  enough to make typing, resizing and scrolling lag. It now looks on the
+  side and reads only your own programs. Stop ends what it ended before.
+- **To get it on a computer you reach over SSH:** Noon's helper there (in
+  your own `~/.noon`, no admin needed) updates once nothing runs on it.
+  Stop that computer's tasks and close its Noon terminals, reconnect, then
+  Resume each task: the agents carry on in the same conversation.
+
+**Agents working side by side**
+- **Merged on GitHub reads as merged:** after a Fetch or Pull, a task whose
+  work is in `origin/main` but not yet in your `main` reads "In
+  origin/main" in the Agents list, and Changes offers Pull main…. After the
+  pull it reads "Merged into main". Noon never fetches on its own for this;
+  a squash or rebase merge on GitHub isn't recognised yet.
+- **Options that would take an agent out of Noon are refused** when a task
+  starts: Claude Code's `--worktree`, `--tmux`, `--cloud`, `--from-pr`,
+  `--teleport` and the like, which would resume another session or run the
+  agent outside Noon's terminal and workspace.
+- **No suggested merge order:** it's gone from the Agents list, the
+  Repository pane and a task's "Where its changes meet".
+
+**Details**
+- **No menu bar icon:** everything in its menu is in the main menus.
+  Closing the window still leaves Noon running; click its Dock icon or
+  choose Window → Noon to bring it back.
+- **New Terminal opens in the project's own folder,** never a task's
+  workspace; the arrow beside + still opens one in a task's workspace.
+- **Closing the last terminal** hides the panel, without a "No such
+  terminal" alert.
+- **Settings' text size follows ⌘+ and ⌘−** while Settings is open.
+- **The map stays still while you move or resize the window,** and a
+  project hidden from the map looks hidden in the Projects list.
+
+**Mac requirements** are unchanged: Apple silicon, macOS 27 (tested on
+27.0.1), Apple's Command Line Tools. Noon → Check for Updates… offers 0.5.1
+from 0.5.0 and earlier (0.4.2 can't check: download it by hand).
+
+**Acceptance:** automated checks cover these changes; hands-on acceptance
+is still pending, and the SSH fix hasn't yet been measured on a large
+shared computer.
+
 ## 0.5.0 release notes
 
 Noon 0.5.0 is about many agents at once: they hear when work lands, start
