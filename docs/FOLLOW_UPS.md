@@ -16,7 +16,16 @@ map tickets.
   `tick`, the relist after `.changes`), with `test_file_viewer`'s
   `changesFileMode` and `test_inspection_coordinator`'s PL8 case. They're
   tangled with Diff mode's selection (`selectedDiff`, its recovery), so
-  they need their own change.
+  they need their own change. With them, what only File mode used now runs
+  in harnesses alone (the review of November 23): non-empty
+  `highlightedLines` into `FileContentView`/`FileTextView`'s tint drawing,
+  `SessionReviewModel.diffHighlights` and the `highlights_truncated` label.
+  Also from that review: an empty `exceptions = {}` on a synchronized
+  folder now counts as none in `launch.rs` (Xcode never writes it);
+  `swift_modules.rs` ignores a non-empty `explicitFolders` that `launch.rs`
+  treats as an exception (older); `test_commit_controls`' `paneFits` leaves
+  out Changes' footprint line and footer, so its 60 pt floor is a little
+  optimistic.
 
 - From PA5's reviews (November 20): `session.after.create` doesn't check
   the stored start against `session.start`'s own checks (fields, the title's

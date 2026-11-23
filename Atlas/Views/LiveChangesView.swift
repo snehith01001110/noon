@@ -50,8 +50,8 @@ struct SessionChangesContent: View {
                     .onDisappear { store.inspections(forSession: sessionID).unwantFootprint(sessionID: sessionID) }
             }
             if let changes {
-                // First claim on the height (up to its 200 pt cap, then it scrolls), after
-                // the file list's minimum below.
+                // First claim on the height (up to its 200 pt cap, then it scrolls); the
+                // file list below takes the rest.
                 CommitControls(sessionID: sessionID, session: agentRecord, changes: changes, model: commits)
                     .layoutPriority(2)
                 if changes.files.isEmpty {
