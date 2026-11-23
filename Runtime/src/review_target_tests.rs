@@ -140,6 +140,7 @@ fn a_task_merged_on_github_is_in_the_upstream_while_main_is_behind_it() {
     // The two commits and the merge commit.
     assert_eq!(up["target_behind"], 3);
     assert_eq!(up["contains_head"], true);
+    assert_eq!(up["contains_own"], true);
     assert_eq!(s["head_commit"], head);
 }
 
@@ -153,6 +154,7 @@ fn an_upstream_ahead_without_the_task_doesnt_contain_it() {
     let up = &f.summary()["target_upstream"];
     assert_eq!(up["target_behind"], 1);
     assert_eq!(up["contains_head"], false);
+    assert_eq!(up["contains_own"], false);
 }
 
 #[test]
@@ -193,6 +195,7 @@ fn a_diverged_target_counts_only_what_the_upstream_has_and_it_lacks() {
     let up = &s["target_upstream"];
     assert_eq!(up["target_behind"], 2);
     assert_eq!(up["contains_head"], true);
+    assert_eq!(up["contains_own"], true);
 }
 
 #[test]
@@ -207,6 +210,7 @@ fn a_task_with_no_commits_of_its_own_is_contained_but_not_ahead() {
     assert_eq!(s["ahead"], 0);
     assert_eq!(s["head_commit"], f.base);
     assert_eq!(s["target_upstream"]["contains_head"], true);
+    assert_eq!(s["target_upstream"]["contains_own"], false);
     assert_eq!(s["target_upstream"]["target_behind"], 1);
 }
 
@@ -219,6 +223,7 @@ fn uncommitted_files_are_listed_beside_a_contained_head() {
     std::fs::write(f.task.join("new.txt"), "new\n").unwrap();
     let s = f.summary();
     assert_eq!(s["target_upstream"]["contains_head"], true);
+    assert_eq!(s["target_upstream"]["contains_own"], true);
     let files = s["files"].as_array().unwrap();
     assert!(
         files
@@ -244,4 +249,27 @@ fn after_the_pull_the_task_is_in_main_and_the_upstream_has_nothing_more() {
     assert_eq!(s["ahead"], 0);
     assert_eq!(s["target_upstream"]["target_behind"], 0);
     assert_eq!(s["target_upstream"]["contains_head"], true);
+    assert_eq!(s["target_upstream"]["contains_own"], false);
+}
+
+#[test]
+fn a_task_that_only_caught_up_with_the_upstream_has_no_work_of_its_own_there() {
+    // Review: the agent synced its branch with origin/main before working. Its HEAD is
+    // past main and in origin/main, but it made nothing: no "In origin/main".
+    let f = Fixture::new();
+    commit(&f.github, "theirs.txt");
+    git(&f.github, &["push", "-q", "origin", "main"]);
+    git(&f.root, &["fetch", "-q", "origin"]);
+    git(&f.task, &["merge", "-q", "--ff-only", "origin/main"]);
+    let s = f.summary();
+    assert_eq!(s["ahead"], 1);
+    assert_ne!(s["head_commit"], f.base);
+    assert_eq!(s["target_upstream"]["contains_head"], true);
+    assert_eq!(s["target_upstream"]["contains_own"], false);
+    // Then its own commit, merged on GitHub, is its own work there.
+    commit(&f.task, "mine.txt");
+    f.merge_on_github();
+    let s = f.summary();
+    assert_eq!(s["target_upstream"]["contains_head"], true);
+    assert_eq!(s["target_upstream"]["contains_own"], true);
 }

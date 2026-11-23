@@ -294,7 +294,7 @@ const OWN_REFLOG: usize = 64;
 /// Whether the task made any of what arrived: an entry of its branch's reflog that
 /// made a commit names one in `tip` that `before` lacks. A branch with no reflog
 /// (`core.logAllRefUpdates` off) counts as having made it (ancestry alone decides).
-fn made_some(git: &GitReader, branch: &str, tip: &str, before: &str) -> Result<bool> {
+pub(crate) fn made_some(git: &GitReader, branch: &str, tip: &str, before: &str) -> Result<bool> {
     let entries = reflog(git, branch, OWN_REFLOG);
     if entries.is_empty() {
         return Ok(true);

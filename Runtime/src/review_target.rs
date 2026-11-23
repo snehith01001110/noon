@@ -35,13 +35,18 @@ pub(crate) fn ahead_behind(
 
 /// The target branch's upstream (`branch.<name>.remote` and `.merge`, as `git status`
 /// reads them) when it is a remote-tracking branch that exists: its ref and short
-/// name, its commit, how many commits the target is behind it, and whether the task's
-/// HEAD is in it. None with no upstream, a local one (`remote = .`), or a gone one.
+/// name, its commit, how many commits the target is behind it, whether the task's
+/// HEAD is in it, and whether work of the task's own is (`contains_own`): HEAD in it,
+/// and a commit the task's branch made (its reflog, OG1's rule) that the target lacks.
+/// A task that only caught up with the upstream (`git merge --ff-only origin/main`)
+/// has its HEAD there and made nothing (review). None with no upstream, a local one
+/// (`remote = .`), or a gone one.
 pub(crate) fn upstream(
     git: &GitReader,
     target_ref: &str,
     target_commit: &str,
     head: &str,
+    branch: &str,
 ) -> Result<Option<Value>> {
     let (_, listing, truncated) = git.status_bytes(
         &[
@@ -79,9 +84,12 @@ pub(crate) fn upstream(
         .trim()
         .parse()?;
     let (not_in, _, _) = git.status_bytes(&["merge-base", "--is-ancestor", head, &commit], 0)?;
+    let contains_own = !not_in
+        && head != target_commit
+        && crate::outside_merge::made_some(git, branch, head, target_commit)?;
     Ok(Some(json!({
         "ref": upstream, "name": short, "commit": commit,
-        "target_behind": behind, "contains_head": !not_in,
+        "target_behind": behind, "contains_head": !not_in, "contains_own": contains_own,
     })))
 }
 

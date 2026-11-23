@@ -1002,8 +1002,6 @@ pub struct Review {
     head: Option<String>,
     target: Option<(String, String)>,
     counts: Option<(u64, u64)>,
-    /// OG8: the target's upstream as last fetched (`review_target::upstream`).
-    upstream: Option<Value>,
 }
 /// Fails closed unless `root` is its own top level and shares the registered common directory.
 pub fn verify_identity(git: &GitReader, common: &Path) -> Result<()> {
@@ -1062,7 +1060,6 @@ impl Review {
             head: None,
             target: None,
             counts: None,
-            upstream: None,
         };
         review.head = review.git.text(&["rev-parse", "HEAD"]).ok();
         // The comparison is extra: a project folder that moved or changed identity
@@ -1084,11 +1081,6 @@ impl Review {
                     review.compare = merge_base;
                 }
                 review.counts = Some(counts);
-                // Extra too: an unreadable upstream leaves it null.
-                review.upstream =
-                    crate::review_target::upstream(&review.git, &name, &commit, &head)
-                        .ok()
-                        .flatten();
                 review.target = Some((name, commit));
             }
         }
@@ -1380,6 +1372,14 @@ impl Review {
             None => self.git.text(&["rev-parse", "HEAD"])?,
         };
         let (target, counts) = (&self.target, self.counts);
+        // OG8, for Changes only (not each diff or Files status): extra, so an
+        // unreadable upstream leaves it null.
+        let upstream = target.as_ref().and_then(|(name, commit)| {
+            let branch = format!("refs/heads/{}", self.session.branch);
+            crate::review_target::upstream(&self.git, name, commit, &head, &branch)
+                .ok()
+                .flatten()
+        });
         let files = self.files()?;
         // RG5: files are read with configured Git filters switched off, so a
         // working-tree change to a file that uses one can be listed when there is
@@ -1406,7 +1406,7 @@ impl Review {
             "target_ref":target.as_ref().map(|t| t.0.clone()),
             "target_commit":target.as_ref().map(|t| t.1.clone()),
             "ahead":counts.map(|c| c.0), "behind":counts.map(|c| c.1),
-            "target_upstream":self.upstream, "files":files, "content_filter":content_filter,
+            "target_upstream":upstream, "files":files, "content_filter":content_filter,
             "observed_at":crate::protocol::now()}),
         )
     }

@@ -97,7 +97,8 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
 /// VoiceOver; with uncommitted files the figures stay, with the note; with no commits
 /// of its own, not contained, or an older runtime, nothing changes.
 @MainActor private func checkMergedUpstream() throws {
-    func changes(ahead: Int, head: String = "h", contains: Bool = true, upstream: Bool = true, uncommitted: Bool = false) throws -> WorkspaceChanges {
+    func changes(ahead: Int, head: String = "h", contains: Bool = true, own: Bool = true, upstream: Bool = true,
+                 uncommitted: Bool = false) throws -> WorkspaceChanges {
         var file: [String: JSONValue] = ["id": .string("YQ=="), "path": .string("a.txt"), "status": .string("M"), "additions": .number(3),
                                          "deletions": .number(1), "binary": .bool(false), "head_status": .string("M"),
                                          "index_status": .null, "worktree_status": .null]
@@ -109,7 +110,8 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
         ]
         if upstream {
             object["target_upstream"] = .object(["ref": .string("refs/remotes/origin/main"), "name": .string("origin/main"),
-                                                 "commit": .string("o"), "target_behind": .number(21), "contains_head": .bool(contains)])
+                                                 "commit": .string("o"), "target_behind": .number(21), "contains_head": .bool(contains),
+                                                 "contains_own": .bool(contains && own)])
         }
         return try JSONValue.object(object).decode(WorkspaceChanges.self)
     }
@@ -124,12 +126,13 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
     try check(dirty.inUpstream == nil && dirty.spoken == "1 file changed, 3 lines added, 1 removed, 21 commits ahead of main. " + note,
               "uncommitted files keep the figures, with the note: \(dirty.spoken)")
     for (name, value) in [("no commits of its own", try changes(ahead: 1, head: "b")), ("not in the upstream", try changes(ahead: 2, contains: false)),
+                          ("only caught up with the upstream (review)", try changes(ahead: 1, own: false)),
                           ("no upstream (or an older runtime)", try changes(ahead: 2, upstream: false)), ("not ahead of main", try changes(ahead: 0))] {
         let git = TaskRowGit(value)
         try check(git.inUpstream == nil && git.upstreamNote == nil && value.mergedUpstreamNote == nil, "\(name): \(git.spoken)")
     }
     let one = try changes(ahead: 1)
-    var single = one; single.targetUpstream = .init(ref: "refs/remotes/origin/main", name: "origin/main", commit: "o", targetBehind: 1, containsHead: true)
+    var single = one; single.targetUpstream = .init(ref: "refs/remotes/origin/main", name: "origin/main", commit: "o", targetBehind: 1, containsHead: true, containsOwn: true)
     try check(single.mergedUpstreamNote == "Merged into origin/main. main is 1 commit behind it; pull main to bring it in.", "one commit")
     try check(!one.sameContent(as: single), "a changed upstream is a changed result")
     print("merged on GitHub: \"In origin/main\" | \(note)")

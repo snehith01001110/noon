@@ -313,23 +313,27 @@ public struct WorkspaceChanges: Decodable, Sendable {
         case targetUpstream = "target_upstream"
     }
     /// OG8: the remote-tracking branch the target follows ("origin/main"), how many
-    /// commits the target lacks of it, and whether the task's HEAD is in it.
+    /// commits the target lacks of it, whether the task's HEAD is in it, and whether
+    /// work of the task's own is (a commit its branch made that the target lacks; a
+    /// task that only caught up with the upstream made none).
     public struct TargetUpstream: Decodable, Equatable, Sendable {
         public let ref: String; public let name: String; public let commit: String
-        public let targetBehind: Int; public let containsHead: Bool
+        public let targetBehind: Int; public let containsHead: Bool; public let containsOwn: Bool?
         enum CodingKeys: String, CodingKey {
             case ref, name, commit
-            case targetBehind = "target_behind", containsHead = "contains_head"
+            case targetBehind = "target_behind", containsHead = "contains_head", containsOwn = "contains_own"
         }
-        public init(ref: String, name: String, commit: String, targetBehind: Int, containsHead: Bool) {
-            self.ref = ref; self.name = name; self.commit = commit; self.targetBehind = targetBehind; self.containsHead = containsHead
+        public init(ref: String, name: String, commit: String, targetBehind: Int, containsHead: Bool, containsOwn: Bool) {
+            self.ref = ref; self.name = name; self.commit = commit; self.targetBehind = targetBehind
+            self.containsHead = containsHead; self.containsOwn = containsOwn
         }
     }
     /// OG8: the task's own commits are in the target's upstream but not in the target
-    /// (merged on GitHub, `main` not pulled since): commits of its own, ahead of the
-    /// target, and its HEAD in the upstream.
+    /// (merged on GitHub, `main` not pulled since): ahead of the target, its HEAD in the
+    /// upstream and work of its own there.
     public var mergedUpstream: TargetUpstream? {
-        guard let upstream = targetUpstream, upstream.containsHead, (ahead ?? 0) > 0, headCommit != baseCommit else { return nil }
+        guard let upstream = targetUpstream, upstream.containsHead, upstream.containsOwn == true, (ahead ?? 0) > 0,
+              headCommit != baseCommit else { return nil }
         return upstream
     }
     /// "Merged into origin/main. main is 21 commits behind it; pull main to bring it in."
