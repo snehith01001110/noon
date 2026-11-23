@@ -140,7 +140,9 @@ map tickets.
   bundle corners add about 1 ms at fit, a row already over 8 ms.
 - From the launch sprint's reviews, PL7–PL25 (November 16):
   - PL7: a task whose workspace cleanup completed can never be renamed, yet the
-    app still offers Rename Task….
+    app still offers Rename Task… (and PL12's Push Branch… below). The app has
+    no per-task "workspace freed" fact (only the runtime's cleanup journal),
+    so disabling them needs one in the session list (looked at November 23).
   - PL9: the measure harness draws unified rows only; toggling side by side
     keeps the scroll's anchor only roughly.
   - PL11: an agent without hooks (a terminal provider) always times out on Ask
@@ -170,12 +172,18 @@ map tickets.
     `gitattributes`, which neither `git var` nor the fallback pins (root-owned).
   - A timing test, LaunchTransportTests' aLaunchFailingAfterItsTimeoutIsReported,
     failed once under load and passed on rerun.
-- From PL6's review (November 16): the title cleaner removes control and the
-  common bidirectional characters, not every invisible one (U+061C, U+180E);
-  each stored title adds an `events` row (at most one every 2 s while titles
-  change).
-- From PL5's review (November 16): Claude Code's combined short flags (`-pc`,
-  read as `-p -c`) pass the refusal; `-p` already breaks an interactive task.
+- From PL6's review (November 16): each stored title adds an `events`
+  row (at most one every 2 s while titles change). From the November 23
+  review: tag characters and supplementary variation selectors stay
+  anywhere in a title (invisible text a model reads, quoted to other
+  agents; keep tags only inside a flag sequence if it matters); the soft
+  hyphen, U+FFF9–FFFB, U+1D173–1D17A and U+2800 aren't dropped.
+- From PL5's repair (November 23): Claude Code's options are refused by a
+  list of the ones known to leave Noon's session or workspace; an
+  allow-list would also hold against flags later releases add. The user's
+  options come first on Claude's command line (`supervisor.rs` around 498),
+  so a bare word naming a subcommand (`update`, `mcp`, `rm x`) would be
+  read as one; not verified, likely failing on Noon's own options after it.
 - From PL2's review (November 16): a cached probe answer is keyed on the file
   the agent's command resolves to, so a version manager's shim (mise, Volta,
   asdf) that doesn't change while the agent behind it is updated keeps the
@@ -193,12 +201,6 @@ map tickets.
   `request_ms` includes the clocks' skew; a resumed task waiting for the
   launch lock isn't listed `queued` (it has no clock, as before PL1); a start
   that fails before its agent runs isn't recorded (deliberate).
-- From the launch sprint's reading of the code (November 14; documentation
-  and comments only): `docs/ISO.md:5` says `iso-code` is pinned to
-  `0cb6ee8`, while `Runtime/Cargo.toml:18` pins `117b573`; the doc comment
-  at `Runtime/src/agents/hooks.rs:25-26` says `ATLAS_AGENT_NOTES` is "0"
-  when notes are off, while `Runtime/src/supervisor.rs:537-548` always sets
-  "1".
 - From the XP11 shell-write fix's review (November 20): in Claude Code a
   Bash command that reads a workspace file and writes one in a copy gets
   only the read's note, and one writing in both the workspace and a copy is
@@ -657,6 +659,11 @@ map tickets.
   a fast lookup from a file index to its frame, landed: `tile(ofFile:)` is
   a binary search over the owner runs, found November 6.)
 - **Flaky tests:**
+- `listen::tests::a_stale_socket_is_replaced_and_a_live_one_refused` failed
+  once in a full `cargo test` (November 23; passed alone three times and in
+  the rerun): "another Noon runtime answers" on the socket the test had just
+  dropped. Likely another test's fork holding the listener's descriptor until
+  its exec; the runtime binds once at startup, so only the test is exposed.
 - `test_codegraph_job.py`'s changed-files test is skipped under a release
   runtime (no knob to hold the watcher off), so a release regression no
   longer covers it.

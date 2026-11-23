@@ -22,7 +22,8 @@ use std::time::{Duration, Instant};
 pub const DATA_ENV: &str = "ATLAS_DATA_DIR";
 /// The task's project.
 pub const PROJECT_ENV: &str = "ATLAS_PROJECT_ID";
-/// "0" when the task was started with notes off (AC4's switch).
+/// "1" for a task the supervisor observes (it always sets it then); unset or any
+/// other value (an older runtime's task, a test's "0") makes the hooks say nothing.
 pub const NOTES_ENV: &str = "ATLAS_AGENT_NOTES";
 /// "1" when Noon's MCP server is declared to the agent (AC4).
 pub const TOOLS_ENV: &str = "ATLAS_AGENT_TOOLS";

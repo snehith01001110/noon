@@ -113,10 +113,38 @@ fn decoration(c: char) -> bool {
         || c.is_whitespace()
 }
 
+/// A character a title or name must not carry: control characters, the
+/// bidirectional marks, embeddings and isolates (U+061C, U+200E/F, U+202A–E,
+/// U+2066–9), and the invisible ones (zero-width spaces and joiners, the word
+/// joiner and invisible operators, the deprecated format characters, the
+/// Mongolian vowel separator, the Hangul fillers, the combining grapheme joiner,
+/// the Khmer inherent vowels, the byte-order mark). Variation selectors and tag
+/// characters stay: emoji need them.
+fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{17B4}'
+                | '\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+        )
+}
+
 pub fn clean(raw: &str) -> Option<String> {
     let mut text: String = raw
         .chars()
-        .map(|c| if c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}') { ' ' } else { c })
+        .map(|c| if invisible(c) { ' ' } else { c })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -157,7 +185,7 @@ pub fn last_unsent(pending: &mut Option<String>, sent: Option<&str>) -> Option<S
 pub fn clean_name(raw: &str) -> Option<String> {
     let text: String = raw
         .chars()
-        .map(|c| if c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}') { ' ' } else { c })
+        .map(|c| if invisible(c) { ' ' } else { c })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -208,6 +236,32 @@ mod tests {
         assert_eq!(clean("01a1e61b-b52e-74c2-92ab-dfb9d24f9baf"), None);
         assert_eq!(clean("  "), None);
         assert_eq!(clean("bad\u{202E}text\nnext"), Some("bad text next".into()));
+        // PL6's review: the invisible ones too, in titles and in names.
+        for c in [
+            '\u{061C}', '\u{180E}', '\u{2060}', '\u{2064}', '\u{206A}', '\u{3164}', '\u{FFA0}',
+            '\u{034F}',
+        ] {
+            assert_eq!(
+                clean(&format!("bad{c}text")),
+                Some("bad text".into()),
+                "{:04X}",
+                c as u32
+            );
+            assert_eq!(
+                clean_name(&format!("a{c}b")),
+                Some("a b".into()),
+                "{:04X}",
+                c as u32
+            );
+        }
+        assert_eq!(clean_name("\u{3164}"), None);
+        // Emoji keep their variation selectors and tags.
+        assert_eq!(
+            clean("Fix \u{2764}\u{FE0F}"),
+            Some("Fix \u{2764}\u{FE0F}".into())
+        );
+        let flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
+        assert_eq!(clean_name(flag), Some(flag.into()));
         let long = clean(&"word ".repeat(40)).unwrap();
         assert!(long.chars().count() <= 80 && long.ends_with('…'), "{long}");
     }
