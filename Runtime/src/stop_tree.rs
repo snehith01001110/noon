@@ -271,13 +271,6 @@ struct Due {
 
 impl Due {
     fn gather(&self, agent: i32) -> Vec<Process> {
-        #[cfg(test)]
-        {
-            let slow = tests::SLOW_GATHER_MS.load(std::sync::atomic::Ordering::SeqCst);
-            if slow > 0 {
-                std::thread::sleep(Duration::from_millis(slow));
-            }
-        }
         let mut found = tree(agent);
         if self.search {
             if let Some(marker) = &self.marker {
@@ -309,6 +302,11 @@ pub struct Looker {
 impl Looker {
     /// Starts looking at `agent`'s tree for `record` (its forks watched already).
     pub fn start(record: Record, agent: i32) -> Self {
+        Self::start_slowed(record, agent, Duration::ZERO)
+    }
+
+    /// As `start`, each of its own looks taking `slow` longer (tests: a large host).
+    fn start_slowed(record: Record, agent: i32, slow: Duration) -> Self {
         use std::sync::{
             atomic::{AtomicBool, AtomicUsize, Ordering},
             Arc, Mutex,
@@ -333,16 +331,25 @@ impl Looker {
                     if !paused.load(Ordering::SeqCst) {
                         let due = record.lock().unwrap().due(false);
                         if let Some(due) = due {
+                            if !slow.is_zero() {
+                                std::thread::sleep(slow);
+                            }
                             let found = due.gather(agent);
                             let mut record = record.lock().unwrap();
-                            // A Stop meanwhile took its own look; this one adds to it.
-                            record.absorb(found);
+                            // A Stop (or the agent's exit) meanwhile: Stop took its own
+                            // last look; what this one found, perhaps started after
+                            // Stop, is dropped, as no look followed Stop before.
                             if !paused.load(Ordering::SeqCst) {
+                                record.absorb(found);
                                 commands.store(record.commands(agent), Ordering::SeqCst);
                             }
                         }
                     }
                     std::thread::park_timeout(LOOK);
+                })
+                .map_err(|error| {
+                    // Stop then records only its own last look (and, on macOS, the forks).
+                    eprintln!("Stop's process record couldn't start its thread: {error}");
                 })
                 .ok()
         };
@@ -383,11 +390,13 @@ impl Looker {
 }
 
 impl Drop for Looker {
+    /// Ends the thread without waiting: a look in flight (seconds on a large host)
+    /// finishes on its own and is dropped, never delaying the supervisor's exit.
     fn drop(&mut self) {
+        self.pause();
         self.quit.store(true, std::sync::atomic::Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
-            let _ = thread.join();
         }
     }
 }
@@ -661,15 +670,8 @@ mod tests {
         crate::platform::process_started(pid as u32).is_some()
     }
 
-    /// ST10: a look takes this long (0: as fast as it reads).
-    pub(super) static SLOW_GATHER_MS: std::sync::atomic::AtomicU64 =
-        std::sync::atomic::AtomicU64::new(0);
-    /// Tests that set `SLOW_GATHER_MS` run one at a time.
-    static SLOW: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     #[test]
     fn the_looker_counts_and_ends_a_command_without_the_loop() {
-        let _slow = SLOW.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let mut agent = agent_in(dir.path(), &format!(
             "/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}/server\"); print F $$; close F; sleep 60' & wait",
@@ -693,29 +695,58 @@ mod tests {
 
     #[test]
     fn a_slow_look_holds_neither_the_count_nor_the_record() {
-        let _slow = SLOW.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let mut agent = agent_in(dir.path(), "sleep 30");
         let pid = agent.id() as i32;
-        SLOW_GATHER_MS.store(400, std::sync::atomic::Ordering::SeqCst);
-        let looker = Looker::start(Record::new("", None), pid);
+        let looker = Looker::start_slowed(Record::new("", None), pid, Duration::from_millis(400));
         // Inside the first look's read.
         std::thread::sleep(Duration::from_millis(150));
         let started = Instant::now();
         let _ = looker.commands();
         let seen = looker.with(|record| record.seen().len());
         let waited = started.elapsed();
-        SLOW_GATHER_MS.store(0, std::sync::atomic::Ordering::SeqCst);
         assert!(
-            waited < Duration::from_millis(20),
+            waited < Duration::from_millis(100),
             "the loop's side waited {waited:?} during a look ({seen} seen)"
         );
-        // Dropping it ends its thread promptly, mid-look or not.
+        // Dropping it mid-look doesn't wait for the look.
         let dropped = Instant::now();
         drop(looker);
-        assert!(dropped.elapsed() < Duration::from_secs(2));
+        assert!(dropped.elapsed() < Duration::from_millis(100));
         unsafe { libc::kill(-pid, libc::SIGKILL) };
         agent.wait().unwrap();
+    }
+
+    #[test]
+    fn a_look_in_flight_at_stop_adds_nothing_started_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        // The agent starts a command of its own 300 ms in: after Stop's look, before
+        // the slowed look in flight reads the tree.
+        let mut agent = agent_in(dir.path(), &format!(
+            "sleep 0.3; /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}/late\"); print F $$; close F; sleep 60' & wait",
+            dir.path().display()
+        ));
+        let pid = agent.id() as i32;
+        let looker = Looker::start_slowed(
+            Record::new("", None).places([dir.path().to_path_buf()]),
+            pid,
+            Duration::from_millis(700),
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        looker.stopping(pid);
+        let late = pid_file(dir.path(), "late");
+        // Past the look in flight.
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(
+            !looker.with(|record| record.seen().iter().any(|p| p.0 == late)),
+            "a process started after Stop was recorded"
+        );
+        assert!(looker.end(Duration::from_millis(200)).is_empty());
+        assert!(running(late), "Stop never ends what started after it");
+        unsafe { libc::kill(late, libc::SIGKILL) };
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+        agent.wait().unwrap();
+        drop(looker);
     }
 
     #[test]

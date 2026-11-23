@@ -277,25 +277,30 @@ pub fn process_started(pid: u32) -> Option<u64> {
 /// a large shared host made reading it for every process the cost of a look.
 #[cfg(not(target_os = "macos"))]
 fn boot_clock() -> Option<(u64, u64)> {
-    static CLOCK: std::sync::OnceLock<Option<(u64, u64)>> = std::sync::OnceLock::new();
-    *CLOCK.get_or_init(|| {
-        let boot: u64 = std::fs::read_to_string("/proc/stat")
-            .ok()?
-            .lines()
-            .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
-        let hertz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
-            .ok()
-            .filter(|&h| h > 0)?;
-        Some((boot, hertz))
-    })
+    static CLOCK: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
+    if let Some(clock) = CLOCK.get() {
+        return Some(*clock);
+    }
+    // A failed read isn't kept: the next call tries again.
+    let boot: u64 = std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+    let hertz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+        .ok()
+        .filter(|&h| h > 0)?;
+    Some(*CLOCK.get_or_init(|| (boot, hertz)))
 }
 
-/// Whether this account owns the process (ST10: on a shared host, other
-/// people's processes are skipped before anything else about them is read).
+/// Whether the Stop record's search reads this process (ST10: on a shared host,
+/// other people's processes are skipped before anything else about them is
+/// read; their environment and open files aren't readable to this account
+/// anyway). A runtime run as root reads every process, as before.
 #[cfg(not(target_os = "macos"))]
 pub fn owned(pid: u32) -> bool {
     use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == unsafe { libc::geteuid() })
+    let me = unsafe { libc::geteuid() };
+    me == 0 || std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == me)
 }
 
 /// Peak resident memory (`getrusage`'s `ru_maxrss`) in bytes: macOS reports
