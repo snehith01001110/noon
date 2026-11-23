@@ -17,7 +17,7 @@ const OWNED: [&str; 6] = [
 ];
 /// Claude Code's options that resume another session or run the agent outside
 /// Noon's terminal and workspace (checked on 2.1.330's --help).
-const CLAUDE_OWNED: [&str; 9] = [
+const CLAUDE_OWNED: [&str; 10] = [
     "--from-pr",
     "--teleport",
     "--fork-session",
@@ -26,6 +26,7 @@ const CLAUDE_OWNED: [&str; 9] = [
     "--bg",
     "--background",
     "--cloud",
+    "--environment",
     "--remote-control",
 ];
 const OWNED_CONFIG: [&str; 4] = [
@@ -139,6 +140,8 @@ mod tests {
             v(&["--bg"]),
             v(&["--background"]),
             v(&["--cloud", "fix it"]),
+            v(&["--environment", "ccpool_x"]),
+            v(&["--environment=ccpool_x"]),
             v(&["--remote-control"]),
         ] {
             assert!(validate(&bad, "Claude Code").is_err(), "{bad:?}");

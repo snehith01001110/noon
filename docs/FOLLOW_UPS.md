@@ -178,7 +178,10 @@ map tickets.
   hyphen, U+FFF9–FFFB, U+1D173–1D17A and U+2800 aren't dropped.
 - From PL5's repair (November 23): Claude Code's options are refused by a
   list of the ones known to leave Noon's session or workspace; an
-  allow-list would also hold against flags later releases add.
+  allow-list would also hold against flags later releases add. The user's
+  options come first on Claude's command line (`supervisor.rs` around 498),
+  so a bare word naming a subcommand (`update`, `mcp`, `rm x`) would be
+  read as one; not verified, likely failing on Noon's own options after it.
 - From PL2's review (November 16): a cached probe answer is keyed on the file
   the agent's command resolves to, so a version manager's shim (mise, Volta,
   asdf) that doesn't change while the agent behind it is updated keeps the
