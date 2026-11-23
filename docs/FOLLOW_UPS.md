@@ -170,6 +170,15 @@ map tickets.
     `gitattributes`, which neither `git var` nor the fallback pins (root-owned).
   - A timing test, LaunchTransportTests' aLaunchFailingAfterItsTimeoutIsReported,
     failed once under load and passed on rerun.
+- From PL6's review (November 16): each stored title adds an `events`
+  row (at most one every 2 s while titles change). From the November 23
+  review: tag characters and supplementary variation selectors stay
+  anywhere in a title (invisible text a model reads, quoted to other
+  agents; keep tags only inside a flag sequence if it matters); the soft
+  hyphen, U+FFF9–FFFB, U+1D173–1D17A and U+2800 aren't dropped.
+- From PL5's repair (November 23): Claude Code's options are refused by a
+  list of the ones known to leave Noon's session or workspace; an
+  allow-list would also hold against flags later releases add.
 - From PL2's review (November 16): a cached probe answer is keyed on the file
   the agent's command resolves to, so a version manager's shim (mise, Volta,
   asdf) that doesn't change while the agent behind it is updated keeps the

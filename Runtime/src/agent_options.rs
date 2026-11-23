@@ -15,6 +15,19 @@ const OWNED: [&str; 6] = [
     "--continue",
     "--add-dir",
 ];
+/// Claude Code's options that resume another session or run the agent outside
+/// Noon's terminal and workspace (checked on 2.1.330's --help).
+const CLAUDE_OWNED: [&str; 9] = [
+    "--from-pr",
+    "--teleport",
+    "--fork-session",
+    "--worktree",
+    "--tmux",
+    "--bg",
+    "--background",
+    "--cloud",
+    "--remote-control",
+];
 const OWNED_CONFIG: [&str; 4] = [
     "hooks",
     "mcp_servers.noon",
@@ -42,13 +55,19 @@ pub fn validate(options: &[String], provider: &str) -> Result<()> {
         if OWNED.contains(&name) {
             bail!("Noon sets {name} itself");
         }
-        // Claude Code's short forms of --continue and --resume (also joined: -r<id>),
-        // and after its boolean short flags in one cluster (`-pc` reads as `-p -c`).
+        if claude && CLAUDE_OWNED.contains(&name) {
+            bail!("{name} would take the agent out of Noon's session or workspace");
+        }
+        // Claude Code's short forms of --continue, --resume and --worktree (also
+        // joined: -r<id>), and after its boolean short flags in one cluster (`-pc`
+        // reads as `-p -c`).
         if claude && !option.starts_with("--") {
             let mut short = option.strip_prefix('-').unwrap_or("").chars();
             let first = short.find(|c| !CLAUDE_BOOLEAN_SHORT.contains(c));
-            if let Some(flag @ ('c' | 'r')) = first {
-                bail!("Noon sets -{flag} itself");
+            match first {
+                Some(flag @ ('c' | 'r')) => bail!("Noon sets -{flag} itself"),
+                Some('w') => bail!("-w would take the agent out of Noon's workspace"),
+                _ => {}
             }
         }
         if claude {
@@ -110,11 +129,22 @@ mod tests {
             v(&["-pr", "abc"]),
             v(&["-vpc"]),
             v(&["-hrabc"]),
+            v(&["-w"]),
+            v(&["-pw", "tree"]),
+            v(&["--worktree=x"]),
+            v(&["--from-pr", "12"]),
+            v(&["--teleport"]),
+            v(&["--fork-session"]),
+            v(&["--tmux=classic"]),
+            v(&["--bg"]),
+            v(&["--background"]),
+            v(&["--cloud", "fix it"]),
+            v(&["--remote-control"]),
         ] {
             assert!(validate(&bad, "Claude Code").is_err(), "{bad:?}");
         }
         // A value-taking flag's value isn't a flag: `-dc` is --debug's filter "c".
-        for good in [v(&["-dc"]), v(&["-p"]), v(&["-m", "opus"])] {
+        for good in [v(&["-dc"]), v(&["-nc"]), v(&["--effort", "high"])] {
             assert!(validate(&good, "Claude Code").is_ok(), "{good:?}");
         }
         for good in [
