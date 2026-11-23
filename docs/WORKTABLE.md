@@ -33,6 +33,22 @@ below pass. No readiness percentage or date.
 
 ## State (November 23, 2026)
 
+- **Claude Code options that leave Noon are refused; cleaner titles**
+  (November 23, `4d828196`, `650a6b30`, `aa3e3801`): a task's options
+  can't resume another session or run the agent outside Noon's terminal
+  and workspace: `-pc`-style clusters, `-w`/`--worktree`, `--from-pr`,
+  `--teleport`, `--fork-session`, `--tmux`, `--bg`, `--cloud`,
+  `--environment`, `--remote-control` (checked against Claude Code
+  2.1.330; at start only, so stored tasks still resume). Titles and names
+  also drop the remaining invisible characters (U+061C, U+180E, U+2060–64,
+  Hangul fillers…), emoji kept. Two stale docs fixed (ISO.md's pin,
+  `NOTES_ENV`). Checks exit 0: cargo test (792; the `listen::` socket test
+  failed once and passed rerun, recorded as flaky), clippy, fmt,
+  `test_agent_options.py`, `test_integration.py`,
+  `test_workspace_cleanup_finish.py`, `verify.sh static`, a private Debug
+  build (`build/SmallFixes/`). One fresh review: one major (pre-existing:
+  the options above), repaired over two rounds and confirmed; minors to
+  FOLLOW_UPS.md. Opus 5.5 (untagged).
 - **Four review leftovers cleared** (November 23, `c6154dbf`, `61a034a9`):
   empty exception keys on a synchronized Xcode folder (as Xcode writes on
   re-save) no longer drop Noon's own `atlas → atlas-runtime` launch link;
