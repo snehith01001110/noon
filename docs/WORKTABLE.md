@@ -286,7 +286,21 @@ below pass. No readiness percentage or date.
   (next candidate). The soak stays 15 min and alone (it flags load).
   Opus 5.5 (untagged; session metadata).
 
-- **Published: Noon 0.5.0 / build 9 / RC20** (November 21, frozen
+- **Published: Noon 0.5.1 / build 10 / RC21** (November 23, frozen
+  `a5adb201`, the user's word: "yes ship 0.5.1"): everything on `main`
+  since 0.5.0, led by ST10 (a task's terminal on a host no longer waits
+  for Stop's process looks). Gates exit 0: the candidate (upgrade probe
+  from 19 older runtimes, 0.5.0's included), the full regression (2,925 s),
+  the Linux tier (Debian 12), the realistic soak (worst-task p95 4.74 s),
+  notarization (Accepted, stapled, Gatekeeper), the signed appcast;
+  published as the latest `noon-releases` v0.5.1, downloaded back and
+  verified; ZIP SHA-256
+  `25d7e3603189e9d4b6da65f96de7170fe39e3e974dfb36650bc22083e0ba07d9`; site
+  `e9586c7` (live checked) and tap `be82911` (`build/RC21/gates.txt`). As
+  before, no gate opens the app: its first launch is the user's. The SSH
+  fix reaches a host once its helper updates (no task or Noon terminal
+  running there).
+- **Published before: Noon 0.5.0 / build 9 / RC20** (November 21, frozen
   `90af7417`, the user's word: "drop a new release"; 0.5.0 build 9 chosen
   in the question they answered): everything listed below as on `main`
   since 0.4.3. Gates exit 0: the candidate (upgrade probe from 18 older
@@ -550,7 +564,7 @@ day.
   drawn at the level the boxes are; the check is an off-screen render,
   never a screenshot.
 
-**Future releases still need explicit instruction.** RC20 / 0.5.0 build 9
+**Future releases still need explicit instruction.** RC21 / 0.5.1 build 10
 is the latest. Raise the build for the next candidate (Sparkle compares
 it). Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the
 old runtime upgrade probes, freeze/check/notarize, publish ZIP and signed
