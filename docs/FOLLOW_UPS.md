@@ -9,32 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
-- From OG7's review (November 21): `architecture/launch.rs` (around line
-  1109) treats any `explicitFileTypes` or `explicitFolders` key on a
-  synchronized folder as an exception, even an empty one. Xcode writes
-  `explicitFileTypes = {}; explicitFolders = ();` when it re-saves a
-  project, which would drop the `atlas → atlas-runtime` launch link from
-  Noon's own map; `swift_modules.rs` already accepts an empty
-  `explicitFileTypes`. Treat empty ones as none.
-
-- From GH2 (November 20): Changes no longer has a File preview, so its
-  leftovers can go with their harness checks: `ChangesFilePreview`
-  (FileViewer.swift, `test_file_viewer`), `NarrowChangesStack`
-  (CommitControls.swift, `test_commit_controls`), `ChangesPreviewMode` and
-  `setChangesPreviewMode`, and the coordinator's File-mode reads
-  (`selectedDiff`'s `.diff` and the Changes file read, which never run now
-  that the mode stays Diff).
-
-- From the agent attention review (November 20, measured off screen by the
-  reviewer): `@AppStorage` re-runs the view holding it on any write to the
-  app's preferences, and the main window saves its frame there at each step
-  of a move or resize. AL1's `@AppStorage(MapAgentLines.settingKey)` in
-  `WorkspaceCanvasView` (line 85) so re-runs the map canvas's body on every
-  window move, resize step and unrelated setting. The fix the attention
-  setting uses: hold it in a small modifier that sets an environment value
-  (`AgentAttentionEnvironment`, AtlasTheme.swift). `test_panes.swift`'s
-  "live resize: ContentView +0" runs on a stand-in window, so it can't
-  catch this.
+- From GH2 (November 20): Changes no longer has a File preview. Its views
+  and setter went on November 23; left: `ChangesPreviewMode` and
+  `SessionReviewModel.previewMode` (always `.diff`), and the coordinator's
+  File-mode reads gated on it (`wantedFiles`' Changes file, the one diff in
+  `tick`, the relist after `.changes`), with `test_file_viewer`'s
+  `changesFileMode` and `test_inspection_coordinator`'s PL8 case. They're
+  tangled with Diff mode's selection (`selectedDiff`, its recovery), so
+  they need their own change.
 
 - From PA5's reviews (November 20): `session.after.create` doesn't check
   the stored start against `session.start`'s own checks (fields, the title's
@@ -65,11 +47,6 @@ map tickets.
   own-tile cells draw the glow with the token, only the system row shows the
   map's layering. Seen while checking it: a tag's own dot pulse
   (`AgentDot`, a 27 pt disc) still spills over the start of the name.
-
-- From the docs cleanup (November 20): `scripts/verify.sh`'s app tier still
-  names `docs/MAP_ZOOM_SPRINT.md` (removed; its rules are now
-  ARCHITECTURE.md's "The map at any zoom"). Left alone while the test-suite
-  task edits that file; repoint the comment after it lands.
 
 - From the terminal sprint (November 20): TP8 (heavy output and many tasks
   on the Mac) waits for a Release performance report (the checklist's

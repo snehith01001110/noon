@@ -271,20 +271,3 @@ struct ReadOnlyOutputText: NSViewRepresentable {
     }
 }
 
-/// Changes' narrow layout: the file list above the preview. The list takes up to 200 pt
-/// and gives way to the preview's minimum, so commit controls and a banner above never
-/// push the preview out of a short pane (GP2).
-struct NarrowChangesStack<List: View, Preview: View>: View {
-    static var previewMinimumHeight: CGFloat { 120 }
-    let list: List
-    let preview: Preview
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            list.frame(maxWidth: .infinity, minHeight: 60, idealHeight: 180, maxHeight: 200)
-                .layoutPriority(1)
-            Divider()
-            preview.frame(maxWidth: .infinity, minHeight: Self.previewMinimumHeight, maxHeight: .infinity)
-        }
-    }
-}

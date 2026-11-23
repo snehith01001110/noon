@@ -48,43 +48,6 @@ struct FileContentView: View {
     }
 }
 
-/// Changes' File mode (FV3): the working-tree file of the selected change, its added
-/// lines tinted green and changed ones amber, from the diff (`UnifiedPatch`, parsed
-/// once per diff). The file reloads every 3 s like the diff, so the tints follow it.
-struct ChangesFilePreview: View {
-    /// The file once read; nil while it loads.
-    let content: FileContent?
-    let error: String?
-    let highlights: [Int: LineHighlight]
-    /// The diff was cut at 256 KiB: lines past it aren't tinted.
-    let diffTruncated: Bool
-    let fontSize: CGFloat
-    let wraps: Bool
-    let position: CGPoint
-    let onScroll: (CGPoint) -> Void
-    let openTitle: String
-    let open: () -> Void
-
-    var body: some View {
-        if let content {
-            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-                if diffTruncated {
-                    Label(FilesText.highlightsTruncated, systemImage: "info.circle").font(.caption).foregroundStyle(AtlasTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                FileContentView(content: content, fontSize: fontSize, wraps: wraps, highlightedLines: highlights,
-                                position: position, onScroll: onScroll, openTitle: openTitle, open: open)
-            }
-        } else if let error {
-            Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
-                .foregroundStyle(AtlasTheme.failure).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-        } else {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-}
-
 // MARK: Text
 
 /// Native read-only text: selection and copying across a 2 MiB file without thousands

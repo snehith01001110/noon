@@ -375,9 +375,9 @@ private struct Marker: NSViewRepresentable {
     print("PASS long banners: the block stays within \(Int(CommitControls.maximumHeight)) pt and scrolls; output opens in a popover")
 }
 
-/// The narrow Changes column in a short pane (the 720 pt window's ≈520 pt): status,
-/// controls with an expanded failure banner, the real list/preview stack. Nothing passes
-/// the pane, and the preview keeps its minimum.
+/// The Changes column in a short pane (the 720 pt window's ≈520 pt): status, controls
+/// with an expanded failure banner, the file list filling the rest (GH2). Nothing passes
+/// the pane, and the list keeps at least 60 pt.
 @MainActor private func paneFits() async throws {
     let writer = FakeWriter()
     let commits = WorkspaceCommitModel()
@@ -395,8 +395,8 @@ private struct Marker: NSViewRepresentable {
                 Text("On branch atlas/s"); Text("Your branch is ahead of 'main' by 1 commit.")
             }.font(.system(size: 12))
             CommitControls(sessionID: "s", session: stopped, changes: work, model: commits).layoutPriority(2)
-            NarrowChangesStack(list: ScrollView { LazyVStack(alignment: .leading) { ForEach(0..<60, id: \.self) { Text("M  file\($0).swift") } } },
-                               preview: Marker())
+            // Changes since GH2: the file list takes the rest of the pane.
+            Marker().frame(maxWidth: .infinity, maxHeight: .infinity)
         }.padding(16).frame(width: width, height: height)
         let host = NSHostingView(rootView: column)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
@@ -407,10 +407,9 @@ private struct Marker: NSViewRepresentable {
         for _ in 0..<5 { host.layoutSubtreeIfNeeded(); spin(0.03) }
         let needed = NSHostingController(rootView: column).sizeThatFits(in: CGSize(width: width, height: height))
         try check(needed.height <= height + 0.5, "the column needs \(needed.height) pt in a \(height) pt pane")
-        let preview = try all(PreviewMarker.self, in: host).first.unwrap("no preview")
-        let frame = preview.convert(preview.bounds, to: host)
-        try check(frame.height >= NarrowChangesStack<EmptyView, EmptyView>.previewMinimumHeight - 0.5,
-                  "the preview is \(frame.height) pt tall in a \(width)×\(height) pane")
+        let list = try all(PreviewMarker.self, in: host).first.unwrap("no file list")
+        let frame = list.convert(list.bounds, to: host)
+        try check(frame.height >= 60 - 0.5, "the file list is \(frame.height) pt tall in a \(width)×\(height) pane")
         // Scrolled content is larger than its clip by design; everything else stays inside.
         func scrolled(_ view: NSView) -> Bool {
             var parent = view.superview
@@ -422,10 +421,10 @@ private struct Marker: NSViewRepresentable {
             try check(box.minY >= -0.5 && box.maxY <= height + 0.5 && box.minX >= -0.5 && box.maxX <= width + 0.5,
                       "\(type(of: view)) at \(box) passes the \(width)×\(height) pane")
         }
-        print("  \(Int(width))×\(Int(height)): preview \(Int(frame.height)) pt")
+        print("  \(Int(width))×\(Int(height)): file list \(Int(frame.height)) pt")
     }
     commits.setMessage("", sessionID: "s")
-    print("PASS a short pane holds the controls, a long failure banner, the list and the preview's minimum")
+    print("PASS a short pane holds the controls, a long failure banner and at least 60 pt of the file list")
 }
 
 /// Typing in the message redraws only the form: the banner (with 64 KiB of output

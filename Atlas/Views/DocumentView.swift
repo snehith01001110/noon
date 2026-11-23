@@ -21,6 +21,7 @@ struct WorkbenchDocumentArea: View {
             DocumentDeck(active: workbench.active) { hidden in
                 // SP3: the map holds its size, camera and scene while the panes resize.
                 WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden).modifier(PaneResizeHold())
+                    .modifier(MapAgentLinesEnvironment())
             } document: { root, fileID in
                 DocumentView(root: root, fileID: fileID, files: store.files(for: root))
             } other: { document in

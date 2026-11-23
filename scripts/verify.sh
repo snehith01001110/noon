@@ -159,7 +159,7 @@ if runs app; then
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
   step bash scripts/measure_tile_render.sh > /dev/null
   # MZ12: the whole map's drawing at twelve zooms on the committed fixture (six made-up
-  # agents): every gate of docs/MAP_ZOOM_SPRINT.md's rules held (render_map --check).
+  # agents): every gate of ARCHITECTURE.md's "The map at any zoom" held (render_map --check).
   render_out="$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-map.XXXXXX")"
   step bash scripts/render_map.sh --check --agents 6 --out "${render_out}" Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas > /dev/null
   rm -rf "${render_out}"

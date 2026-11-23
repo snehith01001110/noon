@@ -13,6 +13,23 @@ enum MapAgentLines {
     static let settingKey = "noon.map.agentFileLines"
 }
 
+/// The setting as the canvas's `\.mapAgentFileLines`. `@AppStorage` re-runs the view
+/// holding it on any write to the app's preferences (the window's saved frame, each step
+/// of a move or resize), so it is held here, never in the canvas (as
+/// `AgentAttentionEnvironment` does for the window).
+struct MapAgentLinesEnvironment: ViewModifier {
+    @AppStorage(MapAgentLines.settingKey) private var on = true
+    func body(content: Content) -> some View { content.environment(\.mapAgentFileLines, on) }
+}
+
+private struct MapAgentFileLinesKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var mapAgentFileLines: Bool {
+        get { self[MapAgentFileLinesKey.self] }
+        set { self[MapAgentFileLinesKey.self] = newValue }
+    }
+}
+
 // A file's own lines (MZ8, moved here from WorkspaceCanvasView.swift by AL1 for the size
 // ratchet) and those of the files agents stand on (AL1).
 extension WorkspaceCanvasView {

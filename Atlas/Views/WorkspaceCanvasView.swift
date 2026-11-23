@@ -82,7 +82,7 @@ struct WorkspaceCanvasView: View {
         func same(_ other: TileHover?) -> Bool { other.map { $0.projectID == projectID && $0.frame == frame && $0.file == file } ?? false }
     }
     @State var hoveredTile: TileHover?
-    @AppStorage(MapAgentLines.settingKey) var agentFileLinesOn = true // AL1
+    @Environment(\.mapAgentFileLines) var agentFileLinesOn // AL1 (`MapAgentLinesEnvironment`)
     @State private var tileLabelTask: Task<Void, Never>?
     /// LM8d: the pending ask for the edges among the frames in view (once the camera rests).
     @State private var edgeWant: Task<Void, Never>? // MZ7: the lines in view, once the camera rests

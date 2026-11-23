@@ -458,16 +458,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     try check(reviews.snapshot(sessionID: "s0").highlights(changesFileID: id("src/a.txt")) == expected,
               "tints from the diff: \(reviews.snapshot(sessionID: "s0").diffHighlights)")
     try check(reviews.snapshot(sessionID: "s0").highlights(changesFileID: id("other")).isEmpty, "another file got this diff's tints")
-    // The viewer gets them.
-    let content = try files.snapshot(.session("s0")).content.unwrap("File mode's file wasn't published")
-    let host = NSHostingView(rootView: ChangesFilePreview(content: content, error: nil,
-        highlights: reviews.snapshot(sessionID: "s0").highlights(changesFileID: id("src/a.txt")), diffTruncated: false,
-        fontSize: 12, wraps: false, position: .zero, onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 500, height: 300))
-    let hostWindow = window(host, width: 500, height: 300)
-    settle(host)
-    let text = try find(FileTextView.self, in: host).unwrap("File mode built no text view")
-    try check(text.highlightedLines == expected, "the viewer's tints: \(text.highlightedLines)")
-    hostWindow.close()
+    _ = try files.snapshot(.session("s0")).content.unwrap("File mode's file wasn't published")
     // Every 3 s while shown.
     await loader.clear()
     let now = Date()
@@ -920,16 +911,7 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
             try check(read.kind != .text, "a text read made no buffer")
         }
     }
-    // Changes' File mode stays a preview.
-    let host = NSHostingView(rootView: ChangesFilePreview(content: whole, error: nil, highlights: [1: .added], diffTruncated: false, fontSize: 12,
-                                                          wraps: false, position: .zero, onScroll: { _ in }, openTitle: "Open", open: {})
-        .frame(width: 400, height: 300))
-    let shown = window(host, width: 400, height: 300)
-    defer { shown.close() }
-    settle(host)
-    let preview = try find(FileTextView.self, in: host).unwrap("no preview text view")
-    try check(!preview.isEditable && !preview.allowsUndo, "Changes' File mode is editable")
-    print("PASS only whole text files with a digest are editable, and only when the runtime saves; Changes' File mode stays read-only")
+    print("PASS only whole text files with a digest are editable, and only when the runtime saves")
 }
 
 /// Save sends the digest it read and the exact bytes (BOM and CRLF kept), and a written

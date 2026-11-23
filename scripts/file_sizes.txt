@@ -13,7 +13,7 @@
 1418 Runtime/src/architecture/inventory.rs
 1948 Runtime/src/architecture/jobs.rs
 1822 Runtime/src/architecture/kubernetes.rs
-1870 Runtime/src/architecture/launch.rs
+1434 Runtime/src/architecture/launch.rs
 1892 Runtime/src/architecture/nodehttp.rs
 1981 Runtime/src/architecture/packages.rs
 2889 Runtime/src/architecture/python.rs
@@ -47,6 +47,6 @@
 1311 Runtime/syntax/src/rust_index.rs
 1572 Runtime/syntax/src/swift_index.rs
 1482 Runtime/syntax/src/web_resolve.rs
-1917 scripts/test_file_viewer.swift
+1899 scripts/test_file_viewer.swift
 1527 scripts/test_inspection_coordinator.swift
 1108 scripts/test_workbench.swift

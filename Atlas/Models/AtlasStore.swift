@@ -218,13 +218,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
         UserDefaults.standard.set(shows, forKey: "atlas.filesShowIgnored")
         syncConnections()
     }
-    /// Changes' Diff | File choice (FV3), for every task; remembered.
-    func setChangesPreviewMode(_ mode: ChangesPreviewMode) {
-        guard sessionReviews.previewMode != mode else { return }
-        for connection in connections { connection.reviews.previewMode = mode }
-        UserDefaults.standard.set(mode.rawValue, forKey: ChangesPreviewMode.preferenceKey)
-        syncConnections()
-    }
     func changeTextSize(by step: Double) { terminalFontSize = min(24, max(10, terminalFontSize + step)) }
     // Map commands (Back, Fit, Open Selected System) and navigation done outside the
     // canvas are `WorkspaceModel.requestMap`: each brings the Map tab forward (WB1).
