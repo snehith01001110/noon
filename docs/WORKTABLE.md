@@ -33,6 +33,13 @@ below pass. No readiness percentage or date.
 
 ## State (November 23, 2026)
 
+- **Settings' code font size follows ⌘+ and ⌘−** (PL21's review, November
+  23, `7eb8357f`): with Settings open, the stepper showed the old size and
+  its next click set the size from it; it now follows the store. Checks
+  exit 0: a private Debug build, `render_screens.sh --only
+  settings-appearance`, `verify.sh static` (`build/SettingsSize/`). Not
+  checked: the live behaviour (yours from Play). One fresh review: no
+  blockers or majors; a comment minor taken. Opus 5.5 (untagged).
 - **Claude Code options that leave Noon are refused; cleaner titles**
   (November 23, `4d828196`, `650a6b30`, `aa3e3801`): a task's options
   can't resume another session or run the agent outside Noon's terminal
