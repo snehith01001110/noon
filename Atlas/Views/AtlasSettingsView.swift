@@ -263,6 +263,8 @@ struct CodeFontSection: View {
         }
         .onChange(of: family) { _, value in store.codeFontFamily = value.isEmpty ? nil : value }
         .onChange(of: size) { _, value in if store.terminalFontSize != value { store.terminalFontSize = value } }
+        // ⌘+ and ⌘− change the size while Settings is open (PL21's review).
+        .onReceive(store.$terminalFontSize) { value in if size != value { size = value } }
         .onChange(of: lineHeight) { _, value in store.codeLineHeight = (value * 10).rounded() / 10 }
     }
 }

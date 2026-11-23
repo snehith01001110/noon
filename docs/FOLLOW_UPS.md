@@ -46,7 +46,11 @@ map tickets.
   30 minutes; a commit by the user between the two updates, or updates
   more than 30 minutes apart with no step by the agent between, lose the
   first one's files (an ancestry check, `merge-base --is-ancestor`, would
-  cover the first).
+  cover the first). Looked at November 23: the runtime doesn't know whether
+  the earlier news was told (the hook's `merge_told` does), so an ancestry
+  check alone would re-tell an agent its own commits since as arrived from
+  the branch; the news needs a told mark, or the union of both updates'
+  paths rather than one diff.
 
 - From the working pulse's review (November 20): when a task turns busy in
   the same update as a live move (a terminal task's write), its glow appears
@@ -152,8 +156,6 @@ map tickets.
   - PL16: check_user_text's skip rules (`log.`, `print(`) can hide a visible
     line (one, mapped by AtlasIssue, found); its self-test has no sample for the
     name rule.
-  - PL21: Settings → Terminal's size doesn't follow ⌘+ and ⌘− while Settings is
-    open (one click there sets it from its own value).
   - PL22: a tmux server the agent started in the workspace is still followed, so
     a shell the user opens in it and keeps in the task's folder ends with Stop;
     the runtime-disconnect path stops without the tree at Stop (only processes in
