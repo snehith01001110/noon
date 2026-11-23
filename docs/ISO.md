@@ -2,8 +2,9 @@
 
 Atlas creates and removes task workspaces through `iso-code` 0.2.0 from the
 open-source ISO repository (github.com/snehith01001110/ISO-Framework, local
-checkout `~/Documents/ISO`), pinned to commit `0cb6ee8` (RID1: identities by
-path and inode, the device number informational; on ISO's `main`) in
+checkout `~/Documents/ISO`), pinned to commit `117b573` (RID1 and its repair:
+identities by path and inode, the device number informational, owners and
+directories compared across a renumbering; on ISO's `main`) in
 `Runtime/Cargo.toml` and `Runtime/Cargo.lock`. ISO is the source of truth and
 Atlas carries no copy; the safety fixes and the owned-worktree profile
 (`Manager::create_owned`, the `restricted` module) that Atlas used to vendor
