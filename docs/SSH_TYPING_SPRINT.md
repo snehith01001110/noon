@@ -1,9 +1,12 @@
-# The SSH typing sprint (ST0–ST9)
+# The SSH typing sprint (ST0–ST11)
 
 Written on November 23, 2026, at the user's request: "even with the 0.5.0
 release, the ssh terminal input is super laggy … it is unusable when its
 being used through ssh currently … review this issue and make a plan."
-Nothing is started.
+Later the same day: "its also taking a long time to resize … like when i
+resume. seems like the entire terminal is slow even scrolling not just
+typing", and "it actually was faster a few releases ago". Nothing is
+started.
 
 **Executor and reviewer: [Opus 5.5 or Fable 5.2, high+]**, one fresh
 Opus-or-stronger review per ticket (AGENTS.md). Written by Fable 5.2 at
@@ -79,6 +82,39 @@ the user's own connection wasn't measured. From the code and one probe:
    behind. The terminal sprint left TP2, TP6 and TP7 for "when a host's
    `runtime.health` shows the need".
 
+7. **A regression on Linux hosts since 0.4.1** (the user: "faster a few
+   releases ago"; 0.4.0 has none of this). PL22 (`43ea9f76`, November 16)
+   put the Stop record's looks at the top of each supervisor's loop
+   (`supervisor.rs:718`), the loop that carries the terminal's bytes, so a
+   look holds typing, output and resizes of that task. Every 500 ms:
+   `process_started` for every recorded process and the agent's tree
+   (`stop_tree.rs:175`). Every 5 s: every process on the machine, its
+   environment read (`carrying`, `stop_tree.rs:370`) and its open files
+   (`holding`). On Linux `process_started` reads `/proc/<pid>/stat` and
+   then the whole of `/proc/stat` each call (`platform.rs:262`), whose
+   cost grows with the machine's cores and interrupts. Measured in the
+   fixture (5 CPUs, a 428-byte `/proc/stat`, 5 µs a read): the search 11 ms
+   with 1,000 processes and 34 ms with 3,000, a look 0.3 ms; nothing there.
+   On a many-core server (a `/proc/stat` read of 1 ms, 4,000 processes and
+   kernel threads) the same search is seconds, every 5 s, per task. Its
+   size on the user's host is unknown (ST0 asks for three numbers).
+8. **A resumed or first-opened terminal fetches its whole history
+   first.** A resumed task gets a fresh emulator and "the whole history
+   replays into" it (`TerminalPresentationTests`, the registry's
+   generation): up to 1 MiB kept by the runtime, about 1.4 MB as base64,
+   a 256 KiB page a round trip, before the agent's new drawing at the
+   pane's size arrives. The first visit to any task's terminal does the
+   same, and so does every running task when Noon connects (hidden
+   presentations read too). At 5 Mbit/s that is over 2 s of a terminal at
+   the wrong size, and it sits ahead of every other reply (3).
+9. **"Even scrolling" isn't explained yet.** Scrolling a terminal's own
+   history is the Mac's work alone; scrolling inside an agent's screen
+   (Codex's, a pager) is keys to the host and a redraw back. ST0 asks
+   which. If the history's scroll is slow, the Mac's main thread is busy,
+   and 0.5.0's own candidates are the working tokens' pulse (drawn the
+   whole time an agent works) and the canvas re-running on preference
+   writes (fixed on `main`, November 23).
+
 **Ruled out by the probe** (`ssh -vv` against the container fixture, with
 Noon's own options): the master sets `TCP_NODELAY` ("fd 3 setting
 TCP_NODELAY"), so Nagle's algorithm isn't holding keys on the Mac; OpenSSH
@@ -98,14 +134,15 @@ a real path; signing up for one is the user's (an account, a card).
 
 ## Order
 
-ST0 is the user's and blocks nothing. ST1 first: every later ticket is
-kept, cut or reordered by its numbers, and none starts before ST1's table
-exists. ST2 and ST8 don't depend on the numbers (they are true whatever
-ST1 says) and may go beside it.
+ST0 is the user's and blocks nothing. ST10 and ST1 first: ST10 removes a
+known wait from the terminal's own loop whatever its size on the user's
+host, and every other ticket is kept, cut or reordered by ST1's numbers.
+ST2 and ST8 don't depend on the numbers and may go beside them.
 
 | Ticket | Result | Needs |
 | --- | --- | --- |
 | ST0 | What the user's own host says (theirs, five minutes) | — |
+| ST10 | The Stop record's looks leave the terminal's loop | — |
 | ST1 | A measurement that can fail | — |
 | ST2 | An out-of-date helper is said where you type, and updates on a click | — |
 | ST8 | Noon's own terminals get the lanes task terminals have | — |
@@ -114,6 +151,7 @@ ST1 says) and may go beside it.
 | ST5 | Output keeps coming without being asked again | ST1 |
 | ST6 | A snapshot that didn't change is a few bytes | ST1 |
 | ST7 | Nothing around a key waits for the host's disk | ST1 |
+| ST11 | A resumed or newly opened terminal shows its newest screen first | ST1 |
 | ST9 | The bars hold; docs; the user's acceptance | all kept |
 
 ## Decisions taken for the user
@@ -144,7 +182,14 @@ the host:
 1. The host's status line. "Noon's helper on … updates when …" means the
    host still runs the old runtime: stop that host's tasks, close its Noon
    terminals, reconnect, and type again.
-2. If it says "Connected" and typing is still slow: Help → Troubleshooting
+2. On the host, three numbers (finding 7):
+   `nproc; ls -d /proc/[0-9]* | wc -l; time (for i in $(seq 200); do cat /proc/stat > /dev/null; done)`.
+   Many cores, thousands of processes and a slow `/proc/stat` make ST10
+   the cause.
+3. Which scrolling is slow: the terminal's own history (two fingers, the
+   scroller), or inside the agent's screen. And whether a task on this
+   Mac itself is slow too, or only tasks on the host.
+4. If it says "Connected" and typing is still slow: Help → Troubleshooting
    → Save Diagnostics while it is slow. The file holds the helper's build
    and its `runtime.health` (queue waits, turns, commits, the disk's
    speed: `AtlasStore+Diagnostics.swift:66`); the performance report beside
@@ -155,6 +200,32 @@ the host:
 
 Record what it says in the worktable. If 1 was the cause, ST2 becomes the
 first fix to ship and ST3–ST7 follow only as ST1's numbers ask.
+
+## ST10. The Stop record's looks leave the terminal's loop
+
+**Result:** no look at the process tree, however large the machine, delays
+a key, a resize or a byte of output; Stop ends what it ended before.
+
+**How:**
+- `process_started` on Linux reads the boot time once
+  (`std::sync::OnceLock`), not `/proc/stat` a call (`platform.rs:262`).
+- The record's looks run on a thread of their own beside the fork watcher
+  (`stop_tree.rs`, `ForkWatch`): it owns the `Record`, looks every `LOOK` and
+  searches every `SEARCH`, and hands the loop the command count when it
+  changes; at Stop the loop asks it for one last look and the record (a
+  bounded wait, 2 s; past it Stop ends what was recorded before).
+- The 5 s search reads only this account's processes (`/proc/<pid>`'s
+  owner from one `stat`), skipping kernel threads and other users'.
+- `runtime.health` gains the looks' and searches' p95 and max, so a slow
+  host shows in diagnostics.
+
+**Checks:** `stop_tree`'s tests and `test_stop_tree.py` unchanged in
+what they prove (a command in its own session, a double fork, the marker,
+the environment, a reused process ID never signalled); a new Rust test: a
+look that takes 300 ms (a test hook) leaves the PTY loop's turn under
+20 ms; ST1's many-process row; the Linux tier for these suites; process
+lifecycle cases (Stop during a look, the agent exiting during a search,
+restart).
 
 ## ST1. A measurement that can fail
 
@@ -182,6 +253,14 @@ problem (say so and stop: then ST0's evidence leads).
   commit under test; agents are stand-ins replaying redraws at 20 KiB/s
   and 100 KiB/s each (`measure_remote_echo.py`'s `REDRAW`, paced); idle
   tasks are shells at a prompt. No real agent, account or key.
+- Beside the echo: a resize (the pane changes size; the time until the
+  agent's redraw at the new size is drawn) and a resume (the time from the
+  task reading running until its newest screen is drawn), each p95 and
+  max; the main thread's busy share on the Mac during each row
+  (`MainThreadActivity`).
+- One row with 3,000 extra processes of the fixture's account on the host
+  (finding 7; the fixture's small `/proc/stat` understates a large
+  machine, so the row proves the code path, and ST0's numbers its size).
 - Scenarios: the bars' four links × (4 agents + 20 idle tasks); one with
   100 archived tasks in the snapshot; one with `--commit-delay 20`; one
   with a 300 ms stall every 5 s; one with `Compression=yes`
@@ -336,6 +415,29 @@ computer's disk is slow (… ms a write); terminals may lag."
 table before its batch is written: the data-preservation cases of TP1 and
 TP3 rerun); `test_output_ring.py`, `test_runtime_health.py`; ST1's
 commit-delay row; the Linux tier for those suites.
+
+## ST11. A resumed or newly opened terminal shows its newest screen first
+
+**Kept if** ST1's resume figure on the limited rows is over 1 s.
+
+**Result:** after Resume, on the first visit to a task's terminal and
+when Noon connects, the terminal shows the agent's current screen within
+two round trips; its earlier history fills in behind, and never ahead of
+a key's echo.
+
+**How:** `session.output` takes `tail_bytes` (the newest 64 KiB, cut at a
+chunk; capability `output_tail_v1`): a fresh presentation asks for that
+first and feeds it, then pages the older history into the scrollback
+while idle (SwiftTerm has no insert above, so the emulator is refed once:
+history, then the live screen, in one pass off screen and swapped in; if
+that proves too costly, the older history is fetched only when the user
+scrolls to the top). Hidden presentations on a host take the tail only
+(with ST4).
+
+**Checks:** Rust tests for the tail's cursors (nothing skipped or served
+twice across the tail and the backfill, after a truncation); Terminal
+package tests (the swap keeps selection, scroll position and the Latest
+button); ST1's resume and first-visit figures.
 
 ## ST9. The bars hold; docs; acceptance
 

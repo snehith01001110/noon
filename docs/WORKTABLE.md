@@ -35,7 +35,7 @@ below pass. No readiness percentage or date.
 
 - **Typing over SSH is still slow on 0.5.0** (the user's report, November
   23: "unusable"); reviewed and planned, nothing built:
-  [SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md) (ST0–ST9). Not reproduced
+  [SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md) (ST0–ST11). Not reproduced
   (this Mac's Noon has no hosts). Most likely: the host still runs the
   pre-0.5.0 helper, which updates only when no task runs there (an agent
   idle at its prompt counts) and none of Noon's terminals is open. Also
@@ -44,7 +44,14 @@ below pass. No readiness percentage or date.
   92 ms figure came from a local relay, one key at a time. Ruled out by a
   probe: Nagle on the Mac (`TCP_NODELAY` is set), `ssh`'s traffic class.
   The container fixture can't shape real traffic (no `netem`); its relay
-  can model delay, bandwidth and stalls. Fable 5.2 high (session
+  can model delay, bandwidth and stalls. Later the same day the user
+  added that resizing, resuming and scrolling are slow too and that "it
+  was faster a few releases ago": since 0.4.1 each supervisor on Linux
+  looks at the process tree on the loop that carries its terminal's bytes
+  (PL22; every 5 s every process on the machine, `/proc/stat` read again
+  for each), cheap in the fixture, unknown on the user's host (ST10); and
+  a resumed or newly opened terminal fetches its whole history, about
+  1.4 MB, before the agent's new screen (ST11). Fable 5.2 high (session
   metadata).
 - **Settings' code font size follows ⌘+ and ⌘−** (PL21's review, November
   23, `7eb8357f`): with Settings open, the stepper showed the old size and
@@ -450,9 +457,10 @@ last commit and `scripts/land.sh` (merge, push, the Play checkout; never
 launching it).
 
 1. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
-   ST0–ST9; [Opus 5.5 or Fable 5.2, high+]): ST1 first (a measurement
-   that can fail), ST2 and ST8 beside it; ST3–ST7 are kept or cut by
-   ST1's numbers. ST0 is the user's (Waiting on the user).
+   ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 (the process looks
+   off the terminal's loop) and ST1 (a measurement that can fail) first,
+   ST2 and ST8 beside them; ST3–ST7 and ST11 are kept or cut by ST1's
+   numbers. ST0 is the user's (Waiting on the user).
 2. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
@@ -544,9 +552,13 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 - **Typing over SSH (SSH_TYPING_SPRINT.md), yours first (ST0):** on the
   computer where it is slow, read the host's status line. "Noon's helper
   on … updates when …" means that host still runs the old runtime: stop
-  its tasks, close its Noon terminals, reconnect, type again. If it says
-  "Connected" and is still slow, Help → Troubleshooting → Save Diagnostics
-  while it is slow, and say where the file is. Five decisions taken for
+  its tasks, close its Noon terminals, reconnect, type again. On the
+  host, three numbers: `nproc; ls -d /proc/[0-9]* | wc -l; time (for i in
+  $(seq 200); do cat /proc/stat > /dev/null; done)`. Say which scrolling
+  is slow (the terminal's own history, or inside the agent's screen) and
+  whether tasks on the Mac itself are slow too. If it says "Connected"
+  and is still slow, Help → Troubleshooting → Save Diagnostics while it
+  is slow, and say where the file is. Five decisions taken for
   you are in the sprint's "Decisions taken for the user" (an Update Now
   button that stops the host's tasks on your click; hidden terminals on a
   host catch up when shown; no typing prediction; no second SSH
