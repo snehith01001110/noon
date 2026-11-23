@@ -29,6 +29,13 @@ struct TaskRowGit: Equatable {
     var ahead = 0, behind = 0
     /// The branch it merges into ("main"), when the runtime reported one.
     var target: String?
+    /// OG8: its commits are in the target's upstream (merged on GitHub) while the
+    /// target lacks them: the upstream's name ("origin/main") when nothing is left
+    /// uncommitted, so the row reads "In origin/main" instead of the figures.
+    var inUpstream: String?
+    /// OG8: "Merged into origin/main. main is 21 commits behind it; …", said in the
+    /// help and to VoiceOver, also beside the figures while files are uncommitted.
+    var upstreamNote: String?
 
     /// From a Changes result: the files its Changes tab lists and their lines, and the
     /// branch's counts.
@@ -42,23 +49,30 @@ struct TaskRowGit: Equatable {
         }
         ahead = changes.ahead ?? 0; behind = changes.behind ?? 0
         target = changes.targetName
+        if let upstream = changes.mergedUpstream {
+            upstreamNote = changes.mergedUpstreamNote
+            if changes.workingTreeClean { inUpstream = upstream.name }
+        }
     }
     init(files: Int, added: Int = 0, removed: Int = 0, ahead: Int = 0, behind: Int = 0, target: String? = nil) {
         self.files = files; self.added = added; self.removed = removed
         self.ahead = ahead; self.behind = behind; self.target = target
     }
-    var isEmpty: Bool { files == 0 && ahead == 0 && behind == 0 }
+    var isEmpty: Bool { files == 0 && ahead == 0 && behind == 0 && inUpstream == nil }
     /// Lines added and removed are shown and said: some, and every file counted.
     var showsLines: Bool { linesCounted && (added > 0 || removed > 0) }
 
     /// "2 files changed, 42 lines added, 8 removed, 1 commit ahead of main".
     var spoken: String {
+        if inUpstream != nil, let upstreamNote { return upstreamNote }
         var parts: [String] = []
         if files > 0 { parts.append(Plural.count(files, "file") + " changed") }
         if showsLines { parts.append("\(Plural.count(added, "line")) added, \(removed) removed") }
         if ahead > 0 { parts.append(Plural.count(ahead, "commit") + " ahead" + (target.map { " of \($0)" } ?? "")) }
         if behind > 0 { parts.append(Plural.count(behind, "commit") + " behind" + (target.map { " \($0)" } ?? "")) }
-        return parts.joined(separator: ", ")
+        let figures = parts.joined(separator: ", ")
+        guard let upstreamNote else { return figures }
+        return figures.isEmpty ? upstreamNote : figures + ". " + upstreamNote
     }
 }
 

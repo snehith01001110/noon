@@ -414,3 +414,41 @@ fn a_commit_seen_that_no_longer_exists_is_as_a_reset() {
     assert_eq!((found.error, found.landed.len()), (None, 0));
     assert!(found.now.is_some(), "the new commit is remembered");
 }
+
+#[test]
+fn a_pull_request_merged_on_github_lands_its_task_when_main_is_pulled() {
+    // OG8: the task's branch pushed, merged on GitHub with a merge commit and fetched;
+    // the project's main reads it only once pulled, and then the task landed.
+    let mut p = Project::new();
+    let top = p.root.parent().unwrap().to_path_buf();
+    git(&top, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    let origin = top.join("origin.git");
+    git(
+        &p.root,
+        &["remote", "add", "origin", origin.to_str().unwrap()],
+    );
+    git(&p.root, &["push", "-q", "-u", "origin", "main"]);
+    git(&top, &["clone", "-q", origin.to_str().unwrap(), "github"]);
+    let github = top.join("github");
+    p.start("a", true);
+    p.start("b", true);
+    p.work("a", "a.txt");
+    git(&p.root, &["push", "-q", "origin", "atlas/a"]);
+    git(&github, &["fetch", "-q", "origin"]);
+    git(
+        &github,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request #1",
+            "origin/atlas/a",
+        ],
+    );
+    git(&github, &["push", "-q", "origin", "main"]);
+    git(&p.root, &["fetch", "-q", "origin"]);
+    assert!(p.who().is_empty());
+    git(&p.root, &["pull", "-q", "--ff-only"]);
+    assert_eq!(p.who(), ["a"]);
+}

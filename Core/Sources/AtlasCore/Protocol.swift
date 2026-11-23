@@ -303,10 +303,41 @@ public struct WorkspaceChanges: Decodable, Sendable {
     /// which the runtime reads with filters off (RG5), and couldn't be checked:
     /// Git LFS files are compared with their pointers (LF1); absent from older runtimes.
     public var contentFilter: Bool? = nil
+    /// OG8: the target's upstream as last fetched (no fetch is made for it); absent from
+    /// older runtimes, nil with no upstream, a local one or a gone one.
+    public var targetUpstream: TargetUpstream? = nil
     enum CodingKeys: String, CodingKey {
         case files, ahead, behind
         case sessionID = "session_id", baseCommit = "base_commit", headCommit = "head_commit", observedAt = "observed_at"
         case targetRef = "target_ref", targetCommit = "target_commit", contentFilter = "content_filter"
+        case targetUpstream = "target_upstream"
+    }
+    /// OG8: the remote-tracking branch the target follows ("origin/main"), how many
+    /// commits the target lacks of it, and whether the task's HEAD is in it.
+    public struct TargetUpstream: Decodable, Equatable, Sendable {
+        public let ref: String; public let name: String; public let commit: String
+        public let targetBehind: Int; public let containsHead: Bool
+        enum CodingKeys: String, CodingKey {
+            case ref, name, commit
+            case targetBehind = "target_behind", containsHead = "contains_head"
+        }
+        public init(ref: String, name: String, commit: String, targetBehind: Int, containsHead: Bool) {
+            self.ref = ref; self.name = name; self.commit = commit; self.targetBehind = targetBehind; self.containsHead = containsHead
+        }
+    }
+    /// OG8: the task's own commits are in the target's upstream but not in the target
+    /// (merged on GitHub, `main` not pulled since): commits of its own, ahead of the
+    /// target, and its HEAD in the upstream.
+    public var mergedUpstream: TargetUpstream? {
+        guard let upstream = targetUpstream, upstream.containsHead, (ahead ?? 0) > 0, headCommit != baseCommit else { return nil }
+        return upstream
+    }
+    /// "Merged into origin/main. main is 21 commits behind it; pull main to bring it in."
+    public var mergedUpstreamNote: String? {
+        guard let upstream = mergedUpstream else { return nil }
+        let target = targetName ?? "The project’s branch"
+        let n = upstream.targetBehind
+        return "Merged into \(upstream.name). \(target) is \(n) commit\(n == 1 ? "" : "s") behind it; pull \(targetName ?? "it") to bring it in."
     }
     /// What Changes says when a listed file uses a Git filter.
     public var filterNote: String? {
@@ -319,7 +350,7 @@ public struct WorkspaceChanges: Decodable, Sendable {
     public func sameContent(as other: WorkspaceChanges) -> Bool {
         sessionID == other.sessionID && baseCommit == other.baseCommit && headCommit == other.headCommit && files == other.files
             && targetRef == other.targetRef && targetCommit == other.targetCommit && ahead == other.ahead && behind == other.behind
-            && contentFilter == other.contentFilter
+            && contentFilter == other.contentFilter && targetUpstream == other.targetUpstream
     }
 
     // MARK: As `git status` says it

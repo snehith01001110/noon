@@ -101,6 +101,14 @@ struct SessionChangesContent: View {
             }
             if let changes {
                 if let line = changes.branchStatus { Text(line).foregroundStyle(AtlasTheme.text) }
+                // OG8: merged on GitHub, the project's branch not pulled since.
+                if let note = changes.mergedUpstreamNote, let session {
+                    UpstreamPullOffer(note: note, projectID: session.projectID, targetName: changes.targetName ?? "",
+                                      projectName: store.projectName(for: session),
+                                      model: store.inspections(forProject: session.projectID).repository,
+                                      refresh: { store.inspections(forProject: session.projectID).refreshRepository(projectID: session.projectID) },
+                                      showRepository: { store.workspace.showProject(session.projectID, tab: .repository) })
+                }
                 if store.inspections(forSession: sessionID).integrationAvailable { MergeLine(sessionID: sessionID, changes: changes, snapshot: snapshot, flows: store.mergeFlows) }
                 if changes.workingTreeClean, changes.hasStatusDetail {
                     Text("Nothing to commit.").foregroundStyle(AtlasTheme.muted)

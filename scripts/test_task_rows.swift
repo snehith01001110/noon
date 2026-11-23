@@ -92,6 +92,49 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
     print("footer: \(row.meta(showsProject: true)) | \(row.git.spoken); told only in help and VoiceOver")
 }
 
+/// OG8: a task merged on GitHub, its project's `main` never pulled: the row reads "In
+/// origin/main" instead of its figures, says why and what to do in the help and to
+/// VoiceOver; with uncommitted files the figures stay, with the note; with no commits
+/// of its own, not contained, or an older runtime, nothing changes.
+@MainActor private func checkMergedUpstream() throws {
+    func changes(ahead: Int, head: String = "h", contains: Bool = true, upstream: Bool = true, uncommitted: Bool = false) throws -> WorkspaceChanges {
+        var file: [String: JSONValue] = ["id": .string("YQ=="), "path": .string("a.txt"), "status": .string("M"), "additions": .number(3),
+                                         "deletions": .number(1), "binary": .bool(false), "head_status": .string("M"),
+                                         "index_status": .null, "worktree_status": .null]
+        if uncommitted { file["worktree_status"] = .string("M") }
+        var object: [String: JSONValue] = [
+            "session_id": .string("a"), "base_commit": .string("b"), "head_commit": .string(head), "observed_at": .number(1),
+            "target_ref": .string("refs/heads/main"), "target_commit": .string("m"), "ahead": .number(Double(ahead)), "behind": .number(0),
+            "files": .array([.object(file)]),
+        ]
+        if upstream {
+            object["target_upstream"] = .object(["ref": .string("refs/remotes/origin/main"), "name": .string("origin/main"),
+                                                 "commit": .string("o"), "target_behind": .number(21), "contains_head": .bool(contains)])
+        }
+        return try JSONValue.object(object).decode(WorkspaceChanges.self)
+    }
+    let note = "Merged into origin/main. main is 21 commits behind it; pull main to bring it in."
+    let merged = TaskRowGit(try changes(ahead: 21))
+    try check(merged.inUpstream == "origin/main" && !merged.isEmpty && merged.spoken == note, "merged on GitHub: \(merged.spoken)")
+    let row = TaskRowContent.make(session: task("a", state: .running, agentState: "review", created: 0), agent: nil, project: "atlas",
+                                  selected: false, busy: false, activity: nil, changed: 1, told: 0, outside: nil, coordination: [],
+                                  coordinationWarns: false, integrated: nil, canRemove: true, git: merged)
+    try check(row.help.contains(note) && row.accessibilityLabel.contains(note), "the note in the help and VoiceOver")
+    let dirty = TaskRowGit(try changes(ahead: 21, uncommitted: true))
+    try check(dirty.inUpstream == nil && dirty.spoken == "1 file changed, 3 lines added, 1 removed, 21 commits ahead of main. " + note,
+              "uncommitted files keep the figures, with the note: \(dirty.spoken)")
+    for (name, value) in [("no commits of its own", try changes(ahead: 1, head: "b")), ("not in the upstream", try changes(ahead: 2, contains: false)),
+                          ("no upstream (or an older runtime)", try changes(ahead: 2, upstream: false)), ("not ahead of main", try changes(ahead: 0))] {
+        let git = TaskRowGit(value)
+        try check(git.inUpstream == nil && git.upstreamNote == nil && value.mergedUpstreamNote == nil, "\(name): \(git.spoken)")
+    }
+    let one = try changes(ahead: 1)
+    var single = one; single.targetUpstream = .init(ref: "refs/remotes/origin/main", name: "origin/main", commit: "o", targetBehind: 1, containsHead: true)
+    try check(single.mergedUpstreamNote == "Merged into origin/main. main is 1 commit behind it; pull main to bring it in.", "one commit")
+    try check(!one.sameContent(as: single), "a changed upstream is a changed result")
+    print("merged on GitHub: \"In origin/main\" | \(note)")
+}
+
 /// The store's stand-in: what a snapshot, a Changes result and the selection publish.
 @MainActor private final class StoreStandIn: ObservableObject {
     @Published var sessions: [SessionRecord] = []
@@ -211,6 +254,7 @@ private func sessions(replacing id: String? = nil, with record: SessionRecord? =
 @MainActor private func run() throws {
     try checkCallsYou()
     try checkFooter()
+    try checkMergedUpstream()
     let fixture = Fixture(sessions: sessions())
     let host = fixture.host, rows = fixture.rows
     // Lazy: only the rows in view were made and reported shown (decision 5's input).

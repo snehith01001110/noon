@@ -209,11 +209,17 @@ struct TaskRowFooter: View {
 
 /// A row's Git work in the Changes tab's figures: "+42 −8", the files, and commits
 /// ahead of (↑) and behind (↓) the branch it merges into. Nothing before any change.
+/// OG8: "In origin/main" instead, once its commits are there and the branch lacks them.
 struct TaskRowGitBadge: View {
     let git: TaskRowGit
     var showsFiles = true
     var body: some View {
-        if !git.isEmpty {
+        if let upstream = git.inUpstream {
+            // OG8: merged on GitHub, its project's branch not pulled since.
+            Text("In \(upstream)").foregroundStyle(AtlasTheme.success)
+                .font(.system(size: AtlasTheme.TextSize.caption)).lineLimit(1).fixedSize()
+                .help(git.spoken)
+        } else if !git.isEmpty {
             HStack(spacing: AtlasTheme.Space.s) {
                 if git.showsLines {
                     HStack(spacing: AtlasTheme.Space.xs) {

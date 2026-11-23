@@ -388,6 +388,28 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
         .background(PulseClockDriver().frame(width: 0, height: 0)))
 }
 
+/// OG8: an Agents row whose work was merged on GitHub while the project's `main` wasn't
+/// pulled reads "In origin/main" instead of its figures; with uncommitted files the
+/// figures stay. Beside an ordinary row, for comparison.
+@MainActor private func upstreamRows(_ store: AtlasStore) -> AnyView {
+    let note = "Merged into origin/main. main is 21 commits behind it; pull main to bring it in."
+    func row(_ id: String, _ git: TaskRowGit) -> some View {
+        var content = store.taskRowContent(id) ?? TaskRowContent(id: id)
+        content.selected = false; content.git = git
+        return AgentTaskRow(model: TaskRowModel(content), showsProject: false, actions: TaskRowActions()).frame(width: 300)
+    }
+    var merged = TaskRowGit(files: 12, added: 2964, removed: 3, ahead: 21, target: "main")
+    merged.inUpstream = "origin/main"; merged.upstreamNote = note
+    var dirty = TaskRowGit(files: 13, added: 2970, removed: 3, ahead: 21, target: "main")
+    dirty.upstreamNote = note
+    return AnyView(VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+        row(taskWorking, TaskRowGit(files: 4, added: 120, removed: 18, ahead: 2, target: "main"))
+        row(taskFinished, merged)
+        row(taskInput, dirty)
+    }
+    .padding(10).frame(width: 320, height: 420, alignment: .topLeading).background(AtlasTheme.sidebar))
+}
+
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
@@ -502,6 +524,9 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                    let phase = ProcessInfo.processInfo.environment["NOON_RENDER_PULSE"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 0.35
                    PulseClock.shared.advance(to: 300 + phase)
                }, view: tokenGallery),
+        // OG8: a task merged on GitHub, its project's main not pulled.
+        Screen(name: "agents-upstream", summary: "Agents rows: merged on GitHub (In origin/main), and with uncommitted files",
+               size: CGSize(width: 320, height: 420), prepare: { _ in }, view: upstreamRows),
         // The user's request (November 20): Subtle, Bold and Loud, at the pulse's moment as above.
         Screen(name: "attention-levels", summary: "Agent attention: Subtle, Bold and Loud",
                size: CGSize(width: 1240, height: 760), prepare: { _ in

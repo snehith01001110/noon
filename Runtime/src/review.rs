@@ -1002,6 +1002,8 @@ pub struct Review {
     head: Option<String>,
     target: Option<(String, String)>,
     counts: Option<(u64, u64)>,
+    /// OG8: the target's upstream as last fetched (`review_target::upstream`).
+    upstream: Option<Value>,
 }
 /// Fails closed unless `root` is its own top level and shares the registered common directory.
 pub fn verify_identity(git: &GitReader, common: &Path) -> Result<()> {
@@ -1060,6 +1062,7 @@ impl Review {
             head: None,
             target: None,
             counts: None,
+            upstream: None,
         };
         review.head = review.git.text(&["rev-parse", "HEAD"]).ok();
         // The comparison is extra: a project folder that moved or changed identity
@@ -1067,7 +1070,9 @@ impl Review {
         if let (Some(head), Some((name, commit))) =
             (review.head.clone(), review.target().ok().flatten())
         {
-            if let Ok(Some((counts, merge_base))) = review.ahead_behind(&head, &commit) {
+            if let Ok(Some((counts, merge_base))) =
+                crate::review_target::ahead_behind(&review.git, &head, &commit)
+            {
                 let not_ancestor = review
                     .git
                     .status_bytes(
@@ -1079,6 +1084,11 @@ impl Review {
                     review.compare = merge_base;
                 }
                 review.counts = Some(counts);
+                // Extra too: an unreadable upstream leaves it null.
+                review.upstream =
+                    crate::review_target::upstream(&review.git, &name, &commit, &head)
+                        .ok()
+                        .flatten();
                 review.target = Some((name, commit));
             }
         }
@@ -1126,26 +1136,6 @@ impl Review {
             return Ok(None);
         }
         Ok(crate::integration::commit(&project, &name)?.map(|commit| (name, commit)))
-    }
-    /// `git rev-list --left-right --count <head>...<target>`: (ahead, behind) and the
-    /// merge base, or None when the two share no history.
-    fn ahead_behind(&self, head: &str, target: &str) -> Result<Option<((u64, u64), String)>> {
-        let (none, merge_base, _) = self.git.status_bytes(&["merge-base", head, target], 4096)?;
-        if none {
-            return Ok(None);
-        }
-        let merge_base = validate_oid(String::from_utf8(merge_base)?.trim_end())?;
-        let counts = self.git.text(&[
-            "rev-list",
-            "--left-right",
-            "--count",
-            &format!("{head}...{target}"),
-        ])?;
-        let mut fields = counts.split_whitespace();
-        let (Some(ahead), Some(behind)) = (fields.next(), fields.next()) else {
-            bail!("Unexpected rev-list output");
-        };
-        Ok(Some(((ahead.parse()?, behind.parse()?), merge_base)))
     }
     fn diff_args<'a>(&'a self, format: &'a str) -> Vec<&'a str> {
         vec![
@@ -1416,7 +1406,7 @@ impl Review {
             "target_ref":target.as_ref().map(|t| t.0.clone()),
             "target_commit":target.as_ref().map(|t| t.1.clone()),
             "ahead":counts.map(|c| c.0), "behind":counts.map(|c| c.1),
-            "files":files, "content_filter":content_filter,
+            "target_upstream":self.upstream, "files":files, "content_filter":content_filter,
             "observed_at":crate::protocol::now()}),
         )
     }
