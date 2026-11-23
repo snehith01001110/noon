@@ -47,6 +47,7 @@ pub(crate) fn upstream(
     target_commit: &str,
     head: &str,
     branch: &str,
+    ahead: u64,
 ) -> Result<Option<Value>> {
     let (_, listing, truncated) = git.status_bytes(
         &[
@@ -84,9 +85,9 @@ pub(crate) fn upstream(
         .trim()
         .parse()?;
     let (not_in, _, _) = git.status_bytes(&["merge-base", "--is-ancestor", head, &commit], 0)?;
-    let contains_own = !not_in
-        && head != target_commit
-        && crate::outside_merge::made_some(git, branch, head, target_commit)?;
+    // Only for a task ahead of the target: the reflog walk is up to 128 Git runs.
+    let contains_own =
+        !not_in && ahead > 0 && crate::outside_merge::made_some(git, branch, head, target_commit)?;
     Ok(Some(json!({
         "ref": upstream, "name": short, "commit": commit,
         "target_behind": behind, "contains_head": !not_in, "contains_own": contains_own,

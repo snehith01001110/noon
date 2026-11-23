@@ -1376,7 +1376,7 @@ impl Review {
         // unreadable upstream leaves it null.
         let upstream = target.as_ref().and_then(|(name, commit)| {
             let branch = format!("refs/heads/{}", self.session.branch);
-            crate::review_target::upstream(&self.git, name, commit, &head, &branch)
+            crate::review_target::upstream(&self.git, name, commit, &head, &branch, counts?.0)
                 .ok()
                 .flatten()
         });
