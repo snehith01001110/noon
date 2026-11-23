@@ -33,6 +33,17 @@ below pass. No readiness percentage or date.
 
 ## State (November 23, 2026)
 
+- **Four review leftovers cleared** (November 23, `c6154dbf`, `61a034a9`):
+  empty exception keys on a synchronized Xcode folder (as Xcode writes on
+  re-save) no longer drop Noon's own `atlas → atlas-runtime` launch link;
+  Changes' dead File-preview views and setter are gone (the coordinator's
+  File-mode reads stay, FOLLOW_UPS.md); the map's agent-lines setting is
+  read in its own modifier, so a window move or resize no longer re-runs
+  the map canvas; `verify.sh` names ARCHITECTURE.md. Checks exit 0: cargo
+  test `launch::` (14), clippy, fmt, `test_commit_controls.sh`,
+  `test_file_viewer.sh`, `test_inspection_coordinator.sh`, `verify.sh
+  static`, a private Debug build (`build/FollowUps/`). One fresh review:
+  no blockers or majors; minors to FOLLOW_UPS.md. Opus 5.5 (untagged).
 - **A task merged on GitHub reads as merged there** (OG8, the user's
   report, November 23; `db10921b`, `e4c8af28`, `c8bff458`):
   `session.changes` also reports `target_upstream`, the project branch's
