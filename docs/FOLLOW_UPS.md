@@ -659,11 +659,6 @@ map tickets.
   a fast lookup from a file index to its frame, landed: `tile(ofFile:)` is
   a binary search over the owner runs, found November 6.)
 - **Flaky tests:**
-- `listen::tests::a_stale_socket_is_replaced_and_a_live_one_refused` failed
-  once in a full `cargo test` (November 23; passed alone three times and in
-  the rerun): "another Noon runtime answers" on the socket the test had just
-  dropped. Likely another test's fork holding the listener's descriptor until
-  its exec; the runtime binds once at startup, so only the test is exposed.
 - `test_codegraph_job.py`'s changed-files test is skipped under a release
   runtime (no knob to hold the watcher off), so a release regression no
   longer covers it.
@@ -684,7 +679,11 @@ Git (2.56 on the runner) first on PATH, so only code naming
   failed in `cargo test` ("another Noon runtime answers on …/control.sock"
   right after the stale listener was dropped) twice in about ten runs
   (TP0, TP4's repair), passing on rerun; not investigated. Once more on
-  November 20 (one unnamed failure in three full `cargo test` runs).
+  November 20 (one unnamed failure in three full `cargo test` runs), and on
+  November 23 (passed alone three times and in the rerun). Likely another
+  test's fork holding the dropped listener's descriptor until its exec, so
+  the stale socket still answers; the runtime binds once at startup, so
+  only the test is exposed.
 - TP3 (November 20): `review::tests::a_commits_filter_attributes_read_the_same_without_check_attr_source`
   timed out once ("Git inspection timed out") during `verify.sh fast`'s
   parallel `cargo test` and passed in four reruns; not investigated.
