@@ -31,8 +31,26 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 20, 2026)
+## State (November 23, 2026)
 
+- **A task merged on GitHub reads as merged there** (OG8, the user's
+  report, November 23; `db10921b`, `e4c8af28`, `c8bff458`):
+  `session.changes` also reports `target_upstream`, the project branch's
+  upstream read from the remote-tracking ref on disk (no fetch, no
+  network): its name, how far `main` is behind it, whether the task's HEAD
+  and work of its own (its branch's reflog, OG1's rule) are in it;
+  additive. A task ahead of `main` whose own work is in it reads "In
+  origin/main" on its row instead of the figures (tooltip and VoiceOver:
+  "Merged into origin/main. main is 21 commits behind it; pull main to
+  bring it in."); with uncommitted files the figures stay, with the note;
+  Changes says the same and offers the Repository pane's Pull. After the
+  pull, OG1 records the landing (a test proves it). Checks exit 0: 8 Rust
+  cases on a repository with a bare origin, an OG1 case, cargo test (791),
+  clippy, `test_task_rows.sh`, Core ProtocolTests, `verify.sh static`, a
+  private Debug build, `render_screens.sh --only agents-upstream`
+  (`build/OG8/`). One fresh review: one major (a task that only caught up
+  with `origin/main` read as merged), repaired and confirmed; its minor
+  taken. Opus 5.5 high (untagged).
 - **The suggested merge order is gone from the app** (the user's request,
   November 22, `e67a5955`): not under the Agents list's running tasks,
   above the Repository pane's branches or in a task's "Where its changes
@@ -384,47 +402,21 @@ a worktree from `main`), checks, one fresh review, then the worktable in the
 last commit and `scripts/land.sh` (merge, push, the Play checkout; never
 launching it).
 
-1. **OG8, a task merged on GitHub reads as merged there** (the user's
-   report, November 23; a ticket only, not started, implement only at the
-   user's word; untagged). Seen: a task's branch at `481cce7`, equal to
-   `origin/main` (its PRs #19–#25 merged on GitHub), read "+2,964 −3 ↑21"
-   because the project folder's `main` was 21 commits behind, never
-   pulled. Cause: `Review::until` (`Runtime/src/review.rs`) compares only
-   with the local checked-out branch, never its upstream. Result:
-   `session.changes` also reports the target's upstream from the
-   remote-tracking ref on disk (no fetch, no network, no GitHub API): its
-   short name, how far the target is behind it, whether the task's HEAD is
-   in it; null with no upstream or a gone one; additive (`ahead`,
-   `behind`, `compare_commit` and the files keep meaning the local target,
-   what Merge merges into). A task with commits of its own, its HEAD in
-   the upstream and no uncommitted files reads "In origin/main" on its row
-   instead of the figures (tooltip and VoiceOver: "Merged into
-   origin/main. main is 21 commits behind it; pull main to bring it in.");
-   Changes says the same and offers the Repository pane's Pull; with
-   uncommitted files the figures stay, with the note. After the pull, OG1
-   records the landing ("Merged into main"); a test confirms it. Out:
-   background fetching; squash or rebase merges on GitHub (Known limits).
-   Checks: Rust cases on a disposable repository with a bare origin
-   (upstream ahead and containing the task, ahead and not, none, gone, a
-   diverged target, no commits of its own, uncommitted files),
-   `test_task_rows.sh`, a render of the row, PROTOCOL's `session.changes`,
-   cargo test, clippy, `verify.sh static`, a private Debug build. The
-   row's label is the user's to change.
-2. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
+1. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
    if wanted (news when `main` moves without a task landing, the journal's
    mix).
-3. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+2. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
-4. **The terminal sprint's full regression** (runtime, app and Linux
+3. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 only if a host's
    `runtime.health` shows the need (FOLLOW_UPS.md).
-5. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+4. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+5. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
@@ -497,6 +489,13 @@ the Linux host runtimes; a Release build fails without them), and the
 Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
+
+- **Merged on GitHub (OG8), acceptance:** from Play, with a task whose
+  pull request was merged on GitHub and the project's `main` not pulled
+  (Fetch in the Repository pane first): its row reads "In origin/main",
+  its tooltip says how far `main` is behind; Changes offers Pull main…;
+  after the pull the row reads "Merged into main". The label "In
+  origin/main" is yours to change.
 
 - **No menu bar icon, acceptance:** from Play, no Noon icon in the menu
   bar; close the window and click the Dock icon (it comes back), minimize
@@ -853,6 +852,14 @@ In the order that unblocks the most:
   word.
 
 ## Known limits
+
+- **Merged on GitHub (OG8, November 23):** read from the remote-tracking
+  ref as last fetched (Noon never fetches for it), so a merge on GitHub
+  shows after a Fetch or Pull, yours or the Repository pane's; only a
+  merge commit or fast-forward is recognised, not a squash or rebase on
+  GitHub (its commits are new); only the upstream of the branch the
+  project's folder has checked out; a task's own work is read from its
+  branch's newest 64 reflog entries (with no reflog, ancestry alone).
 
 - **Telling a task what it took (OG2, November 21):** read from Trace2, so
   with your own Trace2 target set (Noon doesn't trace then) a task that
