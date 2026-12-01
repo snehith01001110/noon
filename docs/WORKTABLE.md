@@ -54,8 +54,10 @@ below pass. No readiness percentage or date.
     - two alerts for Excalidraw's public key in a fixture are dismissed as
       used in tests.
   - **Outside this repository:** noon-releases (`e54e1f0`: LICENSE, NOTICE,
-    README) and the site (`4680cb1`: the FAQ says yes; footers link Source
-    and License; checked live).
+    README) and the site (`4680cb1`, `b2b16ab`, checked live): the FAQ
+    says yes, the footers link Source and License, and so do the home
+    page's and blog's headers. Under the download button: "Free and open
+    source under Apache-2.0 · Source on GitHub" (the user's request).
 
   Checks:
   - a scan of every blob in history (10,441): no secret and no Sparkle key
