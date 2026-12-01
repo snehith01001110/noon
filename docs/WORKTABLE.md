@@ -23,16 +23,59 @@ below pass. No readiness percentage or date.
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
 | Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. The user's decision, November 14: merged workspaces are also freed automatically, under PL13's added rules (on `main` since November 16; off until the user chooses the days). |
-| Distribution | Signed, notarized direct download. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. |
+| Distribution | Signed, notarized direct download from noon-releases. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. The source is public at github.com/snehith01001110/noon (renamed from `atlas`, November 30). |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
 | Prompts and transcripts | Today Noon reads neither, so a task row shows no generated title or last message. The user's decision, November 14: Noon reads the title an agent gives its conversation (PL6), and the promise never to read prompts or transcripts is withdrawn from the docs and the site when PL6 lands; nothing else of them is read. |
 | After a task | A local merge today. The user's decision, November 14: also a pushed branch with a readable name and its pull request opened in the browser (PL12). |
-| Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. |
+| Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 23, 2026)
+## State (November 30, 2026)
 
+- **Noon is open source** (OP0–OP8, November 30; the user's request and
+  answers; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md); `50c101a2`,
+  `42c0d20e`, repair `99cf2274`, `280b7fa9`):
+  - **Public:** the repository is at github.com/snehith01001110/noon,
+    renamed from `atlas`. The old URL redirects, and `origin` points to the
+    new one. It is under Apache-2.0, with its full history.
+  - **The app's terms:** About and the Terms in Help and the guide say
+    Apache-2.0.
+  - **New documents:** README for outside readers, CONTRIBUTING, SECURITY,
+    CODE_OF_CONDUCT, a pull request template, and an issue config that
+    sends issues to noon-releases.
+  - **AGENTS.md:** it says which rules bind contributors, and that a
+    contributor's work is untrusted (read, never run here).
+  - **GitHub:**
+    - private vulnerability reporting, secret scanning, push protection and
+      Dependabot alerts are on;
+    - every outside contributor's workflow run waits for approval;
+    - two merged leftover branches are deleted;
+    - two alerts for Excalidraw's public key in a fixture are dismissed as
+      used in tests.
+  - **Outside this repository:** noon-releases (`e54e1f0`: LICENSE, NOTICE,
+    README) and the site (`4680cb1`: the FAQ says yes; footers link Source
+    and License; checked live).
+
+  Checks:
+  - a scan of every blob in history (10,441): no secret and no Sparkle key
+    (`build/OP0/`);
+  - a clean clone with no exclude file: `cargo fetch --locked`,
+    `verify.sh fast` (795 + 76 tests), a Debug build, and a build with its
+    own bundle identifier, each exit 0 (`build/OP4/`);
+  - `verify.sh static`, and every changed Markdown link;
+  - an anonymous clone and the logged-out pages;
+  - the hosted Fast gate on the public repository passed (run
+    46600467194, 8.5 min).
+
+  One fresh review found four majors, each repaired and confirmed:
+  - test-data advice that would have opened an installed Noon's data;
+  - a fork's updater;
+  - a logo claim the license didn't make;
+  - contributors' code reaching the user's credentials.
+
+  The logo question went to the user: Apache-2.0 like the rest. Opus 5.5
+  (untagged; session metadata).
 - **A task's terminal on a host no longer waits for Stop's process looks**
   (ST10, `fdb9eaab`, repair `3c3c56ed`; the user's report: the whole
   terminal slow on a large shared host, "faster a few releases ago"):
@@ -468,14 +511,16 @@ below pass. No readiness percentage or date.
   these archived tasks, but their folders are gone (Known limits,
   Workspace Cleanup).
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
-  user's decision); GitHub refuses hosted runs until billing is fixed
-  (Waiting on the user). The local gate runs before every merge.
+  user's decision). Since the repository went public (November 30), hosted
+  runs are free and start again; the billing block applied to the private
+  repository. The local gate still runs before every merge.
 - **Pushed as we go** (AGENTS.md): `origin/main` equals `main`.
 - **`main` is protected on GitHub** (the user's request, November 16): the
   ruleset "main protection" (id 27432917) requires a pull request approved
   by the code owner (`.github/CODEOWNERS`, the user), re-approval after a
   new push, and refuses force-pushes and deletion. The repository admin
-  (the user, and agents pushing as them) bypasses it.
+  (the user, and agents pushing as them) bypasses it. Outside contributors'
+  workflow runs wait for the user's approval (November 30).
 
 ## Next
 
@@ -579,6 +624,26 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **Open source ([OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)), yours:**
+  - **Acceptance from Play:** About Noon reads "Copyright © 2026 Snehith
+    Nayak. Licensed under the Apache License 2.0.", and Help → Noon Help's
+    Terms say the same (the checklist's About row).
+  - **Decisions taken for you** (the sprint's list; say if any should
+    change):
+    - issues stay in noon-releases;
+    - no license header in each file;
+    - the Contributor Covenant, by reference;
+    - security reports by private advisory or your Gmail, private for
+      90 days, the reporter credited;
+    - the maintainer's agent rules stay public, with a preface;
+    - the `archive/*` tags stay.
+  - **Two choices:**
+    - Should the README say that commits before `42c0d20e` are Apache-2.0
+      too? They carry the old "all rights reserved" LICENSE.
+    - Should the collaborator `kGeee` keep write access now that the
+      repository is public? They can push branches, but not `main`.
+  - **Pull requests from outside** come to you for the code owner's review.
+    Agents only read them (AGENTS.md).
 - **Typing over SSH (SSH_TYPING_SPRINT.md), yours first (ST0):** on the
   computer where it is slow, read the host's status line. "Noon's helper
   on … updates when …" means that host still runs the old runtime: stop
@@ -933,14 +998,10 @@ In the order that unblocks the most:
 - **The Sparkle update key:** move `noon-sparkle-key.txt` out of the
   repository root to offline storage, and back up the key (created October
   28) with `generate_keys --account dev.thenoonlight.atlas -x <file>`;
-  losing it means installed copies can't be updated. The file is excluded
-  only by `.git/info/exclude`, which a fresh clone doesn't have, while
-  `main` is pushed after every merge. Then `.gitignore` patterns and a
-  secrets check follow (P0.1).
-- **GitHub Actions billing:** since November 5 every hosted run is refused
-  before starting ("recent account payments have failed or your spending
-  limit needs to be increased"). Fix the payment or raise the limit in
-  GitHub's Billing settings. The same gate passes locally.
+  losing it means installed copies can't be updated. `.gitignore` names it
+  since November 30 (OP3), and GitHub's push protection checks what is
+  pushed. With the source public, the key beside the checkout is also why
+  a contributor's code never runs on this Mac (AGENTS.md).
 - **P1.14c, removing the rest of the legacy graph:** still a decision (you
   accepted P1.14b on November 16 and PL5 removed New Task's area picker). It
   removes the legacy area inspector; the legacy graph's types are shared with
@@ -957,6 +1018,9 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **Open source (November 30):** the published 0.5.1 and older still say
+  "All rights reserved" in About and in Help's Terms, until the next
+  release. Commits before `42c0d20e` carry the old LICENSE file.
 - **Merged on GitHub (OG8, November 23):** read from the remote-tracking
   ref as last fetched (Noon never fetches for it), so a merge on GitHub
   shows after a Fetch or Pull, yours or the Repository pane's; only a

@@ -5,6 +5,19 @@ source noon. make the necessary tickets to open source this project. and
 then execute them." Untagged; executed and reviewed on Opus 5.5 (session
 metadata), with one fresh review of the repository changes (AGENTS.md).
 
+## Status (November 30)
+
+All nine tickets are done, and the repository is public.
+- **Commits:**
+  - this repository: `50c101a2` and `42c0d20e`, review repair `99cf2274`,
+    then `280b7fa9`;
+  - noon-releases: `e54e1f0`;
+  - the site: `4680cb1`.
+- **Review:** one fresh review found four majors. Each was repaired and
+  confirmed, and the logo question went to the user.
+- **Evidence:** in the main checkout's `build/OP0/` and `build/OP4/`.
+- **Acceptance from Play:** the About box, which is the user's.
+
 ## The user's decisions (November 30, one question round)
 
 - **License: Apache-2.0.** It is permissive, with a patent grant. It's the
