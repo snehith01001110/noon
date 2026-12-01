@@ -75,7 +75,7 @@ A few house rules:
 
 - **One change per pull request.** Say what changed, why, and which checks
   you ran, with their exit status. The template asks for these.
-- **CI** runs the fast tier on pull requests that change code. A first-time
+- **CI** runs the fast tier on pull requests that change code. A
   contributor's run waits for the maintainer's approval.
 - **Review.** The maintainer, as code owner, reviews and merges every change
   to `main`. Expect questions; reviews look for blockers and major problems

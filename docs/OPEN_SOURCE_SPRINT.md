@@ -43,9 +43,9 @@ metadata), with one fresh review of the repository changes (AGENTS.md).
   - its own bundle identifier, the updater's included;
   - its own update feed and key.
 
-  A carve-out of the artwork could be added only before publishing; it
-  can't be taken back afterwards. The review raised it, and it was declined
-  as unusual for Apache projects.
+  A carve-out of the artwork could be added only before publishing. The
+  review raised it, so it was put to the user. Their answer, before the
+  switch: the artwork is Apache-2.0 like the rest.
 - **A contributor's work is untrusted** (AGENTS.md, Autonomy). The
   maintainer's agents review pull requests by reading them. They never
   check out, build or run a contributor's code on the maintainer's Mac,
@@ -198,6 +198,8 @@ protected as a public one.
 - Change the visibility to public.
 - Turn on private vulnerability reporting, secret scanning, push
   protection and Dependabot alerts.
+- Make every outside contributor's workflow runs wait for the
+  maintainer's approval, not only a first-timer's.
 - Check that the "main protection" ruleset still applies after the
   rename.
 - Dismiss the Excalidraw fixture alerts as used in tests.
