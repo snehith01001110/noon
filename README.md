@@ -88,10 +88,25 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
 ```
 
 The app is `build/Build/Products/Debug/Noon.app`. A Debug build never checks
-for updates. To run it beside an installed Noon without sharing its data,
-set an absolute `ATLAS_TEST_DATA_DIR`. A Release build also needs zig and
-`cargo-zigbuild`, because the app carries the runtimes for Linux hosts.
-[Development](docs/DEVELOPMENT.md) covers all of this.
+for updates.
+
+A build keeps its data under its bundle identifier. Built as it is, with
+Noon's own identifier, it opens an installed Noon's data, and a newer build
+can upgrade that data past what your installed Noon reads. If you use Noon
+itself, give your build an identifier of its own by adding this to the
+`xcodebuild` line:
+
+```sh
+PRODUCT_BUNDLE_IDENTIFIER=dev.thenoonlight.atlas.dev
+```
+
+To put that build's data in a folder you choose, also set an absolute
+`ATLAS_TEST_DATA_DIR` when you run it. The variable works only with an
+identifier like this one.
+
+A Release build also needs zig and `cargo-zigbuild`, because the app
+carries the runtimes for Linux hosts. [Development](docs/DEVELOPMENT.md)
+covers all of this.
 
 ## Test
 
@@ -151,15 +166,19 @@ maintainer's current state, plans and decisions.
 
 ## Building your own copy
 
-The Apache License lets you change Noon and share your changes. It doesn't
-cover the Noon name and icon (section 6), and the official builds update
-themselves from the official feed. If you distribute a build of your own,
-make these changes first:
+The Apache License lets you change Noon and share your changes. It grants
+no right to the Noon name or logo as trademarks (section 6). A build you
+distribute must go by another name, with another icon. The updater is tied
+to Noon's own identity, so a build you distribute also needs these changes:
 
-- give it another name and icon;
-- give it its own bundle identifier (`PRODUCT_BUNDLE_IDENTIFIER`);
-- give it its own update feed and key: `SUFeedURL` and `SUPublicEDKey` in
-  `Atlas/Info.plist`, from Sparkle's `generate_keys`.
+- **Its own bundle identifier:** `PRODUCT_BUNDLE_IDENTIFIER` in the Xcode
+  project, and `productionBundleIdentifier` in
+  `Core/Sources/AtlasCore/AtlasLaunchConfiguration.swift`. Sparkle starts
+  only in a Release build whose identifier equals that one.
+- **Its own update feed and key:** `SUFeedURL` and `SUPublicEDKey` in
+  `Atlas/Info.plist`, with a key from Sparkle's `generate_keys`, plus
+  `KEY_ACCOUNT`, `BUNDLE_ID` and `RELEASES_REPO` in
+  `scripts/make-appcast.sh`.
 
 ## License
 

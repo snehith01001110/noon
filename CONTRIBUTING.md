@@ -27,8 +27,9 @@ runtimes and the environment variables the checks use. Read
 [Architecture](docs/ARCHITECTURE.md) before changing how the parts work
 together.
 
-Keep a build you're testing away from your own Noon data. Use an absolute
-`ATLAS_TEST_DATA_DIR` in Debug, or a separate bundle identifier. Run probes
+Keep a build you're testing away from your own Noon data. Give it a bundle
+identifier of its own, such as `dev.thenoonlight.atlas.dev` (README, "Build
+from source"); `ATLAS_TEST_DATA_DIR` then chooses its data folder. Run probes
 in disposable repositories, never in a real project.
 
 ## What a change needs

@@ -35,9 +35,24 @@ metadata), with one fresh review of the repository changes (AGENTS.md).
   fallback. Only the latest release is fixed. The reporter is credited
   unless they'd rather not be. A report stays private until the fix
   ships or for 90 days, whichever comes first.
-- **The Noon name and icon aren't licensed.** Apache-2.0 §6 already
-  excludes trademarks. The README says that a copy you distribute needs
-  its own name, icon, bundle identifier and update feed.
+- **The Noon name and logo stay trademarks.** Apache-2.0 §6 grants no
+  trademark rights. The logo's files and the code that draws it are under
+  Apache-2.0 like everything else, with no copyright carve-out. The README
+  says a copy you distribute needs:
+  - its own name and icon;
+  - its own bundle identifier, the updater's included;
+  - its own update feed and key.
+
+  A carve-out of the artwork could be added only before publishing; it
+  can't be taken back afterwards. The review raised it, and it was declined
+  as unusual for Apache projects.
+- **A contributor's work is untrusted** (AGENTS.md, Autonomy). The
+  maintainer's agents review pull requests by reading them. They never
+  check out, build or run a contributor's code on the maintainer's Mac,
+  where it would hold the user's credentials beside the Sparkle key. The
+  key's move to offline storage stays the user's. It doesn't block going
+  public: a contributor can't push to this repository, and the rule above
+  keeps their code from running here.
 - **The maintainer's own agent rules stay in the repository.** CLAUDE.md,
   AGENTS.md and the worktable are how this project is built, so they stay.
   CLAUDE.md's Play-folder rule now applies only where that folder exists,

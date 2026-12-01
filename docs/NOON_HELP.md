@@ -1040,9 +1040,9 @@ information, such as file paths, before sharing them.
 Noon is free and open source under the Apache License 2.0. Copyright ©
 2026 Snehith Nayak. Its source and license are at
 [github.com/snehith01001110/noon](https://github.com/snehith01001110/noon).
-You may use, change and share Noon under that license. The Noon name and
-icon aren't part of it, so a changed copy you share needs a name and icon
-of its own. Third-party software in Noon keeps its own licenses
+You may use, change and share Noon under that license. It grants no right
+to the Noon name or logo as trademarks, so a changed copy you share needs a
+name and icon of its own. Third-party software in Noon keeps its own licenses
 (`THIRD_PARTY_NOTICES.md` in the app's Resources).
 
 Noon is provided "as is", without warranty of any kind, and its author isn't

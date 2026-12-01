@@ -409,11 +409,15 @@ medians to `build/PL1/table.md` and `starts.json`; it fails when a start's phase
 are more than 5 % off its total.
 ## Testing beside a running Atlas
 
-Build with a separate bundle identifier, or give a Debug build an absolute
-`ATLAS_TEST_DATA_DIR`. Its data then lives apart, and it skips the legacy
-preferences import. Release builds ignore that variable. Never point a second
-runtime at the user's data directory, and never stop the user's sessions to
-test a build.
+Build with a separate bundle identifier under Noon's
+(`PRODUCT_BUNDLE_IDENTIFIER=dev.thenoonlight.atlas.dev` on the `xcodebuild`
+line). Its data then lives under that identifier, and Sparkle stays off. An
+absolute `ATLAS_TEST_DATA_DIR` moves the data to that folder and skips the
+legacy preferences import, but only in a build with such an identifier
+(`AtlasLaunchConfiguration`). With Noon's own identifier and the variable
+set, the app doesn't start its runtime and says it needs a separate test
+build. Never point a second runtime at the user's data directory, and never
+stop the user's sessions to test a build.
 
 ## Storage and recovery
 

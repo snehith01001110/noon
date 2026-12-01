@@ -590,8 +590,9 @@ can be reproduced manually.
 ## Terms
 
 Noon is free and open source under the [Apache License 2.0](../LICENSE):
-copyright © 2026 Snehith Nayak. The Noon name and icon aren't licensed, so a
-changed copy you share needs its own. It is provided "as is", without
-warranty of any kind, and its author isn't liable for any damage or loss of
-data or code from using it. The agents you run have their own terms; you're
-responsible for what you let them do and for the changes you merge.
+copyright © 2026 Snehith Nayak. It grants no right to the Noon name or logo
+as trademarks, so a changed copy you share needs its own. It is provided "as
+is", without warranty of any kind, and its author isn't liable for any
+damage or loss of data or code from using it. The agents you run have their
+own terms; you're responsible for what you let them do and for the changes
+you merge.
