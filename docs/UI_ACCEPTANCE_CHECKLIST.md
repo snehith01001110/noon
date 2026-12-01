@@ -170,7 +170,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Rescan works;
   - Add Project… is enabled once connected.
 - [ ] **The app icon** in the Dock and Finder; **About Noon** shows
-  "Copyright © 2026 Snehith Nayak. All rights reserved."
+  "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."
 - [ ] **Help menu:** Noon Help, What the Map Understands, Reveal Logs and
   Third-Party Notices each open. Third-Party Notices lists Sparkle.
 - [ ] **Check for Updates…** (the Noon menu, right after About Noon):

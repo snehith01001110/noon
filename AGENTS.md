@@ -1,5 +1,14 @@
 # Atlas agent instructions
 
+Atlas is Noon's codename. These are the maintainer's working rules for
+coding agents, kept in the open. **How to work** and **Preserve the
+application foundation** apply to every change, a contributor's included.
+**Worktable**, **Autonomy** and **Model check** bind only the maintainer's
+own sessions ("the user" below is the maintainer). An agent working for a
+contributor follows [CONTRIBUTING.md](CONTRIBUTING.md) and its own user
+instead: it doesn't push to this repository, land with `scripts/land.sh` or
+edit the worktable.
+
 ## Worktable
 
 [docs/WORKTABLE.md](docs/WORKTABLE.md) holds the release scope, current state,

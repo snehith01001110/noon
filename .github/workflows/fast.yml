@@ -1,8 +1,7 @@
 name: Fast gate
 # P0.10: static checks and the Rust crate (fmt, clippy, tests, debug build):
 # `scripts/verify.sh fast`. On pull requests (not documentation-only ones)
-# and by hand, not on pushes (the user's decision, November 5): the
-# repository is private, where macOS runner minutes count ten times, and the
+# and by hand, not on pushes (the maintainer's decision, November 5): the
 # local gate runs before every merge. The runtime tier runs by hand
 # (runtime.yml); the app tier needs Xcode 27, so it runs on a Mac.
 on:

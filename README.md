@@ -1,94 +1,125 @@
 # Noon
 
-Noon (codename Atlas, the name this repository's code and docs still
-use) is a native macOS app for running coding agents (Claude Code and Codex) on your
-Mac projects or Linux projects over SSH. Each task runs in its own Git workspace with a live terminal.
-A map of each project's systems shows where every agent is reading and editing.
-You review a task's changes and merge them when you're ready.
+Noon is a native macOS app for running coding agents (Claude Code and Codex)
+side by side, on your Mac's projects or on Linux projects over SSH. Each task
+runs in its own Git workspace with a live terminal. A map of each project's
+systems shows where every agent is reading and editing. You review a task's
+changes and merge them when you're ready.
 
-Noon is available as a signed, notarized direct download. The current release
-supports Apple Silicon Macs on macOS 27 (tested on 27.0.1). The build targets
-macOS 14, but macOS 14/15 acceptance remains pending on a second Mac. Intel
-support is deferred; future macOS versions are checked as they become available.
+**[Download Noon for Mac](https://github.com/snehith01001110/noon-releases/releases/latest/download/Noon.zip)**
+· [thenoonlight.com](https://thenoonlight.com)
+· [releases](https://github.com/snehith01001110/noon-releases/releases)
+· [report a bug](https://github.com/snehith01001110/noon-releases/issues)
+
+Noon is free and open source under the [Apache License 2.0](LICENSE). Its
+codename is Atlas, which the code, the Xcode project and the docs still
+use. The signed, notarized release supports Apple Silicon Macs on macOS 27
+(tested on 27.0.1). The build targets macOS 14, but acceptance on macOS 14
+and 15 is still pending. Intel support is deferred.
 
 ## What it does
 
-- **Start with a project folder.** Local folders can be existing Git repositories,
-  repositories with no commits, or plain folders. Noon reviews version-control
-  setup before making the first commit. The latest main/Play build brings that
-  setup flow to SSH folders too; published 0.4.0 still requires Git repositories
-  in its SSH picker. Setup stays on the folder's computer, adds no Git remote and
-  pushes nothing. Access and protected-folder/size limits apply; see
+- **Start with a project folder.** Local and SSH folders can be existing Git
+  repositories, repositories with no commits, or plain folders. Noon reviews
+  version-control setup before making the first commit. Setup stays on the
+  folder's computer, adds no Git remote and pushes nothing. Access, protected
+  folders and size limits apply; see
   [folder setup](docs/NOON_HELP.md#folders-without-git).
-
 - **Tasks in isolated workspaces.** Every task gets its own Git worktree and
-  `atlas/<uuid>` branch, created through the ISO library (`iso-code`). Your
+  `atlas/<uuid>` branch, created through the ISO library
+  ([`iso-code`](https://github.com/snehith01001110/ISO-Framework)). Your
   checkout is untouched until you merge.
 - **Real terminals.** Agents run in PTYs with interactive SwiftTerm views.
   Input, resizing, interrupt and stop all work, and output is kept across
   navigation and relaunch. After Noon quits, an ended Claude Code or Codex
   task can be resumed in its workspace.
-- **Agent activity.** Noon reads Claude Code and Codex hook events, the
-  terminal output it stores, and the title an agent gives its conversation
-  (which it sets on Noon's terminal); nothing else of its prompts or
-  conversation. It shows Working, Running in background (a reply
-  that left a command running), Needs input, Needs approval and Response
-  finished, plus the files each agent reads and edits. When hooks
-  aren't available, it shows only the process status and never guesses from
-  screen text.
-- **A systems map.** Atlas builds each project's map from its files,
-  without running any code. The map shows packages, services, apps, routes
-  and the connections between them, each with cited evidence. It covers
-  npm, Python, Cargo, SwiftPM and Xcode, Compose, Dockerfiles, Kubernetes,
-  Skaffold and Kustomize, Next.js, Express and Fastify, FastAPI, gRPC in Go,
-  Cloudflare Workers and Supabase. The whole map, the default view, draws
-  every file as a tile in its system with the imports between them. The map
-  refreshes when files change. Each agent is a numbered, colored token on
-  the file it last touched, and files two tasks changed are ringed in amber. See the
-  [map guide](docs/MAP_GUIDE.md) and
+- **Agent activity.** Noon reads three things:
+  - Claude Code's and Codex's hook events;
+  - the terminal output it stores;
+  - the title an agent gives its conversation.
+
+  Nothing else of an agent's prompts or conversation is read. A task shows
+  Working, Running in background, Needs input, Needs approval or Response
+  finished, plus the files its agent reads and edits. Without hooks, a task
+  shows only its process status: Noon never guesses from screen text.
+- **A systems map.** Noon builds each project's map from its files, without
+  running any code. The map shows:
+  - packages, services, apps and routes;
+  - the connections between them, each with cited evidence;
+  - every file as a tile in its system, with the imports between files.
+
+  It covers npm, Python, Cargo, SwiftPM and Xcode, Compose, Dockerfiles,
+  Kubernetes, Skaffold and Kustomize, Next.js, Express and Fastify, FastAPI,
+  gRPC in Go, Cloudflare Workers and Supabase. Each agent is a colored token
+  on the file it last touched, and files that two tasks changed are ringed in
+  amber. See the [map guide](docs/MAP_GUIDE.md) and
   [what the map understands](docs/MAP_SUPPORT_MATRIX.md).
+- **Agents that know about each other.** Noon tells each agent, through
+  the hooks it already has, what the others are doing and which files they
+  share. Agents can also ask Noon about each other through a read-only MCP
+  server. See [the provider contract](docs/PROVIDER_RELEASE_CONTRACT.md).
 - **Review and merge.** The Changes tab reads like `git status` against the
   project's branch. A merge check runs on its own, and Merge… runs a real
   `git merge --no-ff` with your hooks.
 - **Cleanup.** Workspace Cleanup shows how much space finished tasks use and
-  frees it with one confirmation. It removes the workspace, its Git
-  registration and its merged branch. Running, unmerged and uncommitted work
-  is refused. Remove All Noon Data uninstalls everything Noon created.
+  frees it with one confirmation. Running, unmerged and uncommitted work is
+  refused. Remove All Noon Data uninstalls everything Noon created.
 
-Gemini CLI, OpenCode and custom commands can run as plain terminals. Closing
-the window leaves tasks running; Quit asks first.
+Gemini CLI, OpenCode and custom commands can run as plain terminals.
 
-## Build
+## Build from source
 
-Requirements: Xcode 27 with Swift 6 and the Metal toolchain
-(`xcodebuild -downloadComponent MetalToolchain`), and Rust 1.88 or later with
-Cargo, Clippy and rustfmt.
+You need:
 
-Open `atlas.xcodeproj`, choose **atlas → My Mac** and Run. Xcode builds and
-embeds the Rust runtime and the layout helper. From the command line:
+- macOS on Apple Silicon;
+- Xcode 27 with Swift 6, and its Metal toolchain
+  (`xcodebuild -downloadComponent MetalToolchain`);
+- Rust 1.88 or later, with Cargo, Clippy and rustfmt;
+- Python 3, for the checks in `scripts/`.
+
+Open `atlas.xcodeproj`, choose **atlas → My Mac** and Run. Xcode builds the
+Rust runtime and the layout helper and embeds them in the app. Your build is
+signed ad hoc, so no Apple developer account is needed. From the command
+line:
 
 ```sh
 xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build build
 ```
 
-The app is `build/Build/Products/Debug/Noon.app`. To run a test build beside
-your real Noon, use a separate bundle identifier or, in Debug, an absolute
-`ATLAS_TEST_DATA_DIR`. See [development](docs/DEVELOPMENT.md).
+The app is `build/Build/Products/Debug/Noon.app`. A Debug build never checks
+for updates. To run it beside an installed Noon without sharing its data,
+set an absolute `ATLAS_TEST_DATA_DIR`. A Release build also needs zig and
+`cargo-zigbuild`, because the app carries the runtimes for Linux hosts.
+[Development](docs/DEVELOPMENT.md) covers all of this.
 
 ## Test
 
 ```sh
-cargo test --manifest-path Runtime/Cargo.toml   # runtime
+bash scripts/verify.sh static                    # static checks, seconds
+bash scripts/verify.sh fast                      # static checks and the Rust crate (CI)
+cargo test --manifest-path Runtime/Cargo.toml   # the runtime alone
 swift test --package-path Core                   # Swift model and protocol
-bash scripts/verify.sh fast                      # static checks and Rust (CI)
 bash scripts/verify.sh                           # full regression
 ```
 
-The Python suites in `scripts/` run against a built `atlas-runtime` using
+The Python suites in `scripts/` run against a built `atlas-runtime`, using
 disposable repositories and private data.
 [Development](docs/DEVELOPMENT.md#automated-checks) lists the environment
 variables they use.
+
+## Contributing
+
+Bug reports and ideas go to the
+[issue tracker](https://github.com/snehith01001110/noon-releases/issues).
+Pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) explains the
+checks a change needs and how it's reviewed. Report vulnerabilities
+privately, as [SECURITY.md](SECURITY.md) says. Everyone taking part follows
+the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+This repository is also worked on by coding agents. [AGENTS.md](AGENTS.md)
+holds their rules, and [the worktable](docs/WORKTABLE.md) holds the
+maintainer's current state, plans and decisions.
 
 ## Layout
 
@@ -97,33 +128,43 @@ variables they use.
 | `Atlas/` | The SwiftUI app: `AtlasStore`, views, map controller. |
 | `Core/` | `AtlasCore`, a Foundation-only package: protocol types, runtime client, map projection and layout, presentation models. |
 | `Terminal/` | `AtlasTerminal`: terminal views and registry over vendored SwiftTerm 1.18.0. |
-| `Runtime/` | `atlas-runtime` (Rust): SQLite storage, workspaces, PTY supervisors, provider hooks, Git review and merge, map analysis. Depends on `iso-code` at a pinned ISO repository commit. |
-| `Helpers/AtlasLayout/` | `atlas-layout`, the signed helper that runs ELK in JavaScriptCore. |
+| `Runtime/` | `atlas-runtime` (Rust): SQLite storage, workspaces, PTY supervisors, provider hooks, Git review and merge, map analysis. Depends on `iso-code` at a pinned commit. |
+| `Helpers/AtlasLayout/` | `atlas-layout`, the helper that runs ELK in JavaScriptCore. |
 | `Tools/SwiftCompilerEvidence/` | An optional command-line tool for Swift compiler evidence. |
 | `scripts/` | Build scripts, test suites, oracle and measurement tools. |
 
 ## Documentation
 
-- [Worktable](docs/WORKTABLE.md): release scope, state, next steps.
-- [Agent instructions](AGENTS.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Runtime protocol](docs/PROTOCOL.md)
+- [Architecture](docs/ARCHITECTURE.md) and the
+  [runtime protocol](docs/PROTOCOL.md)
 - [Development and verification](docs/DEVELOPMENT.md)
 - [ISO integration](docs/ISO.md)
 - [Provider contract](docs/PROVIDER_RELEASE_CONTRACT.md): Claude Code and
-  Codex versions, hooks and known gaps.
+  Codex versions, hooks and known gaps
 - [Map support matrix](docs/MAP_SUPPORT_MATRIX.md) and the
   [layout engine decision](docs/LAYOUT_ENGINE_DECISION.md)
-- [Release packaging](docs/RELEASE_PACKAGING.md),
+- [Release packaging](docs/RELEASE_PACKAGING.md), the
   [install guide and release notes](docs/RELEASE_USER_GUIDE.md)
 - [UI acceptance checklist](docs/UI_ACCEPTANCE_CHECKLIST.md)
-- Help documents, bundled and opened from the Help menu in your text
-  editor: [Noon Help](docs/NOON_HELP.md) and the
-  [map guide](docs/MAP_GUIDE.md)
+- Help documents, bundled and opened from the Help menu:
+  [Noon Help](docs/NOON_HELP.md) and the [map guide](docs/MAP_GUIDE.md)
 
-Dependencies are locked or vendored; `iso-code` comes from the ISO
-repository at a pinned commit ([docs/ISO.md](docs/ISO.md)). Licenses are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), generated by
-`scripts/generate-notices.py`. Noon itself is free to use, all rights
-reserved: [LICENSE](LICENSE). Releases are published at
-[thenoonlight.com](https://thenoonlight.com).
+## Building your own copy
+
+The Apache License lets you change Noon and share your changes. It doesn't
+cover the Noon name and icon (section 6), and the official builds update
+themselves from the official feed. If you distribute a build of your own,
+make these changes first:
+
+- give it another name and icon;
+- give it its own bundle identifier (`PRODUCT_BUNDLE_IDENTIFIER`);
+- give it its own update feed and key: `SUFeedURL` and `SUPublicEDKey` in
+  `Atlas/Info.plist`, from Sparkle's `generate_keys`.
+
+## License
+
+Noon is licensed under the [Apache License 2.0](LICENSE); see also
+[NOTICE](NOTICE). Its dependencies are locked or vendored. Their licenses are
+listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), generated by
+`scripts/generate-notices.py`, and shown in the app under Help → Third-Party
+Notices.

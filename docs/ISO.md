@@ -145,5 +145,5 @@ To try an unpushed ISO change, use an uncommitted `Runtime/.cargo/config.toml`:
 
 ```toml
 [patch."https://github.com/snehith01001110/ISO-Framework.git"]
-iso-code = { path = "/Users/nayak/Documents/ISO/iso-code" }
+iso-code = { path = "../../ISO/iso-code" }  # your ISO-Framework checkout
 ```

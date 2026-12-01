@@ -11,3 +11,6 @@ target/
 __pycache__/
 # cargo-zigbuild leaves an empty object file where it runs (SH0).
 .intentionally-empty-file.o
+
+# Noon's Sparkle signing key: never commit it (also in the maintainer's .git/info/exclude).
+/noon-sparkle-key.txt

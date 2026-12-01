@@ -3,8 +3,8 @@
 - **Corpus:** `atlas-snapshot`, a read-only snapshot of Atlas `77b9c18` made for
   map research.
 - **Pinned commit:** `ca220b95247971541fcb0daff75e16a067fae5b5`.
-- **License:** `proprietary-test-corpus`. The snapshot has no root license file.
-  Only the vendored `Runtime/vendor/iso-code` (MIT OR Apache-2.0) and
+- **License:** Apache-2.0, as all of this repository (the snapshot
+  predates its LICENSE file). Only the vendored `Runtime/vendor/iso-code` (MIT OR Apache-2.0) and
   `Terminal/vendor/SwiftTerm` (`LICENSE`) carry their own.
 - **Scope:** `full`, limited to two things:
   - the declarations for SM06.0, SM06.2 and SM06.3;

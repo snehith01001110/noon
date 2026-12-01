@@ -66,7 +66,7 @@ tiers (P0.10), `scripts/verify.sh [static|fast|runtime|app|full|linux|remote]`:
   vectors and oracle shapes) and the Rust crate (fmt, Clippy, tests, the
   debug build); about a minute here. The hosted gate
   (`.github/workflows/fast.yml`) runs it on pull requests and by hand (not on
-  pushes: macOS minutes count ten times on the private repository),
+  pushes: the local gate runs before every merge),
   after `cargo fetch --locked` (the notices check reads the crates'
   sources offline).
 - `runtime`: every Python runtime suite against the debug runtime, listed in
@@ -310,8 +310,7 @@ runtime (`cargo build --locked --release --manifest-path Runtime/Cargo.toml`).
 
 ```sh
 python3 scripts/measure_map_coverage.py --out build/AM1/baseline --fetch \
-  --corpus /Users/nayak/Documents/helpatlas/repo-map-research-2026-10-12/repos \
-  --corpus build/SM17/repos --corpus /Users/nayak/Documents
+  --corpus build/SM17/repos --corpus ..
 ```
 
 - `--corpus DIR` folders hold existing clones by name; `--fetch` fetches the

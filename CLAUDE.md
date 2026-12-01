@@ -1,20 +1,24 @@
 @AGENTS.md
 @docs/WORKTABLE.md
 
+The two sections below are the maintainer's, for sessions on their Mac:
+they apply only where `~/Developer/atlas-play` exists. Contributors: see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Xcode Play always runs the latest app
 
 The user launches Atlas by pressing Play (⌘R) in Xcode on
-`/Users/nayak/Developer/atlas-play/atlas.xcodeproj` (user decision, October 14).
+`~/Developer/atlas-play/atlas.xcodeproj` (user decision, October 14).
 That folder is a Git worktree detached at local `main`. It exists only to be
-built; Xcode builds it into `/Users/nayak/Developer/atlas-play/build/XcodePlay`.
+built; Xcode builds it into `~/Developer/atlas-play/build/XcodePlay`.
 
 - **After every change you integrate into local `main`,** update the Play folder
   so that pressing Play builds it. `scripts/land.sh` does this when it lands a
   task (exit 3 when Play couldn't be updated, 4 when the push failed; a line
   says why); after a merge made any
   other way, do it by hand: check that
-  `git -C /Users/nayak/Developer/atlas-play status` is clean, run
-  `git -C /Users/nayak/Developer/atlas-play checkout --detach main`, and confirm
+  `git -C ~/Developer/atlas-play status` is clean, run
+  `git -C ~/Developer/atlas-play checkout --detach main`, and confirm
   its HEAD equals `main`. Do the same before ending any chat in which `main`
   moved.
 - **If the Play folder has changes,** don't discard, stash or overwrite them.
@@ -24,7 +28,7 @@ built; Xcode builds it into `/Users/nayak/Developer/atlas-play/build/XcodePlay`.
   compile.
 - **In your final message,** say whether Play now builds the latest `main`, or
   what still blocks it.
-- `/Users/nayak/Documents/atlas` is an ordinary working checkout and may be on
+- `~/Documents/atlas` is an ordinary working checkout and may be on
   any branch, so never rely on it for Play.
 
 ## Other folders

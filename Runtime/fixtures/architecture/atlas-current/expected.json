@@ -6,7 +6,7 @@
   "corpus": {
     "name": "atlas",
     "commit": "02c4af41af0eb5e01c7b07a5f050b0f8f0e9167b",
-    "license": "proprietary-test-corpus"
+    "license": "Apache-2.0"
   },
   "synthetic": null,
   "scope": "full",

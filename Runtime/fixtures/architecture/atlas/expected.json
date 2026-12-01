@@ -6,7 +6,7 @@
   "corpus": {
     "name": "atlas-snapshot",
     "commit": "ca220b95247971541fcb0daff75e16a067fae5b5",
-    "license": "proprietary-test-corpus"
+    "license": "Apache-2.0"
   },
   "scope": "full",
   "contexts": [

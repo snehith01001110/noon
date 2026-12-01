@@ -1037,11 +1037,13 @@ information, such as file paths, before sharing them.
 
 ## Terms
 
-Noon is free to use. Copyright © 2026 Snehith Nayak. All rights reserved:
-don't sell, redistribute or publish copies; point people to
-[thenoonlight.com](https://thenoonlight.com) instead. Third-party
-software in Noon keeps its own licenses (`THIRD_PARTY_NOTICES.md` in the
-app's Resources).
+Noon is free and open source under the Apache License 2.0. Copyright ©
+2026 Snehith Nayak. Its source and license are at
+[github.com/snehith01001110/noon](https://github.com/snehith01001110/noon).
+You may use, change and share Noon under that license. The Noon name and
+icon aren't part of it, so a changed copy you share needs a name and icon
+of its own. Third-party software in Noon keeps its own licenses
+(`THIRD_PARTY_NOTICES.md` in the app's Resources).
 
 Noon is provided "as is", without warranty of any kind, and its author isn't
 liable for any damage or loss of data or code from using it. The agents you
