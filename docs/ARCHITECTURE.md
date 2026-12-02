@@ -1132,8 +1132,25 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     - Each task's changed and deleted files are marked on their tiles in the
       agent's colour, at least 4 pt at any zoom, a deleted file outlined.
     - A changed path finds its file through its folder
-      (`WholeMapPathLocator`, built with the tiles). Added files have no
-      tile yet.
+      (`WholeMapPathLocator`, built with the tiles).
+  - EM1, a task's added files (`ArchitectureMapAdded.swift`):
+    - The base is the project folder's files, so a task's new files are in
+      no frame: a project started empty stayed a blank box through its
+      whole first task. The listed tasks' added paths
+      (`WholeMapLive.addedPaths`) join the base's files after them
+      (`WholeMapFileSet.adding`; the base's indexes, edges and revision
+      unchanged), each owned by the publication's rule for its path
+      (`ArchitectureOwnershipIndex`: its folder's group, else the
+      repository), so they size their frames and get tiles that the marks,
+      tokens and hover find as any other. They sit after their frame's own
+      files, so a folder they share with the base is a second band.
+    - The map is laid out again only when that list of paths changes (a
+      new or merged file), never for an edit.
+    - Drawn outlined over a faint fill in the agent's colour (a changed
+      file is filled, a deleted one dashed). An ended task's added files
+      stay while the app lists the task, as its other marks do.
+    - A base with no files says so in the map's line (`WholeMapLoad
+      .emptyBase`), with how many files the tasks added.
   - LM9b:
     - An agent's token stands on the tile of the file it last touched
       (`WholeMapTiles.place(ofPath:)`), when that tile's frame is drawn;
@@ -1378,7 +1395,8 @@ environment.
       from the overlays' marks (`sharedTiles`, built with them, off the main
       actor), so ended tasks' overlays count too.
       A selected tile's solid amber square sits inside the ring.
-    - The rings mark the overlays' tiles (an added file has no tile yet).
+    - The rings mark the overlays' tiles (since EM1, a file two tasks
+      added too).
     - Each task's note is built once when the overlaps, the coordination or
       the tasks change (`InspectionCoordinator.coordinationNotes`), for the
       rows and the card.

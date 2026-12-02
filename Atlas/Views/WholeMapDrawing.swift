@@ -454,11 +454,11 @@ enum WholeMapDrawing {
         if !shown, let log { logTiles(frame, input: input, viewport: viewport, flat: true, log: log) }
         if !shown, (marks ?? []).isEmpty, (shared ?? []).isEmpty, (live ?? []).isEmpty, selected == nil { return }
         // LM9a: the files the tasks changed, in their agent's colour, big enough to
-        // see at any zoom (a deleted file outlined): one path per task and kind,
-        // filled once (LM9a review). Tasks draw in a fixed order, so a file two
-        // tasks changed keeps one colour on top.
+        // see at any zoom (a deleted file dashed, EM1: an added one outlined over a
+        // faint fill): one path per task and kind, filled once (LM9a review). Tasks
+        // draw in a fixed order, so a file two tasks changed keeps one colour on top.
         if let marks, !marks.isEmpty {
-            var paths: [String: (filled: Path, outlined: Path)] = [:]
+            var paths: [String: (filled: Path, outlined: Path, added: Path)] = [:]
             // UI8: only the marks on the rows in view (they are sorted by tile).
             let reach = 2 + Int((4 / max(pixels, 0.01)).rounded(.up))
             let firstRow = max(0, Int(((view.minY - top) / max(pixels, 0.01)).rounded(.down)) - reach)
@@ -469,10 +469,10 @@ enum WholeMapDrawing {
                 let side = max(4, width)
                 let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
                 guard rect.intersects(view) else { continue }
-                if mark.change == .deleted {
-                    paths[mark.session, default: (Path(), Path())].outlined.addRect(rect.insetBy(dx: 0.75, dy: 0.75))
-                } else {
-                    paths[mark.session, default: (Path(), Path())].filled.addRect(rect)
+                switch mark.change {
+                case .deleted: paths[mark.session, default: (Path(), Path(), Path())].outlined.addRect(rect.insetBy(dx: 0.75, dy: 0.75))
+                case .added: paths[mark.session, default: (Path(), Path(), Path())].added.addRect(rect.insetBy(dx: 0.75, dy: 0.75))
+                case .modified: paths[mark.session, default: (Path(), Path(), Path())].filled.addRect(rect)
                 }
                 if let log, context.clipBoundingRect.contains(CGPoint(x: rect.midX, y: rect.midY)) { log.marks.append(rect) }
             }
@@ -481,6 +481,8 @@ enum WholeMapDrawing {
                 let color = palette.agent(input.slot(session))
                 context.fill(pair.filled, with: .color(color.opacity(0.9)))
                 context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+                context.fill(pair.added, with: .color(color.opacity(0.3)))
+                context.stroke(pair.added, with: .color(color), lineWidth: 1.5)
             }
         }
         // CO4b: a file two tasks changed, ringed in amber around its marks, dashed

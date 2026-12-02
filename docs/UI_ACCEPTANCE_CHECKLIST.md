@@ -1464,6 +1464,15 @@ each step should look like.
 - [ ] **Agents (MZ9):** with two or three tasks running, zoom out and in: a
   dot at 12 pt far out, a capsule closer in; during Fit or Back the dots
   stay 12 pt; rest on a dot for the agent's card; click opens the task.
+- [ ] **A task's new files (EM1):** in a disposable repository with one
+  empty commit, start a task that creates a few files in new folders and
+  commits them, without merging: the map's line reads "The project’s folder
+  has no files yet. Showing N files its tasks added."; the files appear as
+  tiles outlined in the agent's colour, its token on the one it touched
+  last; rest on one: "Added by …" and "not in the project’s folder yet".
+  Then, in a project with files, a task adding a file to an existing folder
+  and to a new one: both appear, set apart from the filled tiles of files
+  it changed. Merge the task: the outlines give way to ordinary tiles.
 - [ ] **Zoom (MZ10):** pinch or scroll out stops at half of Fit; in goes until
   a file's tile is large; quit and reopen with the map zoomed far in: it
   comes back as it was.

@@ -11,9 +11,9 @@ public struct LiveMark: Equatable, Sendable {
 }
 
 extension WholeMapLive {
-    /// LM9a: the tiles the tasks changed, by frame (a changed or deleted file of
-    /// the set the tiles index; an added file has no tile yet), and CO4b's tiles
-    /// two tasks changed. UI2: only the tasks in `listed` (the tasks the app
+    /// LM9a: the tiles the tasks changed, by frame (a changed, deleted or, since
+    /// EM1, added file of the set the tiles index), and CO4b's tiles two tasks
+    /// changed. UI2: only the tasks in `listed` (the tasks the app
     /// lists, each with its agent and colour): the runtime also keeps the
     /// overlays of archived tasks, whose marks had no colour of their own and
     /// were drawn in amber, with no token or row to explain them.
@@ -21,7 +21,7 @@ extension WholeMapLive {
                       listed: Set<String>) -> (marks: [String: [LiveMark]], shared: [String: Set<Int>]) {
         var marks: [String: [LiveMark]] = [:]
         for session in sessions where listed.contains(session.session) {
-            for (path, change) in session.files where change != .added {
+            for (path, change) in session.files {
                 guard let file = locator.index(of: path, in: set), let place = tiles.tile(ofFile: file) else { continue }
                 marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
             }
@@ -45,6 +45,18 @@ extension WholeMapLive {
 }
 
 extension WholeMapLive {
+    /// EM1: the files the listed tasks added (absent from the base), each once, in
+    /// path order: the whole map draws them as tiles (`WholeMapFileSet.adding`).
+    public func addedPaths(listed: Set<String>) -> [String] {
+        var paths: Set<String> = []
+        for session in sessions where listed.contains(session.session) {
+            for (path, change) in session.files where change == .added { paths.insert(path) }
+        }
+        return paths.sorted()
+    }
+}
+
+extension WholeMapLive {
     /// UI8: the marks (sorted by tile, as `marks(tiles:set:locator:listed:)` makes them)
     /// whose tiles fall in `tiles`, by binary search.
     public static func marks(_ sorted: [LiveMark], tiles: Range<Int>) -> ArraySlice<LiveMark> {
@@ -61,27 +73,33 @@ extension WholeMapLive {
 /// UI2: what a whole-map tile's colours mean, said where the user looks: its
 /// hover, and the legend in Map coverage.
 public enum WholeMapMarkText {
-    /// A tile's hover lines: who changed or deleted its file (agents' names in
-    /// slot order), and whether it is selected.
-    public static func lines(changedBy: [String], deletedBy: [String], selected: Bool) -> [String] {
+    /// A tile's hover lines: who changed, added or deleted its file (agents' names
+    /// in slot order), and whether it is selected.
+    public static func lines(changedBy: [String], deletedBy: [String], addedBy: [String] = [], selected: Bool) -> [String] {
         var lines: [String] = []
         if !changedBy.isEmpty {
             lines.append("Changed by " + ListFormatter.localizedString(byJoining: changedBy)
                          + (changedBy.count == 2 ? " (both changed it)" : changedBy.count > 2 ? " (each changed it)" : ""))
         }
+        // EM1: a file only tasks have.
+        if !addedBy.isEmpty {
+            lines.append("Added by " + ListFormatter.localizedString(byJoining: addedBy)
+                         + (addedBy.count == 2 ? " (both added it)" : addedBy.count > 2 ? " (each added it)" : ""))
+        }
         if !deletedBy.isEmpty { lines.append("Deleted by " + ListFormatter.localizedString(byJoining: deletedBy)) }
-        if changedBy.count + deletedBy.count > 1, changedBy.count < 2 {
-            lines.append(changedBy.count + deletedBy.count == 2 ? "Two tasks changed this file" : "Several tasks changed this file")
+        if changedBy.count + deletedBy.count + addedBy.count > 1, changedBy.count < 2, addedBy.count < 2 {
+            lines.append(changedBy.count + deletedBy.count + addedBy.count == 2 ? "Two tasks changed this file" : "Several tasks changed this file")
         }
         if selected { lines.append("Selected") }
         return lines
     }
 
     /// The legend's rows, in drawing order.
-    public enum Swatch: Sendable, CaseIterable { case changed, deleted, shared, selected, live, folders, provenLine, likelyLine }
+    public enum Swatch: Sendable, CaseIterable { case changed, added, deleted, shared, selected, live, folders, provenLine, likelyLine }
     public static func legend(_ swatch: Swatch) -> String {
         switch swatch {
         case .changed: "A file a task changed, in its agent’s colour"
+        case .added: "A file a task added, not in the project’s folder yet (outlined)"
         case .deleted: "A file a task deleted (dashed)"
         case .shared: "A file two tasks changed: a possible conflict (amber ring)"
         case .selected: "The selected file (an amber outline)"

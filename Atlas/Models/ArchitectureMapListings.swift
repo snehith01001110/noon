@@ -39,6 +39,9 @@ enum WholeMapLoad: Equatable, Sendable {
     case failed(reason: String?, tilesShown: Bool)
     case readFailed(detail: String)
     case empty
+    /// EM1: the code graph holds no files of the project's folder; `added`: the
+    /// files its tasks added, drawn as tiles meanwhile.
+    case emptyBase(added: Int)
     /// N2 review: the map shown has folders and packages only (a first map
     /// still making its connections, or one whose connections failed or were
     /// cancelled): the code graph is built from a complete map, so none comes
@@ -48,7 +51,7 @@ enum WholeMapLoad: Equatable, Sendable {
     /// What the canvas needs (the word inside empty frames), without the
     /// numbers that move each second.
     enum Kind: Equatable, Sendable {
-        case waiting, indexing, updating, reading, failed, readFailed, empty, noBase
+        case waiting, indexing, updating, reading, failed, readFailed, empty, emptyBase, noBase
         /// The word inside a frame still waiting for its tiles.
         var placeholder: String? {
             switch self {
@@ -57,7 +60,7 @@ enum WholeMapLoad: Equatable, Sendable {
             case .failed: "Files not indexed"
             case .readFailed: "Files not read"
             case .empty: "No files"
-            case .noBase: "No files yet"
+            case .noBase, .emptyBase: "No files yet"
             }
         }
     }
@@ -71,6 +74,7 @@ enum WholeMapLoad: Equatable, Sendable {
         case .failed: .failed
         case .readFailed: .readFailed
         case .empty: .empty
+        case .emptyBase: .emptyBase
         case .noBase: .noBase
         }
     }
@@ -95,6 +99,8 @@ enum WholeMapLoad: Equatable, Sendable {
                 + (tilesShown ? " Showing the files last indexed." : "")
         case .readFailed: return "Couldn’t read this project’s files. Trying again…"
         case .empty: return "No files to show."
+        case .emptyBase(let added):
+            return "The project’s folder has no files yet." + (added > 0 ? " Showing \(Plural.count(added, "file")) its tasks added." : "")
         case .noBase: return "Files appear when the map is complete."
         }
     }
@@ -110,6 +116,9 @@ enum WholeMapLoad: Equatable, Sendable {
         case .failed(let reason, _): return "Indexing failed: \(reason ?? "no reason given"). Help → Troubleshooting → Reveal Logs has more."
         case .readFailed(let detail): return detail
         case .empty: return "Noon found no files to index in this project."
+        case .emptyBase:
+            return "The map is drawn from the project’s own folder, on the branch it has checked out. A task’s new files show "
+                + "in its agent’s colour until they are merged or pulled into that folder."
         case .noBase:
             return "This map shows folders and packages only. Files appear when the map is complete."
         }
@@ -128,22 +137,24 @@ enum WholeMapLoad: Equatable, Sendable {
     /// with files are drawn. A set read but not yet laid out still reads
     /// "Reading", so nothing flashes between the read and the tiles.
     /// `complete`: the map shown is a complete one (a code graph is built
-    /// only from such a map; the structure tier alone gets none).
+    /// only from such a map; the structure tier alone gets none). EM1: `added`,
+    /// the tasks' files drawn beside the base's.
     static func of(status: CodeGraphStatus?, listing: WholeMapFilesListing?, tilesShown: Bool,
-                   complete: Bool = true) -> WholeMapLoad? {
+                   added: Int = 0, complete: Bool = true) -> WholeMapLoad? {
         if let status, status.state == "failed" { return .failed(reason: status.reason, tilesShown: tilesShown) }
         // PL26: said even with the last index's tiles shown.
         if let status, status.updating == true, ["queued", "building", "paused"].contains(status.state) {
             return .updating(done: status.filesDone ?? 0, total: status.filesTotal ?? 0)
         }
-        if tilesShown { return nil }
         let listing = listing ?? WholeMapFilesListing()
         let reading = listing.requested != nil || listing.reading != nil
-        if let shown = listing.shown, !reading {
-            if !shown.files.isEmpty { return .reading(total: shown.filesTotal) }
-            // An empty set while a newer base builds: the build's progress.
-            return status.flatMap(progress) ?? .empty
+        // EM1: a base with no files is said, with the tasks' files shown or not;
+        // while a newer base builds, the build's progress.
+        if let shown = listing.shown, !reading, shown.files.isEmpty {
+            return status.flatMap(progress) ?? .emptyBase(added: added)
         }
+        if tilesShown { return nil }
+        if let shown = listing.shown, !reading { return .reading(total: shown.filesTotal) }
         if let status, let progress = progress(status) { return progress }
         if !reading, let failure = listing.failure { return .readFailed(detail: failure) }
         if reading { return .reading(total: listing.reading?.filesTotal ?? status?.filesTotal ?? 0) }

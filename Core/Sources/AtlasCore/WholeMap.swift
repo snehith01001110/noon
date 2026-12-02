@@ -420,6 +420,9 @@ public struct WholeMapFileSet: Sendable, Equatable {
     public private(set) var files: [WholeMapFiles.File] = []
     public private(set) var runs: [Run] = []
     public private(set) var nextCursor: String?
+    /// EM1: files the tasks added (`adding`), after the base's own: the base's
+    /// indexes, edges and revision stay as they were.
+    public private(set) var addedCount = 0
     private var folderIndex: [String: Int] = [:]
     private var languageIndex: [String: Int] = [:]
 
@@ -436,12 +439,16 @@ public struct WholeMapFileSet: Sendable, Equatable {
     }
 
     /// Every file is in.
-    public var complete: Bool { nextCursor == nil && files.count == filesTotal }
+    public var complete: Bool { nextCursor == nil && baseCount == filesTotal }
+    /// EM1: the files read from the base (the rest were added by tasks).
+    public var baseCount: Int { files.count - addedCount }
+    /// EM1: a file a task added, not in the project's folder.
+    public func isAdded(_ index: Int) -> Bool { index >= baseCount && index < files.count }
 
     /// Adds the next page: false (and nothing changes) unless it continues this
     /// set at the same revision.
     public mutating func append(_ page: WholeMapFiles) -> Bool {
-        guard nextCursor != nil, page.status != "none", page.revision == revision, page.generation == generation,
+        guard nextCursor != nil, addedCount == 0, page.status != "none", page.revision == revision, page.generation == generation,
               page.first == files.count else { return false }
         var next = self
         guard next.absorb(page) else { return false }
@@ -480,6 +487,45 @@ public struct WholeMapFileSet: Sendable, Equatable {
             at += run.count
         }
         return at == files.count
+    }
+
+    /// EM1: this set with the files at `paths` the base doesn't hold, after its
+    /// own, each owned by `owner(path)` (nil: no owner; the map doesn't place it).
+    /// They come in owner, folder, name order, as the base's pages do, with
+    /// no size or language. A path listed twice comes once.
+    public func adding(_ paths: [String], owner: (String) -> String?) -> WholeMapFileSet {
+        guard !paths.isEmpty else { return self }
+        let locator = WholeMapPathLocator(self)
+        var next = self
+        var seen: Set<String> = []
+        var pending: [(owner: String?, folder: Int, name: String)] = []
+        for path in paths where seen.insert(path).inserted && locator.index(of: path, in: self) == nil {
+            let slash = path.lastIndex(of: "/")
+            let folder = slash.map { String(path[..<$0]) } ?? ""
+            let name = slash.map { String(path[path.index(after: $0)...]) } ?? path
+            guard !name.isEmpty else { continue }
+            let index: Int
+            if let known = next.folderIndex[folder] { index = known } else {
+                next.folders.append(folder); index = next.folders.count - 1; next.folderIndex[folder] = index
+            }
+            pending.append((owner(path), index, name))
+        }
+        guard !pending.isEmpty else { return self }
+        let folders = next.folders
+        pending.sort { a, b in (a.owner ?? "", folders[a.folder], a.name) < (b.owner ?? "", folders[b.folder], b.name) }
+        var at = next.files.count, runStart = -1
+        for entry in pending {
+            next.files.append(WholeMapFiles.File(folder: entry.folder, name: entry.name, language: nil, size: 0, lines: nil))
+            // Runs of their own: the base's last run keeps its length.
+            if runStart >= 0, let last = next.runs.last, last.owner == entry.owner {
+                next.runs[next.runs.count - 1] = Run(owner: last.owner, first: last.first, count: last.count + 1)
+            } else {
+                next.runs.append(Run(owner: entry.owner, first: at, count: 1)); runStart = at
+            }
+            at += 1
+        }
+        next.addedCount = addedCount + pending.count
+        return next
     }
 
     /// Files each owner holds (files without an owner aren't counted).

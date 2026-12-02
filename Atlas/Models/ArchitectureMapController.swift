@@ -122,6 +122,8 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var wholeLive: [String: WholeMapLiveListing] = [:]
     @Published private(set) var wholeLiveAvailable = false
     @Published private(set) var liveMarks: [String: [String: [LiveMark]]] = [:]
+    /// EM1: the files the listed tasks added, drawn as tiles (ArchitectureMapAdded.swift).
+    var addedPaths: [String: [String]] = [:], addedTokens: [String: Int] = [:], addedTasks: [String: Task<Void, Never>] = [:]
     /// CO4b: the tiles two tasks or more changed (project → frame → tiles), built
     /// with the marks; their frames are outlined in amber.
     @Published private(set) var sharedTiles: [String: [String: Set<Int>]] = [:]
@@ -267,6 +269,7 @@ final class ArchitectureMapController: ObservableObject {
             for key in agentFileLineRetries.keys where key.hasPrefix(id + "|") { agentFileLineRetries.removeValue(forKey: key)?.cancel() }
             wholeLoadModel.set(id, nil); wholeLoadKinds[id] = nil; lastCodeGraph[id] = nil
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
+            addedPaths[id] = nil; addedTokens[id] = (addedTokens[id] ?? 0) &+ 1; addedTasks.removeValue(forKey: id)?.cancel()
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil; routing.removeValue(forKey: id)?.stop.set(); bundleRoutes[id] = nil
@@ -378,11 +381,12 @@ final class ArchitectureMapController: ObservableObject {
 
     /// Projects and lays out the current scene off the main actor. Only the latest
     /// request per project is applied.
-    private func relayout(_ projectID: String) {
+    func relayout(_ projectID: String) {
         guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return }
         // LM8a: the whole map is sized by the code graph's files once a set is in.
-        let fileSet = request.level == .whole ? wholeFiles[projectID]?.shown : nil
-        let fileCounts = fileSet?.counts
+        let base = request.level == .whole ? wholeFiles[projectID]?.shown : nil
+        // EM1: with the files the tasks added, each its owner's by the publication's rule.
+        let added = addedPaths[projectID] ?? [], owners = ownership[projectID]
         // MS7: connected systems placed together. The last summary of any revision
         // weighs the layout (its pairs fold through this scene's frames), so a new
         // file set laid out before its own summary doesn't jump (MS7 review).
@@ -395,10 +399,11 @@ final class ArchitectureMapController: ObservableObject {
         let layouts = self.layouts
         tasks[projectID] = Task { [weak self] in
             var order: WholeSceneLayout.Order?
-            let (result, rows, counts, tiles, locator, packed) = await Task.detached(priority: .userInitiated) {
+            let (result, rows, counts, tiles, locator, packed, fileSet) = await Task.detached(priority: .userInitiated) {
                 () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], ArchitectureConnectionCounts,
-                       WholeMapTiles?, WholeMapPathLocator?, WholeSceneLayout.Order?) in
-                let scene = request.level == .whole ? projection.scene(request, fileCounts: fileCounts) : projection.scene(request)
+                       WholeMapTiles?, WholeMapPathLocator?, WholeSceneLayout.Order?, WholeMapFileSet?) in
+                let fileSet = base.map { $0.adding(added) { owners?.owner(of: Array($0.utf8))?.id } }
+                let scene = request.level == .whole ? projection.scene(request, fileCounts: fileSet?.counts) : projection.scene(request)
                 // LM7b: the whole map packs itself (UI11a: up to a few hundred ms with its placement): no helper, no cache.
                 if request.level == .whole {
                     let counts = projection.connectionCounts(request, scene: scene)
@@ -411,8 +416,8 @@ final class ArchitectureMapController: ObservableObject {
                         // LM9a: the tasks' changed paths find their tiles through it.
                         let locator = fileSet.map(WholeMapPathLocator.init)
                         return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, counts, tiles, locator,
-                                weights.isEmpty && anchor == nil ? nil : order)
-                    } catch { return (.failure(error), rows, counts, nil, nil, nil) }
+                                weights.isEmpty && anchor == nil ? nil : order, fileSet)
+                    } catch { return (.failure(error), rows, counts, nil, nil, nil, nil) }
                 }
                 let counts = projection.connectionCounts(request, scene: scene)
                 let rows = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
@@ -422,9 +427,9 @@ final class ArchitectureMapController: ObservableObject {
                     if let folder = ArchitectureFileGrid.folder(scene, projection: projection) {
                         laidOut = ArchitectureFileGrid.fitting(laidOut, fileCount: Int(clamping: folder.fileCount ?? 0))
                     }
-                    return (.success(laidOut), rows, counts, nil, nil, nil)
+                    return (.success(laidOut), rows, counts, nil, nil, nil, nil)
                 }
-                catch { return (.failure(error), rows, counts, nil, nil, nil) }
+                catch { return (.failure(error), rows, counts, nil, nil, nil, nil) }
             }.value
             order = packed
             guard let self, self.tokens[projectID] == token else { return }
@@ -608,6 +613,7 @@ final class ArchitectureMapController: ObservableObject {
             isShown(projectID) {
             WholeMapLoad.of(status: codeGraph == nil ? lastCodeGraph[projectID] : codeGraph?[projectID],
                             listing: wholeFiles[projectID], tilesShown: tileFiles[projectID].map { !$0.files.isEmpty } ?? false,
+                            added: tileFiles[projectID]?.addedCount ?? 0,
                             complete: projection.publication.tier == .full)
         } else { nil }
         // N2 review: a set read whose layout failed never becomes tiles: the
@@ -838,7 +844,7 @@ final class ArchitectureMapController: ObservableObject {
         listing.readFor = listing.requestedFor
         listing.failures = 0
         wholeLive[request.projectID] = listing
-        rebuildLiveMarks(request.projectID)
+        rebuildLiveMarks(request.projectID); refreshAddedPaths(request.projectID) // EM1
         // A change counted while this read ran is read next.
         updateWholeLive(request.projectID)
     }
@@ -877,7 +883,7 @@ final class ArchitectureMapController: ObservableObject {
     func setListedSessions(_ ids: Set<String>) {
         guard ids != listedSessions else { return }
         listedSessions = ids
-        for id in wholeLive.keys.sorted() { rebuildLiveMarks(id) }
+        for id in wholeLive.keys.sorted() { rebuildLiveMarks(id); refreshAddedPaths(id) }
     }
     /// Mark builds still running.
     private var marksPending = 0
@@ -1114,6 +1120,7 @@ final class ArchitectureMapController: ObservableObject {
 
     /// Waits for pending layouts (tests and first frames).
     func settle() async {
+        for task in addedTasks.values { await task.value } // EM1: they may lay a map out again
         for task in tasks.values { await task.value }
     }
 

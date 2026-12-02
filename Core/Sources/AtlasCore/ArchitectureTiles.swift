@@ -281,11 +281,13 @@ extension WholeMapFileSet {
     public func details(of file: Int) -> (name: String, folder: String, detail: String)? {
         guard file >= 0, file < files.count else { return nil }
         let entry = files[file]
+        let folder = folders[entry.folder].isEmpty ? "The repository’s top folder" : folders[entry.folder]
+        // EM1: a task's new file has no size or language of its own here.
+        if isAdded(file) { return (entry.name, folder, "New in a task · not in the project’s folder yet") }
         var parts: [String] = []
         if let language = entry.language { parts.append(languages[language]) }
         if let lines = entry.lines { parts.append(lines == 1 ? "1 line" : "\(lines.formatted()) lines") }
         parts.append(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file))
-        let folder = folders[entry.folder]
-        return (entry.name, folder.isEmpty ? "The repository’s top folder" : folder, parts.joined(separator: " · "))
+        return (entry.name, folder, parts.joined(separator: " · "))
     }
 }

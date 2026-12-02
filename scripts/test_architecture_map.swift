@@ -488,13 +488,18 @@ struct ArchitectureMapFixtures {
         map.failWholeFiles(code: "busy", detail: "The task service is busy.", for: busy)
         try check(map.wholeLoadModel.loads[id] == .readFailed(detail: "The task service is busy.")
                   && map.wholeLoadKinds[id]?.placeholder == "Files not read", "a failed read: said, in the frames too")
-        // A code graph with no files: said, Structure offered (the line's button), "No files" in the frames.
+        // EM1: a code graph with no files: the project's folder has none yet, "No files yet" in the frames.
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 4, filesTotal: 0)])
         let empty = try unwrap(map.wholeFileRequests.first, "a read for generation 4")
         map.applyWholeFiles(try wholePage(total: 0, first: 0, owners: [], runs: [], next: nil), for: empty)
         await map.settle()
-        try check(map.wholeLoadModel.loads[id] == .empty && map.wholeLoadKinds[id] == .empty && map.wholeLoadKinds[id]?.placeholder == "No files",
+        try check(map.wholeLoadModel.loads[id] == .emptyBase(added: 0) && map.wholeLoadKinds[id]?.placeholder == "No files yet"
+                  && map.wholeLoadModel.loads[id]?.message == "The project’s folder has no files yet.",
                   "no files: said once laid out, \(String(describing: map.wholeLoadModel.loads[id]))")
+        try check(WholeMapLoad.emptyBase(added: 268).message == "The project’s folder has no files yet. Showing 268 files its tasks added."
+                  && WholeMapLoad.of(status: CodeGraphStatus(state: "complete", generation: 4, filesTotal: 0),
+                                     listing: map.wholeFiles[id], tilesShown: true, added: 3) == .emptyBase(added: 3),
+                  "an empty folder is said with the tasks' tiles shown too")
         // No code graph at all for a finished status: nothing to show either.
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 5)])
         let none = try unwrap(map.wholeFileRequests.first, "a read for generation 5")
@@ -859,10 +864,19 @@ struct ArchitectureMapFixtures {
                      "files": .array([.array([.string(changed), .string("modified")]), .array([.string(deleted), .string("deleted")]),
                                       .array([.string("src/brand-new.swift"), .string("added")])])])])])
         map.applyWholeLive(try WholeMapLive(liveJSON), for: firstLive)
-        await map.settleMarks()
+        await map.settle(); await map.settleMarks()
         let marks = try unwrap(map.liveMarks[id]?[node], "marks on the frame")
-        try check(marks == [LiveMark(tile: 3, session: "task-a", change: .modified), LiveMark(tile: 5, session: "task-a", change: .deleted)],
-                  "the changed and deleted files' tiles, no tile for an added file: \(marks)")
+        try check(marks.filter { $0.change != .added } == [LiveMark(tile: 3, session: "task-a", change: .modified),
+                                                          LiveMark(tile: 5, session: "task-a", change: .deleted)],
+                  "the changed and deleted files' tiles: \(marks)")
+        // EM1: the added file is a tile after the base's own (their indexes kept), marked as added.
+        let grown = try unwrap(map.tileFiles[id], "the set drawn")
+        let newIndex = try unwrap(map.tileLocators[id]?.index(of: "src/brand-new.swift", in: grown), "the added file is in the set drawn")
+        let newPlace = try unwrap(map.tiles[id]?.tile(ofFile: newIndex), "and has a tile")
+        try check(grown.isAdded(newIndex) && grown.baseCount == set0.files.count && grown.path(of: 3) == set0.path(of: 3)
+                  && map.liveMarks[id]?[newPlace.frame]?.contains(LiveMark(tile: newPlace.tile, session: "task-a", change: .added)) == true
+                  && grown.details(of: newIndex)?.detail == "New in a task · not in the project’s folder yet",
+                  "an added file's tile, marked added")
         try check(map.wholeLiveRequests.isEmpty, "nothing more to read")
         try check(map.sharedTiles[id] == nil, "one task shares no tile")
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 1)])
@@ -876,7 +890,8 @@ struct ArchitectureMapFixtures {
             .object(["session": .string("task-b"), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
                      "files": .array([.array([.string(changed), .string("deleted")]), .array([.string(otherPath), .string("modified")])])])])])),
                            for: secondLive)
-        await map.settleMarks()
+        await map.settle(); await map.settleMarks()
+        try check(map.tileFiles[id]?.addedCount == 0, "no added file: the base's alone")
         try check(map.liveMarks[id]?[node]?.count == 3 && map.sharedTiles[id] == [node: [3]],
                   "a tile two tasks marked is shared: \(String(describing: map.sharedTiles[id]))")
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 3)])
@@ -903,8 +918,8 @@ struct ArchitectureMapFixtures {
         try await until("the overlays are read again after a failure") { !map.wholeLiveRequests.isEmpty }
         let retriedLive = map.wholeLiveRequests[0]
         map.applyWholeLive(try WholeMapLive(liveJSON), for: retriedLive)
-        await map.settleMarks()
-        try check(map.liveMarks[id]?[node]?.count == 2 && map.wholeLiveRequests.isEmpty, "read, and marked again")
+        await map.settle(); await map.settleMarks()
+        try check(map.liveMarks[id]?[node]?.filter { $0.change != .added }.count == 2 && map.wholeLiveRequests.isEmpty, "read, and marked again")
         // MS10: the community lens asks for the communities of the shown set, once;
         // a reply colours by owner; a failure isn't asked again; it is remembered.
         var lenses: [String: Bool] = [:]

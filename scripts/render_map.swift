@@ -55,6 +55,9 @@ struct Dump {
     /// a bundle gives way only to a pair it holds), and the hub's tile.
     let fileLines: WholeMapFileEdges?
     let hub: (frame: String, tile: Int)?
+    /// EM1: the dump's `live.json` (a `project.map.live` reply), its tasks all listed: their
+    /// added files are tiles (`WholeMapFileSet.adding`), and every file they touched is marked.
+    var live: (marks: [String: [LiveMark]], shared: [String: Set<Int>], sessions: [String])? = nil
     /// Where the scene sits in the world: below its header, as the canvas's block puts it.
     let origin = GraphPoint(x: 0, y: ArchitectureMapPacking.header)
     var block: GraphRect {
@@ -66,13 +69,20 @@ struct Dump {
 func load(_ dir: URL) throws -> Dump {
     let publication = try ArchitecturePublication.decode(Data(contentsOf: dir.appendingPathComponent("publication.json")))
     let pages = try JSONDecoder().decode([JSONValue].self, from: Data(contentsOf: dir.appendingPathComponent("files.json")))
-    var set: WholeMapFileSet?
+    var read: WholeMapFileSet?
     for page in pages {
         let decoded = try WholeMapFiles(page)
-        if set == nil { set = WholeMapFileSet(decoded) } else if !set!.append(decoded) { throw RuntimeFailure("a page didn't continue the set") }
+        if read == nil { read = WholeMapFileSet(decoded) } else if !read!.append(decoded) { throw RuntimeFailure("a page didn't continue the set") }
     }
-    guard let set, set.complete else { throw RuntimeFailure("\(dir.lastPathComponent): incomplete file pages") }
+    guard let base = read, base.complete else { throw RuntimeFailure("\(dir.lastPathComponent): incomplete file pages") }
     let projection = ArchitectureProjection(publication)
+    // EM1: as ArchitectureMapController.relayout adds the listed tasks' files (here, every task's).
+    var liveReply: WholeMapLive?
+    if let data = try? Data(contentsOf: dir.appendingPathComponent("live.json")) {
+        liveReply = try WholeMapLive(JSONDecoder().decode(JSONValue.self, from: data))
+    }
+    let listed = Set(liveReply?.sessions.map(\.session) ?? []), ownership = ArchitectureOwnershipIndex(publication)
+    let set = base.adding(liveReply?.addedPaths(listed: listed) ?? []) { ownership.owner(of: Array($0.utf8))?.id }
     // As ArchitectureMapController.relayout lays out a whole map.
     let scene = projection.scene(ArchitectureSceneRequest(contextID: nil, level: .whole), fileCounts: set.counts)
     var summary: WholeMapEdgeSummary?
@@ -95,8 +105,14 @@ func load(_ dir: URL) throws -> Dump {
         let edges = try WholeMapFileEdges(JSONDecoder().decode(JSONValue.self, from: data))
         if let source = WholeMapPathLocator(set).index(of: edges.path, in: set) { hub = tiles.tile(ofFile: source); fileLines = edges }
     }
-    return Dump(name: dir.lastPathComponent, laidOut: laidOut, tiles: tiles, files: set, bundles: bundles, routes: routes, summary: summary,
-                fileLines: fileLines, hub: hub)
+    var dump = Dump(name: dir.lastPathComponent, laidOut: laidOut, tiles: tiles, files: set, bundles: bundles, routes: routes, summary: summary,
+                    fileLines: fileLines, hub: hub)
+    if let liveReply {
+        let found = liveReply.marks(tiles: tiles, set: set, locator: WholeMapPathLocator(set), listed: listed)
+        dump.live = (found.marks, found.shared, liveReply.sessions.map(\.session))
+        print("\(dump.name): \(set.baseCount) files in the folder, \(set.addedCount) added by tasks, \(tiles.unplaced) unplaced")
+    }
+    return dump
 }
 
 // MARK: Drawing
@@ -180,6 +196,11 @@ func siteTile(_ grid: ArchitectureTileGrid) -> Int {
     // `--site`: each agent's changes in its own colour, as the canvas colours a task's
     // marks by its slot (`WorkspaceCanvasView+WholeMap`).
     if site { input.slot = { Int($0.dropFirst("agent-".count)).map { $0 + 1 } } }
+    // EM1: the dump's own tasks, each in its colour.
+    if let live = dump.live, agentCount == 0 {
+        input.marks = live.marks; input.shared = live.shared
+        input.slot = { id in live.sessions.firstIndex(of: id).map { $0 + 1 } }
+    }
     if agentCount > 0 {
         var marks: [String: [LiveMark]] = [:]
         for (k, token) in agents(dump, count: agentCount).enumerated() {

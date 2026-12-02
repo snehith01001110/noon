@@ -33,8 +33,8 @@ struct MapTileHoverLabel: View {
         let map = store.architectureMap
         guard let place = map.tiles[projectID]?.tile(ofFile: file) else { return [] }
         let marks = map.liveMarks[projectID]?[place.frame]?.filter { $0.tile == place.tile } ?? []
-        func names(_ deleted: Bool) -> [String] {
-            let sessions = Set(marks.filter { ($0.change == .deleted) == deleted }.map(\.session))
+        func names(_ change: WholeMapLive.Change) -> [String] {
+            let sessions = Set(marks.filter { $0.change == change }.map(\.session))
             return sessions.compactMap { id in store.agent(id).map { (id, $0.slot) } }.sorted { $0.1 < $1.1 }
                 .compactMap { store.agentName($0.0) }.map { "“\(TaskInstructions.shortened($0, to: 40))”" }
         }
@@ -43,7 +43,7 @@ struct MapTileHoverLabel: View {
            let tile = map.selectedTile(projectID: project, path: path) {
             selected = tile.frame == place.frame && tile.tile == place.tile
         }
-        return WholeMapMarkText.lines(changedBy: names(false), deletedBy: names(true), selected: selected)
+        return WholeMapMarkText.lines(changedBy: names(.modified), deletedBy: names(.deleted), addedBy: names(.added), selected: selected)
     }
 }
 
@@ -68,6 +68,7 @@ struct WholeMapColourLegend: View {
         let agent = AtlasTheme.agentColor(slot: 1)
         switch swatch {
         case .changed: Rectangle().fill(agent.opacity(0.9))
+        case .added: Rectangle().fill(agent.opacity(0.3)).overlay(Rectangle().strokeBorder(agent, lineWidth: 1.5))
         case .deleted: Rectangle().strokeBorder(agent, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
         case .shared: Rectangle().strokeBorder(AtlasTheme.amber, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
         case .selected: Rectangle().strokeBorder(AtlasTheme.accent, lineWidth: 2)

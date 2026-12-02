@@ -116,6 +116,8 @@ extension ArchitectureMapFixtures {
     /// shared as any frame's.
     @MainActor static func oneFrameSystems(_ map: ArchitectureMapController) async throws {
         let id = "p-atlas"
+        // EM1: the last case's task added a file, another system's: unlisted, it isn't drawn.
+        map.setListedSessions([])
         map.setLevel(projectID: id, .whole)
         await map.settle()
         // A system's child: once only it holds files, the system holds a single frame, its.
@@ -154,7 +156,8 @@ extension ArchitectureMapFixtures {
                      "files": .array([.array([.string(set.path(of: 0)), .string("modified")])])]),
             .object(["session": .string("task-b"), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
                      "files": .array([.array([.string(set.path(of: 0)), .string("modified")])])])])])), for: live)
-        await map.settleMarks()
+        map.setListedSessions(["task-a", "task-b"])
+        await map.settle(); await map.settleMarks()
         try check(map.liveMarks[id]?[root.nodeID]?.count == 2 && map.sharedTiles[id] == [root.nodeID: [0]], "marked and shared on it")
         // MZ3 review: what it holds is found through it (drilling, the communities' names).
         for member in root.members { try check(map.frameNode(projectID: id, entityID: member) == root.nodeID, "\(member) is found in it") }
