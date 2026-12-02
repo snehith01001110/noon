@@ -552,7 +552,23 @@ launching it).
    sprint's ST7 and ST3.
 5. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+6. **EM1, a task's added files on the map** (the user's request, December
+   1; untagged): Tempo began as an empty repository, and its map stayed
+   blank through a whole task's 100 commits and 268 files. The map is the
+   project folder's working tree (`main`, one empty commit), a task's
+   added files have no tile (LM9a, CO4b), and the agent pushed its branch
+   straight to `origin/main`, so the folder never moved (pulled by hand on
+   the user's word). **Result:** a task's added files are drawn on the
+   whole map, in their folder's frame (a new frame when the folder is new
+   too), marked in the agent's colour and told apart from the base's
+   tiles; its token stands on them. A project whose base has no files
+   says so on the map with how many files its tasks hold, never a blank
+   box. **Checks:** `render_map.sh` on a fixture with an empty base and a
+   task adding files in new and existing folders; the overlay tests for
+   added paths; the shared-tile rings on a file two tasks added; a private
+   Debug build. Open before starting: whether an ended, unmerged task's
+   added files stay drawn (its changed files' marks do today).
+7. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
@@ -1020,6 +1036,10 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **A task's added files aren't on the map (until EM1):** the map is the
+  project folder's working tree; a task's new files have no tile, so a
+  project started empty shows a blank map until its work reaches that
+  folder (merged locally, or pulled after a push to the remote).
 - **Open source (November 30):** the published 0.5.1 and older still say
   "All rights reserved" in About and in Help's Terms, until the next
   release. Commits before `42c0d20e` carry the old LICENSE file.
