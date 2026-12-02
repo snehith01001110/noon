@@ -31,8 +31,28 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 30, 2026)
+## State (December 1, 2026)
 
+- **A task's added files are on the whole map** (EM1, the user's request,
+  December 1; `070c6e3f`, repair `3b472149`): Tempo began as an empty
+  repository and its map stayed a blank box through a task's 100 commits
+  (the map is the project folder's files; the agent pushed straight to
+  `origin/main`; the folder was pulled on the user's word). Now the listed
+  tasks' added files (from `project.map.live`) are tiles after the base's
+  own, each in the frame of its path's owner by the publication's rule,
+  outlined in the agent's colour ("Added by …", opened from that task's
+  workspace); the map is laid out again only when that list changes. An
+  empty project folder says so in the map's line with how many files its
+  tasks added. Checks exit 0: Core `swift test` (727, two new),
+  `test_architecture_map.sh`, `measure_tile_render.sh`, `render_map.sh
+  --check --agents 6` on the atlas fixture, `verify.sh static`, a private
+  Debug build (`build/EM1/`). `render_map --check` on the new `empty-base`
+  fixture fails two gates that aren't EM1's (`rule6`: a 32-file map at the
+  200 % fit cap, failed without tasks too; `mz5_strokes`: CO4b's shared
+  border under 12 pt). One fresh review: one major (an added tile opened
+  the project folder's missing path), repaired and confirmed. Not checked:
+  the live app; relayout cost on a very large project. Opus 5.5
+  (untagged).
 - **Noon is open source** (OP0–OP8, November 30; the user's request and
   answers; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md); `50c101a2`,
   `42c0d20e`, repair `99cf2274`, `280b7fa9`):
@@ -552,23 +572,7 @@ launching it).
    sprint's ST7 and ST3.
 5. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-6. **EM1, a task's added files on the map** (the user's request, December
-   1; untagged): Tempo began as an empty repository, and its map stayed
-   blank through a whole task's 100 commits and 268 files. The map is the
-   project folder's working tree (`main`, one empty commit), a task's
-   added files have no tile (LM9a, CO4b), and the agent pushed its branch
-   straight to `origin/main`, so the folder never moved (pulled by hand on
-   the user's word). **Result:** a task's added files are drawn on the
-   whole map, in their folder's frame (a new frame when the folder is new
-   too), marked in the agent's colour and told apart from the base's
-   tiles; its token stands on them. A project whose base has no files
-   says so on the map with how many files its tasks hold, never a blank
-   box. **Checks:** `render_map.sh` on a fixture with an empty base and a
-   task adding files in new and existing folders; the overlay tests for
-   added paths; the shared-tile rings on a file two tasks added; a private
-   Debug build. Open before starting: whether an ended, unmerged task's
-   added files stay drawn (its changed files' marks do today).
-7. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
@@ -642,6 +646,16 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **A task's new files on the map (EM1), acceptance and three choices:**
+  from Play, the checklist's "A task's new files (EM1)" row (an empty
+  repository with a task adding files; a project with files and a task
+  adding to an existing and a new folder). Decisions taken for you, say if
+  any should change: an ended, unmerged task's added files stay drawn while
+  Noon lists the task, as its other marks do; a new folder gets no frame of
+  its own (the ticket's "new frame" was cut: frames stand for what the
+  map's analysis found), its files show as a folder band in their owner's
+  frame; added files sit after their frame's own (a shared folder is two
+  bands).
 - **Open source ([OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)), yours:**
   - **Acceptance from Play:** About Noon reads "Copyright © 2026 Snehith
     Nayak. Licensed under the Apache License 2.0.", and Help → Noon Help's
@@ -1036,10 +1050,15 @@ In the order that unblocks the most:
 
 ## Known limits
 
-- **A task's added files aren't on the map (until EM1):** the map is the
-  project folder's working tree; a task's new files have no tile, so a
-  project started empty shows a blank map until its work reaches that
-  folder (merged locally, or pulled after a push to the remote).
+- **A task's added files (EM1, December 1):** they sit after their
+  frame's own files, so a folder holding both is two bands; a new folder
+  gets no frame of its own (its owner's frame, else the repository's) until
+  the next map after a merge; each change in the list of added paths lays
+  the whole map out again (a few hundred ms on a 250,000-file base, not
+  measured); after a merge the task's added tiles can vanish for the
+  moment between its overlay recomputing and the new base being read; a
+  task the app doesn't list (archived) adds nothing; an empty project
+  folder no longer offers Show Structure.
 - **Open source (November 30):** the published 0.5.1 and older still say
   "All rights reserved" in About and in Help's Terms, until the next
   release. Commits before `42c0d20e` carry the old LICENSE file.
