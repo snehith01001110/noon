@@ -28,4 +28,17 @@ extension ArchitectureMapController {
             self.relayout(projectID)
         }
     }
+
+    /// EM1 review: where a whole-map file is read and opened. An added file is in
+    /// no project folder, only in the workspace of the task that added it (its
+    /// tile's added mark, the first task in drawing order); anything else is the
+    /// project's folder's.
+    func fileRoot(projectID: String, path: [UInt8]) -> FilesRoot {
+        guard let set = tileFiles[projectID], set.addedCount > 0, let locator = tileLocators[projectID],
+              let text = String(bytes: path, encoding: .utf8), let file = locator.index(of: text, in: set), set.isAdded(file),
+              let place = tiles[projectID]?.tile(ofFile: file),
+              let mark = liveMarks[projectID]?[place.frame]?.first(where: { $0.tile == place.tile && $0.change == .added })
+        else { return .project(projectID) }
+        return .session(mark.session)
+    }
 }

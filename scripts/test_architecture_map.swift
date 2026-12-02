@@ -877,6 +877,10 @@ struct ArchitectureMapFixtures {
                   && map.liveMarks[id]?[newPlace.frame]?.contains(LiveMark(tile: newPlace.tile, session: "task-a", change: .added)) == true
                   && grown.details(of: newIndex)?.detail == "New in a task · not in the project’s folder yet",
                   "an added file's tile, marked added")
+        // EM1 review: it opens from the task that added it; a base file from the project's folder.
+        try check(map.fileRoot(projectID: id, path: Array("src/brand-new.swift".utf8)) == .session("task-a")
+                  && map.fileRoot(projectID: id, path: Array(changed.utf8)) == .project(id),
+                  "an added file is read from its task's workspace")
         try check(map.wholeLiveRequests.isEmpty, "nothing more to read")
         try check(map.sharedTiles[id] == nil, "one task shares no tile")
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 1)])

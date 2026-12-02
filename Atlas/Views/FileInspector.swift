@@ -24,9 +24,9 @@ struct FileInspector: View {
     private var display: String { String(decoding: path, as: UTF8.self) }
     private var name: String { display.split(separator: "/").last.map(String.init) ?? display }
     private var file: ArchitectureFileGrid.File? { store.architectureMap.fileGrids[projectID]?.cell(forPath: path)?.file }
-    private var url: URL? {
-        store.projects.first { $0.id.uuidString.lowercased() == projectID }.flatMap { FilesNavigation.url(rootPath: $0.path, fileID: fileID) }
-    }
+    /// EM1 review: a file a task added is read from that task's workspace.
+    private var root: FilesRoot { store.architectureMap.fileRoot(projectID: projectID, path: path) }
+    private var url: URL? { store.rootPath(root).flatMap { FilesNavigation.url(rootPath: $0, fileID: fileID) } }
     private var folderName: String? { store.architectureMap.projection(projectID)?.entities[entityID]?.name }
     /// The agents whose newest touch on the map is this file of this project (any
     /// project's, XP5).
@@ -62,17 +62,17 @@ struct FileInspector: View {
                     }
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                         HStack(spacing: AtlasTheme.Space.s) {
-                            Button("Open") { store.workspace.showFile(projectID: projectID, path: path) }
+                            Button("Open") { store.workspace.showFile(root: root, path: path) }
                                 .help("Open in a tab")
-                            Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .project(projectID), path: path) }
+                            Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: root, path: path) }
                         }
                         HStack(spacing: AtlasTheme.Space.s) {
-                            if store.isLocalRoot(.project(projectID)) {
-                                Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .project(projectID)) } }.disabled(url == nil)
+                            if store.isLocalRoot(root) {
+                                Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: root) } }.disabled(url == nil)
                             } else {
-                                Button("Open in Terminal") { if let url { store.openTerminal(root: .project(projectID), path: url.deletingLastPathComponent().path) } }.disabled(url == nil)
+                                Button("Open in Terminal") { if let url { store.openTerminal(root: root, path: url.deletingLastPathComponent().path) } }.disabled(url == nil)
                             }
-                            Button("Copy Path") { if let url { FileActions.copyPath(url, root: .project(projectID), store: store) } }.disabled(url == nil)
+                            Button("Copy Path") { if let url { FileActions.copyPath(url, root: root, store: store) } }.disabled(url == nil)
                         }
                     }.controlSize(.small)
                     connections

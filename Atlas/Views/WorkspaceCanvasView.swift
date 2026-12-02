@@ -786,7 +786,7 @@ struct WorkspaceCanvasView: View {
         // A whole-map tile opens its file (LM8b).
         if let tile = map.tileHit(worldPoint, in: blocks, scale: viewport.scale),
            case .file(let project, _, let path)? = map.selection(forTile: tile) {
-            store.workspace.showFile(projectID: project, path: path)
+            store.workspace.showFile(root: map.fileRoot(projectID: project, path: path), path: path) // EM1: an added file is its task's
             return
         }
         guard let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) else { return }
@@ -1025,7 +1025,7 @@ struct WorkspaceCanvasView: View {
     /// opens the file (FC1).
     private func enterSelected() {
         if case .file(let project, _, let path) = store.workspace.state.selection {
-            store.workspace.showFile(projectID: project, path: path)
+            store.workspace.showFile(root: map.fileRoot(projectID: project, path: path), path: path)
             return
         }
         guard let (project, entity) = selectedEntity, map.canOpen(projectID: project, entityID: entity) else { return }
