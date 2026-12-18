@@ -33,6 +33,28 @@ below pass. No readiness percentage or date.
 
 ## State (December 18, 2026)
 
+- **Noon for iPhone from anywhere: PH6 passed** (the user's request,
+  December 18: no Tailscale, nothing else to install;
+  [PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md); `b05ee0d0`, repairs
+  `278a9423`, `54ca4ab9`). `noon-phone/link` is a crate over iroh 1.7.0
+  with a blocking C API for the phone.
+  - Bars: a cold connect through a relay takes 8–17 ms locally and
+    223–238 ms through n0's relay; the relay adds under 0.1 ms an echo; the
+    iOS app grows 9.1 MB and the gateway is 5.3 MB. An iOS simulator
+    process dialled a Mac process by key (`scripts/ios_probe.sh`).
+  - Findings:
+    - the Mac pins exactly one relay (iroh otherwise moves its home relay
+      on its own);
+    - the nearest relay matters (an echo took 54 ms through US West, 336 ms
+      through Europe);
+    - `strip = true` breaks proc macros when cross-building.
+  - Checks exit 0: 5 FFI tests (debug and release), clippy, fmt,
+    `verify.sh static`; `verify.sh fast` now runs the crate's tests.
+  - One fresh review: two majors (the moving home relay; the probe's
+    cleanup), then one in the repair's doc (a pairing re-pinning the
+    relay), each repaired and confirmed.
+  - Opus 5.5 (untagged). Evidence: `build/PH6/`.
+
 - **Noon 0.6.0 / build 11 / RC22, paused at the user's word** (the user's
   instruction, December 18: "push as a new release"; then "pause this and
   continue later"): prep `4f18d5d0` on `main` (version, release notes in
@@ -599,9 +621,9 @@ launching it).
    ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
    user's request, December 18: the iPhone app works from any network with
    nothing else installed, no Tailscale): iroh replaces SSH, a Rust
-   gateway on the Mac, pairing v3. PH6 (a measurement that can fail)
-   first. Which relay Noon runs by default waits on the user and blocks
-   only a release; PH14 (TestFlight, App Store) only at their word.
+   gateway on the Mac, pairing v3. PH6 passed (December 18); PH7, the
+   gateway, next. Which relay Noon runs by default waits on the user and
+   blocks only a release; PH14 (TestFlight, App Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
