@@ -31,7 +31,7 @@ import XCTest
 
         host = EchoHost()
         let hub = hub, host = host!
-        let server = PhoneSocketServer(path: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "probe1"))
+        let server = PhoneSocketServer(path: PhoneSocketServer.path(folder: folder.path, phoneID: "probe1"))
         server.onConnect = { connection in
             Task { @MainActor in
                 let relay = PhoneRelay(connectionID: connection.id, phoneID: "probe1", host: host, send: { connection.send($0) },
@@ -202,7 +202,6 @@ private final class GatewayEvents: @unchecked Sendable {
     func phoneTaskIsActive(_ sessionID: String) -> Bool { sessionID == "task-a" }
     func phoneIsPaired(_ phoneID: String) -> Bool { paired.contains(phoneID) }
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append(phoneID) }
-    func phoneRekey(phoneID: String, publicKey: String) -> String? { nil }
     var relaysHeard: [String] = []
     func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append(url) }
     func phoneHoldSize(_ sessionID: String) { holds[sessionID, default: 0] += 1 }

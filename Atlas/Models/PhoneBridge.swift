@@ -10,8 +10,8 @@ import SystemConfiguration
 // phones, the relay and the gateway, and opens and finishes pairings. This bridge serves
 // each paired phone's socket in Noon's data folder (`phone-<id>.sock`), which the gateway
 // joins its connections to, with a `PhoneRelay` per connection: the Agents list's tasks,
-// and the terminal it opens. A phone paired over SSH before PH8 keeps its socket and
-// `authorized_keys` line until PH10 retires SSH.
+// and the terminal it opens. At start it removes the `authorized_keys` lines a Noon from
+// before PH8 wrote for phones paired over SSH (PH10, `PhoneSSHCleanup`).
 
 @MainActor
 final class PhoneBridge: ObservableObject {
@@ -40,7 +40,7 @@ final class PhoneBridge: ObservableObject {
 
     private weak var store: AtlasStore?
     private let dataDirectory: URL?
-    private let keysFile: URL
+    private let sshKeysFile: URL
     private var link: PhoneLinkController?
     private var linkChanges: AnyCancellable?
     private var servers: [String: PhoneSocketServer] = [:]
@@ -49,8 +49,8 @@ final class PhoneBridge: ObservableObject {
     private var tick: Timer?
     private var ticks = 0
 
-    init(store: AtlasStore, dataDirectory: URL?, keysFile: URL = PhoneAuthorizedKeys.defaultFile()) {
-        self.store = store; self.dataDirectory = dataDirectory; self.keysFile = keysFile
+    init(store: AtlasStore, dataDirectory: URL?, sshKeysFile: URL = PhoneSSHCleanup.defaultFile()) {
+        self.store = store; self.dataDirectory = dataDirectory; self.sshKeysFile = sshKeysFile
         if let dataDirectory {
             let configuration = PhoneLinkController.Configuration(
                 dataDirectory: dataDirectory, executable: Bundle.main.url(forAuxiliaryExecutable: "noon-phone-gateway"),
@@ -72,23 +72,21 @@ final class PhoneBridge: ObservableObject {
 
     var socketFolder: String? { dataDirectory?.path }
     private func socketPath(_ phoneID: String) -> String? {
-        socketFolder.map { PhoneAuthorizedKeys.socketPath(folder: $0, phoneID: phoneID) }
+        socketFolder.map { PhoneSocketServer.path(folder: $0, phoneID: phoneID) }
     }
 
     /// At launch: reads the paired phones, removes pairings never finished, serves each
-    /// paired phone's socket and starts the gateway when a phone is paired over iroh.
+    /// paired phone's socket and starts the gateway when a phone is paired.
     func start() {
         guard let dataDirectory, let socketFolder, let link else { return }
         var book = PhoneLinkBook.load(from: dataDirectory)
-        // SSH-era phones: only this build's lines (their command leads to its own socket).
-        let keyIDs = (try? PhoneAuthorizedKeys.phoneIDs(in: keysFile, socketFolder: socketFolder)) ?? []
-        for phone in book.phones where !phone.confirmed && !phone.overLink {
-            _ = try? PhoneAuthorizedKeys.remove(phoneID: phone.id, from: keysFile)
-        }
-        book.phones = book.phones.filter { $0.confirmed && ($0.overLink || keyIDs.contains($0.id)) }
-        // A line whose phone Noon forgot still lists, so it can be removed.
-        for id in keyIDs where !book.phones.contains(where: { $0.id == id }) {
-            book.phones.append(PairedPhone(id: id, name: "iPhone", pairedAt: Date(), confirmed: true))
+        book.phones = book.phones.filter(\.confirmed)
+        // Lines an older Noon wrote for this data folder's phones (not another build's).
+        // Off the main thread: the file can be on a slow home folder.
+        let keysFile = sshKeysFile
+        Task.detached(priority: .utility) {
+            do { try PhoneSSHCleanup.removeLines(from: keysFile, socketFolder: socketFolder) }
+            catch { NSLog("Noon couldn't remove Noon for iPhone's SSH lines: %@", error.localizedDescription) }
         }
         link.replaceBook(book)
         updateServer()
@@ -130,14 +128,9 @@ final class PhoneBridge: ObservableObject {
         link.showForRender(book: book, pairing: pairing, paired: paired, relayReached: relayReached, preparing: preparing)
     }
 
-    /// Forgets the phone and closes its connections (the gateway drops it; an SSH-era
-    /// phone's line leaves `authorized_keys`).
+    /// Forgets the phone and closes its connections (the gateway drops it).
     func remove(_ id: String) {
-        guard let link, let phone = phones.first(where: { $0.id == id }) else { return }
-        if !phone.overLink {
-            do { try PhoneAuthorizedKeys.remove(phoneID: id, from: keysFile) }
-            catch { link.problem = error.localizedDescription; return }
-        }
+        guard let link, phones.contains(where: { $0.id == id }) else { return }
         link.remove(id)
         for (connectionID, relay) in relays where relay.phoneID == id {
             relay.refuse("This phone was removed in Noon’s Settings on the Mac.")
@@ -260,13 +253,6 @@ extension PhoneBridge: PhoneRelayHost {
     }
 
     func phoneHeardRelay(phoneID: String, url: String) { link?.phoneHeardRelay(phone: phoneID, url: url) }
-
-    /// SSH-era only: a phone paired over iroh made its own key before it paired, and a
-    /// paired SSH-era phone's key stays as it is (new pairings are version 3).
-    func phoneRekey(phoneID: String, publicKey: String) -> String? {
-        guard phones.contains(where: { $0.id == phoneID }) else { return "This phone isn’t paired." }
-        return "This phone is already paired. Pair it again in Noon’s Settings to change its key."
-    }
 
     func phoneHoldSize(_ sessionID: String) { store?.terminalRegistry.holdSize(sessionID: sessionID) }
     func phoneReleaseSize(_ sessionID: String) { store?.terminalRegistry.releaseSize(sessionID: sessionID) }

@@ -33,12 +33,15 @@ iPhone ──NoonLink (iroh: direct, or through the relay)──> noon-phone-gat
 - **The Mac app relays, not the runtime.** The runtime takes one client at a
   time (PROTOCOL.md, "Connections"), and that client is the app. The app holds
   every computer's connection, so the phone also sees the tasks on SSH hosts.
-- **Phones paired over SSH (PH1–PH5)** keep their `authorized_keys` line and
-  socket on the Mac until PH10 removes them; the iPhone app no longer speaks
-  SSH, so such a phone pairs again. Each line was
-  `restrict,command="/usr/bin/nc -U '<data>/phone-<id>.sock'" ssh-ed25519 AAAA… noon-iphone:<id>`
-  (`PhoneAuthorizedKeys`): Noon edits only lines that end in its tag and lead
-  to its own data folder, atomically, keeping every other line byte for byte.
+- **Phones paired over SSH (PH1–PH5) are gone** (PH10). Such a Noon gave each
+  phone a line in `~/.ssh/authorized_keys` ending in `noon-iphone:<id>`, whose
+  forced command (`/usr/bin/nc -U '<data>/phone-<id>.sock'`) joined the
+  phone's key to its socket. At each start Noon removes the lines that lead to
+  its own data folder (a Debug build's own data, not the app's), keeps every
+  other line byte for byte (written beside the file and renamed over it,
+  through a symlink to its target), and writes nothing when there are none
+  (`PhoneSSHCleanup`). Their rows in `phones-v1.json` are dropped when it's
+  read, so such a phone pairs again.
 
 ## The gateway (PH7; the app runs it since PH8)
 
@@ -173,25 +176,6 @@ until the Mac accepts it, then its key alone. A link that would replace a
 pairing asks first. A `relay` message is kept before it's answered, so a
 change the Mac counted survives the app being closed.
 
-**Version 2 (PH3, SSH), kept on the Mac until PH10.** Lines and sockets of
-phones paired before PH8 stay; Settings says "Paired over SSH, which Noon
-for iPhone no longer uses: remove it and pair it again.", and Remove deletes
-the line as before. The iPhone app since PH9
-can't use them. How such a pairing worked:
-
-1. Noon made an Ed25519 key for the phone, wrote its line and showed a
-   version 2 code (`PhonePairing`): the phone's ID; the Mac's name and user;
-   its addresses (Tailscale's first, then `<LocalHostName>.local` and its
-   private IPv4 addresses); the port (22) and the Mac's SSH host key; the
-   key's 32-byte seed.
-2. The phone kept the pairing in its Keychain, on that device only. A link
-   replacing an existing pairing asks first, showing the Mac's name and its
-   host key's fingerprint.
-3. On its first connection the phone made its own key and sent its public
-   half (`rekey`); the Mac put it in place of the code's key and answered
-   `rekeyed`. Since PH8 the Mac answers any `rekey` that the phone is already
-   paired: no version 2 pairing can be opened any more.
-
 **Copy Link** puts the link on this Mac's pasteboard only (not Universal
 Clipboard), marked concealed and transient so clipboard managers don't keep
 it. Anyone who sees the code before the phone uses it can pair; the sheet
@@ -212,12 +196,10 @@ login shell's greeting, for example).
 | phone | `input` | `id`, base64 `data` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. |
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500). |
 | phone | `close` | `id` | Leaves the terminal. Its PTY returns to the Mac's size. |
-| phone | `rekey` | `key` | SSH-era: the phone's own `ssh-ed25519` public key, on its first connection. Since PH8 always refused (every SSH-era phone is already paired). |
 | phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
 | phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
-| Mac | `rekeyed` | | The phone's own key replaced the code's. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
 | Mac | `output` | `id`, base64 `data` | What the terminal printed, at most 256 KiB a message. |
 | Mac | `ended` | `id`, optional `message` | The task ended, or its computer can't be reached. |

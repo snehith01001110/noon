@@ -591,8 +591,9 @@ or turning on, on either device.
   type to their agents, as you can at the Mac. Settings → iPhone →
   **Remove** disconnects it, and it can't connect again unless it pairs
   again.
-- **A phone paired over SSH by an earlier Noon** can't connect with today's
-  Noon for iPhone; Settings says so. Remove it and pair it again.
+- **A phone paired over SSH by an earlier Noon** is forgotten, and the line
+  that Noon added for it to `~/.ssh/authorized_keys` is removed when Noon
+  starts (nothing else in the file changes). Pair it again.
 - **Size:** while your phone has a task open, the task's terminal takes the
   phone's size, and the Mac shows it at that size. Leaving the task on the
   phone gives it back the Mac's size.
@@ -959,8 +960,11 @@ and what it says when a map is partial.
   terminal app shows on its tab) and Noon shows on the task's row. Nothing
   else of its prompts or conversation is read.
 - **Noon for iPhone:** a paired phone reads your task list and the terminals
-  you open on it, over SSH from the phone to this Mac. Nothing goes through a
-  server of Noon's.
+  you open on it, and types to their agents. It connects directly when it
+  can, otherwise through a relay (Settings → iPhone → Relay: your own, or
+  Noon's default, for now n0's public relays). The connection is encrypted
+  end to end, so a relay passes traffic it can't read; it sees the two
+  devices' IP addresses.
 - **What agents send:** Noon starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings

@@ -1,11 +1,23 @@
 import Darwin
 import Foundation
 
-// PH1: the Unix socket a paired phone's forced command joins (`PhoneAuthorizedKeys`).
-// Like the runtime's `control.sock` (PROTOCOL.md, "Connections"): mode 0600 in the 0700
-// data folder, a peer of another user id refused. No network port: SSH does the rest.
+// PH1, PH8: the Unix socket a paired phone's connections arrive on: the gateway
+// (`noon-phone-gateway`) joins each phone's stream to its own socket, so the socket says
+// which phone it is. Like the runtime's `control.sock` (PROTOCOL.md, "Connections"):
+// mode 0600 in the 0700 data folder, a peer of another user id refused.
 
 public final class PhoneSocketServer: @unchecked Sendable {
+    public struct Failure: Error, LocalizedError {
+        public let message: String
+        public init(_ message: String) { self.message = message }
+        public var errorDescription: String? { message }
+    }
+
+    /// Each phone's socket in Noon's data folder, `phone-<id>.sock`.
+    public static func path(folder: String, phoneID: String) -> String {
+        (folder.hasSuffix("/") ? folder : folder + "/") + "phone-\(phoneID).sock"
+    }
+
     public let path: String
     private let queue: DispatchQueue
     private var descriptor: Int32 = -1
@@ -28,7 +40,7 @@ public final class PhoneSocketServer: @unchecked Sendable {
             address.sun_family = sa_family_t(AF_UNIX)
             let bytes = Array(path.utf8)
             guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else {
-                throw PhoneAuthorizedKeys.Failure("The phone socket's path is too long: \(path)")
+                throw Failure("The phone socket's path is too long: \(path)")
             }
             withUnsafeMutableBytes(of: &address.sun_path) { buffer in
                 buffer.copyBytes(from: bytes)
@@ -38,7 +50,7 @@ public final class PhoneSocketServer: @unchecked Sendable {
             var status = stat()
             if lstat(path, &status) == 0 {
                 guard status.st_mode & S_IFMT == S_IFSOCK else {
-                    throw PhoneAuthorizedKeys.Failure("Something that isn't Noon's socket is at \(path).")
+                    throw Failure("Something that isn't Noon's socket is at \(path).")
                 }
                 unlink(path)
             }
@@ -91,8 +103,8 @@ public final class PhoneSocketServer: @unchecked Sendable {
         _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
     }
 
-    static func failure(_ what: String) -> PhoneAuthorizedKeys.Failure {
-        PhoneAuthorizedKeys.Failure("Noon couldn't \(what): \(String(cString: strerror(errno))).")
+    static func failure(_ what: String) -> Failure {
+        Failure("Noon couldn't \(what): \(String(cString: strerror(errno))).")
     }
 }
 

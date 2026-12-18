@@ -68,7 +68,7 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         XCTAssertNil(link.pairing)
         let row = try XCTUnwrap(link.book.phones.first)
         XCTAssertEqual(link.book.phones.count, 1)
-        XCTAssertTrue(row.confirmed && row.overLink)
+        XCTAssertTrue(row.confirmed && row.endpoint != nil)
         XCTAssertEqual(link.book.allowed, [row.endpoint!: phoneID])
         XCTAssertEqual(heard.lines(phoneID), [#"{"type":"hello"}"#])
 
@@ -193,7 +193,7 @@ final class PhoneLinkEndToEndTests: XCTestCase {
     private func serve(_ ids: [String]) {
         for (id, server) in servers where !ids.contains(id) { server.stop(); servers[id] = nil }
         for id in ids where servers[id] == nil {
-            let server = PhoneSocketServer(path: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: id))
+            let server = PhoneSocketServer(path: PhoneSocketServer.path(folder: folder.path, phoneID: id))
             let heard = heard
             server.onConnect = { connection in
                 connection.onLine = { line in

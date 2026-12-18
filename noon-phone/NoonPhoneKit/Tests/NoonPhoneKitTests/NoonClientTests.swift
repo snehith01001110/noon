@@ -25,7 +25,7 @@ import XCTest
         folder = URL(fileURLWithPath: "/tmp/noon-kit-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try root.write(to: folder.appendingPathComponent("relay-root.der"))
-        mac = StandInMac(path: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"))
+        mac = StandInMac(path: PhoneSocketServer.path(folder: folder.path, phoneID: "kit123"))
         try mac.start()
         gateway = try await startGateway(relay: self.relays[0])
     }
@@ -180,9 +180,11 @@ import XCTest
 
     func testOnlyAVersion3CodePairs() {
         XCTAssertEqual(PairingCode(text: link().url.absoluteString), .code(link()))
-        let old = PhonePairing(id: "abc", mac: "Mac", user: "me", hosts: ["127.0.0.1"], hostKey: "ssh-ed25519 AAAA",
-                               key: Data(count: 32).base64EncodedString())
-        XCTAssertEqual(PairingCode(text: old.url.absoluteString), .problem(PairingCode.olderMac))
+        // An SSH-era (version 2) link: no `v`.
+        let json = #"{"id":"abc","mac":"Mac","user":"me","hosts":["127.0.0.1"],"port":22,"hostKey":"ssh-ed25519 AAAA","key":"AAAA"}"#
+        let encoded = Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        XCTAssertEqual(PairingCode(text: "noon://pair#\(encoded)"), .problem(PairingCode.olderMac))
         XCTAssertEqual(PairingCode(text: "https://example.com"), .problem(PairingCode.notNoon))
         XCTAssertEqual(PairingCode(text: "not a link at all"), .problem(PairingCode.notNoon))
     }

@@ -61,7 +61,6 @@ struct PhoneSettings: View {
     }
 
     static func seen(_ phone: PairedPhone, connected: Bool) -> String {
-        if !phone.overLink { return "Paired over SSH, which Noon for iPhone no longer uses: remove it and pair it again." }
         if phone.needsPairing == true { return "The relay changed while it was away: pair it again." }
         if connected { return "Connected now" }
         guard let seen = phone.lastSeen else { return "Not connected yet" }
@@ -103,7 +102,7 @@ struct PhoneRelaySheet: View {
                 Text("A relay’s address is https:// and its name, with nothing after it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if bridge.phones.contains(where: { $0.overLink && $0.confirmed }) {
+            if bridge.phones.contains(where: \.confirmed) {
                 Text("iPhones connected now switch to the new relay. Any other paired iPhone will need to pair again.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

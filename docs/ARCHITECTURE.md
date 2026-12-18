@@ -297,8 +297,9 @@ open pairing's one-time secret, and joins each phone's stream to its socket,
 `phone-<id>.sock`, in the data folder. The app serves each socket
 (`PhoneBridge`, Core's `PhoneSocketServer`) only while its phone is paired or
 being paired.
-Phones paired over SSH before PH8 keep their `authorized_keys` line and socket
-until PH10, but today's iPhone app can't use them.
+At each start Noon removes the `authorized_keys` lines a Noon before PH8 wrote
+for its own data folder's phones, and forgets those phones (PH10,
+`PhoneSSHCleanup`).
 Each connection gets a `PhoneRelay`, which makes the same `session.output`,
 `session.input` and `session.resize` requests as the app's terminal views,
 through the task's own `RuntimeClient`. The runtime is unchanged and still

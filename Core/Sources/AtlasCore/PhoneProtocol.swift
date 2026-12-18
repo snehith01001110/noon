@@ -1,12 +1,13 @@
 import Foundation
 
-// PH1: what Noon on the Mac and Noon on an iPhone say to each other (docs/PHONE.md).
-// One JSON object a line, over the paired phone's SSH channel, which the phone's key's
-// forced command joins to that phone's own socket in the Mac app (`PhoneSocketServer`). Foundation only:
-// the iPhone app compiles this same file (noon-phone/NoonPhoneKit links to it).
+// PH1, PH9: what Noon on the Mac and Noon on an iPhone say to each other (docs/PHONE.md).
+// One JSON object a line, over the phone's NoonLink stream, which the Mac's gateway joins
+// to that phone's own socket in the Mac app (`PhoneSocketServer`). Foundation only: the
+// iPhone app compiles this same file (noon-phone/NoonPhoneKit links to it).
 
 public enum PhoneProtocol {
-    /// 2: the phone pings, and swaps the QR code's key for its own (`rekey`).
+    /// 2: the phone pings (PH5). Unchanged since: PH10 removed the SSH-era `rekey`,
+    /// which no phone that can connect sends.
     public static let version = 2
     /// The longest line either side accepts; an output message carries at most
     /// `maxOutputBytes` before base64.
@@ -14,8 +15,6 @@ public enum PhoneProtocol {
     public static let maxOutputBytes = 256 << 10
     /// `session.input` takes at most 4096 bytes a request.
     public static let maxInputBytes = 4096
-    /// The tag that ends each paired phone's line in `authorized_keys`.
-    public static let keyTag = "noon-iphone:"
 }
 
 /// A task as the phone lists it: what the Mac's Agents list says of it.
@@ -54,9 +53,6 @@ public enum PhoneMessage: Equatable, Sendable {
     case input(id: String, data: Data)
     case resize(id: String, cols: Int, rows: Int)
     case close(id: String)
-    /// A newly paired phone's own key (`ssh-ed25519 AAAA…`), which replaces the one the
-    /// QR code carried, so that code works only once.
-    case rekey(key: String)
     /// PH8: the phone took the Mac's new relay (`relay`). Only a phone that answers
     /// so keeps its pairing across the change; the others must pair again.
     case relayHeard(url: String)
@@ -67,8 +63,6 @@ public enum PhoneMessage: Equatable, Sendable {
     /// PH9: the gateway accepted `pair`; the phone is paired, and its next lines
     /// reach Noon.
     case paired
-    /// The phone's own key replaced the QR code's.
-    case rekeyed
     case welcome(version: Int, mac: String)
     case tasks([PhoneTask])
     /// Bytes the task's terminal printed; the first after `open` start its history.
@@ -82,7 +76,7 @@ public enum PhoneMessage: Equatable, Sendable {
     /// this relay from now on.
     case relay(url: String)
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, key, url, secret }
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
@@ -92,8 +86,6 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .input(id, data): object = ["type": "input", "id": id, "data": data.base64EncodedString()]
         case let .resize(id, cols, rows): object = ["type": "resize", "id": id, "cols": cols, "rows": rows]
         case let .close(id): object = ["type": "close", "id": id]
-        case let .rekey(key): object = ["type": "rekey", "key": key]
-        case .rekeyed: object = ["type": "rekeyed"]
         case let .welcome(version, mac): object = ["type": "welcome", "version": version, "mac": mac]
         case let .tasks(tasks):
             let rows = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks))) ?? []
@@ -135,8 +127,6 @@ public enum PhoneMessage: Equatable, Sendable {
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
             return .resize(id: id, cols: cols, rows: rows)
         case "close": return string(.id).map { .close(id: $0) }
-        case "rekey": return string(.key).map { .rekey(key: $0) }
-        case "rekeyed": return .rekeyed
         case "welcome": return int(.version).map { .welcome(version: $0, mac: string(.mac) ?? "Mac") }
         case "tasks":
             guard let rows = object[Key.tasks.rawValue],
@@ -179,64 +169,12 @@ public struct PhoneLineBuffer: Sendable {
     }
 }
 
-/// What the Mac's QR code carries: everything the phone needs to reach this Mac's
-/// SSH server as this user and prove it is the paired phone. The key is the phone's
-/// own, made for it alone; the Mac keeps only its public half (in `authorized_keys`).
-public struct PhonePairing: Codable, Equatable, Sendable {
-    public static let scheme = "noon"
-    /// Which paired phone this is (the tag in `authorized_keys`).
-    public let id: String
-    public let mac: String
-    public let user: String
-    /// Addresses to try, in order: Tailscale's first, then the local network's.
-    public let hosts: [String]
-    public let port: Int
-    /// The Mac's SSH host key ("ssh-ed25519 AAAA…"), so the phone talks only to it.
-    public let hostKey: String
-    /// The phone's Ed25519 private key: its 32-byte seed, base64. The QR code's until
-    /// the phone's first connection replaces it with one the phone made (`rekey`).
-    public var key: String
-    /// The phone's own key, kept while the Mac is told of it; nil once it is `key`.
-    public var nextKey: String?
-    /// Whether `key` is the phone's own (false: still the QR code's).
-    public var rekeyed: Bool?
-
-    public init(id: String, mac: String, user: String, hosts: [String], port: Int = 22, hostKey: String, key: String) {
-        self.id = id; self.mac = mac; self.user = user; self.hosts = hosts; self.port = port
-        self.hostKey = hostKey; self.key = key
-    }
-
-    /// `noon://pair#<base64url JSON>`: the system camera opens it in Noon for iPhone.
-    public var url: URL {
-        let json = (try? JSONEncoder().encode(self)) ?? Data()
-        let encoded = json.base64EncodedString().replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        return URL(string: "\(Self.scheme)://pair#\(encoded)")!
-    }
-
-    public init?(url: URL) {
-        guard url.scheme == Self.scheme, url.host == "pair", let fragment = url.fragment, !fragment.isEmpty else { return nil }
-        var base64 = fragment.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while base64.count % 4 != 0 { base64.append("=") }
-        guard let data = Data(base64Encoded: base64),
-              let decoded = try? JSONDecoder().decode(PhonePairing.self, from: data),
-              !decoded.hosts.isEmpty, (1...65535).contains(decoded.port),
-              Data(base64Encoded: decoded.key)?.count == 32 else { return nil }
-        self = decoded
-    }
-
-    public init?(text: String) {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        self.init(url: url)
-    }
-}
-
 /// PH8: what a version-3 QR code carries (docs/PHONE_ANYWHERE_SPRINT.md, "Pairing,
 /// version 3"). No private key: the phone makes its own when it scans, dials the Mac by
 /// its endpoint ID and presents `secret` first; the Mac's gateway spends it once.
 public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     public static let version = 3
-    public static let scheme = PhonePairing.scheme
+    public static let scheme = "noon"
     public let v: Int
     /// Which paired phone this is on the Mac (it names the phone's socket there).
     public let id: String
@@ -263,7 +201,7 @@ public struct PhoneLinkPairing: Codable, Equatable, Sendable {
         let json = (try? JSONEncoder().encode(self)) ?? Data()
         let encoded = json.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        return URL(string: "\(PhonePairing.scheme)://pair#\(encoded)")!
+        return URL(string: "\(Self.scheme)://pair#\(encoded)")!
     }
 
     /// The version a pairing link says it is: 2 for an SSH-era link (it has no `v`),
@@ -299,7 +237,7 @@ public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     }
 
     private static func json(_ url: URL) -> [String: Any]? {
-        guard url.scheme == PhonePairing.scheme, url.host == "pair", let fragment = url.fragment, !fragment.isEmpty else { return nil }
+        guard url.scheme == scheme, url.host == "pair", let fragment = url.fragment, !fragment.isEmpty else { return nil }
         var base64 = fragment.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while base64.count % 4 != 0 { base64.append("=") }
         guard let data = Data(base64Encoded: base64) else { return nil }

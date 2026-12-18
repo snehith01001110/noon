@@ -1,9 +1,9 @@
 import Foundation
 
 // PH8: the Mac's record of Noon for iPhone's pairings over iroh
-// (docs/PHONE_ANYWHERE_SPRINT.md), kept in the data folder as `phones-v1.json` (the
-// SSH-era file, whose rows still decode) and `phone-link-v1.json` (the relay). Plain
-// state with no I/O but load and save, so its rules are tested without the app.
+// (docs/PHONE_ANYWHERE_SPRINT.md), kept in the data folder as `phones-v1.json` and
+// `phone-link-v1.json` (the relay). Plain state with no I/O but load and save, so its
+// rules are tested without the app.
 
 /// A phone paired with this Mac, as Settings lists it.
 public struct PairedPhone: Codable, Equatable, Identifiable, Sendable {
@@ -11,10 +11,11 @@ public struct PairedPhone: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public let pairedAt: Date
     public var lastSeen: Date?
-    /// False until the phone presented the QR code's secret (an SSH-era phone: until
-    /// it swapped in its own key); a pairing never finished is removed.
+    /// False until the phone presented the QR code's secret; a pairing never finished
+    /// is removed.
     public var confirmed: Bool
-    /// The phone's endpoint ID (its iroh key). Nil for a phone paired over SSH.
+    /// The phone's endpoint ID (its iroh key), once it paired. A confirmed row without
+    /// one is a phone paired over SSH by a Noon before PH8, dropped at load (PH10).
     public var endpoint: String?
     /// The relay changed while it wasn't connected, so it can't find this Mac: it
     /// must pair again.
@@ -26,8 +27,8 @@ public struct PairedPhone: Codable, Equatable, Identifiable, Sendable {
         self.confirmed = confirmed; self.endpoint = endpoint; self.needsPairing = needsPairing
     }
 
-    /// Paired over iroh (PH8 on); false for an SSH-era pairing.
-    public var overLink: Bool { endpoint != nil }
+    /// Paired, with its key known, and not told to pair again: the gateway lets it in.
+    public var canConnect: Bool { confirmed && endpoint != nil && needsPairing != true }
 }
 
 public struct PhoneLinkBook: Equatable, Sendable {
@@ -44,7 +45,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
     /// The phones the gateway lets in: endpoint ID → phone ID.
     public var allowed: [String: String] {
         var allowed: [String: String] = [:]
-        for phone in phones where phone.confirmed && phone.needsPairing != true {
+        for phone in phones where phone.canConnect {
             if let endpoint = phone.endpoint { allowed[endpoint] = phone.id }
         }
         return allowed
@@ -58,7 +59,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
     /// Whether the relay may be measured again before this pairing: only while no
     /// phone depends on the one pinned (PH6's review: a later pairing reuses it).
     public var mayPickRelay: Bool {
-        customRelay == nil && !phones.contains { $0.overLink && $0.confirmed && $0.needsPairing != true }
+        customRelay == nil && !phones.contains(where: \.canConnect)
     }
 
     public mutating func beginPairing(id: String, now: Date) {
@@ -103,7 +104,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
         guard relay != self.relay else { return [] }
         self.relay = relay
         var kept: [String] = []
-        for index in phones.indices where phones[index].overLink && phones[index].confirmed && phones[index].needsPairing != true {
+        for index in phones.indices where phones[index].canConnect {
             if heard.contains(phones[index].id) { kept.append(phones[index].id) } else { phones[index].needsPairing = true }
         }
         return kept
@@ -111,7 +112,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
 
     /// The phones paired over iroh that can still connect: the ones to tell of a new relay.
     public var reachablePhones: Set<String> {
-        Set(phones.filter { $0.overLink && $0.confirmed && $0.needsPairing != true }.map(\.id))
+        Set(phones.filter(\.canConnect).map(\.id))
     }
 
     // MARK: Files
@@ -121,11 +122,13 @@ public struct PhoneLinkBook: Equatable, Sendable {
         var customRelay: String?
     }
 
+    /// The saved book. A phone paired over SSH (confirmed, no endpoint) is left out:
+    /// Noon for iPhone no longer uses SSH (PH10).
     public static func load(from folder: URL) -> PhoneLinkBook {
         var book = PhoneLinkBook()
         if let data = try? Data(contentsOf: folder.appendingPathComponent("phones-v1.json")),
            let phones = try? JSONDecoder().decode([PairedPhone].self, from: data) {
-            book.phones = phones
+            book.phones = phones.filter { !$0.confirmed || $0.endpoint != nil }
         }
         if let data = try? Data(contentsOf: folder.appendingPathComponent("phone-link-v1.json")),
            let link = try? JSONDecoder().decode(LinkFile.self, from: data) {

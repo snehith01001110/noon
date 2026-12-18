@@ -11,7 +11,7 @@ final class PhoneProtocolTests: XCTestCase {
             .input(id: "a", data: Data([0x1b, 0x5b, 0x41, 0x0d])), .resize(id: "a", cols: 80, rows: 24), .close(id: "a"),
             .welcome(version: 1, mac: "Studio"), .tasks([task]), .output(id: "a", data: Data("héllo\r\n".utf8)),
             .ended(id: "a", message: nil), .ended(id: "a", message: "gone"), .error(message: "no"), .ping,
-            .rekey(key: "ssh-ed25519 AAAA"), .rekeyed,
+            .relay(url: "https://r.example/"), .relayHeard(url: "https://r.example/"), .pair(secret: "c2VjcmV0"), .paired,
         ]
         for message in messages {
             let line = message.encoded()
@@ -45,100 +45,72 @@ final class PhoneProtocolTests: XCTestCase {
         XCTAssertEqual(ordered.map(\.id), ["wait", "work", "idle", "idle2", "ended"])
     }
 
-    func testPairingURLRoundTripsAndRejectsDamage() throws {
-        let pairing = PhonePairing(id: "abc123def456", mac: "Studio", user: "nayak", hosts: ["100.64.1.2", "studio.local"],
-                                   hostKey: "ssh-ed25519 AAAA", key: Data(repeating: 7, count: 32).base64EncodedString())
-        let url = pairing.url
-        XCTAssertEqual(url.scheme, "noon")
-        XCTAssertEqual(PhonePairing(url: url), pairing)
-        XCTAssertEqual(PhonePairing(text: "  \(url.absoluteString)\n"), pairing)
-        XCTAssertNil(PhonePairing(text: "noon://pair#AAAA"))
-        XCTAssertNil(PhonePairing(text: "https://pair#" + (url.fragment ?? "")))
-        let shortKey = PhonePairing(id: "abc123def456", mac: "m", user: "u", hosts: ["h"], hostKey: "k", key: "AAAA")
-        XCTAssertNil(PhonePairing(url: shortKey.url))
-    }
-
-    func testPublicKeyTextMatchesOpenSSH() {
-        // ssh-keygen's encoding of the all-zero Ed25519 public key.
-        XCTAssertEqual(SSHPublicKeyText.ed25519(Data(repeating: 0, count: 32)),
-                       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    func testAnSSHEraRekeyIsNoLongerAMessage() {
+        XCTAssertNil(PhoneMessage.decode(Data(#"{"type":"rekey","key":"ssh-ed25519 AAAA"}"#.utf8)))
     }
 }
 
-final class PhoneAuthorizedKeysTests: XCTestCase {
+/// PH10: the `authorized_keys` lines a Noon before PH8 wrote for its phones go, and
+/// nothing else changes.
+final class PhoneSSHCleanupTests: XCTestCase {
     private var home: URL!
     override func setUpWithError() throws {
         home = FileManager.default.temporaryDirectory.appendingPathComponent("phone-keys-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".ssh"), withIntermediateDirectories: true)
     }
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: home) }
 
-    private let key = SSHPublicKeyText.ed25519(Data(repeating: 1, count: 32))
-
-    func testLineForcesTheSocketCommand() throws {
-        let line = try PhoneAuthorizedKeys.line(publicKey: key + " comment", phoneID: "abc123", socketPath: "/Users/x/Library/Application Support/n/phone.sock")
-        XCTAssertTrue(line.hasPrefix("restrict,command=\"/usr/bin/nc -U '/Users/x/Library/Application Support/n/phone.sock'\" ssh-ed25519 "), line)
-        XCTAssertEqual(PhoneAuthorizedKeys.socketPath(folder: "/d", phoneID: "abc123"), "/d/phone-abc123.sock")
-        XCTAssertTrue(line.hasSuffix(" noon-iphone:abc123"))
-        XCTAssertEqual(PhoneAuthorizedKeys.tag(of: line), "abc123")
-        XCTAssertThrowsError(try PhoneAuthorizedKeys.line(publicKey: key, phoneID: "abc123", socketPath: "/tmp/it's.sock"))
-        XCTAssertThrowsError(try PhoneAuthorizedKeys.line(publicKey: key, phoneID: "ab c", socketPath: "/tmp/a.sock"))
-        XCTAssertThrowsError(try PhoneAuthorizedKeys.line(publicKey: "ssh-rsa AAAA", phoneID: "abc123", socketPath: "/tmp/a.sock"))
+    private let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
+    private func line(_ id: String, folder: String) -> String {
+        "restrict,command=\"/usr/bin/nc -U '\(PhoneSocketServer.path(folder: folder, phoneID: id))'\" \(key) noon-iphone:\(id)"
     }
+    private var file: URL { PhoneSSHCleanup.defaultFile(home: home) }
+    private let folder = "/Users/x/Library/Application Support/dev.thenoonlight.atlas"
 
-    func testAddAndRemoveKeepOtherLinesByteForByte() throws {
-        let file = PhoneAuthorizedKeys.defaultFile(home: home)
-        // Made with ~/.ssh 0700 and the file 0600.
-        try PhoneAuthorizedKeys.add(try PhoneAuthorizedKeys.line(publicKey: key, phoneID: "first1", socketPath: "/tmp/a.sock"),
-                                    phoneID: "first1", to: file)
-        XCTAssertEqual(try permissions(file.deletingLastPathComponent()), 0o700)
-        XCTAssertEqual(try permissions(file), 0o600)
-        try FileManager.default.removeItem(at: file)
-
-        let original = "# mine\r\nssh-ed25519 AAAAmine me@laptop\n\nfrom=\"10.0.0.1\" ssh-rsa AAAArsa noon-iphone:fake99\n"
+    func testOnlyThisFoldersLinesGoAndTheRestStayByteForByte() throws {
+        let mine = "# mine\r\nssh-ed25519 AAAAmine me@laptop\n\n"
+        let fake = "from=\"10.0.0.1\" ssh-rsa AAAArsa noon-iphone:fake99\n"
+        let other = line("other1", folder: "/Users/x/Library/Application Support/dev.thenoonlight.atlas.debug") + "\n"
+        let original = mine + line("phone1", folder: folder) + "\n" + fake + other + line("phone2", folder: folder) + "\n"
         try Data(original.utf8).write(to: file)
-        let line = try PhoneAuthorizedKeys.line(publicKey: key, phoneID: "phone1", socketPath: "/tmp/a.sock")
-        try PhoneAuthorizedKeys.add(line, phoneID: "phone1", to: file)
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), original + line + "\n")
-        XCTAssertEqual(try PhoneAuthorizedKeys.phoneIDs(in: file), ["phone1"], "a line Noon didn't write is never Noon's")
-        XCTAssertEqual(try PhoneAuthorizedKeys.phoneIDs(in: file, socketFolder: "/tmp"), [], "not this folder's phone socket")
-        let own = try PhoneAuthorizedKeys.line(publicKey: key, phoneID: "phone2", socketPath: PhoneAuthorizedKeys.socketPath(folder: "/tmp", phoneID: "phone2"))
-        try PhoneAuthorizedKeys.add(own, phoneID: "phone2", to: file)
-        XCTAssertEqual(try PhoneAuthorizedKeys.phoneIDs(in: file, socketFolder: "/tmp"), ["phone2"])
-        XCTAssertEqual(try PhoneAuthorizedKeys.phoneIDs(in: file, socketFolder: "/other"), [], "another build's phones")
-        try PhoneAuthorizedKeys.remove(phoneID: "phone2", from: file)
-        // Adding again replaces it.
-        try PhoneAuthorizedKeys.add(line, phoneID: "phone1", to: file)
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), original + line + "\n")
-        XCTAssertTrue(try PhoneAuthorizedKeys.remove(phoneID: "phone1", from: file))
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), original)
-        XCTAssertFalse(try PhoneAuthorizedKeys.remove(phoneID: "phone1", from: file))
-        XCTAssertFalse(try PhoneAuthorizedKeys.remove(phoneID: "fake99", from: file))
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), original)
+        XCTAssertEqual(try PhoneSSHCleanup.removeLines(from: file, socketFolder: folder), ["phone1", "phone2"])
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), mine + fake + other,
+                       "a line Noon didn't write, and another build's, stay")
+        XCTAssertEqual(try permissions(file), 0o600)
+        XCTAssertEqual(try PhoneSSHCleanup.removeLines(from: file, socketFolder: folder), [])
     }
 
-    func testAFileWithoutAFinalNewlineGetsOneOnlyWhenNoonAddsALine() throws {
-        let file = PhoneAuthorizedKeys.defaultFile(home: home)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    func testNothingIsWrittenWhenNoLineIsNoons() throws {
         try Data("ssh-ed25519 AAAAmine".utf8).write(to: file)
-        let line = try PhoneAuthorizedKeys.line(publicKey: key, phoneID: "phone1", socketPath: "/tmp/a.sock")
-        try PhoneAuthorizedKeys.add(line, phoneID: "phone1", to: file)
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "ssh-ed25519 AAAAmine\n" + line + "\n")
-        try PhoneAuthorizedKeys.remove(phoneID: "phone1", from: file)
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "ssh-ed25519 AAAAmine\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path)
+        let before = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+        XCTAssertEqual(try PhoneSSHCleanup.removeLines(from: file, socketFolder: folder), [])
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber, before)
+        XCTAssertEqual(try permissions(file), 0o640)
+        XCTAssertEqual(try PhoneSSHCleanup.removeLines(from: home.appendingPathComponent("none"), socketFolder: folder), [])
+    }
+
+    func testAFileWithoutAFinalNewlineKeepsIt() throws {
+        try Data(("ssh-ed25519 AAAAmine\n" + line("phone1", folder: folder)).utf8).write(to: file)
+        XCTAssertEqual(try PhoneSSHCleanup.removeLines(from: file, socketFolder: folder), ["phone1"])
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "ssh-ed25519 AAAAmine")
     }
 
     func testASymlinkedFileIsEditedWhereItPoints() throws {
         let real = home.appendingPathComponent("dotfiles/authorized_keys")
         try FileManager.default.createDirectory(at: real.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("ssh-ed25519 AAAAmine\n".utf8).write(to: real)
-        let file = PhoneAuthorizedKeys.defaultFile(home: home)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(("ssh-ed25519 AAAAmine\n" + line("phone1", folder: folder) + "\n").utf8).write(to: real)
         try FileManager.default.createSymbolicLink(at: file, withDestinationURL: real)
-        try PhoneAuthorizedKeys.add(try PhoneAuthorizedKeys.line(publicKey: key, phoneID: "phone1", socketPath: "/tmp/a.sock"),
-                                    phoneID: "phone1", to: file)
+        XCTAssertEqual(try PhoneSSHCleanup.removeLines(from: file, socketFolder: folder), ["phone1"])
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: file.path), real.path)
-        XCTAssertEqual(try PhoneAuthorizedKeys.phoneIDs(in: real), ["phone1"])
+        XCTAssertEqual(try String(contentsOf: real, encoding: .utf8), "ssh-ed25519 AAAAmine\n")
+    }
+
+    func testAFileThatIsntTextIsLeftAlone() throws {
+        let bytes = Data([0xff, 0xfe]) + Data((line("phone1", folder: folder) + "\n").utf8)
+        try bytes.write(to: file)
+        XCTAssertThrowsError(try PhoneSSHCleanup.removeLines(from: file, socketFolder: folder))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
     }
 
     private func permissions(_ url: URL) throws -> Int {
@@ -203,7 +175,7 @@ final class PhoneSocketServerTests: XCTestCase {
         let result = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard result == 0 else { throw PhoneAuthorizedKeys.Failure("connect failed") }
+        guard result == 0 else { throw PhoneSocketServer.Failure("connect failed") }
         return fd
     }
 }
@@ -251,9 +223,6 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     func phoneTaskIsActive(_ sessionID: String) -> Bool { active.contains(sessionID) }
     func phoneIsPaired(_ phoneID: String) -> Bool { paired.contains(phoneID) }
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append((phoneID, device)) }
-    var rekeys: [(String, String)] = []
-    var rekeyProblem: String?
-    func phoneRekey(phoneID: String, publicKey: String) -> String? { rekeys.append((phoneID, publicKey)); return rekeyProblem }
     var relaysHeard: [(String, String)] = []
     func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append((phoneID, url)) }
     func phoneHoldSize(_ sessionID: String) { holds[sessionID, default: 0] += 1 }
@@ -315,19 +284,6 @@ private final class Outbox: @unchecked Sendable {
         XCTAssertEqual(outbox.messages.last, .tasks([]))
     }
 
-    func testRekeyIsPassedToTheAppAndAnsweredOrRefused() {
-        let host = FakeHost(), outbox = Outbox()
-        let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
-        relay.receive(line(.rekey(key: "ssh-ed25519 NEW")))
-        XCTAssertEqual(host.rekeys.map(\.1), ["ssh-ed25519 NEW"])
-        XCTAssertEqual(outbox.messages.last, .rekeyed)
-        host.rekeyProblem = "already paired"
-        relay.receive(line(.rekey(key: "ssh-ed25519 AGAIN")))
-        XCTAssertEqual(outbox.messages.last, .error(message: "already paired"))
-        XCTAssertTrue(outbox.closed)
-    }
-
     func testANewRelayIsToldAndItsAnswerPassedToTheApp() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
@@ -339,26 +295,6 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.relayHeard(url: "https://new.example/")))
         XCTAssertEqual(host.relaysHeard.map(\.1), ["https://new.example/"])
         XCTAssertEqual(PhoneMessage.decode(PhoneMessage.relayHeard(url: "u").encoded()), .relayHeard(url: "u"))
-    }
-
-    func testAKeyIsRebuiltSoNothingElseReachesTheFile() throws {
-        let raw = Data(repeating: 7, count: 32)
-        let good = SSHPublicKeyText.ed25519(raw)
-        XCTAssertEqual(SSHPublicKeyText.ed25519Raw(good), raw)
-        XCTAssertEqual(SSHPublicKeyText.ed25519Raw(good + " comment"), raw)
-        for bad in [good + "\nssh-ed25519\tAAAA x", good + "\tx", "ssh-ed25519 X\nssh-ed25519\t" + String(good.dropFirst(12)),
-                    "ssh-ed25519 " + Data(repeating: 1, count: 51).base64EncodedString(), "ssh-rsa " + String(good.dropFirst(12)),
-                    "ssh-ed25519  " + String(good.dropFirst(12))] {
-            XCTAssertNil(SSHPublicKeyText.ed25519Raw(bad), bad)
-            XCTAssertThrowsError(try PhoneAuthorizedKeys.line(publicKey: bad, phoneID: "phone1", socketPath: "/tmp/a.sock"), bad)
-        }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ak-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: file) }
-        XCTAssertThrowsError(try PhoneAuthorizedKeys.add("ssh-ed25519 AAAA noon-iphone:phone1", phoneID: "phone1", to: file),
-                             "a key without Noon's command")
-        let line = try PhoneAuthorizedKeys.line(publicKey: good, phoneID: "phone1", socketPath: "/tmp/a.sock")
-        XCTAssertThrowsError(try PhoneAuthorizedKeys.add(line + "\nssh-ed25519 AAAA noon-iphone:phone1", phoneID: "phone1", to: file))
-        XCTAssertThrowsError(try PhoneAuthorizedKeys.add(line, phoneID: "phone2", to: file), "another phone's tag")
     }
 
     func testAnOlderPhoneIsToldToUpdateItself() {

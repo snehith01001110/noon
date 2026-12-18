@@ -1656,9 +1656,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   Noon: it reconnects.
 - [ ] Remove the phone in Settings: it's disconnected and can't connect again
   until it pairs again.
-- [ ] SSH: a phone paired before PH8 reads "Paired over SSH, which Noon for
-  iPhone no longer uses: remove it and pair it again." Remove deletes its
-  line from `~/.ssh/authorized_keys`, and nothing else in the file changes.
+- [ ] SSH leftovers: with a `noon-iphone:` line in `~/.ssh/authorized_keys`
+  from a Noon before PH8 (back the file up first), start Noon: the line is
+  gone, nothing else in the file changed, and Settings → iPhone doesn't list
+  that phone.
 
 ## Hosts over SSH — manual acceptance pending
 

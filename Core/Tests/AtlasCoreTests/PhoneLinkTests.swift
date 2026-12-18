@@ -22,8 +22,11 @@ final class PhoneLinkPairingTests: XCTestCase {
     }
 
     func testAnSSHEraLinkReadsAsVersionTwoAndIsntAVersionThreeOne() throws {
-        let old = PhonePairing(id: "abc123def456", mac: "Studio", user: "nayak", hosts: ["192.168.1.2"],
-                               hostKey: "ssh-ed25519 AAAA", key: Data(repeating: 1, count: 32).base64EncodedString())
+        // An SSH-era (version 2) link: no `v`, an SSH host and key.
+        let json = #"{"id":"abc123def456","mac":"Studio","user":"nayak","hosts":["192.168.1.2"],"port":22,"hostKey":"ssh-ed25519 AAAA","key":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}"#
+        let encoded = Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let old = (url: URL(string: "noon://pair#\(encoded)")!, 0)
         XCTAssertEqual(PhoneLinkPairing.version(of: old.url), 2)
         XCTAssertNil(PhoneLinkPairing(url: old.url))
         XCTAssertNil(PhoneLinkPairing.version(of: URL(string: "https://example.com/pair#abc")!))
@@ -98,7 +101,7 @@ final class PhoneLinkBookTests: XCTestCase {
         }
         book.phones.append(PairedPhone(id: "ssh1", name: "Old", pairedAt: now, confirmed: true))
         XCTAssertFalse(book.mayPickRelay, "phones depend on the pinned relay")
-        XCTAssertEqual(book.reachablePhones, ["p1", "p2"], "the SSH-era phone isn't told")
+        XCTAssertEqual(book.reachablePhones, ["p1", "p2"], "a row with no key isn't told")
         XCTAssertEqual(book.relayChanged(to: "https://r1.example/", heard: []), [], "the same relay")
         let kept = book.relayChanged(to: "https://r2.example/", heard: ["p1", "ssh1"])
         XCTAssertEqual(kept, ["p1"])
@@ -127,7 +130,7 @@ final class PhoneLinkBookTests: XCTestCase {
         XCTAssertFalse(book.mayPickRelay, "the user's own relay is never replaced")
     }
 
-    func testItIsSavedAndReadBackAndReadsSSHEraRows() throws {
+    func testItIsSavedAndReadBackWithoutSSHEraRows() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-book-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -135,8 +138,7 @@ final class PhoneLinkBookTests: XCTestCase {
         try Data(#"[{"id":"ssh1","name":"iPhone","pairedAt":800000000,"confirmed":true}]"#.utf8)
             .write(to: folder.appendingPathComponent("phones-v1.json"))
         var book = PhoneLinkBook.load(from: folder)
-        XCTAssertEqual(book.phones.map(\.id), ["ssh1"])
-        XCTAssertFalse(book.phones[0].overLink)
+        XCTAssertEqual(book.phones, [], "Noon for iPhone no longer uses SSH (PH10)")
         book.relay = "https://r1.example/"; book.customRelay = "https://r1.example/"
         book.beginPairing(id: "p1", now: now)
         book.paired(phone: "p1", endpoint: "e1")
