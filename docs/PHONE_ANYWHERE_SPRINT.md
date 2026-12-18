@@ -8,6 +8,15 @@ application."
 
 ## Status
 
+- **PH7 passed** (December 18): `noon-phone-gateway` and Core's
+  `PhoneGateway` (PHONE.md, "The gateway"). One fresh review found four
+  majors, each repaired and confirmed:
+  - the app's last words before closing could be lost;
+  - a used pairing came back after a restart;
+  - strangers could hold memory while a pairing was open;
+  - the gateway's crates had no license notices.
+  Then its four smaller points were taken and confirmed. Evidence:
+  `build/PH7/` of the main checkout.
 - **PH6 passed** (December 18; `noon-phone/link`; numbers in
   `build/PH6/results.md` of the main checkout).
 

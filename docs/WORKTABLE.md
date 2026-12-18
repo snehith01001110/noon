@@ -33,6 +33,31 @@ below pass. No readiness percentage or date.
 
 ## State (December 18, 2026)
 
+- **Noon for iPhone from anywhere: PH7 passed** (December 18; `844aca22`,
+  repairs `a49972d1`, `af2a7890`, `cafd67e4`): `noon-phone-gateway`, the
+  Mac's side over iroh, is built and embedded beside `atlas-runtime`
+  (signed, hardened runtime), and Core's `PhoneGateway` runs it. Nothing
+  the user sees changes until PhoneBridge adopts it (PH8). Its protocol is
+  in PHONE.md, "The gateway".
+  - It holds the Mac's key (0600, written whole and linked into place), lets
+    in only the allowed phones or one with an open pairing's secret (spent
+    once, 15 minutes at most, on a clock that counts sleep), and joins each
+    to its phone's socket. It exits when Noon does, SIGKILL included.
+  - Checks exit 0: cargo test, debug and release (4 unit, 5 FFI, 14 gateway
+    tests against the real binary and a local relay), clippy, fmt; swift
+    test `--filter Phone` (39, 5 SSH skipped), `generate-notices --check`,
+    `verify.sh static`, a private Debug build (`build/PH7/`). The release
+    gateway is 6.8 MB.
+  - One fresh review: four majors, each repaired and confirmed:
+    - the app's last words before closing were lost 3 times in 10;
+    - a used pairing came back after a gateway restart;
+    - strangers could take the gateway from 23 MB to 316 MB while a
+      pairing was open (now 24 MB);
+    - the gateway's 247 crates had no license notices (293 components
+      added to THIRD_PARTY_NOTICES.md).
+    Its four smaller points were taken and confirmed.
+  - Opus 5.5 (untagged).
+
 - **Noon for iPhone from anywhere: PH6 passed** (the user's request,
   December 18: no Tailscale, nothing else to install;
   [PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md); `b05ee0d0`, repairs
@@ -621,8 +646,9 @@ launching it).
    ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
    user's request, December 18: the iPhone app works from any network with
    nothing else installed, no Tailscale): iroh replaces SSH, a Rust
-   gateway on the Mac, pairing v3. PH6 passed (December 18); PH7, the
-   gateway, next. Which relay Noon runs by default waits on the user and
+   gateway on the Mac, pairing v3. PH6 and PH7 passed (December 18); PH8
+   (pairing v3 and Settings) next, in progress in `~/Developer/atlas-ph8`
+   (branch `ph8-pairing`). Which relay Noon runs by default waits on the user and
    blocks only a release; PH14 (TestFlight, App Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
