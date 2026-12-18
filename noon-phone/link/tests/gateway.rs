@@ -40,7 +40,18 @@ struct Gateway {
 
 impl Gateway {
     async fn start() -> Gateway {
-        let (relay, root, server) = common::local_relay().await.unwrap();
+        Self::start_with(None).await
+    }
+
+    /// With `token`, the relay lets in only clients that present it, and the
+    /// gateway and its phones name it `<url>?token=<token>`.
+    async fn start_with(token: Option<&str>) -> Gateway {
+        let (mut relays, root) = common::local_relays_with(&[0], token).await.unwrap();
+        let (relay, server) = relays.remove(0);
+        let relay_text = match token {
+            Some(token) => format!("{relay}?token={token}"),
+            None => relay.to_string(),
+        };
         let data = std::env::temp_dir().join(format!(
             "noon-gw-{}-{}",
             std::process::id(),
@@ -50,12 +61,7 @@ impl Gateway {
         let root_file = data.join("relay-root.der");
         std::fs::write(&root_file, &root).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_noon-phone-gateway"))
-            .args([
-                "--data",
-                data.to_str().unwrap(),
-                "--relay",
-                &relay.to_string(),
-            ])
+            .args(["--data", data.to_str().unwrap(), "--relay", &relay_text])
             .args(["--relay-root", root_file.to_str().unwrap()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -66,18 +72,14 @@ impl Gateway {
         let ready = next_any_event(&mut events).await;
         assert_eq!(ready["type"], "ready", "{ready}");
         assert_eq!(ready["online"], true, "{ready}");
-        assert_eq!(
-            ready["relay"],
-            relay.to_string(),
-            "the one relay it was given"
-        );
+        assert_eq!(ready["relay"], relay_text, "the one relay it was given");
         Gateway {
             mac: ready["id"].as_str().unwrap().parse().unwrap(),
             stdin: child.stdin.take(),
             child,
             events,
             phone_config: LinkConfig {
-                relay: Some(relay.clone()),
+                relay: Some(relay_text.parse().unwrap()),
                 relay_only: false,
                 relay_roots_der: vec![root],
             },
@@ -768,4 +770,39 @@ async fn the_gateway_names_its_relay_offline_and_says_when_it_reaches_it() {
     drop(child.stdin.take());
     let _ = timeout(WAIT, child.wait()).await;
     let _ = std::fs::remove_dir_all(&data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_wants_a_token_carries_only_endpoints_that_bring_it() {
+    let mut gw = Gateway::start_with(Some("noon-test-token")).await;
+    let secret: [u8; 32] = rand::random();
+    gw.send(json!({"type": "pairing", "phone": "p9", "secret": BASE64.encode(secret), "expires_ms": 60000})).await;
+    let _socket = app_socket(&gw.data, "p9");
+
+    // A phone with the token, through the relay alone, pairs.
+    let mut with = gw.phone_config.clone();
+    with.relay_only = true;
+    let phone = bind(rand::random(), &with, false).await.unwrap();
+    let (_conn, mut send, mut recv) = gw.dial(&phone).await;
+    let line = format!(
+        "{}\n",
+        json!({"type": "pair", "secret": BASE64.encode(secret)})
+    );
+    send.write_all(line.as_bytes()).await.unwrap();
+    assert_eq!(read_line(&mut recv).await, "{\"type\":\"paired\"}");
+
+    // One without it can't reach the Mac through that relay.
+    let without = LinkConfig {
+        relay: Some(gw.relay.clone().into()),
+        relay_only: true,
+        relay_roots_der: gw.phone_config.relay_roots_der.clone(),
+    };
+    let stranger = bind(rand::random(), &without, false).await.unwrap();
+    let attempt = dial(
+        &stranger,
+        mac_address(gw.mac, Some(gw.relay.clone()), &[]),
+        Duration::from_secs(5),
+    )
+    .await;
+    assert!(attempt.is_err(), "the relay refused it");
 }

@@ -58,7 +58,7 @@ async fn main() -> Result<()> {
             key
         }
     };
-    let relay = link.relay.as_deref().map(str::parse).transpose()?;
+    let relay: Option<noon_link::Relay> = link.relay.as_deref().map(str::parse).transpose()?;
     let config = LinkConfig {
         relay: relay.clone(),
         relay_only: false,
@@ -68,7 +68,7 @@ async fn main() -> Result<()> {
     let addrs: Vec<SocketAddr> = link.addrs.iter().filter_map(|a| a.parse().ok()).collect();
     let (conn, mut send, mut recv) = dial(
         &phone,
-        mac_address(link.endpoint.parse()?, relay, &addrs),
+        mac_address(link.endpoint.parse()?, relay.map(|r| r.url), &addrs),
         Duration::from_secs(20),
     )
     .await?;

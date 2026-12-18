@@ -150,9 +150,21 @@ public struct PhoneLinkBook: Equatable, Sendable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed.contains("://") ? trimmed : "https://\(trimmed)"),
               url.scheme == "https" || url.scheme == "http", let host = url.host, !host.isEmpty,
-              url.query == nil, url.fragment == nil, url.user == nil, url.path.isEmpty || url.path == "/" else { return nil }
+              url.fragment == nil, url.user == nil, url.path.isEmpty || url.path == "/" else { return nil }
         var text = "\(url.scheme!)://\(host)"
         if let port = url.port { text += ":\(port)" }
-        return text + "/"
+        text += "/"
+        // PH11: a relay that lets in only Noon's clients takes `?token=` (noon-link's
+        // rule: 1–256 letters, digits and -._~), sent to it as a bearer token.
+        if let query = url.query {
+            guard query.hasPrefix("token="), Self.validToken(String(query.dropFirst(6))) else { return nil }
+            text += "?" + query
+        }
+        return text
+    }
+
+    static func validToken(_ token: String) -> Bool {
+        (1...256).contains(token.utf8.count)
+            && token.utf8.allSatisfy { ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x41 && $0 <= 0x5a) || ($0 >= 0x61 && $0 <= 0x7a) || "-._~".utf8.contains($0) }
     }
 }

@@ -1650,7 +1650,9 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   relay (its status line reads "Live, through the relay"). Switch networks;
   it comes back on its own.
 - [ ] Relay → Change… to your own relay with the phone connected: it follows
-  and stays paired. Change back with the phone closed: Settings says "pair it
+  and stays paired. With a relay set up from `deploy/relay/` (its README),
+  enter `https://<name>/?token=<token>`: the Relay row shows only the name
+  and says the Mac is reachable; on cellular the phone connects through it. Change back with the phone closed: Settings says "pair it
   again", and the phone can't connect until it does.
 - [ ] Quit Noon on the Mac: the phone says it can't reach the Mac. Reopen
   Noon: it reconnects.

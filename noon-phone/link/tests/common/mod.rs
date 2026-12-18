@@ -6,9 +6,24 @@ use std::net::Ipv4Addr;
 use anyhow::{Context, Result};
 use iroh::RelayUrl;
 use iroh_relay::server::{
-    testing::self_signed_tls_certs_and_config, AllowAll, CertConfig, RelayConfig, RelayUrls,
-    Server, ServerConfig, TlsConfig,
+    testing::self_signed_tls_certs_and_config, Access, AccessControl, AllowAll, CertConfig,
+    ClientRequest, RelayConfig, RelayUrls, Server, ServerConfig, TlsConfig,
 };
+
+/// Lets in only clients that present this bearer token, as iroh-relay's
+/// `access.shared_token` does (deploy/relay/).
+#[derive(Debug)]
+pub struct TokenOnly(pub String);
+
+impl AccessControl for TokenOnly {
+    async fn on_connect(&self, request: &ClientRequest) -> Access {
+        if request.auth_token().as_deref() == Some(self.0.as_str()) {
+            Access::Allow
+        } else {
+            Access::Deny { reason: None }
+        }
+    }
+}
 
 /// Starts a relay on 127.0.0.1. Returns its URL, its certificate (DER) and
 /// the server, which stops when dropped.
@@ -28,6 +43,15 @@ pub async fn local_relays(count: usize) -> Result<(Vec<(RelayUrl, Server)>, Vec<
 /// Starts a relay on each of these ports of 127.0.0.1 (0: any), sharing one
 /// certificate.
 pub async fn local_relays_at(ports: &[u16]) -> Result<(Vec<(RelayUrl, Server)>, Vec<u8>)> {
+    local_relays_with(ports, None).await
+}
+
+/// As [`local_relays_at`]; with `token`, each relay lets in only clients that
+/// present it.
+pub async fn local_relays_with(
+    ports: &[u16],
+    token: Option<&str>,
+) -> Result<(Vec<(RelayUrl, Server)>, Vec<u8>)> {
     let (certs, server_config) = self_signed_tls_certs_and_config();
     let mut relays = Vec::new();
     for &port in ports {
@@ -41,7 +65,10 @@ pub async fn local_relays_at(ports: &[u16]) -> Result<(Vec<(RelayUrl, Server)>, 
         let url = format!("https://{}", tls.https_bind_addr);
         let mut relay = RelayConfig::new((Ipv4Addr::LOCALHOST, 0));
         relay.tls = Some(tls);
-        relay.access = std::sync::Arc::new(AllowAll);
+        relay.access = match token {
+            Some(token) => std::sync::Arc::new(TokenOnly(token.to_string())),
+            None => std::sync::Arc::new(AllowAll),
+        };
         relay.relay_urls = Some(RelayUrls::new([url.parse()?])?);
         let mut config = ServerConfig::default();
         config.relay = Some(relay);

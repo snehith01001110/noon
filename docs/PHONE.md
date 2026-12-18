@@ -54,7 +54,10 @@ It's embedded beside `atlas-runtime` by the "Build and embed phone gateway"
 phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
 
 - **Its options:** `--data <folder>` (Noon's data folder) and
-  `--relay <url>` (exactly one relay). For tests only: `--relay-root <der>`
+  `--relay <url>` (exactly one relay; `https://<name>/?token=<token>` for a
+  relay that lets in only clients with that token, as `deploy/relay/`'s
+  does: noon-link's `Relay` sends it as `Authorization: Bearer`, and the
+  string with it travels unchanged in `ready`, the code and `relay`). For tests only: `--relay-root <der>`
   and `--relay-only`.
 - **Measuring the relays:** `--pick-relay [--relay <url>]…` binds a
   throwaway key, prints `{"type":"relay","url":"…"}` for the relay it settled
@@ -156,7 +159,10 @@ up. The app's `PhoneBridge` serves each listed phone's socket.
 itself stops with the last phone.
 
 **The relay** (Settings → iPhone → Relay → Change…): the user's own relay
-(`https://` and a name, nothing after it), or Noon's default. When it
+(`https://` and a name, then `?token=<token>` if the relay wants one: 1–256
+letters, digits and `-._~`), or Noon's default. Settings shows only the
+relay's name. [deploy/relay/](../deploy/relay/README.md) has everything to
+run one. When it
 changes, the phones connected at that moment are told (`{"type":"relay",
 "url":"…"}`). Those that answer `{"type":"relay_heard","url":"…"}` within
 3 s keep their pairing; every other phone (away, suspended, or slow to
@@ -296,7 +302,11 @@ Or open the project in Xcode, choose your iPhone, and Run.
     to a new relay, and shows the Mac's words when removed, when the code is
     spent and when Noon isn't ready.
 - `cargo test --manifest-path noon-phone/link/Cargo.toml`: the gateway's
-  own tests, `--pick-relay` included.
+  own tests, `--pick-relay` and a relay that wants a token included.
+- `scripts/test_relay_kit.sh` (in `verify.sh fast`): `deploy/relay/relay.toml`
+  with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
+  Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes
+  online through it with the token and not with another.
 - `scripts/render_screens.sh --only settings-iphone,iphone-relay,iphone-preparing,iphone-pair,iphone-paired`.
 
 ## Not yet

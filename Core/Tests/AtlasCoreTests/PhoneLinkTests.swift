@@ -151,8 +151,12 @@ final class PhoneLinkBookTests: XCTestCase {
         XCTAssertEqual(PhoneLinkBook.relayAddress(" https://relay.example.com/ "), "https://relay.example.com/")
         XCTAssertEqual(PhoneLinkBook.relayAddress("https://relay.example.com:8443"), "https://relay.example.com:8443/")
         XCTAssertEqual(PhoneLinkBook.relayAddress("http://192.168.1.5:3340"), "http://192.168.1.5:3340/")
+        XCTAssertEqual(PhoneLinkBook.relayAddress("relay.example.com/?token=Ab-9._~z"), "https://relay.example.com/?token=Ab-9._~z")
+        XCTAssertEqual(PhoneLinkBook.relayAddress("https://relay.example.com?token=t0k"), "https://relay.example.com/?token=t0k")
         for bad in ["", "ftp://relay.example.com", "https://relay.example.com/path", "https://u@relay.example.com",
-                    "https://relay.example.com/?q=1", "https://"] {
+                    "https://relay.example.com/?q=1", "https://", "https://relay.example.com/?token=",
+                    "https://relay.example.com/?token=a%20b", "https://relay.example.com/?token=a&b=c",
+                    "https://relay.example.com/?token=" + String(repeating: "a", count: 257)] {
             XCTAssertNil(PhoneLinkBook.relayAddress(bad), bad)
         }
     }

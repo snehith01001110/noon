@@ -108,6 +108,8 @@ if runs fast; then
   cargo test --locked --manifest-path noon-phone/link/Cargo.toml
   # PH8: pairing v3 end to end (the gateway, local relays, a phone stand-in).
   bash scripts/test_phone_link.sh
+  # PH11: deploy/relay/'s configuration with the real iroh-relay and a token.
+  bash scripts/test_relay_kit.sh
   # SH0: build all Linux targets through zig (including the C parts and
   # test executables). cargo-zigbuild is a build command, with no `check`
   # subcommand. Without it the Linux build is skipped with a line.

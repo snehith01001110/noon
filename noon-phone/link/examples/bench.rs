@@ -145,7 +145,7 @@ async fn run(
 async fn main() -> Result<()> {
     let (url, root, _server) = local_relay().await?;
     let local = LinkConfig {
-        relay: Some(url.clone()),
+        relay: Some(url.clone().into()),
         relay_only: false,
         relay_roots_der: vec![root],
     };
@@ -172,7 +172,7 @@ async fn main() -> Result<()> {
         // One of n0's public relays: for development and testing only.
         let public = common::public_relay()?;
         let cfg = LinkConfig {
-            relay: Some(public.clone()),
+            relay: Some(public.clone().into()),
             relay_only: true,
             relay_roots_der: vec![],
         };

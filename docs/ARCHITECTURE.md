@@ -285,12 +285,15 @@ sleep/wake, reconnect, takeover, tampering and explicit Stop. The terminal
 unit test uses an actual PTY without creating a window. Hands-on host UI
 acceptance remains the user's after SH5.
 
-## Noon for iPhone (PH1–PH9)
+## Noon for iPhone (PH1–PH11)
 
 A paired iPhone sees the Agents list's tasks and relays one task's terminal,
 from any network with nothing else installed. It dials the Mac's endpoint ID
 with its own key over iroh (`noon-phone/link`: NoonLink on the phone,
-directly or through the one relay the Mac keeps). On the Mac,
+directly or through the one relay the Mac keeps; a relay that wants a token
+is named `https://<name>/?token=<token>`, and noon-link's `Relay` sends the
+token as a bearer token, never in the address it dials; `deploy/relay/` runs
+one). On the Mac,
 `noon-phone-gateway`, run by Core's `PhoneGateway` under
 `PhoneLinkController`, lets in only the allowed phones, or one presenting an
 open pairing's one-time secret, and joins each phone's stream to its socket,

@@ -25,7 +25,7 @@ async fn main() -> Result<()> {
         let path = std::env::temp_dir().join(format!("noon-link-root-{}.der", std::process::id()));
         std::fs::write(&path, &root)?;
         let config = LinkConfig {
-            relay: Some(url),
+            relay: Some(url.into()),
             relay_only: false,
             relay_roots_der: vec![root],
         };

@@ -1,0 +1,34 @@
+# iroh-relay 1.7.0 for Noon for iPhone (deploy/relay/README.md).
+# Change the three marked lines; the token itself goes in token.env, not here.
+
+# Plain HTTP on port 80 answers only captive-portal checks (/generate_204);
+# everything else is HTTPS on 443.
+http_bind_addr = "[::]:80"
+
+# QUIC address discovery on UDP 7842 helps phones and Macs find direct paths.
+enable_quic_addr_discovery = true
+
+# No metrics server: nothing listens but the relay itself.
+enable_metrics = false
+
+# Only clients that present the token (Authorization: Bearer) are carried.
+# IROH_RELAY_ACCESS_TOKEN (token.env) replaces this placeholder at start.
+access.shared_token = ["set-in-token.env"]
+
+[tls]
+hostname = "relay.example.com"            # CHANGE: your relay's DNS name
+contact = "you@example.com"               # CHANGE: for Let's Encrypt's notices
+cert_mode = "LetsEncrypt"                 # certificates by Let's Encrypt (TLS-ALPN-01 on 443)
+cert_dir = "/var/lib/iroh-relay/certs"
+prod_tls = true
+
+[limits]
+# New connections: 20 a second on average, bursts of 100.
+accept_conn_limit = 20.0
+accept_conn_burst = 100
+
+[limits.client.rx]
+# What one client may send through the relay: 4 MiB/s, bursts of 16 MiB.
+# A phone's typing and a terminal's output are far below it.
+bytes_per_second = 4194304
+max_burst_bytes = 16777216

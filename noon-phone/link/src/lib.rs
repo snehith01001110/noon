@@ -12,14 +12,90 @@
 pub mod ffi;
 pub mod gateway;
 
-use std::{net::SocketAddr, time::Duration};
+use std::{fmt, net::SocketAddr, str::FromStr, time::Duration};
 
 use anyhow::{anyhow, Context, Result};
 use iroh::{
     endpoint::{presets, Connection, RecvStream, SendStream},
-    Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey, TransportAddr,
+    Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
+    TransportAddr,
 };
 use iroh_relay::tls::CaTlsConfig;
+
+/// A relay as Noon names it (PH11): `https://name[:port]/`, optionally with
+/// `?token=<token>` when the relay lets in only clients that present it
+/// (iroh-relay's `access.shared_token`; deploy/relay/). The token is sent as
+/// `Authorization: Bearer`, never as part of the address iroh dials, and the
+/// string with it travels unchanged through the QR code, the `relay` message
+/// and Settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Relay {
+    pub url: RelayUrl,
+    pub token: Option<String>,
+}
+
+impl Relay {
+    pub fn new(url: RelayUrl) -> Self {
+        Self { url, token: None }
+    }
+
+    fn config(&self) -> RelayConfig {
+        let config = RelayConfig::from(self.url.clone());
+        match &self.token {
+            Some(token) => config.with_auth_token(token.clone()),
+            None => config,
+        }
+    }
+}
+
+/// 1–256 characters a URL query and an HTTP header both carry unchanged.
+fn valid_token(token: &str) -> bool {
+    (1..=256).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+}
+
+impl FromStr for Relay {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        let (base, query) = match text.split_once('?') {
+            Some((base, query)) => (base, Some(query)),
+            None => (text, None),
+        };
+        let url: RelayUrl = base
+            .parse()
+            .map_err(|e| anyhow!("not a relay address: {e}"))?;
+        let token = match query {
+            None => None,
+            Some(query) => match query.strip_prefix("token=") {
+                Some(token) if valid_token(token) => Some(token.to_string()),
+                _ => {
+                    return Err(anyhow!(
+                        "a relay address takes only ?token=<letters, digits, -._~>"
+                    ))
+                }
+            },
+        };
+        Ok(Self { url, token })
+    }
+}
+
+impl From<RelayUrl> for Relay {
+    fn from(url: RelayUrl) -> Self {
+        Self::new(url)
+    }
+}
+
+impl fmt::Display for Relay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.token {
+            Some(token) => write!(f, "{}?token={token}", self.url),
+            None => write!(f, "{}", self.url),
+        }
+    }
+}
 
 /// The application protocol both ends agree on. A new incompatible framing
 /// gets a new name, so an old phone and a new Mac refuse each other at the
@@ -37,7 +113,7 @@ pub struct LinkConfig {
     /// faster). A phone that slept through the change would dial the old one
     /// and find nobody. The Mac's relay is the one in the QR code, and changing
     /// it is the user's explicit act (PH8).
-    pub relay: Option<RelayUrl>,
+    pub relay: Option<Relay>,
     /// No IP sockets: everything goes through the relay. For measurement
     /// and tests.
     pub relay_only: bool,
@@ -47,9 +123,9 @@ pub struct LinkConfig {
 }
 
 impl LinkConfig {
-    pub fn with_relay(relay: RelayUrl) -> Self {
+    pub fn with_relay(relay: impl Into<Relay>) -> Self {
         Self {
-            relay: Some(relay),
+            relay: Some(relay.into()),
             ..Self::default()
         }
     }
@@ -63,7 +139,7 @@ pub async fn bind(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result
         Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(&secret));
     builder = match &config.relay {
         None => builder.relay_mode(RelayMode::Disabled),
-        Some(relay) => builder.relay_mode(RelayMode::Custom(relay.clone().into())),
+        Some(relay) => builder.relay_mode(RelayMode::Custom(RelayMap::from(relay.config()))),
     };
     if config.relay_only {
         if config.relay.is_none() {
@@ -107,15 +183,17 @@ fn mac_transport() -> iroh::endpoint::QuicTransportConfig {
 /// development and testing). It binds a throwaway endpoint with its own key
 /// and accepts nothing.
 pub async fn nearest_relay(
-    candidates: &[RelayUrl],
+    candidates: &[Relay],
     relay_roots_der: &[Vec<u8>],
     wait: Duration,
-) -> Result<RelayUrl> {
+) -> Result<Relay> {
     let mut builder = Endpoint::builder(presets::Minimal).secret_key(SecretKey::generate());
     builder = if candidates.is_empty() {
         builder.relay_mode(RelayMode::Default)
     } else {
-        builder.relay_mode(RelayMode::Custom(candidates.iter().cloned().collect()))
+        builder.relay_mode(RelayMode::Custom(
+            candidates.iter().map(Relay::config).collect(),
+        ))
     };
     if !relay_roots_der.is_empty() {
         let roots = relay_roots_der
@@ -131,7 +209,12 @@ pub async fn nearest_relay(
     let nearest = endpoint.addr().relay_urls().next().cloned();
     endpoint.close().await;
     match (online, nearest) {
-        (Ok(()), Some(url)) => Ok(url),
+        // The candidate it chose, token and all; n0's own when none was given.
+        (Ok(()), Some(url)) => Ok(candidates
+            .iter()
+            .find(|c| c.url == url)
+            .cloned()
+            .unwrap_or_else(|| Relay::new(url))),
         _ => Err(anyhow!("none of the relays answered")),
     }
 }
@@ -193,4 +276,45 @@ pub fn parse_id(text: &str) -> Result<EndpointId> {
     text.trim()
         .parse()
         .map_err(|e| anyhow!("not a Noon key: {e}"))
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::Relay;
+
+    #[test]
+    fn a_relay_address_may_carry_a_token() {
+        let plain: Relay = "https://relay.example.com/".parse().unwrap();
+        assert_eq!(plain.token, None);
+        assert_eq!(plain.to_string(), "https://relay.example.com/");
+
+        let with: Relay = "https://relay.example.com/?token=Ab-9._~z".parse().unwrap();
+        assert_eq!(
+            with.url, plain.url,
+            "the token isn't part of what iroh dials"
+        );
+        assert_eq!(with.token.as_deref(), Some("Ab-9._~z"));
+        assert_eq!(
+            with.to_string(),
+            "https://relay.example.com/?token=Ab-9._~z"
+        );
+        assert_eq!(with.to_string().parse::<Relay>().unwrap(), with);
+    }
+
+    #[test]
+    fn anything_else_after_the_address_is_refused() {
+        for bad in [
+            "https://relay.example.com/?token=",
+            "https://relay.example.com/?token=a b",
+            "https://relay.example.com/?token=a&x=1",
+            "https://relay.example.com/?other=1",
+            "https://relay.example.com/?token=a\nb",
+            "https://relay.example.com/?token=%41",
+            "not a url?token=a",
+        ] {
+            assert!(bad.parse::<Relay>().is_err(), "{bad}");
+        }
+        let long = format!("https://r.example/?token={}", "a".repeat(257));
+        assert!(long.parse::<Relay>().is_err());
+    }
 }

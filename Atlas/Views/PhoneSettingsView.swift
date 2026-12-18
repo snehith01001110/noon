@@ -99,7 +99,7 @@ struct PhoneRelaySheet: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(useAddress)
             if !address.isEmpty, PhoneLinkBook.relayAddress(address) == nil {
-                Text("A relay’s address is https:// and its name, with nothing after it.")
+                Text("A relay’s address is https:// and its name, then ?token=… if your relay asks for one.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if bridge.phones.contains(where: \.confirmed) {

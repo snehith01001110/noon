@@ -587,8 +587,9 @@ or turning on, on either device.
   when the phone can reach the Mac (the same Wi-Fi, for example), otherwise
   through the relay, which passes encrypted traffic it can't read.
   Settings → iPhone → Relay shows which relay and whether the Mac reaches
-  it. **Change…** takes your own relay (run one with
-  `iroh-relay`) or goes back to Noon's default; phones connected at that
+  it. **Change…** takes your own relay (`deploy/relay/` in Noon's source
+  has what you need to run one; add `?token=…` to its address if it asks
+  for a token) or goes back to Noon's default; phones connected at that
   moment follow, and any other paired phone must pair again.
 - **What a paired phone can do:** see your tasks, read their terminals and
   type to their agents, as you can at the Mac. Settings → iPhone →

@@ -22,7 +22,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use iroh::{
     endpoint::{Connection, SendStream},
-    EndpointId, RelayUrl, Watcher as _,
+    EndpointId, Watcher as _,
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -32,7 +32,7 @@ use tokio::{
     task::AbortHandle,
 };
 
-use crate::{bind, LinkConfig};
+use crate::{bind, LinkConfig, Relay};
 
 /// Why the Mac closed a phone's connection. The phone shows these words.
 pub mod close {
@@ -72,14 +72,14 @@ const PAIRING_LIMIT: Duration = Duration::from_secs(15 * 60);
 pub struct Options {
     /// Noon's data folder: the Mac's key and the phones' sockets.
     pub data: PathBuf,
-    pub relay: Option<RelayUrl>,
+    pub relay: Option<Relay>,
     /// Tests: the only root trusted for the relay's TLS.
     pub relay_root: Option<PathBuf>,
     /// Tests and measurement: everything through the relay.
     pub relay_only: bool,
     /// `--pick-relay`: measure the `--relay` candidates (none: n0's public
     /// relays), print the nearest and exit. Nothing is bound to the Mac's key.
-    pub pick_relay: Option<Vec<RelayUrl>>,
+    pub pick_relay: Option<Vec<Relay>>,
 }
 
 impl Options {
@@ -100,7 +100,7 @@ impl Options {
                 "--data" => data = Some(PathBuf::from(value("--data")?)),
                 "--relay" => relays.push(
                     value("--relay")?
-                        .parse::<RelayUrl>()
+                        .parse::<Relay>()
                         .context("not a relay address")?,
                 ),
                 "--pick-relay" => pick = true,

@@ -19,10 +19,10 @@ use std::{
 };
 
 use anyhow::{anyhow, Result};
-use iroh::{endpoint::Connection, Endpoint, RelayUrl, SecretKey};
+use iroh::{endpoint::Connection, Endpoint, SecretKey};
 use tokio::sync::{watch, Mutex};
 
-use crate::{bind, dial, mac_address, parse_id, route, LinkConfig};
+use crate::{bind, dial, mac_address, parse_id, route, LinkConfig, Relay};
 
 /// Traffic goes only through the relay (measurement and tests).
 pub const NOON_LINK_RELAY_ONLY: u32 = 1;
@@ -82,7 +82,7 @@ unsafe fn secret(ptr: *const u8) -> Result<[u8; 32]> {
     Ok(key)
 }
 
-fn relay(text: Option<&str>) -> Result<Option<RelayUrl>> {
+fn relay(text: Option<&str>) -> Result<Option<Relay>> {
     text.map(|t| t.parse().map_err(|e| anyhow!("not a relay address: {e}")))
         .transpose()
 }
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn noon_link_connect(
             .split(',')
             .filter_map(|a| a.trim().parse().ok())
             .collect();
-        let target = mac_address(id, relay(text(relay_url)?)?, &hints);
+        let target = mac_address(id, relay(text(relay_url)?)?.map(|r| r.url), &hints);
         let timeout = Duration::from_millis(timeout_ms.max(1) as u64);
         let (conn, send, recv) = runtime().block_on(dial(&link.endpoint, target, timeout))?;
         let (stop, _) = watch::channel(false);
