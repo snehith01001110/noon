@@ -8,6 +8,14 @@ application."
 
 ## Status
 
+- **PH10 passed** (December 18): the Mac's SSH side is gone
+  (PhoneAuthorizedKeys, SSH-era phones in PhoneBridge and the book, `rekey`
+  and `rekeyed`, version 2 codes). At start Noon removes the
+  `noon-iphone:` lines an older build wrote for its own data folder
+  (`PhoneSSHCleanup`), every other line kept byte for byte. One fresh
+  review: one major (Help's privacy text called the relay a fallback; both
+  ends stay connected to it), repaired and confirmed. Evidence:
+  `build/PH10/` of the main checkout.
 - **PH9 passed** (December 18): the phone pairs and connects over NoonLink
   (PHONE.md, "The iPhone app"); its SSH is gone. Checked end to end by
   `scripts/test_phone_link.sh` (the probe and the kit's client through the

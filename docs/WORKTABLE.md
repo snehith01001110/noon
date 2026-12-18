@@ -33,6 +33,25 @@ below pass. No readiness percentage or date.
 
 ## State (December 18, 2026)
 
+- **Noon for iPhone from anywhere: PH10 passed** (December 18; `259ca654`,
+  repairs `c278d563`, `41cc6777`): the Mac's SSH side is gone
+  (PhoneAuthorizedKeys, SSH-era phones in PhoneBridge and the book, `rekey`
+  and `rekeyed`, version 2 codes); Settings → iPhone no longer mentions SSH.
+  At start Noon removes the `noon-iphone:` lines an older build wrote in
+  `~/.ssh/authorized_keys` for its own data folder (`PhoneSSHCleanup`: a
+  line must have Noon's form, tag and that folder's socket; every other
+  line kept byte for byte, written to a file beside it and renamed, a link
+  stays a link; nothing written when nothing matches).
+  - Checks exit 0: swift test `--filter Phone` (58, 8 skipped; 5 new
+    cleanup tests), `scripts/test_phone_link.sh`, `verify.sh static`, a
+    private Debug build, renders `settings-iphone`, `iphone-relay`
+    (`build/PH10/`).
+  - One fresh review: one major (Help's privacy text called the relay a
+    fallback; both ends stay connected to it, so it sees both IP addresses,
+    device keys and connection times), repaired and confirmed, with its two
+    wording points; SECURITY.md's scope names the gateway. Opus 5.5
+    (untagged).
+
 - **Noon for iPhone from anywhere: PH9 passed** (December 18; `df4b4269`,
   repair `c1acc5b0`): the iPhone app reaches the Mac over iroh from any
   network, with nothing else installed on either device. It scans a version 3
@@ -41,8 +60,8 @@ below pass. No readiness percentage or date.
   follows a relay change (kept before it's answered); shows the Mac's words
   when turned away (new `noon_link_close_reason`) or "Can't reach <Mac>". A
   version 2 code says it's from an older Noon. The phone's SSH is gone
-  (SSHLink, swift-nio-ssh, `test_phone_ssh.sh`); the Mac's SSH side waits for
-  PH10. **Build the app after `scripts/build-noon-link-xcframework.sh`**
+  (SSHLink, swift-nio-ssh, `test_phone_ssh.sh`); the Mac's since PH10.
+  **Build the app after `scripts/build-noon-link-xcframework.sh`**
   (the framework isn't in Git). The gateway now lets a phone it allows in
   with its spent code (cut off before it kept "paired"). Release app 15 MB.
   - Checks exit 0: `scripts/test_phone_link.sh` (Mac pairing 3, probe 5 and
@@ -65,8 +84,7 @@ below pass. No readiness percentage or date.
   with Change… shows whether the Mac reaches it; a change keeps only the
   phones that confirm it (`relay_heard`), the rest pair again. Core's
   `PhoneLinkController` and `PhoneLinkBook` hold this; PhoneBridge serves
-  the sockets. SSH-era phones' lines stay until PH10 (the phone pairs over
-  iroh since PH9).
+  the sockets.
   - Checks exit 0: `scripts/test_phone_link.sh` (new, in `verify.sh fast`:
     the real gateway, two local relays and a phone stand-in; pair, reconnect,
     spent code, restart, relay change, removal); cargo test (16 gateway),
@@ -699,10 +717,9 @@ launching it).
    ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
    user's request, December 18: the iPhone app works from any network with
    nothing else installed, no Tailscale): iroh replaces SSH, a Rust
-   gateway on the Mac, pairing v3. PH6–PH9 passed (December 18): the phone
-   pairs and connects over iroh. PH10 (retire the Mac's SSH side and the
-   `noon-iphone:` lines in `authorized_keys`) next, then PH11 (the relay
-   kit), PH12 (staying reachable), PH13. Which relay Noon runs by
+   gateway on the Mac, pairing v3. PH6–PH10 passed (December 18): the
+   phone pairs and connects over iroh, and the SSH side is gone. PH11 (the
+   relay kit) next, then PH12 (staying reachable), PH13. Which relay Noon runs by
    default waits on the user and blocks only a release; PH14 (TestFlight,
    App Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
@@ -1218,8 +1235,10 @@ In the order that unblocks the most:
 
 ## Known limits
 
-- **Pairing over iroh (PH8, PH9, December 18):** a phone paired over SSH
-  can't connect with today's app (pair it again); the phone app needs
+- **Pairing over iroh (PH8–PH10, December 18):** a phone paired over SSH
+  is forgotten when Noon starts (pair it again); the `authorized_keys`
+  lines of another data folder's build (a Debug build's) stay until that
+  build starts; the phone app needs
   `scripts/build-noon-link-xcframework.sh` (and Rust's iOS targets) before
   Xcode can build it; Intel simulators aren't built; the phone app's
   third-party notices (noon-link's crates for iOS) aren't written (before any
