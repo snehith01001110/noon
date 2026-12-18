@@ -295,7 +295,8 @@ directly or through the one relay the Mac keeps). On the Mac,
 `PhoneLinkController`, lets in only the allowed phones, or one presenting an
 open pairing's one-time secret, and joins each phone's stream to its socket,
 `phone-<id>.sock`, in the data folder. The app serves each socket
-(`PhoneBridge`, Core's `PhoneSocketServer`) only while its phone is paired.
+(`PhoneBridge`, Core's `PhoneSocketServer`) only while its phone is paired or
+being paired.
 Phones paired over SSH before PH8 keep their `authorized_keys` line and socket
 until PH10, but today's iPhone app can't use them.
 Each connection gets a `PhoneRelay`, which makes the same `session.output`,

@@ -8,6 +8,12 @@ application."
 
 ## Status
 
+- **PH9 passed** (December 18): the phone pairs and connects over NoonLink
+  (PHONE.md, "The iPhone app"); its SSH is gone. Checked end to end by
+  `scripts/test_phone_link.sh` (the probe and the kit's client through the
+  real gateway) and by hand through n0's public relay. One fresh review: one
+  major (ARCHITECTURE.md's SSH path), repaired and confirmed. Evidence:
+  `build/PH9/` of the main checkout.
 - **PH8 passed** (December 18): pairing version 3 on the Mac,
   Settings → iPhone without Remote Login and with a Relay row, Core's
   `PhoneLinkController` (PHONE.md, "Pairing"). Checked end to end by
