@@ -33,6 +33,29 @@ below pass. No readiness percentage or date.
 
 ## State (December 18, 2026)
 
+- **Noon for iPhone from anywhere: PH11 passed** (December 18; `37023a80`,
+  repairs `61a0299f`): `deploy/relay/` is everything to run your own relay
+  (iroh-relay 1.7.0): `relay.toml` (Let's Encrypt, a per-client limit, only
+  clients with your token, no metrics), a sandboxed systemd unit, a
+  Containerfile (unprivileged, the binary alone may bind 80 and 443),
+  `start-relay.sh` (refuses an unreadable config, which iroh-relay would
+  replace with an open relay, and a missing or placeholder token),
+  `check-relay.sh` and a README. A relay that wants a token is
+  `https://<name>/?token=<token>` in Settings, the code and `relay`;
+  noon-link's `Relay` sends it as a bearer token, and Noon hands it to the
+  gateway in `NOON_RELAY_TOKEN`, not its arguments.
+  - Checks exit 0: `scripts/test_relay_kit.sh` (new, in `verify.sh fast`:
+    the shipped config with the real iroh-relay, also under macOS's
+    LibreSSL); the image built and run with Apple's container (healthy,
+    uid 65532 with only `cap_net_bind_service`, the token gate, refusals);
+    cargo test (7 unit, 5 FFI, 17 gateway), clippy, fmt; swift test
+    `--filter Phone` (59, 8 skipped); `test_phone_link.sh`; `verify.sh
+    static`; a private Debug build; renders (`build/PH11/`).
+  - One fresh review: four majors (a token change order that stranded
+    phones, Podman steps that failed or fell back to an open relay, the
+    kit check under LibreSSL, limits iroh-relay ignores), repaired and
+    confirmed; minors to FOLLOW_UPS.md. Opus 5.5 (untagged).
+
 - **Noon for iPhone from anywhere: PH10 passed** (December 18; `259ca654`,
   repairs `c278d563`, `41cc6777`): the Mac's SSH side is gone
   (PhoneAuthorizedKeys, SSH-era phones in PhoneBridge and the book, `rekey`
@@ -717,9 +740,10 @@ launching it).
    ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
    user's request, December 18: the iPhone app works from any network with
    nothing else installed, no Tailscale): iroh replaces SSH, a Rust
-   gateway on the Mac, pairing v3. PH6–PH10 passed (December 18): the
-   phone pairs and connects over iroh, and the SSH side is gone. PH11 (the
-   relay kit) next, then PH12 (staying reachable), PH13. Which relay Noon runs by
+   gateway on the Mac, pairing v3. PH6–PH11 passed (December 18): the
+   phone pairs and connects over iroh, the SSH side is gone, and
+   `deploy/relay/` runs your own relay. PH12 (staying reachable) next,
+   then PH13. Which relay Noon runs by
    default waits on the user and blocks only a release; PH14 (TestFlight,
    App Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
@@ -819,7 +843,8 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): which relay Noon runs by default. (A) its own `iroh-relay` on a
   small server, about $5 a month plus a DNS record at GoDaddy
-  (recommended); (B) n0's shared relays, $19 a month, nothing to
+  (recommended; `deploy/relay/` has everything, putting it on a server is
+  yours); (B) n0's shared relays, $19 a month, nothing to
   maintain; (C) n0's public relays, free but for development and testing
   only. Building doesn't wait on it (tests use a local relay, hands-on
   builds n0's public ones); a release does. Five decisions taken for you

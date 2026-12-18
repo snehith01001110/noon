@@ -8,6 +8,16 @@ application."
 
 ## Status
 
+- **PH11 passed** (December 18): `deploy/relay/` runs iroh-relay 1.7.0 for
+  Noon (Let's Encrypt, a per-client limit, a token, no metrics; a systemd
+  unit, a container, a start script that refuses an open or placeholder
+  setup, a health check, a README), and a relay that wants a token is
+  `https://<name>/?token=<token>` everywhere Noon names a relay. Checked by
+  `scripts/test_relay_kit.sh` (the real iroh-relay) and the image built and
+  run with Apple's container. One fresh review: four majors (the token's
+  change order, the container steps, the kit check under LibreSSL, limits
+  iroh-relay ignores), repaired and confirmed. Evidence: `build/PH11/` of
+  the main checkout.
 - **PH10 passed** (December 18): the Mac's SSH side is gone
   (PhoneAuthorizedKeys, SSH-era phones in PhoneBridge and the book, `rekey`
   and `rekeyed`, version 2 codes). At start Noon removes the
