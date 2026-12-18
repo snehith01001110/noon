@@ -247,7 +247,9 @@ review. They merge in order.
   - `noon-phone-gateway`: the Mac's key, the allowlist file, pairing
     secrets over standard input, and bridging to the phone sockets. Built
     and embedded by an Xcode phase.
-  - The app starts and stops it (PhoneBridge) and restarts it with backoff.
+  - Core's `PhoneGateway` starts and stops it, restarts it with backoff, and
+    tells a restarted gateway the allowed phones and open pairings again.
+    PhoneBridge adopts it in PH8, with pairing v3.
   - Checks:
     - Rust tests with a local relay: an unknown endpoint refused, a spent
       secret refused, an expired secret refused, two phones kept apart;

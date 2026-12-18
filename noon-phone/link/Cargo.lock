@@ -2028,10 +2028,13 @@ name = "noon-link"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "iroh",
  "iroh-relay",
  "rand 0.9.5",
  "rustls-pki-types",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

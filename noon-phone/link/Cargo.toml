@@ -10,6 +10,11 @@ description = "How Noon for iPhone reaches the Mac: QUIC over iroh, dialled by k
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+# The Mac's side (PH7). Noon builds it with `--features portmapper`.
+[[bin]]
+name = "noon-phone-gateway"
+path = "src/bin/noon-phone-gateway.rs"
+
 [features]
 # Asks the home router to open a port (UPnP, NAT-PMP, PCP), which makes direct
 # paths likelier. The Mac's gateway turns it on; a phone gains nothing from it.
@@ -20,10 +25,14 @@ portmapper = ["iroh/portmapper"]
 iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
 iroh-relay = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
 rustls-pki-types = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "net", "time", "sync"] }
 anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["process"] }
 iroh-relay = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem", "server", "test-utils"] }
 rand = "0.9"
 

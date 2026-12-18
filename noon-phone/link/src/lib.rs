@@ -10,6 +10,7 @@
 //! small blocking C API that the iPhone app calls.
 
 pub mod ffi;
+pub mod gateway;
 
 use std::{net::SocketAddr, time::Duration};
 

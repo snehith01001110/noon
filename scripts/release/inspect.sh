@@ -8,7 +8,7 @@ A=$REL W=$SOURCE
 {
 echo "== source"; git -C "$W" rev-parse HEAD
 echo "== codesign verify (--deep --strict --all-architectures)"; codesign --verify --deep --strict --all-architectures "$A" 2>&1; echo "exit $?"
-for exe in Noon atlas-runtime atlas-layout; do
+for exe in Noon atlas-runtime atlas-layout noon-phone-gateway; do
   echo "== $exe"; lipo -archs "$A/Contents/MacOS/$exe"
   echo "minos $(vtool -show-build "$A/Contents/MacOS/$exe" 2>/dev/null | awk '/minos/ {print $2}')"
   codesign -dvv "$A/Contents/MacOS/$exe" 2>&1 | grep -E "Signature|flags|Authority|Timestamp|TeamIdentifier"

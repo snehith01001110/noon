@@ -47,6 +47,60 @@ iPhone ──SSH (Tailscale or Wi-Fi)──> sshd ──forced command──> nc
   (beside it, then renamed; through a symlink, beside its target), and keeps
   every other line byte for byte.
 
+## The gateway (PH7; the app adopts it in PH8)
+
+The [phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md) replaces sshd and the
+forced command with `noon-phone-gateway` (`noon-phone/link/src/gateway.rs`).
+It's embedded beside `atlas-runtime` by the "Build and embed phone gateway"
+phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
+
+- **Its options:** `--data <folder>` (Noon's data folder) and
+  `--relay <url>` (exactly one relay). For tests only: `--relay-root <der>`
+  and `--relay-only`.
+- **Its key:** `<data>/phone-link.key`, 32 bytes, mode 0600.
+  - It's made on the first start and never replaced.
+  - A key file of the wrong size, or open to others, stops the gateway.
+  - The key's public half is the Mac's endpoint ID.
+- **Its lifetime:** it exits when its standard input closes, so Noon quitting
+  or being killed ends it. `PhoneGateway` starts it again after an unasked
+  exit (1, 2, 4, 8, 15, then 30 s) and repeats the allowed phones and the
+  open pairings.
+
+From the app, one JSON object a line on its standard input:
+
+| Command | Fields | Meaning |
+| --- | --- | --- |
+| `allow` | `phones`: endpoint ID → phone ID | The phones let in. It replaces the list, and closes the connections of a phone left out. |
+| `pairing` | `phone`, `secret` (32 bytes, base64), `expires_ms` | The endpoint that first presents `secret` becomes `phone`. It's spent on use and never lasts over 15 minutes. |
+| `cancel_pairing` | `phone` | |
+
+To the app, on its standard output:
+
+| Event | Fields | Meaning |
+| --- | --- | --- |
+| `ready` | `id`, `relay`, `addrs`, `online` | Bound. `online` says whether it reached its relay within 15 s. |
+| `paired` | `phone`, `endpoint` | A phone presented an open pairing's secret. |
+| `error` | `message` | A command it refused. Nothing changed. |
+
+A phone ID is 1–32 lowercase letters and digits: it names
+`<data>/phone-<id>.sock`.
+
+**A phone's connection:**
+
+- One QUIC stream (ALPN `dev.thenoonlight.noon/phone/1`).
+- **A pairing phone's first line is** `{"type":"pair","secret":"…"}`. The
+  gateway answers `{"type":"paired"}`, then joins the stream to the phone's
+  socket.
+- **A paired phone starts with the protocol** (`hello`). The gateway passes
+  its bytes on unchanged, its first line included.
+- **When the gateway closes a connection**, it sends a code and these words,
+  which the phone shows:
+  - 1: not paired;
+  - 2: the pairing code was used or expired;
+  - 3: Noon isn't ready (the phone's socket isn't served);
+  - 4: removed in Settings.
+- **A stranger is refused at the handshake** whenever no pairing is open.
+
 ## Pairing
 
 1. Settings → iPhone → **Pair iPhone…**. Noon makes an Ed25519 key for the

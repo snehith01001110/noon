@@ -1,0 +1,618 @@
+//! The Mac's side of Noon for iPhone (PH7): `noon-phone-gateway`.
+//!
+//! It replaces macOS's SSH server and the forced command. The app starts it
+//! while a phone is paired or the pairing sheet is open. It holds the Mac's
+//! key and takes connections only from endpoints the app allows, or from one
+//! that presents an open pairing's secret. It joins each to that phone's
+//! socket in Noon's data folder (`phone-<id>.sock`), which the app serves, so
+//! the phone protocol and PhoneRelay don't change.
+//!
+//! The app drives it with JSON lines on standard input, and it answers on
+//! standard output (docs/PHONE.md). It exits when its standard input closes,
+//! so it never outlives Noon.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use anyhow::{anyhow, bail, Context, Result};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use iroh::{endpoint::Connection, EndpointId, RelayUrl};
+use serde::{Deserialize, Serialize};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::UnixStream,
+    sync::mpsc,
+    task::AbortHandle,
+};
+
+use crate::{bind, LinkConfig};
+
+/// Why the Mac closed a phone's connection. The phone shows these words.
+pub mod close {
+    pub const NOT_PAIRED: u32 = 1;
+    pub const PAIRING_REFUSED: u32 = 2;
+    pub const NOON_NOT_READY: u32 = 3;
+    pub const REMOVED: u32 = 4;
+    pub const NOT_PAIRED_TEXT: &str =
+        "This iPhone isn't paired with this Mac. Pair it again in Noon's Settings on the Mac.";
+    pub const PAIRING_REFUSED_TEXT: &str =
+        "This pairing code was already used or has expired. Show a new one in Noon's Settings on the Mac.";
+    pub const NOON_NOT_READY_TEXT: &str = "Noon on the Mac isn't ready. Try again in a moment.";
+    pub const REMOVED_TEXT: &str = "This iPhone was removed in Noon's Settings on the Mac.";
+}
+
+/// The longest first line a phone may send before it's let in.
+const FIRST_LINE_LIMIT: usize = 4096;
+/// How long a phone has to send its first line.
+const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
+/// How long the gateway waits for its relay before saying it's ready anyway.
+const ONLINE_WAIT: Duration = Duration::from_secs(15);
+/// A pairing's longest life, whatever the app asks.
+const PAIRING_LIMIT: Duration = Duration::from_secs(15 * 60);
+
+/// What the gateway is started with.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Noon's data folder: the Mac's key and the phones' sockets.
+    pub data: PathBuf,
+    pub relay: Option<RelayUrl>,
+    /// Tests: the only root trusted for the relay's TLS.
+    pub relay_root: Option<PathBuf>,
+    /// Tests and measurement: everything through the relay.
+    pub relay_only: bool,
+}
+
+impl Options {
+    pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
+        let mut data = None;
+        let mut options = Options {
+            data: PathBuf::new(),
+            relay: None,
+            relay_root: None,
+            relay_only: false,
+        };
+        while let Some(arg) = args.next() {
+            let mut value = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
+            match arg.as_str() {
+                "--data" => data = Some(PathBuf::from(value("--data")?)),
+                "--relay" => {
+                    options.relay = Some(value("--relay")?.parse().context("not a relay address")?)
+                }
+                "--relay-root" => options.relay_root = Some(PathBuf::from(value("--relay-root")?)),
+                "--relay-only" => options.relay_only = true,
+                other => bail!("unknown option {other}"),
+            }
+        }
+        options.data = data.ok_or_else(|| anyhow!("--data is required"))?;
+        Ok(options)
+    }
+}
+
+/// From the app.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Command {
+    /// The phones let in: endpoint ID → phone ID. Replaces the list; a phone
+    /// left out has its connections closed.
+    Allow {
+        phones: HashMap<String, String>,
+    },
+    /// A pairing the QR code shows: the phone that presents `secret` first
+    /// becomes `phone`.
+    Pairing {
+        phone: String,
+        secret: String,
+        expires_ms: u64,
+    },
+    CancelPairing {
+        phone: String,
+    },
+}
+
+/// To the app.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Event {
+    Ready {
+        id: String,
+        relay: Option<String>,
+        addrs: Vec<String>,
+        online: bool,
+    },
+    Paired {
+        phone: String,
+        endpoint: String,
+    },
+    Error {
+        message: String,
+    },
+}
+
+/// A phone's first line, when it's pairing.
+#[derive(Deserialize)]
+struct PairLine {
+    #[serde(rename = "type")]
+    kind: String,
+    secret: Option<String>,
+}
+
+struct Pairing {
+    secret: [u8; 32],
+    expires: Instant,
+}
+
+#[derive(Default)]
+struct State {
+    allow: HashMap<EndpointId, String>,
+    pairings: HashMap<String, Pairing>,
+    live: HashMap<EndpointId, Vec<(Connection, AbortHandle)>>,
+}
+
+impl State {
+    fn pairing_open(&mut self) -> bool {
+        let now = Instant::now();
+        self.pairings.retain(|_, p| p.expires > now);
+        !self.pairings.is_empty()
+    }
+
+    /// Spends the pairing whose secret this is. Every open secret is compared
+    /// in full, so the time taken says nothing about which bytes matched.
+    fn spend(&mut self, secret: &[u8]) -> Option<String> {
+        let now = Instant::now();
+        let mut found = None;
+        for (phone, pairing) in &self.pairings {
+            let same = secret.len() == 32
+                && pairing
+                    .secret
+                    .iter()
+                    .zip(secret)
+                    .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                    == 0;
+            if same && pairing.expires > now {
+                found = Some(phone.clone());
+            }
+        }
+        if let Some(phone) = &found {
+            self.pairings.remove(phone);
+        }
+        found
+    }
+}
+
+/// A phone ID names a socket file, so it's short lowercase letters and digits
+/// only: nothing that could leave the data folder.
+pub fn valid_phone_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+pub fn socket_path(data: &Path, phone: &str) -> PathBuf {
+    data.join(format!("phone-{phone}.sock"))
+}
+
+/// The Mac's 32-byte key, made on first use: 0600, created only if absent,
+/// never replaced. A key file of the wrong size or open to others is refused.
+pub fn load_or_create_key(path: &Path) -> Result<[u8; 32]> {
+    use std::{
+        fs::OpenOptions, io::Write, os::unix::fs::OpenOptionsExt, os::unix::fs::PermissionsExt,
+    };
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let mode = std::fs::metadata(path)?.permissions().mode() & 0o777;
+            if mode & 0o077 != 0 {
+                bail!("{} is readable by others (mode {mode:o})", path.display());
+            }
+            bytes
+                .try_into()
+                .map_err(|_| anyhow!("{} isn't a 32-byte key", path.display()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let key: [u8; 32] = rand_key();
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(path)
+                .with_context(|| format!("couldn't create {}", path.display()))?;
+            file.write_all(&key)?;
+            file.sync_all()?;
+            Ok(key)
+        }
+        Err(e) => Err(e).with_context(|| format!("couldn't read {}", path.display())),
+    }
+}
+
+fn rand_key() -> [u8; 32] {
+    iroh::SecretKey::generate().to_bytes()
+}
+
+/// Runs the gateway until its standard input closes.
+pub async fn run(options: Options) -> Result<()> {
+    let key = load_or_create_key(&options.data.join("phone-link.key"))?;
+    let mut config = LinkConfig {
+        relay: options.relay.clone(),
+        relay_only: options.relay_only,
+        relay_roots_der: Vec::new(),
+    };
+    if let Some(root) = &options.relay_root {
+        config
+            .relay_roots_der
+            .push(std::fs::read(root).context("couldn't read the relay root")?);
+    }
+    let endpoint = bind(key, &config, true).await?;
+
+    let (events, mut outbox) = mpsc::unbounded_channel::<Event>();
+    let writer = tokio::spawn(async move {
+        let mut stdout = tokio::io::stdout();
+        while let Some(event) = outbox.recv().await {
+            let mut line = serde_json::to_vec(&event).unwrap_or_default();
+            line.push(b'\n');
+            if stdout.write_all(&line).await.is_err() || stdout.flush().await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let online = match options.relay {
+        None => false,
+        Some(_) => tokio::time::timeout(ONLINE_WAIT, endpoint.online())
+            .await
+            .is_ok(),
+    };
+    let addr = endpoint.addr();
+    let _ = events.send(Event::Ready {
+        id: endpoint.id().to_string(),
+        relay: addr.relay_urls().next().map(|u| u.to_string()),
+        addrs: addr.ip_addrs().map(|a| a.to_string()).collect(),
+        online,
+    });
+
+    let state = Arc::new(Mutex::new(State::default()));
+    let accept = {
+        let (endpoint, state, events, data) = (
+            endpoint.clone(),
+            state.clone(),
+            events.clone(),
+            options.data.clone(),
+        );
+        tokio::spawn(async move {
+            while let Some(incoming) = endpoint.accept().await {
+                let (state, events, data) = (state.clone(), events.clone(), data.clone());
+                tokio::spawn(async move {
+                    if let Ok(conn) = incoming.await {
+                        serve(conn, state, events, data).await;
+                    }
+                });
+            }
+        })
+    };
+
+    // The app's commands, until it closes our standard input (it quit, or
+    // was killed: the pipe closes either way).
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if line.trim().is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Command>(&line) {
+            Ok(command) => {
+                if let Err(e) = apply(command, &state) {
+                    let _ = events.send(Event::Error {
+                        message: format!("{e:#}"),
+                    });
+                }
+            }
+            Err(e) => {
+                let _ = events.send(Event::Error {
+                    message: format!("not a gateway command: {e}"),
+                });
+            }
+        }
+    }
+
+    accept.abort();
+    let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
+    drop(events);
+    let _ = tokio::time::timeout(Duration::from_secs(1), writer).await;
+    Ok(())
+}
+
+fn apply(command: Command, state: &Mutex<State>) -> Result<()> {
+    let mut state = state.lock().unwrap();
+    match command {
+        Command::Allow { phones } => {
+            let mut allow = HashMap::new();
+            for (endpoint, phone) in phones {
+                if !valid_phone_id(&phone) {
+                    bail!("{phone:?} isn't a phone ID");
+                }
+                let id = crate::parse_id(&endpoint)?;
+                allow.insert(id, phone);
+            }
+            // A phone left out, or now someone else's, loses its connections.
+            let gone: Vec<EndpointId> = state
+                .live
+                .keys()
+                .filter(|id| allow.get(*id) != state.allow.get(*id))
+                .copied()
+                .collect();
+            for id in gone {
+                for (conn, task) in state.live.remove(&id).unwrap_or_default() {
+                    task.abort();
+                    conn.close(close::REMOVED.into(), close::REMOVED_TEXT.as_bytes());
+                }
+            }
+            state.allow = allow;
+        }
+        Command::Pairing {
+            phone,
+            secret,
+            expires_ms,
+        } => {
+            if !valid_phone_id(&phone) {
+                bail!("{phone:?} isn't a phone ID");
+            }
+            let secret: [u8; 32] = BASE64
+                .decode(secret.trim())
+                .ok()
+                .and_then(|b| b.try_into().ok())
+                .ok_or_else(|| anyhow!("a pairing secret is 32 bytes in base64"))?;
+            let life = Duration::from_millis(expires_ms).min(PAIRING_LIMIT);
+            state.pairings.insert(
+                phone,
+                Pairing {
+                    secret,
+                    expires: Instant::now() + life,
+                },
+            );
+        }
+        Command::CancelPairing { phone } => {
+            state.pairings.remove(&phone);
+        }
+    }
+    Ok(())
+}
+
+/// One phone's connection, from its handshake to its end.
+async fn serve(
+    conn: Connection,
+    state: Arc<Mutex<State>>,
+    events: mpsc::UnboundedSender<Event>,
+    data: PathBuf,
+) {
+    let peer = conn.remote_id();
+    // A stranger is turned away at once unless a pairing is open.
+    let known = {
+        let mut state = state.lock().unwrap();
+        let known = state.allow.get(&peer).cloned();
+        if known.is_none() && !state.pairing_open() {
+            drop(state);
+            conn.close(close::NOT_PAIRED.into(), close::NOT_PAIRED_TEXT.as_bytes());
+            return;
+        }
+        known
+    };
+    let Ok(Ok((mut send, mut recv))) =
+        tokio::time::timeout(FIRST_LINE_WAIT, conn.accept_bi()).await
+    else {
+        conn.close(0u8.into(), b"");
+        return;
+    };
+    let Ok(Ok((first, rest))) = tokio::time::timeout(FIRST_LINE_WAIT, first_line(&mut recv)).await
+    else {
+        conn.close(0u8.into(), b"");
+        return;
+    };
+
+    // A pairing phone presents its secret first; a paired one starts talking.
+    let pair = serde_json::from_slice::<PairLine>(&first)
+        .ok()
+        .filter(|l| l.kind == "pair");
+    let (phone, forward) = if let Some(pair) = pair {
+        let secret = pair
+            .secret
+            .and_then(|s| BASE64.decode(s.trim()).ok())
+            .unwrap_or_default();
+        let spent = state.lock().unwrap().spend(&secret);
+        let Some(phone) = spent else {
+            conn.close(
+                close::PAIRING_REFUSED.into(),
+                close::PAIRING_REFUSED_TEXT.as_bytes(),
+            );
+            return;
+        };
+        let replaced = {
+            let mut state = state.lock().unwrap();
+            state.allow.insert(peer, phone.clone())
+        };
+        if replaced.is_some_and(|p| p != phone) {
+            close_live(&state, peer);
+        }
+        let _ = events.send(Event::Paired {
+            phone: phone.clone(),
+            endpoint: peer.to_string(),
+        });
+        if send.write_all(b"{\"type\":\"paired\"}\n").await.is_err() {
+            return;
+        }
+        (phone, rest)
+    } else if let Some(phone) = known {
+        // The app gets the first line as the phone sent it, newline and all.
+        let mut forward = first;
+        forward.push(b'\n');
+        forward.extend_from_slice(&rest);
+        (phone, forward)
+    } else {
+        conn.close(close::NOT_PAIRED.into(), close::NOT_PAIRED_TEXT.as_bytes());
+        return;
+    };
+
+    let socket = match tokio::time::timeout(
+        Duration::from_secs(3),
+        UnixStream::connect(socket_path(&data, &phone)),
+    )
+    .await
+    {
+        Ok(Ok(socket)) => socket,
+        _ => {
+            conn.close(
+                close::NOON_NOT_READY.into(),
+                close::NOON_NOT_READY_TEXT.as_bytes(),
+            );
+            return;
+        }
+    };
+
+    let bridge = tokio::spawn(async move {
+        let (mut from_app, mut to_app) = socket.into_split();
+        if to_app.write_all(&forward).await.is_err() {
+            return;
+        }
+        let up = tokio::io::copy(&mut recv, &mut to_app);
+        let down = tokio::io::copy(&mut from_app, &mut send);
+        // Either side ending ends the bridge.
+        tokio::select! { _ = up => {}, _ = down => {} }
+        let _ = send.finish();
+    });
+    {
+        let mut state = state.lock().unwrap();
+        // Removed while we were connecting: don't start.
+        if state.allow.get(&peer) != Some(&phone) {
+            bridge.abort();
+            drop(state);
+            conn.close(close::REMOVED.into(), close::REMOVED_TEXT.as_bytes());
+            return;
+        }
+        state
+            .live
+            .entry(peer)
+            .or_default()
+            .push((conn.clone(), bridge.abort_handle()));
+    }
+    let _ = bridge.await;
+    {
+        let mut state = state.lock().unwrap();
+        if let Some(list) = state.live.get_mut(&peer) {
+            list.retain(|(c, _)| c.stable_id() != conn.stable_id());
+            if list.is_empty() {
+                state.live.remove(&peer);
+            }
+        }
+    }
+    conn.close(0u8.into(), b"");
+}
+
+fn close_live(state: &Mutex<State>, peer: EndpointId) {
+    let list = state.lock().unwrap().live.remove(&peer).unwrap_or_default();
+    for (conn, task) in list {
+        task.abort();
+        conn.close(close::REMOVED.into(), close::REMOVED_TEXT.as_bytes());
+    }
+}
+
+/// Reads up to the first newline. Returns the line (without it) and whatever
+/// came after it in the same reads.
+async fn first_line(recv: &mut iroh::endpoint::RecvStream) -> Result<(Vec<u8>, Vec<u8>)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        if let Some(i) = buf.iter().position(|&b| b == b'\n') {
+            let rest = buf.split_off(i + 1);
+            buf.pop();
+            return Ok((buf, rest));
+        }
+        if buf.len() > FIRST_LINE_LIMIT {
+            bail!("the first line is too long");
+        }
+        let n = recv
+            .read(&mut chunk)
+            .await?
+            .ok_or_else(|| anyhow!("the phone left"))?;
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phone_ids_cant_leave_the_data_folder() {
+        assert!(valid_phone_id("abc23xyz"));
+        for bad in ["", "../x", "a/b", "A", "a.b", "a b", &"a".repeat(33)] {
+            assert!(!valid_phone_id(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_secret_is_spent_once_and_only_while_open() {
+        let mut state = State::default();
+        let secret = [9u8; 32];
+        state.pairings.insert(
+            "p1".into(),
+            Pairing {
+                secret,
+                expires: Instant::now() + Duration::from_secs(60),
+            },
+        );
+        state.pairings.insert(
+            "p2".into(),
+            Pairing {
+                secret: [3u8; 32],
+                expires: Instant::now() - Duration::from_secs(1),
+            },
+        );
+        assert_eq!(state.spend(&[8u8; 32]), None);
+        assert_eq!(state.spend(&secret[..31]), None);
+        assert_eq!(state.spend(&[3u8; 32]), None, "expired");
+        assert_eq!(state.spend(&secret).as_deref(), Some("p1"));
+        assert_eq!(state.spend(&secret), None, "spent");
+        assert!(!state.pairing_open());
+    }
+
+    #[test]
+    fn the_key_is_made_once_and_kept_private() {
+        let dir = std::env::temp_dir().join(format!("noon-gw-key-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("phone-link.key");
+        let _ = std::fs::remove_file(&path);
+        let first = load_or_create_key(&path).unwrap();
+        assert_eq!(load_or_create_key(&path).unwrap(), first);
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(load_or_create_key(&path).is_err(), "readable by others");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::write(&path, b"short").unwrap();
+        assert!(load_or_create_key(&path).is_err(), "wrong size");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn options_need_a_data_folder() {
+        let parse = |a: &[&str]| Options::parse(a.iter().map(|s| s.to_string()));
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["--data"]).is_err());
+        assert!(parse(&["--data", "/x", "--bogus"]).is_err());
+        let o = parse(&[
+            "--data",
+            "/x",
+            "--relay",
+            "https://relay.example/",
+            "--relay-only",
+        ])
+        .unwrap();
+        assert_eq!(o.data, PathBuf::from("/x"));
+        assert!(o.relay_only && o.relay.is_some());
+    }
+}
