@@ -27,7 +27,13 @@ struct PhoneSettings: View {
             } header: {
                 Text("Noon for iPhone")
             } footer: {
-                SettingNote("A paired iPhone sees your tasks and their terminals, and can type to their agents, over SSH. Use Tailscale to reach this Mac away from its network.")
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+                    SettingNote("A paired iPhone sees your tasks and their terminals, and can type to their agents, over SSH. Use Tailscale to reach this Mac away from its network.")
+                    // Not on the App Store or TestFlight yet (docs/PHONE.md).
+                    Link("Noon for iPhone isn’t on the App Store yet: build it from Noon’s source.",
+                         destination: URL(string: "https://github.com/snehith01001110/noon/blob/main/docs/PHONE.md")!)
+                        .font(.callout)
+                }
             }
             if bridge.remoteLogin == false {
                 Section {

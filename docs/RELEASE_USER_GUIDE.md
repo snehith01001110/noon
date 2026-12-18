@@ -6,6 +6,37 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.6.0 release notes
+
+Noon 0.6.0 is the first release since Noon became open source, adds a way
+to follow and answer your agents from an iPhone, and draws a task's new
+files on the map.
+
+**Your agents on your iPhone**
+- **Settings → iPhone pairs an iPhone** with a QR code. A paired phone
+  lists your tasks live, opens a task's terminal live and types to its
+  agent, the way tmux over SSH does. While the phone has a task open, the
+  task's terminal takes the phone's size; leaving it gives back the Mac's.
+- **It goes over SSH to this Mac,** with Remote Login on (System Settings →
+  General → Sharing); away from home, use Tailscale on both. Noon opens no
+  network port and nothing goes through a server of Noon's. The phone's
+  key can only reach Noon: Noon adds one line for it to
+  `~/.ssh/authorized_keys`, and Remove takes it out. The code works once;
+  the phone then makes its own key.
+- **Noon for iPhone isn't on the App Store or TestFlight yet.** Build it
+  from the source (`noon-phone/` in the repository; Noon Help, "Noon for
+  iPhone").
+
+**The map**
+- **A task's new files are on the map,** in the frame their folder belongs
+  to, outlined in the agent's colour ("Added by …"). A new, empty
+  repository's map no longer stays a blank box while a task fills it.
+
+**Open source**
+- **Noon is open source under the Apache License 2.0,** at
+  [github.com/snehith01001110/noon](https://github.com/snehith01001110/noon).
+  About Noon and Help's Terms say so.
+
 ## 0.5.1 release notes
 
 Noon 0.5.1 makes terminals on a computer reached over SSH respond again,
