@@ -578,9 +578,10 @@ listens on your network.
 
 - **Pair:** on the Mac, turn on Remote Login (System Settings → General →
   Sharing). Then choose Noon → Settings → iPhone → **Pair iPhone…** and scan
-  the code with the iPhone's camera, or in Noon for iPhone. The code lets one
-  phone in and works for 10 minutes. Anyone who sees it can pair, so don't
-  share it.
+  the code with the iPhone's camera, or in Noon for iPhone. The code works
+  once, for 10 minutes: your iPhone then makes its own key. Until then anyone
+  who sees it can pair, so don't share it. If your phone is already paired, a
+  pairing link asks before it replaces that pairing.
 - **Away from your Mac's network:** turn on Tailscale on both. The code
   includes the Mac's Tailscale address.
 - **What a paired phone can do:** see your tasks, read their terminals and

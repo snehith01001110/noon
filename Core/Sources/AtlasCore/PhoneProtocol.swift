@@ -2,7 +2,7 @@ import Foundation
 
 // PH1: what Noon on the Mac and Noon on an iPhone say to each other (docs/PHONE.md).
 // One JSON object a line, over the paired phone's SSH channel, which the phone's key's
-// forced command joins to the Mac app's socket (`PhoneSocketServer`). Foundation only:
+// forced command joins to that phone's own socket in the Mac app (`PhoneSocketServer`). Foundation only:
 // the iPhone app compiles this same file (Phone/NoonPhoneKit links to it).
 
 public enum PhoneProtocol {
@@ -13,9 +13,6 @@ public enum PhoneProtocol {
     public static let maxOutputBytes = 256 << 10
     /// `session.input` takes at most 4096 bytes a request.
     public static let maxInputBytes = 4096
-    /// The first line the forced command writes before the phone's own bytes: which
-    /// paired phone's key opened the channel ("noon-phone <id>").
-    public static let identityPrefix = "noon-phone "
     /// The tag that ends each paired phone's line in `authorized_keys`.
     public static let keyTag = "noon-iphone:"
 }
@@ -56,7 +53,12 @@ public enum PhoneMessage: Equatable, Sendable {
     case input(id: String, data: Data)
     case resize(id: String, cols: Int, rows: Int)
     case close(id: String)
+    /// A newly paired phone's own key (`ssh-ed25519 AAAA…`), which replaces the one the
+    /// QR code carried, so that code works only once.
+    case rekey(key: String)
     // The Mac's.
+    /// The phone's own key replaced the QR code's.
+    case rekeyed
     case welcome(version: Int, mac: String)
     case tasks([PhoneTask])
     /// Bytes the task's terminal printed; the first after `open` start its history.
@@ -64,10 +66,10 @@ public enum PhoneMessage: Equatable, Sendable {
     /// The task ended, or its terminal can't be read any more; `message` says why.
     case ended(id: String, message: String?)
     case error(message: String)
-    /// Sent every few seconds by the Mac so a dead link is noticed.
+    /// Sent every few seconds by each side, so a dead link is noticed on both.
     case ping
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message }
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, key }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
@@ -77,6 +79,8 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .input(id, data): object = ["type": "input", "id": id, "data": data.base64EncodedString()]
         case let .resize(id, cols, rows): object = ["type": "resize", "id": id, "cols": cols, "rows": rows]
         case let .close(id): object = ["type": "close", "id": id]
+        case let .rekey(key): object = ["type": "rekey", "key": key]
+        case .rekeyed: object = ["type": "rekeyed"]
         case let .welcome(version, mac): object = ["type": "welcome", "version": version, "mac": mac]
         case let .tasks(tasks):
             let rows = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks))) ?? []
@@ -114,6 +118,8 @@ public enum PhoneMessage: Equatable, Sendable {
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
             return .resize(id: id, cols: cols, rows: rows)
         case "close": return string(.id).map { .close(id: $0) }
+        case "rekey": return string(.key).map { .rekey(key: $0) }
+        case "rekeyed": return .rekeyed
         case "welcome": return int(.version).map { .welcome(version: $0, mac: string(.mac) ?? "Mac") }
         case "tasks":
             guard let rows = object[Key.tasks.rawValue],
@@ -166,8 +172,13 @@ public struct PhonePairing: Codable, Equatable, Sendable {
     public let port: Int
     /// The Mac's SSH host key ("ssh-ed25519 AAAA…"), so the phone talks only to it.
     public let hostKey: String
-    /// The phone's Ed25519 private key: its 32-byte seed, base64.
-    public let key: String
+    /// The phone's Ed25519 private key: its 32-byte seed, base64. The QR code's until
+    /// the phone's first connection replaces it with one the phone made (`rekey`).
+    public var key: String
+    /// The phone's own key, kept while the Mac is told of it; nil once it is `key`.
+    public var nextKey: String?
+    /// Whether `key` is the phone's own (false: still the QR code's).
+    public var rekeyed: Bool?
 
     public init(id: String, mac: String, user: String, hosts: [String], port: Int = 22, hostKey: String, key: String) {
         self.id = id; self.mac = mac; self.user = user; self.hosts = hosts; self.port = port

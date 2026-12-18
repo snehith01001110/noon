@@ -79,12 +79,18 @@ struct PhonePairSheet: View {
                     ProgressView().controlSize(.small)
                     Text("Waiting for your iPhone…").foregroundStyle(.secondary)
                 }
-                Text("The code lets one phone in and works for 10 minutes. Anyone who sees it can pair, so don’t share it.")
+                Text("The code works once, for 10 minutes; your iPhone then makes its own key. Until then anyone who sees it can pair, so don’t share it.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack {
                     Button("Copy Link") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(pairing.url.absoluteString, forType: .string)
+                        // This Mac only (no Universal Clipboard), and marked so clipboard
+                        // managers don't keep it.
+                        let board = NSPasteboard.general
+                        board.prepareForNewContents(with: .currentHostOnly)
+                        board.setString(pairing.url.absoluteString, forType: .string)
+                        for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
+                            board.setString("", forType: NSPasteboard.PasteboardType(marker))
+                        }
                     }
                     Spacer()
                     Button("Cancel", action: done).keyboardShortcut(.cancelAction)

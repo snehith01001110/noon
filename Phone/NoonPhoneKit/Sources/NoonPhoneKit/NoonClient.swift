@@ -96,7 +96,14 @@ public final class NoonClient {
         refusal = nil
         connecting = Task { [weak self] in
             do {
-                let (link, events) = try await Self.race(pairing)
+                let link: SSHLink, events: AsyncStream<LinkEvent>
+                do { (link, events) = try await Self.race(pairing, seed: pairing.key) }
+                catch SSHLinkError.refused where pairing.nextKey != nil {
+                    // The Mac took the phone's own key but the phone didn't hear so.
+                    (link, events) = try await Self.race(pairing, seed: pairing.nextKey!)
+                    guard let self, generation == self.generation else { link.close(); return }
+                    self.promoteNextKey()
+                }
                 guard let self, generation == self.generation, self.wanted else { link.close(); return }
                 self.connected(link, events: events, generation: generation)
             } catch {
@@ -135,9 +142,13 @@ public final class NoonClient {
             }
         }
         watchdog = Task { [weak self] in
+            var beats = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self, generation == self.generation else { return }
+                beats += 1
+                // The Mac lets go of a phone it hasn't heard from in 30 s.
+                if beats % 2 == 0 { self.link?.send(PhoneMessage.ping.encoded()) }
                 if self.lastHeard.duration(to: .now) > Self.silenceLimit {
                     self.link?.close()
                     return
@@ -193,6 +204,7 @@ public final class NoonClient {
             macName = mac
             hasHeardFromMac = true
             status = .connected
+            rekeyIfNeeded()
             if let terminal {
                 terminal.sink(.reset)
                 send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows))
@@ -203,6 +215,8 @@ public final class NoonClient {
             if terminal?.id == id { terminal?.sink(.output(data)) }
         case let .ended(id, reason):
             if terminal?.id == id { terminal?.sink(.ended(reason)) }
+        case .rekeyed:
+            promoteNextKey()
         case let .error(text):
             refusal = text
         default:
@@ -211,6 +225,31 @@ public final class NoonClient {
     }
 
     private func send(_ message: PhoneMessage) { link?.send(message.encoded()) }
+
+    /// The QR code's key works once: on the first connection the phone makes its own and
+    /// the Mac puts it in place of the code's. Kept as `nextKey` until the Mac says so.
+    private func rekeyIfNeeded() {
+        guard var pairing, pairing.rekeyed != true else { return }
+        let seed = pairing.nextKey.flatMap { Data(base64Encoded: $0) }
+        guard let key = (seed.flatMap { try? Curve25519.Signing.PrivateKey(rawRepresentation: $0) }) ?? Optional(Curve25519.Signing.PrivateKey())
+        else { return }
+        pairing.nextKey = key.rawRepresentation.base64EncodedString()
+        store.save(pairing)
+        self.pairing = pairing
+        send(.rekey(key: Self.publicKeyText(key.publicKey.rawRepresentation)))
+    }
+
+    private func promoteNextKey() {
+        guard var pairing, let next = pairing.nextKey else { return }
+        pairing.key = next; pairing.nextKey = nil; pairing.rekeyed = true
+        store.save(pairing)
+        self.pairing = pairing
+    }
+
+    static func publicKeyText(_ raw: Data) -> String {
+        func field(_ bytes: Data) -> Data { var length = UInt32(bytes.count).bigEndian; return Data(bytes: &length, count: 4) + bytes }
+        return "ssh-ed25519 " + (field(Data("ssh-ed25519".utf8)) + field(raw)).base64EncodedString()
+    }
 
     // MARK: The terminal on screen
 
@@ -243,8 +282,8 @@ public final class NoonClient {
 
     /// Every address at once, each a moment after the one before it; the first that
     /// completes SSH wins and the others close when they finish.
-    static func race(_ pairing: PhonePairing) async throws -> (SSHLink, AsyncStream<LinkEvent>) {
-        guard let seed = Data(base64Encoded: pairing.key),
+    static func race(_ pairing: PhonePairing, seed text: String) async throws -> (SSHLink, AsyncStream<LinkEvent>) {
+        guard let seed = Data(base64Encoded: text),
               let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: seed) else { throw SSHLinkError.refused }
         let race = Race(count: pairing.hosts.count)
         return try await withCheckedThrowingContinuation { continuation in

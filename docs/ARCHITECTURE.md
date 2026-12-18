@@ -289,8 +289,10 @@ acceptance remains the user's after SH5.
 
 A paired iPhone sees the Agents list's tasks and relays one task's terminal.
 It connects over SSH to macOS's own server; its key's forced command joins the
-channel to `phone.sock` in the data folder. The app serves that socket
-(`PhoneBridge`, Core's `PhoneSocketServer`) only while a phone is paired.
+channel to that phone's socket, `phone-<id>.sock`, in the data folder. The app
+serves each socket (`PhoneBridge`, Core's `PhoneSocketServer`) only while its
+phone is paired, and swaps the QR code's key for the phone's own on its first
+connection.
 Each connection gets a `PhoneRelay`, which makes the same `session.output`,
 `session.input` and `session.resize` requests as the app's terminal views,
 through the task's own `RuntimeClient`. The runtime is unchanged and still

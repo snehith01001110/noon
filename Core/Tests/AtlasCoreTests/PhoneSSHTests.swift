@@ -45,10 +45,10 @@ import XCTest
 
         host = EchoHost()
         let hub = hub, host = host!
-        let server = PhoneSocketServer(path: path("phone.sock"))
+        let server = PhoneSocketServer(path: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "probe1"))
         server.onConnect = { connection in
             Task { @MainActor in
-                let relay = PhoneRelay(connectionID: connection.id, host: host, send: { connection.send($0) },
+                let relay = PhoneRelay(connectionID: connection.id, phoneID: "probe1", host: host, send: { connection.send($0) },
                                        close: { connection.close() })
                 hub.relays[connection.id] = relay
                 connection.onLine = { line in Task { @MainActor in relay.receive(line) } }
@@ -134,7 +134,7 @@ import XCTest
 
     private func writeKey(phoneID: String) throws {
         let line = try PhoneAuthorizedKeys.line(publicKey: SSHPublicKeyText.ed25519(phoneKey.publicKey.rawRepresentation),
-                                                phoneID: phoneID, socketPath: path("phone.sock"))
+                                                phoneID: phoneID, socketPath: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: phoneID))
         try PhoneAuthorizedKeys.add(line, phoneID: phoneID, to: folder.appendingPathComponent("authorized_keys"))
     }
 
@@ -240,7 +240,8 @@ import XCTest
     func phoneLink(for sessionID: String) -> (any PhoneTerminalLink)? { sessionID == "task-a" ? link : nil }
     func phoneTaskIsActive(_ sessionID: String) -> Bool { sessionID == "task-a" }
     func phoneIsPaired(_ phoneID: String) -> Bool { paired.contains(phoneID) }
-    func phoneDidConnect(phoneID: String, device: String) { connected.append(phoneID) }
+    func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append(phoneID) }
+    func phoneRekey(phoneID: String, publicKey: String) -> String? { nil }
     func phoneHoldSize(_ sessionID: String) { holds[sessionID, default: 0] += 1 }
     func phoneReleaseSize(_ sessionID: String) { holds[sessionID, default: 0] -= 1 }
 }

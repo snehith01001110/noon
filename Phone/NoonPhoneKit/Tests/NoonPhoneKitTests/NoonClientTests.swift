@@ -31,9 +31,9 @@ import XCTest
         KbdInteractiveAuthentication no
         """.utf8).write(to: folder.appendingPathComponent("sshd_config"))
         let line = try PhoneAuthorizedKeys.line(publicKey: SSHPublicKeyText.ed25519(key.publicKey.rawRepresentation),
-                                                phoneID: "kit123", socketPath: path("phone.sock"))
+                                                phoneID: "kit123", socketPath: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"))
         try PhoneAuthorizedKeys.add(line, phoneID: "kit123", to: folder.appendingPathComponent("authorized_keys"))
-        mac = StandInMac(path: path("phone.sock"))
+        mac = StandInMac(path: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"), keys: folder.appendingPathComponent("authorized_keys"))
         try mac.start()
         let sshd = Process()
         sshd.executableURL = URL(fileURLWithPath: "/usr/sbin/sshd")
@@ -79,6 +79,43 @@ import XCTest
         try await eventually { screen.resets == 1 && screen.text.hasSuffix("history") }
         client.closeTerminal("t1")
         try await eventually { self.mac.closed.contains("t1") }
+        client.setActive(false)
+    }
+
+    func testTheQRCodesKeyWorksOnceThenThePhonesOwnKeyDoes() async throws {
+        let store = MemoryPairingStore(pairing(hosts: ["127.0.0.1"]))
+        let client = NoonClient(store: store)
+        client.setActive(true)
+        try await eventually { store.load()?.rekeyed == true }
+        let saved = try XCTUnwrap(store.load())
+        XCTAssertNotEqual(saved.key, key.rawRepresentation.base64EncodedString())
+        XCTAssertNil(saved.nextKey)
+        // The code's key is refused now; the phone's own gets back in.
+        do {
+            _ = try await SSHLink.connect(host: "127.0.0.1", port: port, user: NSUserName(), key: key, hostKey: saved.hostKey,
+                                          onData: { _ in }, onClose: { _ in })
+            XCTFail("the QR code's key still works")
+        } catch { XCTAssertEqual(error as? SSHLinkError, .refused) }
+        mac.dropAll()
+        try await eventually { client.status != .connected }
+        try await eventually(seconds: 8) { client.status == .connected }
+        client.setActive(false)
+    }
+
+    func testAPhoneThatMissedTheAnswerUsesItsNewKey() async throws {
+        // The Mac put the new key in place, but the phone never heard "rekeyed".
+        let next = Curve25519.Signing.PrivateKey()
+        var saved = pairing(hosts: ["127.0.0.1"])
+        saved.nextKey = next.rawRepresentation.base64EncodedString()
+        let line = try PhoneAuthorizedKeys.line(publicKey: SSHPublicKeyText.ed25519(next.publicKey.rawRepresentation),
+                                                phoneID: "kit123", socketPath: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"))
+        try PhoneAuthorizedKeys.add(line, phoneID: "kit123", to: folder.appendingPathComponent("authorized_keys"))
+        let store = MemoryPairingStore(saved)
+        let client = NoonClient(store: store)
+        client.setActive(true)
+        try await eventually { client.status == .connected }
+        XCTAssertEqual(store.load()?.key, next.rawRepresentation.base64EncodedString())
+        XCTAssertEqual(store.load()?.rekeyed, true)
         client.setActive(false)
     }
 
@@ -171,7 +208,8 @@ private final class StandInMac: @unchecked Sendable {
     var opened: [(id: String, cols: Int)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
 
-    init(path: String) { server = PhoneSocketServer(path: path) }
+    private let path: String, keys: URL
+    init(path: String, keys: URL) { self.path = path; self.keys = keys; server = PhoneSocketServer(path: path) }
 
     func start() throws {
         server.onConnect = { [weak self] connection in
@@ -191,7 +229,6 @@ private final class StandInMac: @unchecked Sendable {
     }
 
     private func receive(_ line: Data, on connection: PhoneSocketConnection) {
-        if line.starts(with: Data(PhoneProtocol.identityPrefix.utf8)) { return }
         guard let message = PhoneMessage.decode(line) else { return }
         switch message {
         case .hello:
@@ -206,6 +243,12 @@ private final class StandInMac: @unchecked Sendable {
             connection.send(PhoneMessage.output(id: id, data: data).encoded())
         case let .close(id):
             lock.withLock { closedStore.append(id) }
+        case let .rekey(key):
+            // As Noon does: the phone's own key replaces the code's.
+            if let line = try? PhoneAuthorizedKeys.line(publicKey: key, phoneID: "kit123", socketPath: path),
+               (try? PhoneAuthorizedKeys.add(line, phoneID: "kit123", to: keys)) != nil {
+                connection.send(PhoneMessage.rekeyed.encoded())
+            }
         default: break
         }
     }

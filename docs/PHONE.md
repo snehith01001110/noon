@@ -10,15 +10,16 @@ It isn't on the App Store or TestFlight yet. Build it from
 ## How it reaches the Mac
 
 ```text
-iPhone ──SSH (Tailscale or Wi-Fi)──> sshd ──forced command──> nc -U phone.sock
+iPhone ──SSH (Tailscale or Wi-Fi)──> sshd ──forced command──> nc -U phone-<id>.sock
                                                                     │
                     Noon.app: PhoneBridge ─ PhoneRelay ─ RuntimeClient ─ atlas-runtime
 ```
 
 - **No new port.** Noon opens no network port. The phone uses macOS's own SSH
-  server (Remote Login). The Mac app serves a Unix socket, `phone.sock`, in its
-  data folder (mode 0600 in the 0700 folder, peers of another user refused).
-  It serves the socket only while at least one phone is paired.
+  server (Remote Login). The Mac app serves one Unix socket for each paired
+  phone, `phone-<id>.sock`, in its data folder (mode 0600 in the 0700 folder,
+  peers of another user refused). It serves a phone's socket only while that
+  phone is paired.
 - **The Mac app relays, not the runtime.** The runtime takes one client at a
   time (PROTOCOL.md, "Connections"), and that client is the app. The app holds
   every computer's connection, so the phone also sees the tasks on SSH hosts.
@@ -26,13 +27,16 @@ iPhone ──SSH (Tailscale or Wi-Fi)──> sshd ──forced command──> nc
   `~/.ssh/authorized_keys`:
 
   ```text
-  restrict,command="(echo noon-phone <id>; exec /bin/cat -u) | exec /usr/bin/nc -U '<data>/phone.sock'" ssh-ed25519 AAAA… noon-iphone:<id>
+  restrict,command="/usr/bin/nc -U '<data>/phone-<id>.sock'" ssh-ed25519 AAAA… noon-iphone:<id>
   ```
 
   - `restrict` turns off forwarding, agent forwarding, X11 and terminals.
   - The forced command replaces whatever the phone asks to run.
-  - The command's first line names the phone, so the Mac knows which key
-    opened the channel. A name that isn't paired is refused.
+  - The socket a connection arrives on tells the Mac which phone's key
+    opened it. The command is one program with no shell syntax, so it
+    works whatever the user's login shell is (zsh, bash, fish).
+  - A Noon build lists and removes only lines that lead to its own data
+    folder. A Debug build with its own data never touches the app's phones.
 
   Noon edits only lines that end in its tag. It writes the file atomically
   (beside it, then renamed; through a symlink, beside its target), and keeps
@@ -51,15 +55,27 @@ iPhone ──SSH (Tailscale or Wi-Fi)──> sshd ──forced command──> nc
    - the key's 32-byte seed.
 2. The phone scans it, with its Camera app (the `noon` URL scheme opens Noon)
    or with the scanner in Noon. It keeps the pairing in its Keychain, on that
-   device only. The Mac doesn't keep the private key.
-3. When that phone first connects, the sheet says it's paired.
+   device only. The Mac doesn't keep the private key. If the phone is already
+   paired, a link asks before it replaces the pairing, and shows the Mac's
+   name and its SSH host key's fingerprint (`ssh-keygen -lf
+   /etc/ssh/ssh_host_ed25519_key.pub` prints the same one). A link can come
+   from anywhere, and a pairing for someone else's Mac would send them what
+   you type.
+3. **The code works once.** On its first connection the phone makes its own
+   Ed25519 key and sends its public half (`rekey`). The Mac puts it in place of
+   the code's key and answers `rekeyed`. Only then is the phone paired, and the
+   sheet says so. A key seen in the code, or in a copied link, no longer gets
+   in. If the phone doesn't hear the answer, it tries its new key next time.
+   A paired phone can't change its key again; pair it again to do that.
 
 A key no phone used is removed when the sheet closes, after 10 minutes, or at
 Noon's next start. **Remove** in Settings deletes the phone's line and closes
 its connections.
 
 Anyone who sees the QR code before the phone connects can pair with it, as
-with any SSH private key. The sheet says so.
+with any SSH private key. The sheet says so. **Copy Link** puts the link on
+this Mac's pasteboard only (not Universal Clipboard), marked concealed and
+transient so clipboard managers don't keep it.
 
 ## The protocol (version 1)
 
@@ -75,7 +91,10 @@ login shell's greeting, for example).
 | phone | `input` | `id`, base64 `data` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. |
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500). |
 | phone | `close` | `id` | Leaves the terminal. Its PTY returns to the Mac's size. |
+| phone | `rekey` | `key` | The phone's own `ssh-ed25519` public key, on its first connection. Refused once the phone is paired. |
+| phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
+| Mac | `rekeyed` | | The phone's own key replaced the code's. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
 | Mac | `output` | `id`, base64 `data` | What the terminal printed, at most 256 KiB a message. |
 | Mac | `ended` | `id`, optional `message` | The task ended, or its computer can't be reached. |
@@ -94,6 +113,9 @@ As with tmux's newest client, the phone sets the size while it has a task open:
   task sends no size of its own, then the PTY is resized to the phone's.
 - `close`, the task ending, or the connection closing releases the hold. When
   no phone holds it, the Mac's view sends its own size again.
+- A connection that goes quiet for 30 s (the phone left coverage, or iOS
+  suspended it) is closed, and so is an older connection of a phone that
+  connects again, so a lost phone doesn't keep the size.
 - Holds are counted, so two phones on one task release it only when both leave.
 
 The phone's emulator doesn't answer terminal queries while it replays output.

@@ -1,3 +1,4 @@
+import CryptoKit
 import NoonPhoneKit
 import SwiftUI
 
@@ -7,6 +8,7 @@ import SwiftUI
 @main
 struct NoonPhoneApp: App {
     @State private var client = NoonClient()
+    @State private var offered: PhonePairing?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -15,14 +17,41 @@ struct NoonPhoneApp: App {
                 .environment(client)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
-                // The system camera opens the Mac's QR code here.
+                // The system camera opens the Mac's QR code here. A link can come from
+                // anywhere, so one that would replace this phone's pairing asks first.
                 .onOpenURL { url in
-                    if let pairing = PhonePairing(url: url) { client.pair(pairing) }
+                    guard let pairing = PhonePairing(url: url) else { return }
+                    if client.pairing == nil { client.pair(pairing) } else { offered = pairing }
+                }
+                .alert("Pair with \(offered?.mac ?? "another Mac")?", isPresented: Binding(
+                    get: { offered != nil }, set: { if !$0 { offered = nil } })) {
+                    Button("Pair", role: .destructive) { if let offered { client.pair(offered) }; offered = nil }
+                    Button("Cancel", role: .cancel) { offered = nil }
+                } message: {
+                    Text(Self.replaceMessage(current: client.pairing, offered: offered))
                 }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             client.setActive(phase == .active)
         }
+    }
+}
+
+extension NoonPhoneApp {
+    static func replaceMessage(current: PhonePairing?, offered: PhonePairing?) -> String {
+        guard let offered else { return "" }
+        let user = "\(offered.user) on \(offered.mac)"
+        let now = current.map { "This phone is paired with \($0.mac) now; that pairing will be forgotten. " } ?? ""
+        return now + "Only continue if you just chose Pair iPhone in Noon’s Settings on that Mac. "
+            + "Anything you type in its tasks goes to \(user).\n\nIts key: \(fingerprint(offered.hostKey))"
+    }
+
+    /// OpenSSH's form, as `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints it.
+    static func fingerprint(_ hostKey: String) -> String {
+        let parts = hostKey.split(separator: " ")
+        guard parts.count >= 2, let blob = Data(base64Encoded: String(parts[1])) else { return hostKey }
+        let digest = Data(SHA256.hash(data: blob)).base64EncodedString().replacingOccurrences(of: "=", with: "")
+        return "SHA256:" + digest
     }
 }
 

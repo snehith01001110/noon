@@ -10,7 +10,10 @@ public final class PhoneSocketServer: @unchecked Sendable {
     private let queue: DispatchQueue
     private var descriptor: Int32 = -1
     private var source: DispatchSourceRead?
-    private var nextID = 0
+    /// Connection IDs are unique across every server in the process (one per phone).
+    private static let idLock = NSLock()
+    nonisolated(unsafe) private static var lastID = 0
+    static func nextConnectionID() -> Int { idLock.withLock { lastID += 1; return lastID } }
     /// Called on the server's queue for each accepted connection.
     public var onConnect: @Sendable (PhoneSocketConnection) -> Void = { _ in }
 
@@ -79,8 +82,7 @@ public final class PhoneSocketServer: @unchecked Sendable {
             Self.setNonBlocking(fd)
             var one: Int32 = 1
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-            nextID += 1
-            onConnect(PhoneSocketConnection(id: nextID, descriptor: fd, queue: queue))
+            onConnect(PhoneSocketConnection(id: Self.nextConnectionID(), descriptor: fd, queue: queue))
         }
     }
 
@@ -171,16 +173,28 @@ public final class PhoneSocketConnection: @unchecked Sendable {
         guard !closed else { return }
         closed = true
         outgoing = Data()
-        if let writer { if !writerRunning { writer.resume() }; writer.cancel() }
-        // The descriptor closes once both sources let go of it.
-        if let reader {
-            let fd = descriptor
-            reader.setCancelHandler { Darwin.close(fd) }
-            reader.cancel()
+        // libdispatch needs the descriptor open until every source on it has finished
+        // cancelling: it closes after the last cancel handler, so its number can't be
+        // reused by a new connection while an old source is still registered.
+        let fd = descriptor
+        let sources: [DispatchSourceProtocol] = [reader, writer].compactMap { $0 }
+        if sources.isEmpty {
+            Darwin.close(fd)
         } else {
-            Darwin.close(descriptor)
+            let remaining = CancelCount(sources.count)
+            for source in sources { source.setCancelHandler { if remaining.done() { Darwin.close(fd) } } }
+            if let writer, !writerRunning { writer.resume() }
+            for source in sources { source.cancel() }
         }
         reader = nil; writer = nil
         onClose()
     }
+}
+
+/// Counts cancel handlers down to the last one.
+private final class CancelCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var left: Int
+    init(_ count: Int) { left = count }
+    func done() -> Bool { lock.withLock { left -= 1; return left == 0 } }
 }

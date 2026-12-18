@@ -38,14 +38,18 @@ public protocol PhoneTerminalLink: Sendable {
     /// Whether the task can still print (preparing, running or stopping).
     func phoneTaskIsActive(_ sessionID: String) -> Bool
     func phoneIsPaired(_ phoneID: String) -> Bool
-    func phoneDidConnect(phoneID: String, device: String)
+    /// A phone said hello on `connectionID`; older connections of the same phone are stale.
+    func phoneDidConnect(phoneID: String, device: String, connectionID: Int)
+    /// A newly paired phone's own key replaces the QR code's; nil when done, else why not.
+    func phoneRekey(phoneID: String, publicKey: String) -> String?
     func phoneHoldSize(_ sessionID: String)
     func phoneReleaseSize(_ sessionID: String)
 }
 
 @MainActor public final class PhoneRelay {
     public let connectionID: Int
-    public private(set) var phoneID: String?
+    /// The phone whose socket this connection came in on.
+    public let phoneID: String
     private weak var host: (any PhoneRelayHost)?
     private let send: @Sendable (Data) -> Void
     private let close: @Sendable () -> Void
@@ -54,39 +58,35 @@ public protocol PhoneTerminalLink: Sendable {
     private var terminals: [String: Task<Void, Never>] = [:]
     private var inputTail: Task<Void, Never>?
     private var stopped = false
+    /// When the phone last sent anything (it pings every 10 s).
+    public private(set) var lastHeard = ContinuousClock.now
     /// A waited poll answered sooner than this with nothing new is followed by a pause.
     static let emptyPollPause: Duration = .milliseconds(100)
 
-    public init(connectionID: Int, host: any PhoneRelayHost, send: @escaping @Sendable (Data) -> Void,
+    public init(connectionID: Int, phoneID: String, host: any PhoneRelayHost, send: @escaping @Sendable (Data) -> Void,
                 close: @escaping @Sendable () -> Void) {
-        self.connectionID = connectionID; self.host = host; self.send = send; self.close = close
+        self.connectionID = connectionID; self.phoneID = phoneID; self.host = host; self.send = send; self.close = close
     }
 
     public var openTerminals: [String] { terminals.keys.sorted() }
 
     public func receive(_ line: Data) {
         guard !stopped, let host else { return }
-        // The forced command's first line names the phone whose key opened the channel.
-        guard let phoneID else {
-            let text = String(decoding: line, as: UTF8.self)
-            let id = text.hasPrefix(PhoneProtocol.identityPrefix) ? String(text.dropFirst(PhoneProtocol.identityPrefix.count)) : ""
-            guard PhoneAuthorizedKeys.isValidID(id), host.phoneIsPaired(id) else {
-                refuse("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.")
-                return
-            }
-            self.phoneID = id
-            return
-        }
+        lastHeard = .now
         guard let message = PhoneMessage.decode(line) else { return }
         if !greeted {
             guard case let .hello(version, device) = message else { return }
+            guard host.phoneIsPaired(phoneID) else {
+                refuse("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.")
+                return
+            }
             guard version == PhoneProtocol.version else {
                 refuse(version > PhoneProtocol.version ? "Update Noon on this Mac to use this phone app."
                                                        : "Update Noon on your iPhone to use it with this Mac.")
                 return
             }
             greeted = true
-            host.phoneDidConnect(phoneID: phoneID, device: String(device.prefix(64)))
+            host.phoneDidConnect(phoneID: phoneID, device: String(device.prefix(64)), connectionID: connectionID)
             send(PhoneMessage.welcome(version: PhoneProtocol.version, mac: host.phoneMacName).encoded())
             refreshTasks()
             return
@@ -99,6 +99,9 @@ public protocol PhoneTerminalLink: Sendable {
             let size = Self.clamp(cols, rows)
             Task { try? await link.resize(columns: size.columns, rows: size.rows) }
         case let .close(id): closeTerminal(id)
+        case let .rekey(key):
+            if let problem = host.phoneRekey(phoneID: phoneID, publicKey: key) { refuse(problem) }
+            else { send(PhoneMessage.rekeyed.encoded()) }
         default: break
         }
     }

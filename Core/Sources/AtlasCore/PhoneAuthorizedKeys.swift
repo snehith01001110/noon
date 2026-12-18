@@ -16,9 +16,16 @@ public enum PhoneAuthorizedKeys {
         home.appendingPathComponent(".ssh", isDirectory: true).appendingPathComponent("authorized_keys")
     }
 
+    /// Each phone's socket: which socket a connection arrives on says which phone's
+    /// key opened it, so the forced command is one plain program, whatever the
+    /// user's login shell is.
+    public static func socketPath(folder: String, phoneID: String) -> String {
+        (folder.hasSuffix("/") ? folder : folder + "/") + "phone-\(phoneID).sock"
+    }
+
     /// `restrict` turns off forwarding, agents and terminals; the forced command
-    /// replaces whatever the phone asks to run. Its first line names the phone, so the
-    /// Mac knows which key opened the channel; then the phone's bytes follow as they come.
+    /// replaces whatever the phone asks to run, and joins the channel to the phone's
+    /// own socket. It ends when that socket closes (Noon quit, the phone removed).
     public static func line(publicKey: String, phoneID: String, socketPath: String) throws -> String {
         guard isValidID(phoneID) else { throw Failure("That phone's name in Noon isn't valid.") }
         guard !socketPath.isEmpty, !socketPath.contains(where: { "'\"\\\n\r$`".contains($0) }) else {
@@ -26,8 +33,7 @@ public enum PhoneAuthorizedKeys {
         }
         let parts = publicKey.split(separator: " ")
         guard parts.count >= 2, parts[0] == "ssh-ed25519" else { throw Failure("The phone's key isn't an Ed25519 key.") }
-        let command = "(echo \(PhoneProtocol.identityPrefix)\(phoneID); exec /bin/cat -u) | exec /usr/bin/nc -U '\(socketPath)'"
-        return "restrict,command=\"\(command)\" \(parts[0]) \(parts[1]) \(PhoneProtocol.keyTag)\(phoneID)"
+        return "restrict,command=\"/usr/bin/nc -U '\(socketPath)'\" \(parts[0]) \(parts[1]) \(PhoneProtocol.keyTag)\(phoneID)"
     }
 
     /// Letters and digits, 6 to 32 of them.
@@ -35,9 +41,14 @@ public enum PhoneAuthorizedKeys {
         (6...32).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
-    /// The phones the file holds a line for, in its order.
-    public static func phoneIDs(in file: URL) throws -> [String] {
-        try read(file).lines.compactMap(tag(of:))
+    /// The phones the file holds a line for, in its order; with `socketFolder`, only
+    /// lines that lead to a socket there (one Noon build's, not another's).
+    public static func phoneIDs(in file: URL, socketFolder: String? = nil) throws -> [String] {
+        try read(file).lines.compactMap { line in
+            guard let id = tag(of: line) else { return nil }
+            if let socketFolder, !line.contains("'\(socketPath(folder: socketFolder, phoneID: id))'") { return nil }
+            return id
+        }
     }
 
     /// Adds `line`, replacing any line the same phone had.
