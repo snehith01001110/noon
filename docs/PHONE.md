@@ -7,6 +7,11 @@ Tailscale let you. It's the user's request of December 17, 2026 (PH1–PH5).
 It isn't on the App Store or TestFlight yet. Build it from
 `noon-phone/NoonPhone.xcodeproj` (below).
 
+This page describes the SSH transport on `main` today. The
+[phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md) replaces it, so that the
+phone reaches the Mac from any network with nothing else installed: no
+Tailscale and no Remote Login.
+
 ## How it reaches the Mac
 
 ```text
