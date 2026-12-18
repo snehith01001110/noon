@@ -31,7 +31,26 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 17, 2026)
+## State (December 18, 2026)
+
+- **Noon 0.6.0 / build 11 / RC22, paused at the user's word** (the user's
+  instruction, December 18: "push as a new release"; then "pause this and
+  continue later"): prep `4f18d5d0` on `main` (version, release notes in
+  RELEASE_USER_GUIDE.md, Settings → iPhone says the iPhone app is built
+  from source; one fresh review, no findings). Candidate built from it:
+  `build/RC22/Noon-0.6.0-arm64-signed-4f18d5d.zip`, `candidate.sh` exit 0,
+  upgrade probe from 20 older runtimes (0.5.1's added) exit 0, embedded
+  checks exit 0 after `container system start` (the first run failed only
+  because the container services were stopped). **To resume** (worktree
+  `~/Developer/atlas-rc22` at `4f18d5d0`): `container system start`; the
+  full regression (`scripts/release/verify-run.sh --rc 22 --source
+  ~/Developer/atlas-rc22`) beside the Linux tier
+  (`build/RC22/linux-conditions.txt` has the conditions); the soak;
+  `notarize.sh`; `make-appcast.sh`; publish v0.6.0 in noon-releases as
+  the latest; site (version and checksum in `index.html` and
+  `tools/homebrew-noon`) and the tap. Both gate runs were stopped part way
+  and must run again from the start. Not decided: mentioning the iPhone
+  app on the site or in noon-releases (it isn't installable by others).
 
 - **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
   [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,
