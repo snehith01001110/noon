@@ -570,6 +570,29 @@ without hooks can report process exits, but not response completion or input.
   host's helper stops (15 minutes after Noon left, with no task running).
   At most 16 run at once.
 
+## Noon for iPhone
+
+Noon for iPhone shows the tasks Noon has open. Open one to watch its terminal
+live and type to its agent. It reaches your Mac over SSH, so nothing else
+listens on your network.
+
+- **Pair:** on the Mac, turn on Remote Login (System Settings → General →
+  Sharing). Then choose Noon → Settings → iPhone → **Pair iPhone…** and scan
+  the code with the iPhone's camera, or in Noon for iPhone. The code lets one
+  phone in and works for 10 minutes. Anyone who sees it can pair, so don't
+  share it.
+- **Away from your Mac's network:** turn on Tailscale on both. The code
+  includes the Mac's Tailscale address.
+- **What a paired phone can do:** see your tasks, read their terminals and
+  type to their agents, as you can at the Mac. Its key can do nothing else
+  over SSH: Noon gives it a line in `~/.ssh/authorized_keys` that runs only
+  the connection to Noon. Settings → iPhone → **Remove** deletes that line.
+- **Size:** while your phone has a task open, the task's terminal takes the
+  phone's size, and the Mac shows it at that size. Leaving the task on the
+  phone gives it back the Mac's size.
+- Noon must be open on the Mac and the Mac awake. The phone says when it
+  can't reach Noon, and connects again on its own.
+
 ## Reviewing and merging
 
 1. Open the task's **Changes** tab. It reads like `git status` for the
@@ -929,6 +952,9 @@ and what it says when a map is partial.
   title it gives its conversation, which it sets on Noon's terminal (as any
   terminal app shows on its tab) and Noon shows on the task's row. Nothing
   else of its prompts or conversation is read.
+- **Noon for iPhone:** a paired phone reads your task list and the terminals
+  you open on it, over SSH from the phone to this Mac. Nothing goes through a
+  server of Noon's.
 - **What agents send:** Noon starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings

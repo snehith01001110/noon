@@ -32,7 +32,10 @@ and installed copies update through Noon → Check for Updates….
 - the hooks and the read-only MCP server Noon gives the agents it runs;
 - workspace creation, cleanup and merge, and anything that could delete or
   expose work Noon was told to keep;
-- the update feed and its signature checks.
+- the update feed and its signature checks;
+- Noon for iPhone: its pairing, the `authorized_keys` lines and forced
+  command Noon writes, the phone socket, and the iPhone app
+  ([docs/PHONE.md](docs/PHONE.md)).
 
 Out of scope:
 

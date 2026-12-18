@@ -285,6 +285,19 @@ sleep/wake, reconnect, takeover, tampering and explicit Stop. The terminal
 unit test uses an actual PTY without creating a window. Hands-on host UI
 acceptance remains the user's after SH5.
 
+## Noon for iPhone (PH1–PH4)
+
+A paired iPhone sees the Agents list's tasks and relays one task's terminal.
+It connects over SSH to macOS's own server; its key's forced command joins the
+channel to `phone.sock` in the data folder. The app serves that socket
+(`PhoneBridge`, Core's `PhoneSocketServer`) only while a phone is paired.
+Each connection gets a `PhoneRelay`, which makes the same `session.output`,
+`session.input` and `session.resize` requests as the app's terminal views,
+through the task's own `RuntimeClient`. The runtime is unchanged and still
+takes one client. While a phone has a task open, `TerminalRegistry.holdSize`
+keeps the Mac's view from sending sizes, and the PTY takes the phone's.
+[PHONE.md](PHONE.md) has the pairing, the protocol and the checks.
+
 ## Workspaces
 
 Every task gets an ISO worktree created by a separate worker under the

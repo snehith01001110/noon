@@ -1626,6 +1626,27 @@ and on 14 a pane divider shows no resize cursor; both are expected.
   for Updates… on this Mac finds it or says Noon is up to date.
 
 
+## Noon for iPhone — manual acceptance pending
+
+- [ ] With Remote Login off, Settings → iPhone says so and opens Sharing settings.
+- [ ] Pair iPhone… shows a code. Scanning it with the iPhone's Camera app opens
+  Noon and pairs, and the sheet says the phone is paired. Scanning it in Noon's
+  own scanner pairs too.
+- [ ] Close a code's sheet without scanning: its line is gone from
+  `~/.ssh/authorized_keys`, and nothing else in the file changed.
+- [ ] On the Mac's Wi-Fi, the task list matches the Agents list and updates
+  within a second or two (start a task, let one finish, answer one).
+- [ ] Open a running Claude Code task: its screen redraws at the phone's width,
+  typing reaches the agent, and esc, ctrl-C and the arrows work from the bar
+  above the keyboard. Answer an approval from the phone.
+- [ ] While the phone has the task open, the Mac's terminal shows the phone's
+  size. Leaving the task on the phone returns the Mac's size.
+- [ ] On cellular with Tailscale on both, the phone connects through the
+  Tailscale address. Switch networks; it comes back on its own.
+- [ ] Quit Noon on the Mac: the phone says Noon isn't open. Reopen Noon: it reconnects.
+- [ ] Remove the phone in Settings: it's disconnected and can't connect again
+  until it pairs again.
+
 ## Hosts over SSH — manual acceptance pending
 
 - [ ] Connect with a passphrase-protected key and a new host's fingerprint question;
