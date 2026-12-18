@@ -582,8 +582,8 @@ or turning on, on either device.
   used, anyone who sees it can pair, so don't share it. If your phone is
   already paired, a pairing link asks before it replaces that pairing.
 - **How it connects:** both the Mac (while a phone is paired and Noon is
-  open) and the phone (while the app is connected) stay connected to a
-  relay, which is how they find each other. The traffic then goes directly
+  open) and the phone (while the app is open, connected or trying to) stay
+  connected to a relay, which is how they find each other. The traffic then goes directly
   when the phone can reach the Mac (the same Wi-Fi, for example), otherwise
   through the relay, which passes encrypted traffic it can't read.
   Settings → iPhone → Relay shows which relay and whether the Mac reaches
@@ -964,11 +964,11 @@ and what it says when a map is partial.
   else of its prompts or conversation is read.
 - **Noon for iPhone:** a paired phone reads your task list and the terminals
   you open on it, and types to their agents. The Mac (while a phone is
-  paired and Noon is open) and the phone (while the app is connected) both
-  stay connected to a relay (Settings → iPhone → Relay: your own, or Noon's
-  default, for now n0's public relays), even when their traffic goes
-  directly; choosing the default relay at pairing also contacts each of
-  n0's relays once to find the nearest. The connection is encrypted end to
+  paired and Noon is open) and the phone (while the app is open, connected
+  or trying to) both stay connected to a relay (Settings → iPhone → Relay:
+  your own, or Noon's default, for now n0's public relays), even when their
+  traffic goes directly; choosing the default relay (at pairing, or with
+  Change…) also contacts each of n0's relays once to find the nearest. The connection is encrypted end to
   end, so a relay passes traffic it can't read, but it sees both devices'
   IP addresses, their device keys (which stay the same, so it can tell
   later connections are theirs) and when they connect.
