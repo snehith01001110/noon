@@ -224,3 +224,43 @@ final class PhoneGatewayTests: XCTestCase {
         XCTAssertNil(PhoneGateway.event(from: Data("not json".utf8)))
     }
 }
+
+// PH8: picking the relay to pin, against a stand-in gateway.
+final class PhoneGatewayPickTests: XCTestCase {
+    private func stub(_ body: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("noon-pick-\(UUID().uuidString)")
+        try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
+    }
+
+    func testItReturnsTheRelayTheGatewayPicked() async throws {
+        let gateway = try stub(#"[ "$1" = --pick-relay ] && [ "$3" = https://a.example/ ] || exit 9; echo '{"type":"relay","url":"https://a.example/"}'"#)
+        defer { try? FileManager.default.removeItem(at: gateway) }
+        let url = try await PhoneGateway.pickRelay(executable: gateway, candidates: ["https://a.example/", "https://b.example/"])
+        XCTAssertEqual(url, "https://a.example/")
+    }
+
+    func testItSaysWhyWhenNoneAnswered() async throws {
+        let gateway = try stub(#"echo "noon-phone-gateway: none of the relays answered" >&2; exit 1"#)
+        defer { try? FileManager.default.removeItem(at: gateway) }
+        do {
+            _ = try await PhoneGateway.pickRelay(executable: gateway)
+            XCTFail("it picked something")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "No relay answered: none of the relays answered.")
+        }
+    }
+
+    func testAGatewayThatHangsIsStopped() async throws {
+        let gateway = try stub("exec sleep 30")
+        defer { try? FileManager.default.removeItem(at: gateway) }
+        let started = Date()
+        await XCTAssertThrowsErrorAsync(try await PhoneGateway.pickRelay(executable: gateway, timeout: 1))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
+    }
+}
+
+private func XCTAssertThrowsErrorAsync<T>(_ body: @autoclosure () async throws -> T, file: StaticString = #filePath, line: UInt = #line) async {
+    do { _ = try await body(); XCTFail("no error", file: file, line: line) } catch {}
+}

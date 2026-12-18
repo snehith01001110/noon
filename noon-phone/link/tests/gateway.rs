@@ -661,3 +661,29 @@ async fn the_apps_last_words_arrive_while_the_phone_keeps_sending() {
         typing.abort();
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pick_relay_names_a_relay_that_answers() {
+    // PH8: the Mac pins the nearest relay once. A dead candidate is passed
+    // over; nothing here touches the internet.
+    let (relay, root, _server) = common::local_relay().await.unwrap();
+    let dir = std::env::temp_dir().join(format!("noon-gw-pick-{}", rand::random::<u32>()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root_file = dir.join("relay-root.der");
+    std::fs::write(&root_file, &root).unwrap();
+    let output = timeout(
+        Duration::from_secs(30),
+        Command::new(env!("CARGO_BIN_EXE_noon-phone-gateway"))
+            .args(["--pick-relay", "--relay", "https://127.0.0.1:9/"])
+            .args(["--relay", &relay.to_string()])
+            .args(["--relay-root", root_file.to_str().unwrap()])
+            .output(),
+    )
+    .await
+    .expect("done in time")
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(output.status.success(), "{output:?}");
+    let line: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(line, json!({"type": "relay", "url": relay.to_string()}));
+}

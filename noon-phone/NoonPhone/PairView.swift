@@ -63,6 +63,7 @@ struct PairView: View {
     }
 
     private func accept(_ text: String) {
+        if PhoneLinkPairing(text: text) != nil { problem = NoonPhoneApp.newerCode; return }
         guard let pairing = PhonePairing(text: text) else { problem = "That isn’t a Noon pairing code."; return }
         client.pair(pairing)
     }

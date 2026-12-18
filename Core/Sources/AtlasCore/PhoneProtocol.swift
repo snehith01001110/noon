@@ -69,8 +69,11 @@ public enum PhoneMessage: Equatable, Sendable {
     case error(message: String)
     /// Sent every few seconds by each side, so a dead link is noticed on both.
     case ping
+    /// PH8: the Mac's relay changed (Settings → iPhone → Relay). The phone dials
+    /// this relay from now on.
+    case relay(url: String)
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, key }
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, key, url }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
@@ -92,6 +95,7 @@ public enum PhoneMessage: Equatable, Sendable {
             if let message { object["message"] = message }
         case let .error(message): object = ["type": "error", "message": message]
         case .ping: object = ["type": "ping"]
+        case let .relay(url): object = ["type": "relay", "url": url]
         }
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         line.append(0x0a)
@@ -133,6 +137,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case "ended": return string(.id).map { .ended(id: $0, message: string(.message)) }
         case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.")
         case "ping": return .ping
+        case "relay": return string(.url).map { .relay(url: $0) }
         default: return nil
         }
     }
@@ -208,5 +213,80 @@ public struct PhonePairing: Codable, Equatable, Sendable {
     public init?(text: String) {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         self.init(url: url)
+    }
+}
+
+/// PH8: what a version-3 QR code carries (docs/PHONE_ANYWHERE_SPRINT.md, "Pairing,
+/// version 3"). No private key: the phone makes its own when it scans, dials the Mac by
+/// its endpoint ID and presents `secret` first; the Mac's gateway spends it once.
+public struct PhoneLinkPairing: Codable, Equatable, Sendable {
+    public static let version = 3
+    public let v: Int
+    /// Which paired phone this is on the Mac (it names the phone's socket there).
+    public let id: String
+    /// The Mac's name, as the phone shows it.
+    public let mac: String
+    /// The Mac's endpoint ID: its public key, 64 hex characters. The phone talks only
+    /// to the holder of its private half.
+    public let endpoint: String
+    /// The one relay the Mac keeps a connection to.
+    public let relay: String?
+    /// The Mac's addresses on its own networks: hints for a direct path.
+    public let addrs: [String]
+    /// 32 random bytes, base64: good once, for 10 minutes.
+    public let secret: String
+
+    public init(id: String, mac: String, endpoint: String, relay: String?, addrs: [String], secret: Data) {
+        self.v = Self.version; self.id = id; self.mac = mac; self.endpoint = endpoint; self.relay = relay
+        self.addrs = addrs; self.secret = secret.base64EncodedString()
+    }
+
+    /// `noon://pair#<base64url JSON>`, as version 2's: the system camera opens it in
+    /// Noon for iPhone.
+    public var url: URL {
+        let json = (try? JSONEncoder().encode(self)) ?? Data()
+        let encoded = json.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return URL(string: "\(PhonePairing.scheme)://pair#\(encoded)")!
+    }
+
+    /// The version a pairing link says it is: 2 for an SSH-era link (it has no `v`),
+    /// nil for anything that isn't a Noon pairing link.
+    public static func version(of url: URL) -> Int? {
+        guard let object = json(url) else { return nil }
+        return (object["v"] as? NSNumber)?.intValue ?? 2
+    }
+
+    public init?(url: URL) {
+        guard let object = Self.json(url), (object["v"] as? NSNumber)?.intValue == Self.version,
+              let data = try? JSONSerialization.data(withJSONObject: object),
+              let decoded = try? JSONDecoder().decode(PhoneLinkPairing.self, from: data),
+              Self.validPhoneID(decoded.id), Self.validEndpoint(decoded.endpoint),
+              Data(base64Encoded: decoded.secret)?.count == 32,
+              decoded.relay.map({ URL(string: $0)?.scheme == "https" || URL(string: $0)?.scheme == "http" }) ?? true
+        else { return nil }
+        self = decoded
+    }
+
+    public init?(text: String) {
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        self.init(url: url)
+    }
+
+    /// The gateway's rule (noon-phone/link/src/gateway.rs): 1–32 lowercase letters and digits.
+    public static func validPhoneID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 32 && id.utf8.allSatisfy { (0x61...0x7a).contains($0) || (0x30...0x39).contains($0) }
+    }
+
+    static func validEndpoint(_ id: String) -> Bool {
+        id.utf8.count == 64 && id.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
+    }
+
+    private static func json(_ url: URL) -> [String: Any]? {
+        guard url.scheme == PhonePairing.scheme, url.host == "pair", let fragment = url.fragment, !fragment.isEmpty else { return nil }
+        var base64 = fragment.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64.append("=") }
+        guard let data = Data(base64Encoded: base64) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 }

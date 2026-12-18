@@ -12,20 +12,38 @@ use iroh_relay::server::{
 
 /// Starts a relay on 127.0.0.1. Returns its URL, its certificate (DER) and
 /// the server, which stops when dropped.
+#[allow(dead_code)]
 pub async fn local_relay() -> Result<(RelayUrl, Vec<u8>, Server)> {
+    let (mut relays, root) = local_relays(1).await?;
+    let (url, server) = relays.remove(0);
+    Ok((url, root, server))
+}
+
+/// Starts `count` relays on 127.0.0.1 sharing one certificate (DER, returned
+/// beside them), so one root trusts them all.
+pub async fn local_relays(count: usize) -> Result<(Vec<(RelayUrl, Server)>, Vec<u8>)> {
     let (certs, server_config) = self_signed_tls_certs_and_config();
-    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let tls = TlsConfig::from_https_listener(listener, CertConfig::Manual { server_config })?;
-    let url = format!("https://{}", tls.https_bind_addr);
-    let mut relay = RelayConfig::new((Ipv4Addr::LOCALHOST, 0));
-    relay.tls = Some(tls);
-    relay.access = std::sync::Arc::new(AllowAll);
-    relay.relay_urls = Some(RelayUrls::new([url.parse()?])?);
-    let mut config = ServerConfig::default();
-    config.relay = Some(relay);
-    let server = Server::spawn(config).await?;
-    let url: RelayUrl = format!("https://{}", server.https_addr().context("https")?).parse()?;
-    Ok((url, certs[0].to_vec(), server))
+    let mut relays = Vec::new();
+    for _ in 0..count {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let tls = TlsConfig::from_https_listener(
+            listener,
+            CertConfig::Manual {
+                server_config: server_config.clone(),
+            },
+        )?;
+        let url = format!("https://{}", tls.https_bind_addr);
+        let mut relay = RelayConfig::new((Ipv4Addr::LOCALHOST, 0));
+        relay.tls = Some(tls);
+        relay.access = std::sync::Arc::new(AllowAll);
+        relay.relay_urls = Some(RelayUrls::new([url.parse()?])?);
+        let mut config = ServerConfig::default();
+        config.relay = Some(relay);
+        let server = Server::spawn(config).await?;
+        let url: RelayUrl = format!("https://{}", server.https_addr().context("https")?).parse()?;
+        relays.push((url, server));
+    }
+    Ok((relays, certs[0].to_vec()))
 }
 
 /// One of n0's public relays (for development and testing only), for the

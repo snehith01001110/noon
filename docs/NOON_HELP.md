@@ -573,21 +573,26 @@ without hooks can report process exits, but not response completion or input.
 ## Noon for iPhone
 
 Noon for iPhone shows the tasks Noon has open. Open one to watch its terminal
-live and type to its agent. It reaches your Mac over SSH, so nothing else
-listens on your network.
+live and type to its agent, from any network. Nothing else needs installing
+or turning on, on either device.
 
-- **Pair:** on the Mac, turn on Remote Login (System Settings → General →
-  Sharing). Then choose Noon → Settings → iPhone → **Pair iPhone…** and scan
-  the code with the iPhone's camera, or in Noon for iPhone. The code works
-  once, for 10 minutes: your iPhone then makes its own key. Until then anyone
-  who sees it can pair, so don't share it. If your phone is already paired, a
-  pairing link asks before it replaces that pairing.
-- **Away from your Mac's network:** turn on Tailscale on both. The code
-  includes the Mac's Tailscale address.
+- **Pair:** choose Noon → Settings → iPhone → **Pair iPhone…** and scan the
+  code with the iPhone's camera, or in Noon for iPhone. The code works once,
+  for 10 minutes, and carries no key: your iPhone makes its own. Until it's
+  used, anyone who sees it can pair, so don't share it. If your phone is
+  already paired, a pairing link asks before it replaces that pairing.
+- **How it connects:** directly when the phone can reach the Mac (the same
+  Wi-Fi, for example), otherwise through a relay, which passes encrypted
+  traffic it can't read. Settings → iPhone → Relay shows which relay and
+  whether the Mac reaches it. **Change…** takes your own relay (run one with
+  `iroh-relay`) or goes back to Noon's default; phones connected at that
+  moment follow, and any other paired phone must pair again.
 - **What a paired phone can do:** see your tasks, read their terminals and
-  type to their agents, as you can at the Mac. Its key can do nothing else
-  over SSH: Noon gives it a line in `~/.ssh/authorized_keys` that runs only
-  the connection to Noon. Settings → iPhone → **Remove** deletes that line.
+  type to their agents, as you can at the Mac. Settings → iPhone →
+  **Remove** disconnects it, and it can't connect again unless it pairs
+  again.
+- **A phone paired over SSH by an earlier Noon** still connects that way;
+  Settings says so. Remove it and pair it again.
 - **Size:** while your phone has a task open, the task's terminal takes the
   phone's size, and the Mac shows it at that size. Leaving the task on the
   phone gives it back the Mac's size.

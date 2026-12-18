@@ -268,16 +268,20 @@ review. They merge in order.
 - **PH8, pairing v3 and the Mac's settings.**
   - Settings → iPhone works without Remote Login: the QR code, the list of
     paired phones, Remove.
-  - The link format is version 3, and the phone refuses version 2 links with
-    words saying to pair again.
+  - The link format is version 3. The phone gains it in PH9 (until then it
+    says a version 3 code needs a newer Noon for iPhone), so refusing
+    version 2 links moved there.
   - The Relay row. Changing it tells connected phones and marks the
     others as needing to pair again.
-  - Renders: `settings-iphone`, `iphone-pair`, `iphone-paired`.
+  - Renders: `settings-iphone`, `iphone-relay`, `iphone-preparing`,
+    `iphone-pair`, `iphone-paired`.
 - **PH9, the phone's transport.**
   - NoonClient over NoonLink: dial by key, reconnect with backoff, replay
     the open terminal, and say why it can't connect. Keychain holds the
     phone's key, on this device only.
   - The XCFramework script and its Xcode build step.
+  - Pairing version 3 on the phone; a version 2 link is refused with words
+    saying to pair again.
   - `NSLocalNetworkUsageDescription` in the app's Info.plist, for direct
     paths on the home network (the simulator doesn't ask; PH6's review).
   - Checks: NoonPhoneKit tests on macOS through a local relay, the iOS

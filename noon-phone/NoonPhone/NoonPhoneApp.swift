@@ -9,6 +9,7 @@ import SwiftUI
 struct NoonPhoneApp: App {
     @State private var client = NoonClient()
     @State private var offered: PhonePairing?
+    @State private var newer = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -20,6 +21,7 @@ struct NoonPhoneApp: App {
                 // The system camera opens the Mac's QR code here. A link can come from
                 // anywhere, so one that would replace this phone's pairing asks first.
                 .onOpenURL { url in
+                    if PhoneLinkPairing(url: url) != nil { newer = true; return }
                     guard let pairing = PhonePairing(url: url) else { return }
                     if client.pairing == nil { client.pair(pairing) } else { offered = pairing }
                 }
@@ -30,6 +32,11 @@ struct NoonPhoneApp: App {
                 } message: {
                     Text(Self.replaceMessage(current: client.pairing, offered: offered))
                 }
+                .alert("This code needs a newer Noon for iPhone", isPresented: $newer) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(Self.newerCode)
+                }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             client.setActive(phase == .active)
@@ -38,6 +45,9 @@ struct NoonPhoneApp: App {
 }
 
 extension NoonPhoneApp {
+    /// PH8: the Mac shows version 3 codes (iroh); this app pairs over SSH until PH9.
+    static let newerCode = "Noon on your Mac now pairs without Remote Login. Build Noon for iPhone from Noon’s latest source to pair with this code."
+
     static func replaceMessage(current: PhonePairing?, offered: PhonePairing?) -> String {
         guard let offered else { return "" }
         let user = "\(offered.user) on \(offered.mac)"

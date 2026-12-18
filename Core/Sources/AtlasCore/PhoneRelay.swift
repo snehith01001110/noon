@@ -117,6 +117,9 @@ public protocol PhoneTerminalLink: Sendable {
 
     public func ping() { if greeted && !stopped { send(PhoneMessage.ping.encoded()) } }
 
+    /// PH8: the Mac's relay changed; the phone dials this one from now on.
+    public func tellRelay(_ url: String) { if greeted && !stopped { send(PhoneMessage.relay(url: url).encoded()) } }
+
     /// The connection closed: stop relaying and give back every held size.
     public func stop() {
         guard !stopped else { return }

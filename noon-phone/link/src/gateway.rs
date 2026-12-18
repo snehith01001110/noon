@@ -77,29 +77,46 @@ pub struct Options {
     pub relay_root: Option<PathBuf>,
     /// Tests and measurement: everything through the relay.
     pub relay_only: bool,
+    /// `--pick-relay`: measure the `--relay` candidates (none: n0's public
+    /// relays), print the nearest and exit. Nothing is bound to the Mac's key.
+    pub pick_relay: Option<Vec<RelayUrl>>,
 }
 
 impl Options {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
         let mut data = None;
+        let mut relays = Vec::new();
+        let mut pick = false;
         let mut options = Options {
             data: PathBuf::new(),
             relay: None,
             relay_root: None,
             relay_only: false,
+            pick_relay: None,
         };
         while let Some(arg) = args.next() {
             let mut value = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
             match arg.as_str() {
                 "--data" => data = Some(PathBuf::from(value("--data")?)),
-                "--relay" => {
-                    options.relay = Some(value("--relay")?.parse().context("not a relay address")?)
-                }
+                "--relay" => relays.push(
+                    value("--relay")?
+                        .parse::<RelayUrl>()
+                        .context("not a relay address")?,
+                ),
+                "--pick-relay" => pick = true,
                 "--relay-root" => options.relay_root = Some(PathBuf::from(value("--relay-root")?)),
                 "--relay-only" => options.relay_only = true,
                 other => bail!("unknown option {other}"),
             }
         }
+        if pick {
+            options.pick_relay = Some(relays);
+            return Ok(options);
+        }
+        if relays.len() > 1 {
+            bail!("the gateway keeps exactly one relay");
+        }
+        options.relay = relays.pop();
         options.data = data.ok_or_else(|| anyhow!("--data is required"))?;
         Ok(options)
     }
@@ -276,8 +293,24 @@ fn rand_key() -> [u8; 32] {
     iroh::SecretKey::generate().to_bytes()
 }
 
-/// Runs the gateway until its standard input closes.
+/// How long `--pick-relay` waits for a relay to answer.
+const PICK_WAIT: Duration = Duration::from_secs(15);
+
+/// Runs the gateway until its standard input closes (or, with
+/// `--pick-relay`, until it has printed the nearest relay).
 pub async fn run(options: Options) -> Result<()> {
+    if let Some(candidates) = &options.pick_relay {
+        let mut roots = Vec::new();
+        if let Some(root) = &options.relay_root {
+            roots.push(std::fs::read(root).context("couldn't read the relay root")?);
+        }
+        let url = crate::nearest_relay(candidates, &roots, PICK_WAIT).await?;
+        let line = serde_json::json!({"type": "relay", "url": url.to_string()});
+        let mut stdout = tokio::io::stdout();
+        stdout.write_all(format!("{line}\n").as_bytes()).await?;
+        stdout.flush().await?;
+        return Ok(());
+    }
     let key = load_or_create_key(&options.data.join("phone-link.key"))?;
     let mut config = LinkConfig {
         relay: options.relay.clone(),
@@ -769,5 +802,27 @@ mod tests {
         .unwrap();
         assert_eq!(o.data, PathBuf::from("/x"));
         assert!(o.relay_only && o.relay.is_some());
+        assert!(
+            parse(&[
+                "--data",
+                "/x",
+                "--relay",
+                "https://a.example/",
+                "--relay",
+                "https://b.example/"
+            ])
+            .is_err(),
+            "one relay"
+        );
+        let o = parse(&[
+            "--pick-relay",
+            "--relay",
+            "https://a.example/",
+            "--relay",
+            "https://b.example/",
+        ])
+        .unwrap();
+        assert_eq!(o.pick_relay.map(|r| r.len()), Some(2));
+        assert_eq!(parse(&["--pick-relay"]).unwrap().pick_relay, Some(vec![]));
     }
 }

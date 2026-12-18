@@ -4,10 +4,12 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// PH3: Settings → iPhone. Pair a phone with a QR code, see the paired ones, remove one.
+/// PH3, PH8: Settings → iPhone. Pair a phone with a QR code, see the paired ones, remove
+/// one, choose the relay. Nothing to turn on in macOS and nothing else to install.
 struct PhoneSettings: View {
     @ObservedObject var bridge: PhoneBridge
     @State private var showingPair = false
+    @State private var showingRelay = false
 
     var body: some View {
         SettingsForm {
@@ -28,36 +30,101 @@ struct PhoneSettings: View {
                 Text("Noon for iPhone")
             } footer: {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                    SettingNote("A paired iPhone sees your tasks and their terminals, and can type to their agents, over SSH. Use Tailscale to reach this Mac away from its network.")
+                    SettingNote("A paired iPhone sees your tasks and their terminals, and can type to their agents, from any network. It reaches this Mac directly when it can, and through the relay below when it can’t. The relay passes encrypted traffic it can’t read.")
                     // Not on the App Store or TestFlight yet (docs/PHONE.md).
                     Link("Noon for iPhone isn’t on the App Store yet: build it from Noon’s source.",
                          destination: URL(string: "https://github.com/snehith01001110/noon/blob/main/docs/PHONE.md")!)
                         .font(.callout)
                 }
             }
-            if bridge.remoteLogin == false {
-                Section {
-                    Label("Remote Login is off, so your iPhone can’t reach this Mac. Turn it on in System Settings → General → Sharing.",
-                          systemImage: "exclamationmark.triangle")
-                    Button("Open Sharing Settings") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension")!)
-                    }
+            Section {
+                LabeledContent {
+                    Button("Change…") { showingRelay = true }
+                } label: {
+                    Text(Self.relayName(bridge.relay))
+                    SettingNote(Self.relayNote(custom: bridge.customRelay, reached: bridge.relayReached))
                 }
+            } header: {
+                Text("Relay")
             }
-            if let problem = bridge.problem, !showingPair {
+            if let problem = bridge.problem, !showingPair, !showingRelay {
                 Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
             }
         }
-        .onAppear { bridge.checkRemoteLogin() }
         .sheet(isPresented: $showingPair, onDismiss: { bridge.cancelPairing(); bridge.dismissPaired() }) {
             PhonePairSheet(bridge: bridge) { showingPair = false }
+        }
+        .sheet(isPresented: $showingRelay) {
+            PhoneRelaySheet(bridge: bridge) { showingRelay = false }
         }
     }
 
     static func seen(_ phone: PairedPhone, connected: Bool) -> String {
+        if !phone.overLink { return "Paired over SSH, which Noon no longer uses: remove it and pair it again." }
+        if phone.needsPairing == true { return "The relay changed while it was away: pair it again." }
         if connected { return "Connected now" }
         guard let seen = phone.lastSeen else { return "Not connected yet" }
         return "Last connected " + seen.formatted(.relative(presentation: .named))
+    }
+
+    static func relayName(_ relay: String?) -> String {
+        guard let relay else { return "Chosen when you pair" }
+        return URL(string: relay)?.host ?? relay
+    }
+
+    static func relayNote(custom: String?, reached: Bool?) -> String {
+        let whose = custom == nil
+            ? "Noon’s default for now: the nearest of n0’s public relays, meant for testing."
+            : "Your own relay."
+        switch reached {
+        case true?: return whose + " This Mac is reachable through it."
+        case false?: return whose + " It can’t be reached now, so only an iPhone on this Mac’s network can connect."
+        case nil: return whose
+        }
+    }
+}
+
+/// Settings → iPhone → Relay → Change…: the user's own relay, or Noon's default.
+struct PhoneRelaySheet: View {
+    @ObservedObject var bridge: PhoneBridge
+    let done: () -> Void
+    @State private var address = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
+            Text("Relay").font(.title3.weight(.semibold))
+            Text("Your iPhone reaches this Mac through the relay when it can’t connect directly. Run your own with iroh-relay, or use Noon’s default.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("https://relay.example.com", text: $address)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(useAddress)
+            if !address.isEmpty, PhoneLinkBook.relayAddress(address) == nil {
+                Text("A relay’s address is https:// and its name, with nothing after it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if bridge.phones.contains(where: { $0.overLink && $0.confirmed }) {
+                Text("iPhones connected now switch to the new relay. Any other paired iPhone will need to pair again.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Use Noon’s Default") { bridge.setRelay(custom: nil); done() }
+                    .disabled(bridge.customRelay == nil)
+                Spacer()
+                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
+                Button("Use This Relay", action: useAddress)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(PhoneLinkBook.relayAddress(address) == nil)
+            }
+        }
+        .padding(AtlasTheme.Space.xxl)
+        .frame(width: 440)
+        .onAppear { address = bridge.customRelay ?? "" }
+    }
+
+    private func useAddress() {
+        guard let relay = PhoneLinkBook.relayAddress(address) else { return }
+        bridge.setRelay(custom: relay)
+        done()
     }
 }
 
@@ -73,6 +140,17 @@ struct PhonePairSheet: View {
                 Text("\(phone.name) is paired").font(.title3.weight(.semibold))
                 Text("Your tasks are on it now. You can close this.").foregroundStyle(.secondary)
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
+            } else if bridge.preparing {
+                Text("Pair your iPhone").font(.title3.weight(.semibold))
+                HStack(spacing: AtlasTheme.Space.s) {
+                    ProgressView().controlSize(.small)
+                    Text("Getting ready…").foregroundStyle(.secondary)
+                }
+                .frame(height: 220)
+                HStack {
+                    Spacer()
+                    Button("Cancel", action: done).keyboardShortcut(.cancelAction)
+                }
             } else if let pairing = bridge.pairing {
                 Text("Pair your iPhone").font(.title3.weight(.semibold))
                 Text("Scan this code with your iPhone’s camera, or in Noon for iPhone.")
@@ -85,7 +163,7 @@ struct PhonePairSheet: View {
                     ProgressView().controlSize(.small)
                     Text("Waiting for your iPhone…").foregroundStyle(.secondary)
                 }
-                Text("The code works once, for 10 minutes; your iPhone then makes its own key. Until then anyone who sees it can pair, so don’t share it.")
+                Text("The code works once, for 10 minutes, and carries no key: your iPhone makes its own. Until it’s used, anyone who sees the code can pair, so don’t share it.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack {
                     Button("Copy Link") {

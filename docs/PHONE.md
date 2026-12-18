@@ -7,10 +7,13 @@ Tailscale let you. It's the user's request of December 17, 2026 (PH1–PH5).
 It isn't on the App Store or TestFlight yet. Build it from
 `noon-phone/NoonPhone.xcodeproj` (below).
 
-This page describes the SSH transport on `main` today. The
-[phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md) replaces it, so that the
-phone reaches the Mac from any network with nothing else installed: no
-Tailscale and no Remote Login.
+The [phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md) replaces SSH, so
+that the phone reaches the Mac from any network with nothing else installed:
+no Tailscale and no Remote Login. Since PH8 the Mac pairs that way (the
+gateway and version 3 codes, below). The phone's side comes in PH9: until
+then the iPhone app says a version 3 code needs a newer Noon for iPhone, and
+a phone paired over SSH before PH8 keeps working over SSH until PH10. The
+next section describes that SSH path.
 
 ## How it reaches the Mac
 
@@ -47,7 +50,7 @@ iPhone ──SSH (Tailscale or Wi-Fi)──> sshd ──forced command──> nc
   (beside it, then renamed; through a symlink, beside its target), and keeps
   every other line byte for byte.
 
-## The gateway (PH7; the app adopts it in PH8)
+## The gateway (PH7; the app runs it since PH8)
 
 The [phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md) replaces sshd and the
 forced command with `noon-phone-gateway` (`noon-phone/link/src/gateway.rs`).
@@ -57,6 +60,10 @@ phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
 - **Its options:** `--data <folder>` (Noon's data folder) and
   `--relay <url>` (exactly one relay). For tests only: `--relay-root <der>`
   and `--relay-only`.
+- **Measuring the relays:** `--pick-relay [--relay <url>]…` binds a
+  throwaway key, prints `{"type":"relay","url":"…"}` for the relay it settled
+  on (the nearest that answered within 15 s; n0's public relays when none is
+  given) and exits; it fails with "none of the relays answered".
 - **Its key:** `<data>/phone-link.key`, 32 bytes, mode 0600.
   - It's made on the first start, written whole and then linked into
     place, and never replaced.
@@ -118,38 +125,67 @@ A phone ID is 1–32 lowercase letters and digits: it names
 
 ## Pairing
 
-1. Settings → iPhone → **Pair iPhone…**. Noon makes an Ed25519 key for the
-   phone, writes its line and shows a QR code:
-   `noon://pair#<base64url JSON>`. The JSON (`PhonePairing`) holds:
-   - the phone's ID;
-   - the Mac's name and user;
-   - addresses: Tailscale's (100.64.0.0/10) first, then `<LocalHostName>.local`
-     and the Mac's private IPv4 addresses;
-   - the port (22) and the Mac's SSH host key (`/etc/ssh/ssh_host_ed25519_key.pub`);
-   - the key's 32-byte seed.
-2. The phone scans it, with its Camera app (the `noon` URL scheme opens Noon)
-   or with the scanner in Noon. It keeps the pairing in its Keychain, on that
-   device only. The Mac doesn't keep the private key. If the phone is already
-   paired, a link asks before it replaces the pairing, and shows the Mac's
-   name and its SSH host key's fingerprint (`ssh-keygen -lf
-   /etc/ssh/ssh_host_ed25519_key.pub` prints the same one). A link can come
-   from anywhere, and a pairing for someone else's Mac would send them what
-   you type.
-3. **The code works once.** On its first connection the phone makes its own
-   Ed25519 key and sends its public half (`rekey`). The Mac puts it in place of
-   the code's key and answers `rekeyed`. Only then is the phone paired, and the
-   sheet says so. A key seen in the code, or in a copied link, no longer gets
-   in. If the phone doesn't hear the answer, it tries its new key next time.
-   A paired phone can't change its key again; pair it again to do that.
+**Version 3 (PH8), over iroh.** Core's `PhoneLinkController` holds the
+paired phones (`phones-v1.json`) and the relay (`phone-link-v1.json`), and
+runs the gateway while a phone is paired over iroh or a pairing is being set
+up. The app's `PhoneBridge` serves each listed phone's socket.
 
-A key no phone used is removed when the sheet closes, after 10 minutes, or at
-Noon's next start. **Remove** in Settings deletes the phone's line and closes
-its connections.
+1. Settings → iPhone → **Pair iPhone…**. The sheet reads "Getting ready…"
+   while Noon settles the relay and starts the gateway:
+   - the user's own relay, when they chose one;
+   - else the pinned relay, while any phone depends on it;
+   - else the nearest of Noon's default relays, measured with
+     `--pick-relay` and pinned. Until the default is decided (the sprint's
+     "Waiting on the user") these are n0's public relays, meant for testing.
+2. The QR code is `noon://pair#<base64url JSON>`. The JSON
+   (`PhoneLinkPairing`) holds:
+   - `v`: 3;
+   - the phone's ID and the Mac's name;
+   - `endpoint`: the Mac's endpoint ID (64 hex digits);
+   - `relay`: the one relay the Mac keeps;
+   - `addrs`: the Mac's direct addresses, for the same network;
+   - `secret`: 32 random bytes, base64.
 
-Anyone who sees the QR code before the phone connects can pair with it, as
-with any SSH private key. The sheet says so. **Copy Link** puts the link on
-this Mac's pasteboard only (not Universal Clipboard), marked concealed and
-transient so clipboard managers don't keep it.
+   **It carries no key.** The phone makes its own before it dials.
+3. **The code works once, for 10 minutes.** The first endpoint to present
+   the secret becomes that phone (the gateway's `paired`), and the sheet says
+   so. Another phone presenting it afterwards is refused, as is any phone
+   after the sheet closes, the 10 minutes pass or Noon quits. A phone paired
+   again replaces its own row.
+
+**Remove** forgets the phone: the gateway drops it at once, and the gateway
+itself stops with the last phone.
+
+**The relay** (Settings → iPhone → Relay → Change…): the user's own relay
+(`https://` and a name, nothing after it), or Noon's default. When it
+changes, the phones connected at that moment are told (`{"type":"relay",
+"url":"…"}`) and keep their pairing. The others are marked "pair it again",
+and the gateway stops letting them in. Noon measures and pins a relay only
+when nothing depends on the one pinned, or when the user changes the
+setting, so a later pairing can't strand another phone.
+
+**Version 2 (PH3, SSH), kept for phones paired before PH8 until PH10.**
+Their `authorized_keys` lines and sockets stay and still work; Settings says
+"Paired over SSH, which Noon no longer uses", and Remove deletes the line as
+before. How such a pairing worked:
+
+1. Noon made an Ed25519 key for the phone, wrote its line and showed a
+   version 2 code (`PhonePairing`): the phone's ID; the Mac's name and user;
+   its addresses (Tailscale's first, then `<LocalHostName>.local` and its
+   private IPv4 addresses); the port (22) and the Mac's SSH host key; the
+   key's 32-byte seed.
+2. The phone kept the pairing in its Keychain, on that device only. A link
+   replacing an existing pairing asks first, showing the Mac's name and its
+   host key's fingerprint.
+3. On its first connection the phone made its own key and sent its public
+   half (`rekey`); the Mac put it in place of the code's key and answered
+   `rekeyed`. Since PH8 the Mac answers any `rekey` that the phone is already
+   paired: no version 2 pairing can be opened any more.
+
+**Copy Link** puts the link on this Mac's pasteboard only (not Universal
+Clipboard), marked concealed and transient so clipboard managers don't keep
+it. Anyone who sees the code before the phone uses it can pair; the sheet
+says so.
 
 ## The protocol (version 2)
 
@@ -223,12 +259,12 @@ Or open the project in Xcode, choose your iPhone, and Run.
 
 ## What you need
 
-- **Remote Login on the Mac:** System Settings → General → Sharing. Settings
-  → iPhone says when it's off.
 - **Noon open on the Mac**, and the Mac awake. The phone says "Noon isn't open
   on <Mac>" when the socket doesn't answer.
-- **Away from the Mac's network:** Tailscale on both. The QR code lists the
-  Mac's Tailscale address first.
+- **Nothing else, from PH9 on:** the Mac needs no Remote Login and neither
+  device needs Tailscale. Until PH9 the phone still pairs and connects over
+  SSH (Remote Login on the Mac; Tailscale away from its network), so only a
+  phone paired before PH8 connects.
 
 ## Checks
 
@@ -245,7 +281,15 @@ Or open the project in Xcode, choose your iPhone, and Run.
   - the client racing an unreachable address, reconnecting with a clean
     screen, and saying when Noon is closed (`NoonClientTests`).
 - `swift test --package-path Terminal --filter aPhoneHold`: the size hold.
-- `scripts/render_screens.sh --only settings-iphone,iphone-pair,iphone-paired`.
+- `scripts/test_phone_link.sh` (in `verify.sh fast`): pairing version 3 end
+  to end, through `PhoneLinkController`, the real gateway, two relays on
+  127.0.0.1 and a phone stand-in (noon-link's `phone_pair` example). It
+  pairs, reconnects, refuses the spent code, survives Noon restarting, moves
+  to another relay with a connected phone told and an absent one paired
+  again, refuses a pairing closed unused, and removes the phone.
+- `cargo test --manifest-path noon-phone/link/Cargo.toml`: the gateway's
+  own tests, `--pick-relay` included.
+- `scripts/render_screens.sh --only settings-iphone,iphone-relay,iphone-preparing,iphone-pair,iphone-paired`.
 
 ## Not yet
 

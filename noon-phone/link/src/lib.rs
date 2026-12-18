@@ -102,6 +102,40 @@ fn mac_transport() -> iroh::endpoint::QuicTransportConfig {
         .build()
 }
 
+/// Measures the candidate relays and returns the one that answers fastest,
+/// for the Mac to pin (PH8). No candidates: n0's public relays (for
+/// development and testing). It binds a throwaway endpoint with its own key
+/// and accepts nothing.
+pub async fn nearest_relay(
+    candidates: &[RelayUrl],
+    relay_roots_der: &[Vec<u8>],
+    wait: Duration,
+) -> Result<RelayUrl> {
+    let mut builder = Endpoint::builder(presets::Minimal).secret_key(SecretKey::generate());
+    builder = if candidates.is_empty() {
+        builder.relay_mode(RelayMode::Default)
+    } else {
+        builder.relay_mode(RelayMode::Custom(candidates.iter().cloned().collect()))
+    };
+    if !relay_roots_der.is_empty() {
+        let roots = relay_roots_der
+            .iter()
+            .map(|der| rustls_pki_types::CertificateDer::from(der.clone()));
+        builder = builder.ca_tls_config(CaTlsConfig::custom_roots(roots));
+    }
+    let endpoint = builder
+        .bind()
+        .await
+        .context("couldn't start the network endpoint")?;
+    let online = tokio::time::timeout(wait, endpoint.online()).await;
+    let nearest = endpoint.addr().relay_urls().next().cloned();
+    endpoint.close().await;
+    match (online, nearest) {
+        (Ok(()), Some(url)) => Ok(url),
+        _ => Err(anyhow!("none of the relays answered")),
+    }
+}
+
 /// Where to find the Mac: its key, its relay, and any addresses it listed
 /// (hints; iroh finds paths itself).
 pub fn mac_address(id: EndpointId, relay: Option<RelayUrl>, addrs: &[SocketAddr]) -> EndpointAddr {

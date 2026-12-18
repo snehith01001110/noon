@@ -1,84 +1,101 @@
 import AtlasCore
-import CryptoKit
+import Combine
 import Darwin
 import Foundation
 import SystemConfiguration
 
-// PH2, PH3: Noon for iPhone's side on the Mac (docs/PHONE.md). A paired phone reaches
-// this Mac's SSH server; its key's forced command joins the channel to that phone's own
-// socket in Noon's data folder (`phone-<id>.sock`), which this bridge serves while the
-// phone is paired. Each connection gets a `PhoneRelay`: the Agents list's tasks, and
-// the terminal it opens.
-
-/// A phone paired with this Mac, as Settings lists it.
-struct PairedPhone: Codable, Equatable, Identifiable {
-    let id: String
-    var name: String
-    let pairedAt: Date
-    var lastSeen: Date?
-    /// False until the phone's first connection replaced the QR code's key with its own
-    /// (`rekey`); a pairing never finished is removed.
-    var confirmed: Bool
-}
+// PH8: Noon for iPhone's side on the Mac (docs/PHONE.md, docs/PHONE_ANYWHERE_SPRINT.md).
+// A phone reaches this Mac from any network through `noon-phone-gateway`: iroh, direct
+// when it can, else through one relay. Core's `PhoneLinkController` keeps the paired
+// phones, the relay and the gateway, and opens and finishes pairings. This bridge serves
+// each paired phone's socket in Noon's data folder (`phone-<id>.sock`), which the gateway
+// joins its connections to, with a `PhoneRelay` per connection: the Agents list's tasks,
+// and the terminal it opens. A phone paired over SSH before PH8 keeps its socket and
+// `authorized_keys` line until PH10 retires SSH.
 
 @MainActor
 final class PhoneBridge: ObservableObject {
-    @Published private(set) var phones: [PairedPhone] = []
-    /// The pairing the sheet shows, until its phone connects or the sheet closes.
-    @Published private(set) var pairing: PhonePairing?
-    /// The phone that just finished pairing (the sheet says so).
-    @Published private(set) var justPaired: PairedPhone?
     @Published private(set) var connectedPhones: Set<String> = []
-    /// Whether this Mac's SSH server answers (System Settings → Sharing → Remote Login).
-    @Published private(set) var remoteLogin: Bool?
-    @Published var problem: String?
+    @Published private var renderProblem: String?
+
+    var phones: [PairedPhone] { link?.book.phones ?? [] }
+    var pairing: PhoneLinkPairing? { link?.pairing }
+    var preparing: Bool { link?.preparing ?? false }
+    /// The book's row, so the name the phone's `hello` brings shows once it arrives.
+    var justPaired: PairedPhone? {
+        link?.justPaired.map { paired in phones.first { $0.id == paired.id } ?? paired }
+    }
+    var relay: String? { link?.book.relay }
+    var customRelay: String? { link?.book.customRelay }
+    var relayReached: Bool? { link?.relayReached }
+    var problem: String? { link?.problem ?? renderProblem }
+
+    /// Noon's default relays, measured for the nearest when no phone depends on the one
+    /// pinned. Empty: n0's public relays, for development and testing, until the
+    /// default is decided (PHONE_ANYWHERE_SPRINT.md, "Waiting on the user").
+    static let defaultRelays: [String] = []
+    /// The phone pings every 10 s; this long without a line and its connection closes.
+    static let silenceLimit: Duration = .seconds(30)
 
     private weak var store: AtlasStore?
     private let dataDirectory: URL?
     private let keysFile: URL
+    private var link: PhoneLinkController?
+    private var linkChanges: AnyCancellable?
     private var servers: [String: PhoneSocketServer] = [:]
     private var relays: [Int: PhoneRelay] = [:]
     private var connections: [Int: PhoneSocketConnection] = [:]
     private var tick: Timer?
     private var ticks = 0
-    private var pairingExpiry: Task<Void, Never>?
-    /// How long a QR code's key works if no phone connects with it.
-    static let pairingLifetime: Duration = .seconds(600)
-    /// The phone pings every 10 s; this long without a line and its connection closes.
-    static let silenceLimit: Duration = .seconds(30)
 
     init(store: AtlasStore, dataDirectory: URL?, keysFile: URL = PhoneAuthorizedKeys.defaultFile()) {
         self.store = store; self.dataDirectory = dataDirectory; self.keysFile = keysFile
+        if let dataDirectory {
+            let configuration = PhoneLinkController.Configuration(
+                dataDirectory: dataDirectory, executable: Bundle.main.url(forAuxiliaryExecutable: "noon-phone-gateway"),
+                defaultRelays: Self.defaultRelays)
+            adopt(PhoneLinkController(configuration: configuration, book: PhoneLinkBook()))
+        }
+    }
+
+    private func adopt(_ link: PhoneLinkController) {
+        self.link = link
+        linkChanges = link.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        link.connectedPhones = { [weak self] in self?.connectedPhones ?? [] }
+        link.tellRelay = { [weak self] phones, relay in
+            guard let self else { return }
+            for connection in self.relays.values where phones.contains(connection.phoneID) { connection.tellRelay(relay) }
+        }
+        link.phonesChanged = { [weak self] in self?.phonesChanged() }
     }
 
     var socketFolder: String? { dataDirectory?.path }
     private func socketPath(_ phoneID: String) -> String? {
         socketFolder.map { PhoneAuthorizedKeys.socketPath(folder: $0, phoneID: phoneID) }
     }
-    private var phonesFile: URL? { dataDirectory?.appendingPathComponent("phones-v1.json") }
 
-    /// At launch: reads the paired phones, removes pairings never finished, and serves
-    /// the socket when a phone is paired.
+    /// At launch: reads the paired phones, removes pairings never finished, serves each
+    /// paired phone's socket and starts the gateway when a phone is paired over iroh.
     func start() {
-        guard let phonesFile, let socketFolder else { return }
-        if let data = try? Data(contentsOf: phonesFile), let saved = try? JSONDecoder().decode([PairedPhone].self, from: data) {
-            phones = saved
-        }
-        // Only this build's lines (their command leads to its own socket): another Noon
-        // build's phones aren't this one's to list or remove.
+        guard let dataDirectory, let socketFolder, let link else { return }
+        var book = PhoneLinkBook.load(from: dataDirectory)
+        // SSH-era phones: only this build's lines (their command leads to its own socket).
         let keyIDs = (try? PhoneAuthorizedKeys.phoneIDs(in: keysFile, socketFolder: socketFolder)) ?? []
-        for phone in phones where !phone.confirmed { try? PhoneAuthorizedKeys.remove(phoneID: phone.id, from: keysFile) }
-        // A line whose phone Noon forgot still lists, so it can be removed.
-        phones = phones.filter { $0.confirmed && keyIDs.contains($0.id) }
-        for id in keyIDs where !phones.contains(where: { $0.id == id }) {
-            phones.append(PairedPhone(id: id, name: "iPhone", pairedAt: Date(), lastSeen: nil, confirmed: true))
+        for phone in book.phones where !phone.confirmed && !phone.overLink {
+            _ = try? PhoneAuthorizedKeys.remove(phoneID: phone.id, from: keysFile)
         }
-        save()
+        book.phones = book.phones.filter { $0.confirmed && ($0.overLink || keyIDs.contains($0.id)) }
+        // A line whose phone Noon forgot still lists, so it can be removed.
+        for id in keyIDs where !book.phones.contains(where: { $0.id == id }) {
+            book.phones.append(PairedPhone(id: id, name: "iPhone", pairedAt: Date(), confirmed: true))
+        }
+        link.replaceBook(book)
         updateServer()
-        checkRemoteLogin()
+        link.start()
     }
 
     func stop() {
+        link?.stop()
         for connection in connections.values { connection.close() }
         for server in servers.values { server.stop() }
         servers = [:]
@@ -87,78 +104,60 @@ final class PhoneBridge: ObservableObject {
 
     // MARK: Pairing
 
-    /// Makes the phone's key, lets it in through `authorized_keys`, and returns what the
-    /// QR code carries. The private key isn't kept here.
+    /// Picks the relay if no phone depends on it yet, starts the gateway, opens a
+    /// pairing and shows its code. The code carries no key: the phone makes its own.
     func beginPairing() {
-        cancelPairing()
-        problem = nil; justPaired = nil
-        do {
-            guard socketFolder != nil else { throw PhoneAuthorizedKeys.Failure("Noon’s data folder isn’t available.") }
-            guard let hostKey = Self.hostKey() else {
-                throw PhoneAuthorizedKeys.Failure("Turn on Remote Login in System Settings → General → Sharing, then try again.")
-            }
-            let hosts = Self.addresses()
-            guard !hosts.isEmpty else { throw PhoneAuthorizedKeys.Failure("This Mac isn’t on a network.") }
-            let key = Curve25519.Signing.PrivateKey()
-            let id = Self.newID()
-            let line = try PhoneAuthorizedKeys.line(publicKey: SSHPublicKeyText.ed25519(key.publicKey.rawRepresentation),
-                                                    phoneID: id, socketPath: socketPath(id)!)
-            try PhoneAuthorizedKeys.add(line, phoneID: id, to: keysFile)
-            phones.append(PairedPhone(id: id, name: "iPhone", pairedAt: Date(), lastSeen: nil, confirmed: false))
-            save()
-            updateServer()
-            pairing = PhonePairing(id: id, mac: Self.macName(), user: NSUserName(), hosts: hosts, hostKey: hostKey,
-                                   key: key.rawRepresentation.base64EncodedString())
-            pairingExpiry = Task { [weak self] in
-                try? await Task.sleep(for: Self.pairingLifetime)
-                guard !Task.isCancelled else { return }
-                self?.cancelPairing()
-            }
-        } catch {
-            problem = error.localizedDescription
-        }
-        checkRemoteLogin()
+        guard let link else { renderProblem = "Noon’s data folder isn’t available."; return }
+        link.beginPairing(macName: Self.macName())
     }
 
-    /// The sheet closed: a key no phone used is taken out again.
-    func cancelPairing() {
-        pairingExpiry?.cancel(); pairingExpiry = nil
-        guard let pairing else { return }
-        self.pairing = nil
-        if let phone = phones.first(where: { $0.id == pairing.id }), !phone.confirmed { remove(phone.id) }
+    /// The sheet closed: a pairing no phone used is taken out again.
+    func cancelPairing() { link?.cancelPairing() }
+
+    func dismissPaired() { link?.dismissPaired() }
+
+    func setRelay(custom: String?) { link?.setRelay(custom: custom) }
+
+    /// Off-screen renders only (scripts/render_screens.swift): the sheet's and the
+    /// pane's states from made-up data, with no gateway started and nothing written.
+    func showForRender(pairing: PhoneLinkPairing?, paired: PairedPhone?, phones: [PairedPhone] = [],
+                       relay: String? = nil, customRelay: String? = nil, relayReached: Bool? = nil, preparing: Bool = false) {
+        let book = PhoneLinkBook(phones: phones, relay: relay, customRelay: customRelay)
+        let configuration = PhoneLinkController.Configuration(dataDirectory: FileManager.default.temporaryDirectory, executable: nil)
+        let link = self.link ?? PhoneLinkController(configuration: configuration, book: book)
+        if self.link == nil { adopt(link) }
+        link.showForRender(book: book, pairing: pairing, paired: paired, relayReached: relayReached, preparing: preparing)
     }
 
-    func dismissPaired() { justPaired = nil }
-
-    /// Off-screen renders only (scripts/render_screens.swift): the sheet's states from
-    /// made-up data, with nothing written to `authorized_keys`.
-    func showForRender(pairing: PhonePairing?, paired: PairedPhone?, phones: [PairedPhone] = [], remoteLogin: Bool? = nil) {
-        self.pairing = pairing; justPaired = paired; self.phones = phones; self.remoteLogin = remoteLogin
-    }
-
-    /// Takes the phone's key out of `authorized_keys` and closes its connections.
+    /// Forgets the phone and closes its connections (the gateway drops it; an SSH-era
+    /// phone's line leaves `authorized_keys`).
     func remove(_ id: String) {
-        do { try PhoneAuthorizedKeys.remove(phoneID: id, from: keysFile) }
-        catch { problem = error.localizedDescription; return }
-        phones.removeAll { $0.id == id }
-        save()
+        guard let link, let phone = phones.first(where: { $0.id == id }) else { return }
+        if !phone.overLink {
+            do { try PhoneAuthorizedKeys.remove(phoneID: id, from: keysFile) }
+            catch { link.problem = error.localizedDescription; return }
+        }
+        link.remove(id)
         for (connectionID, relay) in relays where relay.phoneID == id {
             relay.refuse("This phone was removed in Noon’s Settings on the Mac.")
             connections[connectionID]?.close()
-        }
-        updateServer()
-    }
-
-    func checkRemoteLogin() {
-        Task.detached {
-            let answers = Self.sshAnswers()
-            await MainActor.run { [weak self] in self?.remoteLogin = answers }
         }
     }
 
     // MARK: Connections
 
-    /// One socket per paired phone, and none for a phone no longer paired.
+    private func phonesChanged() {
+        updateServer()
+        // A phone that must pair again, or one removed, has no business connected.
+        let allowed = Set(phones.filter { $0.confirmed && $0.needsPairing != true }.map(\.id))
+            .union(phones.filter { !$0.confirmed }.map(\.id))
+        for (connectionID, relay) in relays where !allowed.contains(relay.phoneID) {
+            relay.refuse("This phone must pair again in Noon’s Settings on the Mac.")
+            connections[connectionID]?.close()
+        }
+    }
+
+    /// One socket per paired phone (and one for a pairing open), none for a phone gone.
     private func updateServer() {
         let wanted = Set(phones.map(\.id))
         for (id, server) in servers where !wanted.contains(id) { server.stop(); servers[id] = nil }
@@ -169,7 +168,7 @@ final class PhoneBridge: ObservableObject {
                 Task { @MainActor in self?.accept(connection, phoneID: id) }
             }
             do { try server.start(); servers[id] = server }
-            catch { problem = error.localizedDescription }
+            catch { link?.problem = error.localizedDescription }
         }
         if servers.isEmpty { tick?.invalidate(); tick = nil }
         else if tick == nil {
@@ -214,72 +213,10 @@ final class PhoneBridge: ObservableObject {
         }
     }
 
-    private func save() {
-        guard let phonesFile, let data = try? JSONEncoder().encode(phones) else { return }
-        try? data.write(to: phonesFile, options: [.atomic])
-    }
-
     // MARK: This Mac
-
-    private static func newID() -> String {
-        let alphabet = Array("abcdefghijkmnpqrstuvwxyz23456789")
-        return String((0..<12).map { _ in alphabet.randomElement()! })
-    }
 
     static func macName() -> String {
         (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? Host.current().localizedName ?? "Mac"
-    }
-
-    /// This Mac's SSH host key (the Ed25519 one), as the phone pins it.
-    static func hostKey(path: String = "/etc/ssh/ssh_host_ed25519_key.pub") -> String? {
-        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
-        let parts = text.split(separator: " ")
-        guard parts.count >= 2, parts[0] == "ssh-ed25519" else { return nil }
-        return "\(parts[0]) \(parts[1])"
-    }
-
-    /// Where the phone can find this Mac, most useful first: Tailscale's addresses
-    /// (100.64.0.0/10, reachable from anywhere on the tailnet), then the Mac's
-    /// `.local` name and its local network addresses.
-    static func addresses() -> [String] {
-        var tailscale: [String] = [], local: [String] = []
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return [] }
-        defer { freeifaddrs(list) }
-        for pointer in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            let entry = pointer.pointee
-            guard let address = entry.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
-                  entry.ifa_flags & UInt32(IFF_UP) != 0, entry.ifa_flags & UInt32(IFF_LOOPBACK) == 0 else { continue }
-            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let text = String(cString: host)
-            let octets = text.split(separator: ".").compactMap { Int($0) }
-            guard octets.count == 4 else { continue }
-            if octets[0] == 100 && (64...127).contains(octets[1]) { tailscale.append(text) }
-            else if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) || (octets[0] == 172 && (16...31).contains(octets[1])) {
-                local.append(text)
-            }
-        }
-        var names: [String] = []
-        if let name = SCDynamicStoreCopyLocalHostName(nil) as String?, !name.isEmpty { names.append("\(name).local") }
-        var seen = Set<String>()
-        return (tailscale + names + local).filter { seen.insert($0).inserted }
-    }
-
-    /// Whether something answers on port 22 here; nil-free and quick (a local connect).
-    nonisolated static func sshAnswers() -> Bool {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = in_port_t(22).bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        var timeout = timeval(tv_sec: 1, tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-        return withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
-        } == 0
     }
 }
 
@@ -317,30 +254,15 @@ extension PhoneBridge: PhoneRelayHost {
             relay.refuse("This phone connected again.")
             connections[id]?.close()
         }
-        guard let index = phones.firstIndex(where: { $0.id == phoneID }) else { return }
-        phones[index].lastSeen = Date()
-        if !device.isEmpty { phones[index].name = device }
-        save()
+        link?.seen(id: phoneID, device: device)
         connectedPhones = Set(relays.values.map(\.phoneID))
     }
 
+    /// SSH-era only: a phone paired over iroh made its own key before it paired, and a
+    /// paired SSH-era phone's key stays as it is (new pairings are version 3).
     func phoneRekey(phoneID: String, publicKey: String) -> String? {
-        guard let index = phones.firstIndex(where: { $0.id == phoneID }) else { return "This phone isn’t paired." }
-        // Only once, while pairing: afterwards the phone's key stays as it is.
-        guard !phones[index].confirmed else { return "This phone is already paired. Pair it again in Noon’s Settings to change its key." }
-        do {
-            guard let path = socketPath(phoneID) else { throw PhoneAuthorizedKeys.Failure("Noon’s data folder isn’t available.") }
-            let line = try PhoneAuthorizedKeys.line(publicKey: publicKey, phoneID: phoneID, socketPath: path)
-            try PhoneAuthorizedKeys.add(line, phoneID: phoneID, to: keysFile)
-        } catch { return error.localizedDescription }
-        phones[index].confirmed = true
-        save()
-        if pairing?.id == phoneID {
-            pairingExpiry?.cancel(); pairingExpiry = nil
-            pairing = nil
-            justPaired = phones[index]
-        }
-        return nil
+        guard phones.contains(where: { $0.id == phoneID }) else { return "This phone isn’t paired." }
+        return "This phone is already paired. Pair it again in Noon’s Settings to change its key."
     }
 
     func phoneHoldSize(_ sessionID: String) { store?.terminalRegistry.holdSize(sessionID: sessionID) }

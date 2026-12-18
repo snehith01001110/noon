@@ -114,6 +114,52 @@ public final class PhoneGateway: @unchecked Sendable {
         }
     }
 
+    /// PH8: runs `noon-phone-gateway --pick-relay` and returns the relay that answered
+    /// fastest of `candidates` (none: n0's public relays, for development and testing).
+    /// Throws with the gateway's words when none answered.
+    public static func pickRelay(executable: URL, candidates: [String] = [], relayRoot: URL? = nil,
+                                 timeout: TimeInterval = 30) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = executable
+                var arguments = ["--pick-relay"]
+                for candidate in candidates { arguments += ["--relay", candidate] }
+                if let relayRoot { arguments += ["--relay-root", relayRoot.path] }
+                process.arguments = arguments
+                let stdout = Pipe(), stderr = Pipe()
+                process.standardOutput = stdout
+                process.standardError = stderr
+                process.standardInput = FileHandle.nullDevice
+                do { try process.run() } catch {
+                    continuation.resume(throwing: PickFailure("Couldn’t start Noon’s phone gateway: \(error.localizedDescription)"))
+                    return
+                }
+                let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: deadline)
+                let output = stdout.fileHandleForReading.readDataToEndOfFile()
+                let errors = stderr.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                deadline.cancel()
+                if process.terminationStatus == 0,
+                   let object = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
+                   object["type"] as? String == "relay", let url = object["url"] as? String {
+                    continuation.resume(returning: url)
+                    return
+                }
+                let why = String(data: errors, encoding: .utf8)?.split(separator: "\n").last
+                    .map { String($0).replacingOccurrences(of: "noon-phone-gateway: ", with: "") }
+                continuation.resume(throwing: PickFailure(why.map { "No relay answered: \($0)." } ?? "No relay answered."))
+            }
+        }
+    }
+
+    public struct PickFailure: LocalizedError {
+        public let message: String
+        init(_ message: String) { self.message = message }
+        public var errorDescription: String? { message }
+    }
+
     // MARK: The process
 
     /// One launch's output, touched only on the gateway's queue.
@@ -144,7 +190,8 @@ public final class PhoneGateway: @unchecked Sendable {
         let output = Output()
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            self?.queue.async { self?.received(data, into: output) }
+            guard let self else { return }
+            self.queue.async { self.received(data, into: output) }
         }
         stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -154,7 +201,8 @@ public final class PhoneGateway: @unchecked Sendable {
             }
         }
         process.terminationHandler = { [weak self] ended in
-            self?.queue.async { self?.exited(ended, stdout: stdout, stderr: stderr, output: output) }
+            guard let self else { return }
+            self.queue.async { self.exited(ended, stdout: stdout, stderr: stderr, output: output) }
         }
         do {
             try process.run()
