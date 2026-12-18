@@ -40,8 +40,9 @@ strip -x "${out}/probe-ios" "${out}/empty-ios"
 echo "ios_probe: NoonLink adds $(( ($(stat -f %z "${out}/probe-ios") - $(stat -f %z "${out}/empty-ios")) / 1024 )) KiB to an iOS device executable"
 
 if ! xcrun simctl list devices booted | grep -q "${udid}"; then
-  booted=1
+  # Ours to shut down only once our boot succeeded (another may have won).
   xcrun simctl boot "${udid}"
+  booted=1
 fi
 xcrun simctl bootstatus "${udid}" -b >/dev/null
 mkfifo "${out}/stdin"

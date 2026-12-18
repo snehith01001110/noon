@@ -46,8 +46,10 @@ application."
       | Europe | 336 ms (p95 928 ms) |
 
       Where a relay setting offers several (n0's four, or Noon's regions
-      later), the Mac measures them when the user pairs or changes the
-      setting and pins the nearest. It never moves on its own.
+      later), the Mac measures them and pins the nearest only when no phone
+      is paired yet, or when the user changes the relay setting. A later
+      pairing reuses the pinned relay, so it can't strand another phone.
+      The pin never moves on its own.
     - **`strip = true` in a release profile breaks proc macros** when
       building for another target. The build-override keeps their symbols.
     - **Router port mapping is the gateway's only** (the crate's
@@ -217,7 +219,8 @@ Mac:    noon-phone-gateway (Rust, iroh) ──> phone-<id>.sock
     says how to run one).
   - Tests run a local `iroh-relay` and never touch the internet.
   - Until the default is decided, hands-on builds use one of n0's public
-    relays, the nearest when pairing (for development and testing).
+    relays, the nearest when the first phone pairs (for development and
+    testing).
 - **The Mac must be awake.** An asleep Mac can't answer, whatever the
   transport. Settings → iPhone offers "Keep this Mac awake while it's
   plugged in", an idle-sleep assertion held only on power and while a phone
