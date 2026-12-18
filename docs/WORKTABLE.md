@@ -31,7 +31,29 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 1, 2026)
+## State (December 17, 2026)
+
+- **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
+  [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,
+  `2e453c5c`): an iPhone app (`Phone/`, `dev.thenoonlight.noon`, built from
+  source, not distributed) lists the Agents list's tasks live, opens one's
+  terminal live and types to its agent. It reaches the Mac over SSH (Remote
+  Login; Tailscale away from home): each paired phone's key is restricted to
+  `nc -U` into its own socket in the data folder, which the app serves and
+  relays to the runtime; no port, runtime unchanged. Pairing: Settings →
+  iPhone → QR code; the code's key works once (the phone swaps in its own).
+  While the phone has a task open the PTY takes its size (tmux-style hold).
+  Checks exit 0: Core phone tests (28), `test_phone_ssh.sh` (a private sshd:
+  Core 5, kit 6), the Terminal hold test, `verify.sh static`, a private Debug
+  build, the iOS simulator and device builds, renders. Two fresh reviews:
+  first five majors and one borderline (silent re-pairing by link, a reusable
+  QR key, no dead-phone detection, Debug builds adopting the app's phones,
+  shell-dependent forced command, fd lifetime), repaired; the second found a
+  blocker in the repair (a rekeyed key could add an unrestricted line),
+  repaired and confirmed by a third. Not checked: the real phone, real Remote
+  Login pairing, Tailscale. Waiting on the user's word: install on the
+  phone, a Mac release, the site and noon-releases mentions, and third-party
+  notices before any distribution. Opus 5.5 (untagged).
 
 - **A task's added files are on the whole map** (EM1, the user's request,
   December 1; `070c6e3f`, repair `3b472149`): Tempo began as an empty
