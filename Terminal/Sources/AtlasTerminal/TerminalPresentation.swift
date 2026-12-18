@@ -500,6 +500,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// Forgets a PTY size not yet sent (its host is resizing again).
     func cancelPendingResize() { pendingSize = nil }
 
+    /// PH2: a paired phone has this task's terminal open and its PTY at the phone's
+    /// size, so this view sends no size of its own. Released, it sends its size again.
+    var sizeHeld = false {
+        didSet {
+            guard sizeHeld != oldValue else { return }
+            if sizeHeld { pendingSize = nil } else { sentSize = nil; requestVisibleResize() }
+        }
+    }
+
     func requestVisibleResize() {
         let size = terminalView.getTerminal()
         sizeChanged(source: terminalView, newCols: size.cols, newRows: size.rows)
@@ -508,7 +517,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     public func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         // Reflow can change the text at the same top row and size (A → B → A).
         (terminalView as? AccessibleTerminalView)?.contentChanged()
-        guard !disposed, state == .running, host?.isVisibleHost == true, newCols > 0, newRows > 0 else { return }
+        guard !disposed, !sizeHeld, state == .running, host?.isVisibleHost == true, newCols > 0, newRows > 0 else { return }
         pendingSize = Size(columns: min(500, newCols), rows: min(500, newRows))
         guard resizeTask == nil else { return }
         resizeTask = Task { [weak self] in
@@ -519,7 +528,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     // Coalesces sizes from a view transition; a resize itself settles in
                     // the host first (`TerminalHostView.settleDelay`).
                     try await Task.sleep(for: .milliseconds(50))
-                    guard !disposed, state == .running, host?.isVisibleHost == true, let size = pendingSize else { pendingSize = nil; return }
+                    guard !disposed, !sizeHeld, state == .running, host?.isVisibleHost == true, let size = pendingSize else { pendingSize = nil; return }
                     pendingSize = nil
                     if size != sentSize {
                         do { try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows) }

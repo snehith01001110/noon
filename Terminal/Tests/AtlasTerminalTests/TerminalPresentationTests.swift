@@ -227,6 +227,39 @@ struct TerminalPresentationTests {
         #expect(afterStaleEnded == .stopped)
     }
 
+    /// PH2: while a phone holds the task's PTY at its size, the Mac's view sends no size;
+    /// released, it sends its own again, even one it sent before the hold.
+    @Test func aPhoneHoldKeepsTheMacsSizeUntilReleased() async throws {
+        let transport = FixtureTransport()
+        transport.append("hello")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "held", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 1 }
+        let macSize = transport.sizes[0]
+        registry.holdSize(sessionID: "held"); registry.holdSize(sessionID: "held")
+        #expect(registry.isSizeHeld(sessionID: "held"))
+        try await Task.sleep(for: .milliseconds(150))
+        window.setContentSize(NSSize(width: 420, height: 400)); host.layoutSubtreeIfNeeded()
+        value.requestVisibleResize()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(transport.sizes.count == 1)
+        registry.releaseSize(sessionID: "held")
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(transport.sizes.count == 1, "another phone still holds it")
+        window.setContentSize(NSSize(width: 640, height: 400)); host.layoutSubtreeIfNeeded()
+        registry.releaseSize(sessionID: "held")
+        try await eventually { transport.sizes.count == 2 }
+        #expect(transport.sizes[1] == macSize)
+        // A presentation made while held starts held.
+        registry.holdSize(sessionID: "later")
+        let later = registry.presentation(identity: transport, transport: transport, sessionID: "later", state: .running)
+        #expect(later.sizeHeld)
+        registry.releaseSize(sessionID: "later")
+        #expect(!later.sizeHeld)
+    }
+
     @Test func resizeNeverSelectsDifferentTextAtOldCoordinates() async throws {
         let transport = FixtureTransport()
         transport.append(String(repeating: "x", count: 60) + "TARGET" + String(repeating: "y", count: 60))

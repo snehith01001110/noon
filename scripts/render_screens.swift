@@ -505,6 +505,29 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .notifications)) }),
         Screen(name: "settings-workspaces", summary: "Settings, Workspaces", size: CGSize(width: 520, height: 420), prepare: { _ in },
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .workspaces)) }),
+        // PH3: Settings → iPhone with two made-up phones and Remote Login off, and the
+        // pairing sheet's two states (its code made-up: no key is real or written).
+        Screen(name: "settings-iphone", summary: "Settings, iPhone", size: CGSize(width: 520, height: 420),
+               prepare: { store in
+                   store.phoneBridge.showForRender(pairing: nil, paired: nil, phones: [
+                       PairedPhone(id: "demo00000001", name: "iPhone Air", pairedAt: Date(), lastSeen: Date().addingTimeInterval(-3_600), confirmed: true),
+                       PairedPhone(id: "demo00000002", name: "iPad", pairedAt: Date(), lastSeen: nil, confirmed: true),
+                   ], remoteLogin: false)
+               },
+               view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .iphone)) }),
+        Screen(name: "iphone-pair", summary: "Pair iPhone, the code", size: CGSize(width: 340, height: 520),
+               prepare: { store in
+                   store.phoneBridge.showForRender(pairing: PhonePairing(id: "demo00000003", mac: "Demo Mac", user: "demo",
+                                                                         hosts: ["100.64.0.1", "demo.local"], hostKey: "ssh-ed25519 AAAAdemo",
+                                                                         key: Data(repeating: 0, count: 32).base64EncodedString()), paired: nil)
+               },
+               view: { store in AnyView(PhonePairSheet(bridge: store.phoneBridge) {}) }),
+        Screen(name: "iphone-paired", summary: "Pair iPhone, paired", size: CGSize(width: 340, height: 260),
+               prepare: { store in
+                   store.phoneBridge.showForRender(pairing: nil, paired: PairedPhone(id: "demo00000003", name: "iPhone Air", pairedAt: Date(),
+                                                                                     lastSeen: Date(), confirmed: true))
+               },
+               view: { store in AnyView(PhonePairSheet(bridge: store.phoneBridge) {}) }),
         Screen(name: "help", summary: "Help, on Start here", size: CGSize(width: 980, height: 680), prepare: { _ in },
                view: { _ in AnyView(HelpWindow(model: renderHelp(anchor: nil))) }),
         Screen(name: "help-search", summary: "Help, searching \"cleanup\"", size: CGSize(width: 980, height: 680), prepare: { _ in },

@@ -1,0 +1,119 @@
+import Foundation
+
+// PH1: a paired phone's line in `~/.ssh/authorized_keys`. Its key may do one thing:
+// join the SSH channel to Noon's phone socket. Noon writes only lines it tagged
+// (`noon-iphone:<id>`), and keeps every other line byte for byte.
+
+public enum PhoneAuthorizedKeys {
+    public struct Failure: Error, LocalizedError {
+        public let message: String
+        public init(_ message: String) { self.message = message }
+        public var errorDescription: String? { message }
+    }
+
+    /// The default file: `~/.ssh/authorized_keys` of the user Noon runs as.
+    public static func defaultFile(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent(".ssh", isDirectory: true).appendingPathComponent("authorized_keys")
+    }
+
+    /// `restrict` turns off forwarding, agents and terminals; the forced command
+    /// replaces whatever the phone asks to run. Its first line names the phone, so the
+    /// Mac knows which key opened the channel; then the phone's bytes follow as they come.
+    public static func line(publicKey: String, phoneID: String, socketPath: String) throws -> String {
+        guard isValidID(phoneID) else { throw Failure("That phone's name in Noon isn't valid.") }
+        guard !socketPath.isEmpty, !socketPath.contains(where: { "'\"\\\n\r$`".contains($0) }) else {
+            throw Failure("Noon's data folder has a character an SSH key's command can't hold: \(socketPath)")
+        }
+        let parts = publicKey.split(separator: " ")
+        guard parts.count >= 2, parts[0] == "ssh-ed25519" else { throw Failure("The phone's key isn't an Ed25519 key.") }
+        let command = "(echo \(PhoneProtocol.identityPrefix)\(phoneID); exec /bin/cat -u) | exec /usr/bin/nc -U '\(socketPath)'"
+        return "restrict,command=\"\(command)\" \(parts[0]) \(parts[1]) \(PhoneProtocol.keyTag)\(phoneID)"
+    }
+
+    /// Letters and digits, 6 to 32 of them.
+    public static func isValidID(_ id: String) -> Bool {
+        (6...32).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    /// The phones the file holds a line for, in its order.
+    public static func phoneIDs(in file: URL) throws -> [String] {
+        try read(file).lines.compactMap(tag(of:))
+    }
+
+    /// Adds `line`, replacing any line the same phone had.
+    public static func add(_ line: String, phoneID: String, to file: URL) throws {
+        var contents = try read(file)
+        contents.lines.removeAll { tag(of: $0) == phoneID }
+        contents.lines.append(line)
+        contents.endsWithNewline = true
+        try write(contents, to: file)
+    }
+
+    /// Removes the phone's line; true when there was one.
+    @discardableResult
+    public static func remove(phoneID: String, from file: URL) throws -> Bool {
+        var contents = try read(file)
+        let before = contents.lines.count
+        contents.lines.removeAll { tag(of: $0) == phoneID }
+        guard contents.lines.count != before else { return false }
+        try write(contents, to: file)
+        return true
+    }
+
+    /// A line's phone, when Noon wrote it: its last word is `noon-iphone:<id>`.
+    static func tag(of line: String) -> String? {
+        guard line.hasPrefix("restrict,command=\""), let last = line.split(separator: " ").last,
+              last.hasPrefix(PhoneProtocol.keyTag) else { return nil }
+        let id = String(last.dropFirst(PhoneProtocol.keyTag.count))
+        return isValidID(id) ? id : nil
+    }
+
+    private struct Contents { var lines: [String]; var endsWithNewline: Bool }
+
+    private static func read(_ file: URL) throws -> Contents {
+        guard FileManager.default.fileExists(atPath: file.path) else { return Contents(lines: [], endsWithNewline: true) }
+        let data = try Data(contentsOf: file)
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw Failure("\(file.path) isn't text Noon can edit safely; nothing was changed.")
+        }
+        if text.isEmpty { return Contents(lines: [], endsWithNewline: true) }
+        var lines = text.components(separatedBy: "\n")
+        let endsWithNewline = text.hasSuffix("\n")
+        if endsWithNewline { lines.removeLast() }
+        return Contents(lines: lines, endsWithNewline: endsWithNewline)
+    }
+
+    /// Written beside the file (through a symlink, beside its target) and renamed over
+    /// it, so sshd never reads half a file; mode 0600, and `~/.ssh` 0700 if Noon makes it.
+    private static func write(_ contents: Contents, to file: URL) throws {
+        let target = file.resolvingSymlinksInPath()
+        let folder = target.deletingLastPathComponent()
+        let manager = FileManager.default
+        if !manager.fileExists(atPath: folder.path) {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+        var text = contents.lines.joined(separator: "\n")
+        if contents.endsWithNewline && !contents.lines.isEmpty { text += "\n" }
+        let temporary = folder.appendingPathComponent(".\(target.lastPathComponent).noon-\(UUID().uuidString)")
+        guard manager.createFile(atPath: temporary.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) else {
+            throw Failure("Noon couldn't write in \(folder.path).")
+        }
+        if rename(temporary.path, target.path) != 0 {
+            let reason = String(cString: strerror(errno))
+            try? manager.removeItem(at: temporary)
+            throw Failure("Noon couldn't update \(target.path): \(reason).")
+        }
+    }
+}
+
+/// An Ed25519 key's public half as `authorized_keys` and `known_hosts` write it.
+public enum SSHPublicKeyText {
+    public static func ed25519(_ raw: Data) -> String {
+        func field(_ bytes: Data) -> Data {
+            var length = UInt32(bytes.count).bigEndian
+            return Data(bytes: &length, count: 4) + bytes
+        }
+        let blob = field(Data("ssh-ed25519".utf8)) + field(raw)
+        return "ssh-ed25519 " + blob.base64EncodedString()
+    }
+}

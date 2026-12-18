@@ -1,0 +1,108 @@
+import NoonPhoneKit
+import SwiftUI
+
+/// Every task Noon has open on the Mac, the ones waiting for you first.
+struct TasksView: View {
+    @Environment(NoonClient.self) private var client
+    @State private var confirmingUnpair = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(client.tasks) { task in
+                    NavigationLink(value: task) { TaskRow(task: task) }
+                }
+            } header: {
+                StatusLine()
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background.ignoresSafeArea())
+        .overlay {
+            if client.tasks.isEmpty {
+                ContentUnavailableView(emptyTitle, systemImage: "terminal", description: Text(emptyDetail))
+            }
+        }
+        .navigationTitle(client.macName ?? "Noon")
+        .navigationDestination(for: PhoneTask.self) { task in TerminalScreen(taskID: task.id) }
+        .refreshable { client.reconnect() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
+                    Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+        }
+        .confirmationDialog("Unpair \(client.macName ?? "this Mac")?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
+            Button("Unpair", role: .destructive) { client.unpair() }
+        } message: {
+            Text("To pair again, show a new code in Noon’s Settings on the Mac. Remove this phone there too.")
+        }
+    }
+
+    private var emptyTitle: String {
+        if case .connected = client.status { return "No tasks" }
+        return client.hasHeardFromMac ? "Not connected" : "Connecting to \(client.macName ?? "your Mac")"
+    }
+
+    private var emptyDetail: String {
+        switch client.status {
+        case .connected: "Tasks you start in Noon on the Mac show here."
+        case let .offline(reason) where !reason.isEmpty: reason
+        default: "Noon needs to be open on the Mac, and the Mac awake."
+        }
+    }
+}
+
+/// Whether the phone is talking to the Mac right now.
+struct StatusLine: View {
+    @Environment(NoonClient.self) private var client
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).lineLimit(2)
+        }
+        .font(.footnote)
+        .textCase(nil)
+    }
+    private var color: Color {
+        switch client.status {
+        case .connected: Theme.working
+        case .connecting: Theme.accent
+        default: .secondary
+        }
+    }
+    private var text: String {
+        switch client.status {
+        case .connected: "Live"
+        case .connecting: "Connecting…"
+        case let .offline(reason): reason.isEmpty ? "Not connected" : reason
+        case .unpaired: "Not paired"
+        }
+    }
+}
+
+struct TaskRow: View {
+    let task: PhoneTask
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(task.title).font(.body.weight(.medium)).lineLimit(2)
+            HStack(spacing: 6) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(task.status).foregroundStyle(task.waiting ? Theme.waiting : .secondary)
+                Text("·").foregroundStyle(.tertiary)
+                Text(detail).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .font(.footnote)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+    private var color: Color { task.waiting ? Theme.waiting : task.working ? Theme.working : task.running ? Theme.accent : .secondary }
+    private var detail: String {
+        [task.project, task.computer == "This Mac" ? nil : task.computer, task.agent].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+}

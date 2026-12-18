@@ -1,0 +1,200 @@
+import Foundation
+
+// PH1: what Noon on the Mac and Noon on an iPhone say to each other (docs/PHONE.md).
+// One JSON object a line, over the paired phone's SSH channel, which the phone's key's
+// forced command joins to the Mac app's socket (`PhoneSocketServer`). Foundation only:
+// the iPhone app compiles this same file (Phone/NoonPhoneKit links to it).
+
+public enum PhoneProtocol {
+    public static let version = 1
+    /// The longest line either side accepts; an output message carries at most
+    /// `maxOutputBytes` before base64.
+    public static let maxLineBytes = 1 << 20
+    public static let maxOutputBytes = 256 << 10
+    /// `session.input` takes at most 4096 bytes a request.
+    public static let maxInputBytes = 4096
+    /// The first line the forced command writes before the phone's own bytes: which
+    /// paired phone's key opened the channel ("noon-phone <id>").
+    public static let identityPrefix = "noon-phone "
+    /// The tag that ends each paired phone's line in `authorized_keys`.
+    public static let keyTag = "noon-iphone:"
+}
+
+/// A task as the phone lists it: what the Mac's Agents list says of it.
+public struct PhoneTask: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let project: String
+    /// "This Mac", or the SSH computer's name.
+    public let computer: String
+    public let agent: String
+    /// The row's status ("Working", "Needs input", "Response finished", "Stopped"…).
+    public let status: String
+    /// The agent waits for an answer (an approval or input).
+    public let waiting: Bool
+    public let working: Bool
+    /// Its terminal takes input.
+    public let running: Bool
+    public init(id: String, title: String, project: String, computer: String, agent: String, status: String,
+                waiting: Bool, working: Bool, running: Bool) {
+        self.id = id; self.title = title; self.project = project; self.computer = computer; self.agent = agent
+        self.status = status; self.waiting = waiting; self.working = working; self.running = running
+    }
+
+    /// Waiting tasks first, then working ones, then the rest running, then ended ones;
+    /// the order the Mac gave within each.
+    public static func ordered(_ tasks: [PhoneTask]) -> [PhoneTask] {
+        func rank(_ task: PhoneTask) -> Int { task.waiting ? 0 : task.working ? 1 : task.running ? 2 : 3 }
+        return tasks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+}
+
+public enum PhoneMessage: Equatable, Sendable {
+    // The phone's.
+    case hello(version: Int, device: String)
+    case open(id: String, cols: Int, rows: Int)
+    case input(id: String, data: Data)
+    case resize(id: String, cols: Int, rows: Int)
+    case close(id: String)
+    // The Mac's.
+    case welcome(version: Int, mac: String)
+    case tasks([PhoneTask])
+    /// Bytes the task's terminal printed; the first after `open` start its history.
+    case output(id: String, data: Data)
+    /// The task ended, or its terminal can't be read any more; `message` says why.
+    case ended(id: String, message: String?)
+    case error(message: String)
+    /// Sent every few seconds by the Mac so a dead link is noticed.
+    case ping
+
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message }
+
+    public func encoded() -> Data {
+        var object: [String: Any] = [:]
+        switch self {
+        case let .hello(version, device): object = ["type": "hello", "version": version, "device": device]
+        case let .open(id, cols, rows): object = ["type": "open", "id": id, "cols": cols, "rows": rows]
+        case let .input(id, data): object = ["type": "input", "id": id, "data": data.base64EncodedString()]
+        case let .resize(id, cols, rows): object = ["type": "resize", "id": id, "cols": cols, "rows": rows]
+        case let .close(id): object = ["type": "close", "id": id]
+        case let .welcome(version, mac): object = ["type": "welcome", "version": version, "mac": mac]
+        case let .tasks(tasks):
+            let rows = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks))) ?? []
+            object = ["type": "tasks", "tasks": rows]
+        case let .output(id, data): object = ["type": "output", "id": id, "data": data.base64EncodedString()]
+        case let .ended(id, message):
+            object = ["type": "ended", "id": id]
+            if let message { object["message"] = message }
+        case let .error(message): object = ["type": "error", "message": message]
+        case .ping: object = ["type": "ping"]
+        }
+        var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
+        line.append(0x0a)
+        return line
+    }
+
+    /// One line, without its newline; nil for anything not understood (a newer side's
+    /// message, or a shell's greeting before the channel's first JSON).
+    public static func decode(_ line: Data) -> PhoneMessage? {
+        guard line.count <= PhoneProtocol.maxLineBytes,
+              let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let type = object["type"] as? String else { return nil }
+        func string(_ key: Key) -> String? { object[key.rawValue] as? String }
+        func int(_ key: Key) -> Int? { (object[key.rawValue] as? NSNumber).map { $0.intValue } }
+        func bytes(_ key: Key) -> Data? { string(key).flatMap { Data(base64Encoded: $0) } }
+        switch type {
+        case "hello": return int(.version).map { .hello(version: $0, device: string(.device) ?? "iPhone") }
+        case "open":
+            guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
+            return .open(id: id, cols: cols, rows: rows)
+        case "input":
+            guard let id = string(.id), let data = bytes(.data) else { return nil }
+            return .input(id: id, data: data)
+        case "resize":
+            guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
+            return .resize(id: id, cols: cols, rows: rows)
+        case "close": return string(.id).map { .close(id: $0) }
+        case "welcome": return int(.version).map { .welcome(version: $0, mac: string(.mac) ?? "Mac") }
+        case "tasks":
+            guard let rows = object[Key.tasks.rawValue],
+                  let data = try? JSONSerialization.data(withJSONObject: rows),
+                  let tasks = try? JSONDecoder().decode([PhoneTask].self, from: data) else { return nil }
+            return .tasks(tasks)
+        case "output":
+            guard let id = string(.id), let data = bytes(.data) else { return nil }
+            return .output(id: id, data: data)
+        case "ended": return string(.id).map { .ended(id: $0, message: string(.message)) }
+        case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.")
+        case "ping": return .ping
+        default: return nil
+        }
+    }
+}
+
+/// Splits a byte stream into lines, refusing one longer than `limit`.
+public struct PhoneLineBuffer: Sendable {
+    public struct TooLong: Error {}
+    private var pending = Data()
+    private let limit: Int
+    public init(limit: Int = PhoneProtocol.maxLineBytes) { self.limit = limit }
+    public mutating func append(_ bytes: Data) throws -> [Data] {
+        pending.append(bytes)
+        var lines: [Data] = []
+        while let newline = pending.firstIndex(of: 0x0a) {
+            var line = pending[pending.startIndex..<newline]
+            if line.last == 0x0d { line = line.dropLast() }
+            lines.append(Data(line))
+            pending.removeSubrange(pending.startIndex...newline)
+        }
+        if pending.count > limit { throw TooLong() }
+        pending = Data(pending)
+        return lines
+    }
+}
+
+/// What the Mac's QR code carries: everything the phone needs to reach this Mac's
+/// SSH server as this user and prove it is the paired phone. The key is the phone's
+/// own, made for it alone; the Mac keeps only its public half (in `authorized_keys`).
+public struct PhonePairing: Codable, Equatable, Sendable {
+    public static let scheme = "noon"
+    /// Which paired phone this is (the tag in `authorized_keys`).
+    public let id: String
+    public let mac: String
+    public let user: String
+    /// Addresses to try, in order: Tailscale's first, then the local network's.
+    public let hosts: [String]
+    public let port: Int
+    /// The Mac's SSH host key ("ssh-ed25519 AAAA…"), so the phone talks only to it.
+    public let hostKey: String
+    /// The phone's Ed25519 private key: its 32-byte seed, base64.
+    public let key: String
+
+    public init(id: String, mac: String, user: String, hosts: [String], port: Int = 22, hostKey: String, key: String) {
+        self.id = id; self.mac = mac; self.user = user; self.hosts = hosts; self.port = port
+        self.hostKey = hostKey; self.key = key
+    }
+
+    /// `noon://pair#<base64url JSON>`: the system camera opens it in Noon for iPhone.
+    public var url: URL {
+        let json = (try? JSONEncoder().encode(self)) ?? Data()
+        let encoded = json.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return URL(string: "\(Self.scheme)://pair#\(encoded)")!
+    }
+
+    public init?(url: URL) {
+        guard url.scheme == Self.scheme, url.host == "pair", let fragment = url.fragment, !fragment.isEmpty else { return nil }
+        var base64 = fragment.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64.append("=") }
+        guard let data = Data(base64Encoded: base64),
+              let decoded = try? JSONDecoder().decode(PhonePairing.self, from: data),
+              !decoded.hosts.isEmpty, (1...65535).contains(decoded.port),
+              Data(base64Encoded: decoded.key)?.count == 32 else { return nil }
+        self = decoded
+    }
+
+    public init?(text: String) {
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        self.init(url: url)
+    }
+}

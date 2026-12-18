@@ -240,9 +240,16 @@ struct ChangesFileBar: View {
         }
         .buttonStyle(.plain)
         .help(section.closed ? "Show this file's changes" : "Hide this file's changes")
-        .accessibilityLabel("\(file.path), \(file.statusLabel)" + (file.additions.map { ", \($0) added" } ?? "") + (file.deletions.map { ", \($0) removed" } ?? ""))
+        .accessibilityLabel(Self.headerLabel(file))
         .accessibilityValue(section.closed ? "Collapsed" : "Expanded")
         .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Split out so Xcode 27.3 type-checks the header in time.
+    private static func headerLabel(_ file: ChangedFile) -> String {
+        let added = file.additions.map { ", \($0) added" } ?? ""
+        let removed = file.deletions.map { ", \($0) removed" } ?? ""
+        return "\(file.path), \(file.statusLabel)\(added)\(removed)"
     }
 }
 

@@ -2,11 +2,11 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// Noon → Settings… (⌘,): General, Appearance, Notifications and Workspaces, each a
+/// Noon → Settings… (⌘,): General, Appearance, Notifications, Workspaces and iPhone, each a
 /// grouped form with one short line under a setting only where its effect isn't
 /// obvious from its name.
 struct AtlasSettingsView: View {
-    enum Tab: String, CaseIterable { case general, appearance, notifications, workspaces }
+    enum Tab: String, CaseIterable { case general, appearance, notifications, workspaces, iphone }
 
     @ObservedObject var notifications: AgentNotificationService
     /// PL13: Settings → Workspaces.
@@ -37,6 +37,10 @@ struct AtlasSettingsView: View {
                 .tabItem { Label("Notifications", systemImage: "bell.badge") }.tag(Tab.notifications)
             WorkspaceSettings(autoFree: autoFree, store: store)
                 .tabItem { Label("Workspaces", systemImage: "square.stack.3d.up") }.tag(Tab.workspaces)
+            if let store {
+                PhoneSettings(bridge: store.phoneBridge)
+                    .tabItem { Label("iPhone", systemImage: "iphone") }.tag(Tab.iphone)
+            }
         }
         .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
@@ -44,7 +48,7 @@ struct AtlasSettingsView: View {
 }
 
 /// One tab's grouped form, sized to its content.
-private struct SettingsForm<Content: View>: View {
+struct SettingsForm<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         Form { content }
@@ -55,7 +59,7 @@ private struct SettingsForm<Content: View>: View {
 }
 
 /// A setting's one-line explanation, under it.
-private struct SettingNote: View {
+struct SettingNote: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {

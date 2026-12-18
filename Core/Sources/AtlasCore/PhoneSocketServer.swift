@@ -1,0 +1,186 @@
+import Darwin
+import Foundation
+
+// PH1: the Unix socket a paired phone's forced command joins (`PhoneAuthorizedKeys`).
+// Like the runtime's `control.sock` (PROTOCOL.md, "Connections"): mode 0600 in the 0700
+// data folder, a peer of another user id refused. No network port: SSH does the rest.
+
+public final class PhoneSocketServer: @unchecked Sendable {
+    public let path: String
+    private let queue: DispatchQueue
+    private var descriptor: Int32 = -1
+    private var source: DispatchSourceRead?
+    private var nextID = 0
+    /// Called on the server's queue for each accepted connection.
+    public var onConnect: @Sendable (PhoneSocketConnection) -> Void = { _ in }
+
+    public init(path: String, queue: DispatchQueue = DispatchQueue(label: "dev.thenoonlight.atlas.phone")) {
+        self.path = path; self.queue = queue
+    }
+
+    public func start() throws {
+        try queue.sync {
+            guard descriptor < 0 else { return }
+            var address = sockaddr_un()
+            address.sun_family = sa_family_t(AF_UNIX)
+            let bytes = Array(path.utf8)
+            guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else {
+                throw PhoneAuthorizedKeys.Failure("The phone socket's path is too long: \(path)")
+            }
+            withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+                buffer.copyBytes(from: bytes)
+                buffer[bytes.count] = 0
+            }
+            // Only a socket left by an earlier Noon is removed; one data folder has one app.
+            var status = stat()
+            if lstat(path, &status) == 0 {
+                guard status.st_mode & S_IFMT == S_IFSOCK else {
+                    throw PhoneAuthorizedKeys.Failure("Something that isn't Noon's socket is at \(path).")
+                }
+                unlink(path)
+            }
+            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard fd >= 0 else { throw Self.failure("make the phone socket") }
+            let bound = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            }
+            guard bound == 0 else { let error = Self.failure("open the phone socket"); close(fd); throw error }
+            chmod(path, 0o600)
+            guard listen(fd, 8) == 0 else { let error = Self.failure("listen on the phone socket"); close(fd); unlink(path); throw error }
+            Self.setNonBlocking(fd)
+            descriptor = fd
+            let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+            source.setEventHandler { [weak self] in self?.acceptPending() }
+            source.setCancelHandler { close(fd) }
+            self.source = source
+            source.resume()
+        }
+    }
+
+    /// Stops accepting and removes the socket; open connections stay until they close.
+    public func stop() {
+        queue.sync {
+            guard descriptor >= 0 else { return }
+            source?.cancel(); source = nil; descriptor = -1
+            unlink(path)
+        }
+    }
+
+    private func acceptPending() {
+        while true {
+            let fd = accept(descriptor, nil, nil)
+            guard fd >= 0 else { return }
+            var uid: uid_t = 0, gid: gid_t = 0
+            guard getpeereid(fd, &uid, &gid) == 0, uid == getuid() else {
+                close(fd)
+                NSLog("Noon: refused a phone socket connection from user id %d", Int32(bitPattern: uid))
+                continue
+            }
+            Self.setNonBlocking(fd)
+            var one: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+            nextID += 1
+            onConnect(PhoneSocketConnection(id: nextID, descriptor: fd, queue: queue))
+        }
+    }
+
+    static func setNonBlocking(_ fd: Int32) {
+        let flags = fcntl(fd, F_GETFL)
+        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+    }
+
+    static func failure(_ what: String) -> PhoneAuthorizedKeys.Failure {
+        PhoneAuthorizedKeys.Failure("Noon couldn't \(what): \(String(cString: strerror(errno))).")
+    }
+}
+
+/// One phone's connection: lines in, bytes out, on the server's queue.
+public final class PhoneSocketConnection: @unchecked Sendable {
+    public let id: Int
+    private let descriptor: Int32
+    private let queue: DispatchQueue
+    private var reader: DispatchSourceRead?
+    private var writer: DispatchSourceWrite?
+    private var writerRunning = false
+    private var outgoing = Data()
+    private var lines = PhoneLineBuffer()
+    private var closed = false
+    /// More unsent than this and the phone isn't reading: the connection closes.
+    public static let outgoingLimit = 16 << 20
+    public var onLine: @Sendable (Data) -> Void = { _ in }
+    public var onClose: @Sendable () -> Void = {}
+
+    init(id: Int, descriptor: Int32, queue: DispatchQueue) {
+        self.id = id; self.descriptor = descriptor; self.queue = queue
+    }
+
+    /// Starts reading; set `onLine` and `onClose` first.
+    public func start() {
+        queue.async { [self] in
+            guard !closed, reader == nil else { return }
+            let reader = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+            reader.setEventHandler { [weak self] in self?.readAvailable() }
+            self.reader = reader
+            let writer = DispatchSource.makeWriteSource(fileDescriptor: descriptor, queue: queue)
+            writer.setEventHandler { [weak self] in self?.flush() }
+            self.writer = writer
+            reader.resume()
+        }
+    }
+
+    public func send(_ data: Data) {
+        queue.async { [self] in
+            guard !closed else { return }
+            outgoing.append(data)
+            if outgoing.count > Self.outgoingLimit { finish(); return }
+            flush()
+        }
+    }
+
+    public func close() { queue.async { [self] in finish() } }
+
+    private func readAvailable() {
+        var buffer = [UInt8](repeating: 0, count: 64 << 10)
+        while !closed {
+            let count = read(descriptor, &buffer, buffer.count)
+            if count > 0 {
+                do {
+                    for line in try lines.append(Data(buffer[0..<count])) where !closed { onLine(line) }
+                } catch { finish(); return }
+            } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
+                finish(); return
+            } else if errno == EAGAIN { return }
+        }
+    }
+
+    private func flush() {
+        while !outgoing.isEmpty && !closed {
+            let written = outgoing.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
+            if written > 0 { outgoing.removeSubrange(0..<written); continue }
+            if written < 0 && errno == EINTR { continue }
+            if written < 0 && errno == EAGAIN { break }
+            finish(); return
+        }
+        outgoing = Data(outgoing)
+        // Wait for room only while bytes are left.
+        if outgoing.isEmpty, writerRunning { writer?.suspend(); writerRunning = false }
+        else if !outgoing.isEmpty, !writerRunning, let writer { writer.resume(); writerRunning = true }
+    }
+
+    private func finish() {
+        guard !closed else { return }
+        closed = true
+        outgoing = Data()
+        if let writer { if !writerRunning { writer.resume() }; writer.cancel() }
+        // The descriptor closes once both sources let go of it.
+        if let reader {
+            let fd = descriptor
+            reader.setCancelHandler { Darwin.close(fd) }
+            reader.cancel()
+        } else {
+            Darwin.close(descriptor)
+        }
+        reader = nil; writer = nil
+        onClose()
+    }
+}

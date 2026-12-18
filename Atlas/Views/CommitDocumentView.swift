@@ -220,10 +220,17 @@ struct CommitFileBar: View {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(file.path, forType: .string)
             }
         }
-        .accessibilityLabel("\(file.oldPath.map { "\($0) renamed to " } ?? "")\(file.path), \(file.statusLabel)"
-            + (file.additions.map { ", \($0) added" } ?? "") + (file.deletions.map { ", \($0) removed" } ?? ""))
+        .accessibilityLabel(Self.headerLabel(file))
         .accessibilityValue(section.closed ? "Collapsed" : "Expanded")
         .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Split out so Xcode 27.3 type-checks the header in time.
+    private static func headerLabel(_ file: RepositoryCommitDetail.File) -> String {
+        let renamed = file.oldPath.map { "\($0) renamed to " } ?? ""
+        let added = file.additions.map { ", \($0) added" } ?? ""
+        let removed = file.deletions.map { ", \($0) removed" } ?? ""
+        return "\(renamed)\(file.path), \(file.statusLabel)\(added)\(removed)"
     }
 }
 

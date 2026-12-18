@@ -20,7 +20,26 @@ public final class TerminalRegistry {
         didSet { if font != oldValue { for entry in entries.values { entry.presentation.setFont(font) } } }
     }
 
+    /// PH2: tasks whose PTY a paired phone holds at its size, and how many phones do.
+    private var heldSizes: [String: Int] = [:]
+
     public init(stoppedCacheLimit: Int = 4) { self.stoppedCacheLimit = max(0, stoppedCacheLimit) }
+
+    /// PH2: a phone opened the task's terminal; its views here stop sending sizes.
+    public func holdSize(sessionID: String) {
+        heldSizes[sessionID, default: 0] += 1
+        for (key, entry) in entries where key.sessionID == sessionID { entry.presentation.sizeHeld = true }
+    }
+
+    /// PH2: a phone left the task's terminal; once none holds it, its view here sends
+    /// its own size again.
+    public func releaseSize(sessionID: String) {
+        guard let count = heldSizes[sessionID] else { return }
+        if count > 1 { heldSizes[sessionID] = count - 1; return }
+        heldSizes[sessionID] = nil
+        for (key, entry) in entries where key.sessionID == sessionID { entry.presentation.sizeHeld = false }
+    }
+    public func isSizeHeld(sessionID: String) -> Bool { heldSizes[sessionID] != nil }
     public var presentationCount: Int { entries.count }
 
     /// PL11: pastes into a task's running terminal (`TerminalPresentation.paste`); nil
@@ -77,6 +96,7 @@ public final class TerminalRegistry {
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
         if font != CodeFont() { value.setFont(font) }
+        if heldSizes[sessionID] != nil { value.sizeHeld = true }
         entries[key] = Entry(presentation: value, lastVisit: visits, generation: generation)
         trimStopped(protecting: key)
         return value

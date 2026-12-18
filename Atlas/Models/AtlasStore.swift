@@ -81,6 +81,12 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let terminalRegistry = TerminalRegistry()
     /// T1: the bottom panel's own terminals.
     let terminalPanel = TerminalPanelModel()
+    /// PH2: Noon for iPhone's side on this Mac (Settings → iPhone).
+    lazy var phoneBridge = PhoneBridge(store: self, dataDirectory: try? AtlasLaunchConfiguration.resolve(
+        bundleIdentifier: Bundle.main.bundleIdentifier, environment: ProcessInfo.processInfo.environment,
+        applicationSupportDirectory: {
+            try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        }).dataDirectory)
     let notifications: AgentNotificationService
     var pendingNotificationSessionID: String?
     var sessionReviews: SessionReviewModel { displayedConnection.reviews }
@@ -321,7 +327,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         activationObservation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .merge(with: NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification))
             .sink { [weak self] _ in self?.acknowledgeViewed() }
-        if startLocal { connect(firstLaunch: true) }
+        if startLocal { connect(firstLaunch: true); phoneBridge.start() }
     }
 
     var selectedProject: AtlasProject { projects.first { $0.id == selectedProjectID } ?? .demo }
@@ -830,6 +836,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         await agentPublishTask?.value
         agentSaves.close()
         shuttingDown = true; polling?.cancel()
+        phoneBridge.stop()
         await architectureMap.layouts.close(write: !erasing)
         for manager in hostManagers.values { await manager.disconnect() }
         for connection in connections { await connection.close(); connection.inspections.shutdown() }
