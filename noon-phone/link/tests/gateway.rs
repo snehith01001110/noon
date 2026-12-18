@@ -558,3 +558,62 @@ async fn a_phone_gets_one_stream() {
         "no one-way streams"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gateway_exits_when_noon_is_killed_outright() {
+    // A shell plays Noon: it holds the only write end of the gateway's input
+    // (a FIFO it opened), then becomes `sleep` and is killed with SIGKILL.
+    let (relay, root, _server) = common::local_relay().await.unwrap();
+    let data = std::env::temp_dir().join(format!(
+        "noon-gw-kill-{}-{}",
+        std::process::id(),
+        rand::random::<u32>()
+    ));
+    std::fs::create_dir_all(&data).unwrap();
+    let root_file = data.join("relay-root.der");
+    std::fs::write(&root_file, &root).unwrap();
+    let script = r#"fifo="$1/input"; mkfifo "$fifo"
+"$2" --data "$1" --relay "$3" --relay-root "$4" < "$fifo" &
+echo "gateway $!"
+exec 4> "$fifo"
+exec sleep 1000"#;
+    let mut noon = Command::new("/bin/sh")
+        .args(["-c", script, "sh", data.to_str().unwrap()])
+        .arg(env!("CARGO_BIN_EXE_noon-phone-gateway"))
+        .args([&relay.to_string(), root_file.to_str().unwrap()])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(noon.stdout.take().unwrap()).lines();
+    let mut gateway = None;
+    let mut ready = false;
+    while gateway.is_none() || !ready {
+        let line = timeout(WAIT, lines.next_line())
+            .await
+            .expect("output in time")
+            .unwrap()
+            .expect("a line");
+        if let Some(pid) = line.strip_prefix("gateway ") {
+            gateway = Some(pid.parse::<i32>().unwrap());
+        } else if serde_json::from_str::<Value>(&line).unwrap()["type"] == "ready" {
+            ready = true;
+        }
+    }
+    let gateway = gateway.unwrap();
+    // SAFETY: signals to processes this test started.
+    assert_eq!(unsafe { libc::kill(gateway, 0) }, 0, "the gateway runs");
+    noon.start_kill().unwrap();
+    noon.wait().await.unwrap();
+    let gone = timeout(Duration::from_secs(5), async {
+        while unsafe { libc::kill(gateway, 0) } == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    if gone.is_err() {
+        unsafe { libc::kill(gateway, libc::SIGKILL) };
+    }
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(gone.is_ok(), "the gateway outlived Noon");
+}
