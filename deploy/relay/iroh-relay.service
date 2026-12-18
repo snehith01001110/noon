@@ -7,8 +7,12 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/iroh-relay --config-path /etc/iroh-relay/relay.toml
-EnvironmentFile=/etc/iroh-relay/token.env
+# start-iroh-relay (start-relay.sh) refuses an unreadable relay.toml and a
+# missing or placeholder token, then runs /usr/local/bin/iroh-relay.
+ExecStart=/usr/local/bin/start-iroh-relay
+# Optional only so a relay without a token (access = "everyone") needs no
+# file; with access.shared_token, start-iroh-relay refuses to start without it.
+EnvironmentFile=-/etc/iroh-relay/token.env
 # Warnings and errors only: no line per connection, so no record of who
 # connected or when.
 Environment=RUST_LOG=warn

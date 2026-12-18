@@ -39,6 +39,17 @@ impl Relay {
         Self { url, token: None }
     }
 
+    /// This relay with this token (the same rule as in an address).
+    pub fn with_token(self, token: &str) -> Result<Self> {
+        if !valid_token(token) {
+            return Err(anyhow!("a relay's token is 1–256 letters, digits and -._~"));
+        }
+        Ok(Self {
+            token: Some(token.to_string()),
+            ..self
+        })
+    }
+
     fn config(&self) -> RelayConfig {
         let config = RelayConfig::from(self.url.clone());
         match &self.token {

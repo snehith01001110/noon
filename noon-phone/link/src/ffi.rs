@@ -83,8 +83,7 @@ unsafe fn secret(ptr: *const u8) -> Result<[u8; 32]> {
 }
 
 fn relay(text: Option<&str>) -> Result<Option<Relay>> {
-    text.map(|t| t.parse().map_err(|e| anyhow!("not a relay address: {e}")))
-        .transpose()
+    text.map(|t| t.parse::<Relay>()).transpose()
 }
 
 /// An endpoint: the phone's identity on the network.

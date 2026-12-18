@@ -168,14 +168,32 @@ public final class PhoneGateway: @unchecked Sendable {
         var stderr = Data()
     }
 
+    /// Where the gateway reads its relay's token (noon-link's `RELAY_TOKEN_ENV`).
+    static let relayTokenVariable = "NOON_RELAY_TOKEN"
+
+    /// `https://<name>/?token=<token>` as the address alone and its token.
+    static func splitToken(_ relay: String) -> (address: String, token: String?) {
+        guard let range = relay.range(of: "?token=") else { return (relay, nil) }
+        return (String(relay[..<range.lowerBound]), String(relay[range.upperBound...]))
+    }
+
     private func launch() {
         startedAt = Date()
         let process = Process()
         process.executableURL = executable
         var arguments = ["--data", dataDirectory.path]
-        if let relay { arguments += ["--relay", relay] }
+        var environment = ProcessInfo.processInfo.environment
+        environment[Self.relayTokenVariable] = nil
+        if let relay {
+            // PH11's review: a relay's token goes in the environment, which macOS shows
+            // only to the gateway's own user; any account can read its arguments.
+            let (address, token) = Self.splitToken(relay)
+            arguments += ["--relay", address]
+            environment[Self.relayTokenVariable] = token
+        }
         if let relayRoot { arguments += ["--relay-root", relayRoot.path] }
         process.arguments = arguments
+        process.environment = environment
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         // A dead gateway must surface as EPIPE, never as SIGPIPE ending the app.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)

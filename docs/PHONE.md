@@ -57,7 +57,10 @@ phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
   `--relay <url>` (exactly one relay; `https://<name>/?token=<token>` for a
   relay that lets in only clients with that token, as `deploy/relay/`'s
   does: noon-link's `Relay` sends it as `Authorization: Bearer`, and the
-  string with it travels unchanged in `ready`, the code and `relay`). For tests only: `--relay-root <der>`
+  string with it travels unchanged in `ready`, the code and `relay`). Noon
+  itself passes the token in `NOON_RELAY_TOKEN` and the address alone in
+  `--relay`: any account on the Mac can read a process's arguments, while
+  its environment is shown only to its own user. For tests only: `--relay-root <der>`
   and `--relay-only`.
 - **Measuring the relays:** `--pick-relay [--relay <url>]…` binds a
   throwaway key, prints `{"type":"relay","url":"…"}` for the relay it settled

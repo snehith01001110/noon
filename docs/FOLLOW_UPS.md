@@ -9,6 +9,19 @@ map tickets.
 
 ## Open follow-ups
 
+- From PH11's review (December 18), the relay kit's minors:
+  - `scripts/test_relay_kit.sh` joins `verify.sh fast`, so the hosted gate
+    builds iroh-relay cold (about 30 s on this Mac) and waits up to 15 s for
+    the refused gateway; the hosted run's time against its 15-minute limit
+    isn't measured;
+  - `--pick-relay` candidates still carry any token in the gateway's
+    arguments (only Noon's built-in default relays are candidates, and a
+    token built into the open-source app is public anyway);
+  - the kit check sets `relay_urls`, so the default the shipped file relies
+    on (`https://<hostname>/`) isn't exercised there;
+  - Change… shows the whole address, token included (Settings' row shows
+    only the relay's name).
+
 - From PH8's review (December 18), minors in `PhoneLinkController`:
   - a relay change cancelled by `stop()` during its 3 s wait for
     `relay_heard` still finishes, so it can serve the phones' sockets again

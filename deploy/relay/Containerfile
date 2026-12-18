@@ -1,13 +1,15 @@
-# iroh-relay 1.7.0 in a container (deploy/relay/README.md):
-#   podman build -t noon-relay -f Containerfile .   (or docker build)
-#   podman run -d --name noon-relay --env-file token.env \
-#     -v ./relay.toml:/etc/iroh-relay/relay.toml:ro -v noon-relay-certs:/var/lib/iroh-relay \
+# iroh-relay 1.7.0 in a container (deploy/relay/README.md has the steps, run
+# as root: sudo podman, or docker):
+#   podman build -t noon-relay -f Containerfile .
+#   podman run -d --name noon-relay --restart=always --env-file token.env \
+#     -v ./relay.toml:/etc/iroh-relay/relay.toml:ro,Z -v noon-relay-certs:/var/lib/iroh-relay \
 #     -p 80:80 -p 443:443 -p 7842:7842/udp noon-relay
 FROM docker.io/library/rust:1.94-slim-trixie AS build
 RUN cargo install --locked iroh-relay --version =1.7.0 --features server --root /out
 
 FROM docker.io/library/debian:trixie-slim
 COPY --from=build /out/bin/iroh-relay /usr/local/bin/iroh-relay
+COPY start-relay.sh /usr/local/bin/start-iroh-relay
 # The relay runs unprivileged; the binary alone may bind ports 80 and 443
 # (cap_net_bind_service, in the default capabilities of Docker and Podman).
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libcap2-bin \
@@ -19,4 +21,6 @@ WORKDIR /var/lib/iroh-relay
 ENV RUST_LOG=warn
 VOLUME /var/lib/iroh-relay
 EXPOSE 80/tcp 443/tcp 7842/udp
-ENTRYPOINT ["/usr/local/bin/iroh-relay", "--config-path", "/etc/iroh-relay/relay.toml"]
+# Refuses an unreadable relay.toml (iroh-relay would start an open relay on
+# its defaults) and a missing or placeholder token.
+ENTRYPOINT ["/usr/local/bin/start-iroh-relay"]

@@ -25,6 +25,7 @@ final class PhoneGatewayTests: XCTestCase {
         fi
         echo "start $$" >> "$dir/life"
         echo "$@" > "$dir/args-$$"
+        echo "${NOON_RELAY_TOKEN:-none}" > "$dir/token-$$"
         echo '{"type":"ready","id":"gw-'$$'","relay":"https://relay.example/","addrs":["192.168.1.2:4000"],"online":true}'
         while IFS= read -r line; do
           echo "$$ $line" >> "$dir/log"
@@ -81,7 +82,26 @@ final class PhoneGatewayTests: XCTestCase {
         let pid = ready.id.dropFirst(3)
         let args = try String(contentsOf: folder.appendingPathComponent("args-\(pid)"), encoding: .utf8)
         XCTAssertEqual(args.trimmingCharacters(in: .newlines), "--data \(folder.path) --relay https://relay.example/")
+        let token = try String(contentsOf: folder.appendingPathComponent("token-\(pid)"), encoding: .utf8)
+        XCTAssertEqual(token.trimmingCharacters(in: .newlines), "none")
         gateway.stop()
+    }
+
+    /// PH11's review: a relay's token reaches the gateway in its environment, never in
+    /// its arguments (which any account on the Mac can read).
+    func testARelaysTokenGoesInTheEnvironmentNotTheArguments() throws {
+        let events = Events()
+        let gateway = PhoneGateway(executable: stub, dataDirectory: folder, relay: "https://relay.example/?token=s3cret")
+        gateway.onEvent = { events.add($0) }
+        gateway.start()
+        events.wait("ready") { !events.readies.isEmpty }
+        let pid = try XCTUnwrap(events.readies.first).id.dropFirst(3)
+        let args = try String(contentsOf: folder.appendingPathComponent("args-\(pid)"), encoding: .utf8)
+        XCTAssertEqual(args.trimmingCharacters(in: .newlines), "--data \(folder.path) --relay https://relay.example/")
+        let token = try String(contentsOf: folder.appendingPathComponent("token-\(pid)"), encoding: .utf8)
+        XCTAssertEqual(token.trimmingCharacters(in: .newlines), "s3cret")
+        gateway.stop()
+        XCTAssertEqual(PhoneGateway.splitToken("https://r.example/").token, nil)
     }
 
     func testCommandsReachItAsJSONLinesAndEventsComeBack() throws {

@@ -1,5 +1,5 @@
 # iroh-relay 1.7.0 for Noon for iPhone (deploy/relay/README.md).
-# Change the three marked lines; the token itself goes in token.env, not here.
+# Change the two marked lines; the token itself goes in token.env, not here.
 
 # Plain HTTP on port 80 answers only captive-portal checks (/generate_204);
 # everything else is HTTPS on 443.
@@ -22,11 +22,8 @@ cert_mode = "LetsEncrypt"                 # certificates by Let's Encrypt (TLS-A
 cert_dir = "/var/lib/iroh-relay/certs"
 prod_tls = true
 
-[limits]
-# New connections: 20 a second on average, bursts of 100.
-accept_conn_limit = 20.0
-accept_conn_burst = 100
-
+# The only limit iroh-relay 1.7.0 applies is per client, below (its
+# accept_conn_limit and accept_conn_burst have no effect yet).
 [limits.client.rx]
 # What one client may send through the relay: 4 MiB/s, bursts of 16 MiB.
 # A phone's typing and a terminal's output are far below it.

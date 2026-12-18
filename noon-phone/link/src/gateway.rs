@@ -98,11 +98,7 @@ impl Options {
             let mut value = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
             match arg.as_str() {
                 "--data" => data = Some(PathBuf::from(value("--data")?)),
-                "--relay" => relays.push(
-                    value("--relay")?
-                        .parse::<Relay>()
-                        .context("not a relay address")?,
-                ),
+                "--relay" => relays.push(value("--relay")?.parse::<Relay>()?),
                 "--pick-relay" => pick = true,
                 "--relay-root" => options.relay_root = Some(PathBuf::from(value("--relay-root")?)),
                 "--relay-only" => options.relay_only = true,
@@ -120,7 +116,23 @@ impl Options {
         options.data = data.ok_or_else(|| anyhow!("--data is required"))?;
         Ok(options)
     }
+
+    /// The relay's token from the environment (`NOON_RELAY_TOKEN`), which the app
+    /// uses rather than `--relay …?token=`: any account on the Mac can read a
+    /// process's arguments, while its environment is shown only to its own user.
+    pub fn with_relay_token(mut self, token: Option<String>) -> Result<Self> {
+        if let Some(token) = token {
+            self.relay = self
+                .relay
+                .map(|relay| relay.with_token(&token))
+                .transpose()?;
+        }
+        Ok(self)
+    }
 }
+
+/// Where `noon-phone-gateway` reads its relay's token (`Options::with_relay_token`).
+pub const RELAY_TOKEN_ENV: &str = "NOON_RELAY_TOKEN";
 
 /// From the app.
 #[derive(Debug, Deserialize)]
@@ -868,5 +880,31 @@ mod tests {
         .unwrap();
         assert_eq!(o.pick_relay.map(|r| r.len()), Some(2));
         assert_eq!(parse(&["--pick-relay"]).unwrap().pick_relay, Some(vec![]));
+    }
+
+    #[test]
+    fn the_relays_token_can_come_from_the_environment() {
+        let parse = |a: &[&str]| Options::parse(a.iter().map(|s| s.to_string())).unwrap();
+        let o = parse(&["--data", "/x", "--relay", "https://relay.example/"])
+            .with_relay_token(Some("t0k".into()))
+            .unwrap();
+        assert_eq!(
+            o.relay.unwrap().to_string(),
+            "https://relay.example/?token=t0k"
+        );
+        let o = parse(&["--data", "/x", "--relay", "https://relay.example/"])
+            .with_relay_token(None)
+            .unwrap();
+        assert_eq!(o.relay.unwrap().token, None);
+        assert!(
+            parse(&["--data", "/x", "--relay", "https://relay.example/"])
+                .with_relay_token(Some("a b".into()))
+                .is_err()
+        );
+        assert!(parse(&["--data", "/x"])
+            .with_relay_token(Some("t".into()))
+            .unwrap()
+            .relay
+            .is_none());
     }
 }
