@@ -23,6 +23,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
           components: clippy, rustfmt
+          # NoonLink for Noon for iPhone (scripts/build-noon-link-xcframework.sh).
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
       - name: Show the Git, Python and Rust the gate runs with
         run: /usr/bin/git --version; python3 --version; rustc --version
       # The notices check reads every crate's sources offline (`cargo metadata

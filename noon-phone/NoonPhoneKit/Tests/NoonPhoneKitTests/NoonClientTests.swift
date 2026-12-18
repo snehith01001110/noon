@@ -1,67 +1,51 @@
-import CryptoKit
 import Foundation
 @testable import NoonPhoneKit
 import XCTest
 
-/// The phone's client as the app uses it, over real SSH: a private `sshd` on a high
-/// port with its own keys and the forced command Noon writes, into a stand-in Mac on
-/// the socket (Core's `PhoneSocketServer`, linked into these tests). The user's SSH
-/// files are never read or written.
+/// PH9: the phone's client as the app uses it, over NoonLink: the real
+/// `noon-phone-gateway` through a relay on 127.0.0.1, into a stand-in Mac on the phone's
+/// socket (Core's `PhoneSocketServer`, linked into these tests). Run by
+/// scripts/test_phone_link.sh, which builds the gateway and starts the relays; skipped
+/// otherwise.
 @MainActor final class NoonClientTests: XCTestCase {
     private var folder: URL!
-    private var sshd: Process?
     private var mac: StandInMac!
-    private var port = 0
-    private let key = Curve25519.Signing.PrivateKey()
+    private var gateway: TestGateway!
+    private var relays: [String] = []
+    private var root: Data!
+    private var gatewayPath = ""
 
     override func setUp() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let gatewayPath = env["NOON_PHONE_GATEWAY"], let relays = env["NOON_RELAYS"],
+              let rootPath = env["NOON_RELAY_ROOT"], let root = FileManager.default.contents(atPath: rootPath) else {
+            throw XCTSkip("Run by scripts/test_phone_link.sh")
+        }
+        self.gatewayPath = gatewayPath; self.relays = relays.split(separator: ",").map(String.init); self.root = root
         folder = URL(fileURLWithPath: "/tmp/noon-kit-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try run("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", path("host")])
-        port = Int.random(in: 48001...54000)
-        try Data("""
-        Port \(port)
-        ListenAddress 127.0.0.1
-        HostKey \(path("host"))
-        AuthorizedKeysFile \(path("authorized_keys"))
-        PidFile \(path("sshd.pid"))
-        UsePAM no
-        StrictModes no
-        PasswordAuthentication no
-        KbdInteractiveAuthentication no
-        """.utf8).write(to: folder.appendingPathComponent("sshd_config"))
-        let line = try PhoneAuthorizedKeys.line(publicKey: SSHPublicKeyText.ed25519(key.publicKey.rawRepresentation),
-                                                phoneID: "kit123", socketPath: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"))
-        try PhoneAuthorizedKeys.add(line, phoneID: "kit123", to: folder.appendingPathComponent("authorized_keys"))
-        mac = StandInMac(path: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"), keys: folder.appendingPathComponent("authorized_keys"))
+        try root.write(to: folder.appendingPathComponent("relay-root.der"))
+        mac = StandInMac(path: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"))
         try mac.start()
-        let sshd = Process()
-        sshd.executableURL = URL(fileURLWithPath: "/usr/sbin/sshd")
-        sshd.arguments = ["-D", "-e", "-f", path("sshd_config")]
-        FileManager.default.createFile(atPath: path("sshd.log"), contents: nil)
-        sshd.standardError = try FileHandle(forWritingTo: folder.appendingPathComponent("sshd.log"))
-        try sshd.run()
-        self.sshd = sshd
-        for _ in 0..<50 {
-            if Self.answers(port) { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        gateway = try await startGateway(relay: self.relays[0])
     }
 
     override func tearDown() async throws {
-        sshd?.terminate(); sshd?.waitUntilExit()
+        gateway?.stop()
         mac?.stop()
         if let folder { try? FileManager.default.removeItem(at: folder) }
     }
 
-    func testConnectsByTheAddressThatAnswersListsTasksAndRelaysATerminal() async throws {
-        // 192.0.2.1 is a documentation address nothing answers; the loopback one wins.
-        let client = NoonClient(store: MemoryPairingStore(pairing(hosts: ["192.0.2.1", "127.0.0.1"])))
+    func testPairsListsTasksAndRelaysATerminal() async throws {
+        let store = MemoryPairingStore()
+        let client = NoonClient(store: store, relayRoot: root)
+        client.pair(try openPairing())
         client.setActive(true)
-        let started = ContinuousClock.now
         try await eventually { client.status == .connected }
-        XCTAssertLessThan(started.duration(to: .now), .seconds(4), "the unreachable address doesn't hold it up")
         XCTAssertEqual(client.macName, "Stand-in")
+        XCTAssertEqual(client.pairing?.paired, true)
+        XCTAssertEqual(store.load()?.paired, true, "the code's secret is spent: kept so")
+        XCTAssertEqual(gateway.paired.first?["endpoint"] as? String, NoonLink.publicID(of: store.phoneKey()))
         try await eventually { client.tasks.map(\.id) == ["t1"] }
 
         let screen = Screen()
@@ -71,117 +55,143 @@ import XCTest
         try await eventually { screen.text.contains("hi\r") }
         XCTAssertEqual(mac.opened.first?.cols, 40)
 
-        // The Mac drops the link: the client comes back on its own, and the terminal's
-        // history starts again on a clean screen.
+        // The Mac drops the link: the client comes back on its own (with its key alone),
+        // and the terminal's history starts again on a clean screen.
         mac.dropAll()
         try await eventually { client.status != .connected }
-        try await eventually(seconds: 8) { client.status == .connected }
+        try await eventually(seconds: 15) { client.status == .connected }
         try await eventually { screen.resets == 1 && screen.text.hasSuffix("history") }
+        XCTAssertEqual(gateway.paired.count, 1, "paired once")
         client.closeTerminal("t1")
         try await eventually { self.mac.closed.contains("t1") }
         client.setActive(false)
     }
 
-    func testTheQRCodesKeyWorksOnceThenThePhonesOwnKeyDoes() async throws {
-        let store = MemoryPairingStore(pairing(hosts: ["127.0.0.1"]))
-        let client = NoonClient(store: store)
+    func testFollowsTheMacToANewRelay() async throws {
+        let store = MemoryPairingStore()
+        let client = NoonClient(store: store, relayRoot: root)
+        // No direct addresses: the relay is the only way in.
+        client.pair(try openPairing(addrs: []))
         client.setActive(true)
-        try await eventually { store.load()?.rekeyed == true }
-        let saved = try XCTUnwrap(store.load())
-        XCTAssertNotEqual(saved.key, key.rawRepresentation.base64EncodedString())
-        XCTAssertNil(saved.nextKey)
-        // The code's key is refused now; the phone's own gets back in.
-        do {
-            _ = try await SSHLink.connect(host: "127.0.0.1", port: port, user: NSUserName(), key: key, hostKey: saved.hostKey,
-                                          onData: { _ in }, onClose: { _ in })
-            XCTFail("the QR code's key still works")
-        } catch { XCTAssertEqual(error as? SSHLinkError, .refused) }
-        mac.dropAll()
-        try await eventually { client.status != .connected }
-        try await eventually(seconds: 8) { client.status == .connected }
+        try await eventually(seconds: 15) { client.status == .connected }
+
+        mac.tellRelay(relays[1])
+        try await eventually { client.pairing?.relay == self.relays[1] && self.mac.relaysHeard == [self.relays[1]] }
+        XCTAssertEqual(store.load()?.relay, relays[1], "kept before answering")
+
+        // The Mac's gateway moves to the new relay; the phone finds it there.
+        let endpoint = try XCTUnwrap(gateway.paired.first?["endpoint"] as? String)
+        gateway.stop()
+        gateway = try await startGateway(relay: relays[1])
+        gateway.send(["type": "allow", "phones": [endpoint: "kit123"]])
+        try await eventually(seconds: 30) { client.status == .connected }
         client.setActive(false)
     }
 
-    func testAPhoneThatMissedTheAnswerUsesItsNewKey() async throws {
-        // The Mac put the new key in place, but the phone never heard "rekeyed".
-        let next = Curve25519.Signing.PrivateKey()
-        var saved = pairing(hosts: ["127.0.0.1"])
-        saved.nextKey = next.rawRepresentation.base64EncodedString()
-        let line = try PhoneAuthorizedKeys.line(publicKey: SSHPublicKeyText.ed25519(next.publicKey.rawRepresentation),
-                                                phoneID: "kit123", socketPath: PhoneAuthorizedKeys.socketPath(folder: folder.path, phoneID: "kit123"))
-        try PhoneAuthorizedKeys.add(line, phoneID: "kit123", to: folder.appendingPathComponent("authorized_keys"))
-        let store = MemoryPairingStore(saved)
-        let client = NoonClient(store: store)
+    func testARemovedPhoneIsToldSo() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        client.pair(try openPairing())
         client.setActive(true)
-        try await eventually { client.status == .connected }
-        XCTAssertEqual(store.load()?.key, next.rawRepresentation.base64EncodedString())
-        XCTAssertEqual(store.load()?.rekeyed, true)
-        client.setActive(false)
-    }
-
-    func testARemovedKeySaysThePhoneIsntAccepted() async throws {
-        XCTAssertTrue(try PhoneAuthorizedKeys.remove(phoneID: "kit123", from: folder.appendingPathComponent("authorized_keys")))
-        let client = NoonClient(store: MemoryPairingStore(pairing(hosts: ["127.0.0.1"])))
-        client.setActive(true)
-        try await eventually {
-            if case let .offline(reason) = client.status { return reason.contains("didn’t accept this phone") }
+        try await eventually(seconds: 15) { client.status == .connected }
+        gateway.send(["type": "allow", "phones": [String: String]()])
+        try await eventually(seconds: 15) {
+            if case let .offline(words) = client.status { return words.contains("Noon's Settings on the Mac") }
             return false
         }
         client.setActive(false)
     }
 
-    func testNoonClosedOnTheMacSaysSo() async throws {
-        mac.stop()
-        let client = NoonClient(store: MemoryPairingStore(pairing(hosts: ["127.0.0.1"])))
+    func testASpentCodeIsToldSo() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        _ = try openPairing()
+        // The phone presents another secret than the one the Mac opened.
+        let ready = try XCTUnwrap(gateway.ready)
+        client.pair(PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: ready.id, relay: ready.relay, addrs: ready.addrs,
+                                     secret: NoonLink.newKey()))
         client.setActive(true)
-        try await eventually { client.status == .offline("Noon isn’t open on Stand-in.") }
+        try await eventually(seconds: 15) {
+            if case let .offline(words) = client.status { return words.contains("already used or has expired") }
+            return false
+        }
+        XCTAssertEqual(client.pairing?.paired, false)
         client.setActive(false)
+    }
+
+    func testNoonNotReadyOnTheMacIsToldSo() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        mac.stop()
+        try await eventually(seconds: 20) {
+            if case let .offline(words) = client.status { return words.contains("isn't ready") }
+            return false
+        }
+        client.setActive(false)
+    }
+
+    // MARK: Helpers
+
+    private func startGateway(relay: String) async throws -> TestGateway {
+        let gateway = try TestGateway(executable: gatewayPath, data: folder, relay: relay,
+                                      root: folder.appendingPathComponent("relay-root.der").path)
+        try await eventually(seconds: 20) { gateway.ready != nil }
+        return gateway
+    }
+
+    private func openPairing(addrs: [String]? = nil) throws -> PhoneLinkPairing {
+        let ready = try XCTUnwrap(gateway.ready)
+        let secret = NoonLink.newKey()
+        gateway.send(["type": "pairing", "phone": "kit123", "secret": secret.base64EncodedString(), "expires_ms": 600_000])
+        return PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: ready.id, relay: ready.relay,
+                                addrs: addrs ?? ready.addrs, secret: secret)
+    }
+
+    private func eventually(seconds: Double = 10, _ condition: @MainActor () -> Bool,
+                            file: StaticString = #filePath, line: UInt = #line) async throws {
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), file: file, line: line)
+    }
+}
+
+/// No Mac needed: the store and the codes a phone reads.
+@MainActor final class PairingStoreTests: XCTestCase {
+    private func link(_ id: String = "kit123") -> PhoneLinkPairing {
+        PhoneLinkPairing(id: id, mac: "Stand-in", endpoint: String(repeating: "a", count: 64), relay: "https://relay.example/",
+                         addrs: [], secret: Data(count: 32))
     }
 
     func testPairingAndUnpairingKeepTheStoreInStep() {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store)
         XCTAssertEqual(client.status, .unpaired)
-        client.pair(pairing(hosts: ["127.0.0.1"]))
-        XCTAssertEqual(store.load()?.id, "kit123")
+        client.pair(link())
+        XCTAssertEqual(store.load()?.link, link())
+        XCTAssertEqual(store.load()?.paired, false)
+        XCTAssertEqual(store.load()?.relay, "https://relay.example/")
         XCTAssertEqual(client.macName, "Stand-in")
+        let key = store.phoneKey()
         client.unpair()
         XCTAssertNil(store.load())
         XCTAssertEqual(client.status, .unpaired)
+        XCTAssertEqual(store.phoneKey(), key, "the phone's key outlives a pairing")
     }
 
-    // MARK: Helpers
-
-    private func path(_ name: String) -> String { folder.appendingPathComponent(name).path }
-
-    private func pairing(hosts: [String]) -> PhonePairing {
-        let parts = ((try? String(contentsOfFile: path("host.pub"), encoding: .utf8)) ?? "x y").split(separator: " ")
-        return PhonePairing(id: "kit123", mac: "Stand-in", user: NSUserName(), hosts: hosts, port: port,
-                            hostKey: "\(parts[0]) \(parts[1])", key: key.rawRepresentation.base64EncodedString())
+    func testOnlyAVersion3CodePairs() {
+        XCTAssertEqual(PairingCode(text: link().url.absoluteString), .code(link()))
+        let old = PhonePairing(id: "abc", mac: "Mac", user: "me", hosts: ["127.0.0.1"], hostKey: "ssh-ed25519 AAAA",
+                               key: Data(count: 32).base64EncodedString())
+        XCTAssertEqual(PairingCode(text: old.url.absoluteString), .problem(PairingCode.olderMac))
+        XCTAssertEqual(PairingCode(text: "https://example.com"), .problem(PairingCode.notNoon))
+        XCTAssertEqual(PairingCode(text: "not a link at all"), .problem(PairingCode.notNoon))
     }
 
-    private func run(_ tool: String, _ arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool); process.arguments = arguments
-        try process.run(); process.waitUntilExit()
-    }
-
-    private func eventually(seconds: Double = 5, _ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertTrue(condition(), file: file, line: line)
-        if !condition() { print("sshd:", (try? String(contentsOfFile: path("sshd.log"), encoding: .utf8)) ?? "") }
-    }
-
-    nonisolated static func answers(_ port: Int) -> Bool {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(fd) }
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET); address.sin_port = in_port_t(port).bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        return withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
-        } == 0
+    func testAKeyHasAPublicID() {
+        let key = NoonLink.newKey()
+        XCTAssertEqual(NoonLink.publicID(of: key)?.count, 64)
+        XCTAssertEqual(NoonLink.publicID(of: key), NoonLink.publicID(of: key))
+        XCTAssertNil(NoonLink.publicID(of: Data(count: 31)))
     }
 }
 
@@ -197,6 +207,63 @@ import XCTest
     }
 }
 
+/// The real gateway, driven as Core's `PhoneGateway` does: JSON lines on its standard
+/// input, events on its standard output.
+private final class TestGateway: @unchecked Sendable {
+    struct Ready { let id: String; let relay: String?; let addrs: [String] }
+    private let process = Process()
+    private let input = Pipe()
+    private let output = Pipe()
+    private let lock = NSLock()
+    private var buffer = Data()
+    private var events: [[String: Any]] = []
+
+    init(executable: String, data: URL, relay: String, root: String) throws {
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = ["--data", data.path, "--relay", relay, "--relay-root", root]
+        process.standardInput = input
+        process.standardOutput = output
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
+            self?.received(data)
+        }
+        try process.run()
+    }
+
+    private func received(_ data: Data) {
+        lock.withLock {
+            buffer.append(data)
+            while let newline = buffer.firstIndex(of: 10) {
+                let line = buffer[buffer.startIndex..<newline]
+                buffer = Data(buffer[(newline + 1)...])
+                if let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { events.append(object) }
+            }
+        }
+    }
+
+    var ready: Ready? {
+        lock.withLock {
+            events.last { $0["type"] as? String == "ready" }.map {
+                Ready(id: $0["id"] as? String ?? "", relay: $0["relay"] as? String, addrs: $0["addrs"] as? [String] ?? [])
+            }
+        }
+    }
+
+    var paired: [[String: Any]] { lock.withLock { events.filter { $0["type"] as? String == "paired" } } }
+
+    func send(_ object: [String: Any]) {
+        guard var line = try? JSONSerialization.data(withJSONObject: object) else { return }
+        line.append(10)
+        input.fileHandleForWriting.write(line)
+    }
+
+    func stop() {
+        try? input.fileHandleForWriting.close()
+        process.waitUntilExit()
+    }
+}
+
 /// Answers as Noon on the Mac would, minus the runtime: one task whose terminal printed
 /// "history" and echoes what is typed.
 private final class StandInMac: @unchecked Sendable {
@@ -205,11 +272,12 @@ private final class StandInMac: @unchecked Sendable {
     private var connections: [PhoneSocketConnection] = []
     private var openedStore: [(id: String, cols: Int)] = []
     private var closedStore: [String] = []
+    private var relaysHeardStore: [String] = []
     var opened: [(id: String, cols: Int)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
+    var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
 
-    private let path: String, keys: URL
-    init(path: String, keys: URL) { self.path = path; self.keys = keys; server = PhoneSocketServer(path: path) }
+    init(path: String) { server = PhoneSocketServer(path: path) }
 
     func start() throws {
         server.onConnect = { [weak self] connection in
@@ -228,6 +296,11 @@ private final class StandInMac: @unchecked Sendable {
         for connection in all { connection.close() }
     }
 
+    func tellRelay(_ url: String) {
+        let all = lock.withLock { connections }
+        for connection in all { connection.send(PhoneMessage.relay(url: url).encoded()) }
+    }
+
     private func receive(_ line: Data, on connection: PhoneSocketConnection) {
         guard let message = PhoneMessage.decode(line) else { return }
         switch message {
@@ -243,12 +316,8 @@ private final class StandInMac: @unchecked Sendable {
             connection.send(PhoneMessage.output(id: id, data: data).encoded())
         case let .close(id):
             lock.withLock { closedStore.append(id) }
-        case let .rekey(key):
-            // As Noon does: the phone's own key replaces the code's.
-            if let line = try? PhoneAuthorizedKeys.line(publicKey: key, phoneID: "kit123", socketPath: path),
-               (try? PhoneAuthorizedKeys.add(line, phoneID: "kit123", to: keys)) != nil {
-                connection.send(PhoneMessage.rekeyed.encoded())
-            }
+        case let .relayHeard(url):
+            lock.withLock { relaysHeardStore.append(url) }
         default: break
         }
     }

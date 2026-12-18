@@ -1628,8 +1628,8 @@ and on 14 a pane divider shows no resize cursor; both are expected.
 
 ## Noon for iPhone — manual acceptance pending
 
-Pairing version 3 (PH8) needs Noon for iPhone built after PH9; the rows
-marked SSH are for a phone paired before PH8.
+Build the phone app after `scripts/build-noon-link-xcframework.sh`
+(PHONE.md, "The iPhone app").
 
 - [ ] With Remote Login off and no Tailscale, Settings → iPhone pairs: Pair
   iPhone… reads "Getting ready…", then shows a code. Scanning it with the
@@ -1647,17 +1647,18 @@ marked SSH are for a phone paired before PH8.
 - [ ] While the phone has the task open, the Mac's terminal shows the phone's
   size. Leaving the task on the phone returns the Mac's size.
 - [ ] On cellular, with nothing else installed, the phone connects through the
-  relay. Switch networks; it comes back on its own.
+  relay (its status line reads "Live, through the relay"). Switch networks;
+  it comes back on its own.
 - [ ] Relay → Change… to your own relay with the phone connected: it follows
   and stays paired. Change back with the phone closed: Settings says "pair it
   again", and the phone can't connect until it does.
-- [ ] Quit Noon on the Mac: the phone says Noon isn't open. Reopen Noon: it reconnects.
+- [ ] Quit Noon on the Mac: the phone says it can't reach the Mac. Reopen
+  Noon: it reconnects.
 - [ ] Remove the phone in Settings: it's disconnected and can't connect again
   until it pairs again.
-- [ ] SSH: a phone paired before PH8 still connects, and Settings says
-  "Paired over SSH. Keep it until Noon for iPhone pairs without SSH, then
-  pair it again." Remove deletes its line from
-  `~/.ssh/authorized_keys`, and nothing else in the file changes.
+- [ ] SSH: a phone paired before PH8 reads "Paired over SSH, which Noon for
+  iPhone no longer uses: remove it and pair it again." Remove deletes its
+  line from `~/.ssh/authorized_keys`, and nothing else in the file changes.
 
 ## Hosts over SSH — manual acceptance pending
 

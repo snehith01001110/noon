@@ -556,7 +556,10 @@ async fn serve(
             .and_then(|s| BASE64.decode(s.trim()).ok())
             .unwrap_or_default();
         let spent = state.lock().unwrap().spend(&secret);
-        let Some(phone) = spent else {
+        // A phone already allowed may present its spent code again (it was cut off
+        // before it kept "paired"): its key is enough, and nothing new is paired.
+        let again = spent.is_none() && known.is_some();
+        let Some(phone) = spent.or(known.clone()) else {
             drop(stranger.take());
             refuse(
                 &conn,
@@ -567,14 +570,16 @@ async fn serve(
             .await;
             return;
         };
-        let replaced = state.lock().unwrap().allow.insert(peer, phone.clone());
-        if replaced.is_some_and(|p| p != phone) {
-            close_live(&state, peer);
+        if !again {
+            let replaced = state.lock().unwrap().allow.insert(peer, phone.clone());
+            if replaced.is_some_and(|p| p != phone) {
+                close_live(&state, peer);
+            }
+            let _ = events.send(Event::Paired {
+                phone: phone.clone(),
+                endpoint: peer.to_string(),
+            });
         }
-        let _ = events.send(Event::Paired {
-            phone: phone.clone(),
-            endpoint: peer.to_string(),
-        });
         if send.write_all(PAIRED_LINE).await.is_err() {
             return;
         }

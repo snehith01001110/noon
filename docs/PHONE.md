@@ -1,54 +1,44 @@
 # Noon for iPhone
 
 Noon for iPhone shows the tasks Noon has open on your Mac. Open one to watch
-its terminal live and type to its agent, the way tmux and a terminal app over
-Tailscale let you. It's the user's request of December 17, 2026 (PH1–PH5).
+its terminal live and type to its agent, from any network. It's the user's
+request of December 17, 2026 (PH1–PH5); since PH9 it needs nothing else
+installed on either device: no Tailscale, no Remote Login, no port forwarding,
+no account (the [phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md), the user's
+request of December 18).
 
 It isn't on the App Store or TestFlight yet. Build it from
 `noon-phone/NoonPhone.xcodeproj` (below).
 
-The [phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md) replaces SSH, so
-that the phone reaches the Mac from any network with nothing else installed:
-no Tailscale and no Remote Login. Since PH8 the Mac pairs that way (the
-gateway and version 3 codes, below). The phone's side comes in PH9: until
-then the iPhone app says a version 3 code needs a newer Noon for iPhone, and
-a phone paired over SSH before PH8 keeps working over SSH until PH10. The
-next section describes that SSH path.
-
 ## How it reaches the Mac
 
 ```text
-iPhone ──SSH (Tailscale or Wi-Fi)──> sshd ──forced command──> nc -U phone-<id>.sock
-                                                                    │
-                    Noon.app: PhoneBridge ─ PhoneRelay ─ RuntimeClient ─ atlas-runtime
+iPhone ──NoonLink (iroh: direct, or through the relay)──> noon-phone-gateway ──> phone-<id>.sock
+                                                                                      │
+                          Noon.app: PhoneBridge ─ PhoneRelay ─ RuntimeClient ─ atlas-runtime
 ```
 
-- **No new port.** Noon opens no network port. The phone uses macOS's own SSH
-  server (Remote Login). The Mac app serves one Unix socket for each paired
-  phone, `phone-<id>.sock`, in its data folder (mode 0600 in the 0700 folder,
-  peers of another user refused). It serves a phone's socket only while that
-  phone is paired.
+- **Dialled by key, not by address.** The phone dials the Mac's endpoint ID
+  (its public key) with its own key, over QUIC, through `noon-phone/link`
+  (iroh). It goes directly when the two can reach each other (the same Wi-Fi,
+  or through NAT), and otherwise through the one relay the Mac keeps a
+  connection to, over HTTPS. The relay passes encrypted packets it can't
+  read; only the holder of the Mac's key can answer.
+- **No port to forward.** The gateway's only network socket is iroh's UDP
+  socket on a port the system picks, for direct paths; strangers are refused
+  at its handshake (below). The gateway joins each phone's stream to a Unix
+  socket the Mac app serves for that phone, `phone-<id>.sock`, in its data
+  folder (mode 0600 in the 0700 folder, peers of another user refused), only
+  while that phone is paired.
 - **The Mac app relays, not the runtime.** The runtime takes one client at a
   time (PROTOCOL.md, "Connections"), and that client is the app. The app holds
   every computer's connection, so the phone also sees the tasks on SSH hosts.
-- **The phone's key can do one thing.** Each paired phone has one line in
-  `~/.ssh/authorized_keys`:
-
-  ```text
-  restrict,command="/usr/bin/nc -U '<data>/phone-<id>.sock'" ssh-ed25519 AAAA… noon-iphone:<id>
-  ```
-
-  - `restrict` turns off forwarding, agent forwarding, X11 and terminals.
-  - The forced command replaces whatever the phone asks to run.
-  - The socket a connection arrives on tells the Mac which phone's key
-    opened it. The command is one program with no shell syntax, so it
-    works whatever the user's login shell is (zsh, bash, fish).
-  - A Noon build lists and removes only lines that lead to its own data
-    folder. A Debug build with its own data never touches the app's phones.
-
-  Noon edits only lines that end in its tag. It writes the file atomically
-  (beside it, then renamed; through a symlink, beside its target), and keeps
-  every other line byte for byte.
+- **Phones paired over SSH (PH1–PH5)** keep their `authorized_keys` line and
+  socket on the Mac until PH10 removes them; the iPhone app no longer speaks
+  SSH, so such a phone pairs again. Each line was
+  `restrict,command="/usr/bin/nc -U '<data>/phone-<id>.sock'" ssh-ed25519 AAAA… noon-iphone:<id>`
+  (`PhoneAuthorizedKeys`): Noon edits only lines that end in its tag and lead
+  to its own data folder, atomically, keeping every other line byte for byte.
 
 ## The gateway (PH7; the app runs it since PH8)
 
@@ -102,7 +92,9 @@ A phone ID is 1–32 lowercase letters and digits: it names
 - One QUIC stream (ALPN `dev.thenoonlight.noon/phone/1`).
 - **A pairing phone's first line is** `{"type":"pair","secret":"…"}`. The
   gateway answers `{"type":"paired"}`, then joins the stream to the phone's
-  socket.
+  socket. A phone already let in that presents its spent secret again (it was
+  cut off before it kept "paired") gets the same answer, and nothing new is
+  paired.
 - **A paired phone starts with the protocol** (`hello`). The gateway passes
   its bytes on unchanged, its first line included.
 - **When the gateway turns a phone away** once its stream is open, the words
@@ -172,10 +164,19 @@ measures and pins a relay only when nothing depends on the one pinned, or
 when the user changes the setting, so a later pairing can't strand another
 phone.
 
-**Version 2 (PH3, SSH), kept for phones paired before PH8 until PH10.**
-Their `authorized_keys` lines and sockets stay and still work; Settings says
-"Paired over SSH. Keep it until Noon for iPhone pairs without SSH", and
-Remove deletes the line as before. How such a pairing worked:
+**On the phone (PH9).** The app reads only version 3 codes (`PairingCode`):
+a version 2 code says it's from an older Noon on the Mac. It keeps the
+pairing (`SavedPairing`: the code, the relay it dials now, whether the
+secret was spent) and its own key (32 bytes, made once and kept across
+pairings) in its Keychain, on that device only. It presents the secret
+until the Mac accepts it, then its key alone. A link that would replace a
+pairing asks first. A `relay` message is kept before it's answered, so a
+change the Mac counted survives the app being closed.
+
+**Version 2 (PH3, SSH), kept on the Mac until PH10.** Lines and sockets of
+phones paired before PH8 stay; Settings says "Paired over SSH. Pair it
+again", and Remove deletes the line as before. The iPhone app since PH9
+can't use them. How such a pairing worked:
 
 1. Noon made an Ed25519 key for the phone, wrote its line and showed a
    version 2 code (`PhonePairing`): the phone's ID; the Mac's name and user;
@@ -204,6 +205,7 @@ login shell's greeting, for example).
 
 | From | Message | Fields | Meaning |
 | --- | --- | --- | --- |
+| phone | `pair` | `secret` | PH9: to the gateway, before `hello`, until the Mac accepts the code (the gateway section). The app never sees it. |
 | phone | `hello` | `version`, `device` | First message. A different version is refused with an `error` that says which side to update. |
 | phone | `open` | `id`, `cols`, `rows` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. |
 | phone | `input` | `id`, base64 `data` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. |
@@ -212,6 +214,7 @@ login shell's greeting, for example).
 | phone | `rekey` | `key` | SSH-era: the phone's own `ssh-ed25519` public key, on its first connection. Since PH8 always refused (every SSH-era phone is already paired). |
 | phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
 | phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
+| Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
 | Mac | `rekeyed` | | The phone's own key replaced the code's. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
@@ -243,14 +246,22 @@ The Mac's view of the task gives those answers.
 
 ## The iPhone app
 
+- `noon-phone/link`'s library, built by `scripts/build-noon-link-xcframework.sh`
+  into `noon-phone/NoonPhoneKit/NoonLinkFFI.xcframework` (not in Git; the
+  iPhone, the Apple Silicon simulator and the Mac, release builds). **Run it
+  before building the package or the app**, and again after changing the
+  crate. It needs Rust's iOS targets (`rustup target add aarch64-apple-ios
+  aarch64-apple-ios-sim`) and says so when they're missing.
 - `noon-phone/NoonPhoneKit`: a Swift package for iOS 17 and macOS 14.
-  - `SSHLink`: an SSH channel on swift-nio-ssh, with the phone's key and the
-    Mac's host key pinned.
-  - `NoonClient`: tries every address at once (each 250 ms after the one
-    before it) and keeps the first that completes SSH. It reconnects with
-    backoff (1, 2, 4, 8, 15 s), replays the open terminal after a reconnect,
-    and keeps the pairing.
-  - `noon-phone-probe`: a command-line phone for checks.
+  - `NoonLink`: the C API (`noon_link.h`) in Swift: a connection, a reader
+    thread, writes in order, the route (direct or relay), and the Mac's words
+    when its gateway closes with a code (`noon_link_close_reason`).
+  - `NoonClient`: dials the paired Mac, presents the code's secret until it's
+    accepted, follows a relay change, reconnects with backoff (1, 2, 4, 8,
+    15 s), replays the open terminal after a reconnect, and shows why it
+    can't connect (the Mac's words, or "Can't reach <Mac>").
+  - `noon-phone-probe`: a command-line phone for checks
+    (`noon-phone-probe <link> --key <file> [--pair] [--open <id> --input <text>]`).
 - `noon-phone/NoonPhone.xcodeproj`: the app, `dev.thenoonlight.noon`, signed
   automatically with the team. It has three screens: Pair, Tasks and Terminal.
   The Terminal screen uses SwiftTerm's iOS view from `Terminal/vendor/SwiftTerm`.
@@ -260,6 +271,7 @@ The Mac's view of the task gives those answers.
 Build and install on a connected iPhone:
 
 ```sh
+scripts/build-noon-link-xcframework.sh
 xcodebuild -project noon-phone/NoonPhone.xcodeproj -scheme NoonPhone -configuration Debug \
   -destination 'generic/platform=iOS' -derivedDataPath build/noon-phone -allowProvisioningUpdates build
 xcrun devicectl device install app --device <UDID> build/noon-phone/Build/Products/Debug-iphoneos/Noon.app
@@ -269,35 +281,34 @@ Or open the project in Xcode, choose your iPhone, and Run.
 
 ## What you need
 
-- **Noon open on the Mac**, and the Mac awake. The phone says "Noon isn't open
-  on <Mac>" when the socket doesn't answer.
-- **Nothing else, from PH9 on:** the Mac needs no Remote Login and neither
-  device needs Tailscale. Until PH9 no new phone can pair: the Mac opens only
-  version 3 pairings and the phone reads only version 2. A phone paired over
-  SSH before PH8 keeps connecting over SSH (Remote Login on the Mac;
-  Tailscale away from its network).
+- **Noon open on the Mac**, and the Mac awake. The phone says "Can't reach
+  <Mac>" when nothing answers, and the Mac's words when Noon there turns it
+  away.
+- **A network that lets HTTPS out** on both, for the relay; a direct path is
+  used when one exists.
+- **Nothing else:** no Remote Login, no Tailscale, no account.
 
 ## Checks
 
 - `swift test --package-path Core --filter Phone`: the protocol, the key file,
   the socket and the relay.
-- `scripts/test_phone_ssh.sh`: the whole path over real SSH. It starts a
-  private `sshd` on a loopback port with its own keys and its own
-  `authorized_keys` in a temporary folder; your own SSH files are never read
-  or written. It covers:
-  - pairing, the task list, a terminal and typing, through Core's relay
-    (`PhoneSSHTests`);
-  - a changed host key, a removed key, a forgotten phone;
-  - the forced command refusing what `ssh` asks to run instead;
-  - the client racing an unreachable address, reconnecting with a clean
-    screen, and saying when Noon is closed (`NoonClientTests`).
 - `swift test --package-path Terminal --filter aPhoneHold`: the size hold.
-- `scripts/test_phone_link.sh` (in `verify.sh fast`): pairing version 3 end
-  to end, through `PhoneLinkController`, the real gateway, two relays on
-  127.0.0.1 and a phone stand-in (noon-link's `phone_pair` example). It
-  pairs, reconnects, refuses the spent code, survives Noon restarting, moves
-  to another relay with a connected phone told and an absent one paired
-  again, refuses a pairing closed unused, and removes the phone.
+- `scripts/test_phone_link.sh` (in `verify.sh fast`): the whole path on this
+  Mac, through the real gateway and two relays on 127.0.0.1; nothing reaches
+  the internet or your own data:
+  - `PhoneLinkEndToEndTests` (Core, with noon-link's `phone_pair` stand-in):
+    `PhoneLinkController` pairs, reconnects, refuses the spent code, survives
+    Noon restarting, moves to another relay with a connected phone told and
+    an absent one paired again, refuses a pairing closed unused, and removes
+    the phone;
+  - `PhoneProbeTests` (Core, with `noon-phone-probe`): pairing, the task
+    list, a terminal and typing through Core's relay; a removed phone, a
+    spent code and a forgotten phone each refused with words; a relay change
+    answered;
+  - `NoonClientTests` (NoonPhoneKit): the app's client pairs, lists, relays a
+    terminal and comes back with a clean screen after a drop, follows the Mac
+    to a new relay, and shows the Mac's words when removed, when the code is
+    spent and when Noon isn't ready.
 - `cargo test --manifest-path noon-phone/link/Cargo.toml`: the gateway's
   own tests, `--pick-relay` included.
 - `scripts/render_screens.sh --only settings-iphone,iphone-relay,iphone-preparing,iphone-pair,iphone-paired`.
@@ -305,7 +316,6 @@ Or open the project in Xcode, choose your iPhone, and Run.
 ## Not yet
 
 - Hands-on acceptance on a phone (UI_ACCEPTANCE_CHECKLIST.md, "Noon for iPhone").
-- TestFlight or the App Store, and the app's third-party notices (swift-nio,
-  swift-nio-ssh, swift-crypto and their dependencies, all Apache-2.0) for that
-  distribution.
+- TestFlight or the App Store (PH14), and the app's third-party notices for
+  that distribution (noon-link's crates for iOS, SwiftTerm).
 - Starting, stopping or merging tasks from the phone, and the map.

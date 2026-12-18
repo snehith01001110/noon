@@ -14,3 +14,6 @@ __pycache__/
 
 # Noon's Sparkle signing key: never commit it (also in the maintainer's .git/info/exclude).
 /noon-sparkle-key.txt
+
+# PH9: built by scripts/build-noon-link-xcframework.sh.
+noon-phone/NoonPhoneKit/NoonLinkFFI.xcframework/

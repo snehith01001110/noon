@@ -324,7 +324,12 @@ async fn a_pairing_secret_lets_in_one_phone_once() {
     send.write_all(b"back\n").await.unwrap();
     assert_eq!(read_line(&mut recv).await, "p2:back");
 
-    // Another phone with the same secret: spent.
+    // Cut off before it kept "paired", it presents the spent secret again: its key
+    // is enough, and nothing new is paired.
+    let (_third, mut send, mut recv) = gw.dial(&phone).await;
+    send.write_all(lines.as_bytes()).await.unwrap();
+    assert_eq!(read_line(&mut recv).await, "{\"type\":\"paired\"}");
+    assert_eq!(read_line(&mut recv).await, "p2:hello");
     // Another phone with the same secret, while another pairing is open (so it
     // gets past the handshake): spent.
     let other: [u8; 32] = rand::random();

@@ -1,15 +1,15 @@
-import CryptoKit
 import NoonPhoneKit
 import SwiftUI
 
-// PH4: Noon for iPhone. Pair once with the QR code in Noon's Settings on the Mac; then
-// see every task Noon has open, and open one to watch its terminal and type to its agent.
+// PH4, PH9: Noon for iPhone. Pair once with the QR code in Noon's Settings on the Mac;
+// then see every task Noon has open, and open one to watch its terminal and type to its
+// agent, from any network (NoonLink: directly, or through the Mac's relay).
 
 @main
 struct NoonPhoneApp: App {
     @State private var client = NoonClient()
-    @State private var offered: PhonePairing?
-    @State private var newer = false
+    @State private var offered: PhoneLinkPairing?
+    @State private var problem: String?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -21,9 +21,10 @@ struct NoonPhoneApp: App {
                 // The system camera opens the Mac's QR code here. A link can come from
                 // anywhere, so one that would replace this phone's pairing asks first.
                 .onOpenURL { url in
-                    if PhoneLinkPairing(url: url) != nil { newer = true; return }
-                    guard let pairing = PhonePairing(url: url) else { return }
-                    if client.pairing == nil { client.pair(pairing) } else { offered = pairing }
+                    switch PairingCode(url: url) {
+                    case let .code(link): if client.pairing == nil { client.pair(link) } else { offered = link }
+                    case let .problem(words): problem = words
+                    }
                 }
                 .alert("Pair with \(offered?.mac ?? "another Mac")?", isPresented: Binding(
                     get: { offered != nil }, set: { if !$0 { offered = nil } })) {
@@ -32,10 +33,11 @@ struct NoonPhoneApp: App {
                 } message: {
                     Text(Self.replaceMessage(current: client.pairing, offered: offered))
                 }
-                .alert("This code needs a newer Noon for iPhone", isPresented: $newer) {
+                .alert("Can’t pair with this code", isPresented: Binding(
+                    get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
-                    Text(Self.newerCode)
+                    Text(problem ?? "")
                 }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -45,23 +47,11 @@ struct NoonPhoneApp: App {
 }
 
 extension NoonPhoneApp {
-    /// PH8: the Mac shows version 3 codes (iroh); this app pairs over SSH until PH9.
-    static let newerCode = "Noon on your Mac now pairs without Remote Login, and this Noon for iPhone can’t use its codes yet: the version that can is still being built. A phone already paired keeps working."
-
-    static func replaceMessage(current: PhonePairing?, offered: PhonePairing?) -> String {
+    static func replaceMessage(current: SavedPairing?, offered: PhoneLinkPairing?) -> String {
         guard let offered else { return "" }
-        let user = "\(offered.user) on \(offered.mac)"
-        let now = current.map { "This phone is paired with \($0.mac) now; that pairing will be forgotten. " } ?? ""
+        let now = current.map { "This phone is paired with \($0.link.mac) now; that pairing will be forgotten. " } ?? ""
         return now + "Only continue if you just chose Pair iPhone in Noon’s Settings on that Mac. "
-            + "Anything you type in its tasks goes to \(user).\n\nIts key: \(fingerprint(offered.hostKey))"
-    }
-
-    /// OpenSSH's form, as `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints it.
-    static func fingerprint(_ hostKey: String) -> String {
-        let parts = hostKey.split(separator: " ")
-        guard parts.count >= 2, let blob = Data(base64Encoded: String(parts[1])) else { return hostKey }
-        let digest = Data(SHA256.hash(data: blob)).base64EncodedString().replacingOccurrences(of: "=", with: "")
-        return "SHA256:" + digest
+            + "Anything you type in its tasks goes to \(offered.mac)."
     }
 }
 

@@ -287,6 +287,42 @@ pub unsafe extern "C" fn noon_link_write(
     })
 }
 
+/// Why the Mac closed the connection (PH9): writes its words into `out`
+/// (NUL-terminated, cut to fit at a character boundary) and returns its code
+/// (PHONE.md, "The gateway": 1 not paired, 2 the code used or expired, 3 Noon
+/// not ready, 4 removed), or 0 when the Mac hasn't closed it with a code.
+///
+/// # Safety
+/// `conn` came from `noon_link_connect` and isn't freed; `out` has `out_len`
+/// writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn noon_link_close_reason(
+    conn: *const NoonLinkConn,
+    out: *mut c_char,
+    out_len: usize,
+) -> i32 {
+    guard(-1, || {
+        let conn = borrow(conn)?;
+        if out.is_null() || out_len == 0 {
+            return Err(anyhow!("the buffer is too small"));
+        }
+        let (code, words) = match conn.conn.close_reason() {
+            Some(iroh::endpoint::ConnectionError::ApplicationClosed(close)) => (
+                i32::try_from(close.error_code.into_inner()).unwrap_or(i32::MAX),
+                String::from_utf8_lossy(&close.reason).into_owned(),
+            ),
+            _ => (0, String::new()),
+        };
+        let mut end = words.len().min(out_len - 1);
+        while !words.is_char_boundary(end) {
+            end -= 1;
+        }
+        std::ptr::copy_nonoverlapping(words.as_ptr(), out as *mut u8, end);
+        *out.add(end) = 0;
+        Ok(code)
+    })
+}
+
 /// 0 unknown, 1 through the relay, 2 direct.
 ///
 /// # Safety

@@ -1,14 +1,13 @@
-import CryptoKit
 import Foundation
 import Observation
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// PH4: the phone's connection to Noon on the paired Mac, as the app's screens use it:
-// the task list, kept live, and the one terminal on screen. It tries every address the
-// pairing lists at once (Tailscale's first), reconnects on its own, and notices a dead
-// link when the Mac's pings stop.
+// PH4, PH9: the phone's connection to Noon on the paired Mac, as the app's screens use it:
+// the task list, kept live, and the one terminal on screen. It dials the Mac over NoonLink
+// (by its endpoint ID, through its relay or directly), reconnects on its own, notices a
+// dead link when the Mac's pings stop, and follows the Mac to a new relay.
 
 @MainActor @Observable
 public final class NoonClient {
@@ -26,13 +25,16 @@ public final class NoonClient {
     }
 
     public private(set) var status: Status
-    public private(set) var pairing: PhonePairing?
+    public private(set) var pairing: SavedPairing?
     public private(set) var macName: String?
     public private(set) var tasks: [PhoneTask] = []
     public private(set) var hasHeardFromMac = false
+    /// How the connection runs now (shown on the status line).
+    public private(set) var route: NoonLink.Route = .unknown
 
     private let store: PairingStore
-    private var link: SSHLink?
+    private let relayRoot: Data?
+    private var link: NoonLink?
     private var generation = 0
     private var lines = PhoneLineBuffer()
     private var welcomed = false
@@ -48,21 +50,26 @@ public final class NoonClient {
     /// The Mac pings every 10 s; this long without a byte and the link is dead.
     static let silenceLimit: Duration = .seconds(25)
 
-    public init(store: PairingStore = KeychainPairingStore()) {
+    /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac.
+    public init(store: PairingStore = KeychainPairingStore(), relayRoot: Data? = nil) {
         self.store = store
+        self.relayRoot = relayRoot
         let saved = store.load()
         pairing = saved
-        macName = saved?.mac
+        macName = saved?.link.mac
         status = saved == nil ? .unpaired : .offline("")
     }
 
     // MARK: Pairing and lifetime
 
-    public func pair(_ pairing: PhonePairing) {
+    /// A version 3 code from the Mac. The phone presents its secret on the first
+    /// connection, with its own key (made once, kept in the Keychain).
+    public func pair(_ link: PhoneLinkPairing) {
         disconnect()
-        store.save(pairing)
-        self.pairing = pairing
-        macName = pairing.mac
+        let saved = SavedPairing(link: link)
+        store.save(saved)
+        pairing = saved
+        macName = link.mac
         tasks = []; hasHeardFromMac = false; failures = 0
         status = .offline("")
         if wanted { connect() }
@@ -94,22 +101,27 @@ public final class NoonClient {
         generation += 1
         let generation = generation
         refusal = nil
+        let key = store.phoneKey()
+        let relayRoot = relayRoot
         connecting = Task { [weak self] in
+            let (events, sink) = AsyncStream<LinkEvent>.makeStream()
             do {
-                let link: SSHLink, events: AsyncStream<LinkEvent>
-                do { (link, events) = try await Self.race(pairing, seed: pairing.key) }
-                catch SSHLinkError.refused where pairing.nextKey != nil {
-                    // The Mac took the phone's own key but the phone didn't hear so.
-                    (link, events) = try await Self.race(pairing, seed: pairing.nextKey!)
-                    guard let self, generation == self.generation else { link.close(); return }
-                    self.promoteNextKey()
-                }
+                let link = try await NoonLink.connect(
+                    key: key, mac: pairing.link.endpoint, relay: pairing.relay, addrs: pairing.link.addrs,
+                    relayRoot: relayRoot,
+                    onData: { sink.yield(.data($0)) },
+                    onClose: { sink.yield(.closed($0)); sink.finish() })
                 guard let self, generation == self.generation, self.wanted else { link.close(); return }
                 self.connected(link, events: events, generation: generation)
             } catch {
                 guard let self, generation == self.generation else { return }
                 self.connecting = nil
-                self.status = .offline(error.localizedDescription)
+                let mac = self.macName ?? "the Mac"
+                if case .unreachable = error as? NoonLinkError {
+                    self.status = .offline("Can’t reach \(mac). Is Noon open there, and the Mac awake?")
+                } else {
+                    self.status = .offline(error.localizedDescription)
+                }
                 self.scheduleRetry()
             }
         }
@@ -123,15 +135,17 @@ public final class NoonClient {
         retry?.cancel(); retry = nil
         link?.close(); link = nil
         welcomed = false
+        route = .unknown
         if pairing != nil { status = .offline("") }
     }
 
-    private func connected(_ link: SSHLink, events: AsyncStream<LinkEvent>, generation: Int) {
+    private func connected(_ link: NoonLink, events: AsyncStream<LinkEvent>, generation: Int) {
         connecting = nil
         self.link = link
         lines = PhoneLineBuffer()
         welcomed = false
         lastHeard = .now
+        route = link.route
         consumer = Task { [weak self] in
             for await event in events {
                 guard let self, generation == self.generation else { return }
@@ -147,6 +161,7 @@ public final class NoonClient {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self, generation == self.generation else { return }
                 beats += 1
+                self.route = self.link?.route ?? .unknown
                 // The Mac lets go of a phone it hasn't heard from in 30 s.
                 if beats % 2 == 0 { self.link?.send(PhoneMessage.ping.encoded()) }
                 if self.lastHeard.duration(to: .now) > Self.silenceLimit {
@@ -154,6 +169,11 @@ public final class NoonClient {
                     return
                 }
             }
+        }
+        // A phone not yet paired presents the code's secret first; the gateway passes
+        // the lines after it (hello) to Noon once it accepts.
+        if pairing?.paired != true, let secret = pairing?.link.secret {
+            link.send(PhoneMessage.pair(secret: secret).encoded())
         }
         link.send(PhoneMessage.hello(version: PhoneProtocol.version, device: Self.deviceName).encoded())
     }
@@ -164,8 +184,10 @@ public final class NoonClient {
         consumer = nil
         watchdog?.cancel(); watchdog = nil
         welcomed = false
+        route = .unknown
         let mac = macName ?? "the Mac"
         if let refusal { status = .offline(refusal) }
+        else if case let .refused(_, words)? = error as? NoonLinkError { status = .offline(words) }
         else if !wasWelcomed { status = .offline("Noon isn’t open on \(mac).") }
         else { status = .offline((error as? LocalizedError)?.errorDescription ?? "The connection to \(mac) closed.") }
         scheduleRetry()
@@ -198,13 +220,16 @@ public final class NoonClient {
 
     private func handle(_ message: PhoneMessage) {
         switch message {
+        case .paired:
+            // The code's secret is spent: from now on the phone's key is enough.
+            update { $0.paired = true }
         case let .welcome(_, mac):
             welcomed = true
             failures = 0
             macName = mac
             hasHeardFromMac = true
             status = .connected
-            rekeyIfNeeded()
+            if pairing?.paired != true { update { $0.paired = true } }
             if let terminal {
                 terminal.sink(.reset)
                 send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows))
@@ -215,8 +240,11 @@ public final class NoonClient {
             if terminal?.id == id { terminal?.sink(.output(data)) }
         case let .ended(id, reason):
             if terminal?.id == id { terminal?.sink(.ended(reason)) }
-        case .rekeyed:
-            promoteNextKey()
+        case let .relay(url):
+            // The Mac moved to another relay. Kept before answering, so an answered
+            // change survives the app being closed (the Mac keeps only phones that answer).
+            update { $0.relay = url }
+            send(.relayHeard(url: url))
         case let .error(text):
             refusal = text
         default:
@@ -224,32 +252,14 @@ public final class NoonClient {
         }
     }
 
+    private func update(_ change: (inout SavedPairing) -> Void) {
+        guard var pairing else { return }
+        change(&pairing)
+        store.save(pairing)
+        self.pairing = pairing
+    }
+
     private func send(_ message: PhoneMessage) { link?.send(message.encoded()) }
-
-    /// The QR code's key works once: on the first connection the phone makes its own and
-    /// the Mac puts it in place of the code's. Kept as `nextKey` until the Mac says so.
-    private func rekeyIfNeeded() {
-        guard var pairing, pairing.rekeyed != true else { return }
-        let seed = pairing.nextKey.flatMap { Data(base64Encoded: $0) }
-        guard let key = (seed.flatMap { try? Curve25519.Signing.PrivateKey(rawRepresentation: $0) }) ?? Optional(Curve25519.Signing.PrivateKey())
-        else { return }
-        pairing.nextKey = key.rawRepresentation.base64EncodedString()
-        store.save(pairing)
-        self.pairing = pairing
-        send(.rekey(key: Self.publicKeyText(key.publicKey.rawRepresentation)))
-    }
-
-    private func promoteNextKey() {
-        guard var pairing, let next = pairing.nextKey else { return }
-        pairing.key = next; pairing.nextKey = nil; pairing.rekeyed = true
-        store.save(pairing)
-        self.pairing = pairing
-    }
-
-    static func publicKeyText(_ raw: Data) -> String {
-        func field(_ bytes: Data) -> Data { var length = UInt32(bytes.count).bigEndian; return Data(bytes: &length, count: 4) + bytes }
-        return "ssh-ed25519 " + (field(Data("ssh-ed25519".utf8)) + field(raw)).base64EncodedString()
-    }
 
     // MARK: The terminal on screen
 
@@ -280,33 +290,6 @@ public final class NoonClient {
 
     enum LinkEvent: Sendable { case data(Data), closed(Error?) }
 
-    /// Every address at once, each a moment after the one before it; the first that
-    /// completes SSH wins and the others close when they finish.
-    static func race(_ pairing: PhonePairing, seed text: String) async throws -> (SSHLink, AsyncStream<LinkEvent>) {
-        guard let seed = Data(base64Encoded: text),
-              let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: seed) else { throw SSHLinkError.refused }
-        let race = Race(count: pairing.hosts.count)
-        return try await withCheckedThrowingContinuation { continuation in
-            race.start(continuation)
-            for (index, host) in pairing.hosts.enumerated() {
-                Task.detached {
-                    if index > 0 { try? await Task.sleep(for: .milliseconds(250 * index)) }
-                    guard !race.isWon else { race.lost(nil); return }
-                    let (events, sink) = AsyncStream<LinkEvent>.makeStream()
-                    do {
-                        let link = try await SSHLink.connect(host: host, port: pairing.port, user: pairing.user, key: key,
-                                                             hostKey: pairing.hostKey,
-                                                             onData: { sink.yield(.data($0)) },
-                                                             onClose: { sink.yield(.closed($0)); sink.finish() })
-                        if !race.win((link, events)) { link.close() }
-                    } catch {
-                        race.lost(error)
-                    }
-                }
-            }
-        }
-    }
-
     static var deviceName: String {
         #if canImport(UIKit)
         UIDevice.current.name
@@ -316,84 +299,77 @@ public final class NoonClient {
     }
 }
 
-/// The first link wins; when all fail, the most telling error is thrown: one from a Mac
-/// that answered (a changed host key, a refused key) before an unreachable address.
-private final class Race: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<(SSHLink, AsyncStream<NoonClient.LinkEvent>), Error>?
-    private var remaining: Int
-    private var won = false
-    private var best: Error?
-    init(count: Int) { remaining = count }
-    func start(_ continuation: CheckedContinuation<(SSHLink, AsyncStream<NoonClient.LinkEvent>), Error>) {
-        lock.withLock { self.continuation = continuation }
-    }
-    var isWon: Bool { lock.withLock { won } }
-    func win(_ result: (SSHLink, AsyncStream<NoonClient.LinkEvent>)) -> Bool {
-        let resume = lock.withLock { () -> CheckedContinuation<(SSHLink, AsyncStream<NoonClient.LinkEvent>), Error>? in
-            remaining -= 1
-            guard !won else { return nil }
-            won = true
-            defer { continuation = nil }
-            return continuation
-        }
-        resume?.resume(returning: result)
-        return resume != nil
-    }
-    func lost(_ error: Error?) {
-        let finish = lock.withLock { () -> (CheckedContinuation<(SSHLink, AsyncStream<NoonClient.LinkEvent>), Error>, Error)? in
-            remaining -= 1
-            if let error {
-                let telling = (error as? SSHLinkError).map { $0 == .hostKeyChanged || $0 == .refused } ?? false
-                if best == nil || telling { best = error }
-            }
-            guard !won, remaining == 0, let continuation else { return nil }
-            self.continuation = nil
-            return (continuation, best ?? SSHLinkError.unreachable("no address answered."))
-        }
-        if let (continuation, error) = finish { continuation.resume(throwing: error) }
-    }
-}
-
 // MARK: - Where the pairing is kept
 
-public protocol PairingStore: Sendable {
-    func load() -> PhonePairing?
-    func save(_ pairing: PhonePairing)
-    func clear()
+/// The phone's pairing with one Mac: the code it scanned, the relay the Mac keeps now
+/// (it can move: `relay`), and whether the code's secret was spent.
+public struct SavedPairing: Codable, Equatable, Sendable {
+    public var link: PhoneLinkPairing
+    public var relay: String?
+    public var paired: Bool
+
+    public init(link: PhoneLinkPairing) { self.link = link; relay = link.relay; paired = false }
+    public var mac: String { link.mac }
 }
 
-/// The Keychain, on this device only (never in backups or iCloud Keychain).
+public protocol PairingStore: Sendable {
+    func load() -> SavedPairing?
+    func save(_ pairing: SavedPairing)
+    func clear()
+    /// The phone's own key, made on first use and kept for good (pairing again with
+    /// the same key replaces the phone's place on the Mac instead of adding one).
+    func phoneKey() -> Data
+}
+
+/// The Keychain, on this device only (never in backups or iCloud Keychain). A pairing
+/// from before PH9 (SSH, under another account) isn't read: the phone pairs again.
 public struct KeychainPairingStore: PairingStore {
     let service = "dev.thenoonlight.noon.pairing"
     public init() {}
-    private var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "mac"]
+    private func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
-    public func load() -> PhonePairing? {
-        var request = query
+    private func read(_ account: String) -> Data? {
+        var request = query(account)
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(PhonePairing.self, from: data)
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
     }
-    public func save(_ pairing: PhonePairing) {
-        guard let data = try? JSONEncoder().encode(pairing) else { return }
-        SecItemDelete(query as CFDictionary)
-        var item = query
+    private func write(_ data: Data, _ account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+        var item = query(account)
         item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(item as CFDictionary, nil)
     }
-    public func clear() { SecItemDelete(query as CFDictionary) }
+    public func load() -> SavedPairing? {
+        read("mac-v3").flatMap { try? JSONDecoder().decode(SavedPairing.self, from: $0) }
+    }
+    public func save(_ pairing: SavedPairing) {
+        guard let data = try? JSONEncoder().encode(pairing) else { return }
+        write(data, "mac-v3")
+    }
+    public func clear() {
+        SecItemDelete(query("mac-v3") as CFDictionary)
+        SecItemDelete(query("mac") as CFDictionary)
+    }
+    public func phoneKey() -> Data {
+        if let key = read("phone-key"), key.count == 32 { return key }
+        let key = NoonLink.newKey()
+        write(key, "phone-key")
+        return key
+    }
 }
 
 /// Kept in memory only (the probe, tests).
 public final class MemoryPairingStore: PairingStore, @unchecked Sendable {
     private let lock = NSLock()
-    private var pairing: PhonePairing?
-    public init(_ pairing: PhonePairing? = nil) { self.pairing = pairing }
-    public func load() -> PhonePairing? { lock.withLock { pairing } }
-    public func save(_ pairing: PhonePairing) { lock.withLock { self.pairing = pairing } }
+    private var pairing: SavedPairing?
+    private let key: Data
+    public init(_ pairing: SavedPairing? = nil, key: Data = NoonLink.newKey()) { self.pairing = pairing; self.key = key }
+    public func load() -> SavedPairing? { lock.withLock { pairing } }
+    public func save(_ pairing: SavedPairing) { lock.withLock { self.pairing = pairing } }
     public func clear() { lock.withLock { pairing = nil } }
+    public func phoneKey() -> Data { key }
 }

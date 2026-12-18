@@ -35,7 +35,7 @@ struct PairView: View {
                 .disabled(!QRScanner.isAvailable)
                 Button("Paste Pairing Link") { paste() }
                 if let problem { Text(problem).font(.footnote).foregroundStyle(Theme.waiting).multilineTextAlignment(.center) }
-                Text("Your iPhone reaches the Mac over SSH. To use it away from the Mac’s network, turn on Tailscale on both.")
+                Text("Your iPhone reaches the Mac from any network while Noon is open there and the Mac is awake. Nothing else to install.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
         }
@@ -63,9 +63,10 @@ struct PairView: View {
     }
 
     private func accept(_ text: String) {
-        if PhoneLinkPairing(text: text) != nil { problem = NoonPhoneApp.newerCode; return }
-        guard let pairing = PhonePairing(text: text) else { problem = "That isn’t a Noon pairing code."; return }
-        client.pair(pairing)
+        switch PairingCode(text: text) {
+        case let .code(link): client.pair(link)
+        case let .problem(words): problem = words
+        }
     }
 }
 
@@ -95,7 +96,7 @@ struct QRScanner: UIViewControllerRepresentable {
         func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
             for item in items {
                 guard !done, case let .barcode(code) = item, let text = code.payloadStringValue,
-                      text.hasPrefix("\(PhonePairing.scheme)://") else { continue }
+                      text.hasPrefix("\(PhoneLinkPairing.scheme)://") else { continue }
                 done = true
                 scanner.stopScanning()
                 found(text)

@@ -287,7 +287,14 @@ review. They merge in order.
   - NoonClient over NoonLink: dial by key, reconnect with backoff, replay
     the open terminal, and say why it can't connect. Keychain holds the
     phone's key, on this device only.
-  - The XCFramework script and its Xcode build step.
+  - The XCFramework script (`scripts/build-noon-link-xcframework.sh`), run
+    by hand and by `scripts/test_phone_link.sh`: not an Xcode build step,
+    since Xcode resolves the package's binary target before any build
+    phase runs.
+  - The phone's SSH goes (moved from PH10, since no phone was ever
+    distributed): SSHLink, swift-nio-ssh, the rekey; Core's
+    `PhoneSSHTests` and `test_phone_ssh.sh` become `PhoneProbeTests` over
+    the gateway.
   - Pairing version 3 on the phone; a version 2 link is refused with words
     saying to pair again.
   - On `relay` (PHONE.md, the protocol), the phone stores the new relay in
@@ -298,8 +305,9 @@ review. They merge in order.
   - Checks: NoonPhoneKit tests on macOS through a local relay, the iOS
     simulator and device builds, `noon-phone-probe` end to end.
 - **PH10, retire SSH.**
-  - Remove SSHLink, PhoneAuthorizedKeys, the Remote Login check and
-    swift-nio-ssh.
+  - Remove the Mac's side: PhoneAuthorizedKeys, SSH-era phones in
+    PhoneBridge and the book, `rekey` and `rekeyed`, version 2 codes
+    (`PhonePairing`).
   - At Noon's start, remove the `authorized_keys` lines an older build
     wrote for its own data folder (tag `noon-iphone:`), leaving every other
     line byte for byte. No phone was ever distributed, so no pairing in the

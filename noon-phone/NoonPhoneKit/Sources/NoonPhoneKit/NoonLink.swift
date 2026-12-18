@@ -1,0 +1,154 @@
+import Foundation
+import NoonLinkFFI
+import Security
+
+// PH9: the phone's connection to the Mac, over NoonLink (noon-phone/link, iroh): dialled
+// by the Mac's endpoint ID, directly when the phone can reach it, else through the Mac's
+// one relay; end to end encrypted either way. NoonLink's calls block, so each link has a
+// thread that reads and a queue that writes; neither is the main thread.
+
+public enum NoonLinkError: Error, LocalizedError, Equatable {
+    /// The Mac didn't answer: Noon closed, the Mac asleep or offline, a network that
+    /// blocks it.
+    case unreachable(String)
+    case failed(String)
+    /// The Mac's gateway closed the connection with a code and words (1 not paired, 2
+    /// the code used or expired, 3 Noon not ready, 4 removed).
+    case refused(code: Int32, String)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .unreachable(why): "The Mac didn’t answer (\(why))."
+        case let .failed(why): why
+        case let .refused(_, words): words
+        }
+    }
+}
+
+public final class NoonLink: @unchecked Sendable {
+    public enum Route: Int32, Sendable { case unknown = 0, relay = 1, direct = 2 }
+
+    private let endpoint: OpaquePointer
+    private let connection: OpaquePointer
+    private let writes = DispatchQueue(label: "dev.thenoonlight.noon.link.write")
+    private let reader = DispatchGroup()
+    private let lock = NSLock()
+    private var closing = false
+
+    private init(endpoint: OpaquePointer, connection: OpaquePointer) {
+        self.endpoint = endpoint; self.connection = connection
+    }
+
+    /// The public ID of a 32-byte secret key: what the Mac lets in.
+    public static func publicID(of key: Data) -> String? {
+        guard key.count == 32 else { return nil }
+        var out = [CChar](repeating: 0, count: 128)
+        let length = key.withUnsafeBytes { noon_link_public_id($0.bindMemory(to: UInt8.self).baseAddress, &out, out.count) }
+        return length > 0 ? String(cString: out) : nil
+    }
+
+    /// 32 random bytes: a phone's key, made once and kept in its Keychain.
+    public static func newKey() -> Data {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
+        return Data(bytes)
+    }
+
+    /// Dials the Mac and starts reading: `onData` for each chunk the Mac sends, then
+    /// `onClose` once (nil when the Mac ended the stream or `close()` was called).
+    /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac.
+    public static func connect(key: Data, mac: String, relay: String?, addrs: [String], relayRoot: Data? = nil,
+                               timeout: Duration = .seconds(15),
+                               onData: @escaping @Sendable (Data) -> Void,
+                               onClose: @escaping @Sendable (Error?) -> Void) async throws -> NoonLink {
+        guard key.count == 32 else { throw NoonLinkError.failed("This phone’s key is damaged: pair it again.") }
+        let milliseconds = UInt32(clamping: timeout.components.seconds * 1000)
+        let link: NoonLink = try await withCheckedThrowingContinuation { continuation in
+            Thread.detachNewThread {
+                let endpoint = key.withUnsafeBytes { bytes in
+                    (relayRoot ?? Data()).withUnsafeBytes { root in
+                        noon_link_bind(bytes.bindMemory(to: UInt8.self).baseAddress, relay,
+                                       relayRoot == nil ? nil : root.bindMemory(to: UInt8.self).baseAddress, root.count, 0)
+                    }
+                }
+                guard let endpoint else {
+                    continuation.resume(throwing: NoonLinkError.failed("Couldn’t start the connection: \(lastError())."))
+                    return
+                }
+                guard let connection = noon_link_connect(endpoint, mac, relay, addrs.joined(separator: ","), milliseconds) else {
+                    let why = lastError()
+                    noon_link_free(endpoint)
+                    continuation.resume(throwing: NoonLinkError.unreachable(why))
+                    return
+                }
+                continuation.resume(returning: NoonLink(endpoint: endpoint, connection: connection))
+            }
+        }
+        link.startReading(onData: onData, onClose: onClose)
+        return link
+    }
+
+    private func startReading(onData: @escaping @Sendable (Data) -> Void, onClose: @escaping @Sendable (Error?) -> Void) {
+        reader.enter()
+        Thread.detachNewThread { [self] in
+            var buffer = [UInt8](repeating: 0, count: 64 << 10)
+            var ending: Error?
+            while true {
+                let count = noon_link_read(connection, &buffer, buffer.count)
+                if count > 0 { onData(Data(buffer[0..<count])); continue }
+                if count < 0, !isClosing { ending = NoonLinkError.failed("The connection dropped: \(Self.lastError()).") }
+                // The Mac's own words, when its gateway closed the connection with a code.
+                if !isClosing, let refused = closeReason() { ending = refused }
+                break
+            }
+            reader.leave()
+            onClose(ending)
+        }
+    }
+
+    private var isClosing: Bool { lock.withLock { closing } }
+
+    /// Sends in order; after `close()` nothing more is sent.
+    public func send(_ data: Data) {
+        writes.async { [self] in
+            guard !isClosing, !data.isEmpty else { return }
+            let written = data.withUnsafeBytes { noon_link_write(connection, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+            // A failed write ends the read as well; the reader reports it.
+            if written < 0 { noon_link_conn_shutdown(connection) }
+        }
+    }
+
+    private func closeReason() -> NoonLinkError? {
+        var out = [CChar](repeating: 0, count: 512)
+        let code = noon_link_close_reason(connection, &out, out.count)
+        guard code > 0 else { return nil }
+        return .refused(code: code, String(cString: out))
+    }
+
+    /// How the connection runs now.
+    public var route: Route { Route(rawValue: noon_link_route(connection)) ?? .unknown }
+
+    /// Ends the connection (once), then frees it when the reader and the writes are done.
+    public func close() {
+        let first = lock.withLock { () -> Bool in
+            defer { closing = true }
+            return !closing
+        }
+        guard first else { return }
+        noon_link_conn_shutdown(connection)
+        let (endpoint, connection, writes, reader) = (endpoint, connection, writes, reader)
+        writes.async {
+            reader.wait()
+            noon_link_conn_free(connection)
+            noon_link_free(endpoint)
+        }
+    }
+
+    deinit { close() }
+
+    static func lastError() -> String {
+        guard let text = noon_link_last_error() else { return "unknown error" }
+        let message = String(cString: text)
+        return message.isEmpty ? "unknown error" : message
+    }
+}

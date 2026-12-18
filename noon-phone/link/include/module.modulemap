@@ -1,0 +1,6 @@
+// PH9: NoonLink's C API as a Swift module (Noon for iPhone's NoonPhoneKit).
+module NoonLinkFFI {
+    header "noon_link.h"
+    link "resolv"
+    export *
+}

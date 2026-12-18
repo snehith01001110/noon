@@ -42,6 +42,10 @@ const NoonLinkConn *noon_link_connect(const NoonLink *link, const char *mac_id,
 ssize_t noon_link_read(const NoonLinkConn *conn, uint8_t *buf, size_t len);
 // len, or -1.
 ssize_t noon_link_write(const NoonLinkConn *conn, const uint8_t *buf, size_t len);
+// Why the Mac closed the connection: its words in out (NUL-terminated) and
+// its code (1 not paired, 2 code used or expired, 3 Noon not ready, 4
+// removed), or 0 when it hasn't closed it with a code. -1 on error.
+int32_t noon_link_close_reason(const NoonLinkConn *conn, char *out, size_t out_len);
 // 0 unknown, 1 through the relay, 2 direct.
 int32_t noon_link_route(const NoonLinkConn *conn);
 // Ends the connection from any thread; a blocked read or write returns -1.

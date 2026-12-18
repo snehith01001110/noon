@@ -60,7 +60,13 @@ public enum PhoneMessage: Equatable, Sendable {
     /// PH8: the phone took the Mac's new relay (`relay`). Only a phone that answers
     /// so keeps its pairing across the change; the others must pair again.
     case relayHeard(url: String)
+    /// PH9: a pairing phone's first line, to the Mac's gateway (PHONE.md, "The
+    /// gateway"): the QR code's secret. Never reaches Noon itself.
+    case pair(secret: String)
     // The Mac's.
+    /// PH9: the gateway accepted `pair`; the phone is paired, and its next lines
+    /// reach Noon.
+    case paired
     /// The phone's own key replaced the QR code's.
     case rekeyed
     case welcome(version: Int, mac: String)
@@ -76,7 +82,7 @@ public enum PhoneMessage: Equatable, Sendable {
     /// this relay from now on.
     case relay(url: String)
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, key, url }
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, key, url, secret }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
@@ -100,6 +106,8 @@ public enum PhoneMessage: Equatable, Sendable {
         case .ping: object = ["type": "ping"]
         case let .relay(url): object = ["type": "relay", "url": url]
         case let .relayHeard(url): object = ["type": "relay_heard", "url": url]
+        case let .pair(secret): object = ["type": "pair", "secret": secret]
+        case .paired: object = ["type": "paired"]
         }
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         line.append(0x0a)
@@ -143,6 +151,8 @@ public enum PhoneMessage: Equatable, Sendable {
         case "ping": return .ping
         case "relay": return string(.url).map { .relay(url: $0) }
         case "relay_heard": return string(.url).map { .relayHeard(url: $0) }
+        case "pair": return string(.secret).map { .pair(secret: $0) }
+        case "paired": return .paired
         default: return nil
         }
     }
@@ -226,6 +236,7 @@ public struct PhonePairing: Codable, Equatable, Sendable {
 /// its endpoint ID and presents `secret` first; the Mac's gateway spends it once.
 public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     public static let version = 3
+    public static let scheme = PhonePairing.scheme
     public let v: Int
     /// Which paired phone this is on the Mac (it names the phone's socket there).
     public let id: String

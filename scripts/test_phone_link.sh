@@ -1,14 +1,21 @@
 #!/bin/bash
-# PH8: pairing v3 end to end on this Mac. Builds noon-phone-gateway and noon-link's
-# phone stand-in (examples/phone_pair.rs), starts two relays on 127.0.0.1 sharing one
-# certificate (examples/local_relay.rs), then runs Core's PhoneLinkEndToEndTests:
-# PhoneLinkController pairs a phone through the real gateway, it reconnects, Noon
-# restarts, the relay changes, the phone is removed. Nothing touches the internet or the
-# user's own data (each test has its own folder under /tmp).
+# PH8, PH9: Noon for iPhone's whole path on this Mac, over NoonLink. Builds
+# noon-phone-gateway, noon-link's phone stand-in (examples/phone_pair.rs), NoonLink's
+# XCFramework and the command-line phone (NoonPhoneKit's noon-phone-probe), starts two
+# relays on 127.0.0.1 sharing one certificate (examples/local_relay.rs), then runs:
+# - Core's PhoneLinkEndToEndTests: PhoneLinkController pairs a phone through the real
+#   gateway, it reconnects, Noon restarts, the relay changes, the phone is removed;
+# - Core's PhoneProbeTests: the probe pairs, lists tasks, opens a terminal and types
+#   through PhoneRelay, is refused when removed or with a spent code, takes a new relay;
+# - NoonPhoneKit's tests: NoonClient pairs, follows a new relay, says why it can't connect.
+# Nothing touches the internet or the user's own data (each test has its own folder).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 manifest=noon-phone/link/Cargo.toml
 cargo build --locked --manifest-path "${manifest}" --bin noon-phone-gateway --example phone_pair --example local_relay
+bash scripts/build-noon-link-xcframework.sh
+swift build --package-path noon-phone/NoonPhoneKit --product noon-phone-probe
+probe="$(swift build --package-path noon-phone/NoonPhoneKit --show-bin-path)/noon-phone-probe"
 bin="$(cd noon-phone/link && cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')/debug"
 
 tmp="$(mktemp -d -t noon-phone-link)"
@@ -30,6 +37,7 @@ for _ in $(seq 300); do [[ -s "${tmp}/relays.json" ]] && break; sleep 0.1; done
 relays="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["relays"]))' "${tmp}/relays.json")"
 [[ -n "${relays}" ]] || { echo "the relays didn't start" >&2; exit 1; }
 
-NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/examples/phone_pair" \
-NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der" \
-    swift test --package-path Core --filter 'PhoneLinkEndToEndTests'
+export NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/examples/phone_pair" \
+    NOON_PHONE_PROBE="${probe}" NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der"
+swift test --package-path Core --filter 'PhoneLinkEndToEndTests|PhoneProbeTests'
+swift test --package-path noon-phone/NoonPhoneKit
