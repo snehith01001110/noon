@@ -9,6 +9,18 @@ map tickets.
 
 ## Open follow-ups
 
+- From PH8's review (December 18), minors in `PhoneLinkController`:
+  - a relay change cancelled by `stop()` during its 3 s wait for
+    `relay_heard` still finishes, so it can serve the phones' sockets again
+    and start a gateway after the bridge stopped (until Noon exits);
+  - `relayAsked` and `relayHeard` are shared, so a cancelled pairing's
+    re-pin could clear a concurrent change's answers (the modal sheets
+    prevent that sequence today);
+  - with no gateway in the app (a Debug build without it), Change… saves
+    the choice while the old relay stays pinned;
+  - Settings → iPhone's footer says "from any network", which an SSH-era
+    phone reaches only with Tailscale (until PH10 removes them).
+
 - From GH2 (November 20): Changes no longer has a File preview. Its views
   and setter went on November 23; left: `ChangesPreviewMode` and
   `SessionReviewModel.previewMode` (always `.diff`), and the coordinator's

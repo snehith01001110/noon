@@ -282,6 +282,9 @@ review. They merge in order.
   - The XCFramework script and its Xcode build step.
   - Pairing version 3 on the phone; a version 2 link is refused with words
     saying to pair again.
+  - On `relay` (PHONE.md, the protocol), the phone stores the new relay in
+    its Keychain before it answers `relay_heard`, so an answered change
+    survives the app being killed.
   - `NSLocalNetworkUsageDescription` in the app's Info.plist, for direct
     paths on the home network (the simulator doesn't ask; PH6's review).
   - Checks: NoonPhoneKit tests on macOS through a local relay, the iOS

@@ -166,7 +166,8 @@ answer) is marked "pair it again", and the gateway stops letting it in.
 Only then does the gateway move to the new relay. The choice is saved once
 its relay is pinned: a change that fails (no default relay answers) leaves
 the old relay and choice in force, and says why. A pairing waits for a
-change in progress, and a change closes an open pairing's sheet. Noon
+change in progress, and a change ends an open pairing (its sheet then
+says it couldn't pair). Noon
 measures and pins a relay only when nothing depends on the one pinned, or
 when the user changes the setting, so a later pairing can't strand another
 phone.
