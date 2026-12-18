@@ -35,7 +35,8 @@ below pass. No readiness percentage or date.
 
 - **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
   [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,
-  `2e453c5c`): an iPhone app (`Phone/`, `dev.thenoonlight.noon`, built from
+  `2e453c5c`): an iPhone app (`noon-phone/`, renamed from `Phone/` on the user's word in
+  `5f43d4da`; `dev.thenoonlight.noon`, built from
   source, not distributed) lists the Agents list's tasks live, opens one's
   terminal live and types to its agent. It reaches the Mac over SSH (Remote
   Login; Tailscale away from home): each paired phone's key is restricted to
