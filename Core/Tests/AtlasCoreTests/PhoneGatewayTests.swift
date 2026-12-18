@@ -174,10 +174,11 @@ final class PhoneGatewayTests: XCTestCase {
         let gateway = PhoneGateway(executable: folder.appendingPathComponent("missing"), dataDirectory: folder, relay: nil)
         gateway.onEvent = { events.add($0) }
         gateway.start()
-        Thread.sleep(forTimeInterval: 2.5)
+        // Tries at 0 s and 1 s, the next at 3 s: a second either side of now.
+        Thread.sleep(forTimeInterval: 2)
         gateway.stop()
         let tries = events.all.filter { if case .error = $0 { true } else { false } }.count
-        XCTAssertEqual(tries, 2, "at 0 s and 1 s, the next at 3 s: \(events.all)")
+        XCTAssertEqual(tries, 2, "\(events.all)")
     }
 
     func testStopClosesItsInputAndItIsntStartedAgain() throws {

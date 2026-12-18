@@ -26,7 +26,7 @@ use iroh::{
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
     sync::{mpsc, Semaphore},
     task::AbortHandle,
@@ -55,8 +55,10 @@ const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
 /// How long an unknown endpoint (a phone pairing, or a stranger while a
 /// pairing is open) has for the same.
 const STRANGER_WAIT: Duration = Duration::from_secs(5);
-/// Unknown endpoints being heard at once; more are turned away at once.
-const STRANGERS_AT_ONCE: usize = 8;
+/// Unknown endpoints being heard at once; more are turned away at once. Each
+/// holds at most about half a megabyte (`mac_transport`), so this many can't
+/// starve the Mac, and a handful of silent strangers can't block a pairing.
+pub const STRANGERS_AT_ONCE: usize = 64;
 /// After the last bytes for a phone, how long it has to read them and close
 /// before the gateway closes the connection (closing sooner can lose them).
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
@@ -439,14 +441,14 @@ async fn serve(
     // A stranger is turned away at once unless a pairing is open, and only a
     // few unknown endpoints are heard at a time.
     let known = state.lock().unwrap().allow.get(&peer).cloned();
-    let mut _stranger = None;
+    let mut stranger = None;
     if known.is_none() {
         if !state.lock().unwrap().pairing_open() {
             conn.close(close::NOT_PAIRED.into(), close::NOT_PAIRED_TEXT.as_bytes());
             return;
         }
         match strangers.clone().try_acquire_owned() {
-            Ok(permit) => _stranger = Some(permit),
+            Ok(permit) => stranger = Some(permit),
             Err(_) => {
                 conn.close(
                     close::NOON_NOT_READY.into(),
@@ -483,6 +485,7 @@ async fn serve(
             .unwrap_or_default();
         let spent = state.lock().unwrap().spend(&secret);
         let Some(phone) = spent else {
+            drop(stranger.take());
             refuse(
                 &conn,
                 send,
@@ -511,11 +514,12 @@ async fn serve(
         forward.extend_from_slice(&rest);
         (phone, forward)
     } else {
+        drop(stranger.take());
         refuse(&conn, send, close::NOT_PAIRED, close::NOT_PAIRED_TEXT).await;
         return;
     };
     // Heard: no longer a stranger.
-    drop(_stranger);
+    drop(stranger);
 
     let socket = match tokio::time::timeout(
         Duration::from_secs(3),
@@ -583,15 +587,45 @@ async fn bridge(
     if to_app.write_all(&forward).await.is_err() {
         return;
     }
+    // The phone's bytes to the app. Ends Ok(true) when the phone finished, Ok(false)
+    // when the app stopped taking them (it's closing: its last words still come
+    // down), Err when the phone's side broke.
     let up = async {
-        let ok = tokio::io::copy(&mut recv, &mut to_app).await.is_ok();
-        let _ = to_app.shutdown().await;
-        ok
+        let mut chunk = vec![0u8; 16 * 1024];
+        loop {
+            match recv.read(&mut chunk).await {
+                Err(_) => return Err(()),
+                Ok(None) => {
+                    let _ = to_app.shutdown().await;
+                    return Ok(true);
+                }
+                Ok(Some(n)) => {
+                    if to_app.write_all(&chunk[..n]).await.is_err() {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
     };
+    // The app's bytes to the phone. However the app's side ends (closed, or
+    // reset because it closed with the phone's bytes unread), the app is gone:
+    // finish the stream and let the phone read the rest. Err only when the
+    // phone's side broke.
     let down = async {
-        let ok = tokio::io::copy(&mut from_app, &mut send).await.is_ok();
-        let _ = send.finish();
-        ok
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            match from_app.read(&mut chunk).await {
+                Ok(0) | Err(_) => {
+                    let _ = send.finish();
+                    return Ok(());
+                }
+                Ok(n) => {
+                    if send.write_all(&chunk[..n]).await.is_err() {
+                        return Err(());
+                    }
+                }
+            }
+        }
     };
     let closed = conn.closed();
     tokio::pin!(up, down, closed);
@@ -599,14 +633,14 @@ async fn bridge(
     loop {
         tokio::select! {
             _ = &mut closed => return,
-            ok = &mut up, if phone_sending => {
-                if !ok {
+            ended = &mut up, if phone_sending => {
+                if ended.is_err() {
                     return;
                 }
                 phone_sending = false;
             }
-            ok = &mut down => {
-                if ok {
+            ended = &mut down => {
+                if ended.is_ok() {
                     let _ = tokio::time::timeout(CLOSE_GRACE, &mut closed).await;
                 }
                 return;

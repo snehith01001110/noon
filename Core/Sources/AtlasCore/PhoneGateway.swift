@@ -198,8 +198,15 @@ public final class PhoneGateway: @unchecked Sendable {
         }
         onEvent(.exited(status: status, restarting: wanted))
         guard wanted else { return }
-        // Stopped and started again: start now. Died unasked: back off.
-        if wasStopping { failures = 0; launch() } else { scheduleRestart() }
+        // Stopped and started again: start once anything the old gateway wrote that's
+        // still queued (a last `paired`) has been handled. Died unasked: back off.
+        if wasStopping {
+            failures = 0
+            queue.async { [weak self] in
+                guard let self, self.wanted, self.process == nil else { return }
+                self.launch()
+            }
+        } else { scheduleRestart() }
     }
 
     private func scheduleRestart() {

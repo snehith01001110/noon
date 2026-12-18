@@ -111,8 +111,8 @@ A phone ID is 1–32 lowercase letters and digits: it names
   stops sending, the app's socket is half-closed. When the app closes, the
   stream is finished, and the phone has 5 s to read the rest and close.
 - **A stranger is refused at the handshake** whenever no pairing is open.
-  While one is open, at most 8 unknown endpoints are heard at once, for 5 s
-  each.
+  While one is open, at most 64 unknown endpoints are heard at once, for 5 s
+  each; one turned away frees its place at once.
 - **A phone gets one stream** (the protocol's) and small receive windows
   (256 KiB a stream, 512 KiB a connection).
 
