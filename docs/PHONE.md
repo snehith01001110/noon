@@ -174,8 +174,9 @@ pairing asks first. A `relay` message is kept before it's answered, so a
 change the Mac counted survives the app being closed.
 
 **Version 2 (PH3, SSH), kept on the Mac until PH10.** Lines and sockets of
-phones paired before PH8 stay; Settings says "Paired over SSH. Pair it
-again", and Remove deletes the line as before. The iPhone app since PH9
+phones paired before PH8 stay; Settings says "Paired over SSH, which Noon
+for iPhone no longer uses: remove it and pair it again.", and Remove deletes
+the line as before. The iPhone app since PH9
 can't use them. How such a pairing worked:
 
 1. Noon made an Ed25519 key for the phone, wrote its line and showed a

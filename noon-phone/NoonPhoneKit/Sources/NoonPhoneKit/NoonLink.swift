@@ -125,8 +125,12 @@ public final class NoonLink: @unchecked Sendable {
         return .refused(code: code, String(cString: out))
     }
 
-    /// How the connection runs now.
-    public var route: Route { Route(rawValue: noon_link_route(connection)) ?? .unknown }
+    /// How the connection runs now; unknown once closing. Read under the lock, so
+    /// close() (which frees the handles only after `closing` is set) can't free them
+    /// meanwhile.
+    public var route: Route {
+        lock.withLock { closing ? .unknown : Route(rawValue: noon_link_route(connection)) ?? .unknown }
+    }
 
     /// Ends the connection (once), then frees it when the reader and the writes are done.
     public func close() {

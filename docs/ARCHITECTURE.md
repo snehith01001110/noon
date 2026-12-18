@@ -285,14 +285,19 @@ sleep/wake, reconnect, takeover, tampering and explicit Stop. The terminal
 unit test uses an actual PTY without creating a window. Hands-on host UI
 acceptance remains the user's after SH5.
 
-## Noon for iPhone (PH1–PH4)
+## Noon for iPhone (PH1–PH9)
 
-A paired iPhone sees the Agents list's tasks and relays one task's terminal.
-It connects over SSH to macOS's own server; its key's forced command joins the
-channel to that phone's socket, `phone-<id>.sock`, in the data folder. The app
-serves each socket (`PhoneBridge`, Core's `PhoneSocketServer`) only while its
-phone is paired, and swaps the QR code's key for the phone's own on its first
-connection.
+A paired iPhone sees the Agents list's tasks and relays one task's terminal,
+from any network with nothing else installed. It dials the Mac's endpoint ID
+with its own key over iroh (`noon-phone/link`: NoonLink on the phone,
+directly or through the one relay the Mac keeps). On the Mac,
+`noon-phone-gateway`, run by Core's `PhoneGateway` under
+`PhoneLinkController`, lets in only the allowed phones, or one presenting an
+open pairing's one-time secret, and joins each phone's stream to its socket,
+`phone-<id>.sock`, in the data folder. The app serves each socket
+(`PhoneBridge`, Core's `PhoneSocketServer`) only while its phone is paired.
+Phones paired over SSH before PH8 keep their `authorized_keys` line and socket
+until PH10, but today's iPhone app can't use them.
 Each connection gets a `PhoneRelay`, which makes the same `session.output`,
 `session.input` and `session.resize` requests as the app's terminal views,
 through the task's own `RuntimeClient`. The runtime is unchanged and still
