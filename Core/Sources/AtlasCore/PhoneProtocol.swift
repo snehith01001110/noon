@@ -3,7 +3,7 @@ import Foundation
 // PH1: what Noon on the Mac and Noon on an iPhone say to each other (docs/PHONE.md).
 // One JSON object a line, over the paired phone's SSH channel, which the phone's key's
 // forced command joins to that phone's own socket in the Mac app (`PhoneSocketServer`). Foundation only:
-// the iPhone app compiles this same file (Phone/NoonPhoneKit links to it).
+// the iPhone app compiles this same file (noon-phone/NoonPhoneKit links to it).
 
 public enum PhoneProtocol {
     /// 2: the phone pings, and swaps the QR code's key for its own (`rekey`).

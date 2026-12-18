@@ -5,7 +5,7 @@ its terminal live and type to its agent, the way tmux and a terminal app over
 Tailscale let you. It's the user's request of December 17, 2026 (PH1–PH5).
 
 It isn't on the App Store or TestFlight yet. Build it from
-`Phone/NoonPhone.xcodeproj` (below).
+`noon-phone/NoonPhone.xcodeproj` (below).
 
 ## How it reaches the Mac
 
@@ -80,7 +80,7 @@ transient so clipboard managers don't keep it.
 ## The protocol (version 2)
 
 One JSON object a line (`PhoneProtocol.swift`, in Core and linked into
-`Phone/NoonPhoneKit`). Lines longer than 1 MiB close the connection. A side
+`noon-phone/NoonPhoneKit`). Lines longer than 1 MiB close the connection. A side
 ignores messages it doesn't know, and any line before the first JSON one (a
 login shell's greeting, for example).
 
@@ -123,7 +123,7 @@ The Mac's view of the task gives those answers.
 
 ## The iPhone app
 
-- `Phone/NoonPhoneKit`: a Swift package for iOS 17 and macOS 14.
+- `noon-phone/NoonPhoneKit`: a Swift package for iOS 17 and macOS 14.
   - `SSHLink`: an SSH channel on swift-nio-ssh, with the phone's key and the
     Mac's host key pinned.
   - `NoonClient`: tries every address at once (each 250 ms after the one
@@ -131,7 +131,7 @@ The Mac's view of the task gives those answers.
     backoff (1, 2, 4, 8, 15 s), replays the open terminal after a reconnect,
     and keeps the pairing.
   - `noon-phone-probe`: a command-line phone for checks.
-- `Phone/NoonPhone.xcodeproj`: the app, `dev.thenoonlight.noon`, signed
+- `noon-phone/NoonPhone.xcodeproj`: the app, `dev.thenoonlight.noon`, signed
   automatically with the team. It has three screens: Pair, Tasks and Terminal.
   The Terminal screen uses SwiftTerm's iOS view from `Terminal/vendor/SwiftTerm`.
 - It connects while it's on screen and lets go in the background. Notifications
@@ -140,9 +140,9 @@ The Mac's view of the task gives those answers.
 Build and install on a connected iPhone:
 
 ```sh
-xcodebuild -project Phone/NoonPhone.xcodeproj -scheme NoonPhone -configuration Debug \
-  -destination 'generic/platform=iOS' -derivedDataPath build/Phone -allowProvisioningUpdates build
-xcrun devicectl device install app --device <UDID> build/Phone/Build/Products/Debug-iphoneos/Noon.app
+xcodebuild -project noon-phone/NoonPhone.xcodeproj -scheme NoonPhone -configuration Debug \
+  -destination 'generic/platform=iOS' -derivedDataPath build/noon-phone -allowProvisioningUpdates build
+xcrun devicectl device install app --device <UDID> build/noon-phone/Build/Products/Debug-iphoneos/Noon.app
 ```
 
 Or open the project in Xcode, choose your iPhone, and Run.

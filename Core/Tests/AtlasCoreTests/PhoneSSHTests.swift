@@ -4,7 +4,7 @@ import Foundation
 import XCTest
 
 /// PH4: the whole path a phone takes, on this Mac: the probe (a command-line phone,
-/// Phone/NoonPhoneKit) over SSH to a private `sshd` on a high port with its own keys,
+/// noon-phone/NoonPhoneKit) over SSH to a private `sshd` on a high port with its own keys,
 /// the forced command `PhoneAuthorizedKeys` writes, `nc` into `PhoneSocketServer`,
 /// and a `PhoneRelay` with a stand-in terminal that echoes. The user's own SSH files
 /// are never read or written. Runs when `NOON_PHONE_PROBE` names the probe
