@@ -129,9 +129,25 @@ async fn next_event(events: &mut Lines<BufReader<ChildStdout>>) -> Value {
     serde_json::from_str(&line).unwrap()
 }
 
+/// How a stand-in app socket behaves.
+#[derive(Clone, Copy)]
+enum App {
+    /// Answers each line with `<phone>:<line>`.
+    Echo,
+    /// Answers the first line with one line and closes at once, as
+    /// PhoneRelay's `refuse` does.
+    RefuseFirst(&'static str),
+    /// Echoes, and when the phone's side ends, says `bye` and closes.
+    ByeAtEnd,
+}
+
 /// The app's socket for one phone: it answers each line with
 /// `<phone>:<line>`, and reports the lines it got.
 fn app_socket(data: &Path, phone: &str) -> mpsc::UnboundedReceiver<String> {
+    app_socket_as(data, phone, App::Echo)
+}
+
+fn app_socket_as(data: &Path, phone: &str, app: App) -> mpsc::UnboundedReceiver<String> {
     let path = noon_link::gateway::socket_path(data, phone);
     let listener = UnixListener::bind(&path).unwrap();
     let (tx, rx) = mpsc::unbounded_channel();
@@ -144,13 +160,20 @@ fn app_socket(data: &Path, phone: &str) -> mpsc::UnboundedReceiver<String> {
                 let mut lines = BufReader::new(read).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let _ = tx.send(line.clone());
+                    if let App::RefuseFirst(words) = app {
+                        let _ = write.write_all(format!("{words}\n").as_bytes()).await;
+                        return;
+                    }
                     if write
                         .write_all(format!("{phone}:{line}\n").as_bytes())
                         .await
                         .is_err()
                     {
-                        break;
+                        return;
                     }
+                }
+                if let App::ByeAtEnd = app {
+                    let _ = write.write_all(b"bye\n").await;
                 }
             });
         }
@@ -171,6 +194,30 @@ async fn read_line(recv: &mut RecvStream) -> String {
         }
         line.push(byte[0]);
     }
+}
+
+async fn read_line_or_why(recv: &mut RecvStream) -> Result<String, String> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match timeout(WAIT, recv.read_exact(&mut byte)).await {
+            Err(_) => return Err("timed out".into()),
+            Ok(Err(e)) => return Err(format!("{e:?}")),
+            Ok(Ok(())) if byte[0] == b'\n' => return Ok(String::from_utf8_lossy(&line).into()),
+            Ok(Ok(())) => line.push(byte[0]),
+        }
+    }
+}
+
+/// A refusal's words, sent on the stream before the stream ends.
+async fn refused_in_band(recv: &mut RecvStream) -> String {
+    let line: Value = serde_json::from_str(&read_line(recv).await).unwrap();
+    assert_eq!(line["type"], "error", "{line}");
+    let rest = timeout(WAIT, recv.read_to_end(1024))
+        .await
+        .expect("ends in time");
+    assert_eq!(rest.expect("finished, not cut off"), b"");
+    line["message"].as_str().unwrap().to_string()
 }
 
 async fn closed_with(conn: &Connection) -> (u64, String) {
@@ -269,7 +316,7 @@ async fn a_wrong_or_expired_secret_is_refused() {
     let secret: [u8; 32] = rand::random();
     gw.send(json!({"type": "pairing", "phone": "p4", "secret": BASE64.encode(secret), "expires_ms": 60000})).await;
     let guesser = gw.phone().await;
-    let (conn, mut send, _recv) = gw.dial(&guesser).await;
+    let (conn, mut send, mut recv) = gw.dial(&guesser).await;
     let wrong: [u8; 32] = rand::random();
     send.write_all(
         format!(
@@ -280,6 +327,10 @@ async fn a_wrong_or_expired_secret_is_refused() {
     )
     .await
     .unwrap();
+    assert_eq!(
+        refused_in_band(&mut recv).await,
+        close::PAIRING_REFUSED_TEXT
+    );
     assert_eq!(
         closed_with(&conn).await,
         (
@@ -335,8 +386,9 @@ async fn a_phone_whose_socket_isnt_served_hears_noon_isnt_ready() {
     let phone = gw.phone().await;
     gw.send(json!({"type": "allow", "phones": {phone.id().to_string(): "p9"}}))
         .await;
-    let (conn, mut send, _recv) = gw.dial(&phone).await;
+    let (conn, mut send, mut recv) = gw.dial(&phone).await;
     send.write_all(b"hello\n").await.unwrap();
+    assert_eq!(refused_in_band(&mut recv).await, close::NOON_NOT_READY_TEXT);
     assert_eq!(
         closed_with(&conn).await,
         (
@@ -392,4 +444,117 @@ async fn the_gateway_exits_when_noon_closes_its_input_and_keeps_its_key() {
     assert_eq!(mode, 0o600);
     let again = iroh::SecretKey::from_bytes(&key.try_into().unwrap()).public();
     assert_eq!(again, first);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_apps_last_words_before_it_closes_reach_the_phone() {
+    // PH7's review: closing the connection as soon as the app closed lost
+    // them about one time in three. Each round is a new phone, so its
+    // connection starts on the relay and moves to a direct path, where the
+    // close can overtake the words.
+    let mut gw = Gateway::start().await;
+    let words = r#"{"type":"error","message":"Update Noon on this Mac."}"#;
+    let _socket = app_socket_as(&gw.data, "p1", App::RefuseFirst(words));
+    let mut lost = Vec::new();
+    for round in 0..20 {
+        let phone = gw.phone().await;
+        gw.send(json!({"type": "allow", "phones": {phone.id().to_string(): "p1"}}))
+            .await;
+        let (conn, mut send, mut recv) = gw.dial(&phone).await;
+        send.write_all(b"{\"type\":\"hello\"}\n").await.unwrap();
+        // A byte at a time, as a slow reader would: a close that overtakes the
+        // words cuts the line off.
+        match read_line_or_why(&mut recv).await {
+            Ok(line) if line == words => {}
+            other => lost.push(format!(
+                "round {round}: {other:?} {:?}",
+                conn.close_reason()
+            )),
+        }
+        conn.close(0u8.into(), b"");
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_stops_sending_still_hears_the_app_out() {
+    let mut gw = Gateway::start().await;
+    let _socket = app_socket_as(&gw.data, "p1", App::ByeAtEnd);
+    let phone = gw.phone().await;
+    gw.send(json!({"type": "allow", "phones": {phone.id().to_string(): "p1"}}))
+        .await;
+    let (_conn, mut send, mut recv) = gw.dial(&phone).await;
+    send.write_all(b"last\n").await.unwrap();
+    send.finish().unwrap();
+    assert_eq!(read_line(&mut recv).await, "p1:last");
+    assert_eq!(read_line(&mut recv).await, "bye");
+    let rest = timeout(WAIT, recv.read_to_end(1024)).await.unwrap();
+    assert_eq!(rest.unwrap(), b"");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_few_strangers_are_heard_at_once_and_briefly() {
+    let mut gw = Gateway::start().await;
+    let _socket = app_socket(&gw.data, "p2");
+    let secret: [u8; 32] = rand::random();
+    gw.send(json!({"type": "pairing", "phone": "p2", "secret": BASE64.encode(secret), "expires_ms": 60000})).await;
+    // Eight strangers that connect and say nothing hold every place.
+    // Their streams are kept: a dropped stream ends, which frees its place.
+    let mut silent = Vec::new();
+    for _ in 0..8 {
+        let stranger = gw.phone().await;
+        let (conn, send, recv) = gw.dial(&stranger).await;
+        silent.push((stranger, conn, send, recv));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let ninth = gw.phone().await;
+    let (conn, _send, _recv) = gw.dial(&ninth).await;
+    let (code, _) = timeout(Duration::from_secs(3), closed_with(&conn))
+        .await
+        .expect("turned away at once");
+    assert_eq!(code, close::NOON_NOT_READY as u64);
+    // Each silent one is let go after its few seconds.
+    for (_, conn, _, _) in &silent {
+        let (code, _) = timeout(Duration::from_secs(8), closed_with(conn))
+            .await
+            .expect("let go in time");
+        assert_eq!(code, 0);
+    }
+    // Then the phone with the code pairs.
+    let phone = gw.phone().await;
+    let (_conn, mut send, mut recv) = gw.dial(&phone).await;
+    send.write_all(
+        format!(
+            "{}\n",
+            json!({"type": "pair", "secret": BASE64.encode(secret)})
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read_line(&mut recv).await, "{\"type\":\"paired\"}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_gets_one_stream() {
+    let mut gw = Gateway::start().await;
+    let _socket = app_socket(&gw.data, "p1");
+    let phone = gw.phone().await;
+    gw.send(json!({"type": "allow", "phones": {phone.id().to_string(): "p1"}}))
+        .await;
+    let (conn, mut send, mut recv) = gw.dial(&phone).await;
+    send.write_all(b"one\n").await.unwrap();
+    assert_eq!(read_line(&mut recv).await, "p1:one");
+    assert!(
+        timeout(Duration::from_secs(1), conn.open_bi())
+            .await
+            .is_err(),
+        "a second stream waits for credit the Mac never gives"
+    );
+    assert!(
+        timeout(Duration::from_secs(1), conn.open_uni())
+            .await
+            .is_err(),
+        "no one-way streams"
+    );
 }

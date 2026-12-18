@@ -58,13 +58,18 @@ phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
   `--relay <url>` (exactly one relay). For tests only: `--relay-root <der>`
   and `--relay-only`.
 - **Its key:** `<data>/phone-link.key`, 32 bytes, mode 0600.
-  - It's made on the first start and never replaced.
+  - It's made on the first start, written whole and then linked into
+    place, and never replaced.
   - A key file of the wrong size, or open to others, stops the gateway.
   - The key's public half is the Mac's endpoint ID.
 - **Its lifetime:** it exits when its standard input closes, so Noon quitting
   or being killed ends it. `PhoneGateway` starts it again after an unasked
   exit (1, 2, 4, 8, 15, then 30 s) and repeats the allowed phones and the
-  open pairings.
+  open pairings. A pairing that was used is forgotten at once, so it is never
+  repeated, and its phone joins the allowed list. A stop followed by a start
+  waits for the old gateway to exit. Pairings expire on a clock that keeps
+  counting while the Mac sleeps. A gateway that exits with an error passes
+  its stderr's last line to the app.
 
 From the app, one JSON object a line on its standard input:
 
@@ -93,13 +98,23 @@ A phone ID is 1–32 lowercase letters and digits: it names
   socket.
 - **A paired phone starts with the protocol** (`hello`). The gateway passes
   its bytes on unchanged, its first line included.
-- **When the gateway closes a connection**, it sends a code and these words,
-  which the phone shows:
+- **When the gateway turns a phone away** once its stream is open, the words
+  come first as a protocol line, `{"type":"error","message":"…"}`, and the
+  stream ends. The gateway closes with the code only after the phone has
+  closed, or after 5 s. The codes:
   - 1: not paired;
   - 2: the pairing code was used or expired;
-  - 3: Noon isn't ready (the phone's socket isn't served);
-  - 4: removed in Settings.
+  - 3: Noon isn't ready (the phone's socket isn't served, or too many unknown
+    phones are connecting at once);
+  - 4: removed in Settings (sent at once, with no line).
+- **Each side's end reaches the other, as with `nc -U`.** When the phone
+  stops sending, the app's socket is half-closed. When the app closes, the
+  stream is finished, and the phone has 5 s to read the rest and close.
 - **A stranger is refused at the handshake** whenever no pairing is open.
+  While one is open, at most 8 unknown endpoints are heard at once, for 5 s
+  each.
+- **A phone gets one stream** (the protocol's) and small receive windows
+  (256 KiB a stream, 512 KiB a connection).
 
 ## Pairing
 

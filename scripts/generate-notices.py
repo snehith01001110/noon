@@ -4,7 +4,8 @@
 - The Rust runtimes: every crate the Mac and two bundled Linux helpers link,
   from the union of their locked target graphs (normal dependencies only; build
   scripts and dev dependencies do not ship), with each crate's own license and
-  notice files.
+  notice files. The same for Noon for iPhone's gateway (noon-phone/link, the
+  `noon-phone-gateway` the app embeds, with its `portmapper` feature).
 - SwiftTerm (vendored in Terminal/vendor/SwiftTerm) and ELK (the layout
   helper's bundled elkjs, with its NOTICE).
 - Sparkle (the updater framework, by SwiftPM): its license file is copied in
@@ -28,6 +29,11 @@ ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / 'THIRD_PARTY_NOTICES.md'
 RUST_TARGETS = ('aarch64-apple-darwin', 'x86_64-unknown-linux-musl',
                 'aarch64-unknown-linux-musl')
+# Each Rust graph the app ships: its manifest folder, its targets, its features.
+RUST_GRAPHS = (
+    ('Runtime', RUST_TARGETS, ()),
+    ('noon-phone/link', ('aarch64-apple-darwin',), ('--features', 'portmapper')),
+)
 LICENSE_PREFIXES = ('license', 'licence', 'copying', 'notice', 'unlicense')
 # License files below a crate's top level that apply to code compiled into the
 # runtime, and those that do not (checked, so a new one is never missed).
@@ -35,10 +41,15 @@ NESTED = {
     'tree-sitter': ['src/unicode/LICENSE'],  # ICU's UTF-8/16 macros, compiled from lib.c
     'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],  # the Unicode tables
     'libmimalloc-sys': ['c_src/mimalloc/v3/LICENSE'],  # the selected native allocator
+    # The phone gateway's TLS: fiat-crypto's generated field arithmetic (compiled
+    # from third_party/fiat) and the copy of once_cell ring compiles in.
+    'ring': ['third_party/fiat/LICENSE', 'src/polyfill/once_cell/LICENSE-APACHE',
+             'src/polyfill/once_cell/LICENSE-MIT'],
 }
 NOT_SHIPPED = {
     'libsqlite3-sys': ['sqlcipher/LICENSE'],  # SQLCipher is not built with the `bundled` feature
     'libmimalloc-sys': ['c_src/mimalloc/v2/LICENSE'],  # v2 feature is not selected (checked below)
+    'tracing-core': ['src/spin/LICENSE'],  # its copy of spin compiles only without `std` (checked below)
 }
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -61,10 +72,10 @@ SOFTWARE."""
 
 def rust_components():
     packages, shipped = {}, set()
-    for target in RUST_TARGETS:
+    for folder, target, features in ((f, t, x) for f, targets, x in RUST_GRAPHS for t in targets):
         metadata = json.loads(subprocess.check_output(
             ['cargo', 'metadata', '--format-version', '1', '--locked', '--offline',
-             '--filter-platform', target], cwd=ROOT / 'Runtime'))
+             '--filter-platform', target, *features], cwd=ROOT / folder))
         packages.update((p['id'], p) for p in metadata['packages'])
         nodes = {n['id']: n for n in metadata['resolve']['nodes']}
         # Traverse each target independently: a shared crate can have different
@@ -79,6 +90,8 @@ def rust_components():
         for pid in target_shipped:
             if packages[pid]['name'] == 'libmimalloc-sys' and 'v2' in nodes[pid]['features']:
                 sys.exit('mimalloc v2 is selected: update its NESTED/NOT_SHIPPED notice classification')
+            if packages[pid]['name'] == 'tracing-core' and 'std' not in nodes[pid]['features']:
+                sys.exit('tracing-core is built without std: its src/spin is shipped; update NOT_SHIPPED')
         shipped.update(target_shipped)
     components = []
     for pid in shipped:

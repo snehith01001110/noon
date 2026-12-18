@@ -32,37 +32,49 @@ public final class PhoneGateway: @unchecked Sendable {
     public let relay: String?
     /// Tests only: the local relay's certificate, the only root trusted for it.
     public let relayRoot: URL?
-    /// Called on the gateway's own queue.
+    /// Called on the gateway's own queue: don't call `isRunning` from it.
     public var onEvent: @Sendable (Event) -> Void = { _ in }
 
     private let queue = DispatchQueue(label: "dev.thenoonlight.atlas.phone-gateway")
     private var process: Process?
     private var input: FileHandle?
-    private var pending = Data()
     private var wanted = false
+    /// stop() was asked and the process hasn't exited yet: a start() waits for it,
+    /// so two gateways never hold the Mac's key at once.
+    private var stopping = false
     private var failures = 0
     private var startedAt = Date.distantPast
     private var restart: DispatchWorkItem?
     private var allowed: [String: String] = [:]
-    private var pairings: [String: (secret: Data, expires: Date)] = [:]
+    /// Open pairings. A pairing is forgotten when it's used (`paired`), cancelled
+    /// or expired, so a restarted gateway is never told a spent secret again.
+    private var pairings: [String: (secret: Data, expires: UInt64)] = [:]
 
-    /// Backoff after an unasked exit: 1, 2, 4, 8, 15, then 30 s. A gateway that ran
-    /// a minute starts the count again.
+    /// Backoff after an unasked exit or a failed start: 1, 2, 4, 8, 15, then 30 s.
+    /// A gateway that ran a minute starts the count again.
     static func backoff(afterFailures failures: Int) -> TimeInterval {
         [1, 2, 4, 8, 15, 30][min(max(failures - 1, 0), 5)]
     }
+
+    /// Nanoseconds on a clock that keeps counting while the Mac sleeps, so a
+    /// pairing's life is real time.
+    static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC) }
 
     public init(executable: URL, dataDirectory: URL, relay: String?, relayRoot: URL? = nil) {
         self.executable = executable; self.dataDirectory = dataDirectory; self.relay = relay; self.relayRoot = relayRoot
     }
 
-    public var isRunning: Bool { queue.sync { process?.isRunning ?? false } }
+    public var isRunning: Bool {
+        dispatchPrecondition(condition: .notOnQueue(queue))
+        return queue.sync { process?.isRunning ?? false }
+    }
 
     public func start() {
         queue.async { [self] in
             guard !wanted else { return }
             wanted = true; failures = 0
-            launch()
+            // A gateway still stopping starts this one when it exits.
+            if process == nil { launch() }
         }
     }
 
@@ -73,6 +85,7 @@ public final class PhoneGateway: @unchecked Sendable {
             wanted = false
             restart?.cancel(); restart = nil
             guard let process else { return }
+            stopping = true
             try? input?.close(); input = nil
             queue.asyncAfter(deadline: .now() + 3) { if process.isRunning { process.terminate() } }
         }
@@ -89,7 +102,7 @@ public final class PhoneGateway: @unchecked Sendable {
 
     public func addPairing(phone: String, secret: Data, lifetime: TimeInterval) {
         queue.async { [self] in
-            pairings[phone] = (secret, Date().addingTimeInterval(lifetime))
+            pairings[phone] = (secret, Self.now() + UInt64(max(lifetime, 0) * 1_000_000_000))
             sendPairing(phone)
         }
     }
@@ -103,49 +116,90 @@ public final class PhoneGateway: @unchecked Sendable {
 
     // MARK: The process
 
+    /// One launch's output, touched only on the gateway's queue.
+    private final class Output: @unchecked Sendable {
+        var stdout = Data()
+        var stderr = Data()
+    }
+
     private func launch() {
+        startedAt = Date()
         let process = Process()
         process.executableURL = executable
         var arguments = ["--data", dataDirectory.path]
         if let relay { arguments += ["--relay", relay] }
         if let relayRoot { arguments += ["--relay-root", relayRoot.path] }
         process.arguments = arguments
-        let stdin = Pipe(), stdout = Pipe()
+        let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         // A dead gateway must surface as EPIPE, never as SIGPIPE ending the app.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        // Noon's ends never reach another child (one started with forkpty would
+        // otherwise hold the gateway's input open after Noon is gone).
+        for handle in [stdin.fileHandleForWriting, stdout.fileHandleForReading, stderr.fileHandleForReading] {
+            _ = fcntl(handle.fileDescriptor, F_SETFD, FD_CLOEXEC)
+        }
         process.standardInput = stdin
         process.standardOutput = stdout
+        process.standardError = stderr
+        let output = Output()
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            self?.queue.async { self?.received(data) }
+            self?.queue.async { self?.received(data, into: output) }
+        }
+        stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            self?.queue.async {
+                output.stderr.append(data)
+                if output.stderr.count > 8192 { output.stderr = output.stderr.suffix(4096) }
+            }
         }
         process.terminationHandler = { [weak self] ended in
-            stdout.fileHandleForReading.readabilityHandler = nil
-            self?.queue.async { self?.exited(ended) }
+            self?.queue.async { self?.exited(ended, stdout: stdout, stderr: stderr, output: output) }
         }
         do {
             try process.run()
         } catch {
             onEvent(.error("Couldn’t start Noon’s phone gateway: \(error.localizedDescription)"))
+            stdout.fileHandleForReading.readabilityHandler = nil
+            stderr.fileHandleForReading.readabilityHandler = nil
             scheduleRestart()
             return
         }
         self.process = process
         input = stdin.fileHandleForWriting
-        pending = Data()
-        startedAt = Date()
         // A restarted gateway knows nothing: tell it again.
         if !allowed.isEmpty { send(["type": "allow", "phones": allowed]) }
         for phone in pairings.keys { sendPairing(phone) }
     }
 
-    private func exited(_ ended: Process) {
+    private func exited(_ ended: Process, stdout: Pipe, stderr: Pipe, output: Output) {
+        // What it wrote just before exiting may not have been read yet.
+        for (pipe, isError) in [(stdout, false), (stderr, true)] {
+            let handle = pipe.fileHandleForReading
+            handle.readabilityHandler = nil
+            let fd = handle.fileDescriptor
+            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+            var buffer = [UInt8](repeating: 0, count: 16384)
+            while case let count = read(fd, &buffer, buffer.count), count > 0 {
+                if isError { output.stderr.append(contentsOf: buffer[0..<count]) } else {
+                    received(Data(buffer[0..<count]), into: output)
+                }
+            }
+        }
         guard ended === process else { return }
         process = nil
         try? input?.close(); input = nil
-        let restarting = wanted
-        onEvent(.exited(status: ended.terminationStatus, restarting: restarting))
-        if restarting { scheduleRestart() }
+        let wasStopping = stopping
+        stopping = false
+        let status = ended.terminationStatus
+        if status != 0, let why = String(data: output.stderr, encoding: .utf8)?
+            .split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            onEvent(.error(String(why)))
+        }
+        onEvent(.exited(status: status, restarting: wanted))
+        guard wanted else { return }
+        // Stopped and started again: start now. Died unasked: back off.
+        if wasStopping { failures = 0; launch() } else { scheduleRestart() }
     }
 
     private func scheduleRestart() {
@@ -161,10 +215,10 @@ public final class PhoneGateway: @unchecked Sendable {
 
     private func sendPairing(_ phone: String) {
         guard let pairing = pairings[phone] else { return }
-        let left = pairing.expires.timeIntervalSinceNow
-        guard left > 0 else { pairings[phone] = nil; return }
+        let now = Self.now()
+        guard pairing.expires > now else { pairings[phone] = nil; return }
         send(["type": "pairing", "phone": phone, "secret": pairing.secret.base64EncodedString(),
-              "expires_ms": Int(left * 1000)])
+              "expires_ms": Int((pairing.expires - now) / 1_000_000)])
     }
 
     private func send(_ command: [String: Any]) {
@@ -174,16 +228,23 @@ public final class PhoneGateway: @unchecked Sendable {
         try? input.write(contentsOf: line)
     }
 
-    private func received(_ data: Data) {
+    private func received(_ data: Data, into output: Output) {
         guard !data.isEmpty else { return }
-        pending.append(data)
-        while let newline = pending.firstIndex(of: 0x0a) {
-            let line = pending[pending.startIndex..<newline]
-            pending = Data(pending[pending.index(after: newline)...])
-            if let event = Self.event(from: Data(line)) { onEvent(event) }
+        output.stdout.append(data)
+        while let newline = output.stdout.firstIndex(of: 0x0a) {
+            let line = Data(output.stdout[output.stdout.startIndex..<newline])
+            output.stdout = Data(output.stdout[output.stdout.index(after: newline)...])
+            guard let event = Self.event(from: line) else { continue }
+            // A used pairing is spent: never told to a restarted gateway again, and
+            // the phone is let in by a restarted one until the app sets the list.
+            if case .paired(let phone, let endpoint) = event {
+                pairings[phone] = nil
+                allowed[endpoint] = phone
+            }
+            onEvent(event)
         }
         // A gateway that writes a line longer than this is broken; drop it.
-        if pending.count > 1 << 20 { pending = Data() }
+        if output.stdout.count > 1 << 20 { output.stdout = Data() }
     }
 
     static func event(from line: Data) -> Event? {

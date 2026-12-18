@@ -2031,6 +2031,7 @@ dependencies = [
  "base64 0.22.1",
  "iroh",
  "iroh-relay",
+ "libc",
  "rand 0.9.5",
  "rustls-pki-types",
  "serde",

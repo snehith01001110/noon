@@ -14,17 +14,25 @@ final class PhoneGatewayTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         stub = folder.appendingPathComponent("gateway")
         // Logs its options and every line it gets; says it's ready as "gw-<pid>";
-        // answers a pairing with "paired"; exits 3 once if `crash-once` exists.
+        // answers a pairing for p2 with "paired"; exits 3 once if `crash-once`
+        // exists; refuses to start, as a bad key file would, if `bad-key` exists;
+        // takes half a second to exit, and logs when it starts and ends.
         let script = """
         #!/bin/sh
         dir="\(folder.path)"
+        if [ -f "$dir/bad-key" ]; then
+          echo "noon-phone-gateway: $dir/phone-link.key is readable by others (mode 644)" >&2; exit 1
+        fi
+        echo "start $$" >> "$dir/life"
         echo "$@" > "$dir/args-$$"
         echo '{"type":"ready","id":"gw-'$$'","relay":"https://relay.example/","addrs":["192.168.1.2:4000"],"online":true}'
         while IFS= read -r line; do
           echo "$$ $line" >> "$dir/log"
-          case "$line" in *'"pairing"'*) echo '{"type":"paired","phone":"p2","endpoint":"e2"}';; esac
-          if [ -f "$dir/crash-once" ]; then rm -f "$dir/crash-once"; exit 3; fi
+          case "$line" in *'"phone":"p2"'*'"type":"pairing"'*) echo '{"type":"paired","phone":"p2","endpoint":"e2"}';; esac
+          if [ -f "$dir/crash-once" ]; then rm -f "$dir/crash-once"; echo "end $$" >> "$dir/life"; exit 3; fi
         done
+        sleep 0.5
+        echo "end $$" >> "$dir/life"
         exit 0
         """
         try script.write(to: stub, atomically: true, encoding: .utf8)
@@ -56,8 +64,8 @@ final class PhoneGatewayTests: XCTestCase {
         return gateway
     }
 
-    private func log() -> [String] {
-        ((try? String(contentsOf: folder.appendingPathComponent("log"), encoding: .utf8)) ?? "")
+    private func log(_ name: String = "log") -> [String] {
+        ((try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)) ?? "")
             .split(separator: "\n").map(String.init)
     }
 
@@ -101,10 +109,10 @@ final class PhoneGatewayTests: XCTestCase {
         gateway.start()
         events.wait("ready") { !events.readies.isEmpty }
         gateway.setAllowed(["e1": "p1"])
-        gateway.addPairing(phone: "p2", secret: Data(repeating: 1, count: 32), lifetime: 60)
+        gateway.addPairing(phone: "p3", secret: Data(repeating: 1, count: 32), lifetime: 60)
         events.wait("two lines") { log().count == 2 }
         FileManager.default.createFile(atPath: folder.appendingPathComponent("crash-once").path, contents: nil)
-        gateway.cancelPairing(phone: "p3")
+        gateway.cancelPairing(phone: "p9")
         events.wait("the exit") { events.all.contains(.exited(status: 3, restarting: true)) }
         events.wait("ready again") { events.readies.count == 2 }
         let (first, second) = (events.readies[0].id.dropFirst(3), events.readies[1].id.dropFirst(3))
@@ -112,8 +120,64 @@ final class PhoneGatewayTests: XCTestCase {
         events.wait("the replay") { log().filter { $0.hasPrefix("\(second) ") }.count == 2 }
         let replay = log().filter { $0.hasPrefix("\(second) ") }
         XCTAssertTrue(replay[0].hasSuffix(#"{"phones":{"e1":"p1"},"type":"allow"}"#), replay[0])
-        XCTAssertTrue(replay[1].contains(#""type":"pairing""#), replay[1])
+        XCTAssertTrue(replay[1].contains(#""phone":"p3""#) && replay[1].contains(#""type":"pairing""#), replay[1])
         gateway.stop()
+    }
+
+    func testAUsedPairingIsNeverToldAgainAndItsPhoneIsLetIn() throws {
+        // PH7's review: a restart re-armed a spent secret until it expired.
+        let events = Events(), gateway = gateway(events)
+        gateway.start()
+        events.wait("ready") { !events.readies.isEmpty }
+        gateway.setAllowed(["e1": "p1"])
+        gateway.addPairing(phone: "p2", secret: Data(repeating: 1, count: 32), lifetime: 60)
+        events.wait("paired") { events.all.contains(.paired(phone: "p2", endpoint: "e2")) }
+        FileManager.default.createFile(atPath: folder.appendingPathComponent("crash-once").path, contents: nil)
+        gateway.cancelPairing(phone: "p9")
+        events.wait("ready again") { events.readies.count == 2 }
+        let second = events.readies[1].id.dropFirst(3)
+        events.wait("the replay") { log().contains { $0.hasPrefix("\(second) ") } }
+        Thread.sleep(forTimeInterval: 0.5)
+        let replay = log().filter { $0.hasPrefix("\(second) ") }
+        XCTAssertEqual(replay.count, 1, "\(replay)")
+        XCTAssertTrue(replay[0].hasSuffix(#"{"phones":{"e1":"p1","e2":"p2"},"type":"allow"}"#), replay[0])
+        gateway.stop()
+    }
+
+    func testStopThenStartNeverRunsTwoAtOnce() throws {
+        let events = Events(), gateway = gateway(events)
+        gateway.start()
+        events.wait("ready") { !events.readies.isEmpty }
+        gateway.stop()
+        gateway.start()
+        events.wait("ready again") { events.readies.count == 2 }
+        events.wait("the first one's end logged") { log("life").count == 3 }
+        let life = log("life")
+        XCTAssertTrue(life[0].hasPrefix("start ") && life[1].hasPrefix("end ") && life[2].hasPrefix("start "), "\(life)")
+        XCTAssertEqual(life[0].dropFirst(6), life[1].dropFirst(4))
+        XCTAssertTrue(events.all.contains(.exited(status: 0, restarting: true)))
+        gateway.stop()
+    }
+
+    func testWhyItWouldntStartReachesTheApp() throws {
+        FileManager.default.createFile(atPath: folder.appendingPathComponent("bad-key").path, contents: nil)
+        let events = Events(), gateway = gateway(events)
+        gateway.start()
+        events.wait("the exit") { events.all.contains(.exited(status: 1, restarting: true)) }
+        let errors = events.all.compactMap { if case .error(let e) = $0 { e } else { nil } }
+        XCTAssertTrue(errors.first?.contains("readable by others") == true, "\(events.all)")
+        gateway.stop()
+    }
+
+    func testAGatewayThatWontLaunchIsRetriedWithBackoff() throws {
+        let events = Events()
+        let gateway = PhoneGateway(executable: folder.appendingPathComponent("missing"), dataDirectory: folder, relay: nil)
+        gateway.onEvent = { events.add($0) }
+        gateway.start()
+        Thread.sleep(forTimeInterval: 2.5)
+        gateway.stop()
+        let tries = events.all.filter { if case .error = $0 { true } else { false } }.count
+        XCTAssertEqual(tries, 2, "at 0 s and 1 s, the next at 3 s: \(events.all)")
     }
 
     func testStopClosesItsInputAndItIsntStartedAgain() throws {

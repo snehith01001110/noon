@@ -15,17 +15,20 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use iroh::{endpoint::Connection, EndpointId, RelayUrl};
+use iroh::{
+    endpoint::{Connection, SendStream},
+    EndpointId, RelayUrl,
+};
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
-    sync::mpsc,
+    sync::{mpsc, Semaphore},
     task::AbortHandle,
 };
 
@@ -47,8 +50,16 @@ pub mod close {
 
 /// The longest first line a phone may send before it's let in.
 const FIRST_LINE_LIMIT: usize = 4096;
-/// How long a phone has to send its first line.
+/// How long a paired phone has to open its stream and send its first line.
 const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
+/// How long an unknown endpoint (a phone pairing, or a stranger while a
+/// pairing is open) has for the same.
+const STRANGER_WAIT: Duration = Duration::from_secs(5);
+/// Unknown endpoints being heard at once; more are turned away at once.
+const STRANGERS_AT_ONCE: usize = 8;
+/// After the last bytes for a phone, how long it has to read them and close
+/// before the gateway closes the connection (closing sooner can lose them).
+const CLOSE_GRACE: Duration = Duration::from_secs(5);
 /// How long the gateway waits for its relay before saying it's ready anyway.
 const ONLINE_WAIT: Duration = Duration::from_secs(15);
 /// A pairing's longest life, whatever the app asks.
@@ -142,7 +153,20 @@ struct PairLine {
 
 struct Pairing {
     secret: [u8; 32],
-    expires: Instant,
+    /// On `now()`'s clock.
+    expires: Duration,
+}
+
+/// A clock that keeps counting while the Mac sleeps (Rust's `Instant` stops
+/// on macOS), so a pairing's 15 minutes are real time.
+fn now() -> Duration {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: clock_gettime writes the timespec it's given.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
 }
 
 #[derive(Default)]
@@ -154,7 +178,7 @@ struct State {
 
 impl State {
     fn pairing_open(&mut self) -> bool {
-        let now = Instant::now();
+        let now = now();
         self.pairings.retain(|_, p| p.expires > now);
         !self.pairings.is_empty()
     }
@@ -162,7 +186,7 @@ impl State {
     /// Spends the pairing whose secret this is. Every open secret is compared
     /// in full, so the time taken says nothing about which bytes matched.
     fn spend(&mut self, secret: &[u8]) -> Option<String> {
-        let now = Instant::now();
+        let now = now();
         let mut found = None;
         for (phone, pairing) in &self.pairings {
             let same = secret.len() == 32
@@ -214,16 +238,33 @@ pub fn load_or_create_key(path: &Path) -> Result<[u8; 32]> {
                 .map_err(|_| anyhow!("{} isn't a 32-byte key", path.display()))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Written whole under another name, then linked into place: a crash
+            // never leaves a short key, and of two gateways starting at once
+            // the first link wins and the other reads it.
             let key: [u8; 32] = rand_key();
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(path)
-                .with_context(|| format!("couldn't create {}", path.display()))?;
-            file.write_all(&key)?;
-            file.sync_all()?;
-            Ok(key)
+            let temp = path.with_extension(format!("key-{}", std::process::id()));
+            let _ = std::fs::remove_file(&temp);
+            let written = (|| -> Result<()> {
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&temp)
+                    .with_context(|| format!("couldn't create {}", temp.display()))?;
+                file.write_all(&key)?;
+                file.sync_all()?;
+                Ok(())
+            })();
+            let linked = written.and_then(|()| {
+                std::fs::hard_link(&temp, path)
+                    .with_context(|| format!("couldn't create {}", path.display()))
+            });
+            let _ = std::fs::remove_file(&temp);
+            match linked {
+                Ok(()) => Ok(key),
+                Err(_) if path.exists() => load_or_create_key(path),
+                Err(e) => Err(e),
+            }
         }
         Err(e) => Err(e).with_context(|| format!("couldn't read {}", path.display())),
     }
@@ -275,6 +316,7 @@ pub async fn run(options: Options) -> Result<()> {
     });
 
     let state = Arc::new(Mutex::new(State::default()));
+    let strangers = Arc::new(Semaphore::new(STRANGERS_AT_ONCE));
     let accept = {
         let (endpoint, state, events, data) = (
             endpoint.clone(),
@@ -284,10 +326,15 @@ pub async fn run(options: Options) -> Result<()> {
         );
         tokio::spawn(async move {
             while let Some(incoming) = endpoint.accept().await {
-                let (state, events, data) = (state.clone(), events.clone(), data.clone());
+                let (state, events, data, strangers) = (
+                    state.clone(),
+                    events.clone(),
+                    data.clone(),
+                    strangers.clone(),
+                );
                 tokio::spawn(async move {
                     if let Ok(conn) = incoming.await {
-                        serve(conn, state, events, data).await;
+                        serve(conn, state, events, data, strangers).await;
                     }
                 });
             }
@@ -369,7 +416,7 @@ fn apply(command: Command, state: &Mutex<State>) -> Result<()> {
                 phone,
                 Pairing {
                     secret,
-                    expires: Instant::now() + life,
+                    expires: now() + life,
                 },
             );
         }
@@ -386,27 +433,41 @@ async fn serve(
     state: Arc<Mutex<State>>,
     events: mpsc::UnboundedSender<Event>,
     data: PathBuf,
+    strangers: Arc<Semaphore>,
 ) {
     let peer = conn.remote_id();
-    // A stranger is turned away at once unless a pairing is open.
-    let known = {
-        let mut state = state.lock().unwrap();
-        let known = state.allow.get(&peer).cloned();
-        if known.is_none() && !state.pairing_open() {
-            drop(state);
+    // A stranger is turned away at once unless a pairing is open, and only a
+    // few unknown endpoints are heard at a time.
+    let known = state.lock().unwrap().allow.get(&peer).cloned();
+    let mut _stranger = None;
+    if known.is_none() {
+        if !state.lock().unwrap().pairing_open() {
             conn.close(close::NOT_PAIRED.into(), close::NOT_PAIRED_TEXT.as_bytes());
             return;
         }
-        known
+        match strangers.clone().try_acquire_owned() {
+            Ok(permit) => _stranger = Some(permit),
+            Err(_) => {
+                conn.close(
+                    close::NOON_NOT_READY.into(),
+                    close::NOON_NOT_READY_TEXT.as_bytes(),
+                );
+                return;
+            }
+        }
+    }
+    let wait = if known.is_some() {
+        FIRST_LINE_WAIT
+    } else {
+        STRANGER_WAIT
     };
-    let Ok(Ok((mut send, mut recv))) =
-        tokio::time::timeout(FIRST_LINE_WAIT, conn.accept_bi()).await
-    else {
-        conn.close(0u8.into(), b"");
-        return;
-    };
-    let Ok(Ok((first, rest))) = tokio::time::timeout(FIRST_LINE_WAIT, first_line(&mut recv)).await
-    else {
+    let opened = tokio::time::timeout(wait, async {
+        let (send, mut recv) = conn.accept_bi().await?;
+        let (first, rest) = first_line(&mut recv).await?;
+        anyhow::Ok((send, recv, first, rest))
+    })
+    .await;
+    let Ok(Ok((mut send, recv, first, rest))) = opened else {
         conn.close(0u8.into(), b"");
         return;
     };
@@ -422,16 +483,16 @@ async fn serve(
             .unwrap_or_default();
         let spent = state.lock().unwrap().spend(&secret);
         let Some(phone) = spent else {
-            conn.close(
-                close::PAIRING_REFUSED.into(),
-                close::PAIRING_REFUSED_TEXT.as_bytes(),
-            );
+            refuse(
+                &conn,
+                send,
+                close::PAIRING_REFUSED,
+                close::PAIRING_REFUSED_TEXT,
+            )
+            .await;
             return;
         };
-        let replaced = {
-            let mut state = state.lock().unwrap();
-            state.allow.insert(peer, phone.clone())
-        };
+        let replaced = state.lock().unwrap().allow.insert(peer, phone.clone());
         if replaced.is_some_and(|p| p != phone) {
             close_live(&state, peer);
         }
@@ -439,7 +500,7 @@ async fn serve(
             phone: phone.clone(),
             endpoint: peer.to_string(),
         });
-        if send.write_all(b"{\"type\":\"paired\"}\n").await.is_err() {
+        if send.write_all(PAIRED_LINE).await.is_err() {
             return;
         }
         (phone, rest)
@@ -450,9 +511,11 @@ async fn serve(
         forward.extend_from_slice(&rest);
         (phone, forward)
     } else {
-        conn.close(close::NOT_PAIRED.into(), close::NOT_PAIRED_TEXT.as_bytes());
+        refuse(&conn, send, close::NOT_PAIRED, close::NOT_PAIRED_TEXT).await;
         return;
     };
+    // Heard: no longer a stranger.
+    drop(_stranger);
 
     let socket = match tokio::time::timeout(
         Duration::from_secs(3),
@@ -462,40 +525,34 @@ async fn serve(
     {
         Ok(Ok(socket)) => socket,
         _ => {
-            conn.close(
-                close::NOON_NOT_READY.into(),
-                close::NOON_NOT_READY_TEXT.as_bytes(),
-            );
+            refuse(
+                &conn,
+                send,
+                close::NOON_NOT_READY,
+                close::NOON_NOT_READY_TEXT,
+            )
+            .await;
             return;
         }
     };
 
-    let bridge = tokio::spawn(async move {
-        let (mut from_app, mut to_app) = socket.into_split();
-        if to_app.write_all(&forward).await.is_err() {
-            return;
-        }
-        let up = tokio::io::copy(&mut recv, &mut to_app);
-        let down = tokio::io::copy(&mut from_app, &mut send);
-        // Either side ending ends the bridge.
-        tokio::select! { _ = up => {}, _ = down => {} }
-        let _ = send.finish();
-    });
-    {
+    // Registered under the lock it's checked under, so a removal either comes
+    // first (and it doesn't start) or finds it (and ends it).
+    let bridge = {
         let mut state = state.lock().unwrap();
-        // Removed while we were connecting: don't start.
         if state.allow.get(&peer) != Some(&phone) {
-            bridge.abort();
             drop(state);
             conn.close(close::REMOVED.into(), close::REMOVED_TEXT.as_bytes());
             return;
         }
+        let bridge = tokio::spawn(bridge(conn.clone(), socket, send, recv, forward));
         state
             .live
             .entry(peer)
             .or_default()
             .push((conn.clone(), bridge.abort_handle()));
-    }
+        bridge
+    };
     let _ = bridge.await;
     {
         let mut state = state.lock().unwrap();
@@ -507,6 +564,70 @@ async fn serve(
         }
     }
     conn.close(0u8.into(), b"");
+}
+
+const PAIRED_LINE: &[u8] = b"{\"type\":\"paired\"}\n";
+
+/// Joins a phone's stream to its socket, as `nc -U` did over SSH: each side's
+/// end is passed on as a half-close, so the other's last words still arrive.
+/// The bridge ends when the app has closed and the phone has read it all (or
+/// had `CLOSE_GRACE` to), when either side fails, or when the connection ends.
+async fn bridge(
+    conn: Connection,
+    socket: UnixStream,
+    mut send: SendStream,
+    mut recv: iroh::endpoint::RecvStream,
+    forward: Vec<u8>,
+) {
+    let (mut from_app, mut to_app) = socket.into_split();
+    if to_app.write_all(&forward).await.is_err() {
+        return;
+    }
+    let up = async {
+        let ok = tokio::io::copy(&mut recv, &mut to_app).await.is_ok();
+        let _ = to_app.shutdown().await;
+        ok
+    };
+    let down = async {
+        let ok = tokio::io::copy(&mut from_app, &mut send).await.is_ok();
+        let _ = send.finish();
+        ok
+    };
+    let closed = conn.closed();
+    tokio::pin!(up, down, closed);
+    let mut phone_sending = true;
+    loop {
+        tokio::select! {
+            _ = &mut closed => return,
+            ok = &mut up, if phone_sending => {
+                if !ok {
+                    return;
+                }
+                phone_sending = false;
+            }
+            ok = &mut down => {
+                if ok {
+                    let _ = tokio::time::timeout(CLOSE_GRACE, &mut closed).await;
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// Turns a phone away with words it's sure to get: they go as a protocol
+/// `error` line on its stream, then the gateway waits for the phone to close
+/// (or `CLOSE_GRACE`) before closing with the code. Closing at once can lose
+/// the line.
+async fn refuse(conn: &Connection, mut send: SendStream, code: u32, text: &str) {
+    let line = format!(
+        "{}\n",
+        serde_json::json!({"type": "error", "message": text})
+    );
+    if send.write_all(line.as_bytes()).await.is_ok() && send.finish().is_ok() {
+        let _ = tokio::time::timeout(CLOSE_GRACE, conn.closed()).await;
+    }
+    conn.close(code.into(), text.as_bytes());
 }
 
 fn close_live(state: &Mutex<State>, peer: EndpointId) {
@@ -559,14 +680,14 @@ mod tests {
             "p1".into(),
             Pairing {
                 secret,
-                expires: Instant::now() + Duration::from_secs(60),
+                expires: now() + Duration::from_secs(60),
             },
         );
         state.pairings.insert(
             "p2".into(),
             Pairing {
                 secret: [3u8; 32],
-                expires: Instant::now() - Duration::from_secs(1),
+                expires: now() - Duration::from_secs(1),
             },
         );
         assert_eq!(state.spend(&[8u8; 32]), None);

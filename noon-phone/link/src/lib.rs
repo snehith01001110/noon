@@ -79,12 +79,27 @@ pub async fn bind(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result
         builder = builder.ca_tls_config(CaTlsConfig::custom_roots(roots));
     }
     if accept {
-        builder = builder.alpns(vec![ALPN.to_vec()]);
+        builder = builder
+            .alpns(vec![ALPN.to_vec()])
+            .transport_config(mac_transport());
     }
     builder
         .bind()
         .await
         .context("couldn't start the network endpoint")
+}
+
+/// What a phone may hold on the Mac (PH7's review): one stream, the
+/// protocol's, and small receive windows. A phone sends keys and small
+/// messages; what it receives is bounded by its own endpoint's windows.
+fn mac_transport() -> iroh::endpoint::QuicTransportConfig {
+    use iroh::endpoint::{QuicTransportConfig, VarInt};
+    QuicTransportConfig::builder()
+        .max_concurrent_bidi_streams(VarInt::from_u32(1))
+        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .stream_receive_window(VarInt::from_u32(256 * 1024))
+        .receive_window(VarInt::from_u32(512 * 1024))
+        .build()
 }
 
 /// Where to find the Mac: its key, its relay, and any addresses it listed
