@@ -167,6 +167,9 @@ enum App {
     RefuseFirst(&'static str),
     /// Echoes, and when the phone's side ends, says `bye` and closes.
     ByeAtEnd,
+    /// Echoes the first line, then 100 ms later says these words and closes
+    /// (as Noon does when it quits, its pipe to the gateway closed meanwhile).
+    QuitAfterFirst(&'static str),
 }
 
 /// The app's socket for one phone: it answers each line with
@@ -189,6 +192,14 @@ fn app_socket_as(data: &Path, phone: &str, app: App) -> mpsc::UnboundedReceiver<
                 while let Ok(Some(line)) = lines.next_line().await {
                     let _ = tx.send(line.clone());
                     if let App::RefuseFirst(words) = app {
+                        let _ = write.write_all(format!("{words}\n").as_bytes()).await;
+                        return;
+                    }
+                    if let App::QuitAfterFirst(words) = app {
+                        let _ = write
+                            .write_all(format!("{phone}:{line}\n").as_bytes())
+                            .await;
+                        tokio::time::sleep(Duration::from_millis(100)).await;
                         let _ = write.write_all(format!("{words}\n").as_bytes()).await;
                         return;
                     }
@@ -805,4 +816,23 @@ async fn a_relay_that_wants_a_token_carries_only_endpoints_that_bring_it() {
     )
     .await;
     assert!(attempt.is_err(), "the relay refused it");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_apps_last_words_reach_the_phone_as_noon_quits() {
+    let mut gw = Gateway::start().await;
+    let _socket = app_socket_as(&gw.data, "p1", App::QuitAfterFirst("{\"type\":\"bye\"}"));
+    let phone = gw.phone().await;
+    gw.send(json!({"type": "allow", "phones": {phone.id().to_string(): "p1"}}))
+        .await;
+    let (_conn, mut send, mut recv) = gw.dial(&phone).await;
+    send.write_all(b"hello\n").await.unwrap();
+    assert_eq!(read_line(&mut recv).await, "p1:hello");
+    // Noon quits: the gateway's standard input closes first and its socket
+    // about 100 ms later (the worst order: Noon closes its phones' sockets
+    // before it exits). The gateway waits 150 ms, then while the phone reads.
+    drop(gw.stdin.take());
+    assert_eq!(read_line(&mut recv).await, "{\"type\":\"bye\"}");
+    let status = timeout(WAIT, gw.child.wait()).await.unwrap().unwrap();
+    assert!(status.success());
 }

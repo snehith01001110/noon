@@ -119,6 +119,14 @@ public protocol PhoneTerminalLink: Sendable {
     /// PH8: the Mac's relay changed; the phone dials this one from now on.
     public func tellRelay(_ url: String) { if greeted && !stopped { send(PhoneMessage.relay(url: url).encoded()) } }
 
+    /// PH12: the Mac is going away. `.quit` then ends the connection (the gateway still
+    /// delivers these last words); `.sleep` leaves it to drop when the Mac sleeps.
+    public func bye(_ reason: PhoneByeReason) {
+        guard greeted, !stopped else { return }
+        send(PhoneMessage.bye(reason: reason).encoded())
+        if reason == .quit { stop(); close() }
+    }
+
     /// The connection closed: stop relaying and give back every held size.
     public func stop() {
         guard !stopped else { return }

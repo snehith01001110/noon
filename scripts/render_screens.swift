@@ -517,6 +517,16 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                    ], relay: "https://relay.demo.example/", relayReached: true)
                },
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .iphone)) }),
+        // PH12: the relay can't be reached, so only a phone on the Mac's network connects.
+        Screen(name: "settings-iphone-unreachable", summary: "Settings, iPhone, relay unreachable", size: CGSize(width: 520, height: 460),
+               prepare: { store in
+                   store.phoneBridge.showForRender(pairing: nil, paired: nil, phones: [
+                       PairedPhone(id: "demo00000001", name: "iPhone Air", pairedAt: Date(), lastSeen: Date().addingTimeInterval(-600),
+                                   confirmed: true, endpoint: String(repeating: "d", count: 64)),
+                   ], relay: "https://relay.demo.example/?token=demo", customRelay: "https://relay.demo.example/?token=demo",
+                   relayReached: false)
+               },
+               view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .iphone)) }),
         Screen(name: "iphone-relay", summary: "Settings, iPhone, the relay", size: CGSize(width: 440, height: 300),
                prepare: { store in
                    store.phoneBridge.showForRender(pairing: nil, paired: nil, phones: [

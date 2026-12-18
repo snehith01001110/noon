@@ -72,7 +72,9 @@ phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
   - A key file of the wrong size, or open to others, stops the gateway.
   - The key's public half is the Mac's endpoint ID.
 - **Its lifetime:** it exits when its standard input closes, so Noon quitting
-  or being killed ends it. `PhoneGateway` starts it again after an unasked
+  or being killed ends it. On that close (PH12) it stops taking connections
+  and gives each phone whose app socket already ended up to 1 s to read
+  the rest (Noon's last `bye`), then closes its endpoint. `PhoneGateway` starts it again after an unasked
   exit (1, 2, 4, 8, 15, then 30 s) and repeats the allowed phones and the
   open pairings. A pairing that was used is forgotten at once, so it is never
   repeated, and its phone joins the allowed list. A stop followed by a start
@@ -188,6 +190,45 @@ until the Mac accepts it, then its key alone. A link that would replace a
 pairing asks first. A `relay` message is kept before it's answered, so a
 change the Mac counted survives the app being closed.
 
+## Staying reachable (PH12)
+
+**On the Mac**, Settings → iPhone's "Reaching this Mac" section says
+whether a phone can reach it from anywhere: "Reachable from anywhere
+through <relay>" while the gateway is connected to its relay, "Only on this
+Mac's network: <relay> can't be reached" when it isn't (a phone on the same
+network may still connect directly), and which relay will be chosen before
+the first pairing.
+
+**Keep this Mac awake while it's plugged in** (on by default; the
+`phoneKeepAwake` default): while an iPhone is paired and the Mac runs on
+power, Noon holds an idle-sleep assertion
+(`kIOPMAssertPreventUserIdleSystemSleep`, `PhoneKeepAwake`), checked again
+every 10 s, so a Mac left alone stays reachable. The display still sleeps;
+closing the lid or choosing Sleep still sleeps the Mac. On battery the
+assertion is given back, and the setting's note says it waits for power.
+
+**Before the Mac goes away**, Noon tells each connected phone why: `bye`
+with `sleep` when macOS announces sleep, `quit` when Noon closes (the
+connection then closes once the line is written, or after 2 s). The gateway
+waits for those last lines (above).
+
+**On the phone**, when it can't reach the Mac it says which of these it
+knows:
+
+1. "This iPhone isn't connected to the internet." (no network path,
+   `NWPathMonitor`);
+2. "<Mac> went to sleep at 14:02." or "Noon was closed on <Mac> at 14:02."
+   (the last `bye`, until the next `welcome`);
+3. "Can't reach the relay <relay>." (after a failed dial, the phone's own
+   endpoint couldn't reach the relay either: `noon_link_relay_connected`);
+4. "<Mac> isn't answering. It may be asleep or offline, or Noon may be
+   closed there." (the relay answered, the Mac didn't, and it said nothing
+   before going: a lost network, a power cut, a lid closed without the
+   sleep announcement reaching the phone).
+
+Automatic retries keep these words on screen; "Connecting…" shows on the
+first try and on Reconnect.
+
 **Copy Link** puts the link on this Mac's pasteboard only (not Universal
 Clipboard), marked concealed and transient so clipboard managers don't keep
 it. Anyone who sees the code before the phone uses it can pair; the sheet
@@ -218,6 +259,7 @@ login shell's greeting, for example).
 | Mac | `error` | `message` | Shown to the user. A refusal closes the connection after it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
 | Mac | `relay` | `url` | PH8: the relay changed. The phone dials it from now on, and answers `relay_heard`. |
+| Mac | `bye` | `reason` | PH12: the Mac is going away, `sleep` (it's about to sleep) or `quit` (Noon is closing; the connection ends after it). The phone keeps the reason and its time, and shows them once it can't reach the Mac. An unknown reason is ignored. |
 
 A task in the list carries `id`, `title` (`SessionRecord.headline`),
 `project`, `computer` ("This Mac" or the host's name), `agent`, `status`
@@ -254,7 +296,7 @@ The Mac's view of the task gives those answers.
   - `NoonClient`: dials the paired Mac, presents the code's secret until it's
     accepted, follows a relay change, reconnects with backoff (1, 2, 4, 8,
     15 s), replays the open terminal after a reconnect, and shows why it
-    can't connect (the Mac's words, or "Can't reach <Mac>").
+    can't connect (the Mac's words, or the reasons in "Staying reachable").
   - `noon-phone-probe`: a command-line phone for checks
     (`noon-phone-probe <link> --key <file> [--pair] [--open <id> --input <text>]`).
 - `noon-phone/NoonPhone.xcodeproj`: the app, `dev.thenoonlight.noon`, signed
@@ -276,9 +318,10 @@ Or open the project in Xcode, choose your iPhone, and Run.
 
 ## What you need
 
-- **Noon open on the Mac**, and the Mac awake. The phone says "Can't reach
-  <Mac>" when nothing answers, and the Mac's words when Noon there turns it
-  away.
+- **Noon open on the Mac**, and the Mac awake ("Keep this Mac awake while
+  it's plugged in" keeps a Mac on power from sleeping when left alone). The
+  phone says why when it can't connect ("Staying reachable"), and the Mac's
+  words when Noon there turns it away.
 - **A network that lets HTTPS out** on both, for the relay; a direct path is
   used when one exists.
 - **Nothing else:** no Remote Login, no Tailscale, no account.
@@ -303,14 +346,18 @@ Or open the project in Xcode, choose your iPhone, and Run.
   - `NoonClientTests` (NoonPhoneKit): the app's client pairs, lists, relays a
     terminal and comes back with a clean screen after a drop, follows the Mac
     to a new relay, and shows the Mac's words when removed, when the code is
-    spent and when Noon isn't ready.
+    spent and when Noon isn't ready; and (PH12) says the Mac went to sleep,
+    Noon was closed (and keeps saying it while it retries), the Mac isn't
+    answering, the relay can't be reached, and the phone has no network.
 - `cargo test --manifest-path noon-phone/link/Cargo.toml`: the gateway's
-  own tests, `--pick-relay` and a relay that wants a token included.
+  own tests, `--pick-relay`, a relay that wants a token, and the app's last
+  words reaching the phone as Noon quits included; the C API's
+  `noon_link_relay_connected`.
 - `scripts/test_relay_kit.sh` (in `verify.sh fast`): `deploy/relay/relay.toml`
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes
   online through it with the token and not with another.
-- `scripts/render_screens.sh --only settings-iphone,iphone-relay,iphone-preparing,iphone-pair,iphone-paired`.
+- `scripts/render_screens.sh --only settings-iphone,settings-iphone-unreachable,iphone-relay,iphone-preparing,iphone-pair,iphone-paired`.
 
 ## Not yet
 

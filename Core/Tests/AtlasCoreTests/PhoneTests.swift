@@ -12,6 +12,7 @@ final class PhoneProtocolTests: XCTestCase {
             .welcome(version: 1, mac: "Studio"), .tasks([task]), .output(id: "a", data: Data("héllo\r\n".utf8)),
             .ended(id: "a", message: nil), .ended(id: "a", message: "gone"), .error(message: "no"), .ping,
             .relay(url: "https://r.example/"), .relayHeard(url: "https://r.example/"), .pair(secret: "c2VjcmV0"), .paired,
+            .bye(reason: .sleep), .bye(reason: .quit),
         ]
         for message in messages {
             let line = message.encoded()
@@ -43,6 +44,11 @@ final class PhoneProtocolTests: XCTestCase {
         let ordered = PhoneTask.ordered([task("ended", running: false), task("idle"), task("work", working: true),
                                          task("wait", waiting: true), task("idle2")])
         XCTAssertEqual(ordered.map(\.id), ["wait", "work", "idle", "idle2", "ended"])
+    }
+
+    func testAByeWithAnUnknownReasonIsIgnored() {
+        XCTAssertNil(PhoneMessage.decode(Data(#"{"type":"bye","reason":"reboot"}"#.utf8)))
+        XCTAssertNil(PhoneMessage.decode(Data(#"{"type":"bye"}"#.utf8)))
     }
 
     func testAnSSHEraRekeyIsNoLongerAMessage() {
@@ -153,6 +159,38 @@ final class PhoneSocketServerTests: XCTestCase {
         wait(for: [closed], timeout: 5)
         server.stop()
         XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+    }
+
+    /// PH12: words sent just before closing (the `bye` as Noon quits) are written
+    /// first, even behind more than the socket's buffer holds.
+    func testCloseAfterSendingWritesEverythingFirst() throws {
+        let folder = URL(fileURLWithPath: "/tmp/noon-phone-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("phone.sock").path
+        let server = PhoneSocketServer(path: path)
+        let big = Data(repeating: 0x61, count: 1 << 20) + Data("\nbye\n".utf8)
+        // Nothing keeps the connection, as PhoneBridge lets go of one it refused.
+        server.onConnect = { connection in
+            connection.start()
+            connection.send(big)
+            connection.closeAfterSending()
+        }
+        try server.start()
+        defer { server.stop() }
+        let fd = try connect(path)
+        defer { close(fd) }
+        // Read nothing for a moment, so the 1 MiB can't all fit in the socket at once.
+        Thread.sleep(forTimeInterval: 0.3)
+        var got = Data()
+        var buffer = [UInt8](repeating: 0, count: 64 << 10)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count <= 0 { break }
+            got.append(contentsOf: buffer[0..<count])
+        }
+        XCTAssertEqual(got.count, big.count)
+        XCTAssertEqual(got.suffix(5), Data("\nbye\n".utf8).suffix(5))
     }
 
     func testAPathThatIsNotASocketIsNeverReplaced() throws {
@@ -297,6 +335,22 @@ private final class Outbox: @unchecked Sendable {
         XCTAssertEqual(PhoneMessage.decode(PhoneMessage.relayHeard(url: "u").encoded()), .relayHeard(url: "u"))
     }
 
+    func testByeSaysWhyAndQuittingEndsTheConnection() {
+        let host = FakeHost(), outbox = Outbox()
+        let relay = relay(host, outbox)
+        relay.bye(.sleep)
+        XCTAssertTrue(outbox.messages.isEmpty, "not before hello")
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.bye(.sleep)
+        XCTAssertEqual(outbox.messages.last, .bye(reason: .sleep))
+        XCTAssertFalse(outbox.closed, "the link drops when the Mac sleeps, not before")
+        relay.bye(.quit)
+        XCTAssertEqual(outbox.messages.last, .bye(reason: .quit))
+        XCTAssertTrue(outbox.closed)
+        relay.bye(.quit)
+        XCTAssertEqual(outbox.messages.filter { $0 == .bye(reason: .quit) }.count, 1, "once")
+    }
+
     func testAnOlderPhoneIsToldToUpdateItself() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
@@ -376,5 +430,70 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "gone", cols: 40, rows: 20)))
         guard case .ended(id: "gone", message: .some) = outbox.messages.last else { return XCTFail("\(outbox.messages)") }
+    }
+}
+
+/// PH12: macOS's power, stood in for.
+private final class FakePower: SystemPower {
+    var onPower = true
+    var held: [UInt32] = []
+    var refuse = false
+    private var next: UInt32 = 1
+    func preventIdleSleep(reason: String) -> UInt32? {
+        guard !refuse else { return nil }
+        defer { next += 1 }
+        held.append(next)
+        return next
+    }
+    func allowIdleSleep(_ assertion: UInt32) { held.removeAll { $0 == assertion } }
+}
+
+@MainActor final class PhoneKeepAwakeTests: XCTestCase {
+    func testHeldOnlyOnPowerWithAPhonePairedAndTheSettingOn() {
+        let power = FakePower()
+        let awake = PhoneKeepAwake(power: power, wanted: true)
+        awake.update()
+        XCTAssertTrue(power.held.isEmpty, "no phone paired")
+        awake.phonePaired = true
+        XCTAssertEqual(power.held.count, 1)
+        XCTAssertTrue(awake.holding)
+        awake.update()
+        XCTAssertEqual(power.held.count, 1, "one assertion, not one a look")
+
+        power.onPower = false
+        awake.update()
+        XCTAssertTrue(power.held.isEmpty, "unplugged")
+        XCTAssertTrue(awake.waitingForPower)
+        power.onPower = true
+        awake.update()
+        XCTAssertEqual(power.held.count, 1, "plugged in again")
+        XCTAssertFalse(awake.waitingForPower)
+
+        awake.wanted = false
+        XCTAssertTrue(power.held.isEmpty, "turned off")
+        XCTAssertFalse(awake.waitingForPower)
+        awake.wanted = true
+        awake.phonePaired = false
+        XCTAssertTrue(power.held.isEmpty, "the last phone removed")
+    }
+
+    func testStopGivesItBackAndARefusalIsTriedAgain() {
+        let power = FakePower()
+        power.refuse = true
+        let awake = PhoneKeepAwake(power: power, wanted: true)
+        awake.phonePaired = true
+        XCTAssertFalse(awake.holding)
+        power.refuse = false
+        awake.update()
+        XCTAssertTrue(awake.holding)
+        awake.stop()
+        XCTAssertTrue(power.held.isEmpty)
+    }
+
+    func testOnUnlessTurnedOff() {
+        let defaults = UserDefaults(suiteName: "noon-keep-awake-\(UUID().uuidString)")!
+        XCTAssertTrue(PhoneKeepAwake.savedWanted(defaults))
+        defaults.set(false, forKey: PhoneKeepAwake.defaultsKey)
+        XCTAssertFalse(PhoneKeepAwake.savedWanted(defaults))
     }
 }

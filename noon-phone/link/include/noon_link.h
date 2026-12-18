@@ -31,6 +31,11 @@ NoonLink *noon_link_bind(const uint8_t *secret_key, const char *relay_url,
                          const uint8_t *relay_root_der, size_t relay_root_der_len,
                          uint32_t flags);
 void noon_link_free(NoonLink *link);
+// PH12: 1 once the endpoint is connected to its relay (waiting up to
+// wait_ms for it), 0 when it isn't by then or it has none, -1 on error.
+// After a failed connect it tells "the relay can't be reached" apart from
+// "the Mac didn't answer".
+int32_t noon_link_relay_connected(const NoonLink *link, uint32_t wait_ms);
 
 // Dials the Mac by its ID through relay_url and any addrs (comma-separated
 // host:port hints) and opens the protocol's stream.

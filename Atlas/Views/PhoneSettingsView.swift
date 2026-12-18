@@ -4,8 +4,9 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// PH3, PH8: Settings → iPhone. Pair a phone with a QR code, see the paired ones, remove
-/// one, choose the relay. Nothing to turn on in macOS and nothing else to install.
+/// PH3, PH8, PH12: Settings → iPhone. Pair a phone with a QR code, see the paired ones,
+/// remove one, choose the relay, see whether the Mac is reachable from anywhere, keep it
+/// awake on power. Nothing to turn on in macOS and nothing else to install.
 struct PhoneSettings: View {
     @ObservedObject var bridge: PhoneBridge
     @State private var showingPair = false
@@ -41,12 +42,15 @@ struct PhoneSettings: View {
                 LabeledContent {
                     Button("Change…") { showingRelay = true }
                 } label: {
-                    Text(Self.relayName(bridge.relay))
-                    SettingNote(bridge.changingRelay ? "Changing the relay…"
-                                : Self.relayNote(custom: bridge.customRelay, reached: bridge.relayReached))
+                    Text(Self.reachability(relay: bridge.relay, reached: bridge.relayReached))
+                    SettingNote(bridge.changingRelay ? "Changing the relay…" : Self.relayNote(custom: bridge.customRelay))
+                }
+                Toggle(isOn: $bridge.keepAwakeWanted) {
+                    Text("Keep this Mac awake while it’s plugged in")
+                    SettingNote(Self.keepAwakeNote(waitingForPower: bridge.keepAwakeWaitingForPower))
                 }
             } header: {
-                Text("Relay")
+                Text("Reaching this Mac")
             }
             if let problem = bridge.problem, !showingPair, !showingRelay {
                 Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
@@ -72,19 +76,30 @@ struct PhoneSettings: View {
         return URL(string: relay)?.host ?? relay
     }
 
-    static func relayNote(custom: String?, reached: Bool?) -> String {
-        let whose = custom == nil
-            ? "Noon’s default for now: the nearest of n0’s public relays, meant for testing."
-            : "Your own relay."
+    /// PH12: whether a phone away from this Mac's network can reach it.
+    static func reachability(relay: String?, reached: Bool?) -> String {
+        let name = relayName(relay)
         switch reached {
-        case true?: return whose + " This Mac is reachable through it."
-        case false?: return whose + " It can’t be reached now, so only an iPhone on this Mac’s network can connect."
-        case nil: return whose
+        case true?: return "Reachable from anywhere through \(name)"
+        case false?: return "Only on this Mac’s network: \(name) can’t be reached"
+        case nil: return relay == nil ? "Relay chosen when you pair" : "Relay \(name)"
         }
+    }
+
+    static func relayNote(custom: String?) -> String {
+        custom == nil
+            ? "Noon’s default relay for now: the nearest of n0’s public relays, meant for testing."
+            : "Your own relay."
+    }
+
+    static func keepAwakeNote(waitingForPower: Bool) -> String {
+        waitingForPower
+            ? "On battery now, so this Mac sleeps as usual until it’s plugged in."
+            : "While an iPhone is paired. The display still sleeps; closing the lid or choosing Sleep still sleeps the Mac."
     }
 }
 
-/// Settings → iPhone → Relay → Change…: the user's own relay, or Noon's default.
+/// Settings → iPhone → Reaching this Mac → Change…: the user's own relay, or Noon's default.
 struct PhoneRelaySheet: View {
     @ObservedObject var bridge: PhoneBridge
     let done: () -> Void

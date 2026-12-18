@@ -177,6 +177,35 @@ fn a_mac_that_isnt_there_times_out_in_time() {
         "{}",
         last_error()
     );
+    // The relay answered; it's the Mac that isn't there (PH12).
+    assert_eq!(unsafe { noon_link_relay_connected(link, 5_000) }, 1);
+    unsafe { noon_link_free(link) };
+}
+
+#[test]
+fn a_relay_that_isnt_there_reads_as_not_connected() {
+    // A port nothing listens on: the endpoint never reaches its relay.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let relay = CString::new(format!("https://127.0.0.1:{port}")).unwrap();
+    let key: [u8; 32] = rand::random();
+    let link = unsafe { noon_link_bind(key.as_ptr(), relay.as_ptr(), std::ptr::null(), 0, 0) };
+    assert!(!link.is_null(), "bind: {}", last_error());
+    let mac: [u8; 32] = rand::random();
+    let mut id = [0i8; 80];
+    assert!(unsafe { noon_link_public_id(mac.as_ptr(), id.as_mut_ptr(), id.len()) } > 0);
+    let none = CString::new("").unwrap();
+    let conn =
+        unsafe { noon_link_connect(link, id.as_ptr(), relay.as_ptr(), none.as_ptr(), 1_500) };
+    assert!(conn.is_null());
+    assert_eq!(unsafe { noon_link_relay_connected(link, 2_000) }, 0);
+    assert_eq!(
+        unsafe { noon_link_relay_connected(std::ptr::null(), 0) },
+        -1
+    );
     unsafe { noon_link_free(link) };
 }
 

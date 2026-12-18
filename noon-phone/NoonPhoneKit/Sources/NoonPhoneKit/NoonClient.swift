@@ -46,14 +46,23 @@ public final class NoonClient {
     private var failures = 0
     private var wanted = false
     private var refusal: String?
+    /// PH12: what the Mac last said before going away, and when.
+    private var bye: (reason: PhoneByeReason, at: Date)?
+    private let networkAvailable: @Sendable () -> Bool
+    private let connectTimeout: Duration
     private var terminal: (id: String, columns: Int, rows: Int, sink: (TerminalEvent) -> Void)?
     /// The Mac pings every 10 s; this long without a byte and the link is dead.
     static let silenceLimit: Duration = .seconds(25)
 
-    /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac.
-    public init(store: PairingStore = KeychainPairingStore(), relayRoot: Data? = nil) {
+    /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac;
+    /// `networkAvailable` stands in for the phone's network (PH12) in tests.
+    public init(store: PairingStore = KeychainPairingStore(), relayRoot: Data? = nil,
+                networkAvailable: @escaping @Sendable () -> Bool = { NetworkPath.shared.available },
+                connectTimeout: Duration = .seconds(15)) {
         self.store = store
         self.relayRoot = relayRoot
+        self.networkAvailable = networkAvailable
+        self.connectTimeout = connectTimeout
         let saved = store.load()
         pairing = saved
         macName = saved?.link.mac
@@ -70,7 +79,7 @@ public final class NoonClient {
         store.save(saved)
         pairing = saved
         macName = link.mac
-        tasks = []; hasHeardFromMac = false; failures = 0
+        tasks = []; hasHeardFromMac = false; failures = 0; bye = nil
         status = .offline("")
         if wanted { connect() }
     }
@@ -94,21 +103,24 @@ public final class NoonClient {
         if wanted { connect() }
     }
 
-    private func connect() {
+    /// `retrying`: an automatic retry keeps the reason it can't connect on screen, so
+    /// words like "Noon was closed on … at 14:02" don't blink away every few seconds.
+    private func connect(retrying: Bool = false) {
         guard let pairing, link == nil, connecting == nil else { return }
         retry?.cancel(); retry = nil
-        status = .connecting
+        if case let .offline(words) = status, retrying, !words.isEmpty {} else { status = .connecting }
         generation += 1
         let generation = generation
         refusal = nil
         let key = store.phoneKey()
         let relayRoot = relayRoot
+        let timeout = connectTimeout
         connecting = Task { [weak self] in
             let (events, sink) = AsyncStream<LinkEvent>.makeStream()
             do {
                 let link = try await NoonLink.connect(
                     key: key, mac: pairing.link.endpoint, relay: pairing.relay, addrs: pairing.link.addrs,
-                    relayRoot: relayRoot,
+                    relayRoot: relayRoot, timeout: timeout,
                     onData: { sink.yield(.data($0)) },
                     onClose: { sink.yield(.closed($0)); sink.finish() })
                 guard let self, generation == self.generation, self.wanted else { link.close(); return }
@@ -116,12 +128,8 @@ public final class NoonClient {
             } catch {
                 guard let self, generation == self.generation else { return }
                 self.connecting = nil
-                let mac = self.macName ?? "the Mac"
-                if case .unreachable = error as? NoonLinkError {
-                    self.status = .offline("Can’t reach \(mac). Is Noon open there, and the Mac awake?")
-                } else {
-                    self.status = .offline(error.localizedDescription)
-                }
+                self.status = .offline(Self.cantConnect(mac: self.macName ?? "the Mac", error: error, bye: self.bye,
+                                                        networkAvailable: self.networkAvailable()))
                 self.scheduleRetry()
             }
         }
@@ -188,6 +196,7 @@ public final class NoonClient {
         let mac = macName ?? "the Mac"
         if let refusal { status = .offline(refusal) }
         else if case let .refused(_, words)? = error as? NoonLinkError { status = .offline(words) }
+        else if let bye { status = .offline(Self.byeWords(mac: mac, bye.reason, at: bye.at)) }
         else if !wasWelcomed { status = .offline("Noon isn’t open on \(mac).") }
         else { status = .offline((error as? LocalizedError)?.errorDescription ?? "The connection to \(mac) closed.") }
         scheduleRetry()
@@ -201,7 +210,34 @@ public final class NoonClient {
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
             self.retry = nil
-            self.connect()
+            self.connect(retrying: true)
+        }
+    }
+
+    // MARK: Why it can't connect (PH12)
+
+    /// What the phone says when it can't reach the Mac, from what it knows: its own
+    /// network, what the Mac said before going away, and whether the relay answered.
+    /// A Mac asleep, offline or without Noon open looks the same from here.
+    static func cantConnect(mac: String, error: Error, bye: (reason: PhoneByeReason, at: Date)?,
+                            networkAvailable: Bool) -> String {
+        if !networkAvailable { return "This iPhone isn’t connected to the internet." }
+        if let bye { return byeWords(mac: mac, bye.reason, at: bye.at) }
+        switch error as? NoonLinkError {
+        case let .relayUnreachable(host)?:
+            return "Can’t reach the relay \(host). Check this iPhone’s connection; if it works, the relay may be down."
+        case .unreachable?:
+            return "\(mac) isn’t answering. It may be asleep or offline, or Noon may be closed there."
+        default:
+            return error.localizedDescription
+        }
+    }
+
+    static func byeWords(mac: String, _ reason: PhoneByeReason, at: Date) -> String {
+        let time = at.formatted(date: .omitted, time: .shortened)
+        switch reason {
+        case .sleep: return "\(mac) went to sleep at \(time). This iPhone reconnects when it wakes."
+        case .quit: return "Noon was closed on \(mac) at \(time). This iPhone reconnects when it’s open again."
         }
     }
 
@@ -226,6 +262,7 @@ public final class NoonClient {
         case let .welcome(_, mac):
             welcomed = true
             failures = 0
+            bye = nil
             macName = mac
             hasHeardFromMac = true
             status = .connected
@@ -247,6 +284,9 @@ public final class NoonClient {
             send(.relayHeard(url: url))
         case let .error(text):
             refusal = text
+        case let .bye(reason):
+            // Said while the Mac can still be heard; shown once it can't.
+            bye = (reason, Date())
         default:
             break
         }

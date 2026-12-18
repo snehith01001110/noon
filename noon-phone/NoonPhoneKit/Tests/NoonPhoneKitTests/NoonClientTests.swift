@@ -130,7 +130,83 @@ import XCTest
         client.setActive(false)
     }
 
+    // MARK: Why it can't connect (PH12)
+
+    func testTheMacGoingToSleepIsSaid() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root, connectTimeout: .seconds(3))
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        mac.bye(.sleep)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(client.status, .connected, "said, not shown, while the Mac can be heard")
+        gateway.stop()  // asleep: nothing answers for the Mac
+        try await eventually(seconds: 20) { self.offline(client)?.contains("went to sleep at") == true }
+        client.setActive(false)
+    }
+
+    func testNoonQuittingIsSaid() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root, connectTimeout: .seconds(3))
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        mac.bye(.quit)
+        mac.stop()
+        gateway.stop()
+        try await eventually(seconds: 20) { self.offline(client)?.contains("Noon was closed on Stand-in") == true }
+        // Still said while it retries and nothing answers.
+        try await Task.sleep(for: .seconds(5))
+        XCTAssertEqual(offline(client)?.contains("Noon was closed on Stand-in"), true, "\(client.status)")
+        client.setActive(false)
+    }
+
+    func testAMacThatIsntThereIsSaid() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root, connectTimeout: .seconds(3))
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        gateway.stop()  // no bye: the Mac lost its power, or its network
+        try await eventually(seconds: 30) { self.offline(client)?.contains("isn’t answering") == true }
+        client.setActive(false)
+    }
+
+    func testARelayThatIsntThereIsSaid() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root, connectTimeout: .seconds(3))
+        client.pair(pairingThroughAClosedRelay())
+        client.setActive(true)
+        try await eventually(seconds: 20) { self.offline(client)?.contains("Can’t reach the relay 127.0.0.1") == true }
+        client.setActive(false)
+    }
+
+    func testNoNetworkIsSaid() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root, networkAvailable: { false },
+                                connectTimeout: .seconds(3))
+        client.pair(pairingThroughAClosedRelay())
+        client.setActive(true)
+        try await eventually(seconds: 20) { self.offline(client) == "This iPhone isn’t connected to the internet." }
+        client.setActive(false)
+    }
+
     // MARK: Helpers
+
+    private func offline(_ client: NoonClient) -> String? {
+        if case let .offline(words) = client.status, !words.isEmpty { return words }
+        return nil
+    }
+
+    /// A Mac that was never there, behind a relay address nothing listens on.
+    private func pairingThroughAClosedRelay() -> PhoneLinkPairing {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in(sin_len: UInt8(MemoryLayout<sockaddr_in>.size), sin_family: sa_family_t(AF_INET),
+                                  sin_port: 0, sin_addr: in_addr(s_addr: inet_addr("127.0.0.1")), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, length) } }
+        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) } }
+        let port = UInt16(bigEndian: address.sin_port)
+        Darwin.close(fd)
+        return PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: NoonLink.publicID(of: NoonLink.newKey())!,
+                                relay: "https://127.0.0.1:\(port)/", addrs: [], secret: NoonLink.newKey())
+    }
 
     private func startGateway(relay: String) async throws -> TestGateway {
         let gateway = try TestGateway(executable: gatewayPath, data: folder, relay: relay,
@@ -301,6 +377,11 @@ private final class StandInMac: @unchecked Sendable {
     func tellRelay(_ url: String) {
         let all = lock.withLock { connections }
         for connection in all { connection.send(PhoneMessage.relay(url: url).encoded()) }
+    }
+
+    func bye(_ reason: PhoneByeReason) {
+        let all = lock.withLock { connections }
+        for connection in all { connection.send(PhoneMessage.bye(reason: reason).encoded()) }
     }
 
     private func receive(_ line: Data, on connection: PhoneSocketConnection) {

@@ -180,6 +180,24 @@ pub unsafe extern "C" fn noon_link_free(link: *mut NoonLink) {
     });
 }
 
+/// 1 once the endpoint is connected to its relay (waiting up to `wait_ms`:
+/// iroh settles its home relay a moment after binding), 0 when it isn't by
+/// then or it has none, -1 on error. PH12: after a failed connect, the relay
+/// unreachable is told apart from the Mac not answering.
+///
+/// # Safety
+/// `link` came from `noon_link_bind` and isn't freed.
+#[no_mangle]
+pub unsafe extern "C" fn noon_link_relay_connected(link: *const NoonLink, wait_ms: u32) -> i32 {
+    guard(-1, || {
+        let link = link.as_ref().ok_or_else(|| anyhow!("no link"))?;
+        let wait = Duration::from_millis(wait_ms as u64);
+        let online =
+            runtime().block_on(async { tokio::time::timeout(wait, link.endpoint.online()).await });
+        Ok(online.is_ok() as i32)
+    })
+}
+
 /// Dials the Mac by its ID, through `relay_url` and any of `addrs`
 /// (comma-separated `host:port` hints), and opens the protocol's stream.
 /// Returns NULL on failure or after `timeout_ms`.

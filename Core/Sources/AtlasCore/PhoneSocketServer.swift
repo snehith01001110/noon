@@ -119,6 +119,10 @@ public final class PhoneSocketConnection: @unchecked Sendable {
     private var outgoing = Data()
     private var lines = PhoneLineBuffer()
     private var closed = false
+    /// `closeAfterSending()` was called: close once everything queued is written.
+    private var closing = false
+    /// How long `closeAfterSending()` waits for a phone that doesn't read.
+    public static let closeAfterSendingLimit: DispatchTimeInterval = .seconds(2)
     /// More unsent than this and the phone isn't reading: the connection closes.
     public static let outgoingLimit = 16 << 20
     public var onLine: @Sendable (Data) -> Void = { _ in }
@@ -153,6 +157,19 @@ public final class PhoneSocketConnection: @unchecked Sendable {
 
     public func close() { queue.async { [self] in finish() } }
 
+    /// Closes once what was sent before is written (PH12: the `bye` as Noon quits, a
+    /// refusal's words), or after `closeAfterSendingLimit` if the phone isn't reading.
+    /// The connection keeps itself until then, so the caller may let go of it at once
+    /// (the sources hold it only weakly: freed, it would never write or close).
+    public func closeAfterSending() {
+        queue.async { [self] in
+            guard !closed else { return }
+            if outgoing.isEmpty { finish(); return }
+            closing = true
+            queue.asyncAfter(deadline: .now() + Self.closeAfterSendingLimit) { [self] in finish() }
+        }
+    }
+
     private func readAvailable() {
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         while !closed {
@@ -176,6 +193,7 @@ public final class PhoneSocketConnection: @unchecked Sendable {
             finish(); return
         }
         outgoing = Data(outgoing)
+        if outgoing.isEmpty, closing { finish(); return }
         // Wait for room only while bytes are left.
         if outgoing.isEmpty, writerRunning { writer?.suspend(); writerRunning = false }
         else if !outgoing.isEmpty, !writerRunning, let writer { writer.resume(); writerRunning = true }

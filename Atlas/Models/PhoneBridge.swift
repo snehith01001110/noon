@@ -1,3 +1,4 @@
+import AppKit
 import AtlasCore
 import Combine
 import Darwin
@@ -11,7 +12,9 @@ import SystemConfiguration
 // each paired phone's socket in Noon's data folder (`phone-<id>.sock`), which the gateway
 // joins its connections to, with a `PhoneRelay` per connection: the Agents list's tasks,
 // and the terminal it opens. At start it removes the `authorized_keys` lines a Noon from
-// before PH8 wrote for phones paired over SSH (PH10, `PhoneSSHCleanup`).
+// before PH8 wrote for phones paired over SSH (PH10, `PhoneSSHCleanup`). PH12: it keeps
+// the Mac awake on power while a phone is paired (`PhoneKeepAwake`), and tells connected
+// phones when the Mac goes to sleep or Noon quits (`bye`), so they can say so.
 
 @MainActor
 final class PhoneBridge: ObservableObject {
@@ -31,6 +34,18 @@ final class PhoneBridge: ObservableObject {
     var changingRelay: Bool { link?.changingRelay ?? false }
     var problem: String? { link?.problem ?? renderProblem }
 
+    /// Settings → iPhone → "Keep this Mac awake while it's plugged in" (PH12).
+    var keepAwakeWanted: Bool {
+        get { keepAwake.wanted }
+        set {
+            objectWillChange.send()
+            UserDefaults.standard.set(newValue, forKey: PhoneKeepAwake.defaultsKey)
+            keepAwake.wanted = newValue
+        }
+    }
+    /// On battery with the setting on and a phone paired: the Mac sleeps as usual.
+    var keepAwakeWaitingForPower: Bool { keepAwake.waitingForPower }
+
     /// Noon's default relays, measured for the nearest when no phone depends on the one
     /// pinned. Empty: n0's public relays, for development and testing, until the
     /// default is decided (PHONE_ANYWHERE_SPRINT.md, "Waiting on the user").
@@ -48,6 +63,8 @@ final class PhoneBridge: ObservableObject {
     private var connections: [Int: PhoneSocketConnection] = [:]
     private var tick: Timer?
     private var ticks = 0
+    private let keepAwake = PhoneKeepAwake(wanted: PhoneKeepAwake.savedWanted())
+    private var sleepObserver: NSObjectProtocol?
 
     init(store: AtlasStore, dataDirectory: URL?, sshKeysFile: URL = PhoneSSHCleanup.defaultFile()) {
         self.store = store; self.dataDirectory = dataDirectory; self.sshKeysFile = sshKeysFile
@@ -90,15 +107,31 @@ final class PhoneBridge: ObservableObject {
         }
         link.replaceBook(book)
         updateServer()
+        updateKeepAwake()
         link.start()
+        // The Mac is going to sleep: connected phones hear it before the link drops.
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.relays.values.forEach { $0.bye(.sleep) } }
+        }
     }
 
+    /// Noon is quitting: each connected phone hears `bye` first (its socket closes once
+    /// that's written), then the gateway stops, still delivering them (PH12).
     func stop() {
+        for relay in relays.values { relay.bye(.quit) }
+        for connection in connections.values { connection.closeAfterSending() }
+        keepAwake.stop()
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        sleepObserver = nil
         link?.stop()
-        for connection in connections.values { connection.close() }
         for server in servers.values { server.stop() }
         servers = [:]
         tick?.invalidate(); tick = nil
+    }
+
+    private func updateKeepAwake() {
+        keepAwake.phonePaired = phones.contains(where: \.canConnect)
     }
 
     // MARK: Pairing
@@ -132,9 +165,8 @@ final class PhoneBridge: ObservableObject {
     func remove(_ id: String) {
         guard let link, phones.contains(where: { $0.id == id }) else { return }
         link.remove(id)
-        for (connectionID, relay) in relays where relay.phoneID == id {
+        for relay in relays.values where relay.phoneID == id {
             relay.refuse("This phone was removed in Noon’s Settings on the Mac.")
-            connections[connectionID]?.close()
         }
     }
 
@@ -142,12 +174,12 @@ final class PhoneBridge: ObservableObject {
 
     private func phonesChanged() {
         updateServer()
+        updateKeepAwake()
         // A phone that must pair again, or one removed, has no business connected.
         let allowed = Set(phones.filter { $0.confirmed && $0.needsPairing != true }.map(\.id))
             .union(phones.filter { !$0.confirmed }.map(\.id))
-        for (connectionID, relay) in relays where !allowed.contains(relay.phoneID) {
+        for relay in relays.values where !allowed.contains(relay.phoneID) {
             relay.refuse("This phone must pair again in Noon’s Settings on the Mac.")
-            connections[connectionID]?.close()
         }
     }
 
@@ -174,7 +206,7 @@ final class PhoneBridge: ObservableObject {
 
     private func accept(_ connection: PhoneSocketConnection, phoneID: String) {
         let relay = PhoneRelay(connectionID: connection.id, phoneID: phoneID, host: self,
-                               send: { connection.send($0) }, close: { connection.close() })
+                               send: { connection.send($0) }, close: { connection.closeAfterSending() })
         relays[connection.id] = relay
         connections[connection.id] = connection
         connection.onLine = { [weak self] line in
@@ -194,17 +226,18 @@ final class PhoneBridge: ObservableObject {
 
     private func onTick() {
         ticks += 1
-        for (id, relay) in relays {
+        for relay in relays.values {
             // A phone that went away without closing (a network change, the app
             // suspended) still holds its terminal's size: let it go.
             if relay.lastHeard.duration(to: .now) > Self.silenceLimit {
                 relay.refuse("Noon didn’t hear from this phone.")
-                connections[id]?.close()
                 continue
             }
             relay.refreshTasks()
             if ticks % 10 == 0 { relay.ping() }
         }
+        // Plugged in or unplugged since the last look.
+        if ticks % 10 == 0 { keepAwake.update() }
     }
 
     // MARK: This Mac
@@ -246,7 +279,6 @@ extension PhoneBridge: PhoneRelayHost {
         // The same phone again: its older connections are stale (they still hold sizes).
         for (id, relay) in relays where id != connectionID && relay.phoneID == phoneID {
             relay.refuse("This phone connected again.")
-            connections[id]?.close()
         }
         link?.seen(id: phoneID, device: device)
         connectedPhones = Set(relays.values.map(\.phoneID))

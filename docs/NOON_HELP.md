@@ -586,11 +586,23 @@ or turning on, on either device.
   connected to a relay, which is how they find each other. The traffic then goes directly
   when the phone can reach the Mac (the same Wi-Fi, for example), otherwise
   through the relay, which passes encrypted traffic it can't read.
-  Settings → iPhone → Relay shows which relay and whether the Mac reaches
-  it. **Change…** takes your own relay (`deploy/relay/` in Noon's source
+  Settings → iPhone → Reaching this Mac shows the relay and whether your
+  iPhone can reach this Mac from anywhere ("Reachable from anywhere through
+  …"), or only on this Mac's network because the relay can't be reached.
+  **Change…** takes your own relay (`deploy/relay/` in Noon's source
   has what you need to run one; add `?token=…` to its address if it asks
   for a token) or goes back to Noon's default; phones connected at that
   moment follow, and any other paired phone must pair again.
+- **Keeping the Mac reachable:** a sleeping Mac can't answer. **Keep this
+  Mac awake while it's plugged in** (on unless you turn it off, in Reaching
+  this Mac) stops a Mac on power from sleeping when left alone while an
+  iPhone is paired. The display still sleeps, and closing the lid or
+  choosing Sleep still sleeps the Mac. On battery it sleeps as usual.
+- **When the phone can't connect, it says why:** the iPhone has no
+  internet; the Mac went to sleep, or Noon was closed there, and when (the
+  Mac says so before it goes); the relay can't be reached; or the Mac isn't
+  answering (asleep or offline without saying so, or Noon closed). It keeps
+  trying, and connects by itself once the Mac is back.
 - **What a paired phone can do:** see your tasks, read their terminals and
   type to their agents, as you can at the Mac. Settings → iPhone →
   **Remove** disconnects it, and it can't connect again unless it pairs

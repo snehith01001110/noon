@@ -1635,8 +1635,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   iPhone… reads "Getting ready…", then shows a code. Scanning it with the
   iPhone's Camera app opens Noon and pairs, and the sheet says the phone is
   paired. Scanning it in Noon's own scanner pairs too.
-- [ ] Settings → iPhone → Relay names a relay and says the Mac is reachable
-  through it.
+- [ ] Settings → iPhone → Reaching this Mac reads "Reachable from anywhere
+  through <relay>". With the Mac's Wi-Fi blocked from the internet (or the
+  relay set to an address that doesn't answer), it reads "Only on this
+  Mac's network: <relay> can't be reached" within a minute.
 - [ ] Close a code's sheet without scanning, then scan the code: the phone is
   refused, and no phone is added.
 - [ ] On the Mac's Wi-Fi, the task list matches the Agents list and updates
@@ -1654,8 +1656,20 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   enter `https://<name>/?token=<token>`: the Relay row shows only the name
   and says the Mac is reachable; on cellular the phone connects through it. Change back with the phone closed: Settings says "pair it
   again", and the phone can't connect until it does.
-- [ ] Quit Noon on the Mac: the phone says it can't reach the Mac. Reopen
-  Noon: it reconnects.
+- [ ] Quit Noon on the Mac with the phone connected: within a few seconds
+  the phone says "Noon was closed on <Mac> at <time>", and keeps saying it
+  while it retries. Reopen Noon: it reconnects.
+- [ ] Choose Apple menu → Sleep with the phone connected: the phone says
+  "<Mac> went to sleep at <time>". Wake the Mac: it reconnects.
+- [ ] Pull the Mac's network (Wi-Fi off, cable out) with the phone on
+  cellular: the phone says "<Mac> isn't answering…". Turn on Airplane Mode
+  on the phone: it says "This iPhone isn't connected to the internet."
+- [ ] Keep this Mac awake while it's plugged in (on by default): on power,
+  with an iPhone paired, leave the Mac alone past its sleep time: the
+  display sleeps, the Mac doesn't, and the phone still connects (`pmset -g
+  assertions` lists Noon's). Unplug it: the setting's note says it's on
+  battery, and the assertion is gone. Turn the setting off: the Mac sleeps
+  as usual.
 - [ ] Remove the phone in Settings: it's disconnected and can't connect again
   until it pairs again.
 - [ ] SSH leftovers: with a `noon-iphone:` line in `~/.ssh/authorized_keys`

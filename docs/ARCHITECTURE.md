@@ -285,7 +285,7 @@ sleep/wake, reconnect, takeover, tampering and explicit Stop. The terminal
 unit test uses an actual PTY without creating a window. Hands-on host UI
 acceptance remains the user's after SH5.
 
-## Noon for iPhone (PH1–PH11)
+## Noon for iPhone (PH1–PH12)
 
 A paired iPhone sees the Agents list's tasks and relays one task's terminal,
 from any network with nothing else installed. It dials the Mac's endpoint ID
@@ -308,6 +308,11 @@ Each connection gets a `PhoneRelay`, which makes the same `session.output`,
 through the task's own `RuntimeClient`. The runtime is unchanged and still
 takes one client. While a phone has a task open, `TerminalRegistry.holdSize`
 keeps the Mac's view from sending sizes, and the PTY takes the phone's.
+PH12: `PhoneKeepAwake` holds an idle-sleep assertion on power while a phone
+is paired; `PhoneBridge` sends each connected phone `bye` before the Mac
+sleeps and as Noon quits (a closing connection keeps itself until written,
+the gateway waits up to 1 s for it), so the phone can tell that from the
+relay or the Mac being out of reach.
 [PHONE.md](PHONE.md) has the pairing, the protocol and the checks.
 
 ## Workspaces

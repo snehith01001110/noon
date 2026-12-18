@@ -62,6 +62,32 @@ pub const STRANGERS_AT_ONCE: usize = 64;
 /// After the last bytes for a phone, how long it has to read them and close
 /// before the gateway closes the connection (closing sooner can lose them).
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
+
+/// PH12: once the app has closed the gateway's standard input (Noon quit),
+/// how long the phones still have to read its last words (its `bye`) before
+/// the endpoint closes. The app's sockets close with the pipe, in no
+/// particular order, so the gateway first waits `QUIT_SETTLE` for theirs.
+const QUIT_GRACE: Duration = Duration::from_secs(1);
+const QUIT_SETTLE: Duration = Duration::from_millis(150);
+
+/// Bridges whose app side has closed while the phone still reads the rest.
+static DRAINING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Counts one bridge in `DRAINING` while it lives.
+struct Draining;
+
+impl Draining {
+    fn start() -> Self {
+        DRAINING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Draining
+    }
+}
+
+impl Drop for Draining {
+    fn drop(&mut self) {
+        DRAINING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 /// How long the gateway waits for its relay before saying it's ready anyway.
 const ONLINE_WAIT: Duration = Duration::from_secs(15);
 /// A pairing's longest life, whatever the app asks.
@@ -450,6 +476,14 @@ pub async fn run(options: Options) -> Result<()> {
     }
 
     accept.abort();
+    // The app's last words still reach the phones (PH12).
+    tokio::time::sleep(QUIT_SETTLE).await;
+    let deadline = tokio::time::Instant::now() + QUIT_GRACE;
+    while DRAINING.load(std::sync::atomic::Ordering::SeqCst) > 0
+        && tokio::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     watch.abort();
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     drop(events);
@@ -730,6 +764,7 @@ async fn bridge(
             }
             ended = &mut down => {
                 if ended.is_ok() {
+                    let _draining = Draining::start();
                     let _ = tokio::time::timeout(CLOSE_GRACE, &mut closed).await;
                 }
                 return;

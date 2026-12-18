@@ -11,6 +11,9 @@ public enum NoonLinkError: Error, LocalizedError, Equatable {
     /// The Mac didn't answer: Noon closed, the Mac asleep or offline, a network that
     /// blocks it.
     case unreachable(String)
+    /// PH12: this phone couldn't reach the Mac's relay (named by its host), so the Mac
+    /// couldn't be reached through it either.
+    case relayUnreachable(String)
     case failed(String)
     /// The Mac's gateway closed the connection with a code and words (1 not paired, 2
     /// the code used or expired, 3 Noon not ready, 4 removed).
@@ -19,6 +22,7 @@ public enum NoonLinkError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case let .unreachable(why): "The Mac didn’t answer (\(why))."
+        case let .relayUnreachable(host): "Can’t reach the relay \(host)."
         case let .failed(why): why
         case let .refused(_, words): words
         }
@@ -77,8 +81,14 @@ public final class NoonLink: @unchecked Sendable {
                 }
                 guard let connection = noon_link_connect(endpoint, mac, relay, addrs.joined(separator: ","), milliseconds) else {
                     let why = lastError()
+                    // PH12: the relay itself out of reach, or the Mac not there.
+                    let onRelay = relay == nil ? 1 : noon_link_relay_connected(endpoint, 2000)
                     noon_link_free(endpoint)
-                    continuation.resume(throwing: NoonLinkError.unreachable(why))
+                    if onRelay == 0, let relay {
+                        continuation.resume(throwing: NoonLinkError.relayUnreachable(relayHost(relay)))
+                    } else {
+                        continuation.resume(throwing: NoonLinkError.unreachable(why))
+                    }
                     return
                 }
                 continuation.resume(returning: NoonLink(endpoint: endpoint, connection: connection))
@@ -155,4 +165,9 @@ public final class NoonLink: @unchecked Sendable {
         let message = String(cString: text)
         return message.isEmpty ? "unknown error" : message
     }
+}
+
+/// A relay's name for words (`https://relay.example.com/?token=…` → `relay.example.com`).
+func relayHost(_ relay: String) -> String {
+    URL(string: relay)?.host ?? relay
 }
