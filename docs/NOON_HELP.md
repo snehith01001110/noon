@@ -581,10 +581,13 @@ or turning on, on either device.
   for 10 minutes, and carries no key: your iPhone makes its own. Until it's
   used, anyone who sees it can pair, so don't share it. If your phone is
   already paired, a pairing link asks before it replaces that pairing.
-- **How it connects:** directly when the phone can reach the Mac (the same
-  Wi-Fi, for example), otherwise through a relay, which passes encrypted
-  traffic it can't read. Settings → iPhone → Relay shows which relay and
-  whether the Mac reaches it. **Change…** takes your own relay (run one with
+- **How it connects:** both the Mac (while a phone is paired and Noon is
+  open) and the phone (while the app is connected) stay connected to a
+  relay, which is how they find each other. The traffic then goes directly
+  when the phone can reach the Mac (the same Wi-Fi, for example), otherwise
+  through the relay, which passes encrypted traffic it can't read.
+  Settings → iPhone → Relay shows which relay and whether the Mac reaches
+  it. **Change…** takes your own relay (run one with
   `iroh-relay`) or goes back to Noon's default; phones connected at that
   moment follow, and any other paired phone must pair again.
 - **What a paired phone can do:** see your tasks, read their terminals and
@@ -960,11 +963,15 @@ and what it says when a map is partial.
   terminal app shows on its tab) and Noon shows on the task's row. Nothing
   else of its prompts or conversation is read.
 - **Noon for iPhone:** a paired phone reads your task list and the terminals
-  you open on it, and types to their agents. It connects directly when it
-  can, otherwise through a relay (Settings → iPhone → Relay: your own, or
-  Noon's default, for now n0's public relays). The connection is encrypted
-  end to end, so a relay passes traffic it can't read; it sees the two
-  devices' IP addresses.
+  you open on it, and types to their agents. The Mac (while a phone is
+  paired and Noon is open) and the phone (while the app is connected) both
+  stay connected to a relay (Settings → iPhone → Relay: your own, or Noon's
+  default, for now n0's public relays), even when their traffic goes
+  directly; choosing the default relay at pairing also contacts each of
+  n0's relays once to find the nearest. The connection is encrypted end to
+  end, so a relay passes traffic it can't read, but it sees both devices'
+  IP addresses, their device keys (which stay the same, so it can tell
+  later connections are theirs) and when they connect.
 - **What agents send:** Noon starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings

@@ -23,7 +23,10 @@ iPhone ──NoonLink (iroh: direct, or through the relay)──> noon-phone-gat
   (iroh). It goes directly when the two can reach each other (the same Wi-Fi,
   or through NAT), and otherwise through the one relay the Mac keeps a
   connection to, over HTTPS. The relay passes encrypted packets it can't
-  read; only the holder of the Mac's key can answer.
+  read; only the holder of the Mac's key can answer. Both ends stay
+  connected to that relay even when the traffic goes directly (it's how
+  they find each other), so it sees both IP addresses, both endpoint IDs
+  and when they connect.
 - **No port to forward.** The gateway's only network socket is iroh's UDP
   socket on a port the system picks, for direct paths; strangers are refused
   at its handshake (below). The gateway joins each phone's stream to a Unix

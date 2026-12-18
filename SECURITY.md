@@ -33,9 +33,9 @@ and installed copies update through Noon → Check for Updates….
 - workspace creation, cleanup and merge, and anything that could delete or
   expose work Noon was told to keep;
 - the update feed and its signature checks;
-- Noon for iPhone: its pairing, the `authorized_keys` lines and forced
-  command Noon writes, the phone socket, and the iPhone app
-  ([docs/PHONE.md](docs/PHONE.md)).
+- Noon for iPhone: its pairing, the phone gateway (`noon-phone-gateway`)
+  and its key, the phone socket, the removal of the `authorized_keys` lines
+  older versions wrote, and the iPhone app ([docs/PHONE.md](docs/PHONE.md)).
 
 Out of scope:
 
