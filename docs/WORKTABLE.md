@@ -33,6 +33,32 @@ below pass. No readiness percentage or date.
 
 ## State (December 18, 2026)
 
+- **Noon for iPhone from anywhere: PH8 passed** (December 18; `8d6de29d`,
+  repairs `3bd6761e`, `af4b3abd`): the Mac pairs over iroh. Settings →
+  iPhone needs no Remote Login. Pair iPhone… settles the relay (yours, the
+  pinned one while a phone depends on it, else the nearest default measured
+  by the gateway's `--pick-relay`), starts the gateway and shows a version 3
+  code (endpoint, relay, addresses, a one-time secret, no key). A Relay row
+  with Change… shows whether the Mac reaches it; a change keeps only the
+  phones that confirm it (`relay_heard`), the rest pair again. Core's
+  `PhoneLinkController` and `PhoneLinkBook` hold this; PhoneBridge serves
+  the sockets. SSH-era phones keep working until PH10. **The phone can't use
+  the new codes until PH9**, and says so; no new phone can pair meanwhile.
+  - Checks exit 0: `scripts/test_phone_link.sh` (new, in `verify.sh fast`:
+    the real gateway, two local relays and a phone stand-in; pair, reconnect,
+    spent code, restart, relay change, removal); cargo test (16 gateway),
+    clippy, fmt; swift test `--filter Phone` (60, 8 skipped); NoonPhoneKit;
+    the iPhone simulator build; `verify.sh static`; notices; a private Debug
+    build; renders `settings-iphone`, `iphone-relay`, `iphone-preparing`,
+    `iphone-pair`, `iphone-paired` (`build/PH8/`).
+  - One fresh review: four majors, each repaired and confirmed:
+    - a relay change could stop halfway (choice saved, relay not pinned);
+    - a code could carry no relay, and "can't be reached" never cleared;
+    - a phone told of a new relay but suspended was stranded;
+    - words false until PH9 (one advised removing a working phone).
+    Smaller points: two taken, the rest in FOLLOW_UPS.md.
+  - Opus 5.5 (untagged).
+
 - **Noon for iPhone from anywhere: PH7 passed** (December 18; `844aca22`,
   repairs `a49972d1`, `af2a7890`, `cafd67e4`): `noon-phone-gateway`, the
   Mac's side over iroh, is built and embedded beside `atlas-runtime`
@@ -98,6 +124,10 @@ below pass. No readiness percentage or date.
   `tools/homebrew-noon`) and the tap. Both gate runs were stopped part way
   and must run again from the start. Not decided: mentioning the iPhone
   app on the site or in noon-releases (it isn't installable by others).
+  A candidate built from a later `main` needs its iPhone notes rewritten
+  (PH8 changed pairing). Also before resuming: Dependabot alert #1 (since
+  December 13), Sparkle 2.9.4 in `Package.resolved`, a binary-diff symlink
+  overwrite fixed in 2.9.5; RC22 carries 2.9.4.
 
 - **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
   [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,
@@ -646,10 +676,11 @@ launching it).
    ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
    user's request, December 18: the iPhone app works from any network with
    nothing else installed, no Tailscale): iroh replaces SSH, a Rust
-   gateway on the Mac, pairing v3. PH6 and PH7 passed (December 18); PH8
-   (pairing v3 and Settings) next, in progress in `~/Developer/atlas-ph8`
-   (branch `ph8-pairing`). Which relay Noon runs by default waits on the user and
-   blocks only a release; PH14 (TestFlight, App Store) only at their word.
+   gateway on the Mac, pairing v3. PH6, PH7 and PH8 passed (December 18);
+   PH9 (the phone's transport: NoonClient over NoonLink, the XCFramework,
+   Keychain, pairing v3 on the phone) next. Which relay Noon runs by
+   default waits on the user and blocks only a release; PH14 (TestFlight,
+   App Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -1158,6 +1189,13 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **Pairing over iroh (PH8, December 18):** until PH9 no new phone can pair
+  (the Mac opens only version 3 pairings, the phone reads only version 2);
+  the paired phones and the relay are two files, not written together; a
+  phone presenting the code the instant it's cancelled or expires believes
+  it paired (it's refused with words next time); a PH1–PH7 build on the
+  same data folder drops the phones paired over iroh; a relay change waits
+  up to 3 s for connected phones to confirm.
 - **A task's added files (EM1, December 1):** they sit after their
   frame's own files, so a folder holding both is two bands; a new folder
   gets no frame of its own (its owner's frame, else the repository's) until

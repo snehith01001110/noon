@@ -8,6 +8,14 @@ application."
 
 ## Status
 
+- **PH8 passed** (December 18): pairing version 3 on the Mac,
+  Settings → iPhone without Remote Login and with a Relay row, Core's
+  `PhoneLinkController` (PHONE.md, "Pairing"). Checked end to end by
+  `scripts/test_phone_link.sh`. One fresh review found four majors, each
+  repaired and confirmed: a relay change could stop halfway; a code could
+  carry no relay; a phone told of a new relay could be stranded (phones now
+  confirm with `relay_heard`); words false until PH9. Evidence:
+  `build/PH8/` of the main checkout. The phone can't pair until PH9.
 - **PH7 passed** (December 18): `noon-phone-gateway` and Core's
   `PhoneGateway` (PHONE.md, "The gateway"). One fresh review found four
   majors, each repaired and confirmed:
