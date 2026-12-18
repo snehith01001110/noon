@@ -595,26 +595,33 @@ a worktree from `main`), checks, one fresh review, then the worktable in the
 last commit and `scripts/land.sh` (merge, push, the Play checkout; never
 launching it).
 
-1. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
+1. **The phone anywhere sprint**
+   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
+   user's request, December 18: the iPhone app works from any network with
+   nothing else installed, no Tailscale): iroh replaces SSH, a Rust
+   gateway on the Mac, pairing v3. PH6 (a measurement that can fail)
+   first. Which relay Noon runs by default waits on the user and blocks
+   only a release; PH14 (TestFlight, App Store) only at their word.
+2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
    beside it; ST3–ST7 and ST11 are kept or cut by ST1's numbers. ST0 is
    the user's (Waiting on the user).
-2. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
+3. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
    if wanted (news when `main` moves without a task landing, the journal's
    mix).
-3. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+4. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
-4. **The terminal sprint's full regression** (runtime, app and Linux
+5. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 are now the SSH typing
    sprint's ST7 and ST3.
-5. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+6. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+7. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
@@ -688,6 +695,17 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **Noon for iPhone from anywhere, one choice**
+  ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
+  user"): which relay Noon runs by default. (A) its own `iroh-relay` on a
+  small server, about $5 a month plus a DNS record at GoDaddy
+  (recommended); (B) n0's shared relays, $19 a month, nothing to
+  maintain; (C) n0's public relays, free but for development and testing
+  only. Building doesn't wait on it (tests use a local relay, hands-on
+  builds n0's public ones); a release does. Five decisions taken for you
+  are in the sprint (iroh over a relay of our own, SSH retired, our own
+  wrapper built from source, the relay's address in the QR code, no
+  notifications while the app is closed).
 - **A task's new files on the map (EM1), acceptance and three choices:**
   from Play, the checklist's "A task's new files (EM1)" row (an empty
   repository with a task adding files; a project with files and a task
