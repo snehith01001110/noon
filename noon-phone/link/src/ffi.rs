@@ -149,7 +149,7 @@ pub unsafe extern "C" fn noon_link_bind(
     guard(std::ptr::null_mut(), || {
         let key = secret(secret_key)?;
         let mut config = LinkConfig {
-            relays: relay(text(relay_url)?)?.into_iter().collect(),
+            relay: relay(text(relay_url)?)?,
             relay_only: flags & NOON_LINK_RELAY_ONLY != 0,
             relay_roots_der: Vec::new(),
         };

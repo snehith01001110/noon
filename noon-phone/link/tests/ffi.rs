@@ -25,7 +25,7 @@ fn fixture(relay_only: bool) -> Fixture {
     let (url, root, server, mac) = rt.block_on(async {
         let (url, root, server) = common::local_relay().await.unwrap();
         let config = LinkConfig {
-            relays: vec![url.clone()],
+            relay: Some(url.clone()),
             relay_only,
             relay_roots_der: vec![root.clone()],
         };

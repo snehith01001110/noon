@@ -1,5 +1,5 @@
 //! PH6: a Mac stand-in for the iOS simulator check. It starts a local relay
-//! (or uses n0's public relays with `--public`), echoes what a phone sends,
+//! (or uses one of n0's public relays with `--public`), echoes what a phone sends,
 //! and prints `MAC_ID RELAY_URL ROOT_DER_PATH` once it's reachable. It exits
 //! when its standard input closes.
 
@@ -9,19 +9,14 @@ mod common;
 use std::io::Read;
 
 use anyhow::Result;
-use iroh::{RelayMode, RelayUrl};
 use noon_link::{bind, LinkConfig};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let public = std::env::args().any(|a| a == "--public");
     let (config, _server, root_path) = if public {
-        let relays: Vec<RelayUrl> = RelayMode::Default.relay_map().urls();
         (
-            LinkConfig {
-                relays,
-                ..LinkConfig::default()
-            },
+            LinkConfig::with_relay(common::public_relay()?),
             None,
             String::new(),
         )
@@ -30,14 +25,16 @@ async fn main() -> Result<()> {
         let path = std::env::temp_dir().join(format!("noon-link-root-{}.der", std::process::id()));
         std::fs::write(&path, &root)?;
         let config = LinkConfig {
-            relays: vec![url],
+            relay: Some(url),
             relay_only: false,
             relay_roots_der: vec![root],
         };
         (config, Some(server), path.display().to_string())
     };
     let mac = bind(rand::random(), &config, true).await?;
-    mac.online().await;
+    tokio::time::timeout(std::time::Duration::from_secs(20), mac.online())
+        .await
+        .map_err(|_| anyhow::anyhow!("never reached the relay"))?;
     let relay = mac
         .addr()
         .relay_urls()

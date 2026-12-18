@@ -20,12 +20,34 @@ application."
 
   - Direct paths took over within about 40 ms on this Mac.
   - An iOS simulator process dialled a Mac process by key, through both
-    relays (`scripts/ios_probe.sh`).
+    relays (`scripts/ios_probe.sh`). The probe cleans up whatever way it
+    ends: a failure, an interruption or success.
+  - One fresh review: no blockers, two majors, both repaired:
+    - the home relay could move;
+    - the probe could leave a simulator booted and the Mac stand-in
+      running.
   - Three findings:
-    - **The phone must dial the Mac's home relay**, the one the Mac chose
-      from its list. The first run through n0's four relays timed out on
-      another. So the QR code carries the home relay, and the Mac tells a
-      connected phone when it changes.
+    - **The phone must dial the Mac's home relay.** Given a list, the Mac
+      picks one itself; the first run through n0's four relays dialled
+      another and timed out. iroh also picks again on its own: after every
+      restart, and whenever another relay answers 1.5 times faster. A phone
+      asleep through such a change would lose the Mac (PH6's review). So
+      **the Mac uses exactly one relay**, the one in the QR code.
+      `LinkConfig` takes one, not a list. Changing it is the user's explicit
+      act (PH8).
+    - **The relay's distance from the Mac sets relayed latency.** Through
+      each of n0's relays in turn, with both ends on this Mac, an echo
+      took:
+
+      | Relay | Echo p50 |
+      | --- | --- |
+      | US West | 54 ms |
+      | US East | 166 ms |
+      | Europe | 336 ms (p95 928 ms) |
+
+      Where a relay setting offers several (n0's four, or Noon's regions
+      later), the Mac measures them when the user pairs or changes the
+      setting and pins the nearest. It never moves on its own.
     - **`strip = true` in a release profile breaks proc macros** when
       building for another target. The build-override keeps their symbols.
     - **Router port mapping is the gateway's only** (the crate's
@@ -182,19 +204,20 @@ Mac:    noon-phone-gateway (Rust, iroh) ──> phone-<id>.sock
     instead. The sheet says so, and the secret is spent on first use.
   - Replacing a pairing shows the Mac's name and a short fingerprint of its
     key, as today.
-- **No dependency on n0's discovery service.** The phone dials the Mac's
-  home relay (PH6 found it must be that one) and the addresses from the
-  code. While connected, the Mac tells it
-  when its relay changes (a `relay` message), so the change doesn't need a
-  new pairing.
+- **One relay, and no dependency on n0's discovery service.** The Mac's
+  endpoint is given exactly one relay, so its home relay can't move by
+  itself (PH6). The phone dials that relay and the addresses from the code.
+  When the user changes the relay in Settings:
+  - phones connected at that moment are told (a `relay` message);
+  - others say they must pair again.
 - **Relays.**
   - Noon's default relay is the user's decision (Waiting on the user). It
     is written once in the app's configuration.
   - Settings → iPhone → Relay lets anyone choose their own (`deploy/relay/`
     says how to run one).
   - Tests run a local `iroh-relay` and never touch the internet.
-  - Until the default is decided, hands-on builds use n0's public relays
-    (for development and testing).
+  - Until the default is decided, hands-on builds use one of n0's public
+    relays, the nearest when pairing (for development and testing).
 - **The Mac must be awake.** An asleep Mac can't answer, whatever the
   transport. Settings → iPhone offers "Keep this Mac awake while it's
   plugged in", an idle-sleep assertion held only on power and while a phone
@@ -233,13 +256,16 @@ review. They merge in order.
     paired phones, Remove.
   - The link format is version 3, and the phone refuses version 2 links with
     words saying to pair again.
-  - The Relay row.
+  - The Relay row. Changing it tells connected phones and marks the
+    others as needing to pair again.
   - Renders: `settings-iphone`, `iphone-pair`, `iphone-paired`.
 - **PH9, the phone's transport.**
   - NoonClient over NoonLink: dial by key, reconnect with backoff, replay
     the open terminal, and say why it can't connect. Keychain holds the
     phone's key, on this device only.
   - The XCFramework script and its Xcode build step.
+  - `NSLocalNetworkUsageDescription` in the app's Info.plist, for direct
+    paths on the home network (the simulator doesn't ask; PH6's review).
   - Checks: NoonPhoneKit tests on macOS through a local relay, the iOS
     simulator and device builds, `noon-phone-probe` end to end.
 - **PH10, retire SSH.**
@@ -279,6 +305,8 @@ review. They merge in order.
   - an App Store Connect record;
   - privacy answers (the relay sees IP addresses);
   - third-party notices (iroh and its dependencies, MIT/Apache-2.0);
+  - no private API in the binary: PH6 left out noq's `fast-apple-datapath`,
+    which names `sendmsg_x` and `recvmsg_x` (its review);
   - Apple's review.
 
 ## Decisions taken for the user

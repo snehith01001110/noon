@@ -28,6 +28,21 @@ pub async fn local_relay() -> Result<(RelayUrl, Vec<u8>, Server)> {
     Ok((url, certs[0].to_vec(), server))
 }
 
+/// One of n0's public relays (for development and testing only), for the
+/// examples' `--public` runs: `NOON_PUBLIC_RELAY`, else the first of n0's.
+#[allow(dead_code)]
+pub fn public_relay() -> Result<RelayUrl> {
+    match std::env::var("NOON_PUBLIC_RELAY") {
+        Ok(url) => Ok(url.parse()?),
+        Err(_) => iroh::RelayMode::Default
+            .relay_map()
+            .urls::<Vec<RelayUrl>>()
+            .into_iter()
+            .next()
+            .context("n0 lists no relays"),
+    }
+}
+
 /// The Mac's side for tests: an endpoint that echoes what a phone sends.
 /// Returns it once it's reachable through `relay`.
 #[allow(dead_code)]

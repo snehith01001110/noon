@@ -28,9 +28,15 @@ pub const ALPN: &[u8] = b"dev.thenoonlight.noon/phone/1";
 /// How an endpoint reaches the network.
 #[derive(Clone, Debug, Default)]
 pub struct LinkConfig {
-    /// The relays this endpoint keeps a connection to and can be reached
-    /// through. Empty means no relay: direct paths only.
-    pub relays: Vec<RelayUrl>,
+    /// The one relay this endpoint keeps a connection to and can be reached
+    /// through. None means direct paths only.
+    ///
+    /// One, never a list: given several, iroh picks its home relay itself and
+    /// picks again on its own (after a restart, or when another relay answers
+    /// faster). A phone that slept through the change would dial the old one
+    /// and find nobody. The Mac's relay is the one in the QR code, and changing
+    /// it is the user's explicit act (PH8).
+    pub relay: Option<RelayUrl>,
     /// No IP sockets: everything goes through the relay. For measurement
     /// and tests.
     pub relay_only: bool,
@@ -42,7 +48,7 @@ pub struct LinkConfig {
 impl LinkConfig {
     pub fn with_relay(relay: RelayUrl) -> Self {
         Self {
-            relays: vec![relay],
+            relay: Some(relay),
             ..Self::default()
         }
     }
@@ -54,13 +60,12 @@ impl LinkConfig {
 pub async fn bind(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result<Endpoint> {
     let mut builder =
         Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(&secret));
-    builder = if config.relays.is_empty() {
-        builder.relay_mode(RelayMode::Disabled)
-    } else {
-        builder.relay_mode(RelayMode::Custom(config.relays.iter().cloned().collect()))
+    builder = match &config.relay {
+        None => builder.relay_mode(RelayMode::Disabled),
+        Some(relay) => builder.relay_mode(RelayMode::Custom(relay.clone().into())),
     };
     if config.relay_only {
-        if config.relays.is_empty() {
+        if config.relay.is_none() {
             return Err(anyhow!("relay_only needs a relay"));
         }
         builder = builder.clear_ip_transports();

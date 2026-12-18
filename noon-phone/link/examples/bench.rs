@@ -3,20 +3,26 @@
 //! through a local relay only, then with direct paths allowed.
 //!
 //! `cargo run --release --example bench [-- --public]`. `--public` also dials
-//! through n0's public relays (for development and testing) to see an
+//! through one of n0's public relays (for development and testing) to see an
 //! internet relay's numbers. Nothing else leaves this machine.
 
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use iroh::{Endpoint, RelayMode, RelayUrl};
+use iroh::{Endpoint, RelayUrl};
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use common::local_relay;
 use noon_link::{bind, dial, mac_address, route, LinkConfig, Route};
 
-const ECHOES: usize = 1000;
+/// `NOON_BENCH_ECHOES` overrides it (an internet relay takes about 60 ms an echo).
+fn echoes() -> usize {
+    std::env::var("NOON_BENCH_ECHOES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1000)
+}
 
 fn percentile(sorted: &[Duration], p: f64) -> f64 {
     let i = ((sorted.len() as f64 - 1.0) * p).round() as usize;
@@ -55,9 +61,9 @@ async fn run(
         .await
         .context("the Mac endpoint never reached its relay")?;
     let mac_id = mac.id();
-    // The phone must dial the Mac's home relay (the one it chose), so the QR
-    // code carries that one.
-    let relay = mac.addr().relay_urls().next().cloned().or(relay);
+    // One relay, so the Mac's home relay is the one it was given (PH6's
+    // review): the phone dials exactly what the QR code would carry.
+    assert_eq!(mac.addr().relay_urls().next(), relay.as_ref());
     let mac_addrs: Vec<_> = if mac_config.relay_only {
         vec![]
     } else {
@@ -74,9 +80,14 @@ async fn run(
         Duration::from_secs(20),
     )
     .await?;
-    send.write_all(b"x").await?;
     let mut one = [0u8; 1];
-    recv.read_exact(&mut one).await?;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        send.write_all(b"x").await?;
+        recv.read_exact(&mut one).await?;
+        anyhow::Ok(())
+    })
+    .await
+    .with_context(|| format!("{label}: the first echo took over 10 s"))??;
     let cold = started.elapsed();
     let first_route = route(&conn);
 
@@ -93,19 +104,25 @@ async fn run(
         }
     }
 
-    let mut times = Vec::with_capacity(ECHOES);
-    for i in 0..ECHOES {
+    let count = echoes();
+    let mut times = Vec::with_capacity(count);
+    for i in 0..count {
         let byte = [(i % 251) as u8];
         let t = Instant::now();
-        send.write_all(&byte).await?;
-        recv.read_exact(&mut one).await?;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            send.write_all(&byte).await?;
+            recv.read_exact(&mut one).await?;
+            anyhow::Ok(())
+        })
+        .await
+        .with_context(|| format!("{label}: echo {i} took over 10 s"))??;
         times.push(t.elapsed());
         assert_eq!(one, byte);
     }
     times.sort();
     println!(
         "{label}: bind {:.0} ms, cold connect+echo {:.0} ms (route {:?}), direct after {}, \
-         echo p50 {:.2} ms p95 {:.2} ms max {:.2} ms over {ECHOES} (route {:?})",
+         echo p50 {:.2} ms p95 {:.2} ms max {:.2} ms over {count} (route {:?})",
         bound.as_secs_f64() * 1000.0,
         cold.as_secs_f64() * 1000.0,
         first_route,
@@ -128,7 +145,7 @@ async fn run(
 async fn main() -> Result<()> {
     let (url, root, _server) = local_relay().await?;
     let local = LinkConfig {
-        relays: vec![url.clone()],
+        relay: Some(url.clone()),
         relay_only: false,
         relay_roots_der: vec![root],
     };
@@ -152,15 +169,14 @@ async fn main() -> Result<()> {
     .await?;
 
     if std::env::args().any(|a| a == "--public") {
-        // n0's public relays: for development and testing only.
-        let public: Vec<RelayUrl> = RelayMode::Default.relay_map().urls();
-        let first = public.first().cloned();
+        // One of n0's public relays: for development and testing only.
+        let public = common::public_relay()?;
         let cfg = LinkConfig {
-            relays: public,
+            relay: Some(public.clone()),
             relay_only: true,
             relay_roots_der: vec![],
         };
-        run("n0 public relay only", cfg.clone(), cfg, first).await?;
+        run("n0 public relay only", cfg.clone(), cfg, Some(public)).await?;
     }
     Ok(())
 }
