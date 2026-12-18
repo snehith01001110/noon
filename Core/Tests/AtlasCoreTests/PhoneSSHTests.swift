@@ -242,6 +242,7 @@ import XCTest
     func phoneIsPaired(_ phoneID: String) -> Bool { paired.contains(phoneID) }
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append(phoneID) }
     func phoneRekey(phoneID: String, publicKey: String) -> String? { nil }
+    func phoneHeardRelay(phoneID: String, url: String) {}
     func phoneHoldSize(_ sessionID: String) { holds[sessionID, default: 0] += 1 }
     func phoneReleaseSize(_ sessionID: String) { holds[sessionID, default: 0] -= 1 }
 }

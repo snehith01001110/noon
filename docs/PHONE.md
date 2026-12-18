@@ -90,7 +90,7 @@ To the app, on its standard output:
 
 | Event | Fields | Meaning |
 | --- | --- | --- |
-| `ready` | `id`, `relay`, `addrs`, `online` | Bound. `online` says whether it reached its relay within 15 s. |
+| `ready` | `id`, `relay`, `addrs`, `online` | Bound, and again whenever `online` or `addrs` change. `relay` is the one it was given; `online` says whether it's connected to it (the first `ready` waits up to 15 s for that). |
 | `paired` | `phone`, `endpoint` | A phone presented an open pairing's secret. |
 | `error` | `message` | A command it refused. Nothing changed. |
 
@@ -142,7 +142,8 @@ up. The app's `PhoneBridge` serves each listed phone's socket.
    - `v`: 3;
    - the phone's ID and the Mac's name;
    - `endpoint`: the Mac's endpoint ID (64 hex digits);
-   - `relay`: the one relay the Mac keeps;
+   - `relay`: the one relay the Mac keeps, whether or not it reaches it
+     at that moment;
    - `addrs`: the Mac's direct addresses, for the same network;
    - `secret`: 32 random bytes, base64.
 
@@ -159,15 +160,21 @@ itself stops with the last phone.
 **The relay** (Settings → iPhone → Relay → Change…): the user's own relay
 (`https://` and a name, nothing after it), or Noon's default. When it
 changes, the phones connected at that moment are told (`{"type":"relay",
-"url":"…"}`) and keep their pairing. The others are marked "pair it again",
-and the gateway stops letting them in. Noon measures and pins a relay only
-when nothing depends on the one pinned, or when the user changes the
-setting, so a later pairing can't strand another phone.
+"url":"…"}`). Those that answer `{"type":"relay_heard","url":"…"}` within
+3 s keep their pairing; every other phone (away, suspended, or slow to
+answer) is marked "pair it again", and the gateway stops letting it in.
+Only then does the gateway move to the new relay. The choice is saved once
+its relay is pinned: a change that fails (no default relay answers) leaves
+the old relay and choice in force, and says why. A pairing waits for a
+change in progress, and a change closes an open pairing's sheet. Noon
+measures and pins a relay only when nothing depends on the one pinned, or
+when the user changes the setting, so a later pairing can't strand another
+phone.
 
 **Version 2 (PH3, SSH), kept for phones paired before PH8 until PH10.**
 Their `authorized_keys` lines and sockets stay and still work; Settings says
-"Paired over SSH, which Noon no longer uses", and Remove deletes the line as
-before. How such a pairing worked:
+"Paired over SSH. Keep it until Noon for iPhone pairs without SSH", and
+Remove deletes the line as before. How such a pairing worked:
 
 1. Noon made an Ed25519 key for the phone, wrote its line and showed a
    version 2 code (`PhonePairing`): the phone's ID; the Mac's name and user;
@@ -201,7 +208,8 @@ login shell's greeting, for example).
 | phone | `input` | `id`, base64 `data` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. |
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500). |
 | phone | `close` | `id` | Leaves the terminal. Its PTY returns to the Mac's size. |
-| phone | `rekey` | `key` | The phone's own `ssh-ed25519` public key, on its first connection. Refused once the phone is paired. |
+| phone | `rekey` | `key` | SSH-era: the phone's own `ssh-ed25519` public key, on its first connection. Since PH8 always refused (every SSH-era phone is already paired). |
+| phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
 | phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
 | Mac | `rekeyed` | | The phone's own key replaced the code's. |
@@ -210,6 +218,7 @@ login shell's greeting, for example).
 | Mac | `ended` | `id`, optional `message` | The task ended, or its computer can't be reached. |
 | Mac | `error` | `message` | Shown to the user. A refusal closes the connection after it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
+| Mac | `relay` | `url` | PH8: the relay changed. The phone dials it from now on, and answers `relay_heard`. |
 
 A task in the list carries `id`, `title` (`SessionRecord.headline`),
 `project`, `computer` ("This Mac" or the host's name), `agent`, `status`
@@ -262,9 +271,10 @@ Or open the project in Xcode, choose your iPhone, and Run.
 - **Noon open on the Mac**, and the Mac awake. The phone says "Noon isn't open
   on <Mac>" when the socket doesn't answer.
 - **Nothing else, from PH9 on:** the Mac needs no Remote Login and neither
-  device needs Tailscale. Until PH9 the phone still pairs and connects over
-  SSH (Remote Login on the Mac; Tailscale away from its network), so only a
-  phone paired before PH8 connects.
+  device needs Tailscale. Until PH9 no new phone can pair: the Mac opens only
+  version 3 pairings and the phone reads only version 2. A phone paired over
+  SSH before PH8 keeps connecting over SSH (Remote Login on the Mac;
+  Tailscale away from its network).
 
 ## Checks
 

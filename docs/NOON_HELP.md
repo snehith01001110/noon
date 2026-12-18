@@ -576,6 +576,11 @@ Noon for iPhone shows the tasks Noon has open. Open one to watch its terminal
 live and type to its agent, from any network. Nothing else needs installing
 or turning on, on either device.
 
+**Not yet:** Noon for iPhone can't use the Mac's new pairing codes. The
+version that can is still being built; until then it says a code needs a
+newer Noon for iPhone. A phone paired over SSH by an earlier Noon keeps
+working: keep it paired.
+
 - **Pair:** choose Noon → Settings → iPhone → **Pair iPhone…** and scan the
   code with the iPhone's camera, or in Noon for iPhone. The code works once,
   for 10 minutes, and carries no key: your iPhone makes its own. Until it's
@@ -592,7 +597,8 @@ or turning on, on either device.
   **Remove** disconnects it, and it can't connect again unless it pairs
   again.
 - **A phone paired over SSH by an earlier Noon** still connects that way;
-  Settings says so. Remove it and pair it again.
+  Settings says so. Keep it until Noon for iPhone pairs without SSH, then
+  remove it and pair it again.
 - **Size:** while your phone has a task open, the task's terminal takes the
   phone's size, and the Mac shows it at that size. Leaving the task on the
   phone gives it back the Mac's size.

@@ -46,7 +46,7 @@ struct NoonPhoneApp: App {
 
 extension NoonPhoneApp {
     /// PH8: the Mac shows version 3 codes (iroh); this app pairs over SSH until PH9.
-    static let newerCode = "Noon on your Mac now pairs without Remote Login. Build Noon for iPhone from Noon’s latest source to pair with this code."
+    static let newerCode = "Noon on your Mac now pairs without Remote Login, and this Noon for iPhone can’t use its codes yet: the version that can is still being built. A phone already paired keeps working."
 
     static func replaceMessage(current: PhonePairing?, offered: PhonePairing?) -> String {
         guard let offered else { return "" }

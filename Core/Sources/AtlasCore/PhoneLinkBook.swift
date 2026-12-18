@@ -52,7 +52,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
 
     /// The gateway runs while a phone is paired over iroh or a pairing is open.
     public func wantsGateway(pairingOpen: Bool) -> Bool {
-        pairingOpen || phones.contains { $0.overLink && $0.confirmed }
+        pairingOpen || !reachablePhones.isEmpty
     }
 
     /// Whether the relay may be measured again before this pairing: only while no
@@ -94,16 +94,24 @@ public struct PhoneLinkBook: Equatable, Sendable {
         if !device.isEmpty { phones[index].name = device }
     }
 
-    /// A new relay is in use. Phones connected now are told of it (the caller sends
-    /// `relay`); every other phone over iroh must pair again. Returns the ones to tell.
-    public mutating func relayChanged(to relay: String, connected: Set<String>) -> [String] {
+    /// A new relay is pinned. The phones in `heard` confirmed they took it
+    /// (`relay_heard`) and keep their pairing; every other phone over iroh must pair
+    /// again, since it would dial the old relay (PH8's review: a phone told but not
+    /// answering, suspended for example, would be stranded). Returns the ones kept.
+    @discardableResult
+    public mutating func relayChanged(to relay: String, heard: Set<String>) -> [String] {
         guard relay != self.relay else { return [] }
         self.relay = relay
-        var told: [String] = []
+        var kept: [String] = []
         for index in phones.indices where phones[index].overLink && phones[index].confirmed && phones[index].needsPairing != true {
-            if connected.contains(phones[index].id) { told.append(phones[index].id) } else { phones[index].needsPairing = true }
+            if heard.contains(phones[index].id) { kept.append(phones[index].id) } else { phones[index].needsPairing = true }
         }
-        return told
+        return kept
+    }
+
+    /// The phones paired over iroh that can still connect: the ones to tell of a new relay.
+    public var reachablePhones: Set<String> {
+        Set(phones.filter { $0.overLink && $0.confirmed && $0.needsPairing != true }.map(\.id))
     }
 
     // MARK: Files

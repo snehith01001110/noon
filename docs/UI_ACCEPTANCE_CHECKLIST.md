@@ -1655,7 +1655,8 @@ marked SSH are for a phone paired before PH8.
 - [ ] Remove the phone in Settings: it's disconnected and can't connect again
   until it pairs again.
 - [ ] SSH: a phone paired before PH8 still connects, and Settings says
-  "Paired over SSH, which Noon no longer uses". Remove deletes its line from
+  "Paired over SSH. Keep it until Noon for iPhone pairs without SSH, then
+  pair it again." Remove deletes its line from
   `~/.ssh/authorized_keys`, and nothing else in the file changes.
 
 ## Hosts over SSH — manual acceptance pending

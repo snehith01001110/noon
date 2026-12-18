@@ -57,6 +57,9 @@ public enum PhoneMessage: Equatable, Sendable {
     /// A newly paired phone's own key (`ssh-ed25519 AAAA…`), which replaces the one the
     /// QR code carried, so that code works only once.
     case rekey(key: String)
+    /// PH8: the phone took the Mac's new relay (`relay`). Only a phone that answers
+    /// so keeps its pairing across the change; the others must pair again.
+    case relayHeard(url: String)
     // The Mac's.
     /// The phone's own key replaced the QR code's.
     case rekeyed
@@ -96,6 +99,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .error(message): object = ["type": "error", "message": message]
         case .ping: object = ["type": "ping"]
         case let .relay(url): object = ["type": "relay", "url": url]
+        case let .relayHeard(url): object = ["type": "relay_heard", "url": url]
         }
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         line.append(0x0a)
@@ -138,6 +142,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.")
         case "ping": return .ping
         case "relay": return string(.url).map { .relay(url: $0) }
+        case "relay_heard": return string(.url).map { .relayHeard(url: $0) }
         default: return nil
         }
     }

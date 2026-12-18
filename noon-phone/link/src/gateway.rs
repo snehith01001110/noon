@@ -22,7 +22,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use iroh::{
     endpoint::{Connection, SendStream},
-    EndpointId, RelayUrl,
+    EndpointId, RelayUrl, Watcher as _,
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -342,13 +342,51 @@ pub async fn run(options: Options) -> Result<()> {
             .await
             .is_ok(),
     };
-    let addr = endpoint.addr();
-    let _ = events.send(Event::Ready {
+    // `relay` is the one relay it keeps (`--relay`), connected or not: what a
+    // phone must dial (PH8's review: the endpoint names it only while connected).
+    let ready = |online: bool, addrs: Vec<String>| Event::Ready {
         id: endpoint.id().to_string(),
-        relay: addr.relay_urls().next().map(|u| u.to_string()),
-        addrs: addr.ip_addrs().map(|a| a.to_string()).collect(),
+        relay: options.relay.as_ref().map(|u| u.to_string()),
+        addrs,
         online,
-    });
+    };
+    let addrs = |addr: &iroh::EndpointAddr| -> Vec<String> {
+        let mut addrs: Vec<String> = addr.ip_addrs().map(|a| a.to_string()).collect();
+        addrs.sort();
+        addrs
+    };
+    let mut last = (online, addrs(&endpoint.addr()));
+    let _ = events.send(ready(last.0, last.1.clone()));
+    // `ready` again whenever the relay connection or the direct addresses change,
+    // so the app's status and the next QR code follow the network.
+    let mut watcher = endpoint.watch_addr().or(endpoint.home_relay_status());
+    let watch = {
+        let events = events.clone();
+        let (id, relay) = (
+            endpoint.id().to_string(),
+            options.relay.as_ref().map(|u| u.to_string()),
+        );
+        tokio::spawn(async move {
+            while let Ok((addr, statuses)) = watcher.updated().await {
+                let now = (
+                    statuses.iter().any(|status| status.is_connected()),
+                    addrs(&addr),
+                );
+                if now != last {
+                    last = now.clone();
+                    let event = Event::Ready {
+                        id: id.clone(),
+                        relay: relay.clone(),
+                        addrs: now.1,
+                        online: now.0,
+                    };
+                    if events.send(event).is_err() {
+                        break;
+                    }
+                }
+            }
+        })
+    };
 
     let state = Arc::new(Mutex::new(State::default()));
     let strangers = Arc::new(Semaphore::new(STRANGERS_AT_ONCE));
@@ -400,6 +438,7 @@ pub async fn run(options: Options) -> Result<()> {
     }
 
     accept.abort();
+    watch.abort();
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     drop(events);
     let _ = tokio::time::timeout(Duration::from_secs(1), writer).await;

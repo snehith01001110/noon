@@ -21,6 +21,8 @@ final class PhoneLinkEndToEndTests: XCTestCase {
     private var servers: [String: PhoneSocketServer] = [:]
     private let heard = Heard()
     private var told: [(Set<String>, String)] = []
+    /// Whether the told phones answer `relay_heard` (the app passes it on).
+    private var answerRelay = true
 
     override func setUpWithError() throws {
         let env = ProcessInfo.processInfo.environment
@@ -126,7 +128,8 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         _ = try await waitFor("paired") { link.justPaired }
         let phoneID = pairing.id
 
-        // Connected while the user chooses their own relay: told, and still allowed there.
+        // Connected while the user chooses their own relay: told, it answers, and it's
+        // still allowed there.
         link.connectedPhones = { [phoneID] }
         link.setRelay(custom: tools.relays[1])
         _ = try await waitFor("the new relay") { link.book.relay == self.tools.relays[1] && link.relayReached == true ? true : nil }
@@ -139,12 +142,15 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         let there = try await phone(moved.url.absoluteString, key: key, say: [#"{"type":"moved"}"#], lines: 1)
         XCTAssertEqual(there.lines, [#"LINE {"type":"moved"}"#], there.text)
 
-        // Away while it changes back to Noon's default: it must pair again.
-        link.connectedPhones = { [] }
+        // Connected but not answering (suspended, say) while it changes back to Noon's
+        // default: told, yet it must pair again (PH8's review).
+        answerRelay = false
         link.setRelay(custom: nil)
-        _ = try await waitFor("the default relay") { link.book.relay == self.tools.relays[0] && link.relayReached == true ? true : nil }
-        XCTAssertEqual(told.count, 1, "nobody connected to tell")
+        _ = try await waitFor("the default relay") { link.book.relay == self.tools.relays[0] && !link.changingRelay ? true : nil }
+        XCTAssertEqual(told.map(\.1), [tools.relays[1], tools.relays[0]])
+        XCTAssertNil(link.book.customRelay)
         XCTAssertEqual(link.book.phones.first?.needsPairing, true)
+        XCTAssertFalse(link.gatewayRunning, "nobody left to let in")
         XCTAssertTrue(link.book.allowed.isEmpty)
         let back = PhoneLinkPairing(id: phoneID, mac: "Test Mac", endpoint: pairing.endpoint, relay: tools.relays[0],
                                     addrs: [], secret: Data(count: 32))
@@ -174,7 +180,11 @@ final class PhoneLinkEndToEndTests: XCTestCase {
             guard let self, let link else { return }
             self.serve(link.book.phones.map(\.id))
         }
-        link.tellRelay = { [weak self] phones, relay in self?.told.append((phones, relay)) }
+        link.tellRelay = { [weak self, weak link] phones, relay in
+            guard let self else { return }
+            self.told.append((phones, relay))
+            if self.answerRelay { for phone in phones { link?.phoneHeardRelay(phone: phone, url: relay) } }
+        }
         serve(book.phones.map(\.id))
         return link
     }

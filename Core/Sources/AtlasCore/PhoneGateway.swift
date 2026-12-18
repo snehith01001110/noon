@@ -188,20 +188,28 @@ public final class PhoneGateway: @unchecked Sendable {
         process.standardOutput = stdout
         process.standardError = stderr
         let output = Output()
+        // At end of file a handler would be called again and again: it stops itself
+        // (PH8's review: a gateway exiting after its object was released spun).
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
             guard let self else { return }
             self.queue.async { self.received(data, into: output) }
         }
         stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
             self?.queue.async {
                 output.stderr.append(data)
                 if output.stderr.count > 8192 { output.stderr = output.stderr.suffix(4096) }
             }
         }
         process.terminationHandler = { [weak self] ended in
-            guard let self else { return }
+            guard let self else {
+                stdout.fileHandleForReading.readabilityHandler = nil
+                stderr.fileHandleForReading.readabilityHandler = nil
+                return
+            }
             self.queue.async { self.exited(ended, stdout: stdout, stderr: stderr, output: output) }
         }
         do {

@@ -39,12 +39,17 @@ public final class PhoneLinkController: ObservableObject {
     @Published public private(set) var justPaired: PairedPhone?
     /// Whether the gateway reached its relay (nil while it isn't running).
     @Published public private(set) var relayReached: Bool?
+    /// Settings → iPhone → Relay is being changed (measuring, telling the phones).
+    @Published public private(set) var changingRelay = false
     @Published public var problem: String?
 
     /// The app's: which phones are connected now.
     public var connectedPhones: () -> Set<String> = { [] }
-    /// The app's: tell these connected phones the relay changed.
+    /// The app's: tell these connected phones the relay changed. Each answers
+    /// `relay_heard`, which the app passes to `phoneHeardRelay`.
     public var tellRelay: (Set<String>, String) -> Void = { _, _ in }
+    /// How long phones have to confirm a new relay before the gateway moves to it.
+    public static let relayHeardWait: Duration = .seconds(3)
     /// The app's: the phones listed changed (sockets follow), or a phone left the book.
     public var phonesChanged: () -> Void = {}
 
@@ -54,6 +59,11 @@ public final class PhoneLinkController: ObservableObject {
     private var readyWaiters: [CheckedContinuation<PhoneGateway.Ready?, Never>] = []
     private var pairingTask: Task<Void, Never>?
     private var pairingExpiry: Task<Void, Never>?
+    /// A relay change in progress; a pairing waits for it, and nothing cancels it.
+    private var relayTask: Task<Void, Never>?
+    private var relayChanges = 0 { didSet { changingRelay = relayChanges > 0 } }
+    private var relayAsked: String?
+    private var relayHeard: Set<String> = []
 
     public init(configuration: Configuration, book: PhoneLinkBook) {
         self.configuration = configuration; self.book = book
@@ -63,7 +73,7 @@ public final class PhoneLinkController: ObservableObject {
     public func start() { updateGateway() }
 
     public func stop() {
-        pairingTask?.cancel(); pairingExpiry?.cancel()
+        pairingTask?.cancel(); pairingExpiry?.cancel(); relayTask?.cancel()
         gateway?.stop(); gateway = nil; ready = nil; relayReached = nil
         resumeReadyWaiters(nil)
     }
@@ -89,6 +99,10 @@ public final class PhoneLinkController: ObservableObject {
     }
 
     private func preparePairing(_ executable: URL, macName: String) async {
+        // A relay change first, whole (PH8's review: cancelling it halfway left the
+        // user's choice saved but not pinned).
+        await relayTask?.value
+        guard !Task.isCancelled else { return }
         let target: String
         if let custom = book.customRelay {
             target = custom
@@ -107,12 +121,14 @@ public final class PhoneLinkController: ObservableObject {
             return
         }
         guard let secret = Self.randomSecret() else { problem = "Couldn’t make a pairing code."; return }
+        // The relay the gateway keeps, whether or not it reached it yet (PH8's review).
+        guard let relay = book.relay else { problem = "Noon’s phone gateway has no relay."; return }
         let id = Self.newID()
         book.beginPairing(id: id, now: Date())
         save()
         phonesChanged()
         gateway?.addPairing(phone: id, secret: secret, lifetime: configuration.pairingLifetime)
-        pairing = PhoneLinkPairing(id: id, mac: macName, endpoint: ready.id, relay: ready.relay,
+        pairing = PhoneLinkPairing(id: id, mac: macName, endpoint: ready.id, relay: relay,
                                    addrs: ready.addrs, secret: secret)
         let lifetime = configuration.pairingLifetime
         pairingExpiry = Task { [weak self] in
@@ -169,26 +185,45 @@ public final class PhoneLinkController: ObservableObject {
     // MARK: The relay
 
     /// Settings → iPhone → Relay: the user's own relay, or nil for Noon's default.
-    /// Phones connected now are told; the others must pair again.
+    /// Phones that confirm the new relay keep their pairing; the others must pair
+    /// again. The choice is saved only once its relay is pinned, so a failed or
+    /// interrupted change leaves the old one in force, and the user can try again.
     public func setRelay(custom: String?) {
-        guard custom != book.customRelay else { return }
         problem = nil
-        book.customRelay = custom
-        save()
-        // Nothing depends on the relay yet: the next pairing picks it.
-        guard book.relay != nil, let executable = configuration.executable else { return }
-        pairingTask?.cancel()
-        pairingTask = Task { [weak self] in
+        // A code for the old relay would strand the phone that used it.
+        cancelPairing()
+        let previous = relayTask
+        relayChanges += 1
+        relayTask = Task { [weak self] in
+            await previous?.value
             guard let self else { return }
-            let target: String
-            if let custom { target = custom } else {
-                do { target = try await self.pickRelay(executable) }
-                catch { self.problem = error.localizedDescription; return }
-            }
-            guard !Task.isCancelled else { return }
-            await self.useRelay(target)
-            self.updateGateway(force: true)
+            if !Task.isCancelled { await self.changeRelay(custom: custom) }
+            self.relayChanges -= 1
         }
+    }
+
+    private func changeRelay(custom: String?) async {
+        guard custom != book.customRelay || (custom != nil && custom != book.relay) else { return }
+        // Nothing depends on the relay yet: the next pairing picks it.
+        guard book.relay != nil, let executable = configuration.executable else {
+            book.customRelay = custom
+            save()
+            return
+        }
+        let target: String
+        if let custom { target = custom } else {
+            do { target = try await pickRelay(executable) }
+            catch { if !Task.isCancelled { problem = error.localizedDescription }; return }
+        }
+        guard !Task.isCancelled else { return }
+        book.customRelay = custom
+        await useRelay(target)
+        updateGateway(force: true)
+    }
+
+    /// The app's: a phone answered `relay_heard`.
+    public func phoneHeardRelay(phone: String, url: String) {
+        if url == relayAsked { relayHeard.insert(phone) }
     }
 
     private func pickRelay(_ executable: URL) async throws -> String {
@@ -196,18 +231,25 @@ public final class PhoneLinkController: ObservableObject {
                                          relayRoot: configuration.relayRoot)
     }
 
-    /// Pins `target`: connected phones are told of it (and given a moment to hear it
-    /// before the gateway restarts on it), the others marked to pair again.
+    /// Pins `target` (and saves the book). The phones connected now are told and get
+    /// a moment to confirm; those that don't, and those away, must pair again.
     private func useRelay(_ target: String) async {
-        guard target != book.relay else { return }
-        let told = Set(book.relayChanged(to: target, connected: connectedPhones()))
+        guard target != book.relay else { save(); return }
+        let connected = connectedPhones().intersection(book.reachablePhones)
+        relayAsked = target; relayHeard = []
+        if !connected.isEmpty {
+            tellRelay(connected, target)
+            let deadline = ContinuousClock.now + Self.relayHeardWait
+            while !relayHeard.isSuperset(of: connected), ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        let heard = relayHeard
+        relayAsked = nil; relayHeard = []
+        book.relayChanged(to: target, heard: heard)
         save()
         gateway?.setAllowed(book.allowed)
         phonesChanged()
-        if !told.isEmpty {
-            tellRelay(told, target)
-            try? await Task.sleep(for: .seconds(1))
-        }
     }
 
     // MARK: The gateway

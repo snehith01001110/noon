@@ -28,6 +28,7 @@ final class PhoneBridge: ObservableObject {
     var relay: String? { link?.book.relay }
     var customRelay: String? { link?.book.customRelay }
     var relayReached: Bool? { link?.relayReached }
+    var changingRelay: Bool { link?.changingRelay ?? false }
     var problem: String? { link?.problem ?? renderProblem }
 
     /// Noon's default relays, measured for the nearest when no phone depends on the one
@@ -257,6 +258,8 @@ extension PhoneBridge: PhoneRelayHost {
         link?.seen(id: phoneID, device: device)
         connectedPhones = Set(relays.values.map(\.phoneID))
     }
+
+    func phoneHeardRelay(phoneID: String, url: String) { link?.phoneHeardRelay(phone: phoneID, url: url) }
 
     /// SSH-era only: a phone paired over iroh made its own key before it paired, and a
     /// paired SSH-era phone's key stays as it is (new pairings are version 3).

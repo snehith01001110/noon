@@ -63,7 +63,7 @@ impl Gateway {
             .spawn()
             .unwrap();
         let mut events = BufReader::new(child.stdout.take().unwrap()).lines();
-        let ready = next_event(&mut events).await;
+        let ready = next_any_event(&mut events).await;
         assert_eq!(ready["type"], "ready", "{ready}");
         assert_eq!(ready["online"], true, "{ready}");
         assert_eq!(
@@ -135,7 +135,18 @@ impl Drop for Gateway {
     }
 }
 
+/// The next event that isn't a repeated `ready` (the gateway sends one again
+/// whenever its relay connection or addresses change).
 async fn next_event(events: &mut Lines<BufReader<ChildStdout>>) -> Value {
+    loop {
+        let event = next_any_event(events).await;
+        if event["type"] != "ready" {
+            return event;
+        }
+    }
+}
+
+async fn next_any_event(events: &mut Lines<BufReader<ChildStdout>>) -> Value {
     let line = timeout(WAIT, events.next_line())
         .await
         .expect("an event in time")
@@ -686,4 +697,70 @@ async fn pick_relay_names_a_relay_that_answers() {
     assert!(output.status.success(), "{output:?}");
     let line: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(line, json!({"type": "relay", "url": relay.to_string()}));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gateway_names_its_relay_offline_and_says_when_it_reaches_it() {
+    // PH8's review: started while its relay is unreachable, the gateway still
+    // names the relay (the QR code carries it), and says so once it's reached.
+    let (relay, root, _server) = common::local_relay().await.unwrap();
+    let late = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = late.local_addr().unwrap().port();
+    drop(late);
+    let address: RelayUrl = format!("https://127.0.0.1:{port}").parse().unwrap();
+    let data = std::env::temp_dir().join(format!("noon-gw-late-{}", rand::random::<u32>()));
+    std::fs::create_dir_all(&data).unwrap();
+    let root_file = data.join("relay-root.der");
+    std::fs::write(&root_file, &root).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_noon-phone-gateway"))
+        .args([
+            "--data",
+            data.to_str().unwrap(),
+            "--relay",
+            &address.to_string(),
+        ])
+        .args(["--relay-root", root_file.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut events = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = next_any_event(&mut events).await;
+    assert_eq!(first["type"], "ready", "{first}");
+    assert_eq!(first["online"], false, "{first}");
+    assert_eq!(first["relay"], address.to_string(), "named while offline");
+
+    // The relay comes up at that address: a proxy to the real one.
+    let target = relay.host_str().unwrap().to_string() + ":" + &relay.port().unwrap().to_string();
+    let proxy = tokio::spawn(async move {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .unwrap();
+        loop {
+            let (mut inbound, _) = listener.accept().await.unwrap();
+            let target = target.clone();
+            tokio::spawn(async move {
+                if let Ok(mut outbound) = tokio::net::TcpStream::connect(target).await {
+                    let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                }
+            });
+        }
+    });
+    let online = timeout(Duration::from_secs(60), async {
+        loop {
+            let event = next_any_event(&mut events).await;
+            if event["type"] == "ready" && event["online"] == true {
+                return event;
+            }
+        }
+    })
+    .await
+    .expect("online once the relay answers");
+    assert_eq!(online["relay"], address.to_string());
+    assert_eq!(online["id"], first["id"]);
+    proxy.abort();
+    drop(child.stdin.take());
+    let _ = timeout(WAIT, child.wait()).await;
+    let _ = std::fs::remove_dir_all(&data);
 }

@@ -22,10 +22,16 @@ pub async fn local_relay() -> Result<(RelayUrl, Vec<u8>, Server)> {
 /// Starts `count` relays on 127.0.0.1 sharing one certificate (DER, returned
 /// beside them), so one root trusts them all.
 pub async fn local_relays(count: usize) -> Result<(Vec<(RelayUrl, Server)>, Vec<u8>)> {
+    local_relays_at(&vec![0; count]).await
+}
+
+/// Starts a relay on each of these ports of 127.0.0.1 (0: any), sharing one
+/// certificate.
+pub async fn local_relays_at(ports: &[u16]) -> Result<(Vec<(RelayUrl, Server)>, Vec<u8>)> {
     let (certs, server_config) = self_signed_tls_certs_and_config();
     let mut relays = Vec::new();
-    for _ in 0..count {
-        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    for &port in ports {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let tls = TlsConfig::from_https_listener(
             listener,
             CertConfig::Manual {

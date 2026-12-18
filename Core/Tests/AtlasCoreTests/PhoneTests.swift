@@ -254,6 +254,8 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     var rekeys: [(String, String)] = []
     var rekeyProblem: String?
     func phoneRekey(phoneID: String, publicKey: String) -> String? { rekeys.append((phoneID, publicKey)); return rekeyProblem }
+    var relaysHeard: [(String, String)] = []
+    func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append((phoneID, url)) }
     func phoneHoldSize(_ sessionID: String) { holds[sessionID, default: 0] += 1 }
     func phoneReleaseSize(_ sessionID: String) { holds[sessionID, default: 0] -= 1 }
 }
@@ -324,6 +326,19 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.rekey(key: "ssh-ed25519 AGAIN")))
         XCTAssertEqual(outbox.messages.last, .error(message: "already paired"))
         XCTAssertTrue(outbox.closed)
+    }
+
+    func testANewRelayIsToldAndItsAnswerPassedToTheApp() {
+        let host = FakeHost(), outbox = Outbox()
+        let relay = relay(host, outbox)
+        relay.tellRelay("https://new.example/")
+        XCTAssertTrue(outbox.messages.isEmpty, "not before hello")
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.tellRelay("https://new.example/")
+        XCTAssertEqual(outbox.messages.last, .relay(url: "https://new.example/"))
+        relay.receive(line(.relayHeard(url: "https://new.example/")))
+        XCTAssertEqual(host.relaysHeard.map(\.1), ["https://new.example/"])
+        XCTAssertEqual(PhoneMessage.decode(PhoneMessage.relayHeard(url: "u").encoded()), .relayHeard(url: "u"))
     }
 
     func testAKeyIsRebuiltSoNothingElseReachesTheFile() throws {

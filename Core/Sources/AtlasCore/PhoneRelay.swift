@@ -42,6 +42,8 @@ public protocol PhoneTerminalLink: Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int)
     /// A newly paired phone's own key replaces the QR code's; nil when done, else why not.
     func phoneRekey(phoneID: String, publicKey: String) -> String?
+    /// The phone confirmed it took the Mac's new relay.
+    func phoneHeardRelay(phoneID: String, url: String)
     func phoneHoldSize(_ sessionID: String)
     func phoneReleaseSize(_ sessionID: String)
 }
@@ -102,6 +104,8 @@ public protocol PhoneTerminalLink: Sendable {
         case let .rekey(key):
             if let problem = host.phoneRekey(phoneID: phoneID, publicKey: key) { refuse(problem) }
             else { send(PhoneMessage.rekeyed.encoded()) }
+        case let .relayHeard(url):
+            host.phoneHeardRelay(phoneID: phoneID, url: url)
         default: break
         }
     }

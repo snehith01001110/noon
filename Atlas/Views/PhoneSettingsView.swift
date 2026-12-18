@@ -42,7 +42,8 @@ struct PhoneSettings: View {
                     Button("Change…") { showingRelay = true }
                 } label: {
                     Text(Self.relayName(bridge.relay))
-                    SettingNote(Self.relayNote(custom: bridge.customRelay, reached: bridge.relayReached))
+                    SettingNote(bridge.changingRelay ? "Changing the relay…"
+                                : Self.relayNote(custom: bridge.customRelay, reached: bridge.relayReached))
                 }
             } header: {
                 Text("Relay")
@@ -60,7 +61,7 @@ struct PhoneSettings: View {
     }
 
     static func seen(_ phone: PairedPhone, connected: Bool) -> String {
-        if !phone.overLink { return "Paired over SSH, which Noon no longer uses: remove it and pair it again." }
+        if !phone.overLink { return "Paired over SSH. Keep it until Noon for iPhone pairs without SSH, then pair it again." }
         if phone.needsPairing == true { return "The relay changed while it was away: pair it again." }
         if connected { return "Connected now" }
         guard let seen = phone.lastSeen else { return "Not connected yet" }

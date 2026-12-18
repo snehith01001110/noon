@@ -90,7 +90,7 @@ final class PhoneLinkBookTests: XCTestCase {
         XCTAssertEqual(book.allowed, ["e1": "p2"])
     }
 
-    func testANewRelayIsToldToConnectedPhonesAndTheOthersPairAgain() {
+    func testANewRelayKeepsThePhonesThatHeardItAndTheOthersPairAgain() {
         var book = PhoneLinkBook(relay: "https://r1.example/")
         for (id, endpoint) in [("p1", "e1"), ("p2", "e2")] {
             book.beginPairing(id: id, now: now)
@@ -98,9 +98,12 @@ final class PhoneLinkBookTests: XCTestCase {
         }
         book.phones.append(PairedPhone(id: "ssh1", name: "Old", pairedAt: now, confirmed: true))
         XCTAssertFalse(book.mayPickRelay, "phones depend on the pinned relay")
-        XCTAssertEqual(book.relayChanged(to: "https://r1.example/", connected: []), [], "the same relay")
-        let told = book.relayChanged(to: "https://r2.example/", connected: ["p1"])
-        XCTAssertEqual(told, ["p1"])
+        XCTAssertEqual(book.reachablePhones, ["p1", "p2"], "the SSH-era phone isn't told")
+        XCTAssertEqual(book.relayChanged(to: "https://r1.example/", heard: []), [], "the same relay")
+        let kept = book.relayChanged(to: "https://r2.example/", heard: ["p1", "ssh1"])
+        XCTAssertEqual(kept, ["p1"])
+        XCTAssertEqual(book.reachablePhones, ["p1"])
+        XCTAssertTrue(book.wantsGateway(pairingOpen: false))
         XCTAssertEqual(book.relay, "https://r2.example/")
         XCTAssertNil(book.phones.first { $0.id == "p1" }?.needsPairing)
         XCTAssertEqual(book.phones.first { $0.id == "p2" }?.needsPairing, true)
@@ -150,5 +153,91 @@ final class PhoneLinkBookTests: XCTestCase {
                     "https://relay.example.com/?q=1", "https://"] {
             XCTAssertNil(PhoneLinkBook.relayAddress(bad), bad)
         }
+    }
+}
+
+/// PH8's review: a relay change is whole or not at all, and a pairing can't cut it short.
+/// The gateway is a shell stand-in: `--pick-relay` answers as the script says, and
+/// otherwise it waits for its standard input to close.
+@MainActor
+final class PhoneLinkControllerTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-link-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: folder) }
+
+    private func stub(pick: String) throws -> URL {
+        let url = folder.appendingPathComponent("gateway-\(UUID().uuidString.prefix(6))")
+        try """
+        #!/bin/sh
+        case " $* " in
+        *" --pick-relay "*) \(pick) ;;
+        *) exec cat > /dev/null ;;
+        esac
+        """.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
+    }
+
+    private func pairedBook() -> PhoneLinkBook {
+        var book = PhoneLinkBook(relay: "https://mine.example/", customRelay: "https://mine.example/")
+        book.beginPairing(id: "p1", now: Date())
+        book.paired(phone: "p1", endpoint: String(repeating: "a", count: 64))
+        return book
+    }
+
+    private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(15)
+        while !condition() {
+            guard Date() < deadline else { XCTFail("timed out: \(what)"); return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testAFailedRelayChangeKeepsTheOldChoice() async throws {
+        let gateway = try stub(pick: "echo 'noon-phone-gateway: none of the relays answered' >&2; exit 1")
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: gateway, readyTimeout: 1),
+                                       book: pairedBook())
+        link.setRelay(custom: nil)
+        XCTAssertTrue(link.changingRelay)
+        try await waitUntil("the change ends") { !link.changingRelay }
+        XCTAssertEqual(link.problem, "No relay answered: none of the relays answered.")
+        XCTAssertEqual(link.book.customRelay, "https://mine.example/", "the user's relay is still chosen")
+        XCTAssertEqual(link.book.relay, "https://mine.example/")
+        XCTAssertNotEqual(link.book.phones.first?.needsPairing, true)
+        XCTAssertEqual(PhoneLinkBook.load(from: folder).customRelay, nil, "nothing was saved")
+        link.stop()
+    }
+
+    func testAPairingWaitsForARelayChange() async throws {
+        let gateway = try stub(pick: #"sleep 1; echo '{"type":"relay","url":"https://default.example/"}'"#)
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: gateway, readyTimeout: 1),
+                                       book: pairedBook())
+        link.setRelay(custom: nil)
+        link.beginPairing(macName: "Test Mac")
+        try await waitUntil("the change ends") { !link.changingRelay }
+        XCTAssertEqual(link.book.relay, "https://default.example/", "the pairing didn't cut the change short")
+        XCTAssertNil(link.book.customRelay)
+        XCTAssertEqual(link.book.phones.first { $0.id == "p1" }?.needsPairing, true, "nobody answered")
+        let saved = PhoneLinkBook.load(from: folder)
+        XCTAssertEqual(saved.relay, "https://default.example/")
+        XCTAssertNil(saved.customRelay)
+        // The stand-in never says ready, so the pairing gives up with words.
+        try await waitUntil("the pairing gives up") { !link.preparing }
+        XCTAssertNil(link.pairing)
+        XCTAssertEqual(link.problem, "Noon’s phone gateway didn’t start.")
+        link.stop()
+    }
+
+    func testAPhoneThatMustPairAgainDoesntKeepTheGatewayRunning() {
+        var book = pairedBook()
+        XCTAssertTrue(book.wantsGateway(pairingOpen: false))
+        book.relayChanged(to: "https://other.example/", heard: [])
+        XCTAssertFalse(book.wantsGateway(pairingOpen: false))
+        XCTAssertTrue(book.allowed.isEmpty)
     }
 }
