@@ -4,7 +4,32 @@ Written on December 18, 2026, at the user's request: "I don't want to rely
 on Tailscale … this is an open source project and there will be users that
 … don't have Tailscale installed … users can just download the app, scan
 the QR code and have it work. There should be no dependency on another
-application." Nothing is built yet.
+application."
+
+## Status
+
+- **PH6 passed** (December 18; `noon-phone/link`; numbers in
+  `build/PH6/results.md` of the main checkout).
+
+  | Bar | Result |
+  | --- | --- |
+  | Cold connect through a relay under 2 s | 8–17 ms through a local relay; 223–238 ms through n0's relay on the internet |
+  | Echo p95 within 20 ms of direct | 0.23 ms through the local relay against 0.19 ms direct |
+  | The iOS app no more than 12 MB larger | 9.1 MB |
+  | The gateway no more than 20 MB | 5.3 MB |
+
+  - Direct paths took over within about 40 ms on this Mac.
+  - An iOS simulator process dialled a Mac process by key, through both
+    relays (`scripts/ios_probe.sh`).
+  - Three findings:
+    - **The phone must dial the Mac's home relay**, the one the Mac chose
+      from its list. The first run through n0's four relays timed out on
+      another. So the QR code carries the home relay, and the Mac tells a
+      connected phone when it changes.
+    - **`strip = true` in a release profile breaks proc macros** when
+      building for another target. The build-override keeps their symbols.
+    - **Router port mapping is the gateway's only** (the crate's
+      `portmapper` feature). The phone saves 1.1 MB without it.
 
 **Executor and reviewer:** Opus 5.5 at high effort (the standing choice;
 untagged), with one fresh review per ticket (AGENTS.md). Written by Opus 5.5
@@ -157,8 +182,9 @@ Mac:    noon-phone-gateway (Rust, iroh) ──> phone-<id>.sock
     instead. The sheet says so, and the secret is spent on first use.
   - Replacing a pairing shows the Mac's name and a short fingerprint of its
     key, as today.
-- **No dependency on n0's discovery service.** The phone dials with the
-  relay URL and addresses from the code. While connected, the Mac tells it
+- **No dependency on n0's discovery service.** The phone dials the Mac's
+  home relay (PH6 found it must be that one) and the addresses from the
+  code. While connected, the Mac tells it
   when its relay changes (a `relay` message), so the change doesn't need a
   new pairing.
 - **Relays.**

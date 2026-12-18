@@ -1,0 +1,37 @@
+[package]
+name = "noon-link"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+license = "Apache-2.0"
+publish = false
+description = "How Noon for iPhone reaches the Mac: QUIC over iroh, dialled by key (docs/PHONE_ANYWHERE_SPRINT.md)."
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# Asks the home router to open a port (UPnP, NAT-PMP, PCP), which makes direct
+# paths likelier. The Mac's gateway turns it on; a phone gains nothing from it.
+portmapper = ["iroh/portmapper"]
+
+[dependencies]
+# Pinned: a relay and its clients move together (PH11 updates both).
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem", "fast-apple-datapath"] }
+iroh-relay = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+rustls-pki-types = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "time", "sync"] }
+anyhow = "1"
+
+[dev-dependencies]
+iroh-relay = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem", "server", "test-utils"] }
+rand = "0.9"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+# Proc macros run on the build machine and must keep their symbols.
+[profile.release.build-override]
+strip = false

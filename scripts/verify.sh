@@ -89,6 +89,7 @@ static_checks() {
   python3 scripts/check_modal_calls.py --self-test
   python3 scripts/check_modal_calls.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
+  cargo fmt --manifest-path noon-phone/link/Cargo.toml --check
 }
 
 if [ "${tier}" = static ]; then
@@ -102,6 +103,9 @@ if runs fast; then
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
+  # PH6: the phone's link over iroh, against a relay on this Mac (no internet).
+  cargo clippy --locked --manifest-path noon-phone/link/Cargo.toml --all-targets -- -D warnings
+  cargo test --locked --manifest-path noon-phone/link/Cargo.toml
   # SH0: build all Linux targets through zig (including the C parts and
   # test executables). cargo-zigbuild is a build command, with no `check`
   # subcommand. Without it the Linux build is skipped with a line.
