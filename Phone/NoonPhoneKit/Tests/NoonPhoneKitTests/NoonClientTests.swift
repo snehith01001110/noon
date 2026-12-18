@@ -232,7 +232,7 @@ private final class StandInMac: @unchecked Sendable {
         guard let message = PhoneMessage.decode(line) else { return }
         switch message {
         case .hello:
-            connection.send(PhoneMessage.welcome(version: 1, mac: "Stand-in").encoded())
+            connection.send(PhoneMessage.welcome(version: PhoneProtocol.version, mac: "Stand-in").encoded())
             connection.send(PhoneMessage.tasks([PhoneTask(id: "t1", title: "Task one", project: "p", computer: "This Mac",
                                                           agent: "Claude Code", status: "Needs input", waiting: true,
                                                           working: false, running: true)]).encoded())

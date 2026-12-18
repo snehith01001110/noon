@@ -31,9 +31,10 @@ public enum PhoneAuthorizedKeys {
         guard !socketPath.isEmpty, !socketPath.contains(where: { "'\"\\\n\r$`".contains($0) }) else {
             throw Failure("Noon's data folder has a character an SSH key's command can't hold: \(socketPath)")
         }
-        let parts = publicKey.split(separator: " ")
-        guard parts.count >= 2, parts[0] == "ssh-ed25519" else { throw Failure("The phone's key isn't an Ed25519 key.") }
-        return "restrict,command=\"/usr/bin/nc -U '\(socketPath)'\" \(parts[0]) \(parts[1]) \(PhoneProtocol.keyTag)\(phoneID)"
+        // The key comes from the phone: rebuilt from its 32 raw bytes, never copied, so
+        // nothing it carries (a newline, a tab) can reach the file.
+        guard let raw = SSHPublicKeyText.ed25519Raw(publicKey) else { throw Failure("The phone's key isn't an Ed25519 key.") }
+        return "restrict,command=\"/usr/bin/nc -U '\(socketPath)'\" \(SSHPublicKeyText.ed25519(raw)) \(PhoneProtocol.keyTag)\(phoneID)"
     }
 
     /// Letters and digits, 6 to 32 of them.
@@ -53,6 +54,10 @@ public enum PhoneAuthorizedKeys {
 
     /// Adds `line`, replacing any line the same phone had.
     public static func add(_ line: String, phoneID: String, to file: URL) throws {
+        // One line, and one of Noon's: never a second line or a key without its command.
+        guard tag(of: line) == phoneID, !line.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) else {
+            throw Failure("That isn't a line Noon writes.")
+        }
         var contents = try read(file)
         contents.lines.removeAll { tag(of: $0) == phoneID }
         contents.lines.append(line)
@@ -126,5 +131,22 @@ public enum SSHPublicKeyText {
         }
         let blob = field(Data("ssh-ed25519".utf8)) + field(raw)
         return "ssh-ed25519 " + blob.base64EncodedString()
+    }
+
+    /// The 32 raw bytes of `ssh-ed25519 <base64>` (a comment after it is allowed), or nil
+    /// unless it is exactly that: the name field, then a 32-byte key, nothing more.
+    public static func ed25519Raw(_ text: String) -> Data? {
+        let parts = text.split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count >= 2, parts.count <= 3, parts[0] == "ssh-ed25519",
+              let blob = Data(base64Encoded: String(parts[1])) else { return nil }
+        let name = Data("ssh-ed25519".utf8)
+        let expected = 4 + name.count + 4 + 32
+        guard blob.count == expected else { return nil }
+        let bytes = [UInt8](blob)
+        func length(at i: Int) -> Int { bytes[i..<i + 4].reduce(0) { $0 << 8 | Int($1) } }
+        guard length(at: 0) == name.count, Data(bytes[4..<4 + name.count]) == name,
+              length(at: 4 + name.count) == 32 else { return nil }
+        let raw = Data(bytes[(8 + name.count)...])
+        return ed25519(raw) == "ssh-ed25519 " + String(parts[1]) ? raw : nil
     }
 }

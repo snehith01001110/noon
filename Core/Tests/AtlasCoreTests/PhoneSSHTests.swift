@@ -83,7 +83,7 @@ import XCTest
     func testAPairedPhoneListsTasksOpensATerminalAndTypes() async throws {
         let result = try await probe(pairing(id: "probe1"), ["--open", "task-a", "--input", "hello\\r", "--cols", "44", "--rows", "21", "--seconds", "2"])
         XCTAssertEqual(result.status, 0, result.output + log())
-        XCTAssertTrue(result.output.contains("welcome 1 Stand-in Mac"), result.output)
+        XCTAssertTrue(result.output.contains("welcome \(PhoneProtocol.version) Stand-in Mac"), result.output)
         XCTAssertTrue(result.output.contains("task task-a Needs input | Fix the login"), result.output)
         XCTAssertTrue(result.output.contains("output task-a 9 \"history\\r\\n\""), result.output)
         XCTAssertTrue(result.output.contains("output task-a 6 \"hello\\r\""), "the echo of what the phone typed\n" + result.output)
@@ -123,7 +123,7 @@ import XCTest
         let output = try await runOutput("/usr/bin/ssh", ["-T", "-p", "\(port)", "-i", try opensshKey(), "-o", "UserKnownHostsFile=\(path("known"))",
                                                     "-o", "StrictHostKeyChecking=no", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
                                                     "\(NSUserName())@127.0.0.1", "/bin/echo", "pwned"],
-                                   input: PhoneMessage.hello(version: 1, device: "ssh").encoded())
+                                   input: PhoneMessage.hello(version: PhoneProtocol.version, device: "ssh").encoded())
         XCTAssertFalse(output.contains("pwned"), output)
         XCTAssertTrue(output.contains("\"type\":\"welcome\""), output)
     }

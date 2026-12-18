@@ -7,7 +7,7 @@ final class PhoneProtocolTests: XCTestCase {
         let task = PhoneTask(id: "a", title: "Fix the map", project: "atlas", computer: "This Mac", agent: "Claude Code",
                              status: "Needs input", waiting: true, working: false, running: true)
         let messages: [PhoneMessage] = [
-            .hello(version: 1, device: "iPhone Air"), .open(id: "a", cols: 44, rows: 30),
+            .hello(version: PhoneProtocol.version, device: "iPhone Air"), .open(id: "a", cols: 44, rows: 30),
             .input(id: "a", data: Data([0x1b, 0x5b, 0x41, 0x0d])), .resize(id: "a", cols: 80, rows: 24), .close(id: "a"),
             .welcome(version: 1, mac: "Studio"), .tasks([task]), .output(id: "a", data: Data("héllo\r\n".utf8)),
             .ended(id: "a", message: nil), .ended(id: "a", message: "gone"), .error(message: "no"), .ping,
@@ -280,10 +280,10 @@ private final class Outbox: @unchecked Sendable {
     func testAnUnpairedPhoneIsRefused() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox, phoneID: "stranger")
-        relay.receive(line(.hello(version: 1, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         XCTAssertTrue(outbox.closed)
         guard case .error = outbox.messages.first else { return XCTFail("\(outbox.messages)") }
-        relay.receive(line(.hello(version: 1, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         XCTAssertEqual(outbox.messages.count, 1)
     }
 
@@ -303,8 +303,8 @@ private final class Outbox: @unchecked Sendable {
         let relay = relay(host, outbox)
         relay.refreshTasks()
         XCTAssertTrue(outbox.messages.isEmpty, "nothing before hello")
-        relay.receive(line(.hello(version: 1, device: "iPhone Air")))
-        XCTAssertEqual(outbox.messages, [.welcome(version: 1, mac: "Studio"), .tasks(host.tasks)])
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "iPhone Air")))
+        XCTAssertEqual(outbox.messages, [.welcome(version: PhoneProtocol.version, mac: "Studio"), .tasks(host.tasks)])
         XCTAssertEqual(host.connected.map(\.0), ["phone1"])
         relay.refreshTasks()
         XCTAssertEqual(outbox.messages.count, 2)
@@ -316,7 +316,7 @@ private final class Outbox: @unchecked Sendable {
     func testRekeyIsPassedToTheAppAndAnsweredOrRefused() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: 1, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.rekey(key: "ssh-ed25519 NEW")))
         XCTAssertEqual(host.rekeys.map(\.1), ["ssh-ed25519 NEW"])
         XCTAssertEqual(outbox.messages.last, .rekeyed)
@@ -326,10 +326,38 @@ private final class Outbox: @unchecked Sendable {
         XCTAssertTrue(outbox.closed)
     }
 
+    func testAKeyIsRebuiltSoNothingElseReachesTheFile() throws {
+        let raw = Data(repeating: 7, count: 32)
+        let good = SSHPublicKeyText.ed25519(raw)
+        XCTAssertEqual(SSHPublicKeyText.ed25519Raw(good), raw)
+        XCTAssertEqual(SSHPublicKeyText.ed25519Raw(good + " comment"), raw)
+        for bad in [good + "\nssh-ed25519\tAAAA x", good + "\tx", "ssh-ed25519 X\nssh-ed25519\t" + String(good.dropFirst(12)),
+                    "ssh-ed25519 " + Data(repeating: 1, count: 51).base64EncodedString(), "ssh-rsa " + String(good.dropFirst(12)),
+                    "ssh-ed25519  " + String(good.dropFirst(12))] {
+            XCTAssertNil(SSHPublicKeyText.ed25519Raw(bad), bad)
+            XCTAssertThrowsError(try PhoneAuthorizedKeys.line(publicKey: bad, phoneID: "phone1", socketPath: "/tmp/a.sock"), bad)
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ak-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertThrowsError(try PhoneAuthorizedKeys.add("ssh-ed25519 AAAA noon-iphone:phone1", phoneID: "phone1", to: file),
+                             "a key without Noon's command")
+        let line = try PhoneAuthorizedKeys.line(publicKey: good, phoneID: "phone1", socketPath: "/tmp/a.sock")
+        XCTAssertThrowsError(try PhoneAuthorizedKeys.add(line + "\nssh-ed25519 AAAA noon-iphone:phone1", phoneID: "phone1", to: file))
+        XCTAssertThrowsError(try PhoneAuthorizedKeys.add(line, phoneID: "phone2", to: file), "another phone's tag")
+    }
+
+    func testAnOlderPhoneIsToldToUpdateItself() {
+        let host = FakeHost(), outbox = Outbox()
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version - 1, device: "x")))
+        XCTAssertEqual(outbox.messages, [.error(message: "Update Noon on your iPhone to use it with this Mac.")])
+        XCTAssertTrue(outbox.closed)
+    }
+
     func testANewerPhoneIsToldToUpdateTheMac() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: 2, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version + 1, device: "x")))
         XCTAssertEqual(outbox.messages, [.error(message: "Update Noon on this Mac to use this phone app.")])
         XCTAssertTrue(outbox.closed)
     }
@@ -344,7 +372,7 @@ private final class Outbox: @unchecked Sendable {
         ])
         host.links["a"] = link; host.active = ["a"]
         let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: 1, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "a", cols: 40, rows: 9000)))
         XCTAssertEqual(host.holds["a"], 1)
         await eventually { outbox.messages.contains(.output(id: "a", data: Data("three".utf8))) }
@@ -370,7 +398,7 @@ private final class Outbox: @unchecked Sendable {
         host.links["a"] = FakeLink(pages: [PhoneOutputPage(chunks: [.init(seq: 5, bytes: Data("bye".utf8))],
                                                            firstAvailable: 5, truncated: true, more: false)])
         let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: 1, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
         XCTAssertNil(host.holds["a"], "an ended task's size isn't held")
         await eventually { outbox.messages.contains(.ended(id: "a", message: nil)) }
@@ -382,7 +410,7 @@ private final class Outbox: @unchecked Sendable {
         let host = FakeHost(), outbox = Outbox()
         host.links = ["a": FakeLink(pages: []), "b": FakeLink(pages: [])]; host.active = ["a", "b"]
         let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: 1, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
         relay.receive(line(.open(id: "b", cols: 40, rows: 20)))
         relay.receive(line(.open(id: "a", cols: 41, rows: 20)))
@@ -394,7 +422,7 @@ private final class Outbox: @unchecked Sendable {
     func testATaskWithoutALinkEndsAtOnce() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: 1, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "gone", cols: 40, rows: 20)))
         guard case .ended(id: "gone", message: .some) = outbox.messages.last else { return XCTFail("\(outbox.messages)") }
     }

@@ -6,7 +6,8 @@ import Foundation
 // the iPhone app compiles this same file (Phone/NoonPhoneKit links to it).
 
 public enum PhoneProtocol {
-    public static let version = 1
+    /// 2: the phone pings, and swaps the QR code's key for its own (`rekey`).
+    public static let version = 2
     /// The longest line either side accepts; an output message carries at most
     /// `maxOutputBytes` before base64.
     public static let maxLineBytes = 1 << 20

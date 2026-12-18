@@ -77,7 +77,7 @@ with any SSH private key. The sheet says so. **Copy Link** puts the link on
 this Mac's pasteboard only (not Universal Clipboard), marked concealed and
 transient so clipboard managers don't keep it.
 
-## The protocol (version 1)
+## The protocol (version 2)
 
 One JSON object a line (`PhoneProtocol.swift`, in Core and linked into
 `Phone/NoonPhoneKit`). Lines longer than 1 MiB close the connection. A side
