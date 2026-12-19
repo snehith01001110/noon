@@ -311,8 +311,9 @@ keeps the Mac's view from sending sizes, and the PTY takes the phone's.
 PH12: `PhoneKeepAwake` holds an idle-sleep assertion on power while a phone
 is paired; `PhoneBridge` sends each connected phone `bye` before the Mac
 sleeps and as Noon quits (a closing connection keeps itself until written,
-the gateway waits up to 1 s for it), so the phone can tell that from the
-relay or the Mac being out of reach.
+the gateway waits up to 1 s for it), and `back` when it wakes with the link
+up, so the phone can tell that from the relay or the Mac being out of
+reach.
 [PHONE.md](PHONE.md) has the pairing, the protocol and the checks.
 
 ## Workspaces

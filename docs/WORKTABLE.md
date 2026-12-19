@@ -33,6 +33,31 @@ below pass. No readiness percentage or date.
 
 ## State (December 18, 2026)
 
+- **Noon for iPhone from anywhere: PH12 passed** (December 18; `da6c1019`,
+  repairs `0fc2298e`): staying reachable. Settings → iPhone → Reaching this
+  Mac reads "Reachable from anywhere through <relay>" or "Not reachable
+  from other networks: <relay> can't be reached", and offers "Keep this Mac
+  awake while it's plugged in" (on by default: an idle-sleep assertion on
+  power while a phone is paired; the lid and Sleep still sleep the Mac).
+  The Mac says `bye` before it sleeps and as Noon quits, and `back` when it
+  wakes with a phone still connected. The phone tells apart no network,
+  the Mac asleep or Noon closed (with the time), the relay unreachable
+  (new `noon_link_relay_connected`) and the Mac not answering, and keeps
+  those words while it retries. A closing phone connection keeps itself
+  until its last words are written (it was freed with its socket open).
+  - Checks exit 0: cargo test (7 unit, 6 FFI, 18 gateway), clippy, fmt;
+    swift test `--filter Phone` (65, 8 skipped); `test_phone_link.sh`
+    (NoonPhoneKit 14); `verify.sh static`; a private Debug build; the
+    iPhone simulator build; renders `settings-iphone`,
+    `settings-iphone-unreachable` (`build/PH12/`). A gateway exit test
+    failed once under load (5 s; the gateway exits in 0.19 s) and passed
+    in two full reruns.
+  - One fresh review: one major (a sleep the link survived was still given
+    as the reason hours later), repaired with `back` and confirmed, with
+    five smaller points taken; the rest to FOLLOW_UPS.md. Not checked: a
+    real iPhone, real sleep, Airplane Mode (the checklist). Opus 5.5
+    (untagged).
+
 - **Noon for iPhone from anywhere: PH11 passed** (December 18; `37023a80`,
   repairs `61a0299f`): `deploy/relay/` is everything to run your own relay
   (iroh-relay 1.7.0): `relay.toml` (Let's Encrypt, a per-client limit, only
@@ -740,10 +765,10 @@ launching it).
    ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
    user's request, December 18: the iPhone app works from any network with
    nothing else installed, no Tailscale): iroh replaces SSH, a Rust
-   gateway on the Mac, pairing v3. PH6–PH11 passed (December 18): the
-   phone pairs and connects over iroh, the SSH side is gone, and
-   `deploy/relay/` runs your own relay. PH12 (staying reachable) next,
-   then PH13. Which relay Noon runs by
+   gateway on the Mac, pairing v3. PH6–PH12 passed (December 18): the
+   phone pairs and connects over iroh, the SSH side is gone,
+   `deploy/relay/` runs your own relay, and the Mac stays reachable (and
+   the phone says why when it isn't). PH13 (interruption checks) next. Which relay Noon runs by
    default waits on the user and blocks only a release; PH14 (TestFlight,
    App Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
@@ -1260,6 +1285,11 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **Staying reachable (PH12, December 18):** a `bye` queued behind a busy
+  terminal's output on a slow link can be lost as Noon quits (the phone
+  then says the Mac isn't answering); "Keep this Mac awake" is checked on
+  the phone sockets' timer, so a Mac unplugged is noticed within 10 s, and
+  not at all if no phone's socket could be served.
 - **Pairing over iroh (PH8–PH10, December 18):** a phone paired over SSH
   is forgotten when Noon starts (pair it again); the `authorized_keys`
   lines of another data folder's build (a Debug build's) stay until that

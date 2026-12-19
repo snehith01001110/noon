@@ -8,6 +8,12 @@ application."
 
 ## Status
 
+- **PH12 passed** (December 18): Settings → iPhone says whether the Mac is
+  reachable from anywhere and keeps it awake while it's plugged in; the Mac
+  says `bye` before it sleeps or quits and `back` when it wakes; the phone
+  tells apart no network, the Mac asleep or Noon closed, the relay
+  unreachable and the Mac not answering. One fresh review: one major (a
+  stale sleep `bye`), repaired and confirmed. Evidence: `build/PH12/`.
 - **PH11 passed** (December 18): `deploy/relay/` runs iroh-relay 1.7.0 for
   Noon (Let's Encrypt, a per-client limit, a token, no metrics; a systemd
   unit, a container, a start script that refuses an open or placeholder
