@@ -18,14 +18,17 @@ files on the map.
   agent. While the phone has a task open, the task's terminal takes the
   phone's size; leaving it gives back the Mac's.
 - **It works from any network, with nothing else to install** on either
-  device: no Remote Login, no SSH, no VPN. The phone connects to the Mac
-  directly when it can (the same Wi-Fi, for example), otherwise through a
-  relay. The connection is encrypted end to end, so the relay can't read
-  what passes, but it sees both devices' IP addresses. Noon's default relay
-  is, for now, the nearest of n0's public relays (n0 makes iroh, the
-  networking library Noon uses), which are meant for testing;
+  device: no Remote Login, no SSH, no VPN. Both devices stay connected to a
+  relay, which is how they find each other; the traffic goes directly when
+  it can (the same Wi-Fi, for example), otherwise through the relay. It's
+  encrypted end to end, so the relay can't read it, but it sees both
+  devices' IP addresses, their device keys and when they connect. Noon's
+  default relay is, for now, the nearest of n0's public relays (n0 makes
+  iroh, the networking library Noon uses), which are meant for testing;
   Settings → iPhone → Change… takes your own (`deploy/relay/` in the source
-  has what you need to run one).
+  has what you need to run one). While a phone is paired, Noon may ask your
+  router to open a port for it (UPnP, NAT-PMP or PCP), so that more
+  connections go directly.
 - **The code works once,** for 10 minutes, and carries no key: the phone
   makes its own. Remove disconnects a phone until it pairs again.
 - **Keep this Mac awake while it's plugged in** (on while an iPhone is
@@ -34,8 +37,8 @@ files on the map.
   phone can't connect, it says why: no internet, the Mac asleep or Noon
   closed (and since when), the relay out of reach, or the Mac not answering.
 - **Noon for iPhone isn't on the App Store or TestFlight yet.** Build it
-  from the source (`noon-phone/` in the repository; Noon Help, "Noon for
-  iPhone").
+  from the source (`noon-phone/` in the repository; the steps are in
+  `docs/PHONE.md`).
 
 **The map**
 - **A task's new files are on the map,** in the frame their folder belongs
@@ -48,8 +51,9 @@ files on the map.
   About Noon and Help's Terms say so.
 
 **Updates**
-- **Noon's updater is now Sparkle 2.9.5,** which fixes how an update's
-  file differences are applied when they hold a symbolic link.
+- **Noon's updater is now Sparkle 2.9.6,** which fixes how an update's
+  file differences are applied when they hold a symbolic link, and hardens
+  how an update is installed.
 
 ## 0.5.1 release notes
 

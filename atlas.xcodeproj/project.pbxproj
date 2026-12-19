@@ -96,7 +96,7 @@
         D00000000000000000000002 = {isa = XCLocalSwiftPackageReference; relativePath = Terminal; };
 /* End XCLocalSwiftPackageReference section */
 /* Begin XCRemoteSwiftPackageReference section */
-        D00000000000000000000003 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/sparkle-project/Sparkle"; requirement = {kind = exactVersion; version = 2.9.5; }; };
+        D00000000000000000000003 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/sparkle-project/Sparkle"; requirement = {kind = exactVersion; version = 2.9.6; }; };
 /* End XCRemoteSwiftPackageReference section */
 /* Begin XCSwiftPackageProductDependency section */
         E00000000000000000000001 = {isa = XCSwiftPackageProductDependency; productName = AtlasCore; };

@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- From the 0.6.0 prep's review (December 19): Sparkle 2.10.0 and 2.10.1
+  are out; Noon took 2.9.6 (the 2.9 line's newest, with 2.9.5's security
+  fix) rather than a minor release just before a candidate. Read 2.10's
+  changes and move to it after 0.6.0.
 - From PH12's review (December 18), staying reachable:
   - the keep-awake power check rides the phone sockets' 1 s timer: with no
     socket served (a server that failed to start) an assertion taken at

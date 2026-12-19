@@ -29,7 +29,10 @@ iPhone ──NoonLink (iroh: direct, or through the relay)──> noon-phone-gat
   and when they connect.
 - **No port to forward.** The gateway's only network socket is iroh's UDP
   socket on a port the system picks, for direct paths; strangers are refused
-  at its handshake (below). The gateway joins each phone's stream to a Unix
+  at its handshake (below). The Mac's gateway is built with iroh's port
+  mapping (`--features portmapper`): while it runs it asks the router, by
+  UPnP, NAT-PMP or PCP, to map that UDP port, so direct paths are likelier
+  (Help's privacy section says so). The gateway joins each phone's stream to a Unix
   socket the Mac app serves for that phone, `phone-<id>.sock`, in its data
   folder (mode 0600 in the 0700 folder, peers of another user refused), only
   while that phone is paired.
