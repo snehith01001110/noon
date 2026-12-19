@@ -279,8 +279,10 @@ As with tmux's newest client, the phone sets the size while it has a task open:
 - `close`, the task ending, or the connection closing releases the hold. When
   no phone holds it, the Mac's view sends its own size again.
 - A connection that goes quiet for 30 s (the phone left coverage, or iOS
-  suspended it) is closed, and so is an older connection of a phone that
-  connects again, so a lost phone doesn't keep the size.
+  suspended it, or the app was killed without closing) is closed
+  (`PhoneRelay.letGoIfQuiet`, which PhoneBridge applies each second), and
+  so is an older connection of a phone that connects again, so a lost phone
+  doesn't keep the size.
 - Holds are counted, so two phones on one task release it only when both leave.
 
 The phone's emulator doesn't answer terminal queries while it replays output.
@@ -358,6 +360,26 @@ Or open the project in Xcode, choose your iPhone, and Run.
   own tests, `--pick-relay`, a relay that wants a token, and the app's last
   words reaching the phone as Noon quits included; the C API's
   `noon_link_relay_connected`.
+- `scripts/test_phone_link.sh --interruptions` (PH13, in `verify.sh app`;
+  about two minutes): what interrupts the path, through the real gateway:
+  - `PhoneInterruptionTests` (Core, with `noon-phone-probe`, which can
+    `--ping`): two phones on one task hold its size until both leave; a
+    phone frozen with SIGSTOP is let go past the silence limit and its hold
+    given back, while one that pings is kept;
+  - `NoonClientInterruptionTests` (NoonPhoneKit, each test with its own
+    `local_relay`, which takes `stop <n>` and `start <n>` to restart a
+    relay on its port with its certificate): a relay restart under a phone
+    that can only use it (the phone says it can't reach the relay, the
+    gateway reads offline, both come back by themselves); a gateway restart
+    (the phone comes back with its key alone, its terminal on a clean
+    screen); a phone given no direct address moving from the relay to a
+    direct path on the same connection; a phone with no direct path
+    working on the relay; a Mac frozen with SIGSTOP let go past the phone's
+    silence limit and found again.
+  - Not checked here: a direct path lost mid-session falling back to the
+    relay. Both ends share this Mac's loopback, and taking a path away
+    needs a firewall rule (root); the checklist's "Wi-Fi to cellular
+    mid-session" row covers it on a phone.
 - `scripts/test_relay_kit.sh` (in `verify.sh fast`): `deploy/relay/relay.toml`
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes

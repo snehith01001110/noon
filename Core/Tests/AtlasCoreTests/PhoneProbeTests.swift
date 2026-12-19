@@ -166,7 +166,7 @@ import XCTest
 }
 
 /// What the gateway said, from its queue.
-private final class GatewayEvents: @unchecked Sendable {
+final class GatewayEvents: @unchecked Sendable {
     private let lock = NSLock()
     private var readyValue: PhoneGateway.Ready?
     private var pairedValue: [(phone: String, endpoint: String)] = []
@@ -183,10 +183,10 @@ private final class GatewayEvents: @unchecked Sendable {
     var paired: [(phone: String, endpoint: String)] { lock.withLock { pairedValue } }
 }
 
-@MainActor private final class RelayHub { var relays: [Int: PhoneRelay] = [:] }
+@MainActor final class RelayHub { var relays: [Int: PhoneRelay] = [:] }
 
 /// A Mac with one running task whose terminal printed "history" and echoes input.
-@MainActor private final class EchoHost: PhoneRelayHost {
+@MainActor final class EchoHost: PhoneRelayHost {
     var phoneMacName = "Stand-in Mac"
     var paired: Set<String> = ["probe1"]
     var connected: [String] = []
@@ -208,7 +208,7 @@ private final class GatewayEvents: @unchecked Sendable {
     func phoneReleaseSize(_ sessionID: String) { holds[sessionID, default: 0] -= 1 }
 }
 
-private final class EchoLink: PhoneTerminalLink, @unchecked Sendable {
+final class EchoLink: PhoneTerminalLink, @unchecked Sendable {
     struct State { var chunks: [PhoneOutputPage.Chunk] = [.init(seq: 1, bytes: Data("history\r\n".utf8))]
                    var inputs: [Data] = []; var resizes: [(Int, Int)] = [] }
     private let lock = NSLock()

@@ -8,9 +8,18 @@
 # - Core's PhoneProbeTests: the probe pairs, lists tasks, opens a terminal and types
 #   through PhoneRelay, is refused when removed or with a spent code, takes a new relay;
 # - NoonPhoneKit's tests: NoonClient pairs, follows a new relay, says why it can't connect.
+# With --interruptions (PH13; the app tier), it runs instead the longer checks of what
+# interrupts the path, a minute or two each:
+# - Core's PhoneInterruptionTests: two phones on one task hold its size until both
+#   leave; a phone gone quiet is let go and its hold given back, one that pings kept;
+# - NoonPhoneKit's NoonClientInterruptionTests (each with a relay of its own that stops
+#   and starts again): a relay restart, a gateway restart, the path moving from the
+#   relay to direct, a phone with no direct path staying on the relay, a Mac gone quiet.
 # Nothing touches the internet or the user's own data (each test has its own folder).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+interruptions=0
+[[ "${1:-}" == "--interruptions" ]] && interruptions=1
 manifest=noon-phone/link/Cargo.toml
 cargo build --locked --manifest-path "${manifest}" --bin noon-phone-gateway --example phone_pair --example local_relay
 bash scripts/build-noon-link-xcframework.sh
@@ -38,6 +47,13 @@ relays="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]
 [[ -n "${relays}" ]] || { echo "the relays didn't start" >&2; exit 1; }
 
 export NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/examples/phone_pair" \
-    NOON_PHONE_PROBE="${probe}" NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der"
-swift test --package-path Core --filter 'PhoneLinkEndToEndTests|PhoneProbeTests'
-swift test --package-path noon-phone/NoonPhoneKit
+    NOON_PHONE_PROBE="${probe}" NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der" \
+    NOON_LOCAL_RELAY="${bin}/examples/local_relay"
+if (( interruptions )); then
+    export NOON_PHONE_INTERRUPTIONS=1
+    swift test --package-path Core --filter PhoneInterruptionTests
+    swift test --package-path noon-phone/NoonPhoneKit --filter NoonClientInterruptionTests
+else
+    swift test --package-path Core --filter 'PhoneLinkEndToEndTests|PhoneProbeTests'
+    swift test --package-path noon-phone/NoonPhoneKit --skip NoonClientInterruptionTests
+fi

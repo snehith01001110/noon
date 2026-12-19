@@ -163,6 +163,9 @@ if runs app; then
   step bash scripts/test_architecture_map.sh
   step bash scripts/test_file_cards.sh
   step bash scripts/test_modal_hold.sh
+  # PH13: Noon for iPhone through interruptions (relay and gateway restarts, the path
+  # moving, two phones on one task, quiet phones and a quiet Mac).
+  step bash scripts/test_phone_link.sh --interruptions
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
   step bash scripts/measure_tile_render.sh > /dev/null

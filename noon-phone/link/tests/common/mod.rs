@@ -52,21 +52,49 @@ pub async fn local_relays_with(
     ports: &[u16],
     token: Option<&str>,
 ) -> Result<(Vec<(RelayUrl, Server)>, Vec<u8>)> {
-    let (certs, server_config) = self_signed_tls_certs_and_config();
+    let set = LocalRelaySet::new(token);
     let mut relays = Vec::new();
     for &port in ports {
-        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-        let tls = TlsConfig::from_https_listener(
-            listener,
-            CertConfig::Manual {
+        relays.push(set.start(port).await?);
+    }
+    Ok((relays, set.root()))
+}
+
+/// Relays on 127.0.0.1 sharing one certificate, so one root trusts them all,
+/// and a relay stopped can start again on its port with the same certificate
+/// (PH13: a relay restart).
+pub struct LocalRelaySet {
+    root: Vec<u8>,
+    cert: Box<dyn Fn() -> CertConfig + Send + Sync>,
+    token: Option<String>,
+}
+
+impl LocalRelaySet {
+    pub fn new(token: Option<&str>) -> Self {
+        let (certs, server_config) = self_signed_tls_certs_and_config();
+        Self {
+            root: certs[0].to_vec(),
+            cert: Box::new(move || CertConfig::Manual {
                 server_config: server_config.clone(),
-            },
-        )?;
+            }),
+            token: token.map(str::to_string),
+        }
+    }
+
+    /// The certificate (DER) the endpoints trust.
+    pub fn root(&self) -> Vec<u8> {
+        self.root.clone()
+    }
+
+    /// Starts a relay on this port of 127.0.0.1 (0: any).
+    pub async fn start(&self, port: u16) -> Result<(RelayUrl, Server)> {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let tls = TlsConfig::from_https_listener(listener, (self.cert)())?;
         let url = format!("https://{}", tls.https_bind_addr);
         let mut relay = RelayConfig::new((Ipv4Addr::LOCALHOST, 0));
         relay.tls = Some(tls);
-        relay.access = match token {
-            Some(token) => std::sync::Arc::new(TokenOnly(token.to_string())),
+        relay.access = match &self.token {
+            Some(token) => std::sync::Arc::new(TokenOnly(token.clone())),
             None => std::sync::Arc::new(AllowAll),
         };
         relay.relay_urls = Some(RelayUrls::new([url.parse()?])?);
@@ -74,9 +102,8 @@ pub async fn local_relays_with(
         config.relay = Some(relay);
         let server = Server::spawn(config).await?;
         let url: RelayUrl = format!("https://{}", server.https_addr().context("https")?).parse()?;
-        relays.push((url, server));
+        Ok((url, server))
     }
-    Ok((relays, certs[0].to_vec()))
 }
 
 /// One of n0's public relays (for development and testing only), for the

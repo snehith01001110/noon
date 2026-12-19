@@ -138,6 +138,16 @@ public protocol PhoneTerminalLink: Sendable {
         inputTail?.cancel()
     }
 
+    /// PH13: a phone that went away without closing (a network change, the app
+    /// suspended) still holds its terminal's size. Past `limit` without a byte from it
+    /// (it pings every 10 s), it's let go. Returns whether it was.
+    @discardableResult
+    public func letGoIfQuiet(after limit: Duration, now: ContinuousClock.Instant = .now) -> Bool {
+        guard !stopped, lastHeard.duration(to: now) > limit else { return false }
+        refuse("Noon didn’t hear from this phone.")
+        return true
+    }
+
     /// Ends this connection with a message the phone shows.
     public func refuse(_ message: String) {
         // Refused once is enough: the connection may take up to 2 s to close.

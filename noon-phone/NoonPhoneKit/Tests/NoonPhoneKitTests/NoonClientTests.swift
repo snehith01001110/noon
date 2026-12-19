@@ -287,7 +287,7 @@ import XCTest
     }
 }
 
-@MainActor private final class Screen {
+@MainActor final class Screen {
     var text = ""
     var resets = 0
     func add(_ event: NoonClient.TerminalEvent) {
@@ -301,7 +301,7 @@ import XCTest
 
 /// The real gateway, driven as Core's `PhoneGateway` does: JSON lines on its standard
 /// input, events on its standard output.
-private final class TestGateway: @unchecked Sendable {
+final class TestGateway: @unchecked Sendable {
     struct Ready { let id: String; let relay: String?; let addrs: [String] }
     private let process = Process()
     private let input = Pipe()
@@ -344,6 +344,13 @@ private final class TestGateway: @unchecked Sendable {
 
     var paired: [[String: Any]] { lock.withLock { events.filter { $0["type"] as? String == "paired" } } }
 
+    /// Whether the gateway is connected to its relay, from its last `ready` (PH13).
+    var online: Bool? {
+        lock.withLock { events.last { $0["type"] as? String == "ready" }?["online"] as? Bool }
+    }
+
+    var pid: Int32 { process.processIdentifier }
+
     func send(_ object: [String: Any]) {
         guard var line = try? JSONSerialization.data(withJSONObject: object) else { return }
         line.append(10)
@@ -358,7 +365,7 @@ private final class TestGateway: @unchecked Sendable {
 
 /// Answers as Noon on the Mac would, minus the runtime: one task whose terminal printed
 /// "history" and echoes what is typed.
-private final class StandInMac: @unchecked Sendable {
+final class StandInMac: @unchecked Sendable {
     private let server: PhoneSocketServer
     private let lock = NSLock()
     private var connections: [PhoneSocketConnection] = []

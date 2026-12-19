@@ -6,10 +6,11 @@ import NoonPhoneKit
 // terminal and type.
 //
 //   noon-phone-probe <noon://pair#… link> --key PATH [--relay-root DER] [--pair]
-//                    [--open ID] [--input TEXT] [--cols N] [--rows N] [--seconds S]
+//                    [--open ID] [--input TEXT] [--cols N] [--rows N] [--seconds S] [--ping S]
 //
 // `--key` holds the phone's 32-byte key (made there if missing). `--pair` presents the
 // link's secret first, as a phone pairing does. It answers `relay` with `relay_heard`.
+// `--ping S` sends `ping` every S seconds once welcomed, as the app does every 10 s.
 // Exit status: 0 the Mac welcomed it; 1 it couldn't connect; 2 bad arguments; 3 the link
 // closed before a welcome.
 
@@ -29,6 +30,7 @@ let keyPath = option("--key"), rootPath = option("--relay-root"), pairing = flag
 let openID = option("--open"), input = option("--input")
 let columns = option("--cols").flatMap(Int.init) ?? 40, rows = option("--rows").flatMap(Int.init) ?? 20
 let seconds = option("--seconds").flatMap(Double.init) ?? 3
+let pingEvery = option("--ping").flatMap(Double.init)
 guard let text = arguments.first, let link = PhoneLinkPairing(text: text), let keyPath else {
     FileHandle.standardError.write(Data("usage: noon-phone-probe <noon://pair#…> --key PATH [--relay-root DER] [--pair] [--open ID] [--input TEXT]\n".utf8))
     exit(2)
@@ -89,6 +91,14 @@ Task {
         say("route \(connected.route)")
         if pairing { send(.pair(secret: link.secret)) }
         send(.hello(version: PhoneProtocol.version, device: "noon-phone-probe"))
+        if let pingEvery, pingEvery > 0 {
+            Task.detached {
+                while true {
+                    try? await Task.sleep(for: .seconds(pingEvery))
+                    send(.ping)
+                }
+            }
+        }
         if let openID, let input {
             try? await Task.sleep(for: .seconds(min(1.5, seconds / 2)))
             send(.input(id: openID, data: Data(input.replacingOccurrences(of: "\\r", with: "\r").utf8)))

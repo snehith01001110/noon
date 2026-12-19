@@ -62,7 +62,7 @@ public final class NoonLink: @unchecked Sendable {
     /// `onClose` once (nil when the Mac ended the stream or `close()` was called).
     /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac.
     public static func connect(key: Data, mac: String, relay: String?, addrs: [String], relayRoot: Data? = nil,
-                               timeout: Duration = .seconds(15),
+                               timeout: Duration = .seconds(15), relayOnly: Bool = false,
                                onData: @escaping @Sendable (Data) -> Void,
                                onClose: @escaping @Sendable (Error?) -> Void) async throws -> NoonLink {
         guard key.count == 32 else { throw NoonLinkError.failed("This phone’s key is damaged: pair it again.") }
@@ -72,7 +72,8 @@ public final class NoonLink: @unchecked Sendable {
                 let endpoint = key.withUnsafeBytes { bytes in
                     (relayRoot ?? Data()).withUnsafeBytes { root in
                         noon_link_bind(bytes.bindMemory(to: UInt8.self).baseAddress, relay,
-                                       relayRoot == nil ? nil : root.bindMemory(to: UInt8.self).baseAddress, root.count, 0)
+                                       relayRoot == nil ? nil : root.bindMemory(to: UInt8.self).baseAddress, root.count,
+                                       relayOnly ? UInt32(NOON_LINK_RELAY_ONLY) : 0)
                     }
                 }
                 guard let endpoint else {

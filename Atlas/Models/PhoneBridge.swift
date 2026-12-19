@@ -237,12 +237,8 @@ final class PhoneBridge: ObservableObject {
     private func onTick() {
         ticks += 1
         for relay in relays.values {
-            // A phone that went away without closing (a network change, the app
-            // suspended) still holds its terminal's size: let it go.
-            if relay.lastHeard.duration(to: .now) > Self.silenceLimit {
-                relay.refuse("Noon didn’t hear from this phone.")
-                continue
-            }
+            // A phone that went away without closing still holds its terminal's size.
+            if relay.letGoIfQuiet(after: Self.silenceLimit) { continue }
             relay.refreshTasks()
             if ticks % 10 == 0 { relay.ping() }
         }

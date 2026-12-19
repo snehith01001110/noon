@@ -51,20 +51,26 @@ public final class NoonClient {
     private let networkAvailable: @Sendable () -> Bool
     private let connectTimeout: Duration
     private var terminal: (id: String, columns: Int, rows: Int, sink: (TerminalEvent) -> Void)?
-    /// The Mac pings every 10 s; this long without a byte and the link is dead.
-    static let silenceLimit: Duration = .seconds(25)
+    /// The Mac pings every 10 s; this long without a byte and the link is dead (25 s;
+    /// shorter in tests).
+    private let silenceLimit: Duration
+    /// Tests only (PH13): never a direct path, as when one can't be found.
+    private let relayOnly: Bool
 
     /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac;
     /// `networkAvailable` stands in for the phone's network (PH12) in tests.
     public init(store: PairingStore = KeychainPairingStore(), relayRoot: Data? = nil,
                 networkAvailable: @escaping @Sendable () -> Bool = { NetworkPath.shared.available },
-                connectTimeout: Duration = .seconds(15)) {
+                connectTimeout: Duration = .seconds(15), silenceLimit: Duration = .seconds(25),
+                relayOnly: Bool = false) {
         self.store = store
         self.relayRoot = relayRoot
         self.networkAvailable = networkAvailable
         // Watch the network from the start, so the first failure already knows it.
         _ = NetworkPath.shared
         self.connectTimeout = connectTimeout
+        self.silenceLimit = silenceLimit
+        self.relayOnly = relayOnly
         let saved = store.load()
         pairing = saved
         macName = saved?.link.mac
@@ -116,13 +122,13 @@ public final class NoonClient {
         refusal = nil
         let key = store.phoneKey()
         let relayRoot = relayRoot
-        let timeout = connectTimeout
+        let timeout = connectTimeout, relayOnly = relayOnly
         connecting = Task { [weak self] in
             let (events, sink) = AsyncStream<LinkEvent>.makeStream()
             do {
                 let link = try await NoonLink.connect(
                     key: key, mac: pairing.link.endpoint, relay: pairing.relay, addrs: pairing.link.addrs,
-                    relayRoot: relayRoot, timeout: timeout,
+                    relayRoot: relayRoot, timeout: timeout, relayOnly: relayOnly,
                     onData: { sink.yield(.data($0)) },
                     onClose: { sink.yield(.closed($0)); sink.finish() })
                 guard let self, generation == self.generation, self.wanted else { link.close(); return }
@@ -174,7 +180,7 @@ public final class NoonClient {
                 self.route = self.link?.route ?? .unknown
                 // The Mac lets go of a phone it hasn't heard from in 30 s.
                 if beats % 2 == 0 { self.link?.send(PhoneMessage.ping.encoded()) }
-                if self.lastHeard.duration(to: .now) > Self.silenceLimit {
+                if self.lastHeard.duration(to: .now) > self.silenceLimit {
                     self.link?.close()
                     return
                 }

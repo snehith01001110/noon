@@ -285,7 +285,7 @@ sleep/wake, reconnect, takeover, tampering and explicit Stop. The terminal
 unit test uses an actual PTY without creating a window. Hands-on host UI
 acceptance remains the user's after SH5.
 
-## Noon for iPhone (PH1–PH12)
+## Noon for iPhone (PH1–PH13)
 
 A paired iPhone sees the Agents list's tasks and relays one task's terminal,
 from any network with nothing else installed. It dials the Mac's endpoint ID

@@ -1648,9 +1648,17 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   above the keyboard. Answer an approval from the phone.
 - [ ] While the phone has the task open, the Mac's terminal shows the phone's
   size. Leaving the task on the phone returns the Mac's size.
-- [ ] On cellular, with nothing else installed, the phone connects through the
-  relay (its status line reads "Live, through the relay"). Switch networks;
-  it comes back on its own.
+- [ ] Cellular with Wi-Fi off on the phone, nothing else installed: it
+  connects (its status line reads "Live, through the relay", or "Live" when
+  a direct path was found), opens a terminal and types.
+- [ ] Wi-Fi to cellular mid-session (PH13): with a terminal open on the
+  phone, walk out of the Wi-Fi's range or turn Wi-Fi off. Within about 25
+  s it reads "Live" again (on its own, or after a reconnect that redraws
+  the terminal on a clean screen), and typing still reaches the agent.
+  Back on Wi-Fi, it stays live.
+- [ ] An office, hotel or guest network (one that blocks most outgoing
+  traffic but HTTPS, or a captive portal once signed in): the phone
+  connects through the relay. Say which network and what it read.
 - [ ] Relay → Change… to your own relay with the phone connected: it follows
   and stays paired. With a relay set up from `deploy/relay/` (its README),
   enter `https://<name>/?token=<token>`: the Relay row shows only the name
