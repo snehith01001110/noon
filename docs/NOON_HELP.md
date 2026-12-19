@@ -985,8 +985,8 @@ and what it says when a map is partial.
   end, so a relay passes traffic it can't read, but it sees both devices'
   IP addresses, their device keys (which stay the same, so it can tell
   later connections are theirs) and when they connect. While a phone is
-  paired and Noon is open, Noon may also ask your router to open a port for
-  it (UPnP, NAT-PMP or PCP), so the two connect directly more often;
+  paired or being paired and Noon is open, Noon may also ask your router to
+  open a port for it (UPnP, NAT-PMP or PCP), so the two connect directly more often;
   anything but your paired phone (or one pairing with your code) is
   refused there.
 - **What agents send:** Noon starts your installed agents with your

@@ -403,8 +403,9 @@ Say if any should change.
 
 ## Waiting on the user
 
-- **Which relay Noon runs by default** (needed before a release, not to
-  build):
+- **Which relay Noon runs by default** (for 0.6.0 the user chose (C),
+  n0's public relays, for now, December 19; (A) or (B) before the phone app
+  reaches others):
   - **(A) Noon's own `iroh-relay`** on a small server: about $5 a month
     (Hetzner, DigitalOcean, Fly), plus a DNS record such as
     `relay.thenoonlight.com` at GoDaddy. It needs your account, and an

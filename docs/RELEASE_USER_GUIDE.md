@@ -26,9 +26,9 @@ files on the map.
   default relay is, for now, the nearest of n0's public relays (n0 makes
   iroh, the networking library Noon uses), which are meant for testing;
   Settings → iPhone → Change… takes your own (`deploy/relay/` in the source
-  has what you need to run one). While a phone is paired, Noon may ask your
-  router to open a port for it (UPnP, NAT-PMP or PCP), so that more
-  connections go directly.
+  has what you need to run one). While a phone is paired or being paired,
+  Noon may ask your router to open a port for it (UPnP, NAT-PMP or PCP), so
+  that more connections go directly.
 - **The code works once,** for 10 minutes, and carries no key: the phone
   makes its own. Remove disconnects a phone until it pairs again.
 - **Keep this Mac awake while it's plugged in** (on while an iPhone is

@@ -218,28 +218,27 @@ below pass. No readiness percentage or date.
     relay), each repaired and confirmed.
   - Opus 5.5 (untagged). Evidence: `build/PH6/`.
 
-- **Noon 0.6.0 / build 11 / RC22, paused at the user's word** (the user's
-  instruction, December 18: "push as a new release"; then "pause this and
-  continue later"): prep `4f18d5d0` on `main` (version, release notes in
-  RELEASE_USER_GUIDE.md, Settings → iPhone says the iPhone app is built
-  from source; one fresh review, no findings). Candidate built from it:
-  `build/RC22/Noon-0.6.0-arm64-signed-4f18d5d.zip`, `candidate.sh` exit 0,
-  upgrade probe from 20 older runtimes (0.5.1's added) exit 0, embedded
-  checks exit 0 after `container system start` (the first run failed only
-  because the container services were stopped). **To resume** (worktree
-  `~/Developer/atlas-rc22` at `4f18d5d0`): `container system start`; the
-  full regression (`scripts/release/verify-run.sh --rc 22 --source
-  ~/Developer/atlas-rc22`) beside the Linux tier
-  (`build/RC22/linux-conditions.txt` has the conditions); the soak;
-  `notarize.sh`; `make-appcast.sh`; publish v0.6.0 in noon-releases as
-  the latest; site (version and checksum in `index.html` and
-  `tools/homebrew-noon`) and the tap. Both gate runs were stopped part way
-  and must run again from the start. Not decided: mentioning the iPhone
-  app on the site or in noon-releases (it isn't installable by others).
-  A candidate built from a later `main` needs its iPhone notes rewritten
-  (PH8 changed pairing). Also before resuming: Dependabot alert #1 (since
-  December 13), Sparkle 2.9.4 in `Package.resolved`, a binary-diff symlink
-  overwrite fixed in 2.9.5; RC22 carries 2.9.4.
+- **Noon 0.6.0 / build 11 / RC23, in progress** (the user's word,
+  December 19: "ok new release please"; they confirmed 0.6.0 build 11, n0's
+  public relays as the iPhone's default relay for now, and the iPhone in
+  the release notes only, not the site). Prep `72693156`, repairs
+  `ac697de7`: Sparkle 2.9.2 → 2.9.6 (Dependabot alert #1, a binary-diff
+  symlink overwrite fixed in 2.9.5; 2.9.6 adds installer hardening; same
+  artifact layout and license; notices regenerated); the 0.6.0 notes in
+  RELEASE_USER_GUIDE.md describe the iroh connection (what the relay sees,
+  port mapping, your own relay, Keep this Mac awake), and Help and
+  PHONE.md now say the gateway asks the router for a port. Checks exit 0:
+  a private Debug build (Sparkle 2.9.6), `test_make_appcast.sh`,
+  `generate-notices --check`, `verify.sh static` (`build/Rel060/`). One
+  fresh review: one major (the notes made the relay a fallback that sees
+  only IP addresses), repaired and confirmed, with three smaller points
+  taken; Sparkle 2.10 to FOLLOW_UPS.md. **Next:** freeze RC23 from `main`
+  in `~/Developer/atlas-rc23`; `candidate.sh --rc 23` (20 older runtimes
+  copied from RC22); the full regression beside the Linux tier (RC22's
+  conditions); the soak; then notarize, appcast, publish v0.6.0 as the
+  latest in noon-releases, the site and the tap. RC22 (`4f18d5d0`, SSH-era
+  iPhone notes, Sparkle 2.9.2) is superseded; its worktree is removed and
+  its logs are in `build/RC22/`. Opus 5.5 (untagged).
 
 - **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
   [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,
@@ -792,8 +791,9 @@ launching it).
    phone pairs and connects over iroh, the SSH side is gone,
    `deploy/relay/` runs your own relay, the Mac stays reachable (and the
    phone says why when it isn't), and interruptions are checked. Left, all
-   the user's: which relay Noon runs by default (blocks only a release),
-   the hands-on, PH14 (TestFlight, App Store) only at their word.
+   the user's: the hands-on, Noon's own relay as the default (0.6.0 ships
+   n0's public relays, the user's choice for now), PH14 (TestFlight, App
+   Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -887,17 +887,16 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
-- **Noon for iPhone from anywhere, one choice**
+- **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
-  user"): which relay Noon runs by default. (A) its own `iroh-relay` on a
+  user"): 0.6.0 uses n0's public relays (your choice, December 19: free,
+  meant for testing, fine while only developers build the phone app).
+  Before the phone app reaches others: (A) Noon's own `iroh-relay` on a
   small server, about $5 a month plus a DNS record at GoDaddy
   (recommended; `deploy/relay/` has everything, putting it on a server is
-  yours); (B) n0's shared relays, $19 a month, nothing to
-  maintain; (C) n0's public relays, free but for development and testing
-  only. Building doesn't wait on it (tests use a local relay, hands-on
-  builds n0's public ones); a release does. Five decisions taken for you
-  are in the sprint (iroh over a relay of our own, SSH retired, our own
-  wrapper built from source, the relay's address in the QR code, no
+  yours), or (B) n0's shared relays, $19 a month. Five decisions taken for
+  you are in the sprint (iroh over a relay of our own, SSH retired, our
+  own wrapper built from source, the relay's address in the QR code, no
   notifications while the app is closed).
 - **Noon for iPhone, hands-on (now possible):** build the app
   (`scripts/build-noon-link-xcframework.sh`, then PHONE.md's commands; it
