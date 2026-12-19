@@ -33,6 +33,29 @@ below pass. No readiness percentage or date.
 
 ## State (December 18, 2026)
 
+- **Noon for iPhone from anywhere: PH13 passed; PH6–PH13 done** (December
+  18; `9b101606`, repairs `a72aa280`): `scripts/test_phone_link.sh
+  --interruptions` (in `verify.sh app`, about two minutes) runs what
+  interrupts the path through the real gateway: two phones on one task
+  hold its size until both leave; a frozen phone is let go past the silence
+  limit (its hold given back, a pinging one kept); a relay restart under a
+  relay-only phone (it says it can't reach the relay, both ends come back);
+  a gateway restart (back with its key alone, not paired again); a phone
+  moving from the relay to a direct path on one connection; a relay-only
+  phone working; a frozen Mac let go and found again. For them
+  `local_relay` restarts a relay on its port and certificate, the probe
+  pings, NoonClient takes a silence limit and relay-only, and the Mac's
+  30 s rule moved into Core (`PhoneRelay.letGoIfQuiet`, unchanged).
+  - Checks exit 0: `--interruptions` four times (Core 2, NoonPhoneKit 5),
+    the plain `test_phone_link.sh` (NoonPhoneKit 14), cargo test, clippy,
+    fmt, swift test `--filter Phone` (67, 10 skipped), `verify.sh static`,
+    a private Debug build, the iPhone simulator build (`build/PH13/`).
+  - One fresh review: one major (the quiet-phone test counted from the
+    stop, not the phone's last byte: it failed with a 600 ms pause), and a
+    re-pairing check that couldn't fail, repaired and confirmed. Not
+    checked: a direct path lost mid-session (needs a firewall rule, root;
+    the checklist's Wi-Fi to cellular row). Opus 5.5 (untagged).
+
 - **Noon for iPhone from anywhere: PH12 passed** (December 18; `da6c1019`,
   repairs `0fc2298e`): staying reachable. Settings → iPhone → Reaching this
   Mac reads "Reachable from anywhere through <relay>" or "Not reachable
@@ -765,12 +788,12 @@ launching it).
    ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), PH6–PH14; the
    user's request, December 18: the iPhone app works from any network with
    nothing else installed, no Tailscale): iroh replaces SSH, a Rust
-   gateway on the Mac, pairing v3. PH6–PH12 passed (December 18): the
+   gateway on the Mac, pairing v3. PH6–PH13 passed (December 18): the
    phone pairs and connects over iroh, the SSH side is gone,
-   `deploy/relay/` runs your own relay, and the Mac stays reachable (and
-   the phone says why when it isn't). PH13 (interruption checks) next. Which relay Noon runs by
-   default waits on the user and blocks only a release; PH14 (TestFlight,
-   App Store) only at their word.
+   `deploy/relay/` runs your own relay, the Mac stays reachable (and the
+   phone says why when it isn't), and interruptions are checked. Left, all
+   the user's: which relay Noon runs by default (blocks only a release),
+   the hands-on, PH14 (TestFlight, App Store) only at their word.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -880,7 +903,12 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   (`scripts/build-noon-link-xcframework.sh`, then PHONE.md's commands; it
   uses n0's public relays until you choose), pair from a Debug build's
   Settings → iPhone, and go through the checklist's "Noon for iPhone" rows,
-  cellular included. Installing it on your phone is your word (PH1–PH5).
+  cellular included: since PH12–PH13 also Reaching this Mac, Keep this Mac
+  awake, the phone's words when the Mac sleeps, Noon quits or the network
+  goes, Wi-Fi to cellular mid-session and an office network. Installing it
+  on your phone is your word (PH1–PH5). Decision taken for you (say if it
+  should change): "Keep this Mac awake while it's plugged in" is on by
+  default.
 - **A task's new files on the map (EM1), acceptance and three choices:**
   from Play, the checklist's "A task's new files (EM1)" row (an empty
   repository with a task adding files; a project with files and a task
@@ -1285,6 +1313,11 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **Interruption checks (PH13, December 18):** a direct path lost
+  mid-session falling back to the relay isn't checked automatically (both
+  ends on one Mac; it needs a firewall rule); the checks need a network
+  interface up; a phone killed without closing keeps a task's size until
+  the 30 s rule lets it go.
 - **Staying reachable (PH12, December 18):** a `bye` queued behind a busy
   terminal's output on a slow link can be lost as Noon quits (the phone
   then says the Mac isn't answering); "Keep this Mac awake" is checked on

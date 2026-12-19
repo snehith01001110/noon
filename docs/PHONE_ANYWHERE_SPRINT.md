@@ -8,6 +8,14 @@ application."
 
 ## Status
 
+- **PH13 passed** (December 18): `scripts/test_phone_link.sh
+  --interruptions` (the app tier) checks relay and gateway restarts, the
+  path moving from the relay to direct, a relay-only phone, two phones on
+  one task, and quiet phones and a quiet Mac. A direct path lost
+  mid-session is left to the checklist (it needs a firewall rule). One
+  fresh review: one major (the quiet-phone test's clock), repaired and
+  confirmed. Evidence: `build/PH13/`. PH6–PH13 are done; the relay
+  choice and PH14 are the user's.
 - **PH12 passed** (December 18): Settings → iPhone says whether the Mac is
   reachable from anywhere and keeps it awake while it's plugged in; the Mac
   says `bye` before it sleeps or quits and `back` when it wakes; the phone
@@ -408,3 +416,5 @@ Say if any should change.
     only, rate-limited and without guarantees. Fine for you and friends,
     not for the public launch.
 - **PH14, distribution**, when you want others to install it.
+- **"Keep this Mac awake while it's plugged in" on by default** (PH12),
+  taken for you: say if it should start off.
