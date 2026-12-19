@@ -1652,7 +1652,7 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   connects (its status line reads "Live, through the relay", or "Live" when
   a direct path was found), opens a terminal and types.
 - [ ] Wi-Fi to cellular mid-session (PH13): with a terminal open on the
-  phone, walk out of the Wi-Fi's range or turn Wi-Fi off. Within about 25
+  phone, walk out of the Wi-Fi's range or turn Wi-Fi off. Within about 30
   s it reads "Live" again (on its own, or after a reconnect that redraws
   the terminal on a clean screen), and typing still reaches the agent.
   Back on Wi-Fi, it stays live.

@@ -350,6 +350,7 @@ final class TestGateway: @unchecked Sendable {
     }
 
     var pid: Int32 { process.processIdentifier }
+    var isRunning: Bool { process.isRunning }
 
     func send(_ object: [String: Any]) {
         guard var line = try? JSONSerialization.data(withJSONObject: object) else { return }
@@ -359,7 +360,7 @@ final class TestGateway: @unchecked Sendable {
 
     func stop() {
         try? input.fileHandleForWriting.close()
-        process.waitUntilExit()
+        waitOrKill(process)
     }
 }
 
@@ -375,6 +376,9 @@ final class StandInMac: @unchecked Sendable {
     var opened: [(id: String, cols: Int)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
     var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
+    private var hellosStore = 0
+    /// How many connections said hello: one per connection the phone made.
+    var hellos: Int { lock.withLock { hellosStore } }
 
     init(path: String) { server = PhoneSocketServer(path: path) }
 
@@ -414,6 +418,7 @@ final class StandInMac: @unchecked Sendable {
         guard let message = PhoneMessage.decode(line) else { return }
         switch message {
         case .hello:
+            lock.withLock { hellosStore += 1 }
             connection.send(PhoneMessage.welcome(version: PhoneProtocol.version, mac: "Stand-in").encoded())
             connection.send(PhoneMessage.tasks([PhoneTask(id: "t1", title: "Task one", project: "p", computer: "This Mac",
                                                           agent: "Claude Code", status: "Needs input", waiting: true,
@@ -430,4 +435,12 @@ final class StandInMac: @unchecked Sendable {
         default: break
         }
     }
+}
+
+/// Waits for a test's child to exit, at most 10 s, then kills it: a wedged child never
+/// hangs the tier.
+func waitOrKill(_ process: Process) {
+    let deadline = Date().addingTimeInterval(10)
+    while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    if process.isRunning { kill(process.processIdentifier, SIGKILL); process.waitUntilExit() }
 }

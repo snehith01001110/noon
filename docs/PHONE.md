@@ -377,9 +377,11 @@ Or open the project in Xcode, choose your iPhone, and Run.
     working on the relay; a Mac frozen with SIGSTOP let go past the phone's
     silence limit and found again.
   - Not checked here: a direct path lost mid-session falling back to the
-    relay. Both ends share this Mac's loopback, and taking a path away
-    needs a firewall rule (root); the checklist's "Wi-Fi to cellular
-    mid-session" row covers it on a phone.
+    relay. Both ends are on this Mac, and taking a path away needs a
+    firewall rule (root); the checklist's "Wi-Fi to cellular mid-session"
+    row covers it on a phone. The direct path goes over the Mac's network
+    addresses, so these checks need a network interface up (as the
+    "can't be reached" ones already do).
 - `scripts/test_relay_kit.sh` (in `verify.sh fast`): `deploy/relay/relay.toml`
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes

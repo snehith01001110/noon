@@ -10,7 +10,7 @@ import NoonPhoneKit
 //
 // `--key` holds the phone's 32-byte key (made there if missing). `--pair` presents the
 // link's secret first, as a phone pairing does. It answers `relay` with `relay_heard`.
-// `--ping S` sends `ping` every S seconds once welcomed, as the app does every 10 s.
+// `--ping S` sends `ping` every S seconds from its hello on, as the app does every 10 s.
 // Exit status: 0 the Mac welcomed it; 1 it couldn't connect; 2 bad arguments; 3 the link
 // closed before a welcome.
 

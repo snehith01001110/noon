@@ -7,9 +7,10 @@ import XCTest
 /// into the stand-in Mac beside NoonClientTests. Run by
 /// `scripts/test_phone_link.sh --interruptions` (the app tier); skipped otherwise.
 ///
-/// Not here: a direct path lost mid-session falling back to the relay. On one Mac both
-/// ends share the loopback, and taking a path away needs a firewall rule (root); the
-/// checklist's "Wi-Fi to cellular mid-session" row covers it on a phone.
+/// Not here: a direct path lost mid-session falling back to the relay. Both ends are on
+/// this Mac, and taking a path away needs a firewall rule (root); the checklist's "Wi-Fi
+/// to cellular mid-session" row covers it on a phone. The direct path goes over the
+/// Mac's network addresses, so these need a network interface up.
 @MainActor final class NoonClientInterruptionTests: XCTestCase {
     private var folder: URL!
     private var mac: StandInMac!
@@ -33,7 +34,10 @@ import XCTest
     }
 
     override func tearDown() async throws {
-        if let gateway { kill(gateway.pid, SIGCONT); gateway.stop() }
+        if let gateway {
+            if gateway.isRunning { kill(gateway.pid, SIGCONT) }
+            gateway.stop()
+        }
         mac?.stop()
         relays?.close()
         if let folder { try? FileManager.default.removeItem(at: folder) }
@@ -64,9 +68,11 @@ import XCTest
     /// alone, and the open terminal starts again on a clean screen.
     func testAGatewayRestartIsRiddenOut() async throws {
         let client = makeClient()
-        client.pair(try openPairing())
+        let pairing = try openPairing()
+        client.pair(pairing)
         client.setActive(true)
         try await eventually(seconds: 20) { client.status == .connected }
+        XCTAssertEqual(client.pairing?.paired, true, "the code is spent: its key alone from now on")
         let screen = Screen()
         client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
         try await eventually { screen.text.contains("history") }
@@ -76,9 +82,12 @@ import XCTest
         try await eventually(seconds: 30) { client.status != .connected }
         gateway = try await startGateway()
         gateway.send(["type": "allow", "phones": [endpoint: "kit123"]])
+        // The same code open again: a phone that presented it again would pair anew.
+        gateway.send(["type": "pairing", "phone": "kit123", "secret": pairing.secret,
+                      "expires_ms": 600_000])
         try await eventually(seconds: 60) { client.status == .connected }
         try await eventually { screen.resets == 1 && screen.text.hasSuffix("history") }
-        XCTAssertTrue(gateway.paired.isEmpty, "not paired again")
+        XCTAssertTrue(gateway.paired.isEmpty, "in with its key alone, not paired again")
         client.setActive(false)
     }
 
@@ -95,7 +104,8 @@ import XCTest
         try await eventually(seconds: 30) { client.route == .direct }
         client.sendInput("t1", Data("direct\r".utf8))
         try await eventually { screen.text.contains("direct\r") }
-        XCTAssertEqual(screen.resets, 0, "the same connection throughout")
+        XCTAssertEqual(mac.hellos, 1, "the same connection throughout")
+        XCTAssertEqual(screen.resets, 0)
         client.setActive(false)
     }
 
@@ -215,7 +225,7 @@ final class LocalRelays: @unchecked Sendable {
 
     func close() {
         try? input.fileHandleForWriting.close()
-        process.waitUntilExit()
+        waitOrKill(process)
     }
 
     private func send(_ command: String) {

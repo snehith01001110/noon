@@ -80,16 +80,29 @@ import XCTest
         let lively = try startProbe(try openPairing("phone2"), ["--pair", "--open", "task-a", "--seconds", "60", "--ping", "1"],
                                     key: "phone2.key")
         try await eventually("both hold the size") { self.host.holds["task-a"] == 2 ? true : nil }
-        let limit = Duration.seconds(3)
+        // Pinging: the quiet one's last byte is at most a ping (1 s) before it stops.
+        try await Task.sleep(for: .seconds(1.5))
+        let limit = Duration.seconds(3), pingEvery = Duration.seconds(1)
         kill(quiet.processIdentifier, SIGSTOP)
         let stopped = ContinuousClock.now
-        var letGo: [String] = []
+        var letGo: [(phone: String, heard: ContinuousClock.Instant, at: ContinuousClock.Instant)] = []
         while letGo.isEmpty, stopped.duration(to: .now) < .seconds(15) {
-            for relay in hub.relays.values where relay.letGoIfQuiet(after: limit) { letGo.append(relay.phoneID) }
+            let now = ContinuousClock.now
+            for relay in hub.relays.values {
+                let heard = relay.lastHeard
+                if relay.letGoIfQuiet(after: limit, now: now) { letGo.append((relay.phoneID, heard, now)) }
+            }
             try await Task.sleep(for: .milliseconds(250))
         }
-        XCTAssertEqual(letGo, ["phone1"], "only the phone that went quiet")
-        XCTAssertGreaterThan(stopped.duration(to: .now), limit, "not before the limit")
+        XCTAssertEqual(letGo.map(\.phone), ["phone1"], "only the phone that went quiet")
+        // The limit counts from the phone's last byte, which came at most a ping before
+        // the SIGSTOP (plus the trip): never let go before the limit, nor long after.
+        if let first = letGo.first {
+            XCTAssertGreaterThan(first.heard.duration(to: first.at), limit, "not before the limit")
+            XCTAssertGreaterThan(stopped.duration(to: first.at), limit - pingEvery - .milliseconds(500),
+                                 "not counted from before it went quiet")
+            XCTAssertLessThan(stopped.duration(to: first.at), limit + .seconds(2), "not long after the limit")
+        }
         try await eventually("its hold given back") { self.host.holds["task-a"] == 1 ? true : nil }
         // The one that pings stays, past the limit again.
         try await Task.sleep(for: .seconds(4))
