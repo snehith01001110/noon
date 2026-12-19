@@ -62,6 +62,8 @@ public final class NoonClient {
         self.store = store
         self.relayRoot = relayRoot
         self.networkAvailable = networkAvailable
+        // Watch the network from the start, so the first failure already knows it.
+        _ = NetworkPath.shared
         self.connectTimeout = connectTimeout
         let saved = store.load()
         pairing = saved
@@ -287,6 +289,9 @@ public final class NoonClient {
         case let .bye(reason):
             // Said while the Mac can still be heard; shown once it can't.
             bye = (reason, Date())
+        case .back:
+            // The Mac woke with this link up: the sleep it announced is over.
+            bye = nil
         default:
             break
         }

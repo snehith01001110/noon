@@ -145,6 +145,20 @@ import XCTest
         client.setActive(false)
     }
 
+    func testASleepTheLinkSurvivedIsForgotten() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root, connectTimeout: .seconds(3))
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        mac.bye(.sleep)
+        mac.back()  // a short sleep: awake again before the link dropped
+        try await Task.sleep(for: .milliseconds(300))
+        gateway.stop()  // later, the Mac lost its network
+        try await eventually(seconds: 30) { self.offline(client)?.contains("isn’t answering") == true }
+        XCTAssertFalse(offline(client)?.contains("went to sleep") == true)
+        client.setActive(false)
+    }
+
     func testNoonQuittingIsSaid() async throws {
         let client = NoonClient(store: MemoryPairingStore(), relayRoot: root, connectTimeout: .seconds(3))
         client.pair(try openPairing())
@@ -382,6 +396,11 @@ private final class StandInMac: @unchecked Sendable {
     func bye(_ reason: PhoneByeReason) {
         let all = lock.withLock { connections }
         for connection in all { connection.send(PhoneMessage.bye(reason: reason).encoded()) }
+    }
+
+    func back() {
+        let all = lock.withLock { connections }
+        for connection in all { connection.send(PhoneMessage.back.encoded()) }
     }
 
     private func receive(_ line: Data, on connection: PhoneSocketConnection) {

@@ -12,7 +12,7 @@ final class PhoneProtocolTests: XCTestCase {
             .welcome(version: 1, mac: "Studio"), .tasks([task]), .output(id: "a", data: Data("héllo\r\n".utf8)),
             .ended(id: "a", message: nil), .ended(id: "a", message: "gone"), .error(message: "no"), .ping,
             .relay(url: "https://r.example/"), .relayHeard(url: "https://r.example/"), .pair(secret: "c2VjcmV0"), .paired,
-            .bye(reason: .sleep), .bye(reason: .quit),
+            .bye(reason: .sleep), .bye(reason: .quit), .back,
         ]
         for message in messages {
             let line = message.encoded()
@@ -344,11 +344,15 @@ private final class Outbox: @unchecked Sendable {
         relay.bye(.sleep)
         XCTAssertEqual(outbox.messages.last, .bye(reason: .sleep))
         XCTAssertFalse(outbox.closed, "the link drops when the Mac sleeps, not before")
+        relay.back()
+        XCTAssertEqual(outbox.messages.last, .back, "awake again with the link up")
         relay.bye(.quit)
         XCTAssertEqual(outbox.messages.last, .bye(reason: .quit))
         XCTAssertTrue(outbox.closed)
         relay.bye(.quit)
         XCTAssertEqual(outbox.messages.filter { $0 == .bye(reason: .quit) }.count, 1, "once")
+        relay.back(); relay.refuse("again")
+        XCTAssertEqual(outbox.messages.last, .bye(reason: .quit), "nothing after the connection ended")
     }
 
     func testAnOlderPhoneIsToldToUpdateItself() {

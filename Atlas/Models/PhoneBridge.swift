@@ -65,6 +65,9 @@ final class PhoneBridge: ObservableObject {
     private var ticks = 0
     private let keepAwake = PhoneKeepAwake(wanted: PhoneKeepAwake.savedWanted())
     private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    /// What Settings last showed of "waiting for power", to redraw it when that changes.
+    private var shownWaitingForPower = false
 
     init(store: AtlasStore, dataDirectory: URL?, sshKeysFile: URL = PhoneSSHCleanup.defaultFile()) {
         self.store = store; self.dataDirectory = dataDirectory; self.sshKeysFile = sshKeysFile
@@ -114,6 +117,11 @@ final class PhoneBridge: ObservableObject {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.relays.values.forEach { $0.bye(.sleep) } }
         }
+        // Awake again: a phone whose link survived the sleep forgets that `bye`.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.relays.values.forEach { $0.back() } }
+        }
     }
 
     /// Noon is quitting: each connected phone hears `bye` first (its socket closes once
@@ -122,8 +130,10 @@ final class PhoneBridge: ObservableObject {
         for relay in relays.values { relay.bye(.quit) }
         for connection in connections.values { connection.closeAfterSending() }
         keepAwake.stop()
-        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
-        sleepObserver = nil
+        for observer in [sleepObserver, wakeObserver].compactMap({ $0 }) {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        sleepObserver = nil; wakeObserver = nil
         link?.stop()
         for server in servers.values { server.stop() }
         servers = [:]
@@ -237,7 +247,13 @@ final class PhoneBridge: ObservableObject {
             if ticks % 10 == 0 { relay.ping() }
         }
         // Plugged in or unplugged since the last look.
-        if ticks % 10 == 0 { keepAwake.update() }
+        if ticks % 10 == 0 {
+            keepAwake.update()
+            if keepAwake.waitingForPower != shownWaitingForPower {
+                shownWaitingForPower = keepAwake.waitingForPower
+                objectWillChange.send()
+            }
+        }
     }
 
     // MARK: This Mac

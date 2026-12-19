@@ -194,10 +194,10 @@ change the Mac counted survives the app being closed.
 
 **On the Mac**, Settings → iPhone's "Reaching this Mac" section says
 whether a phone can reach it from anywhere: "Reachable from anywhere
-through <relay>" while the gateway is connected to its relay, "Only on this
-Mac's network: <relay> can't be reached" when it isn't (a phone on the same
-network may still connect directly), and which relay will be chosen before
-the first pairing.
+through <relay>" while the gateway is connected to its relay, "Not
+reachable from other networks: <relay> can't be reached" when it isn't (a
+phone on the same network may still connect directly to the addresses in
+its code), and which relay will be chosen before the first pairing.
 
 **Keep this Mac awake while it's plugged in** (on by default; the
 `phoneKeepAwake` default): while an iPhone is paired and the Mac runs on
@@ -210,7 +210,11 @@ assertion is given back, and the setting's note says it waits for power.
 **Before the Mac goes away**, Noon tells each connected phone why: `bye`
 with `sleep` when macOS announces sleep, `quit` when Noon closes (the
 connection then closes once the line is written, or after 2 s). The gateway
-waits for those last lines (above).
+waits 150 ms for the app's sockets to end, then up to 1 s for phones to
+read what they carried (above), so a `bye` queued behind a busy terminal's
+output on a slow link can be lost; the phone then says the Mac isn't
+answering. When the Mac wakes with a phone's link still up (a short sleep),
+it sends `back`, and the phone forgets the `bye`.
 
 **On the phone**, when it can't reach the Mac it says which of these it
 knows:
@@ -218,7 +222,7 @@ knows:
 1. "This iPhone isn't connected to the internet." (no network path,
    `NWPathMonitor`);
 2. "<Mac> went to sleep at 14:02." or "Noon was closed on <Mac> at 14:02."
-   (the last `bye`, until the next `welcome`);
+   (the last `bye`, until `back` or the next `welcome`);
 3. "Can't reach the relay <relay>." (after a failed dial, the phone's own
    endpoint couldn't reach the relay either: `noon_link_relay_connected`);
 4. "<Mac> isn't answering. It may be asleep or offline, or Noon may be
@@ -260,6 +264,7 @@ login shell's greeting, for example).
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
 | Mac | `relay` | `url` | PH8: the relay changed. The phone dials it from now on, and answers `relay_heard`. |
 | Mac | `bye` | `reason` | PH12: the Mac is going away, `sleep` (it's about to sleep) or `quit` (Noon is closing; the connection ends after it). The phone keeps the reason and its time, and shows them once it can't reach the Mac. An unknown reason is ignored. |
+| Mac | `back` | | PH12: the Mac woke with this connection still up; the phone forgets the `bye` before it. |
 
 A task in the list carries `id`, `title` (`SessionRecord.headline`),
 `project`, `computer` ("This Mac" or the host's name), `agent`, `status`

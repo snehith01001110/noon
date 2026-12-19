@@ -81,7 +81,7 @@ struct PhoneSettings: View {
         let name = relayName(relay)
         switch reached {
         case true?: return "Reachable from anywhere through \(name)"
-        case false?: return "Only on this Mac’s network: \(name) can’t be reached"
+        case false?: return "Not reachable from other networks: \(name) can’t be reached"
         case nil: return relay == nil ? "Relay chosen when you pair" : "Relay \(name)"
         }
     }

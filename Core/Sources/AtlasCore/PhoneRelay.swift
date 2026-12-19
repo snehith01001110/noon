@@ -127,6 +127,9 @@ public protocol PhoneTerminalLink: Sendable {
         if reason == .quit { stop(); close() }
     }
 
+    /// The Mac woke and this connection survived it: the `bye(.sleep)` before is void.
+    public func back() { if greeted && !stopped { send(PhoneMessage.back.encoded()) } }
+
     /// The connection closed: stop relaying and give back every held size.
     public func stop() {
         guard !stopped else { return }
@@ -137,6 +140,8 @@ public protocol PhoneTerminalLink: Sendable {
 
     /// Ends this connection with a message the phone shows.
     public func refuse(_ message: String) {
+        // Refused once is enough: the connection may take up to 2 s to close.
+        guard !stopped else { return }
         send(PhoneMessage.error(message: message).encoded())
         stop()
         close()

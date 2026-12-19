@@ -9,6 +9,24 @@ map tickets.
 
 ## Open follow-ups
 
+- From PH12's review (December 18), staying reachable:
+  - the keep-awake power check rides the phone sockets' 1 s timer: with no
+    socket served (a server that failed to start) an assertion taken at
+    start isn't given back on battery, and a default-mode timer pauses in
+    menus and modal loops (`IOPSNotificationCreateRunLoopSource` would be
+    exact);
+  - `PhoneKeepAwake` has no stopped state: a tick or a gateway `paired`
+    event after `PhoneBridge.stop()` could take the assertion again (only
+    where Noon keeps running after shutdown, as erasing its data does when
+    the runtime didn't stop);
+  - the gateway gives the app's sockets 150 ms to end on quit, so a `bye`
+    queued behind a busy terminal's output can be lost, and its exit can
+    take 0.15 + 1 + 2 s, past `PhoneGateway.stop()`'s 3 s before
+    `terminate()`;
+  - `PhoneBridge.accept`'s `onLine` and `onClose` capture their connection
+    strongly (a cycle, pre-existing), so the app's connections are never
+    freed; harmless today.
+
 - From PH11's review (December 18), the relay kit's minors:
   - `scripts/test_relay_kit.sh` joins `verify.sh fast`, so the hosted gate
     builds iroh-relay cold (about 30 s on this Mac) and waits up to 15 s for

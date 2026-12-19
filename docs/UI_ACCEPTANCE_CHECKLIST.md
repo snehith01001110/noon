@@ -1637,8 +1637,8 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   paired. Scanning it in Noon's own scanner pairs too.
 - [ ] Settings → iPhone → Reaching this Mac reads "Reachable from anywhere
   through <relay>". With the Mac's Wi-Fi blocked from the internet (or the
-  relay set to an address that doesn't answer), it reads "Only on this
-  Mac's network: <relay> can't be reached" within a minute.
+  relay set to an address that doesn't answer), it reads "Not reachable
+  from other networks: <relay> can't be reached" within a minute.
 - [ ] Close a code's sheet without scanning, then scan the code: the phone is
   refused, and no phone is added.
 - [ ] On the Mac's Wi-Fi, the task list matches the Agents list and updates
@@ -1660,7 +1660,9 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   the phone says "Noon was closed on <Mac> at <time>", and keeps saying it
   while it retries. Reopen Noon: it reconnects.
 - [ ] Choose Apple menu → Sleep with the phone connected: the phone says
-  "<Mac> went to sleep at <time>". Wake the Mac: it reconnects.
+  "<Mac> went to sleep at <time>". Wake the Mac: it reconnects. Sleep it
+  again for only a few seconds: the phone stays connected, and quitting
+  Noon afterwards reads "Noon was closed…", not the old sleep.
 - [ ] Pull the Mac's network (Wi-Fi off, cable out) with the phone on
   cellular: the phone says "<Mac> isn't answering…". Turn on Airplane Mode
   on the phone: it says "This iPhone isn't connected to the internet."

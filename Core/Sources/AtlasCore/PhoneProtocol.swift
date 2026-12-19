@@ -79,6 +79,9 @@ public enum PhoneMessage: Equatable, Sendable {
     /// does), or Noon is quitting (the Mac closes the link after it). The phone says so
     /// while it can't reach the Mac, rather than guessing.
     case bye(reason: PhoneByeReason)
+    /// PH12 (its review): the Mac woke with the link still up (a short sleep, or one
+    /// that didn't happen): an earlier `bye` no longer says why it can't be reached.
+    case back
 
     private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason }
 
@@ -105,6 +108,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .pair(secret): object = ["type": "pair", "secret": secret]
         case .paired: object = ["type": "paired"]
         case let .bye(reason): object = ["type": "bye", "reason": reason.rawValue]
+        case .back: object = ["type": "back"]
         }
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         line.append(0x0a)
@@ -148,6 +152,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case "relay_heard": return string(.url).map { .relayHeard(url: $0) }
         case "pair": return string(.secret).map { .pair(secret: $0) }
         case "paired": return .paired
+        case "back": return .back
         case "bye": return string(.reason).flatMap(PhoneByeReason.init(rawValue:)).map { .bye(reason: $0) }
         default: return nil
         }
