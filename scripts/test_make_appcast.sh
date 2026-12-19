@@ -21,10 +21,10 @@ bin=""
 if [[ ${#sparkle_args[@]} -gt 0 ]]; then bin="${sparkle_args[1]}"; else
   for candidate in "$REPO"/build/*/SourcePackages/artifacts/sparkle/Sparkle/bin "$REPO"/build/*/*/SourcePackages/artifacts/sparkle/Sparkle/bin \
                    "$HOME"/Library/Developer/Xcode/DerivedData/*/SourcePackages/artifacts/sparkle/Sparkle/bin; do
-    [[ -x "$candidate/generate_appcast" && "$(head -1 "$candidate/../CHANGELOG" 2>/dev/null)" == "# 2.9.2" ]] && { bin="$candidate"; break; }
+    [[ -x "$candidate/generate_appcast" && "$(head -1 "$candidate/../CHANGELOG" 2>/dev/null)" == "# 2.9.5" ]] && { bin="$candidate"; break; }
   done
 fi
-[[ -n "$bin" ]] || { echo "FAIL: Sparkle 2.9.2's tools weren't found; build Noon once"; exit 1; }
+[[ -n "$bin" ]] || { echo "FAIL: Sparkle 2.9.5's tools weren't found; build Noon once"; exit 1; }
 framework="$bin/../Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 
 public_key="$(xcrun swift "$ED25519" new-test-key "$root/test-ed25519.key")" || { echo "FAIL: no test key"; exit 1; }

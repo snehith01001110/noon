@@ -317,7 +317,7 @@ texts are printed once, with every component that uses them.
 | smallvec | 1.16.2 | MIT OR Apache-2.0 |
 | smallvec | 1.16.6 | MIT OR Apache-2.0 |
 | socket2 | 0.6.7 | MIT OR Apache-2.0 |
-| Sparkle | 2.9.2 | MIT (with the notices in its license file) |
+| Sparkle | 2.9.5 | MIT (with the notices in its license file) |
 | spez | 0.1.2 | BSD-2-Clause |
 | spin | 0.10.1 | MIT |
 | spki | 0.8.1 | Apache-2.0 OR MIT |
@@ -2974,7 +2974,7 @@ the following restrictions:
 
 ### LICENSE
 
-Used by: Sparkle 2.9.2.
+Used by: Sparkle 2.9.5.
 
 ```text
 Copyright (c) 2006-2013 Andy Matuschak.

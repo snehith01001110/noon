@@ -15,14 +15,24 @@ files on the map.
 **Your agents on your iPhone**
 - **Settings → iPhone pairs an iPhone** with a QR code. A paired phone
   lists your tasks live, opens a task's terminal live and types to its
-  agent, the way tmux over SSH does. While the phone has a task open, the
-  task's terminal takes the phone's size; leaving it gives back the Mac's.
-- **It goes over SSH to this Mac,** with Remote Login on (System Settings →
-  General → Sharing); away from home, use Tailscale on both. Noon opens no
-  network port and nothing goes through a server of Noon's. The phone's
-  key can only reach Noon: Noon adds one line for it to
-  `~/.ssh/authorized_keys`, and Remove takes it out. The code works once;
-  the phone then makes its own key.
+  agent. While the phone has a task open, the task's terminal takes the
+  phone's size; leaving it gives back the Mac's.
+- **It works from any network, with nothing else to install** on either
+  device: no Remote Login, no SSH, no VPN. The phone connects to the Mac
+  directly when it can (the same Wi-Fi, for example), otherwise through a
+  relay. The connection is encrypted end to end, so the relay can't read
+  what passes, but it sees both devices' IP addresses. Noon's default relay
+  is, for now, the nearest of n0's public relays (n0 makes iroh, the
+  networking library Noon uses), which are meant for testing;
+  Settings → iPhone → Change… takes your own (`deploy/relay/` in the source
+  has what you need to run one).
+- **The code works once,** for 10 minutes, and carries no key: the phone
+  makes its own. Remove disconnects a phone until it pairs again.
+- **Keep this Mac awake while it's plugged in** (on while an iPhone is
+  paired; turn it off in Settings → iPhone) keeps a Mac on power
+  reachable; closing the lid or choosing Sleep still sleeps it. When the
+  phone can't connect, it says why: no internet, the Mac asleep or Noon
+  closed (and since when), the relay out of reach, or the Mac not answering.
 - **Noon for iPhone isn't on the App Store or TestFlight yet.** Build it
   from the source (`noon-phone/` in the repository; Noon Help, "Noon for
   iPhone").
@@ -36,6 +46,10 @@ files on the map.
 - **Noon is open source under the Apache License 2.0,** at
   [github.com/snehith01001110/noon](https://github.com/snehith01001110/noon).
   About Noon and Help's Terms say so.
+
+**Updates**
+- **Noon's updater is now Sparkle 2.9.5,** which fixes how an update's
+  file differences are applied when they hold a symbolic link.
 
 ## 0.5.1 release notes
 
