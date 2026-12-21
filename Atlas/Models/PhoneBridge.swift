@@ -57,7 +57,12 @@ final class PhoneBridge: ObservableObject {
     private let dataDirectory: URL?
     private let sshKeysFile: URL
     private var link: PhoneLinkController?
-    private var linkChanges: AnyCancellable?
+    /// What Settings → iPhone observes for the pairing state: the controller itself,
+    /// never its changes forwarded through the bridge (test_store_idle.sh); an inert
+    /// stand-in, never started, when this Mac has none (no data folder).
+    var observedLink: PhoneLinkController { link ?? noLink }
+    private lazy var noLink = PhoneLinkController(
+        configuration: .init(dataDirectory: FileManager.default.temporaryDirectory, executable: nil), book: PhoneLinkBook())
     private var servers: [String: PhoneSocketServer] = [:]
     private var relays: [Int: PhoneRelay] = [:]
     private var connections: [Int: PhoneSocketConnection] = [:]
@@ -81,7 +86,6 @@ final class PhoneBridge: ObservableObject {
 
     private func adopt(_ link: PhoneLinkController) {
         self.link = link
-        linkChanges = link.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         link.connectedPhones = { [weak self] in self?.connectedPhones ?? [] }
         link.tellRelay = { [weak self] phones, relay in
             guard let self else { return }

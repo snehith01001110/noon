@@ -9,8 +9,12 @@ import SwiftUI
 /// awake on power. Nothing to turn on in macOS and nothing else to install.
 struct PhoneSettings: View {
     @ObservedObject var bridge: PhoneBridge
+    /// The pairing state the bridge reads, observed here (a model never forwards another's).
+    @ObservedObject private var link: PhoneLinkController
     @State private var showingPair = false
     @State private var showingRelay = false
+
+    init(bridge: PhoneBridge) { self.bridge = bridge; link = bridge.observedLink }
 
     var body: some View {
         SettingsForm {
@@ -102,8 +106,11 @@ struct PhoneSettings: View {
 /// Settings → iPhone → Reaching this Mac → Change…: the user's own relay, or Noon's default.
 struct PhoneRelaySheet: View {
     @ObservedObject var bridge: PhoneBridge
+    @ObservedObject private var link: PhoneLinkController
     let done: () -> Void
     @State private var address = ""
+
+    init(bridge: PhoneBridge, done: @escaping () -> Void) { self.bridge = bridge; link = bridge.observedLink; self.done = done }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
@@ -146,7 +153,10 @@ struct PhoneRelaySheet: View {
 /// The QR code the iPhone's camera scans, until that phone connects.
 struct PhonePairSheet: View {
     @ObservedObject var bridge: PhoneBridge
+    @ObservedObject private var link: PhoneLinkController
     let done: () -> Void
+
+    init(bridge: PhoneBridge, done: @escaping () -> Void) { self.bridge = bridge; link = bridge.observedLink; self.done = done }
 
     var body: some View {
         VStack(spacing: AtlasTheme.Space.xl) {
