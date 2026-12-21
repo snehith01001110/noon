@@ -218,7 +218,7 @@ below pass. No readiness percentage or date.
     relay), each repaired and confirmed.
   - Opus 5.5 (untagged). Evidence: `build/PH6/`.
 
-- **Noon 0.6.0 / build 11 / RC24, in progress** (the user's word,
+- **Noon 0.6.0 / build 11 / RC25, in progress** (the user's word,
   December 19: "ok new release please"; they confirmed 0.6.0 build 11, n0's
   public relays as the iPhone's default relay for now, and the iPhone in
   the release notes only, not the site). Prep `72693156`, repairs
@@ -246,10 +246,19 @@ below pass. No readiness percentage or date.
     `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID`, use `caffeinate -i` and
     4 suites at a time (`ATLAS_SUITE_JOBS=4`), and need the Mac on power
     with the lid open.
-  - **Next:** freeze RC24 from `main`; `candidate.sh --rc 24` (the 20
-    older runtimes from RC23); the full regression and the Linux tier; the
-    soak; notarize, appcast, publish v0.6.0 as the latest in
-    noon-releases, the site and the tap. Opus 5.5 (untagged).
+  - **RC24** (`8eadfd12`, `build/RC24/`) isn't shipped: its candidate
+    exit 0, but the regression's `test_store_hosts.sh` failed: its
+    stand-in runtime answered a terminal's `session.output` poll with
+    `{}`, which the store reported as a runtime error (2 of 5 alone, 5 of
+    6 instrumented; a test fixture gap, the app unchanged). Fixed in
+    `2929fb97` (an empty output page, as a runtime answers; 10 of 10). One
+    fresh review: no blockers or majors; minors to FOLLOW_UPS.md. The rest
+    of the app tier after it passed on RC24's source (25 steps, exit 0,
+    `build/RC24/app-tail/`).
+  - **Next:** freeze RC25 from `main`; `candidate.sh --rc 25`; the full
+    regression, the Linux tier, the soak, one at a time; notarize,
+    appcast, publish v0.6.0 as the latest in noon-releases, the site and
+    the tap. Opus 5.5 (untagged).
 
 - **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
   [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,

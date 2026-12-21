@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From the test_store_hosts fixture fix's review (December 21): with its
+  terminals now polling (an empty page instead of a failed first poll),
+  the check that input sent while a host is disconnected reports an error
+  (`test_store_hosts.swift:231`) can be satisfied by the disconnected
+  host's terminal poll instead; it can't fail falsely, but it proves less.
+  Dispose of that terminal before the check, or check the error's text.
 - From RC23's regression runs (December 19–21):
   - The runtime's login-shell environment read inherits the terminal
     running the tests: under Apple Terminal (`TERM_PROGRAM`),
