@@ -59,7 +59,8 @@ final class PhoneBridge: ObservableObject {
     private var link: PhoneLinkController?
     /// What Settings → iPhone observes for the pairing state: the controller itself,
     /// never its changes forwarded through the bridge (test_store_idle.sh); an inert
-    /// stand-in, never started, when this Mac has none (no data folder).
+    /// stand-in, never started, when this Mac has none (no data folder). For observing
+    /// only: act through the bridge's own methods, never on what this returns.
     var observedLink: PhoneLinkController { link ?? noLink }
     private lazy var noLink = PhoneLinkController(
         configuration: .init(dataDirectory: FileManager.default.temporaryDirectory, executable: nil), book: PhoneLinkBook())
