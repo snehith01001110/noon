@@ -218,27 +218,38 @@ below pass. No readiness percentage or date.
     relay), each repaired and confirmed.
   - Opus 5.5 (untagged). Evidence: `build/PH6/`.
 
-- **Noon 0.6.0 / build 11 / RC23, in progress** (the user's word,
+- **Noon 0.6.0 / build 11 / RC24, in progress** (the user's word,
   December 19: "ok new release please"; they confirmed 0.6.0 build 11, n0's
   public relays as the iPhone's default relay for now, and the iPhone in
   the release notes only, not the site). Prep `72693156`, repairs
   `ac697de7`: Sparkle 2.9.2 → 2.9.6 (Dependabot alert #1, a binary-diff
-  symlink overwrite fixed in 2.9.5; 2.9.6 adds installer hardening; same
-  artifact layout and license; notices regenerated); the 0.6.0 notes in
-  RELEASE_USER_GUIDE.md describe the iroh connection (what the relay sees,
-  port mapping, your own relay, Keep this Mac awake), and Help and
-  PHONE.md now say the gateway asks the router for a port. Checks exit 0:
-  a private Debug build (Sparkle 2.9.6), `test_make_appcast.sh`,
-  `generate-notices --check`, `verify.sh static` (`build/Rel060/`). One
-  fresh review: one major (the notes made the relay a fallback that sees
-  only IP addresses), repaired and confirmed, with three smaller points
-  taken; Sparkle 2.10 to FOLLOW_UPS.md. **Next:** freeze RC23 from `main`
-  in `~/Developer/atlas-rc23`; `candidate.sh --rc 23` (20 older runtimes
-  copied from RC22); the full regression beside the Linux tier (RC22's
-  conditions); the soak; then notarize, appcast, publish v0.6.0 as the
-  latest in noon-releases, the site and the tap. RC22 (`4f18d5d0`, SSH-era
-  iPhone notes, Sparkle 2.9.2) is superseded; its worktree is removed and
-  its logs are in `build/RC22/`. Opus 5.5 (untagged).
+  symlink overwrite fixed in 2.9.5; 2.9.6 adds installer hardening); the
+  0.6.0 notes describe the iroh connection (what the relay sees, port
+  mapping, your own relay, Keep this Mac awake); Help and PHONE.md say the
+  gateway asks the router for a port. One fresh review: one major (the
+  relay as a fallback seeing only IP addresses), repaired and confirmed.
+  - **RC23** (`2c8c6630`, `build/RC23/`) isn't shipped: the candidate,
+    upgrade probe from 20 runtimes, embedded checks and the Linux tier
+    (Debian 12, 404 s) exit 0, but its sixth regression run reached the
+    app tier's `test_store_idle.sh`, which refuses a model forwarding
+    another's changes: PhoneBridge forwarded PhoneLinkController's since
+    PH8. Fixed in `08b19e6d` (Settings → iPhone and its sheets observe the
+    controller; the bridge's `observedLink`, an inert stand-in without a
+    data folder), `3726e9c4` (a comment). Checks exit 0: a private Debug
+    build, `test_store_idle.sh`, `check_store_observers.py`, the six
+    iPhone renders, `verify.sh static` (`build/PhoneObserve/`). One fresh
+    review: no blockers or majors; its two minors taken.
+  - RC23's other runs: two load flakes in unchanged tests (each passes
+    alone, 5 of 5), two runs void with the lid closed on battery, one
+    failure from this session's Apple Terminal variables reaching a test's
+    login shell (FOLLOW_UPS.md). Release runs now unset `TERM_PROGRAM`,
+    `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID`, use `caffeinate -i` and
+    4 suites at a time (`ATLAS_SUITE_JOBS=4`), and need the Mac on power
+    with the lid open.
+  - **Next:** freeze RC24 from `main`; `candidate.sh --rc 24` (the 20
+    older runtimes from RC23); the full regression and the Linux tier; the
+    soak; notarize, appcast, publish v0.6.0 as the latest in
+    noon-releases, the site and the tap. Opus 5.5 (untagged).
 
 - **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
   [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,

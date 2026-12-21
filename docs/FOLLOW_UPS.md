@@ -9,6 +9,26 @@ map tickets.
 
 ## Open follow-ups
 
+- From RC23's regression runs (December 19–21):
+  - The runtime's login-shell environment read inherits the terminal
+    running the tests: under Apple Terminal (`TERM_PROGRAM`),
+    `/etc/zshrc_Apple_Terminal` writes `~/.zsh_sessions` into a test's
+    temporary HOME while its tearDown deletes it
+    (`test_host_remove_data.py`, 3 of 10; 0 of 15 without the variables).
+    `test_runtime.Client` (or the suites) should drop `TERM_PROGRAM`,
+    `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID`.
+  - Core's `sshControlCommandsCancelAndTimeoutWithFullPipes` allows 3 s
+    and took 3.35 s beside the Linux tier (0.21 s alone).
+  - `test_workspace_cleanup_preview`'s
+    `test_shutdown_cancels_two_owned_preview_git_groups_and_retains_histories`:
+    once, with six suites at once, the restarted runtime's preview didn't
+    answer in 33 s and its shutdown took over 8 s (3 s alone, 5 of 5; the
+    runtime unchanged since 0.5.1). Look at it before the next release.
+  - `render_screens.sh`'s 10 s bar for a draw counts time asleep: a lid
+    closed mid-run reads as 266 s draws.
+  - The app tier's rules (`test_store_idle.sh`'s forwarding rule) run only
+    in the full regression, so PH8's forward reached a candidate: a ticket
+    that changes `Atlas/Models` should run `test_store_idle.sh`.
 - From the 0.6.0 prep's review (December 19): Sparkle 2.10.0 and 2.10.1
   are out; Noon took 2.9.6 (the 2.9 line's newest, with 2.9.5's security
   fix) rather than a minor release just before a candidate. Read 2.10's
