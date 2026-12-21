@@ -51,6 +51,8 @@ for line in sys.stdin:
         (Path(root)/(name+'-names')).write_text(json.dumps(q['params']['agents']))
         if name=='local':(Path(root)/'agent-identities-v1.json').write_text(json.dumps({'schemaVersion':1,'agents':q['params']['agents']}))
         result={'saved':True}
+    # A terminal's output poll (the shown task's): an empty page, as a runtime answers.
+    elif method=='session.output':result={'chunks':[],'retention_bytes':0,'truncated':False,'more':False}
     else:result={}
     if method=='snapshot' and (Path(root)/(identity+'-no-project')).exists():result['projects']=[]
     if method=='snapshot' and (Path(root)/(identity+'-needs-input')).exists():result['sessions'][0].update(attention=True,agent_state='input')
