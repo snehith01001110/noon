@@ -40,6 +40,11 @@ and contact them only when needed.
   other remotes (the tap, the site), publishing, launching or relaunching the production
   app or `build/Current`, stopping or interrupting a user session, and any
   operation in a real user repository.
+- **Never approve a release** (December 21): the Approve button on a Release run's
+  page is the user's own click. Agents hold the user's GitHub credentials, so never
+  approve or reject one through the API, or change the `release` environment's
+  reviewer. Starting `scripts/release/pipeline.py` needs the user's word for that
+  release; `--rehearsal` doesn't.
 - **Never approve, merge or land a contributor's work** (the user's rule,
   November 16): agents act with the user's GitHub credentials, so their
   approval or their push would count as the user's and skip `main`'s

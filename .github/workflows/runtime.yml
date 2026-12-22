@@ -1,14 +1,15 @@
 name: Release checks
-# The release's tests on GitHub's hosted runners (started by hand, or by the release
-# command): the fast tier, the runtime tier in parts, the app tier and the Linux tier,
+# The release's tests on GitHub's hosted runners (started by hand, or by
+# release.yml): the fast tier, the runtime tier in parts, the app tier and the Linux tier,
 # side by side. The `xcode-27` image has macOS 27 and the release Mac's Xcode.
 on:
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: release-checks-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow != 'Release' }}
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
   RUST: 1.94.1
@@ -44,7 +45,7 @@ jobs:
             runtime)
               cargo build --locked --manifest-path Runtime/Cargo.toml
               export ATLAS_TEST_TMPDIR="$PWD/build/test-fixtures"; mkdir -p "$ATLAS_TEST_TMPDIR"
-              python3 scripts/run_suites.py --part "$PART" ;;
+              python3 scripts/run_suites.py --jobs 2 --again --part "$PART" ;;
             app) scripts/verify.sh app ;;
           esac
       - uses: actions/upload-artifact@v4
@@ -63,7 +64,7 @@ jobs:
       matrix:
         part: [1/3, 2/3, 3/3]
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps: *mac
   app:
     name: App and Swift packages

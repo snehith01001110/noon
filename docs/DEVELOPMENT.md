@@ -225,8 +225,12 @@ after changing anything Noon tells an agent, and after an agent update.
 in a folder added with `--add-dir` and outside its working folders, start and
 resume (`build/XP0/<run>/`).
 
-The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
-don't have, so they run on a Mac before merging. Alone, each builds the
+The runtime and app tiers need Git 2.54 and Xcode 27. Run them on a Mac before
+merging; GitHub's `xcode-27` runners have both, and the Release checks workflow
+(`.github/workflows/runtime.yml`, by hand or as part of a release) runs every
+tier there, Linux included, side by side. Those runners have three cores, so it
+runs two suites at a time and a failed suite once more by itself
+(`run_suites.py --again`), naming it on the run's page. Alone, each tier builds the
 debug runtime first. During development, run the suites the change
 affects:
 

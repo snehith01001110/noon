@@ -1,0 +1,68 @@
+name: Release
+# One page for a release: the tests on GitHub's runners, what the release Mac does, the
+# maintainer's Approve, and the publishing. Started by scripts/release/pipeline.py on
+# that Mac, which runs its stages itself and reports each as a commit status. The jobs
+# named "Mac" only wait for those reports: no signing key, no secret and no runner of
+# that Mac is here. See docs/RELEASE_PACKAGING.md, "The pipeline".
+run-name: ${{ inputs.rehearsal && 'Rehearsal' || 'Release' }} ${{ inputs.version }} (RC${{ inputs.rc }})
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as 0.6.1
+        required: true
+      rc:
+        description: The candidate's number
+        required: true
+      rehearsal:
+        description: Go through every stage and publish nothing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  statuses: read
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/runtime.yml
+  mac:
+    name: Mac · ${{ matrix.title }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { stage: candidate, title: Build and sign }
+          - { stage: regression, title: Full regression }
+          - { stage: soak, title: Soak under load }
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps: &wait
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release/wait_for_mac.py
+          sparse-checkout-cone-mode: false
+      - name: What the Mac reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE: ${{ matrix.stage }}
+        run: python3 scripts/release/wait_for_mac.py "$STAGE"
+  approve:
+    name: Your approval
+    needs: [tests, mac]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - run: echo "Approved. The Mac publishes now."
+  publish:
+    name: Mac · ${{ matrix.title }}
+    needs: approve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { stage: notarize, title: Notarize with Apple }
+          - { stage: publish, title: Publish and verify the download }
+          - { stage: site, title: Website and Homebrew }
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps: *wait

@@ -9,12 +9,14 @@ load and runs by itself after the others, as it always did. A long unittest
 suite can be split into shards, and its latency tests taken out to run alone
 (read_suites).
 
-Usage: scripts/run_suites.py [--jobs N] [--logs DIR] [--only NAME,...] [--part I/N] [FILE]
+Usage: scripts/run_suites.py [--jobs N] [--logs DIR] [--only NAME,...] [--part I/N] [--again] [FILE]
 
 Each suite's output goes to DIR/<name>.log (default build/suites/); a failed
 suite's log is printed whole. Every suite runs even after a failure; the exit
 status is 1 when any failed. `--part 2/4` runs the second of four parts, which
-together are every suite once (GitHub's runners take one each). Durations are kept in build/suite-times.json and
+together are every suite once (GitHub's runners take one each). `--again` runs each
+suite that failed once more, by itself, and says which passed only then: for GitHub's
+three-core runners, never the release Mac's regression. Durations are kept in build/suite-times.json and
 the slowest suites start first next time.
 """
 import argparse
@@ -163,6 +165,7 @@ def main():
     parser.add_argument('--logs', default=str(ROOT / 'build' / 'suites'))
     parser.add_argument('--only', help='comma-separated suite names')
     parser.add_argument('--part', help='I/N: one of N parts that together run every suite once')
+    parser.add_argument('--again', action='store_true', help='run each failed suite once more, by itself')
     parser.add_argument('--times', default=str(TIMES), help='durations kept between runs')
     args = parser.parse_args()
 
@@ -211,6 +214,17 @@ def main():
                 thread.join(0.5)
         for suite in alone:
             runner.run(suite)
+        only_alone = []
+        if args.again:
+            first = [r['name'] for r in runner.results if r['code'] != 0]
+            for suite in [s for s in suites if s['name'] in first]:
+                (logs / f'{suite["name"]}.log').replace(logs / f'{suite["name"]}.first.log')
+                failure = next(r for r in runner.results if r['name'] == suite['name'])
+                runner.results.remove(failure)
+                print(f'run_suites: {suite["name"]} once more, by itself', flush=True)
+                runner.run(suite)
+                if any(r['name'] == suite['name'] and r['code'] == 0 for r in runner.results):
+                    only_alone.append(suite['name'])
     except KeyboardInterrupt:
         runner.stop()
         print('run_suites: interrupted', flush=True)
@@ -231,6 +245,12 @@ def main():
     print(f'run_suites: {len(runner.results)} suites in {time.monotonic() - started:.0f} s '
           f'({total:.0f} s of suite time); slowest: '
           + ', '.join(f'{r["name"]} {r["seconds"]:.0f} s' for r in slowest), flush=True)
+    if only_alone:
+        note = f'run_suites: passed only on a second run, by itself: {", ".join(only_alone)}'
+        print(note, flush=True)
+        if os.environ.get('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                summary.write(note + '\n')
     if failed:
         print(f'run_suites: FAILED: {", ".join(failed)}', flush=True)
         return 1

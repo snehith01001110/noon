@@ -22,8 +22,8 @@
 #            installed and attached through real OpenSSH and a disposable sshd
 #            (needs scripts/build-remote-runtime.sh's output; the sshd fixture
 #            needs Linux as root, so on a Mac it runs inside the linux tier).
-# The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
-# don't have; run them here before merging.
+# The runtime and app tiers need Git 2.54 and Xcode 27: GitHub's `xcode-27` runners
+# have them (.github/workflows/runtime.yml, "Release checks"); run them here before merging.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
@@ -109,6 +109,8 @@ if runs fast; then
   static_checks
   # OG4: scripts/land.sh on disposable repositories.
   bash scripts/test_land.sh
+  # The release command and its page, without GitHub, a build or a release.
+  python3 scripts/test_release_pipeline.py
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
