@@ -53,16 +53,19 @@ below pass. No readiness percentage or date.
       added). Not checked: a real iPhone.
       Opus 5.6 (untagged).
 
-- **Follow-ups cleared, four batches** (the user's word, December 22;
-  `02896f5f`, `0cb2145e`, `ead9c763`, `b3e8c6c1`): items no other running
-  task held; the rest stay in FOLLOW_UPS.md.
+- **Follow-ups cleared, five batches** (the user's word, December 22;
+  `02896f5f`, `0cb2145e`, `ead9c763`, `b3e8c6c1`,
+  `f10f0010`, repair `35c42d3a`): items no other running task held; the rest stay in FOLLOW_UPS.md.
   - Runtime: a task's watcher ends its Git with the task; signals are handled
     before the login shell starts; an ending host runtime admits no other
     client; skills and a worktree's `commondir` never wait on a FIFO, and an
     unreadable `.git` marks the skills cut; automatic freeing keeps a
     workspace when the running processes can't be listed; titles drop hidden
     text; a waiting task's bad request is refused when it's made.
-  - App: switching to an ended terminal can't evict it; resizing Settings no
+  - Maps: a source file that hangs its parser is noted and skipped, instead of
+    stopping every project's code graph (ARCHITECTURE.md, `stuck-parses-v1`).
+  - App: an activity record of an unknown kind is left out, not the whole page;
+    switching to an ended terminal can't evict it; resizing Settings no
     longer holds the map; Add Project over SSH passes on the "Project added"
     notice; an emoji's joiner stays in agents' notes.
   - Tools: `check_file_sizes.py` refuses a limit raised by hand; six tests
@@ -73,9 +76,13 @@ below pass. No readiness percentage or date.
     Terminal tests, `verify.sh static`, a private Debug build
     (`build/FollowUps2/`). Six suite cases timed out at a load of 66 and
     passed on rerun, on this runtime and the old one; after the last merge of
-    `main`, two more timed out in their set-up and passed on rerun.
-  - A fresh review of each: no blockers or majors; minors to FOLLOW_UPS.md. Not
-    checked: the live app. Opus 5.6 (untagged).
+    `main`, two more timed out in their set-up and passed on rerun. The
+    fifth batch: cargo test, Core's tests, eight affected suites and a private
+    Debug build; five code graph cases, before and after its change, hit the
+    Git timeout under load and passed on rerun (being looked into).
+  - A fresh review of each: one major (the fifth's: seven of the map's parses
+    weren't guarded), repaired and confirmed; minors to FOLLOW_UPS.md. Not
+    checked: the live app, the fifth batch on Linux. Opus 5.6 (untagged).
 
 - **The managed agents sprint is under way**
   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
