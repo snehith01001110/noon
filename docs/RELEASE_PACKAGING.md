@@ -81,7 +81,7 @@ scripts/release/iphone.py resume --build 2   # after a failure, on the same comm
 
 Its page is the "Release iPhone" workflow (`.github/workflows/iphone.yml`):
 **Tests** on GitHub's runners (the app and its terminal, pairing, lost
-connections); **Mac:** build and sign, beside them; **your approval**, the same
+connections, the released Mac app); **Mac:** build and sign, beside them; **your approval**, the same
 `release` environment; **Mac:** upload that very archive to TestFlight, with the
 Apple account signed in to Xcode. State and logs are in `build/iPhone<build>/`.
 Apple then processes the build, and App Store Connect may ask the user its

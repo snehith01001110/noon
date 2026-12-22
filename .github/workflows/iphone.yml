@@ -30,6 +30,7 @@ jobs:
           - { part: app, title: iPhone app and terminal }
           - { part: link, title: Pairing and connection }
           - { part: interruptions, title: Lost connections }
+          - { part: versions, title: The released Mac app }
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -37,6 +38,8 @@ jobs:
       RUST: 1.94.1
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # test_phone_versions.sh builds Noon 0.6.0's side from its commit
       - name: The tools
         run: |
           rustup toolchain install "$RUST" --profile minimal -t aarch64-apple-ios,aarch64-apple-ios-sim
@@ -58,6 +61,7 @@ jobs:
               swift test --package-path Core --filter Phone
               scripts/test_phone_link.sh ;;
             interruptions) scripts/test_phone_link.sh --interruptions ;;
+            versions) scripts/test_phone_versions.sh ;;
           esac
   mac:
     name: Mac · Build and sign

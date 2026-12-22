@@ -43,7 +43,7 @@ runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 mkdir -p build
 run_times=$(mktemp "${TMPDIR:-/tmp}/atlas-verify-times.XXXXXX")
 # ATLAS_VERIFY_KEEP_GOING=1 is for GitHub's three-core runners, never the release Mac: a
-# failed step or Rust test (scripts/cargo_test_again.py) runs once more, a failure
+# failed step, or Rust or Swift test (scripts/*_test_again.py), runs once more, a failure
 # doesn't stop the app tier, and mac_step's checks are left to the Mac. The run's page
 # names all three, and the exit status is 1 when a step failed twice.
 failed_steps=()
@@ -52,7 +52,9 @@ step() {
   local start=${SECONDS} code=0
   if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ] && [ "$(type -t "$1")" != function ]; then
     "$@" || code=$?
-    if [ "${code}" != 0 ]; then
+    if [ "${code}" != 0 ] && [[ "$*" == *swift_test_again.py* ]]; then
+      failed_steps+=("$*")  # its tests had their second run
+    elif [ "${code}" != 0 ]; then
       echo "verify: exit ${code}, once more: $*" >&2
       code=0
       "$@" || code=$?
@@ -118,6 +120,8 @@ if [ "${tier}" = static ]; then
   step static_checks
 fi
 
+swift_test=(swift test)
+if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then swift_test=(python3 scripts/swift_test_again.py); fi
 cargo_test() {
   if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then python3 scripts/cargo_test_again.py "$@"; else cargo test "$@"; fi
 }
@@ -183,7 +187,7 @@ if runs app; then
   step swift build -c release --package-path Helpers/AtlasLayout
   step swift test --package-path Helpers/AtlasLayout
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" \
-    ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" swift test --package-path Core ${ATLAS_VERIFY_KEEP_GOING:+--no-parallel}
+    ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" "${swift_test[@]}" --package-path Core ${ATLAS_VERIFY_KEEP_GOING:+--no-parallel}
   wait_modules() { wait "${modules_pid}" || true; }
   step wait_modules
   step env ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" \
@@ -252,7 +256,7 @@ if runs app; then
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_workspace_cleanup_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_file_search_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_terminal_panel_model.sh
-  step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Terminal
+  step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" "${swift_test[@]}" --package-path Terminal
 fi
 
 if [ ${#failed_steps[@]} -gt 0 ]; then

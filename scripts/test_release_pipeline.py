@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'scripts/release')]
 import cargo_test_again
 import iphone
 import pipeline
+import swift_test_again
 import wait_for_mac
 from pipeline import Stop
 
@@ -374,6 +375,23 @@ class PipelineTests(unittest.TestCase):
                            ('a doctest', one + 'test src/lib.rs - a (line 1) ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\nerror: 2 targets failed:\n'),
                            ('a build', 'error: could not compile\n')):
             self.assertIsNone(cargo_test_again.failed(text), name)
+
+    def test_only_named_swift_failures_run_again(self):
+        old = "Test Case '-[CoreTests.PushTests testOne]' failed (1.2 seconds).\n\t Executed 9 tests, with 2 tests skipped and 1 failure (0 unexpected) in 1 (1) seconds\n"
+        fine = '\t Executed 9 tests, with 0 failures (0 unexpected) in 1 (1) seconds\n'
+        new = '✘ Test two() failed after 82.9 seconds with 1 issue.\n✘ Test run with 7 tests in 1 suites failed after 9 seconds with 1 issue.\n'
+        good = '✔ Test run with 7 tests in 1 suites passed after 9 seconds.\n'
+        failed, passed = swift_test_again.failed, swift_test_again.passed
+        self.assertEqual(failed(old + good), [r'^CoreTests\.PushTests/testOne$'])
+        self.assertEqual(failed(fine + new), [r'\.two\('])
+        self.assertEqual(len(failed(old + new)), 2)
+        for name, text in (('a build', 'error: fatalError\n'), ('a crash', old + 'error: Exited with unexpected signal code 5\n'),
+                           ('cut off', old), ('a title', fine + new + '✘ Test "A title" failed after 1 seconds with 1 issue.\n'),
+                           ('one without a name', old + new.split('\n', 1)[1])):
+            self.assertIsNone(failed(text), name)
+        self.assertTrue(passed(0, fine))
+        self.assertFalse(passed(0, '\t Executed 0 tests, with 0 failures\n✔ Test run with 0 tests passed after 0.001 seconds.\n'))
+        self.assertFalse(passed(1, fine))
 
     def test_a_source_that_moved_builds_and_publishes_nothing(self):
         release = Pretend(self.folder, GitHub())
