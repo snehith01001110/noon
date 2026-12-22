@@ -240,6 +240,7 @@ class WholeMapProtocolTests(unittest.TestCase):
         self.assertTrue(all(0 <= s < len(files) and 0 <= t < len(files) for s, t, _, _ in reply['edges']))
         print(f'\nedges of one owner of {count} files ({3 * count} imports): {took:.2f}s', file=sys.stderr)
 
+    @runtime.left_to_the_mac("mapping 100,000 files has a 120 s limit of Noon's own")
     def test_a_large_repository_pages_under_six_mib(self):
         count = int(os.environ.get('WHOLE_MAP_SCALE', '100000'))
         self.client.call('project.remove', {'id': self.project})
