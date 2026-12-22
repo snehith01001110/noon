@@ -71,7 +71,8 @@ def raised(limits, earlier):
     """Records above what they were: `(path, limit, earlier limit)`. A file's
     move takes its limit along (`--rename`): a new path may have the limit of
     one that is gone."""
-    gone = sorted(limit for path, limit in earlier.items() if path not in limits)
+    gone = sorted(limit for path, limit in earlier.items()
+                  if path not in limits and not (ROOT / path).exists())
     found = []
     for path, limit in sorted(limits.items(), key=lambda item: item[1]):
         if path in earlier:

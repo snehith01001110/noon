@@ -224,9 +224,7 @@ map tickets.
   - PL13: a reconnect that reuses the same client object (or an address reused
     by ObjectIdentifier) doesn't re-send the unsaved list (the runtime then frees
     nothing: the safe side); a helper kept alive by running tasks keeps its old
-    setting until the app reconnects; a process scan that fails reports nobody
-    using the workspace; on Linux `comm` is cut to 15 characters, so
-    `tracker-miner-fs-3` isn't matched by name (it keeps the workspace).
+    setting until the app reconnects.
   - PL16: check_user_text's skip rules (`log.`, `print(`) can hide a visible
     line (one, mapped by AtlasIssue, found); its self-test has no sample for the
     name rule.
@@ -245,11 +243,7 @@ map tickets.
   - A timing test, LaunchTransportTests' aLaunchFailingAfterItsTimeoutIsReported,
     failed once under load and passed on rerun.
 - From PL6's review (November 16): each stored title adds an `events`
-  row (at most one every 2 s while titles change). From the November 23
-  review: tag characters and supplementary variation selectors stay
-  anywhere in a title (invisible text a model reads, quoted to other
-  agents; keep tags only inside a flag sequence if it matters); the soft
-  hyphen, U+FFF9–FFFB, U+1D173–1D17A and U+2800 aren't dropped.
+  row (at most one every 2 s while titles change).
 - From PL5's repair (November 23): Claude Code's options are refused by a
   list of the ones known to leave Noon's session or workspace; an
   allow-list would also hold against flags later releases add. The user's
