@@ -345,6 +345,8 @@ fn a_hostile_command_is_searched_in_time() {
         ("", "cat >$("),
         ("", "cat >("),
         ("", "cat &>$(a "),
+        ("", "xargs { "),
+        ("", "A=1 ./xargs if "),
         (settings.as_str(), "$(ls a.b) "),
         ("", "\""),
         ("", "'a.b "),

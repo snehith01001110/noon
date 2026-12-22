@@ -177,7 +177,8 @@ impl Command {
                         words,
                         ..Default::default()
                     };
-                    args[at] != "xargs" && runs.only_reads()
+                    let again = runs.program().is_some_and(|(name, _)| name == "xargs");
+                    !again && runs.only_reads()
                 })
             }
             name => READERS.contains(&name),
