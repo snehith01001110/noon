@@ -88,9 +88,14 @@ impl AdministrativeProof {
                 bail!("Original Git reference/index/configuration evidence changed; retained");
             }
         }
-        for directory in &self.operation_directories {
+        for (n, directory) in self.operation_directories.iter().enumerate() {
             check_cancelled()?;
-            operations(directory)?;
+            // The first is the task's own registration.
+            if n == 0 {
+                own_operations(directory)?;
+            } else {
+                operations(directory)?;
+            }
         }
         Ok(())
     }

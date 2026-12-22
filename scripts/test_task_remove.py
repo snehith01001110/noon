@@ -112,6 +112,13 @@ class TaskRemoveTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD'), head); self.git('fsck', '--no-progress')
         self.launch('true')
 
+    def test_who_it_messaged_goes_too(self):
+        s, other = self.ended('true'), self.ended('true'); self.client.close() if hasattr(self.client, 'close') else self.client.process.kill(); self.client.process.wait()
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db:
+            db.executemany('INSERT INTO agent_messages(sender,recipient,at) VALUES(?,?,1)', [(s['id'], other['id']), (other['id'], s['id'])]); db.commit()
+        self.client = runtime.Client(self.directory); self.client.call('hello')
+        self.discard(s); self.assert_no_trace(s)
+
     def test_commits_kept_elsewhere_are_not_counted_as_lost(self):
         s = self.ended('true'); self.work(s)
         self.git('update-ref', 'refs/remotes/origin/pushed', s['branch'])
@@ -140,7 +147,7 @@ class TaskRemoveTests(unittest.TestCase):
         emb = p / 'emb'; subprocess.run(['/usr/bin/git', 'init', '-q', str(emb)], check=True)
         subprocess.run(['/usr/bin/git', '-C', str(emb), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
         self.wgit(s, '-c', 'advice.addEmbeddedRepo=false', 'add', 'emb'); self.assertIsNone(self.look(s)['changed_files'])
-        self.wgit(s, 'rm', '-q', '--cached', 'emb'); subprocess.run(['/bin/rm', '-rf', str(emb)], check=True)
+        self.wgit(s, 'rm', '-qf', '--cached', 'emb'); subprocess.run(['/bin/rm', '-rf', str(emb)], check=True)
         self.assertEqual(self.look(s)['changed_files'], 0)
         # A submodule's repository is in the task's registration: unknown, and removable.
         library = self.root / 'library'; subprocess.run(['/usr/bin/git', 'init', '-q', str(library)], check=True)

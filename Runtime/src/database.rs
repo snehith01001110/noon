@@ -468,6 +468,7 @@ impl Database {
         }
         crate::presence::forget(tx, id)?;
         crate::outside::forget(tx, id)?;
+        crate::messages::forget(tx, id)?;
         for prefix in [
             "workspace_cleanup",
             "worktree_identity",
