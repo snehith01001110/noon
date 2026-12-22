@@ -6,15 +6,15 @@ import SwiftUI
 // WB1: the document area, off screen (no window is shown). The tab bar's layout, the
 // tabs' actions, which file reads run, kept contents, the hidden map, and saving.
 
-private struct FixtureFailure: Error, CustomStringConvertible {
+struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
 }
-private func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
+func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
     if try !value() { throw FixtureFailure(message: message) }
 }
-private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
-private func doc(_ path: String, _ root: FilesRoot = .session("s0")) -> WorkbenchDocument { .file(root, fileID: id(path)) }
+func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
+func doc(_ path: String, _ root: FilesRoot = .session("s0")) -> WorkbenchDocument { .file(root, fileID: id(path)) }
 private extension Optional {
     func unwrap(_ message: String) throws -> Wrapped {
         guard let self else { throw FixtureFailure(message: message) }
@@ -126,7 +126,7 @@ private struct TabBarHost: View {
 
 // MARK: Reads
 
-private actor FixtureLoader: InspectionLoading {
+actor FixtureLoader: InspectionLoading {
     var history: [InspectionKey] = []
     func clear() { history.removeAll() }
     func stats() -> [InspectionKey] { history }
@@ -150,13 +150,13 @@ private actor FixtureLoader: InspectionLoading {
         }
     }
 }
-private func session(_ id: String) throws -> SessionRecord {
+func session(_ id: String) throws -> SessionRecord {
     try JSONValue.object(["id": .string(id), "project_id": .string("p"), "title": .string("Task"), "provider": .string("Shell"),
                           "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/\(id)"),
                           "branch": .string("atlas/\(id)"), "state": .string("running"), "created_at": .number(1),
                           "attention": .bool(false)]).decode(SessionRecord.self)
 }
-@MainActor private func idle(_ queue: InspectionQueue) async throws {
+@MainActor func idle(_ queue: InspectionQueue) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(4))
     while queue.inFlightCount > 0 || queue.pendingCount > 0 {
         if ContinuousClock.now > deadline { throw FixtureFailure(message: "queue did not drain") }
@@ -1087,7 +1087,7 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
         _ = NSApplication.shared
         do {
             try tabBar()
-            try await reads()
+            try await reads(); try await outsideProjects()
             try await budget()
             try mapRequests()
             try hiddenMap()

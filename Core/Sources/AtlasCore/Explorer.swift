@@ -62,6 +62,7 @@ public enum ExplorerSections {
             switch revealed {
             case .project(let id): if known.contains(id.lowercased()) { add(.project(id.lowercased()), open: true) }
             case .session(let id): if listed.contains(where: { $0.id == id }) { add(revealed, open: true) }
+            case .computer: break
             }
         }
         return result

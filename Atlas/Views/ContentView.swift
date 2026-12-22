@@ -193,6 +193,8 @@ struct ContentView: View {
                 let task = store.taskCopies.task(of: id)
                 let copyProject = store.taskCopies.copies[task]?.first { $0.id == id }.map { store.projectName(projectID: $0.projectID) }
                 return GoToFileScope(root: root, title: "Task · \(store.agentName(task).map { TaskInstructions.shortened($0, to: 40) } ?? "Task")" + (copyProject.map { " · \($0)" } ?? ""))
+            case .computer(let id): // never a scope
+                return GoToFileScope(root: root, title: store.computerName(id))
             }
         }
         return (scopes, found.preferred)

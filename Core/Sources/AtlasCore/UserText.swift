@@ -354,6 +354,8 @@ public enum FileWriteText {
     public static let unavailable = "This version of Noon can’t save files. Reinstall Noon."
     /// A save whose reply never came, and a read afterwards that doesn't show the text.
     public static let uncertain = "Noon couldn’t confirm the save. Your text is kept; click Check Again or save again."
+    /// TL2: a file outside every project and task.
+    public static let outsideProjects = "Outside your projects. Read-only."
     public static let finishTyping = "Finish typing, then save."
     // Changed on disk.
     public static let changedOnDiskTitle = "Changed on disk"

@@ -33,8 +33,12 @@ public enum WorkbenchDocument: Hashable, Sendable {
         if case .changes(_, let id) = self { return FilesNavigation.rawPath(fileID: FilesNavigation.fileID(changesID: id)) }
         return fileID.flatMap { FilesNavigation.rawPath(fileID: $0) }
     }
-    /// The path for display (bytes that aren't UTF-8 show as U+FFFD).
-    public var displayPath: String? { rawPath.map { String(decoding: $0, as: UTF8.self) } }
+    /// The path for display (bytes that aren't UTF-8 show as U+FFFD): absolute for a file
+    /// outside every project.
+    public var displayPath: String? { rawPath.map { (root?.isReadOnly == true ? "/" : "") + String(decoding: $0, as: UTF8.self) } }
+    /// Kept across a quit: the map and projects' and tasks' files. An older Noon can't
+    /// read the other kinds, and would refuse the whole file.
+    public var isSaved: Bool { self == .map || (isFile && root?.isReadOnly == false) }
 }
 
 /// `{"kind": "map"}`, `{"kind": "file", "root": "session:<id>", "file": "<id>"}`,
@@ -233,6 +237,7 @@ public struct WorkbenchState: Equatable, Sendable {
             switch root {
             case .session(let id): sessionIDs.contains(id)
             case .project(let id): projectIDs.contains(id)
+            case .computer: true // closed with its host (`WorkbenchModel.closeFiles(of:)`)
             }
         }
         for document in documents where document.owner.map(kept) == false && !keeping.contains(document) { close(document) }
@@ -349,8 +354,7 @@ public struct WorkbenchStorage: Sendable {
         func encode(_ keys: [String]) throws -> Data {
             var expanded: [String: [String]] = [:]
             for key in keys { expanded[key] = state.explorerExpanded[key]?.sorted() }
-            // Diff and commit tabs aren't kept: an older Noon couldn't read them.
-            let saved = state.documents.filter { $0 == .map || $0.isFile }
+            let saved = state.documents.filter(\.isSaved)
             return try encoder.encode(Document(schemaVersion: 1, documents: saved, active: saved.contains(state.active) ? state.active : .map,
                                                explorerExpanded: expanded))
         }

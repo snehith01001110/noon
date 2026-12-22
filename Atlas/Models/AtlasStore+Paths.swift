@@ -8,7 +8,14 @@ import Foundation
         switch root {
         case .project(let id): projects.first { $0.id.uuidString.lowercased() == id }?.path
         case .session(let id): record(id)?.workspace
+        case .computer: "/"
         }
+    }
+    /// TL2: a computer's name, and an absolute path on it with its home folder as "~".
+    func computerName(_ id: String) -> String { id.isEmpty ? "This Mac" : hostAliases[id] ?? id }
+    func shortPath(_ path: String, root: FilesRoot) -> String {
+        guard root.isReadOnly, let home = connection(for: root)?.home, !home.isEmpty, path.hasPrefix(home + "/") else { return path }
+        return "~" + path.dropFirst(home.count)
     }
     /// XP9 review: a task's or a copy's record by id (copies aren't in `liveSessions`).
     func record(_ id: String) -> SessionRecord? {

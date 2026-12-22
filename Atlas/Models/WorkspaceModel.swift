@@ -549,6 +549,7 @@ final class WorkspaceModel: ObservableObject {
             switch $0 {
             case .session(let id): sessionIDs.contains(id) || copyIDs.contains(id)
             case .project(let id): projectIDs.contains(id)
+            case .computer: false
             }
         }
         if explorerOverrides.keys.contains(where: { !kept($0) }) { explorerOverrides = explorerOverrides.filter { kept($0.key) } }

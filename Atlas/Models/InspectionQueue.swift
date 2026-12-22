@@ -213,13 +213,7 @@ struct RuntimeInspectionLoader: InspectionLoading {
         return .reply(try await client.requestReply(method, params: effective, timeout: 25))
     }
 
-    /// The runtime's `root`: `{"session": id}` or `{"project": id}`.
-    static func rootParam(_ root: FilesRoot) -> JSONValue {
-        switch root {
-        case .session(let id): .object(["session": .string(id)])
-        case .project(let id): .object(["project": .string(id)])
-        }
-    }
+    static func rootParam(_ root: FilesRoot) -> JSONValue { root.param }
 
     /// A folder, without the runtime's review (`status: false`): a task's letters come
     /// from the Changes the app already polls, so polling more folders never runs more

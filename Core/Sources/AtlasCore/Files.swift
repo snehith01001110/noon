@@ -4,12 +4,19 @@ import Foundation
 // (FV1, docs/PROTOCOL.md "Files (FV1)"), the folder tree built from them, and the
 // editors a file can be opened in.
 
-/// What a Files listing browses: a task's workspace or a project's checkout (FV3).
-/// The runtime's `root` parameter (`{"session": id}` or `{"project": id}`).
+/// What a Files listing browses: a task's workspace or a project's checkout (FV3), or
+/// (TL2) what holds a file outside both: its computer, by its host's id ("" for this
+/// Mac). The runtime's `root` parameter (`{"session": id}`, `{"project": id}` or
+/// `"computer"`).
 public enum FilesRoot: Hashable, Sendable, CustomStringConvertible {
     case session(String)
     case project(String)
+    /// Only opened files have it (`files.locate`): nothing lists, searches or writes it,
+    /// and its file IDs are relative to "/".
+    case computer(String)
 
+    /// Files here are only read.
+    public var isReadOnly: Bool { if case .computer = self { return true }; return false }
     public var sessionID: String? { if case .session(let id) = self { return id }; return nil }
     public var projectID: String? { if case .project(let id) = self { return id }; return nil }
     /// The runtime's `root` parameter.
@@ -17,16 +24,19 @@ public enum FilesRoot: Hashable, Sendable, CustomStringConvertible {
         switch self {
         case .session(let id): .object(["session": .string(id)])
         case .project(let id): .object(["project": .string(id)])
+        case .computer: .string("computer")
         }
     }
     public var description: String {
         switch self {
         case .session(let id): "session:\(id)"
         case .project(let id): "project:\(id)"
+        case .computer(let id): "computer:\(id)"
         }
     }
     /// The root `description` names, or nil for anything else (an empty or overlong
-    /// ID, another kind). Saved state (`workbench-v1.json`) keys roots this way.
+    /// ID, another kind). Saved state (`workbench-v1.json`) keys roots this way; a
+    /// computer is never saved, because an older Noon would refuse the whole file.
     public init?(storageKey: String) {
         guard storageKey.utf8.count <= 512, !storageKey.utf8.contains(0) else { return nil }
         if storageKey.hasPrefix("session:") {

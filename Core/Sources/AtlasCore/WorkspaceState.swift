@@ -163,12 +163,14 @@ public struct WorkspaceState: Equatable, Sendable {
         switch root {
         case .session(let id): selectedPathBySessionID[id]
         case .project(let id): selectedPathByProjectID[id]
+        case .computer: nil
         }
     }
     public mutating func setSelectedPath(_ fileID: String?, root: FilesRoot) {
         switch root {
         case .session(let id): if selectedPathBySessionID[id] != fileID { selectedPathBySessionID[id] = fileID }
         case .project(let id): if selectedPathByProjectID[id] != fileID { selectedPathByProjectID[id] = fileID }
+        case .computer: break // the Explorer has no section for it
         }
     }
 

@@ -26,6 +26,7 @@ import Foundation
         switch root {
         case .session(let id): sessions.first { $0.id == id && $0.state != .preparing }?.projectID
         case .project(let id): projectIDs.contains(id) ? id : nil
+        case .computer(let id): id == computer ? root.description : nil
         }
     }
     /// Whether a Files read still matches what the window shows.
