@@ -15,8 +15,8 @@ final class TerminalStage: UIView {
     var onLayout: () -> Void = {}
     /// It has a size from the screen, not the one it was made with.
     private(set) var isLaidOut = false
-    /// The terminal was seen: there's a picture to keep.
-    private var wasShown = false
+    /// The terminal printed something: once it's seen, there's a picture to keep.
+    var hasPrinted = false
 
     init(terminal: TerminalView, background: UIColor) {
         self.terminal = terminal
@@ -63,10 +63,9 @@ final class TerminalStage: UIView {
 
     func hold(_ held: Bool) {
         if held {
-            cover.show(wasShown ? snapshotView(afterScreenUpdates: false) : nil)
+            cover.show(hasPrinted ? snapshotView(afterScreenUpdates: false) : nil)
         } else {
             cover.hide()
-            wasShown = true
         }
     }
     var isHeld: Bool { !cover.isHidden }

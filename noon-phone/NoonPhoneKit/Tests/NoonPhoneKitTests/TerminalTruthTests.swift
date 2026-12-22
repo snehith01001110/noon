@@ -115,14 +115,15 @@ import XCTest
         mac.say(.interrupted(id: "t1", message: "away"))
         try await eventually { screen.text == "history1" && client.terminalTrouble != nil }
         XCTAssertEqual(screen.steps, ["caught up: history", "opening"])
+        mac.say(.interrupted(id: "t1", message: nil))
         mac.say(.output(id: "t1", data: Data("2".utf8)))
         mac.say(.output(id: "t1", data: Data("3".utf8)))
         try await eventually { screen.text == "history123" }
-        XCTAssertEqual(screen.steps, ["caught up: history", "opening", "caught up: history12"], "once")
+        XCTAssertEqual(screen.steps, ["caught up: history", "opening", "opening", "caught up: history12"], "once")
         mac.dropAll()
         try await eventually(seconds: 15) { self.mac.opened.count == 3 && client.openTerminal?.state == .live }
         mac.say(.ended(id: "t1", message: nil))
-        try await eventually { screen.steps.count == 5 }
+        try await eventually { screen.steps.count == 6 }
         XCTAssertEqual(client.openTerminal?.state, .ended(nil))
         client.setActive(false)
     }

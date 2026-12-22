@@ -642,6 +642,8 @@ public final class NoonClient {
         case let .interrupted(id, message):
             guard terminal?.id == id else { break }
             openTerminal?.state = message.map { .interrupted($0) } ?? .live
+            // Its history comes only now.
+            if message == nil, catchingUp { terminal?.sink(.opening) }
             log.add(message == nil ? "the terminal can be read again" : "the Mac couldn’t read the terminal")
         case let .typed(id, n, problem, unsure):
             guard typing.answered(n) else { break }

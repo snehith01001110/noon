@@ -18,12 +18,15 @@ struct TerminalScreen: View {
     @State private var useThisPhone = 0
 
     private var task: PhoneTask? { client.tasks.first { $0.id == taskID } }
-    private var hasEnded: Bool { if case .ended? = client.openTerminal?.state { true } else { false } }
+    /// Nil until this task's is asked for; the client may still have the last one open.
+    private var state: OpenTerminal.State? { client.openTerminal.flatMap { $0.id == taskID ? $0.state : nil } }
+    private var hasEnded: Bool { if case .ended? = state { true } else { false } }
     private var endedWords: String? {
-        if case let .ended(reason?)? = client.openTerminal?.state { return reason }
+        if case let .ended(reason?)? = state { return reason }
         if hasEnded || task?.running == false { return "This task isn’t running, so it can’t take input." }
         // Not while it opens: the list may not be here yet.
-        return client.status == .connected && task == nil && client.openTerminal?.state != .loading ? "This task isn’t in Noon on the Mac any more." : nil
+        guard let state, state != .loading else { return nil }
+        return client.status == .connected && task == nil ? "This task isn’t in Noon on the Mac any more." : nil
     }
 
     var body: some View {
@@ -180,7 +183,10 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate, Termina
         view.getTerminal().resetToInitialState()
         view.setNeedsDisplay()
     }
-    func feed(_ bytes: Data) { view.feed(byteArray: ArraySlice(bytes)) }
+    func feed(_ bytes: Data) {
+        stage.hasPrinted = true
+        view.feed(byteArray: ArraySlice(bytes))
+    }
     func show(foreign: TerminalCells?) {
         if stage.foreign != foreign { stage.foreign = foreign }
         stage.layoutIfNeeded()

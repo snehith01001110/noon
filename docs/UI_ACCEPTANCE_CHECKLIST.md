@@ -1709,6 +1709,13 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 - [ ] Open a running Claude Code task: its screen redraws at the phone's width,
   typing reaches the agent, and esc, ctrl-C and the arrows work from the bar
   above the keyboard. Answer an approval from the phone.
+- [ ] Opening a task on the iPhone (PH26): a long Claude Code task from the list, from a
+  notification with the app closed, and from one with another task open: a plain
+  background (a spinner if it takes a moment), then the task's screen once, at its end and
+  at the phone's width, with no scrolling or resizing seen. Leave the app with the task
+  open, use the task on the Mac, and come back: the last picture stays until the new one
+  is there. The same for a Codex task, one that's working, and on cellular. Raise and hide the
+  keyboard: the screen settles once.
 - [ ] Scrolling: in a long Claude Code task (full screen), drag and flick up and
   down, also while it works: its history follows the finger, slows down after a
   flick, stops at a touch, and no text gets selected. The same in a Codex task,

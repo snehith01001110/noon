@@ -166,6 +166,22 @@ import XCTest
         XCTAssertEqual(display.holds, ["held"], "scrolling isn't typing")
         XCTAssertTrue(session.send(Data("y".utf8)))
         XCTAssertEqual(display.holds, ["held", "shown "])
+        // An arrow key moves an agent's choice: unseen, Return would take the wrong one.
+        channel.sink?(.opening)
+        XCTAssertTrue(session.send(Data("\u{1b}[B".utf8)))
+        XCTAssertEqual(display.holds, ["held", "shown ", "held", "shown "])
+    }
+
+    /// Nothing is printed: a silent task on Noon 0.6.0, a task's computer that's away, a link
+    /// lost again. The cover goes all the same, on the first opening and on a later one.
+    func testNothingPrintedKeepsNothingCovered() async {
+        let session = session(most: 150)
+        await opened()
+        await eventually { self.display.holds == ["held", "shown "] }
+        channel.sink?(.opening)
+        channel.sink?(.size(columns: 40, rows: 20, yours: true))
+        await eventually { self.display.holds == ["held", "shown ", "held", "shown "] }
+        withExtendedLifetime(session) {}
     }
 
     func testTheEmulatorsOwnAnswersStayHere() async {

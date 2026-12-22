@@ -38,7 +38,9 @@ public struct TerminalTiming: Sendable {
     /// for this phone's size; after `busy` however much still comes.
     public var quiet: Duration = .milliseconds(300)
     public var busy: Duration = .milliseconds(1_200)
-    /// From the first output on, a slow network keeps the screen back no longer.
+    /// The screen is kept back no longer than this after the terminal was asked for, with
+    /// nothing printed (its computer away, the link gone again), nor after the first output,
+    /// on a slow network.
     public var most: Duration = .seconds(5)
     public init() {}
 }
@@ -51,9 +53,10 @@ public struct TerminalTiming: Sendable {
     private var opened = false
     /// The grid that is to be told once it holds still, and whether the user asked for it.
     private var settling: (cells: TerminalCells, asked: Bool, task: Task<Void, Never>)?
-    /// PH26: the display keeps the last picture; since the first output, until `most`;
-    /// caught up, until `busy`, or once it's quiet.
+    /// PH26: the display keeps the last picture, until `most`; caught up, until `busy`, or
+    /// once it's quiet.
     private var held = false
+    private var printed = false
     private var caughtUp = false
     private var mostWait: Task<Void, Never>?
     private var busyWait: Task<Void, Never>?
@@ -107,6 +110,7 @@ public struct TerminalTiming: Sendable {
         if opened { return channel.resizeTerminal(taskID, columns: cells.columns, rows: cells.rows, asked: asked) }
         opened = true
         channel.openTerminal(taskID, columns: cells.columns, rows: cells.rows) { [weak self] in self?.handle($0) }
+        waitAtMost()
     }
 
     private func wait(_ time: Duration, then act: @escaping @MainActor (TerminalSession) -> Void) -> Task<Void, Never> {
@@ -120,8 +124,14 @@ public struct TerminalTiming: Sendable {
 
     private func hold() {
         stopWaiting()
-        caughtUp = false
+        caughtUp = false; printed = false
         if !held { held = true; display.hold(true) }
+    }
+
+    private func waitAtMost() {
+        guard held else { return }
+        mostWait?.cancel()
+        mostWait = wait(timing.most) { $0.show() }
     }
 
     private func show() {
@@ -137,7 +147,7 @@ public struct TerminalTiming: Sendable {
     /// Something came from the Mac. Its size alone says nothing of when the output comes.
     private func heard(output: Bool) {
         guard held else { return }
-        if output, mostWait == nil { mostWait = wait(timing.most) { $0.show() } }
+        if output, !printed { printed = true; waitAtMost() }
         guard caughtUp else { return }
         if busyWait == nil { busyWait = wait(timing.busy) { $0.show() } }
         quietWait?.cancel()
@@ -148,15 +158,17 @@ public struct TerminalTiming: Sendable {
     /// because the terminal isn't live: nothing is typed ahead.
     public func send(_ bytes: Data) -> Bool {
         guard !feeding else { return true }
-        let sent = channel.sendInput(taskID, bytes), scrolling = TerminalInput.isScrolling(bytes)
-        // Its echo must show.
-        if sent, !scrolling { show() }
-        return sent || scrolling
+        let sent = channel.sendInput(taskID, bytes)
+        // What it does must show; arrow keys too, which move an agent's choice.
+        if sent, !TerminalInput.isReport(bytes) { show() }
+        return sent || TerminalInput.isScrolling(bytes)
     }
 
     private func handle(_ event: NoonClient.TerminalEvent) {
         switch event {
-        case .opening: return hold()
+        case .opening:
+            hold()
+            return waitAtMost()
         case .caughtUp: caughtUp = true
         case .reset: display.reset()
         case let .output(bytes):
