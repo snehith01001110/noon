@@ -106,7 +106,7 @@ final class PhoneBridge: ObservableObject {
     /// At launch: reads the paired phones, removes pairings never finished, serves each
     /// paired phone's socket and starts the gateway when a phone is paired.
     func start() {
-        guard let socketFolder, let link else { return }
+        guard let dataDirectory, let socketFolder, let link else { return }
         // Lines an older Noon wrote for this data folder's phones (not another build's).
         // Off the main thread: the file can be on a slow home folder.
         let keysFile = sshKeysFile
