@@ -34,6 +34,7 @@ struct TasksView: View {
                 Menu {
                     Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
                     Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
+                    Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
                     Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
                 } label: { Image(systemName: "ellipsis.circle") }
             }

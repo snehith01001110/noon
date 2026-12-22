@@ -38,7 +38,11 @@ struct PairView: View {
                 if let problem { Text(problem).font(.footnote).foregroundStyle(Theme.waiting).multilineTextAlignment(.center) }
                 Text("Your iPhone reaches the Mac from any network while Noon is open there and the Mac is awake. Nothing else to install.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("Licenses") { showingLicenses = true }.font(.footnote)
+                HStack(spacing: 24) {
+                    Button("Licenses") { showingLicenses = true }
+                    Link("Privacy", destination: LicensesView.privacyPolicy)
+                }
+                .font(.footnote)
             }
         }
         .padding(24)

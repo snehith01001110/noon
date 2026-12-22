@@ -412,6 +412,8 @@ upload (7). Outside testers need a review by Apple first, and so steps 4 to 6 to
 ([its guidelines](https://developer.apple.com/app-store/review/guidelines/), 2.1, 2.2
 and 5.1.1).
 
+The words to paste are in [TESTFLIGHT.md](TESTFLIGHT.md).
+
 The maintainer's, in App Store Connect:
 
 1. **An app record** for `dev.thenoonlight.noon`.
@@ -428,8 +430,9 @@ The maintainer's, in App Store Connect:
    device keys and connection times; whose relay it is decides the answer (n0's
    public ones today).
    The answers and `PrivacyInfo.xcprivacy` (nothing collected) must say the same.
-4. **A privacy policy**: a page on the site, its link in App Store Connect and one in
-   the app beside Licenses. Neither exists yet.
+4. **A privacy policy**: `https://thenoonlight.com/privacy/`, in App Store Connect and in
+   the app beside Licenses. It must change if Noon runs the default relay itself: it says
+   the maintainer receives nothing a relay sees.
 5. **A way for Apple to try it.** Without a Mac that runs Noon and a fresh code, a
    reviewer sees only the pairing screen: a video and notes with the build, a Mac they
    can pair with, or a demo mode Apple agrees to.
