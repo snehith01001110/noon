@@ -140,6 +140,9 @@ impl RequestKey {
 struct PendingRequest {
     state: &'static str,
     candidates: BTreeSet<String>,
+    /// PN3: which came first, and how many of its kind are asked (`waiting`).
+    order: u64,
+    asked: u16,
 }
 pub struct ClaudeObserver {
     directory: crate::private_tmp::Folder,
@@ -168,6 +171,7 @@ pub struct ClaudeObserver {
     conversation: crate::conversation::Followed,
     /// XP8: the task's copies, given to the agent as working folders.
     add_dirs: Vec<std::path::PathBuf>,
+    answers: waiting::Answers,
 }
 impl ClaudeObserver {
     pub fn new(id: &str, workspace: &Path, observe_batches: bool) -> Result<Self> {
@@ -240,6 +244,7 @@ impl ClaudeObserver {
             settled_commands: 0,
             unsettled: None,
             conversation: Default::default(),
+            answers: Default::default(),
         })
     }
     /// N11: Resume continues `id`, the conversation the task last moved to,
@@ -331,7 +336,7 @@ impl ClaudeObserver {
         args
     }
     pub fn poll(&mut self) -> Vec<Update> {
-        let mut updates = Vec::new();
+        let mut updates: Vec<_> = self.answers.state().map(Update::State).collect();
         // An extra byte makes oversized/truncated datagrams unambiguously invalid.
         let mut bytes = [0; PACKET_BYTES + 1];
         for _ in 0..16 {
@@ -513,10 +518,9 @@ impl ClaudeObserver {
                     )
                 };
                 self.pending.remove(&notification);
-                let pending = self.pending.entry(key).or_insert(PendingRequest {
-                    state,
-                    candidates: BTreeSet::new(),
-                });
+                let new = self.answers.request(state);
+                let pending = self.pending.entry(key).or_insert(new);
+                pending.asked = pending.asked.saturating_add(1);
                 pending.state = state;
                 pending.candidates.extend(candidates);
             }
@@ -542,13 +546,7 @@ impl ClaudeObserver {
                             RequestKey::Tool(event.actor.clone(), event.tool.clone())
                         });
                     self.pending.remove(&notification);
-                    self.pending.insert(
-                        key,
-                        PendingRequest {
-                            state: "input",
-                            candidates: BTreeSet::new(),
-                        },
-                    );
+                    self.pending.insert(key, self.answers.request("input"));
                 }
             }
             "PostToolBatch" => {
@@ -601,18 +599,16 @@ impl ClaudeObserver {
                 }
             }
             "permission_prompt" => {
-                // A generic delayed notification cannot reclassify an identified question.
-                if !self.pending.keys().any(|key| key.actor() == event.actor) {
+                // A generic delayed notification cannot reclassify an identified question,
+                // nor ask again what was just answered.
+                if !self.pending.keys().any(|key| key.actor() == event.actor)
+                    && !self.answers.just_now()
+                {
                     if self.pending.len() >= TRACKING_LIMIT {
                         self.overflow_attention("approval");
                     } else {
-                        self.pending.insert(
-                            notification,
-                            PendingRequest {
-                                state: "approval",
-                                candidates: BTreeSet::new(),
-                            },
-                        );
+                        self.pending
+                            .insert(notification, self.answers.request("approval"));
                     }
                 }
             }
@@ -621,13 +617,8 @@ impl ClaudeObserver {
                     self.overflow_attention("input");
                     return;
                 }
-                self.pending.insert(
-                    notification,
-                    PendingRequest {
-                        state: "input",
-                        candidates: BTreeSet::new(),
-                    },
-                );
+                self.pending
+                    .insert(notification, self.answers.request("input"));
             }
             "Stop" if root && event.background > 0 => {
                 // The main agent's reply ended, but agents it started still run
@@ -670,20 +661,7 @@ impl ClaudeObserver {
             "idle_prompt" if root && matches!(self.state.as_str(), "ready" | "review") => {}
             _ => {}
         }
-        if self.failed_turn {
-            // Delayed tool/idle hooks must not revive a failed turn. The PTY
-            // stays available; only a new root prompt clears the failure.
-            self.state = "error".into();
-        } else if self.untracked_attention == Some("approval")
-            || self
-                .pending
-                .values()
-                .any(|request| request.state == "approval")
-        {
-            self.state = "approval".into();
-        } else if !self.pending.is_empty() || self.untracked_attention.is_some() {
-            self.state = "input".into();
-        }
+        self.keep_waiting();
     }
     /// Records the commands a root Stop reports still running; true when more run
     /// than when this turn started, so they hold its reply. Ones that were already
@@ -700,24 +678,6 @@ impl ClaudeObserver {
         self.settled_commands = self.settled_commands.min(commands);
         self.commands = commands;
         commands > self.settled_commands
-    }
-    fn overflow_attention(&mut self, state: &'static str) {
-        self.tracking_gap = true;
-        self.untracked_attention = Some(
-            if self.untracked_attention == Some("approval") || state == "approval" {
-                "approval"
-            } else {
-                "input"
-            },
-        );
-        self.state = if self.untracked_attention == Some("approval")
-            || self.pending.values().any(|p| p.state == "approval")
-        {
-            "approval"
-        } else {
-            "input"
-        }
-        .into();
     }
 }
 
@@ -977,6 +937,7 @@ pub(crate) fn file_identity(workspace: &Path, path: &Path) -> Option<String> {
 }
 
 mod hook;
+pub(crate) mod waiting;
 pub use hook::forward_hook;
 pub(crate) use hook::send_by;
 #[cfg(test)]

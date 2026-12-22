@@ -197,6 +197,13 @@ impl Observer {
             Self::Codex(o) => o.poll(),
         }
     }
+    /// PN3: a key for the agent's dialog answers it (`provider::waiting`).
+    fn typed(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Claude(o) => o.typed(bytes),
+            Self::Codex(o) => o.typed(bytes),
+        }
+    }
 }
 pub fn run() -> Result<()> {
     let result = run_owned();
@@ -826,10 +833,13 @@ fn run_owned() -> Result<()> {
                     if bytes.len() > 4096 {
                         bail!("input exceeds 4096 bytes");
                     }
+                    let key = bytes.clone();
                     if !pending.push(bytes) {
                         emit(Event::Error {
                             message: "Terminal input queue is full; input was not delivered".into(),
                         })?;
+                    } else if let Some(observer) = &mut observer {
+                        observer.typed(&key);
                     }
                 }
                 Control::Resize { rows, cols } => pair.master.resize(PtySize {
@@ -845,6 +855,8 @@ fn run_owned() -> Result<()> {
                             message: "Terminal input queue is full; interrupt was not delivered"
                                 .into(),
                         })?;
+                    } else if let Some(observer) = &mut observer {
+                        observer.typed(&[3]);
                     }
                 }
                 Control::Stop if stopping.is_none() => {

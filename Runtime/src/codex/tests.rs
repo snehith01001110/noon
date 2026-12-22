@@ -803,3 +803,27 @@ fn outside_packets_name_a_file_and_its_place() {
     );
     assert!(activity.file_id.is_some() && activity.place.is_some());
 }
+
+#[test]
+fn an_answered_approval_is_at_work_from_the_answer_on() {
+    let (_workspace, mut o) = working();
+    for call in ["a", "b"] {
+        o.accept(packet("PreToolUse", "", Some(call)));
+        o.accept(packet("PermissionRequest", "", None));
+    }
+    // An approval no tool start was seen for: only the turn's end or an answer clears it.
+    o.accept(packet("PermissionRequest", "child", None));
+    o.typed(b"\x1b[B");
+    for left in ["approval", "approval", "working"] {
+        assert_eq!(o.state, "approval");
+        o.typed(b"y");
+        assert_eq!(o.state, left);
+    }
+    let said: Vec<_> = o.poll();
+    assert!(matches!(&said[..], [Update::State(s)] if s == "working"));
+    // Left with Esc: Codex's own hook says that the turn is over.
+    o.accept(packet("PermissionRequest", "", None));
+    o.typed(b"\x1b");
+    o.accept(packet("Interrupt", "", None));
+    assert_eq!(o.state, "ready");
+}

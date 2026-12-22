@@ -483,6 +483,9 @@ struct PendingApproval {
     candidates: BTreeSet<String>,
     // An uncorrelated request cannot acquire proof from a later request.
     unresolved: bool,
+    /// PN3: as in `provider::waiting`.
+    order: u64,
+    asked: u16,
 }
 
 pub struct Observer {
@@ -506,6 +509,7 @@ pub struct Observer {
     server: Option<toml::Value>,
     /// XP8: the task's copies, each a writable working folder (`--add-dir`).
     add_dirs: Vec<std::path::PathBuf>,
+    answers: crate::provider::waiting::Answers,
 }
 impl Observer {
     pub fn new(owner: &str, workspace: &Path) -> Result<Self> {
@@ -531,6 +535,7 @@ impl Observer {
             gap_reason: "tracking_limit",
             gap_reported: false,
             server: None,
+            answers: Default::default(),
         })
     }
     pub fn args(&self, prompt: &str) -> Result<Vec<String>> {
@@ -609,7 +614,7 @@ impl Observer {
         ]
     }
     pub fn poll(&mut self) -> Vec<Update> {
-        let mut result = Vec::new();
+        let mut result: Vec<_> = self.answers.state().map(Update::State).collect();
         let mut bytes = [0; PACKET_BYTES + 1];
         for _ in 0..16 {
             let n = match self.socket.recv(&mut bytes) {
@@ -892,7 +897,12 @@ impl Observer {
                         || (p.call.is_none() && self.uncorrelated.contains(&key));
                     let candidate_count: usize =
                         self.pending.values().map(|p| p.candidates.len()).sum();
+                    let order = self.answers.order();
                     let pending = self.pending.entry(key).or_default();
+                    if pending.asked == 0 {
+                        pending.order = order;
+                    }
+                    pending.asked = pending.asked.saturating_add(1);
                     pending.unresolved |= unresolved;
                     let additions = candidates.difference(&pending.candidates).count();
                     if candidate_count + additions <= TRACKING_LIMIT {
@@ -977,6 +987,7 @@ impl Observer {
 }
 
 mod hook;
+mod typed;
 pub use hook::forward_hook;
 #[cfg(test)]
 use hook::{read_hook, PAYLOAD_LIMIT};
