@@ -440,9 +440,13 @@ map tickets.
   with a real interactive agent: `/clear` then Stop and Resume (the
   checklist row asks).
 
-- From N8's review (a stuck parse ends its process since December 22; the
-  legacy graph's own parses, in the runtime, aren't watched, and a map whose
-  run was stuck waits for its next one): Kotlin's `private` top-level declarations are indexed and can
+- From the stuck parse's review (December 22): the runtime's own parses (File
+  highlighting, the legacy graph) aren't watched; each stuck file costs its
+  map one failed run and the wait before the next, and while the file exists
+  that project's map is analysed again at each reconcile, never "unchanged"
+  (give noted content a note of its own, not `*_time_budget`); a release that
+  fixes a grammar must raise `base::EXTRACTOR` for the file to be read again.
+- From N8's review: Kotlin's `private` top-level declarations are indexed and can
   attract likely same-package edges.
 
 - From N10's review: a new value of an activity kind the app knows still

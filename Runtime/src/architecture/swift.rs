@@ -26,7 +26,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 type Span = (usize, usize);
 
@@ -178,12 +178,7 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
             ControlFlow::Continue(())
         }
     };
-    let mut input = |offset: usize, _: tree_sitter::Point| &source[offset..];
-    let tree = parser.parse_with_options(
-        &mut input,
-        None,
-        Some(ParseOptions::new().progress_callback(&mut cancel)),
-    );
+    let tree = atlas_syntax::stall::parse(&mut parser, source, &mut cancel);
     let Some(tree) = tree.filter(|t| !t.root_node().has_error() && !cancelled) else {
         m.withheld
             .push("the manifest could not be parsed in time or has syntax errors");

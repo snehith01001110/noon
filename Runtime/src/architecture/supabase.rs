@@ -1174,7 +1174,7 @@ fn script(path: &[u8], source: &[u8], schema: &Schema, access: &mut Access, budg
     if parser.set_language(&language).is_err() {
         return;
     }
-    let Some(tree) = parser.parse(source, None) else {
+    let Some(tree) = atlas_syntax::stall::parse_whole(&mut parser, source) else {
         access.unread += 1;
         return;
     };

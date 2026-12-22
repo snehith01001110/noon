@@ -122,6 +122,13 @@ pub fn parse(
     )
 }
 
+/// `parse` with no time limit of its own.
+pub fn parse_whole(parser: &mut Parser, source: &[u8]) -> Option<Tree> {
+    parse(parser, source, &mut |_: &ParseState| {
+        ControlFlow::Continue(())
+    })
+}
+
 /// What a stuck parse leaves: `bytes` long, and whether it was noted (if not,
 /// the next process will be stuck on it too).
 pub struct Ended {

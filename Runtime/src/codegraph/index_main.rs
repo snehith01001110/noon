@@ -30,7 +30,8 @@
 //! failed; no `coordination` for a project without a code graph), `error {project?, generation?,
 //! message}`, `forgotten {project}`, and `recycle {resident_bytes}` before it
 //! exits to give back memory (the runtime starts another and sends its work
-//! again). `coordination` is the live tasks' counts (CO1); against a new base
+//! again); `recycle {stuck_parse}` before it exits for a parse that never ends,
+//! its file noted for the next to skip (`watch_parses`). `coordination` is the live tasks' counts (CO1); against a new base
 //! they include rows still stale until the relist that follows.
 //!
 //! Orders are read between batches, so one waits at most a batch. Its input is
