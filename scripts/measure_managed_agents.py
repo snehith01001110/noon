@@ -189,7 +189,8 @@ def main():
         print('Nothing was journaled in that time.')
         return 2
     journal = [r for r in journal if r['project_id'] == project]
-    if data.journal and min(r['at'] for r in data.journal) > start:
+    cut = bool(data.journal) and min(r['at'] for r in data.journal) > start
+    if cut:
         print(f'The journal begins at {clock(min(r["at"] for r in data.journal))}: earlier edits are gone.')
     ids = sorted({r['session_id'] for r in journal})
     agents = {i: Agent(i, args.transcripts, start, end) for i in ids}
@@ -207,6 +208,8 @@ def main():
     said = (lambda *a: print('   ', *a)) if args.verbose else (lambda *a: None)
     print(f'{len(ids)} tasks, {len(known)} with session files, {clock(start)}–{clock(end)}')
     missed, unmeasured = [], []
+    if cut:
+        unmeasured.append("Git's writes and contested writes before the journal begins")
     gone = [i for i in ids if reflogs[i] is None]
     if gone:
         print('Their branches are gone, so what they took from main is unknown: ' + ', '.join(i[:8] for i in gone))
@@ -230,6 +233,7 @@ def main():
         unmeasured.append("news of main's own commits (a runtime from before MG7)")
     landings += [dict(m, session_id='') for m in data.moves or []
                  if m['project_id'] == project and start <= m['updated_at'] <= end]
+    silent_tasks = set()  # running at a landing, with nothing to say what they heard
     delays, late, subagents, itself, untold, unknown = [], 0, 0, 0, 0, 0
     print(f'Landings and other moves of the branch: {len(landings)}')
     for m in sorted(landings, key=lambda m: m['updated_at']):
@@ -238,6 +242,7 @@ def main():
         if m['session_id'] and not names:
             unknown += 1
             continue
+        silent_tasks |= running - known
         for ident in sorted(running & known):
             agent, at = agents[ident], m['updated_at']
             told = [(t, c, tool) for t, c, text, tool in agent.heard if t >= at and (
@@ -277,7 +282,9 @@ def main():
           f'heard by a subagent: {subagents}; unknown: {unknown}')
     if not known:
         unmeasured.append('news and landings (no session files)')
-    elif unknown:
+    elif silent_tasks:
+        unmeasured.append('what these heard (no session files): ' + ', '.join(sorted(i[:8] for i in silent_tasks)))
+    if known and unknown:
         unmeasured.append(f'{unknown} landings (no name, or the branch is gone)')
     missed += [name for name, bad in [('a landing taken by a subagent', subagents),
                                       ('a landing told late or never', late + untold)] if bad]
@@ -292,7 +299,7 @@ def main():
             # MG7: the branch's own commits, the newest move by then.
             move = max((m for m in data.moves or [] if m['project_id'] == project
                         and start <= m['updated_at'] <= at), key=lambda m: m['updated_at'], default=None)
-            if move and ' gained ' in text and 'old version' in text:
+            if move and (' gained ' in text or '(new commits' in text) and 'old version' in text:
                 have = took(ident, move['result_commit'], at)
                 if have is not None:
                     false += 1
