@@ -106,7 +106,7 @@ public struct PhoneCard: Codable, Equatable, Sendable {
     public enum Topic: Equatable, Sendable { case waiting, failed, working, done }
     public var topic: Topic { waiting > 0 ? .waiting : failed != nil ? .failed : working > 0 ? .working : .done }
 
-    /// The number it says large; nil when they're all done.
+    /// How many that is; nil when they're all done.
     public var count: Int? {
         switch topic {
         case .waiting: waiting
@@ -116,24 +116,36 @@ public struct PhoneCard: Codable, Equatable, Sendable {
         }
     }
 
-    /// The words beside that number.
+    /// The number it says large, from two: most people have one agent, and a "1" tells them nothing.
+    public var number: Int? { count.flatMap { $0 > 1 ? $0 : nil } }
+
+    /// The words beside that number, or all of it for one.
     public var headline: String {
-        let one = count == 1
+        let one = number == nil
         return switch topic {
-        case .waiting: one ? "agent needs a response" : "agents need a response"
-        case .failed: one ? "agent hit an error" : "agents hit an error"
-        case .working: one ? "agent working" : "agents working"
+        case .waiting: one ? "Agent needs a response" : "agents need a response"
+        case .failed: one ? "Agent hit an error" : "agents hit an error"
+        case .working: one ? "Agent working" : "agents working"
         case .done: "All agents are done"
         }
     }
 
-    /// The one agent that needs a response, or hit an error: the card says its title largest
-    /// instead of a number. Nil when there are several, or none.
+    /// The one agent that needs a response, hit an error or works: the card says its title
+    /// largest. Nil when there are several or none, or its row didn't fit.
     public var alone: Row? {
-        guard topic == .waiting || topic == .failed, count == 1, let row = rows.first,
-              topic == .waiting ? row.waiting : row.over == .failed else { return nil }
-        return row
+        guard count == 1 else { return nil }
+        return rows.first { row in
+            switch topic {
+            case .waiting: row.waiting
+            case .failed: row.over == .failed
+            case .working: !row.waiting && row.over == nil
+            case .done: false
+            }
+        }
     }
+
+    /// The task a tap on the card opens: the one it names largest.
+    public var tapped: String? { (alone ?? rows.first)?.task }
 
     /// The others, in few words: "3 working · 1 finished". Empty when there are none.
     public var others: String {

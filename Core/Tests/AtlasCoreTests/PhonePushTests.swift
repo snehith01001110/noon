@@ -66,6 +66,22 @@ final class PhonePushFormatTests: XCTestCase {
         XCTAssertEqual(done.rows.map(\.status), ["Finished"])
     }
 
+    /// PN4: the one at work is the headline, however many finished before it.
+    func testTheOneAtWorkIsNamedBesideManyFinished() {
+        let ended = (0..<4).map { task("d\($0)", working: false) }
+        var over = Dictionary(uniqueKeysWithValues: ended.map { ($0.id, PhoneCard.Over.finished) })
+        let card = PhoneCard(mac: "m", tasks: ended + [task("w")], over: over)
+        XCTAssertEqual(card.rows.map(\.task), ["d0", "d1", "w"])
+        XCTAssertEqual([card.alone?.task, card.tapped], ["w", "w"])
+        XCTAssertEqual([card.working, card.finished], [1, 4])
+        // Not when others matter more: one that asks, one with an error, or two at work.
+        over["d3"] = .failed
+        XCTAssertEqual(PhoneCard(mac: "m", tasks: ended + [task("w")], over: over).rows.map(\.task), ["d3", "d0", "d1"])
+        over["d3"] = .finished
+        XCTAssertEqual(PhoneCard(mac: "m", tasks: ended + [task("w"), task("v")], over: over).rows.map(\.task), ["d0", "d1", "d2"])
+        XCTAssertEqual(PhoneCard(mac: "m", tasks: ended + [task("w"), task("n", working: false, waiting: true)], over: over).rows.map(\.task), ["n", "d0", "d1"])
+    }
+
     func testThePhonesMessageIsAdditiveAndChecked() {
         let wanted = PhonePushRegistration(key: key, sandbox: true, alert: alertToken, start: nil, card: cardToken, since: 1_800_000_000)
         let line = PhoneMessage.push(wanted).encoded().dropLast()
@@ -167,14 +183,14 @@ final class PhoneCardPlanTests: XCTestCase {
             let request = try XCTUnwrap(request)
             XCTAssertEqual([request.kind.rawValue, "\(request.urgent)", request.what ?? "quiet"], ["update", "true", "quiet"])
             let card = try XCTUnwrap(PhonePushSeal.open(PhoneCard.self, from: request.sealed, key: key, for: .card))
-            return [card.count.map(String.init) ?? "", card.headline, card.alone?.title ?? ""] + card.rows.map { "\($0.title ?? "") \($0.status)" }
+            return [card.number.map(String.init) ?? "", card.headline, card.alone?.title ?? ""] + card.rows.map { "\($0.title ?? "") \($0.status)" }
         }
         let a = task("a", "Docs", working: false, waiting: true), b = task("b", "Login", working: false, waiting: true)
         XCTAssertNotNil(plan.next(card(a, b), registration: shown, appOpen: false, call: "needs_you", now: at(1)))
         // One answered: the other alone, as soon as the server takes another.
         XCTAssertNil(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(2)))
         XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(6))),
-                       ["1", "agent needs a response", "Login", "Login Needs a response", "Docs Working"])
+                       ["", "Agent needs a response", "Login", "Login Needs a response", "Docs Working"])
         // Then that one: nobody needs you.
         XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), task("b", "Login")), registration: shown, appOpen: false, now: at(12))),
                        ["2", "agents working", "", "Docs Working", "Login Working"])

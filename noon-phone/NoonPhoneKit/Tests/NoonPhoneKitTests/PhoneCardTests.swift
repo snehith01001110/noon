@@ -14,31 +14,41 @@ final class PhoneCardTests: XCTestCase {
     func testAnOlderMacsCardIsStillRead() throws {
         let old = #"{"mac":"Studio","working":1,"waiting":1,"rows":[{"task":"a","title":"Docs","status":"Needs input","waiting":true}]}"#
         let card = try JSONDecoder().decode(PhoneCard.self, from: Data(old.utf8))
-        XCTAssertEqual([card.headline, card.others], ["agent needs a response", "1 working"])
+        XCTAssertEqual([card.headline, card.others], ["Agent needs a response", "1 working"])
         XCTAssertNil(card.rows[0].over)
     }
 
     func testWhatItSaysLargest() {
         func words(_ working: Int, _ waiting: Int, _ finished: Int = 0, _ failed: Int = 0) -> [String] {
             let card = PhoneCard(mac: "m", working: working, waiting: waiting, rows: [], finished: finished, failed: failed)
-            return [card.count.map(String.init) ?? "", card.headline, card.others]
+            return [card.number.map(String.init) ?? "", card.headline, card.others]
         }
         XCTAssertEqual(words(3, 2, 1, 1), ["2", "agents need a response", "1 hit an error · 3 working · 1 finished"])
-        XCTAssertEqual(words(3, 0, 1, 1), ["1", "agent hit an error", "3 working · 1 finished"])
-        XCTAssertEqual(words(1, 0, 2), ["1", "agent working", "2 finished"])
+        XCTAssertEqual(words(3, 0, 1, 1), ["", "Agent hit an error", "3 working · 1 finished"])
+        XCTAssertEqual(words(2, 0), ["2", "agents working", ""])
+        XCTAssertEqual(words(1, 0, 2), ["", "Agent working", "2 finished"], "no number for one")
         XCTAssertEqual(words(0, 0, 2), ["", "All agents are done", "2 finished"])
     }
 
     /// One alone: its title is the headline, and isn't said again under it.
-    func testTheOneThatNeedsAResponseIsTheHeadline() {
+    func testTheOneAloneIsTheHeadline() {
         typealias Row = PhoneCard.Row
         let asks = Row(task: "a", title: "Docs", status: "Needs a response", waiting: true), works = Row(task: "w", title: "Login", status: "Working", waiting: false)
         let failed = Row(task: "f", title: "Bills", status: "Hit an error", waiting: false, over: .failed)
         XCTAssertEqual(PhoneCard(mac: "m", working: 1, waiting: 1, rows: [asks, works]).alone, asks)
         XCTAssertEqual(PhoneCard(mac: "m", working: 1, waiting: 0, rows: [failed, works], failed: 1).alone, failed)
+        // The one at work, also below one that finished, whose row comes first.
+        let done = Row(task: "d", title: "Tests", status: "Finished", waiting: false, over: .finished)
+        XCTAssertEqual(PhoneCard(mac: "m", working: 1, waiting: 0, rows: [works]).alone, works)
+        let both = PhoneCard(mac: "m", working: 1, waiting: 0, rows: [done, works], finished: 1)
+        XCTAssertEqual(both.alone, works)
+        XCTAssertEqual(both.tapped, "w", "a tap opens the one named largest")
+        XCTAssertEqual(PhoneCard(mac: "m", working: 0, waiting: 2, rows: [asks, done]).tapped, "a")
+        XCTAssertNil(PhoneCard(mac: "m", working: 0, waiting: 0, rows: []).tapped)
         // Several, none, one with an error beside one that asks, or a card without rows.
         XCTAssertNil(PhoneCard(mac: "m", working: 0, waiting: 2, rows: [asks, asks]).alone)
-        XCTAssertNil(PhoneCard(mac: "m", working: 1, waiting: 0, rows: [works]).alone)
+        XCTAssertNil(PhoneCard(mac: "m", working: 2, waiting: 0, rows: [works, works]).alone)
+        XCTAssertNil(PhoneCard(mac: "m", working: 0, waiting: 0, rows: [done], finished: 1).alone)
         XCTAssertEqual(PhoneCard(mac: "m", working: 0, waiting: 1, rows: [asks, failed], failed: 1).alone, asks)
         XCTAssertNil(PhoneCard(mac: "m", working: 0, waiting: 1, rows: []).alone)
     }
@@ -105,6 +115,13 @@ final class PhoneCardTests: XCTestCase {
         let working = Row(task: "w", title: "Fix the login", status: "Working", waiting: false)
         let cards: [(String, PhoneCard?, Bool)] = [
             ("one", PhoneCard(mac: "Studio", working: 1, waiting: 0, rows: [working]), false),
+            ("one-and-finished", PhoneCard(mac: "Someone’s MacBook Pro", working: 1, waiting: 0, rows: [
+                Row(task: "a", title: "Update the docs", status: "Finished", waiting: false, over: .finished),
+                Row(task: "b", title: long, status: "Working", waiting: false)], finished: 1), false),
+            ("one-no-titles", PhoneCard(mac: "Studio", working: 1, waiting: 0, rows: [
+                Row(task: "w", title: nil, status: "Working", waiting: false)]), false),
+            ("two", PhoneCard(mac: "Studio", working: 2, waiting: 0, rows: [
+                working, Row(task: "b", title: "Update the docs", status: "Working", waiting: false)]), false),
             ("needs-one", PhoneCard(mac: "Studio", working: 0, waiting: 1, rows: [
                 Row(task: "a", title: "Update the docs", status: "Needs a response", waiting: true)]), false),
             ("needs-one-of-four", PhoneCard(mac: "Someone’s MacBook Pro", working: 2, waiting: 1, rows: [

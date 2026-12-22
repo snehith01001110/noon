@@ -562,8 +562,10 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
     goes as an alert.
 - **What the card says** (`PhoneCard`, `PhoneCardView`): on red, the one agent
   that needs a response (or hit an error) by its title, with "Needs a response" or "Needs
-  approval"; with more, "2 agents need a response"; else how many hit an error, work, or
-  that all are done. Always the Mac's name, whole; then a bar
+  approval"; with more, "2 agents need a response"; else the same for who works ("Agent
+  working" under its title, without a number; "3 agents working"), or that all are done.
+  A number is said from two, in the Dynamic Island too, and a tap opens the task named
+  largest. With titles off, one at work is "Agent working" alone. Always the Mac's name, whole; then a bar
   with a piece for each agent, and up to three tasks by name, who needs you first, then
   what ended, then who works. A task that ended stays named until you open it on the
   Mac or it works again, an hour at most. iOS cuts a card taller than 160 points, so with

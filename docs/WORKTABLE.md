@@ -44,8 +44,12 @@ below pass. No readiness percentage or date.
   `group.dev.thenoonlight.noon`. It names the agent that needs a response, or how
   many do, and the Mac; and changes within seconds of an answer on the Mac. An
   approval counts as answered at the key that answers it, and an interrupted turn
-  reads Ready, on the Mac too (provider contract, "An answered approval"). The
-  app is on the user's iPhone; not yet seen there.
+  reads Ready, on the Mac too (provider contract, "An answered approval"). The user
+  saw on their locked iPhone (December 22): one card with its sound and no second
+  notification, the task's title with "Needs a response", and the red going when they
+  answered on the Mac. **PN4** (`5f65c122`, `1dc1d51a`), at their request: one agent at
+  work is its title and "Agent working", a number only from two. That app is installed
+  on the iPhone; not yet seen there.
 - **One live card on the iPhone does everything (PN2;** `94d2d48e`…`bdfab839`):
   it sounds and opens large when an agent needs you, finishes or fails; an
   ordinary alert only where the card can't tell it (PHONE.md, "Notifications").
@@ -285,9 +289,9 @@ ticket.
 
 On `main` since 0.6.0:
 
-- **The live card (PN3):** open Noon once on the iPhone (it makes its new key) and
-  press Play; then "The live card follows what you do on the Mac" with the phone
-  locked. Then "One live card", "The card's life",
+- **The live card (PN3, PN4),** the rest of "The live card follows what you do on the
+  Mac" with the phone locked: one agent working (no number), two asking, approving a
+  long command, and what a tap opens. Then the rest of "One live card", "The card's life",
   "Without a card", "Notifications after unpairing".
 - **The iPhone app:** build it again (PHONE.md) and go through "Noon for iPhone";
   above all "Scrolling" (also a task that has run for hours), "Hiding the
