@@ -16,7 +16,7 @@ public struct OpenTerminal: Equatable, Sendable {
     public let id: String
     public internal(set) var state: State = .loading
     /// Typing that failed or may not have arrived, in words, until it's dismissed or
-    /// something typed later arrives. It is never sent again by itself: a late "y" could
+    /// something typed later arrives, once it has been up for 5 s. It is never sent again by itself: a late "y" could
     /// answer a different question.
     public internal(set) var typingNotice: String?
 

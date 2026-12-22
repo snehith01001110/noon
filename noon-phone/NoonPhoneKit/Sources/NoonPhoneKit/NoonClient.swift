@@ -98,8 +98,12 @@ public final class NoonClient {
     /// What the Mac's app can do beyond version 2 (PH16).
     private var features: Set<PhoneFeature> = []
     private var typing = TypingLedger()
-    /// The last input sent when the open terminal's typing notice went up.
+    /// The last input sent when the open terminal's typing notice went up, and when that was.
     private var noticeAfter = 0
+    private var noticeUp = ContinuousClock.now
+    /// Someone who types on through a short gap must still see the notice: what arrives
+    /// takes it down only once it has been up this long.
+    var noticeStays: Duration = .seconds(5)
     /// The open terminal is asked for again: how often so far, and when it ended.
     private var reopen: Task<Void, Never>?
     private var reopens = 0
@@ -632,8 +636,8 @@ public final class NoonClient {
             if unsure || problem != nil { log.add("the Mac couldn’t type\(unsure ? " for sure" : "")") }
             if unsure { typingFailed(OpenTerminal.typingUnsure, in: id) }
             else if let problem { typingFailed("\(PhoneProtocol.typingFailed). \(problem)", in: id) }
-            // Typed after the notice was up, so it was seen.
-            else if n > noticeAfter, openTerminal?.id == id { openTerminal?.typingNotice = nil }
+            // Typed after the notice was up, and that long enough to be seen.
+            else if n > noticeAfter, noticeUp.duration(to: .now) >= noticeStays, openTerminal?.id == id { openTerminal?.typingNotice = nil }
         case let .relay(relays):
             // The Mac's relays changed. Kept before answering, so an answered change
             // survives the app being closed (until then the Mac keeps the old ones too).
@@ -732,7 +736,7 @@ public final class NoonClient {
     /// `id`: the task it was typed in, when that's known; another one may be open by now.
     private func typingFailed(_ words: String, in id: String? = nil) {
         guard openTerminal != nil, id == nil || id == openTerminal?.id else { notice = words; return }
-        noticeAfter = typing.sent
+        noticeAfter = typing.sent; noticeUp = .now
         openTerminal?.typingNotice = words
     }
 

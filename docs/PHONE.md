@@ -376,7 +376,8 @@ A task in the list carries `id`, `title` (`SessionRecord.headline`),
   the Mac says `interrupted`. The screen dims and takes no typing: nothing is
   typed ahead.
 - **Typing that failed or may not have arrived** is said in a bar until it's
-  dismissed or later typing arrives. If the link drops before the Mac's `typed`,
+  dismissed or later typing arrives, 5 s after it went up at the earliest: someone
+  typing on through a short gap must see it. If the link drops before the Mac's `typed`,
   it reads "Your last typing may not have arrived. Check the screen before
   typing it again." It's never sent again by itself: a late "y" could answer a
   different question. Scrolling, and arrow keys, which look the same, aren't
@@ -690,8 +691,10 @@ itself.
   40 KB a second under a flood; either relay gone, or both; the gateway killed or frozen;
   Noon opened again; phones suspended, or away. After each, every phone has its live
   terminal back within 45 s, and each key typed arrived once and in order, or the phone
-  said it may not have. At the end every screen ends as the agent's does, and nobody's
-  memory grew. `NOON_PHONE_SOAK_SEED` repeats a run's order.
+  said, long enough to be seen, that it may not have. At the end every screen ends as the
+  agent's does, and nobody's memory grew. `NOON_PHONE_SOAK_SEED` repeats a run's order,
+  `NOON_PHONE_SOAK_ONLY=cut,stall` keeps to some troubles, and a phone that fails prints
+  its connection details.
 - `scripts/test_relay_kit.sh` (in `verify.sh fast`): `deploy/relay/relay.toml`
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes

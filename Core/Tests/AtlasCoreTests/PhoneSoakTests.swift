@@ -9,12 +9,14 @@ import XCTest
 /// relays stand `bad_link` proxies. One thing after another goes wrong; then:
 ///
 /// - every phone is back on its task's terminal within `backWithin` of the end of it;
-/// - what a phone typed reached the agent once and in order, or the phone said it may not
-///   have;
+/// - what a phone typed reached the agent once and in order, or the phone said soon that it
+///   may not have, for 2 s at least: long enough to be seen;
 /// - at the end every screen ends as the agent's does;
 /// - the gateway and the phones don't grow.
 ///
-/// Run by `scripts/test_phone_link.sh --soak [seconds]`; NOON_PHONE_SOAK_SEED repeats a run.
+/// Run by `scripts/test_phone_link.sh --soak [seconds]`; NOON_PHONE_SOAK_SEED repeats a run's
+/// order, and NOON_PHONE_SOAK_ONLY=longStall,networkGone keeps to those troubles. A phone that
+/// fails prints its connection details.
 @MainActor final class PhoneSoakTests: XCTestCase {
     private static let phoneCount = 10, backWithin: Duration = .seconds(45)
     private var mac: SoakMac!
@@ -44,7 +46,11 @@ import XCTest
         let seconds = env["NOON_PHONE_SOAK"].flatMap(Double.init) ?? 240
         let seed = env["NOON_PHONE_SOAK_SEED"].flatMap(UInt64.init) ?? UInt64.random(in: 1...999_999)
         random = Seeded(state: seed)
+        setvbuf(stdout, nil, _IOLBF, 0)
         print("PH24 seed \(seed), \(Int(seconds)) s")
+        let only = env["NOON_PHONE_SOAK_ONLY"].map { $0.split(separator: ",").map(String.init) }
+        let troublesToCause = Trouble.allCases.filter { only?.contains("\($0)") ?? true }
+        XCTAssertFalse(troublesToCause.isEmpty, "NOON_PHONE_SOAK_ONLY names no trouble")
         try await begin(env)
         try await allBack("the start", .seconds(60))
         for phone in phones { phone.tool.say("type on") }
@@ -54,13 +60,13 @@ import XCTest
         var due: [Trouble] = [], troubles = 0
         while ContinuousClock.now < until, !stuck {
             // Each kind before any comes again.
-            if due.isEmpty { due = Trouble.allCases.shuffled(using: &random) }
+            if due.isEmpty { due = troublesToCause.shuffled(using: &random) }
             let trouble = due.removeLast()
             try await cause(trouble)
             let back = try await allBack("\(trouble)", Self.backWithin)
             slowest["\(trouble)"] = max(slowest["\(trouble)"] ?? .zero, back)
             troubles += 1
-            try checkTyping(final: false)
+            try await checkTyping(final: false)
             // Calm: everyone types for a moment, and what was left behind settles.
             try await Task.sleep(for: .seconds(5))
             let now = Self.memory(gateway: mac.gatewayPID, phones: phones.map(\.tool.pid))
@@ -74,7 +80,7 @@ import XCTest
         try await allBack("the end", Self.backWithin)
         for agent in mac.agents.values { agent.finish() }
         try await checkScreens()
-        try checkTyping(final: true)
+        try await checkTyping(final: true)
         checkMemory(memory)
         print("PH24 done: \(troubles) troubles, \(phones.map(\.typed).reduce(0, +)) keys typed, "
             + "\(phones.map(\.lost).reduce(0, +)) lost and said so, \(phones.map(\.notices.count).reduce(0, +)) notices; slowest back: "
@@ -154,17 +160,34 @@ import XCTest
 
     /// Everything typed arrived once and in order, or the phone said it may not have,
     /// before long.
-    private func checkTyping(final: Bool) throws {
+    private func checkTyping(final: Bool) async throws {
         for phone in phones {
             phone.read()
             let arrived = mac.agent(of: phone).typed(by: phone.name)
             XCTAssertEqual(arrived, Array(Set(arrived)).sorted(), "\(phone.name): once, and in order")
             let missing = Set(1...max(1, phone.typed)).subtracting(arrived).intersection(phone.typedAt.keys)
+            let later = arrived.sorted()
+            var next = later.startIndex, silent: [Int] = []
             for n in missing.sorted() {
                 guard let at = phone.typedAt[n] else { continue }
-                // Said once the link is found dead: 25 s, and up to 40 s suspended before.
+                // Said once the link is found dead: 25 s, and up to 40 s suspended before. A
+                // notice counts 2 s after it went up, so soon after the next key that arrived;
+                // one much later is about something else.
                 if !final, Date().timeIntervalSince1970 - at < 75 { continue }
-                XCTAssertTrue(phone.notices.contains { (at...at + 75).contains($0) }, "\(phone.name) lost \(n) without a word")
+                while next < later.endIndex, later[next] < n { next += 1 }
+                let until = min(at + 75, next < later.endIndex ? (phone.typedAt[later[next]] ?? .infinity) + 10 : .infinity)
+                if phone.notices.contains(where: { at <= $0 && $0 <= until }) || phone.reported.contains(n) { continue }
+                silent.append(n)
+            }
+            if let first = silent.first {
+                phone.reported.formUnion(silent)
+                XCTFail("\(phone.name) lost \(silent.count) without a word, from \(first) (\(Self.time(phone.typedAt[first] ?? 0))) to \(silent.last ?? first)")
+                if phone.details == nil {
+                    phone.tool.say("details")
+                    try await Task.sleep(for: .seconds(1))
+                    phone.read()
+                    print("PH24 \(phone.name)'s \(phone.details ?? "")Notices seen: \(phone.notices.suffix(8).map(Self.time).joined(separator: ", "))")
+                }
             }
             phone.lost = missing.count
         }
@@ -212,6 +235,7 @@ import XCTest
         return (gateway.flatMap { sizes[$0] } ?? 0, phones.reduce(0) { $0 + (sizes[$1] ?? 0) })
     }
 
+    private static func time(_ at: Double) -> String { Date(timeIntervalSince1970: at).ISO8601Format() }
     static func words(_ time: Duration) -> String { String(format: "%.1f s", time / .seconds(1)) }
 
     // MARK: The start
@@ -312,6 +336,8 @@ private final class SoakTool: @unchecked Sendable {
     /// The last mark on its screen.
     var mark: Int { tail.components(separatedBy: "[mark ").dropFirst().last.flatMap { $0.split(separator: "]").first.flatMap { Int($0) } } ?? 0 }
     var lost = 0
+    /// What was already said of it, and its connection details since then.
+    var reported: Set<Int> = [], details: String?
 
     init(name: String, task: String, tool: SoakTool) { self.name = name; self.task = task; self.tool = tool }
 
@@ -322,6 +348,7 @@ private final class SoakTool: @unchecked Sendable {
             guard let at = line["at"] as? Double else { continue }
             if let n = line["typed"] as? Int { typedAt[n] = at }
             if line["notice"] != nil { notices.append(at) }
+            if let said = line["details"] as? String { details = said }
             guard let shown = line["shown"] as? String else { continue }
             isLive = line["live"] as? Bool ?? false
             tail = line["tail"] as? String ?? ""

@@ -9,7 +9,8 @@ import NoonPhoneKit
 /// - `type on`, `type off`;
 /// - `away`, `back`: the app leaves the screen, and returns;
 /// - `network`: iOS says the network changed;
-/// - `show`: prints what the screen says, and the end of what the terminal shows.
+/// - `show`: prints what the screen says, and the end of what the terminal shows;
+/// - `details`: prints what Copy Connection Details copies.
 @MainActor final class ClientRun {
     private final class Store: PairingStore, @unchecked Sendable {
         private let lock = NSLock(), key: Data
@@ -24,6 +25,8 @@ import NoonPhoneKit
     private let name: String, task: String, client: NoonClient
     private var screen = Data()
     private var typed = 0, typing = false, away = false
+    private static let noticed: Duration = .seconds(2)
+    private var noticeUp: ContinuousClock.Instant?
 
     init(name: String, task: String, link: PhoneLinkPairing, key: Data, root: Data?) {
         self.name = name; self.task = task
@@ -60,9 +63,14 @@ import NoonPhoneKit
         say(["typed": typed])
     }
 
-    /// What the app would have put on screen, once each time.
+    /// What the app would have put on screen, once each time. Nobody reads a flash: only a
+    /// typing notice still up `noticed` later counts, and is dismissed then.
     private func turn() async {
-        if let words = client.openTerminal?.typingNotice { say(["notice": words]); client.dismissTypingNotice() }
+        if let words = client.openTerminal?.typingNotice {
+            let since = noticeUp ?? .now
+            noticeUp = since
+            if since.duration(to: .now) >= Self.noticed { say(["notice": words]); client.dismissTypingNotice(); noticeUp = nil }
+        } else { noticeUp = nil }
         if let words = client.notice { say(["notice": words]); client.notice = nil }
     }
 
@@ -75,6 +83,7 @@ import NoonPhoneKit
             Task { _ = await client.leaveScreen() }
         case "back": away = false; client.setActive(true)
         case "network": client.networkChanged()
+        case "details": say(["details": client.connectionDetails(about: [])])
         case "show":
             say(["shown": "\(client.openTerminal.map { "\($0.state)" } ?? "none")", "status": "\(client.status)",
                  "live": client.status == .connected && client.openTerminal?.state == .live, "typed so far": typed,
