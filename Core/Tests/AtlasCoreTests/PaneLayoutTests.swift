@@ -91,8 +91,9 @@ import Testing
     try await rested()
     #expect(!layout.isResizing && layout.settles == 2)
 
-    // Resizes outside a live resize (full screen) restart the rest each time.
-    for _ in 0..<5 { layout.noteResize(); try await Task.sleep(for: .milliseconds(10)) }
+    // Resizes outside a live resize (full screen) restart the rest each time: together
+    // these outlast one rest.
+    for _ in 0..<5 { layout.noteResize(); try await Task.sleep(for: .milliseconds(150)) }
     #expect(layout.isResizing)
     try await rested()
     #expect(!layout.isResizing && layout.settles == 3)

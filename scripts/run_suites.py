@@ -86,11 +86,12 @@ def read_suites(path):
     return suites
 
 
-def failed_tests(suite, text):
+def failed_tests(suite, code, text):
     """The unittest tests that failed, when they account for the whole failure: else
-    (a crash, a class that couldn't be set up, not a unittest) nothing."""
+    (a crash, even after the summary; a class that couldn't be set up; an unexpected
+    success; not a unittest) nothing."""
     end = re.findall(r'^Ran \d+ tests? in [^\n]*\n+FAILED \(([^)]*)\)\s*$', text, re.M)
-    if len(end) != 1 or not suite['base'].endswith('.py') or not text.rstrip().endswith(f'FAILED ({end[0]})'):
+    if code != 1 or len(end) != 1 or 'unexpected' in end[0] or not suite['base'].endswith('.py') or not text.rstrip().endswith(f'FAILED ({end[0]})'):
         return []
     counts = dict(part.split('=') for part in end[0].split(', '))
     headers = re.findall(r'^(?:FAIL|ERROR): (.*)$', text, re.M)
@@ -239,12 +240,12 @@ def main():
         if args.again:
             first = [r['name'] for r in runner.results if r['code'] != 0]
             for suite in [s for s in suites if s['name'] in first]:
+                failure = next(r for r in runner.results if r['name'] == suite['name'])
                 kept = logs / f'{suite["name"]}.first.log'
                 (logs / f'{suite["name"]}.log').replace(kept)
-                tests = failed_tests(suite, kept.read_text(errors='replace'))
+                tests = failed_tests(suite, failure['code'], kept.read_text(errors='replace'))
                 if tests:
                     suite = {**suite, 'command': suite['base'] + ''.join(f" -k '*.{t}'" for t in tests)}
-                failure = next(r for r in runner.results if r['name'] == suite['name'])
                 runner.results.remove(failure)
                 print(f'run_suites: {suite["name"]} once more, by itself{": " + ", ".join(tests) if tests else ""}', flush=True)
                 runner.run(suite)
