@@ -79,7 +79,8 @@ for the login shell or for a process to start.
    that this start removes first, the full `integrity_check` after anything
    else; then migrations, and unfinished tasks become
    `interrupted`), captures the reconciliation files, starts reading the
-   login shell's environment in the background (RG1, at most 5 s), sweeps
+   login shell's environment in the background (RG1, at most 5 s; a shell
+   still being read ends when the runtime exits), sweeps
    observer folders and restores what earlier runtimes left (retained
    workspaces followed, map folders swept, publications, repository
    operations, setups, unfinished merges). Each step is timed into `hello`'s

@@ -31,7 +31,24 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 21, 2026)
+## State (December 22, 2026)
+
+- **A runtime that exits early leaves no login shell stuck** (the user's
+  word, December 21, the FOLLOW_UPS ticket; `9083262e`, `3df14560`): the
+  shell read at start ends whenever the runtime stops serving, gets none of
+  Terminal's variables, and gets through its exit hooks when the runtime is
+  killed outright. The `atlas-g07-real` fixture ends the Git it left behind
+  each run (18 other suites that block a Git read leave none). It reaches
+  the app and hosts with the next release.
+  - Checks exit 0: two new tests (5 of 5 cases fail on the old runtime; 10
+    of 10 runs pass), cargo test (795 + 76), clippy, fmt, twelve affected
+    suites, `test_inspection_coordinator.sh`; on Linux clippy,
+    `test_listen.py`, `test_host_remove_data.py` and a probe of the four
+    exits with bash; `verify.sh static`; a private Debug build
+    (`build/LoginShell/`). Two timing tests failed once under load and
+    passed on rerun (FOLLOW_UPS.md).
+  - One fresh review: no blockers or majors; one minor taken, one to
+    FOLLOW_UPS.md. Not checked: fish. Opus 5.6 (untagged).
 
 - **The iPhone's terminal scrolls and its keyboard hides** (the user's
   report, December 21; `b412309f`, repair `9e8943f0`): a drag or flick goes to
@@ -907,21 +924,27 @@ launching it).
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
    beside it; ST3–ST7 and ST11 are kept or cut by ST1's numbers. ST0 is
    the user's (Waiting on the user).
-3. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
+3. **The managed agents sprint**
+   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
+   user's request, December 22; [Opus 5.5 or 5.6, high+]): what a review of
+   five agents running at once found, so that Noon manages them better by
+   itself. Nothing built. MG1 is next: an agent's subagents take the news
+   meant for it. MG9, MG10 and MG12's default wait for the user.
+4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
    if wanted (news when `main` moves without a task landing, the journal's
    mix).
-4. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+5. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
-5. **The terminal sprint's full regression** (runtime, app and Linux
+6. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 are now the SSH typing
    sprint's ST7 and ST3.
-6. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+7. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-7. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+8. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
@@ -995,6 +1018,13 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **The managed agents sprint, three answers**
+  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md); the rest can start
+  without them): may a task be told the first line of another's instruction
+  (MG9)? May Noon record and show that agents messaged each other, never the
+  text (MG10)? May it free merged, clean workspaces after 3 days, and at the
+  20-worktree limit, without being set to (MG12)? Recommended: yes to each;
+  the last two change decisions that hold.
 - **Scrolling and hiding the keyboard on the iPhone, acceptance:** build the
   phone app again (PHONE.md) and go through the checklist's "Scrolling" and
   "Hiding the keyboard" rows. Above all a Claude Code task that has run for
@@ -1806,9 +1836,9 @@ sample the process (`sample <pid> 2`) before quitting it.
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
   already-running task whose first output page hasn't arrived.
-- **Test leftovers:** a test that blocks Git's config read on purpose
-  (`atlas-g07-real` fixtures) can leave that Git process running after it
-  kills its runtime; one was found and ended on October 16.
+- **Login shell after a kill (December 22):** when the runtime is killed
+  outright (SIGKILL), a profile that itself hangs keeps its shell until the
+  profile ends; no runtime is left to stop it.
 - **Shell-read attribution:** two rare gaps, listed in the provider
   contract's "Known gaps".
 - **Large overviews (sprint AM):** loose folders are cards, so some

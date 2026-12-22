@@ -9,45 +9,23 @@ map tickets.
 
 ## Open follow-ups
 
-- **Ticket: a runtime that exits early leaves its login shell stuck for
-  good** (found December 21: 228 `zsh` processes, up to four days old, all
-  from test runs; they use memory and process slots, almost no CPU).
-  - **Cause:** `login_env::resolve` (`Runtime/src/login_env.rs`) runs the
-    login shell in a session of its own, and only `resolve` itself ends it,
-    at its 5 s deadline. When the runtime exits first, the shell's `printf`
-    gets SIGPIPE; zsh exits from inside that write with stdout's lock held
-    and runs its `zshexit` hooks; a hook that forks a subshell which
-    flushes stdout waits for that lock forever, and the shell for it.
-    Apple Terminal's own hook does this (`/etc/zshrc_Apple_Terminal`,
-    `shell_session_update`), loaded when `TERM_PROGRAM` and
-    `TERM_SESSION_ID` are inherited.
-  - **Who meets it:** suites run from Apple Terminal
-    (`test_host_remove_data.py` 122, `test_project_setup.py` 56,
-    `test_runtime.py` 10, and 40 in the real home folder, their suite not
-    known). The installed app has no Terminal variables and its log shows
-    no start when those 40 began, so it needs a quit within seconds of
-    opening and a similar hook in the user's own profile (not reproduced).
-  - **Reproduced:** the same shell command with its pipe's reader closed: 6
-    of 6 stuck with the two variables, 0 of 6 without them, 0 of 6 with
-    them and `trap '' PIPE;` before the script.
-  - **Fix:** (1) end the shell's session when the runtime shuts down; (2)
-    don't pass it `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` or
-    `TERM_SESSION_ID` (already dropped from what agents get); (3) ignore
-    SIGPIPE in the script, for a runtime killed outright. (3) alone misses
-    a profile that prints after the runtime is gone. (4) The suites
-    (`test_runtime.Client`) drop the three variables too: with them
-    `/etc/zshrc_Apple_Terminal` also writes `~/.zsh_sessions` into a test's
-    temporary HOME while its tearDown deletes it
-    (`test_host_remove_data.py`, 3 of 10; 0 of 15 without them; RC23's
-    regression runs).
-  - **Checks:** a test that starts a runtime with the two variables, ends it
-    before the shell answers (once by `shutdown`, once by SIGKILL) and
-    finds no shell of its own left; it must fail on today's code. An
-    ordinary start still gives agents the profile's environment.
-  - **Beside it, tests only:** three `git config` processes were left the
-    same way by tests that block Git's config read on a FIFO (the
-    worktable's Known limits, "Test leftovers"): end them in those tests'
-    tearDown.
+- From the login shell ticket (December 22): a supervisor doesn't wait for
+  its workspace watcher's Git when its task ends (`workspace_watch.rs`,
+  "Never joined"), so a Git blocked reading its config (a FIFO, a dead
+  network folder) outlives it for good; an ordinary one ends by itself in
+  moments. The `atlas-g07-real` fixture leaves one each run and now ends it.
+  Remedy: run the watcher's Git in an `inspection::Cancellable` cancelled in
+  `Watcher::drop`, as the status sampler's is.
+- From the login shell fix's review (December 22): `run` starts the login
+  shell before it installs its SIGTERM and SIGINT handlers, so a signal in
+  that moment (`private_tmp::sweep`) ends the runtime without ending the
+  shell, which then ends by itself after its profile. Install them first.
+- `test_files_write`'s `test_refused_while_a_merge_runs` failed once beside a
+  build (December 22; 5 of 5 after): its last save was refused.
+- `test_integration`'s
+  `test_capture_cutoff_survives_a_crash_before_finalizing` failed once under
+  a load of 79 (December 21; 8 of 8 after): it ends its hook's `sleep 30`,
+  which had already ended. Ignore a process that is gone.
 - From the hook limit's review (December 21): an answer over 1 MiB is
   dropped and never said (`hook_limit.rs`, `ANSWER_BYTES`; about 20 tasks
   with very long shared paths): print it without keeping `told`. The 0.5 s

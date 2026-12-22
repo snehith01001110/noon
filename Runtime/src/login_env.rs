@@ -4,14 +4,15 @@
 //! would reach an agent. The runtime runs the login shell once, interactive
 //! and login as Terminal does (as VS Code does too), reads its environment,
 //! and gives it to agents and to the agent check. A shell that fails, hangs
-//! past the deadline or prints no environment leaves today's environment.
+//! past the deadline or prints no environment leaves today's environment. The
+//! shell never outlives the runtime: `start`'s guard ends it.
 use std::{
     ffi::{CStr, OsString},
     io::Read,
     os::unix::{ffi::OsStringExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{mpsc, Condvar, Mutex, OnceLock},
+    sync::{mpsc, Condvar, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -21,18 +22,11 @@ const DEADLINE: Duration = Duration::from_secs(5);
 const LIMIT: usize = 256 * 1024;
 /// The shell's own bookkeeping and the terminal Atlas gives each agent; Atlas's
 /// variables (`ATLAS_*`, Git tracing) are always its own.
-const DROPPED: [&str; 10] = [
-    "PWD",
-    "OLDPWD",
-    "SHLVL",
-    "_",
-    "TERM",
-    "TERM_PROGRAM",
-    "TERM_PROGRAM_VERSION",
-    "TERM_SESSION_ID",
-    "COLUMNS",
-    "LINES",
-];
+const DROPPED: [&str; 7] = ["PWD", "OLDPWD", "SHLVL", "_", "TERM", "COLUMNS", "LINES"];
+/// The terminal the runtime itself was started from, if any. The shell doesn't
+/// get them either: with them macOS's `/etc/zshrc` saves a Terminal session's
+/// files in the home folder, from an exit hook.
+const TERMINAL: [&str; 3] = ["TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID"];
 
 type Environment = Vec<(String, String)>;
 #[derive(Default)]
@@ -46,13 +40,44 @@ fn shared() -> &'static (Mutex<State>, Condvar) {
     STATE.get_or_init(Default::default)
 }
 
+/// The login shell while it runs. It is started and reaped under this lock, so
+/// `group` is never a process group that has ended and been given to another.
+struct Shell {
+    group: Option<libc::pid_t>,
+    /// The runtime is exiting: no shell starts any more.
+    closed: bool,
+}
+static SHELL: Mutex<Shell> = Mutex::new(Shell {
+    group: None,
+    closed: false,
+});
+fn shell() -> MutexGuard<'static, Shell> {
+    SHELL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Ends the login shell when the runtime stops serving, however it does. Left
+/// behind, the shell would finish its profile for nobody, and zsh can then wait
+/// for good in an exit hook (its write to the closed pipe is interrupted by
+/// SIGPIPE, with the lock that a forked subshell of the hook needs still held).
+#[must_use = "dropping it ends the login shell"]
+pub struct Reading;
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let mut shell = shell();
+        shell.closed = true;
+        if let Some(group) = shell.group.take() {
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+    }
+}
+
 /// Starts reading the login shell's environment in the background, once; the
-/// runtime serves meanwhile.
-pub fn start() {
+/// runtime serves meanwhile, and keeps the guard until it stops.
+pub fn start() -> Reading {
     let (lock, _) = shared();
     let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
     if state.started {
-        return;
+        return Reading;
     }
     state.started = true;
     drop(state);
@@ -69,6 +94,7 @@ pub fn start() {
         state.done = true;
         ready.notify_all();
     });
+    Reading
 }
 
 /// The environment agents start with, added over the runtime's own: the login
@@ -191,18 +217,21 @@ pub(crate) fn login_shell() -> PathBuf {
 /// The shell's environment, between two marks so that whatever the profile
 /// prints is ignored. Runs in a session of its own, so an interactive shell
 /// never takes a terminal; killed with everything it started only when it
-/// overruns the deadline.
+/// overruns the deadline or the runtime exits first (`Reading`).
 fn resolve() -> Option<Environment> {
-    let shell = login_shell();
-    let name = shell.file_name()?.to_string_lossy().into_owned();
+    let program = login_shell();
+    let name = program.file_name()?.to_string_lossy().into_owned();
     // csh and tcsh take `-l` only alone; they keep today's environment.
     if matches!(name.as_str(), "csh" | "tcsh") {
         return None;
     }
     let mark = format!("__ATLAS_ENVIRONMENT_{}__", uuid::Uuid::new_v4().simple());
-    // The mark's own variable stays out of the listing.
-    let script = r#"printf '%s' "$ATLAS_ENVIRONMENT_MARK"; /usr/bin/env -0 -u ATLAS_ENVIRONMENT_MARK; printf '%s' "$ATLAS_ENVIRONMENT_MARK""#;
-    let mut command = Command::new(&shell);
+    // The mark's own variable stays out of the listing. SIGPIPE is ignored for a
+    // runtime killed outright: the shell then meets a write error, not a signal
+    // that leaves it stuck (`Reading`). Not before the profile, whose own
+    // pipelines may rely on the signal.
+    let script = r#"trap '' PIPE; printf '%s' "$ATLAS_ENVIRONMENT_MARK"; /usr/bin/env -0 -u ATLAS_ENVIRONMENT_MARK; printf '%s' "$ATLAS_ENVIRONMENT_MARK""#;
+    let mut command = Command::new(&program);
     command
         .args(["-i", "-l", "-c", script])
         .env("ATLAS_ENVIRONMENT_MARK", &mark)
@@ -212,6 +241,9 @@ fn resolve() -> Option<Environment> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    for name in TERMINAL {
+        command.env_remove(name);
+    }
     unsafe {
         command.pre_exec(|| {
             if libc::setsid() < 0 {
@@ -221,7 +253,15 @@ fn resolve() -> Option<Environment> {
         });
     }
     let started = Instant::now();
-    let mut child = command.spawn().ok()?;
+    let mut child = {
+        let mut shell = shell();
+        if shell.closed {
+            return None;
+        }
+        let child = command.spawn().ok()?;
+        shell.group = Some(child.id() as libc::pid_t);
+        child
+    };
     let mut stdout = child.stdout.take()?;
     // A daemon the profile starts can hold the pipe open, so the reader isn't
     // joined: the output ends at the second mark.
@@ -245,22 +285,35 @@ fn resolve() -> Option<Environment> {
             _ => break None,
         }
     };
-    let pid = child.id() as libc::pid_t;
     let status = loop {
+        let mut shell = shell();
+        if shell.closed {
+            // Ended by `Reading`; nobody needs its environment.
+            return None;
+        }
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => {
+                shell.group = None;
+                break Some(status);
+            }
             // Also when the output ended without marks: the shell is exiting.
             Ok(None) if started.elapsed() < DEADLINE => {
-                std::thread::sleep(Duration::from_millis(10))
+                drop(shell);
+                std::thread::sleep(Duration::from_millis(10));
             }
-            _ => break None,
+            _ => {
+                // Over the deadline: the shell and what it started, never anything
+                // else (the group is the shell's own session).
+                if let Some(group) = shell.group.take() {
+                    unsafe { libc::kill(-group, libc::SIGKILL) };
+                }
+                drop(shell);
+                let _ = child.wait();
+                break None;
+            }
         }
     };
     let Some(status) = status else {
-        // Over the deadline: the shell and what it started, never anything else
-        // (the group is the shell's own session).
-        unsafe { libc::kill(-pid, libc::SIGKILL) };
-        let _ = child.wait();
         diag!("login shell environment unavailable: {name} didn't finish within 5 s");
         return None;
     };
@@ -308,6 +361,7 @@ fn merge(shell: Environment, runtime_path: Vec<u8>) -> Environment {
         .into_iter()
         .filter(|(name, _)| {
             !DROPPED.contains(&name.as_str())
+                && !TERMINAL.contains(&name.as_str())
                 && !name.starts_with("ATLAS_")
                 && !name.starts_with("GIT_TRACE2")
         })
