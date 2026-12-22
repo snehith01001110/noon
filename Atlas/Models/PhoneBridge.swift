@@ -227,21 +227,24 @@ final class PhoneBridge: ObservableObject {
     }
 
     private func accept(_ connection: PhoneSocketConnection, phoneID: String) {
-        let relay = PhoneRelay(connectionID: connection.id, phoneID: phoneID, host: self,
-                               send: { connection.send($0) }, close: { connection.closeAfterSending() })
-        relays[connection.id] = relay
-        connections[connection.id] = connection
+        let id = connection.id
+        let relay = PhoneRelay(connectionID: id, phoneID: phoneID, host: self,
+                               send: { connection.send($0) }, close: { connection.closeAfterSending() },
+                               drained: { await connection.drained() })
+        relays[id] = relay
+        connections[id] = connection
+        // By number: a connection holding itself was never freed.
         connection.onLine = { [weak self] line in
-            Task { @MainActor in self?.relays[connection.id]?.receive(line) }
+            Task { @MainActor in self?.relays[id]?.receive(line) }
         }
         connection.onClose = { [weak self] in
-            Task { @MainActor in self?.closed(connection.id) }
+            Task { @MainActor in self?.closed(id) }
         }
         connection.start()
     }
 
     private func closed(_ id: Int) {
-        relays.removeValue(forKey: id)?.stop()
+        relays.removeValue(forKey: id)?.stop(lost: true)
         connections.removeValue(forKey: id)
         connectedPhones = Set(relays.values.map(\.phoneID))
     }
@@ -313,7 +316,7 @@ extension PhoneBridge: PhoneRelayHost {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) {
         // The same phone again: its older connections are stale (they still hold sizes).
         for (id, relay) in relays where id != connectionID && relay.phoneID == phoneID {
-            relay.refuse("This phone connected again.")
+            relay.replaced()
         }
         link?.seen(id: phoneID, device: device)
         connectedPhones = Set(relays.values.map(\.phoneID))
@@ -328,8 +331,13 @@ extension PhoneBridge: PhoneRelayHost {
         store?.terminalRegistry.phoneUses(sessionID: sessionID, connection: connection, name: phone?.name ?? "iPhone",
                                           grid: grid, take: take)
     }
-    func phoneLeavesSize(_ sessionID: String, connection: Int) {
-        store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection)
+    func phoneLeavesSize(_ sessionID: String, connection: Int, lost: Bool) {
+        guard lost else { store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection); return }
+        // Likely back in moments, on a connection of its own that takes over the size.
+        Task { [weak self] in
+            try? await Task.sleep(for: PhoneRelay.sizeKept)
+            self?.store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection)
+        }
     }
     func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
         store?.terminalRegistry.phoneSize(sessionID: sessionID)

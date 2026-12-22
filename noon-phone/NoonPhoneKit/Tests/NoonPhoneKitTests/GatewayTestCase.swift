@@ -166,6 +166,12 @@ final class StandInMac: @unchecked Sendable {
     private var connections: [PhoneSocketConnection] = []
     private var openedStore: [(id: String, cols: Int, take: Bool)] = []
     private var closedStore: [String] = []
+    private var aftersStore: [PhoneOutputPosition?] = []
+    private var gotStore: [Int] = []
+    private var sent = 0, printed: Int64 = 0
+    /// PH19: where each `open` asked to go on from, and what the phone confirmed.
+    var afters: [PhoneOutputPosition?] { lock.withLock { aftersStore } }
+    var got: [Int] { lock.withLock { gotStore } }
     private var resizedStore: [String] = []
     var resized: [String] { lock.withLock { resizedStore } }
     private var relaysHeardStore: [String] = []
@@ -244,6 +250,19 @@ final class StandInMac: @unchecked Sendable {
     func bye(_ reason: PhoneByeReason) { say(.bye(reason: reason)) }
     func back() { say(.back) }
 
+    /// What the task's terminal prints; numbered and placed for a phone, unless this is a
+    /// Noon from before PH19.
+    private func print(_ data: Data, _ id: String, _ connection: PhoneSocketConnection) {
+        let (flows, n, end) = lock.withLock { () -> (Bool, Int, PhoneOutputPosition) in
+            sent += 1
+            if !data.isEmpty { printed += 1 }
+            return (featuresStore.contains(.flow), sent, .init(seq: printed))
+        }
+        connection.send(PhoneMessage.output(id: id, data: data, n: flows ? n : nil, end: flows ? end : nil).encoded())
+    }
+    /// To every phone.
+    func print(_ data: Data) { for connection in lock.withLock({ connections }) { print(data, "t1", connection) } }
+
     private func receive(_ line: Data, on connection: PhoneSocketConnection) {
         guard let message = PhoneMessage.decode(line) else { return }
         switch message {
@@ -251,16 +270,18 @@ final class StandInMac: @unchecked Sendable {
             lock.withLock { hellosStore += 1 }
             connection.send(PhoneMessage.welcome(version: PhoneProtocol.version, mac: "Stand-in", features: features).encoded())
             connection.send(PhoneMessage.tasks([task]).encoded())
-        case let .open(id, cols, _, take):
-            lock.withLock { openedStore.append((id, cols, take)) }
-            connection.send(PhoneMessage.output(id: id, data: Data("history".utf8)).encoded())
+        case let .open(id, cols, _, take, after):
+            lock.withLock { openedStore.append((id, cols, take)); aftersStore.append(after) }
+            // PH19: only what's new since `after`, which is nothing.
+            print(after == nil ? Data("history".utf8) : Data(), id, connection)
+        case let .got(n): lock.withLock { gotStore.append(n) }
         case let .input(id, data, n):
             let answer = lock.withLock { () -> Typing in
                 typedStore.append(String(decoding: data, as: UTF8.self)); return typingStore
             }
             switch answer {
             case .arrives:
-                connection.send(PhoneMessage.output(id: id, data: data).encoded())
+                print(data, id, connection)
                 if let n { connection.send(PhoneMessage.typed(id: id, n: n, problem: nil).encoded()) }
             case let .fails(problem):
                 if let n { connection.send(PhoneMessage.typed(id: id, n: n, problem: problem).encoded()) }

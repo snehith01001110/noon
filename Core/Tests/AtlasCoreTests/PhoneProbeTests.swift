@@ -186,7 +186,21 @@ final class GatewayEvents: @unchecked Sendable {
     var paired: [(phone: String, endpoint: String)] { lock.withLock { pairedValue } }
 }
 
-@MainActor final class RelayHub { var relays: [Int: PhoneRelay] = [:] }
+@MainActor final class RelayHub {
+    var relays: [Int: PhoneRelay] = [:]
+    var accepted = 0
+
+    /// As PhoneBridge takes a connection.
+    func accept(_ connection: PhoneSocketConnection, _ host: EchoHost) {
+        let id = connection.id
+        accepted += 1
+        relays[id] = PhoneRelay(connectionID: id, phoneID: "probe1", host: host, send: { connection.send($0) },
+                                close: { connection.closeAfterSending() }, drained: { await connection.drained() })
+        connection.onLine = { line in Task { @MainActor in self.relays[id]?.receive(line) } }
+        connection.onClose = { Task { @MainActor in self.relays.removeValue(forKey: id)?.stop(lost: true) } }
+        connection.start()
+    }
+}
 
 /// A Mac with one running task whose terminal printed "history" and echoes input.
 @MainActor final class EchoHost: PhoneRelayHost {
@@ -200,7 +214,10 @@ final class GatewayEvents: @unchecked Sendable {
         [PhoneTask(id: "task-a", title: "Fix the login", project: "web", computer: "This Mac", agent: "Claude Code",
                    status: "Needs input", waiting: true, working: false, running: true)]
     }
-    func phoneLink(for sessionID: String) -> (any PhoneTerminalLink)? { sessionID == "task-a" ? link : nil }
+    /// Another terminal for the task (PH19), and whether each size was given back as lost.
+    var other: (any PhoneTerminalLink)?
+    var left: [Bool] = []
+    func phoneLink(for sessionID: String) -> (any PhoneTerminalLink)? { sessionID == "task-a" ? other ?? link : nil }
     func phoneTaskIsActive(_ sessionID: String) -> Bool { sessionID == "task-a" }
     func phoneIsPaired(_ phoneID: String) -> Bool { paired.contains(phoneID) }
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append(phoneID) }
@@ -215,7 +232,10 @@ final class GatewayEvents: @unchecked Sendable {
         sizes.phoneUses(sessionID, connection: connection, grid: grid, take: take, macShows: macGrid != nil)
         onSize(sessionID)
     }
-    func phoneLeavesSize(_ sessionID: String, connection: Int) { sizes.phoneLeft(sessionID, connection: connection); onSize(sessionID) }
+    func phoneLeavesSize(_ sessionID: String, connection: Int, lost: Bool) {
+        left.append(lost)
+        sizes.phoneLeft(sessionID, connection: connection); onSize(sessionID)
+    }
     func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
         switch sizes.owner(sessionID) {
         case nil: nil

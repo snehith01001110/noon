@@ -138,7 +138,8 @@ through a link to the folder in a private `/tmp` folder it removes at once.
   While one is open, at most 64 unknown endpoints are heard at once, for 5 s
   each; one turned away frees its place at once.
 - **A phone gets one stream** (the protocol's) and small receive windows
-  (256 KiB a stream, 512 KiB a connection).
+  (256 KiB a stream, 512 KiB a connection). The phone's own are the same, and at
+  most 512 KiB waits in the gateway for a slow one (PH19).
 
 ## Pairing
 
@@ -272,14 +273,15 @@ login shell's greeting, for example).
 and the first phone apps refuse any other number. Something new is a message or
 a field an older side ignores; where a side must know that the other
 understands it, it's named in `features` in `hello` and `welcome` (an older
-side names none). The names: `typed`, `interrupted`. A row of the task list
+side names none). The names: `typed`, `interrupted`, `flow`. A row of the task list
 that can't be read costs that row, not the list.
 
 | From | Message | Fields | Meaning |
 | --- | --- | --- | --- |
 | phone | `pair` | `secret` | PH9: to the gateway, before `hello`, until the Mac accepts the code (the gateway section). The app never sees it. |
 | phone | `hello` | `version`, `device`, optional `features` | First message. A different version is refused with an `error` that says which side to update. |
-| phone | `open` | `id`, `cols`, `rows`, optional `take` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. PH15: with `take` false (a reconnection of a phone that didn't have the size) it doesn't, if the Mac or another phone shows the task. |
+| phone | `open` | `id`, `cols`, `rows`, optional `take`, `seq`, `plus` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. PH15: with `take` false (a reconnection of a phone that didn't have the size) it doesn't, if the Mac or another phone shows the task. PH19: with `seq` and `plus` (an `output`'s), only what came after it. |
+| phone | `got` | `n` | PH19: the phone drew every `output` up to `n`. |
 | phone | `input` | `id`, base64 `data`, optional `n` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. PH18: `n` numbers it, for a Mac that names `typed`. |
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
 | phone | `close` | `id` | Leaves the terminal, and gives up its size. |
@@ -289,7 +291,7 @@ that can't be read costs that row, not the list.
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac`, optional `features` | The phone is paired and greeted. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
-| Mac | `output` | `id`, base64 `data` | What the terminal printed, at most 256 KiB a message. |
+| Mac | `output` | `id`, base64 `data`, optional `n`, `seq`, `plus`, `fresh` | What the terminal printed, at most 32 KiB a message (0.6.0: 256 KiB). PH19, to a phone that names `flow`: its number, where it ends (the runtime's `seq`, and `plus` bytes of the chunk after it), and `fresh` when the screen must be cleared first, because what `open` asked to go on from is gone. Empty when nothing is new: the terminal is live. |
 | Mac | `size` | `id`, `cols`, `rows`, `yours` | PH15: the size the open task's terminal has now, and whether it's this phone's; sent when either changes. |
 | Mac | `ended` | `id`, optional `message` | The task ended or is gone from Noon. (0.6.0 also said it when the terminal couldn't be read once.) |
 | Mac | `interrupted` | `id`, optional `message` | PH18, to a phone that names it: the task's terminal can't be read right now, and why; Noon keeps trying. Without `message`: it's over, and the output goes on where it was. |
@@ -334,6 +336,37 @@ With Noon 0.6.0 on the Mac, `ended` with a reason while the list has the task
 running counts as an interruption, and nothing is claimed about typing except
 what its `error` says.
 
+### A slow network (PH19)
+
+A phone may take less than an agent prints, and what waits in front of a key's
+answer is the delay the user feels. So the Mac sends no more than the phone keeps
+up with (`PhoneOutput.swift` has the rules, `PhoneRelay` runs them):
+
+- **The phone confirms what it drew** (`got`). The Mac keeps what isn't confirmed,
+  wherever it waits, to under half a second's worth: 16 KiB to 512 KiB,
+  growing while a full window is confirmed within 0.2 s and shrinking past
+  0.45 s. The phone reads no more than 256 KiB ahead of what it draws.
+- **Far behind, it goes to the newest output:** past 20 s; past 3 s once something
+  is typed; and at once at each key where the output is known to outrun the
+  phone. The rest is left out: the phone's own scrollback has a gap there, the
+  Mac's and the task's history don't. The modes the missing part set (the
+  alternate screen, the mouse) are kept, and the agent is asked to draw its screen
+  again, at most every 30 s. Colours and characters start plain.
+- **Back after a lost link,** the phone asks for what came after its screen's end
+  (`open`'s `seq` and `plus`), and nothing is cleared. The runtime keeps a task's
+  newest 1 MiB; past that the phone gets what's left, on a clean screen.
+- **Lost isn't left:** a phone whose link dropped keeps its size for 30 s, so the
+  agent doesn't redraw twice for a tunnel. Leaving the app says `close` first, and
+  the Mac has its size back at once.
+- **A phone from before PH19** is only held to what its connection takes: up to
+  about a megabyte waits before a key's answer.
+
+Measured at 1 Mbit/s with 100 ms there and back, through a relay
+(`PhoneSlowNetworkTests`): with an agent printing 2 MB a second, sixteen times what
+the network takes, a key shows after 0.4–0.65 s (the first after 1.4 s), on one
+connection, the gateway and the phone at a steady memory; with 60 KB a second,
+nothing is skipped and a key shows after 0.13–0.43 s.
+
 ## The terminal's size
 
 A task's PTY has one size, so with the task open on both devices the one you
@@ -353,8 +386,8 @@ cut off.
   typing, on either device (`TerminalInput.isReport`).
 - **A device that stops showing the task gives the size up:** the Mac
   showing another task gives it to the phone; `close`, the task ending or the
-  phone's connection closing gives it to the phone used before, else to the
-  Mac. A connection that goes quiet for 30 s (the phone left coverage, or iOS
+  phone's connection closing (30 s later if it was lost, PH19) gives it to the
+  phone used before, else to the Mac. A connection that goes quiet for 30 s (the phone left coverage, or iOS
   suspended it, or the app was killed without closing) is closed
   (`PhoneRelay.letGoIfQuiet`, which PhoneBridge applies each second), and so
   is an older connection of a phone that connects again.
@@ -498,8 +531,11 @@ Or open the project in Xcode, choose your iPhone, and Run.
     list, a terminal and typing through Core's relay; a removed phone, a
     spent code and a forgotten phone each refused with words; a relay change
     answered;
+  - `PhoneSlowNetworkTests` (Core, PH19): the bars above, with `bad_link`
+    (noon-link's example, a proxy with a rate and a delay) between the phone and
+    its relay. `NOON_PHONE_FLOOD_SECONDS=300` runs the endless one for five minutes;
   - `NoonClientTests` (NoonPhoneKit): the app's client pairs, lists, relays a
-    terminal and comes back with a clean screen after a drop, follows the Mac
+    terminal and goes on where its screen was after a drop, follows the Mac
     to a new relay, and shows the Mac's words when removed, when the code is
     spent and when Noon isn't ready; and (PH12) says the Mac went to sleep,
     Noon was closed (and keeps saying it while it retries), the Mac isn't
@@ -522,8 +558,7 @@ Or open the project in Xcode, choose your iPhone, and Run.
     relay on its port with its certificate): a relay restart under a phone
     that can only use it (the phone says it can't reach the relay, the
     gateway reads offline, both come back by themselves); a gateway restart
-    (the phone comes back with its key alone, its terminal on a clean
-    screen); a phone given no direct address moving from the relay to a
+    (the phone comes back with its key alone, its terminal where it was); a phone given no direct address moving from the relay to a
     direct path on the same connection; a phone with no direct path
     working on the relay; a Mac frozen with SIGSTOP let go past the phone's
     silence limit and found again.

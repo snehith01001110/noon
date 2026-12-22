@@ -165,11 +165,13 @@ pub async fn bind(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result
             .map(|der| rustls_pki_types::CertificateDer::from(der.clone()));
         builder = builder.ca_tls_config(CaTlsConfig::custom_roots(roots));
     }
-    if accept {
-        builder = builder
+    builder = if accept {
+        builder
             .alpns(vec![ALPN.to_vec()])
-            .transport_config(mac_transport());
-    }
+            .transport_config(mac_transport())
+    } else {
+        builder.transport_config(phone_transport())
+    };
     builder
         .bind()
         .await
@@ -178,12 +180,24 @@ pub async fn bind(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result
 
 /// What a phone may hold on the Mac (PH7's review): one stream, the
 /// protocol's, and small receive windows. A phone sends keys and small
-/// messages; what it receives is bounded by its own endpoint's windows.
+/// messages. PH19: at most 512 KB of output waits here for a slow phone (Noon
+/// keeps it far lower with a phone that confirms what it drew).
 fn mac_transport() -> iroh::endpoint::QuicTransportConfig {
     use iroh::endpoint::{QuicTransportConfig, VarInt};
     QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(VarInt::from_u32(1))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .stream_receive_window(VarInt::from_u32(256 * 1024))
+        .receive_window(VarInt::from_u32(512 * 1024))
+        .send_window(512 * 1024)
+        .build()
+}
+
+/// PH19: what may be on its way to the phone without having been read there.
+/// An older Noon on the Mac sends without waiting for it to be drawn.
+fn phone_transport() -> iroh::endpoint::QuicTransportConfig {
+    use iroh::endpoint::{QuicTransportConfig, VarInt};
+    QuicTransportConfig::builder()
         .stream_receive_window(VarInt::from_u32(256 * 1024))
         .receive_window(VarInt::from_u32(512 * 1024))
         .build()

@@ -1669,6 +1669,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   bar says the typing may not have arrived. Turn it off: live again by itself,
   nothing typed twice. Stop the task on the Mac, then Resume it: the phone's
   screen is live again without going back.
+- [ ] A slow network (PH19): on cellular with little signal (or Settings →
+  Developer → Network Link Conditioner, "3G"), open a busy task: typing shows
+  within a second while it prints. Lose the network for a few seconds: the same
+  screen goes on, without the history being drawn again.
 - [ ] Remove the phone in Settings while a task is open on it: the bar says it was
   removed, the list offers Pair Again, and it opens the pairing screen (PH18).
 - [ ] One task open on both (PH15): opening it on the phone, the Mac shows the

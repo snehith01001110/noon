@@ -23,11 +23,13 @@ import XCTest
         XCTAssertEqual(mac.opened.first?.cols, 40)
 
         // The Mac drops the link: the client comes back on its own (with its key alone),
-        // and the terminal's history starts again on a clean screen.
+        // and the terminal goes on where its screen was (PH19).
         mac.dropAll()
         try await eventually { client.status != .connected }
         try await eventually(seconds: 15) { client.status == .connected }
-        try await eventually { screen.resets == 1 && screen.text.hasSuffix("history") }
+        try await eventually { client.openTerminal?.state == .live }
+        XCTAssertEqual(screen.text, "historyhi\r")
+        XCTAssertEqual(screen.resets, 0)
         XCTAssertEqual(gateway.paired.count, 1, "paired once")
         client.closeTerminal("t1")
         try await eventually { self.mac.closed.contains("t1") }

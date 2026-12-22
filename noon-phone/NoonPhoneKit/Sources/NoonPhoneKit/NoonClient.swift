@@ -22,7 +22,8 @@ public final class NoonClient {
         case needsPairing(String)
     }
     public enum TerminalEvent {
-        /// The terminal's history starts again (after a reconnect): clear the screen.
+        /// The terminal's history starts again (what the screen shows can't be gone on
+        /// from): clear the screen.
         case reset
         case output(Data)
         /// PH15: the size the task's terminal has now, and whether it's this phone's.
@@ -105,7 +106,8 @@ public final class NoonClient {
     private let networkAvailable: @Sendable () -> Bool
     private let connectTimeout: Duration
     /// `yours`: the terminal has this phone's size, as far as the Mac said (PH15).
-    private var terminal: (id: String, columns: Int, rows: Int, yours: Bool, sink: (TerminalEvent) -> Void)?
+    /// `end`: what the screen shows of its output, for going on from there (PH19).
+    private var terminal: (id: String, columns: Int, rows: Int, yours: Bool, end: PhoneOutputPosition?, sink: (TerminalEvent) -> Void)?
     /// The Mac pings every 10 s; this long without a byte and the link is dead (25 s;
     /// shorter in tests).
     private let silenceLimit: Duration
@@ -209,6 +211,7 @@ public final class NoonClient {
     /// notifications. The link outlives `disconnect` for a moment, so the words get there.
     private func leave() {
         if welcomed, let link {
+            if let terminal { link.send(PhoneMessage.close(id: terminal.id).encoded()) }
             link.send(PhoneMessage.push(PhonePushRegistration(key: Data(count: 32), sandbox: false)).encoded())
             self.link = nil
             Task { try? await Task.sleep(for: .seconds(1)); link.close() }
@@ -237,8 +240,21 @@ public final class NoonClient {
             try? await Task.sleep(for: .milliseconds(20))
         }
         guard !active else { return false }
+        let leaving = closeTerminalOnMac()
         setActive(false)
+        if let leaving { try? await Task.sleep(for: .milliseconds(300)); leaving.close() }
         return true
+    }
+
+    /// PH19: a phone put away gives the terminal's size back at once; the Mac keeps a lost
+    /// one's for a while. Returns the link that carries the words, for the caller to close
+    /// a moment later, unless it stays for notifications.
+    private func closeTerminalOnMac() -> NoonLink? {
+        guard welcomed, let link, let terminal else { return nil }
+        link.send(PhoneMessage.close(id: terminal.id).encoded())
+        guard !delivering else { return nil }
+        self.link = nil
+        return link
     }
 
     // MARK: Notifications (PN1)
@@ -347,7 +363,7 @@ public final class NoonClient {
             for await event in events {
                 guard let self, generation == self.generation else { return }
                 switch event {
-                case let .data(bytes): self.received(bytes)
+                case let .data(bytes): self.received(bytes); link.took(bytes.count)
                 case let .closed(error): self.closed(error); return
                 }
             }
@@ -508,11 +524,15 @@ public final class NoonClient {
         case let .tasks(list):
             tasks = list
             reopenIfResumed()
-        case let .output(id, data):
+        case let .output(id, data, n, end, fresh):
+            // Also of a terminal closed meanwhile: it's off the way.
+            defer { if let n { send(.got(n: n)) } }
             guard terminal?.id == id else { break }
             openTerminal?.state = .live
             reopens = 0
-            terminal?.sink(.output(data))
+            terminal?.end = end
+            if fresh { terminal?.sink(.reset) }
+            if !data.isEmpty { terminal?.sink(.output(data)) }
         case let .size(id, columns, rows, yours):
             guard terminal?.id == id else { break }
             terminal?.yours = yours
@@ -568,14 +588,15 @@ public final class NoonClient {
 
     public func openTerminal(_ id: String, columns: Int, rows: Int, sink: @escaping (TerminalEvent) -> Void) {
         if let previous = terminal, previous.id != id { send(.close(id: previous.id)) }
-        terminal = (id, columns, rows, true, sink)
+        terminal = (id, columns, rows, true, nil, sink)
         openTerminal = OpenTerminal(id: id)
         reopen?.cancel(); reopen = nil
         reopens = 0; endedAt = nil; sawItStopped = false
         if welcomed { send(.open(id: id, cols: columns, rows: rows)) }
     }
 
-    /// Asks for the open terminal again, on a clean screen; the size only if this phone
+    /// Asks for the open terminal again: for what's new, or, from a Mac before PH19, all of
+    /// it on a clean screen; the size only if this phone
     /// had it (PH15), and not when the task was resumed, which is done on the Mac.
     private func openAgain(resumed: Bool = false) {
         reopen?.cancel(); reopen = nil
@@ -584,8 +605,9 @@ public final class NoonClient {
         guard active, welcomed, let terminal else { return }
         openTerminal?.state = .loading
         endedAt = nil; sawItStopped = false
-        terminal.sink(.reset)
-        send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours && !resumed))
+        let end = features.contains(.flow) ? terminal.end : nil
+        if end == nil { self.terminal?.end = nil; terminal.sink(.reset) }
+        send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours && !resumed, after: end))
     }
 
     private func ended(_ reason: String?) {

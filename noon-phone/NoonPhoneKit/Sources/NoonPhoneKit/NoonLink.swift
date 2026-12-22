@@ -36,8 +36,12 @@ public final class NoonLink: @unchecked Sendable {
     private let connection: OpaquePointer
     private let writes = DispatchQueue(label: "dev.thenoonlight.noon.link.write")
     private let reader = DispatchGroup()
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private var closing = false
+    /// PH19: bytes given to `onData` that `took` hasn't said were used. Past the limit the
+    /// reader waits, so a fast Mac can't fill the phone's memory.
+    private var untaken = 0
+    private static let untakenLimit = 256 << 10
 
     private init(endpoint: OpaquePointer, connection: OpaquePointer) {
         self.endpoint = endpoint; self.connection = connection
@@ -113,7 +117,13 @@ public final class NoonLink: @unchecked Sendable {
             var ending: Error?
             while true {
                 let count = noon_link_read(connection, &buffer, buffer.count)
-                if count > 0 { onData(Data(buffer[0..<count])); continue }
+                if count > 0 {
+                    // This block runs as long as the link: without a pool of its own, what
+                    // the receiver autoreleases (JSON) stays until the link closes.
+                    autoreleasepool { onData(Data(buffer[0..<count])) }
+                    given(count)
+                    continue
+                }
                 if count < 0, !isClosing { ending = NoonLinkError.failed("The connection dropped: \(Self.lastError()).") }
                 // The Mac's own words, when its gateway closed the connection with a code.
                 if !isClosing, let refused = closeReason() { ending = refused }
@@ -123,6 +133,16 @@ public final class NoonLink: @unchecked Sendable {
             onClose(ending)
         }
     }
+
+    private func given(_ count: Int) {
+        lock.withLock {
+            untaken += count
+            while untaken >= Self.untakenLimit, !closing { lock.wait() }
+        }
+    }
+    /// The owner is done with `count` bytes of what `onData` gave it. Every byte is owed
+    /// this, or reading stops.
+    public func took(_ count: Int) { lock.withLock { untaken -= count; lock.signal() } }
 
     private var isClosing: Bool { lock.withLock { closing } }
 
@@ -153,7 +173,7 @@ public final class NoonLink: @unchecked Sendable {
     /// Ends the connection (once), then frees it when the reader and the writes are done.
     public func close() {
         let first = lock.withLock { () -> Bool in
-            defer { closing = true }
+            defer { closing = true; lock.broadcast() }
             return !closing
         }
         guard first else { return }

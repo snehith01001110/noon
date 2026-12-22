@@ -21,7 +21,7 @@ cd "$(git rev-parse --show-toplevel)"
 interruptions=0
 [[ "${1:-}" == "--interruptions" ]] && interruptions=1
 manifest=noon-phone/link/Cargo.toml
-cargo build --locked --manifest-path "${manifest}" --bin noon-phone-gateway --example phone_pair --example local_relay
+cargo build --locked --manifest-path "${manifest}" --bin noon-phone-gateway --example phone_pair --example local_relay --example bad_link
 bash scripts/build-noon-link-xcframework.sh
 swift build --package-path noon-phone/NoonPhoneKit --product noon-phone-probe
 probe="$(swift build --package-path noon-phone/NoonPhoneKit --show-bin-path)/noon-phone-probe"
@@ -48,12 +48,12 @@ relays="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]
 
 export NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/examples/phone_pair" \
     NOON_PHONE_PROBE="${probe}" NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der" \
-    NOON_LOCAL_RELAY="${bin}/examples/local_relay"
+    NOON_LOCAL_RELAY="${bin}/examples/local_relay" NOON_BAD_LINK="${bin}/examples/bad_link"
 if (( interruptions )); then
     export NOON_PHONE_INTERRUPTIONS=1
     core=(--filter PhoneInterruptionTests) kit=(--filter NoonClientInterruptionTests)
 else
-    core=(--filter 'PhoneLinkEndToEndTests|PhoneProbeTests') kit=(--skip NoonClientInterruptionTests)
+    core=(--filter 'PhoneLinkEndToEndTests|PhoneProbeTests|PhoneSlowNetworkTests') kit=(--skip NoonClientInterruptionTests)
 fi
 # The two packages at once, a few tests of each at a time: each test has its own folder and
 # gateway, and mostly waits. The interruption checks time what they interrupt: one by one.

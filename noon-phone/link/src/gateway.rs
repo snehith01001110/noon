@@ -740,7 +740,8 @@ async fn bridge(
     // finish the stream and let the phone read the rest. Err only when the
     // phone's side broke.
     let down = async {
-        let mut chunk = vec![0u8; 64 * 1024];
+        // Small (PH19): what's in here stands before the next key's echo.
+        let mut chunk = vec![0u8; 16 * 1024];
         loop {
             match from_app.read(&mut chunk).await {
                 Ok(0) | Err(_) => {
