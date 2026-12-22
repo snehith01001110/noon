@@ -959,24 +959,6 @@ private actor FixtureActivityLoader: ActivityLoading {
         print("PASS activity recovery retries admission after a full inspection queue")
     }
 
-    /// Ends the Git processes still waiting on the fixture's FIFOs: a task's workspace watcher
-    /// doesn't wait for its Git when the task ends, and with the FIFO gone nothing would. Only
-    /// a Git whose command names this run's own folder.
-    static func endBlockedGit(naming folder: String) {
-        let ps = Process(), output = Pipe()
-        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-        ps.arguments = ["-axo", "pid=,command="]; ps.standardOutput = output
-        guard (try? ps.run()) != nil else { return }
-        let rows = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        ps.waitUntilExit()
-        for row in rows.split(separator: "\n") where row.contains(folder) {
-            let fields = row.split(separator: " ", maxSplits: 2)
-            guard fields.count == 3, fields[1].hasSuffix("/git"), let pid = pid_t(fields[0]) else { continue }
-            kill(pid, SIGKILL)
-            print("ended a Git left waiting on the fixture's FIFO: \(pid)")
-        }
-    }
-
     @MainActor static func realRuntimeFixture(_ binary: String) async throws {
         let fixtureRoot = ProcessInfo.processInfo.environment["ATLAS_TEST_TMPDIR"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -985,13 +967,8 @@ private actor FixtureActivityLoader: ActivityLoading {
         print("Atlas application fixture directory: \(fixtureRoot.path)")
         let root = fixtureRoot.appendingPathComponent("atlas-g07-real-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        // The projects' configs while they include a FIFO, to put back however this ends.
-        var originals: [URL: Data] = [:]
-        defer {
-            for (config, original) in originals { try? original.write(to: config) }
-            endBlockedGit(naming: root.lastPathComponent)
-            try? FileManager.default.removeItem(at: root)
-        }
+        let blocked = BlockedConfigs()
+        defer { blocked.end(removing: root) }
         func git(_ repo: URL, _ args: [String]) throws -> String {
             let process = Process(), output = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
@@ -1061,7 +1038,7 @@ private actor FixtureActivityLoader: ActivityLoading {
             for id in projects.prefix(2) {
                 let config = repos[id]!.appendingPathComponent(".git/config"), fifo = root.appendingPathComponent("blocked-\(id)")
                 guard mkfifo(fifo.path, 0o600) == 0 else { throw FixtureFailure(message: "FIFO creation failed") }
-                let original = try Data(contentsOf: config); originals[config] = original
+                let original = try Data(contentsOf: config); blocked.originals[config] = original
                 var modified = original; modified.append(Data("\n[include]\n\tpath = \(fifo.path)\n".utf8))
                 try modified.write(to: config)
             }
@@ -1102,7 +1079,7 @@ private actor FixtureActivityLoader: ActivityLoading {
             print("PASS retained live shell \(initialPIDMarker) during activity and two blocked repository scans")
             let controlDuration = ContinuousClock.now - start
             try check(coordinator.queue.inFlightCount == 2, "blocked scans had already finished before controls")
-            for (config, original) in originals { try original.write(to: config) }
+            for (config, original) in blocked.originals { try original.write(to: config) }
             try await idle(coordinator.queue, seconds: 12)
             for id in projects { coordinator.refreshGraph(projectID: id) }
             try await settle(coordinator)
