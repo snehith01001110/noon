@@ -26,8 +26,13 @@ The home-screen name stays "Noon" whatever the store's name is.
   (TLS 1.3 and QUIC, through iroh) in addition to Apple's own. Leave France out of the
   app's countries for now: offering it there with this needs a French declaration.
   Apple also says a yearly self-classification report to the U.S. government may be due.
-- **App privacy.** Noon collects no data: no account, no analytics, no ads. What is
-  typed and shown goes between the iPhone and its Mac, encrypted from end to end.
+- **App privacy: still open.** Noon itself collects nothing: no account, no analytics, no
+  ads. What is typed and shown goes between the iPhone and its Mac, encrypted from end to
+  end. But the relay sees both devices' IP addresses, their device keys, connection times
+  and how much data passes, and by default it is n0's. Apple counts what a partner whose
+  code is in the app keeps for longer than a request needs, and n0 doesn't say how long it
+  keeps this. Before answering "Data Not Collected": have n0's answer, or use a relay that
+  keeps nothing, or else declare it (likely Device ID) here and in `PrivacyInfo.xcprivacy`.
 - **Privacy policy URL:** `https://thenoonlight.com/privacy/`
 
 ## For outside testers
@@ -48,8 +53,9 @@ The home-screen name stays "Noon" whatever the store's name is.
 
 > Noon for iPhone is a companion to Noon, a free, open-source Mac app
 > (https://thenoonlight.com). It has no accounts or sign-in. The iPhone shows and
-> controls terminals that run on the user's own Mac; it runs no code itself. Without a
-> paired Mac it shows only the pairing screen.
+> controls the terminals of tasks in Noon on the user's own Mac, including tasks Noon
+> runs on the user's other computers over SSH; it runs no code itself. Without a paired
+> Mac it shows only the pairing screen.
 >
 > To try it: install Noon on an Apple silicon Mac with macOS 27, open Settings →
 > iPhone → Pair iPhone…, and scan the code with the app. In Noon, add any Git
