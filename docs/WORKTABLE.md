@@ -37,6 +37,24 @@ below pass. No readiness percentage or date.
 
 ## State (December 22, 2026)
 
+- **One live card does everything on the iPhone: PN2 passed** (the user's request,
+  December 22: "there shouldn't be a notification plus a live notification … Make it
+  large"; `94d2d48e`, repairs `2353eee3`, `ac460a7b`, `bdfab839`): when an agent
+  needs you, finishes or hits an error, the card itself lights the screen, sounds and
+  opens large; an ordinary alert only where the card can't tell it. It says largest how
+  many need you, has a bar with a piece for each agent and names up to three, finished
+  ones too. Rules: PHONE.md, "Notifications".
+  - Live: the new `noon-push` on the relay server (the old one beside it,
+    `/usr/local/bin/noon-push.before-pn2`) and the phone app on the user's iPhone. The Mac's
+    side is in Play's build; an installed 0.6.0 sends nothing.
+  - Checks exit 0: Core's phone classes, `test_phone_link.sh`, noon-push's tests, clippy
+    and Linux build, the card's tests and renders, `build_phone_app.sh`, a signed Release
+    build, `verify.sh static`, a private Debug build (`build/PN2/`).
+  - One fresh review: three majors (news lost on a phone off for 20 minutes; an alert on
+    top of the card while the app reported its token; two tests that couldn't fail), then
+    one in the repair (news of a card that never came, stuck), repaired and confirmed. Not
+    checked: the new card on a real iPhone. Opus 5.6 (untagged).
+
 - **A finished task leaves nothing behind** (the user's report and answers,
   December 22: "too many workspaces" again, "a long term fix not a bandaid",
   "NO trace"; WL1–WL6: `46fb7c6f`, `39f5e5ff`, `b4f7eea2`, repairs `2bcdcc48`,
@@ -266,7 +284,7 @@ below pass. No readiness percentage or date.
     FOLLOW_UPS.md. Not checked: a real agent, a session of five tasks on this
     build.
 
-- **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
+- **Notifications for Noon for iPhone: PN1 passed** (the user's
   request and answers, December 21: "both", through their server; `708b7897`,
   repairs `d3dbe06a`, `31f2aa1e`): alerts when an agent finishes, needs you or
   hits an error, and a live card on the Lock Screen and in the Dynamic Island,
@@ -281,8 +299,8 @@ below pass. No readiness percentage or date.
     card that never ended, an old alert over a newer one, task names shown
     against the Mac's setting, privacy words that weren't exact), then one in
     the repair (a card nothing updates with an older Mac), repaired and
-    confirmed. Not checked: a real delivery or a tap (no Apple key yet), a
-    signed build with the new capability. Opus 5.6 (untagged).
+    confirmed. A real alert and card reached the user's iPhone on December 22; a tap
+    isn't confirmed. Opus 5.6 (untagged).
 
 - **A runtime that exits early leaves no login shell stuck** (the user's
   word, December 21, the FOLLOW_UPS ticket; `9083262e`, `3df14560`): the
@@ -655,14 +673,6 @@ below pass. No readiness percentage or date.
   (`build/OG8/`). One fresh review: one major (a task that only caught up
   with `origin/main` read as merged), repaired and confirmed; its minor
   taken. Opus 5.5 high (untagged).
-- **The suggested merge order is gone from the app** (the user's request,
-  November 22, `e67a5955`): not under the Agents list's running tasks,
-  above the Repository pane's branches or in a task's "Where its changes
-  meet". The runtime still computes it (CO7) and the agents' facts still
-  give a task its place in it. Checks exit 0: `test_task_rows.sh`,
-  `test_repository_pane.sh`, `verify.sh static`, a private Debug build
-  (`build/NoMergeOrder/`). One fresh review: no blockers or majors. Opus
-  5.5 (untagged).
 - **Noon has no menu bar icon** (the user's request, November 22:
   "unnecessary"; `0eb751a8`, `a9ca4ddd`): the `MenuBarExtra` and its menu
   are gone (each item is in the main menus). Closing the window still
@@ -919,14 +929,20 @@ below pass. No readiness percentage or date.
 
 0. **The release pipelines, then TestFlight** (the user's word, December 21
    and 22):
-   - **Rehearse both** (publishes nothing): `pipeline.py start --rc 900
-     --version 0.6.1 --build 12 --rehearsal --fail notarize`, then `resume --rc
-     900`; `iphone.py start --rehearsal`. Each needs the user's Approve on its
-     page.
-   - **PH14, TestFlight:** the app side is done (State). Left: the public
-     link on the site once it exists. Theirs, in App Store Connect: the
-     encryption and privacy answers (the privacy one is open,
-     TESTFLIGHT.md), and a short video for outside testers' review.
+   - **The next release, once the user has judged the live card and says go** (their
+     answers, December 22): the Mac app 0.7.0 (build 12) first, then the iPhone app 0.1.0
+     (build 2) on TestFlight, for the user and their team only (internal testers).
+     1. Publish the privacy text (`build/NextRelease/privacy-page-draft.md` of the main
+        checkout; read it again after PN2) and check it live. Declare **Device ID** (App
+        Functionality, not linked, not tracking) in `PrivacyInfo.xcprivacy` and
+        TESTFLIGHT.md.
+     2. Version, build and release notes on `main`; notes claim only what the user saw work.
+     3. `pipeline.py start --rc 27 --version 0.7.0 --build 12`, the user's Approve; then
+        `iphone.py start`, the user's Approve.
+     The rehearsals of December 22: the iPhone's passed; the Mac's (RC900) failed in two phone
+     tests, which pass in GitHub's run 51140345231 on `f84ec6be` (every job).
+   - **PH14, TestFlight, later:** outside testers need Apple's review, a short video, the
+     public link on the site and a choice of relay.
 
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check. Each item goes
@@ -1103,26 +1119,24 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   2. Done (your yes, December 22): `noon-push` runs on the relay server, port
      8443 open (firewall rule `noon-push`). Apple takes the key for alerts and
      cards on both its systems (checked with made-up tokens).
-  3. **Your yes to a new TestFlight upload** (build 2, `scripts/release/iphone.py
-     start`): the app's ID gains Push
-     Notifications and two extension IDs. Before it, the privacy answer about
-     the push token (TESTFLIGHT.md) and a line on the privacy page.
-  4. **A Mac release:** an installed 0.6.0 doesn't send notifications.
-  Then the checklist's alerts, live card and unpairing rows. Decisions taken for
-  you (say if any should change): off until turned on; alerts wait while you use
-  Noon on the Mac; a card starts after 20 s of work and goes 10 minutes after
-  all are done; every Mac sends through your server, whatever its relay.
-- **One task on both screens (PH15), acceptance:** the checklist's "One task
-  open on both" row, with the phone app built from `main`. It reaches your
-  installed Mac app and TestFlight only with a new release of each, on your
-  word.
-- **Noon for iPhone 0.1.0 (2) is on the user's iPhone** (December 22, from
-  `f84ec6be`, a Release build signed for development, over TestFlight's build 1;
+  3. **The large live card (PN2), your judgement:** press Play, then have an agent ask you
+     something with the phone locked: one large red card, a sound, no second
+     notification, and a tap opens the task. Then the checklist's rows. Decisions taken for
+     you (say if any should change): with Noon open on the phone you get an ordinary
+     notification (iOS shows no card over its own app); so you do, on top of the card, if the
+     phone hasn't confirmed a card within 30 s (likely after a force-quit); a finished
+     agent sounds too; it stays named until you open it on the Mac, an hour at most.
+  4. **The release** (Next, 0): an installed 0.6.0 doesn't send notifications.
+  Decisions taken for you before (say if any should change): off until turned on; news
+  waits while you use Noon on the Mac; a card starts after 20 s of work, or with the first
+  news, and goes 10 minutes after all are done; every Mac sends through your server,
+  whatever its relay.
+- **Noon for iPhone 0.1.0 (2) is on the user's iPhone** (December 22, with
+  PN2's card, a Release build signed for development, over TestFlight's build 1;
   the Apple account now has Push Notifications and the `.card` and `.alerts` IDs).
-  Nothing is accepted yet. With the installed Mac app (0.6.0): still paired, scrolling,
-  hiding the keyboard. From Play (quit 0.6.0 first): alerts, the live card, one task on
-  both screens, Wi-Fi to cellular, Airplane Mode. Logs: `build/PhoneInstall/` of that
-  task's workspace.
+  The user says these work: the live card (before PN2), one task on both screens (PH15),
+  changing networks; an alert arrived. Not confirmed: scrolling, hiding the keyboard,
+  Airplane Mode, a tap on a notification.
 - **Noon for iPhone, hands-on (now possible):** build the app
   (`scripts/build-noon-link-xcframework.sh`, then PHONE.md's commands; it
   uses n0's public relays until you choose), pair from a Debug build's
@@ -1547,7 +1561,10 @@ In the order that unblocks the most:
   drag scrolls only the phone's own lines (not measured). A Mac on 0.6.0 or
   older still sends a flick's lines to a far host one by one.
 - **Notifications on the iPhone (PN1, December 22):** none while the Mac sleeps
-  or Noon is closed (a card then says "Not updated lately" after 20 minutes);
+  or Noon is closed (a card then says "Not updated lately" after 20 minutes); Apple keeps
+  one push for a phone that's off, so of several things that happened meanwhile the latest
+  sounds (the card names them all), and one answered on the Mac meanwhile can still sound;
+  quitting Noon within 30 s of starting a card that never comes loses its backup alert;
   before iOS 17.2 a card starts only from the open app; unpaired on the phone
   with the Mac out of reach, fixed-word alerts ("An agent finished") can still
   come until the Mac removes it; an app someone builds under another bundle ID
