@@ -432,22 +432,38 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(iphone.app_problems(info, '0.1.0', 2), [])
         self.assertEqual(len(iphone.app_problems(info, '0.1.0', 3)), 1)
         release = PretendIPhone(self.folder, GitHub(app=iphone.IPhoneRelease))
-        release.program.parent.mkdir(parents=True)
-        release.program.write_text('approved')
-        release.state['program'] = pipeline.sha256(release.program)
+        app = release.archived / 'Products/Applications/Noon.app'
+        app.mkdir(parents=True)
+        (app / 'Info.plist').write_text('approved')
+        release.state['archive'] = iphone.digest(release.archived)
         ran = []
 
-        def sent(log, *command):
-            ran.append(log)
-            (release.out / log).write_text(said)
-        release.run_script = sent
-        said = 'Progress 100%: Upload succeeded.'
-        self.assertIn('with Apple', iphone.IPhoneRelease.upload(release))
-        said = 'something else'
-        self.assertRaises(Stop, iphone.IPhoneRelease.upload, release)
-        release.program.write_text('another')
-        self.assertRaises(Stop, iphone.IPhoneRelease.upload, release)
-        self.assertEqual(ran, ['upload.log', 'upload.log'], 'a changed archive is never sent')
+        def sending(said, stops=False):
+            def send(log, *command):
+                ran.append(log)
+                (release.out / log).write_text(said)
+                if stops:
+                    raise Stop('exit 70')
+            release.run_script = send
+        taken = 'The bundle version must be higher than the previously uploaded version.'
+        upload = lambda: iphone.IPhoneRelease.upload(release)
+        sending(taken, stops=True)
+        self.assertRaises(Stop, upload)  # a number someone else used isn't this build
+        sending('Progress 40%', stops=True)
+        self.assertRaises(Stop, upload)
+        sending(taken, stops=True)
+        self.assertIn('earlier attempt', upload())
+        for log in release.out.glob('upload-*.log'):
+            log.unlink()
+        (app / 'Info.plist').write_text('another')
+        ran.clear()
+        self.assertRaises(Stop, upload)
+        self.assertEqual(ran, [], 'a changed archive is never sent')
+        (app / 'Info.plist').write_text('approved')
+        sending('Progress 100%: Upload succeeded.', stops=True)
+        self.assertIn('with Apple', upload())
+        self.assertIn('with Apple', upload())
+        self.assertEqual(ran, ['upload-1.log'], 'what arrived is not sent again')
 
     def test_a_failed_step_fails_the_candidate(self):
         folder = Path(self.folder)

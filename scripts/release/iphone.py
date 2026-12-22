@@ -13,7 +13,10 @@ signs the app; once GitHub's tests passed and the user approved on the page, it 
 that archive to TestFlight. Everything else is pipeline.py's: it stops at the first
 failure, `resume` goes on from there, and what is done is kept in build/iPhone<build>/."""
 import argparse
+import hashlib
+import os
 import plistlib
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +27,9 @@ PROJECT = 'noon-phone/NoonPhone.xcodeproj'
 BUNDLE = 'dev.thenoonlight.noon'
 TEAM = '68YAY3V65J'
 REHEARSAL = 900
+SENT = 'Upload succeeded'
+# Apple's refusals of a build number it already has.
+TAKEN = re.compile(r'previously uploaded|already been (?:used|uploaded)|redundant binary', re.I)
 
 
 def next_build(named, uploaded):
@@ -39,6 +45,20 @@ def next_build(named, uploaded):
 def app_problems(info, version, build):
     wanted = {'CFBundleIdentifier': BUNDLE, 'CFBundleShortVersionString': version, 'CFBundleVersion': str(build)}
     return [f'{key} is {info.get(key)}, not {value}' for key, value in wanted.items() if info.get(key) != value]
+
+
+def digest(folder):
+    """One checksum for everything in `folder`: names, contents and links."""
+    whole = hashlib.sha256()
+    for path in sorted(folder.rglob('*')):
+        if path.is_symlink():
+            what = 'link ' + os.readlink(path)
+        elif path.is_file():
+            what = pipeline.sha256(path)
+        else:
+            continue
+        whole.update(f'{path.relative_to(folder)}\0{what}\0'.encode())
+    return whole.hexdigest()
 
 
 class IPhoneRelease(pipeline.Release):
@@ -57,7 +77,6 @@ class IPhoneRelease(pipeline.Release):
         self.state = pipeline.json.loads(self.file.read_text()) if self.file.exists() else None
 
     archived = property(lambda self: self.out / 'Noon.xcarchive')
-    program = property(lambda self: self.archived / 'Products/Applications/Noon.app/Noon')
 
     def inputs(self):
         return '-f', f'version={self.state["version"]}', '-f', f'build={self.state["build"]}'
@@ -68,26 +87,40 @@ class IPhoneRelease(pipeline.Release):
         self.run_script('archive.log', 'xcodebuild', '-project', PROJECT, '-scheme', 'NoonPhone', '-configuration', 'Release',
                         '-destination', 'generic/platform=iOS', '-derivedDataPath', self.out / 'DerivedData',
                         '-archivePath', self.archived, '-allowProvisioningUpdates', 'archive')
-        app = self.program.parent
+        app = self.archived / 'Products/Applications/Noon.app'
         output('codesign', '--verify', '--strict', '--deep', str(app))
         problems = app_problems(plistlib.loads((app / 'Info.plist').read_bytes()), self.state['version'], self.state['build'])
         if problems:
             raise Stop('; '.join(problems))
-        self.state['program'] = pipeline.sha256(self.program)
+        self.state['archive'] = digest(self.archived)
         return f'Built and signed {self.state["version"]} ({self.state["build"]})'
 
     def upload(self):
-        if pipeline.sha256(self.program) != self.state['program']:
+        """A build number goes to Apple once. An upload that was cut off may have arrived:
+        each attempt keeps its log, and a later one says when Apple has it already."""
+        where = f'{self.state["version"]} ({self.state["build"]}) is with Apple; TestFlight has it once processed'
+        before = sorted(self.out.glob('upload-*.log'))
+        if any(SENT in log.read_text(errors='replace') for log in before):
+            return where
+        if digest(self.archived) != self.state['archive']:
             raise Stop('the archive is not the one that was built and approved')
         options = self.out / 'upload.plist'
         options.write_bytes(plistlib.dumps({
             'method': 'app-store-connect', 'destination': 'upload', 'teamID': TEAM, 'signingStyle': 'automatic',
             'manageAppVersionAndBuildNumber': False, 'uploadSymbols': True}))
-        self.run_script('upload.log', 'xcodebuild', '-exportArchive', '-archivePath', self.archived,
-                        '-exportOptionsPlist', options, '-exportPath', self.out / 'export', '-allowProvisioningUpdates')
-        if 'Upload succeeded' not in (self.out / 'upload.log').read_text():
-            raise Stop(f'Apple didn\'t confirm the upload; see build/{self.out.name}/upload.log')
-        return f'{self.state["version"]} ({self.state["build"]}) is with Apple; TestFlight has it once processed'
+        log = f'upload-{len(before) + 1}.log'
+        failed = None
+        try:
+            self.run_script(log, 'xcodebuild', '-exportArchive', '-archivePath', self.archived,
+                            '-exportOptionsPlist', options, '-exportPath', self.out / 'export', '-allowProvisioningUpdates')
+        except Stop as why:
+            failed = why
+        said = (self.out / log).read_text(errors='replace')
+        if SENT in said:
+            return where
+        if before and TAKEN.search(said):
+            return f'{where} (an earlier attempt had arrived)'
+        raise failed or Stop(f'Apple didn\'t confirm the upload; see build/{self.out.name}/{log}')
 
     def uploaded(self):
         """The builds this Mac sent; the first went by hand on December 21."""
