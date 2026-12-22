@@ -238,8 +238,7 @@ public final class NoonClient {
     /// The app is on screen (true) or not: connect, or let go of the link.
     public func setActive(_ active: Bool) {
         let was = self.active
-        self.active = active
-        if was != active { log.add(active ? "the app is on screen" : "the app left the screen") }
+        onScreen(active)
         if active {
             // A link made in the background has no terminal open.
             if !was, delivering { disconnect() }
@@ -247,10 +246,15 @@ public final class NoonClient {
         } else if !delivering { disconnect() }
     }
 
+    private func onScreen(_ now: Bool) {
+        if now != active { log.add(now ? "the app is on screen" : "the app left the screen") }
+        active = now
+    }
+
     /// PH18: the app left the screen. What was just typed gets a moment to arrive first;
     /// back on screen meanwhile, the link simply stays (false).
     public func leaveScreen(waiting limit: Duration = .seconds(2)) async -> Bool {
-        active = false
+        onScreen(false)
         let deadline = ContinuousClock.now + limit
         while !active, welcomed, typing.unsure, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))

@@ -690,11 +690,14 @@ itself.
   order: the network goes, or becomes another; connections cut or stalled, up to 45 s;
   40 KB a second under a flood; either relay gone, or both; the gateway killed or frozen;
   Noon opened again; phones suspended, or away. After each, every phone has its live
-  terminal back within 45 s, and each key typed arrived once and in order, or the phone
-  said, long enough to be seen, that it may not have. At the end every screen ends as the
-  agent's does, and nobody's memory grew. `NOON_PHONE_SOAK_SEED` repeats a run's order,
-  `NOON_PHONE_SOAK_ONLY=cut,stall` keeps to some troubles, and a phone that fails prints
-  its connection details.
+  terminal back within 45 s and what it types next arrives; each key typed arrived once
+  and in order, or the phone said, long enough to be seen, that it may not have; and each
+  line printed was shown once and in order, but where the Mac says it skipped some. At the
+  end every screen ends as the agent's does. In a run of about a quarter of an hour or
+  more, the memory of the gateway (one lives through the last third), of Noon's side and
+  of each phone mustn't grow. `NOON_PHONE_SOAK_SEED` repeats a run's order,
+  `NOON_PHONE_SOAK_ONLY=cut,stall` keeps to some troubles, and a phone that loses typing
+  without a word prints its connection details.
 - `scripts/test_relay_kit.sh` (in `verify.sh fast`): `deploy/relay/relay.toml`
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes

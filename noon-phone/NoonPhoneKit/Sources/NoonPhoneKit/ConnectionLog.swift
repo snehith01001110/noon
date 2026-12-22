@@ -35,10 +35,10 @@ import Foundation
 
     /// Libraries' words can hold a key, an address or a relay with its token.
     static func plain(_ words: String) -> String {
-        words.replacing(#/[a-z]+:\/\/\S+/#, with: "…")
+        words.replacing(#/[A-Za-z]+:\/\/\S+/#, with: "…")
             .replacing(#/[0-9A-Fa-f]{16,}/#, with: "…")
             .replacing(#/\d{1,3}(\.\d{1,3}){3}(:\d+)?/#, with: "…")
-            .replacing(#/\[?[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){3,}(%\w+)?\]?(:\d+)?/#, with: "…")
+            .replacing(#/\[?[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,}(%\w+)?\]?(:\d+)?/#, with: "…")
     }
 
     /// The text to copy: `about` first, then what happened, oldest first, in UTC.

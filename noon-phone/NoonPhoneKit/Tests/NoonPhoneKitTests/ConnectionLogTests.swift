@@ -22,6 +22,8 @@ import XCTest
             ("couldn’t reach \(key) in time", "couldn’t reach … in time"),
             ("from 192.168.1.20:51820 timed out", "from … timed out"),
             ("from [fe80::1c2b:3d4e%en0]:7000 timed out", "from … timed out"),
+            ("from [fd00::5]:51820 timed out", "from … timed out"),
+            ("relay HTTPS://relay.example.com refused", "relay … refused"),
             ("relay https://relay.example.com/?token=s3cret answered 401", "relay … answered 401"),
             ("connected through the relay after 1.5 s", "connected through the relay after 1.5 s"),
             ("nothing heard for 25 s", "nothing heard for 25 s"),
@@ -47,6 +49,18 @@ import XCTest
         """)
         defaults.set(Data("not a log".utf8), forKey: ConnectionLog.key)
         XCTAssertEqual(ConnectionLog(defaults: defaults).entries, [], "a damaged log is started anew")
+    }
+
+    /// The app goes to the background through `leaveScreen` (PH18).
+    func testLeavingTheScreenAndReturningAreSaid() async {
+        let client = NoonClient(store: MemoryPairingStore())
+        client.setActive(true)
+        let left = await client.leaveScreen()
+        XCTAssertTrue(left)
+        client.setActive(true)
+        let said = client.connectionDetails(about: []).split(separator: "\n").filter { $0.contains("the screen") || $0.contains("on screen") }
+        XCTAssertEqual(said.map { $0.split(separator: "  ", maxSplits: 1).last.map(String.init) },
+                       ["the app is on screen", "the app left the screen", "the app is on screen"])
     }
 
     func testWhatIsCopiedNamesNoComputerOrTask() {

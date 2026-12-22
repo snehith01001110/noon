@@ -25,7 +25,9 @@ interruptions=0
 soak=""
 case "${1:-}" in
     --interruptions) interruptions=1 ;;
-    --soak) soak="${2:-240}" ;;
+    --soak)
+        soak="${2:-240}"
+        [[ "${soak}" =~ ^[1-9][0-9]*$ ]] || { echo "--soak takes a number of seconds" >&2; exit 2; } ;;
     "") ;;
     *) echo "usage: scripts/test_phone_link.sh [--interruptions | --soak [seconds]]" >&2; exit 2 ;;
 esac
@@ -44,7 +46,7 @@ cleanup() {
         for _ in $(seq 50); do kill -0 "${relay_pid}" 2>/dev/null || break; sleep 0.1; done
         kill "${relay_pid}" 2>/dev/null || true
     fi
-    rm -rf "${tmp}"
+    rm -rf "${tmp}" "/tmp/noon-soak-$$"
 }
 trap cleanup EXIT
 mkfifo "${tmp}/in"
@@ -59,7 +61,7 @@ export NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/ex
     NOON_PHONE_PROBE="${probe}" NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der" \
     NOON_LOCAL_RELAY="${bin}/examples/local_relay" NOON_BAD_LINK="${bin}/examples/bad_link"
 if [[ -n "${soak}" ]]; then
-    export NOON_PHONE_SOAK="${soak}"
+    export NOON_PHONE_SOAK="${soak}" NOON_PHONE_SOAK_FOLDER="/tmp/noon-soak-$$"
     swift test --package-path Core --no-parallel --filter PhoneSoakTests
     exit
 fi

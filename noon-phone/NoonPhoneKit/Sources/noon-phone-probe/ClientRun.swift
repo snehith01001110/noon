@@ -3,8 +3,8 @@ import NoonPhoneKit
 
 /// `noon-phone-probe … --client NAME --open ID` (PH24): the app's own client, `NoonClient`,
 /// used as a person uses the app, for the soak (Core's `PhoneSoakTests`). It types `<NAME:1>`,
-/// `<NAME:2>` and so on, and prints a JSON line for each thing typed and each notice the app
-/// would show. Commands on its standard input, one a line:
+/// `<NAME:2>` and so on, and prints a JSON line for each thing typed, each notice the app
+/// would show and each line of the agent's that doesn't follow on. Commands on its standard input, one a line:
 ///
 /// - `type on`, `type off`;
 /// - `away`, `back`: the app leaves the screen, and returns;
@@ -22,14 +22,41 @@ import NoonPhoneKit
         func phoneKey() -> Data { key }
     }
 
+    /// The stand-in agent numbers its lines ("task-0 line 12"): each must follow the one before,
+    /// but on a new screen, or where the Mac says it skipped some (CAN, PH19).
+    private struct Lines {
+        let task: String
+        private var rest = Data(), last: Int?
+        init(task: String) { self.task = task }
+        mutating func reset() { rest = Data(); last = nil }
+        /// What's wrong with these, in words.
+        mutating func add(_ data: Data) -> String? {
+            var parts = (rest + data).split(separator: 10, omittingEmptySubsequences: false)
+            rest = Data(parts.removeLast())
+            var wrong: String?
+            for line in parts {
+                if line.contains(0x18) { last = nil; continue }
+                guard let words = line.range(of: Data(" line ".utf8)) else { continue }
+                let text = String(decoding: line[words.upperBound...].prefix { $0 >= 48 && $0 <= 57 }, as: UTF8.self)
+                guard line[..<words.lowerBound].suffix(task.utf8.count) == Data(task.utf8), let number = Int(text) else {
+                    wrong = "a line that isn’t \(task)’s"
+                    continue
+                }
+                if let last, number != last + 1 { wrong = "line \(number) after \(last)" }
+                last = number
+            }
+            return wrong
+        }
+    }
+
     private let name: String, task: String, client: NoonClient
-    private var screen = Data()
+    private var screen = Data(), lines: Lines
     private var typed = 0, typing = false, away = false
     private static let noticed: Duration = .seconds(2)
     private var noticeUp: ContinuousClock.Instant?
 
     init(name: String, task: String, link: PhoneLinkPairing, key: Data, root: Data?) {
-        self.name = name; self.task = task
+        self.name = name; self.task = task; lines = Lines(task: task)
         client = NoonClient(store: Store(key: key), relayRoot: root, relayOnly: true)
         client.pair(link)
         client.setActive(true)
@@ -51,8 +78,10 @@ import NoonPhoneKit
 
     private func shows(_ event: NoonClient.TerminalEvent) {
         switch event {
-        case .reset: screen = Data()
-        case let .output(data): screen = Data((screen + data).suffix(64 << 10))
+        case .reset: screen = Data(); lines.reset()
+        case let .output(data):
+            screen = Data((screen + data).suffix(64 << 10))
+            if let wrong = lines.add(data) { say(["wrong line": wrong]) }
         case .size: break
         }
     }
