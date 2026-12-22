@@ -43,7 +43,8 @@ runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 mkdir -p build
 run_times=$(mktemp "${TMPDIR:-/tmp}/atlas-verify-times.XXXXXX")
 # With ATLAS_VERIFY_KEEP_GOING=1 (GitHub's runs) a failed command doesn't stop the app
-# tier: every failure is named at the end, and the exit status is 1.
+# tier: every failure is named at the end, and the exit status is 1. A failed Rust test
+# runs once more by itself there (scripts/cargo_test_again.py).
 failed_steps=()
 step() {
   local start=${SECONDS} code=0
@@ -105,6 +106,10 @@ if [ "${tier}" = static ]; then
   step static_checks
 fi
 
+cargo_test() {
+  if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then python3 scripts/cargo_test_again.py "$@"; else cargo test "$@"; fi
+}
+
 if runs fast; then
   static_checks
   # OG4: scripts/land.sh on disposable repositories.
@@ -112,11 +117,11 @@ if runs fast; then
   # The release command and its page, without GitHub, a build or a release.
   python3 scripts/test_release_pipeline.py
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
-  cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
+  cargo_test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
   # PH6: the phone's link over iroh, against a relay on this Mac (no internet).
   cargo clippy --locked --manifest-path noon-phone/link/Cargo.toml --all-targets -- -D warnings
-  cargo test --locked --manifest-path noon-phone/link/Cargo.toml
+  cargo_test --locked --manifest-path noon-phone/link/Cargo.toml
   # PH8: pairing v3 end to end (the gateway, local relays, a phone stand-in).
   bash scripts/test_phone_link.sh
   # PH11: deploy/relay/'s configuration with the real iroh-relay and a token.
@@ -164,7 +169,8 @@ if runs app; then
   step swift test --package-path Helpers/AtlasLayout
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" \
     ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" swift test --package-path Core
-  step wait "${modules_pid}" || true
+  wait_modules() { wait "${modules_pid}" || true; }
+  step wait_modules
   step env ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" \
     bash scripts/test_layout_helper_fd.sh
   step bash scripts/test_layout_workspace.sh

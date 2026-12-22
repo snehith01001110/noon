@@ -2,12 +2,16 @@
 """scripts/release/pipeline.py and wait_for_mac.py without GitHub, a build or a
 release: what they read and write, whose approval counts, and the order of the stages
 through a failure and a resume."""
+import contextlib
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -27,16 +31,80 @@ def review(state, login=pipeline.OWNER, name='release'):
     return {'state': state, 'user': {'login': login}, 'environments': [{'name': name}]}
 
 
-class Rehearsed(pipeline.Release):
-    """A release whose GitHub is this object and whose stages only say they ran."""
+class GitHub:
+    """The Release run as its page behaves: the Mac's jobs read the newest status, a
+    group that failed ends the run, and the approval opens the last group. Time passes
+    only when the command waits."""
 
-    def __init__(self, folder, fail=()):
-        self.main, self.rc, self.out = Path(folder), 900, Path(folder)
+    def __init__(self, tests='success', approves=True):
+        self.tests, self.approves = tests, approves
+        self.statuses, self.jobs, self.reviews = {}, {}, []
+        self.waited, self.reruns, self.unsent, self.log = 0, 0, set(), []
+        self.jobs = {name: None for name in ['tests', *pipeline.BEFORE]}
+        self.tick()
+
+    def tick(self):
+        for job, conclusion in list(self.jobs.items()):
+            if conclusion is None:
+                self.jobs[job] = self.tests if job == 'tests' else {
+                    'success': 'success', 'failure': 'failure'}.get(self.statuses.get(job))
+        if self.first('success') and self.reviews and pipeline.AFTER[0] not in self.jobs:
+            self.jobs.update({name: None for name in pipeline.AFTER})
+            self.tick()
+
+    def first(self, conclusion):
+        return all(self.jobs[name] == conclusion for name in ['tests', *pipeline.BEFORE])
+
+    def run(self):
+        if None in self.jobs.values():
+            status = 'in_progress'
+        elif self.first('success') and pipeline.AFTER[0] not in self.jobs:
+            status = 'waiting'
+        else:
+            status = 'completed'
+        good = set(self.jobs.values()) == {'success'}
+        return {'id': 7, 'status': status, 'conclusion': ('success' if good else 'failure') if status == 'completed' else None}
+
+    def sleep(self, seconds):
+        self.waited += seconds
+        if self.waited > 3600:
+            raise AssertionError('the command waits for ever')
+        if self.run()['status'] == 'waiting' and self.approves:
+            self.reviews.append(review('approved'))
+        self.tick()
+
+    def api(self, path, *arguments):
+        if '/statuses/' in path:
+            state, stage = arguments[1].split('=')[1], arguments[3].rsplit('/', 1)[1]
+            if (stage, state) in self.unsent:
+                self.unsent.discard((stage, state))
+                raise Stop('no network')
+            self.statuses[stage] = state
+            self.log.append((stage, state))
+            return {}
+        if path.endswith('/approvals'):
+            return self.reviews
+        if '/jobs' in path:
+            return {'jobs': [{'conclusion': c} for c in self.jobs.values()]}
+        raise AssertionError(path)
+
+    def rerun(self):
+        assert self.run()['status'] == 'completed'
+        self.reruns += 1
+        self.tests = 'success'
+        self.jobs = {name: c if c == 'success' else None for name, c in self.jobs.items()}
+
+
+class Pretend(pipeline.Release):
+    """A release on that GitHub whose stages only say they ran."""
+
+    def __init__(self, folder, github, fail=(), rehearsal=False):
+        self.main, self.rc, self.out, self.github = Path(folder), 900, Path(folder), github
         self.file = self.out / 'pipeline.json'
         self.state = json.loads(self.file.read_text()) if self.file.exists() else {
-            'rc': 900, 'version': '9.9.9', 'build': 1, 'commit': 'c' * 40, 'run': 7, 'rehearsal': False,
+            'rc': 900, 'version': '9.9.9', 'build': 1, 'commit': 'c' * 40, 'run': 7, 'rehearsal': rehearsal,
             'source': folder, 'done': {}, 'final': NEW}
-        self.fail, self.ran, self.said, self.reruns = set(fail), [], [], 0
+        self.fail, self.ran, self.head = set(fail), [], 'c' * 40
         for stage in pipeline.BEFORE + pipeline.AFTER:
             setattr(self, stage, lambda stage=stage: self.stage(stage))
 
@@ -46,14 +114,14 @@ class Rehearsed(pipeline.Release):
             raise Stop(f'{name} broke')
         return 'fine'
 
-    def report(self, stage, state, description):
-        self.said.append((stage, state))
+    def workflow(self):
+        return self.github.run()
 
-    def wait_for_approval(self):
-        self.ran.append('approval')
-
-    def rerun_failed(self):
-        self.reruns += bool(self.state.pop('failed', False))
+    def output(self, *command, cwd=None):
+        if command[:3] == ('gh', 'run', 'rerun'):
+            self.github.rerun()
+            return ''
+        return {'rev-parse': self.head, 'status': ''}[command[1]]
 
 
 class PipelineTests(unittest.TestCase):
@@ -96,45 +164,147 @@ class PipelineTests(unittest.TestCase):
         statuses = [status('success', 'someone'), status('pending'), status('failure')]
         self.assertEqual(wait_for_mac.latest(statuses, 'release/7/soak', 'owner')['state'], 'pending')
 
+    def play(self, release, resume=False):
+        """Runs the release on its GitHub, silently; the Stop it ended with, or None."""
+        github = release.github
+        with mock.patch.multiple(pipeline, api=github.api, output=release.output), \
+                mock.patch.object(pipeline.time, 'sleep', github.sleep), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            try:
+                release.resume() if resume else release.go()
+            except Stop as why:
+                return str(why)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def ended(self, github):
+        """How the page ended, its jobs having read the last reports."""
+        github.sleep(20)
+        return github.run()['conclusion']
+
+    def gates(self):
+        path = Path(self.folder) / 'gates.txt'
+        return path.read_text() if path.exists() else ''
+
     def test_the_stages_run_in_order_with_the_approval_between(self):
-        with tempfile.TemporaryDirectory() as folder:
-            release = Rehearsed(folder)
-            release.go()
-            self.assertEqual(release.ran, [*pipeline.BEFORE, 'approval', *pipeline.AFTER])
-            self.assertIn('PUBLISHED', (Path(folder) / 'gates.txt').read_text())
+        github = GitHub()
+        release = Pretend(self.folder, github)
+        self.assertIsNone(self.play(release))
+        self.assertEqual(release.ran, pipeline.BEFORE + pipeline.AFTER)
+        self.assertEqual((self.ended(github), github.reruns), ('success', 0))
+        self.assertIn('PUBLISHED', self.gates())
 
-    def test_a_failure_stops_ends_the_later_jobs_and_resumes_where_it_was(self):
-        with tempfile.TemporaryDirectory() as folder:
-            release = Rehearsed(folder, fail=['regression'])
-            with self.assertRaises(Stop):
-                release.go()
-            self.assertEqual(release.ran, ['candidate', 'regression'])
-            self.assertEqual(release.said[-2:], [('regression', 'failure'), ('soak', 'failure')])
-            self.assertFalse((Path(folder) / 'gates.txt').exists())
-            again = Rehearsed(folder)
-            os.system(f'git init -q "{folder}" && echo "*" > "{folder}/.gitignore"')
-            again.resume()
-            self.assertEqual(again.ran, ['regression', 'soak', 'approval', *pipeline.AFTER])
-            self.assertEqual(again.reruns, 1)
+    def test_every_stage_can_fail_and_resume_from_there(self):
+        for stage in pipeline.BEFORE + pipeline.AFTER:
+            with self.subTest(stage), tempfile.TemporaryDirectory() as self.folder:
+                github, every = GitHub(), pipeline.BEFORE + pipeline.AFTER
+                release = Pretend(self.folder, github, fail=[stage])
+                self.assertEqual(self.play(release), f'{stage} broke')
+                self.assertEqual(release.ran, every[:every.index(stage) + 1])
+                self.assertEqual(self.gates(), '')
+                github.sleep(20)
+                self.assertEqual(github.run()['status'], 'completed', 'the later jobs ended too')
+                again = Pretend(self.folder, github)
+                self.assertIsNone(self.play(again, resume=True))
+                self.assertEqual(again.ran, every[every.index(stage):])
+                self.assertEqual((self.ended(github), github.reruns), ('success', 1))
+                self.assertEqual(len(github.reviews), 1, 'approved once')
 
-    def test_nothing_after_the_approval_runs_without_it(self):
-        with tempfile.TemporaryDirectory() as folder:
-            release = Rehearsed(folder)
+    def test_a_resume_at_once_before_the_page_saw_the_failure(self):
+        for stage in pipeline.BEFORE + pipeline.AFTER:
+            with self.subTest(stage), tempfile.TemporaryDirectory() as self.folder:
+                github = GitHub()
+                self.play(Pretend(self.folder, github, fail=[stage]))
+                self.assertIsNone(self.play(Pretend(self.folder, github), resume=True))
+                self.assertEqual(self.ended(github), 'success')
 
-            def refused():
-                raise Stop('rejected')
-            release.wait_for_approval = refused
-            with self.assertRaises(Stop):
-                release.go()
-            self.assertEqual(release.ran, pipeline.BEFORE)
+    def test_a_resume_while_it_waits_for_the_approval_sees_it(self):
+        github = GitHub()
+        release = Pretend(self.folder, github)
+        release.wait_for_approval = lambda: (_ for _ in ()).throw(Stop('the session closed'))
+        self.assertEqual(self.play(release), 'the session closed')
+        github.waited = 0
+        self.assertIsNone(self.play(Pretend(self.folder, github), resume=True))
+        self.assertLess(github.waited, 200)
 
-    def test_a_rehearsal_does_nothing(self):
-        with tempfile.TemporaryDirectory() as folder:
-            release = Rehearsed(folder)
-            release.state['rehearsal'] = True
-            release.go()
-            self.assertEqual(release.ran, ['approval'])
-            self.assertNotIn('PUBLISHED', (Path(folder) / 'gates.txt').read_text())
+    def test_a_report_that_never_arrived_is_sent_again(self):
+        for lost in (('regression', 'success'), ('notarize', 'success')):
+            with self.subTest(lost), tempfile.TemporaryDirectory() as self.folder:
+                github = GitHub()
+                github.unsent = {lost}
+                self.assertEqual(self.play(Pretend(self.folder, github)), 'no network')
+                again = Pretend(self.folder, github)
+                self.assertIsNone(self.play(again, resume=True))
+                self.assertNotIn(lost[0], again.ran)
+                self.assertEqual(self.ended(github), 'success')
+
+    def test_a_failed_test_on_github_stops_before_the_approval(self):
+        github = GitHub(tests='failure')
+        release = Pretend(self.folder, github)
+        self.assertIn('ended (failure) before an approval', self.play(release))
+        self.assertEqual(release.ran, pipeline.BEFORE)
+        again = Pretend(self.folder, github)
+        self.assertIsNone(self.play(again, resume=True))
+        self.assertEqual((again.ran, github.reruns), (pipeline.AFTER, 1))
+
+    def test_nothing_is_published_without_the_owner_s_approval(self):
+        for reviews, why in (([], 'waits for ever'), ([review('approved', 'someone')], 'waits for ever'), ([review('rejected')], 'rejected')):
+            with self.subTest(why), tempfile.TemporaryDirectory() as self.folder:
+                github = GitHub(approves=False)
+                github.reviews = reviews
+                release = Pretend(self.folder, github)
+                try:
+                    said = self.play(release)
+                except AssertionError as error:
+                    said = str(error)
+                self.assertIn(why, said)
+                self.assertEqual(release.ran, pipeline.BEFORE)
+
+    def test_a_source_that_moved_builds_and_publishes_nothing(self):
+        release = Pretend(self.folder, GitHub())
+        release.head = 'd' * 40
+        self.assertIn('not the frozen commit', self.play(release))
+        self.assertEqual(release.ran, [])
+
+    def test_a_rehearsal_does_nothing_and_can_fail_once(self):
+        github = GitHub()
+        release = Pretend(self.folder, github, rehearsal=True)
+        release.state['fail'] = 'notarize'
+        self.assertIn('on purpose', self.play(release))
+        again = Pretend(self.folder, github)
+        self.assertIsNone(self.play(again, resume=True))
+        self.assertEqual(release.ran + again.ran, [])
+        self.assertIn('REHEARSAL', self.gates())
+        self.assertNotIn('PUBLISHED', self.gates())
+
+    def test_a_failure_only_written_down_in_a_report_counts(self):
+        good = {'candidate-driver.log': 'notices check exit 0\nrelease build exit 0\n',
+                'inspect.txt': 'exit 0\nSUPublicEDKey matches the source (32 bytes)\n== help\nidentical\n',
+                'package.txt': 'contents identical\nmodes and links identical (155 entries)\nexit 0\n',
+                'upgrade-probe.log': 'PASS rc1\nupgrade probe exit 0\n',
+                'embedded.txt': 'LayoutHelperClientTests (embedded helper) exit 0\n'}
+        self.assertEqual(pipeline.candidate_problems(good), [])
+        for name, old, new in (('inspect.txt', 'exit 0', 'exit 1'), ('inspect.txt', 'matches the source', 'MISMATCH'),
+                               ('inspect.txt', '\nidentical', ''), ('package.txt', 'contents identical', 'Only in extract'),
+                               ('upgrade-probe.log', 'PASS', 'FAIL'), ('embedded.txt', 'exit 0', 'exit 1'),
+                               ('candidate-driver.log', 'notices check exit 0', 'notices check exit 1')):
+            self.assertTrue(pipeline.candidate_problems({**good, name: good[name].replace(old, new, 1)}), (name, new))
+
+    def test_a_failed_step_fails_the_candidate(self):
+        folder = Path(self.folder)
+        for name in ('build', 'inspect', 'package', 'upgrade', 'embedded-checks'):
+            (folder / f'{name}.sh').write_text(f'[ "$FAIL" != {name} ]\n')
+            (folder / f'{name}.sh').chmod(0o755)
+        (folder / 'candidate.sh').write_text((ROOT / 'scripts/release/candidate.sh').read_text())
+        (folder / 'common.sh').write_text(f'RC=1 SOURCE=/ OUT={folder} APP=/ SCRIPTS={folder}\n')
+        for name in ('inspect.txt', 'package.txt', 'upgrade-probe.log', 'embedded.txt'):
+            (folder / name).write_text('')
+        for fail in ('', 'build', 'inspect', 'package', 'upgrade', 'embedded-checks'):
+            code = subprocess.run(['bash', folder / 'candidate.sh'], env={**os.environ, 'FAIL': fail}, capture_output=True).returncode
+            self.assertEqual(code, 1 if fail else 0, fail)
 
 
 if __name__ == '__main__':

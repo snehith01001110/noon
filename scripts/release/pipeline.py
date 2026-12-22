@@ -12,7 +12,8 @@ the soak; then, once the tests on GitHub passed and the user approved on the pag
 notarization, the release and the website and Homebrew. It stops at the first failure.
 `resume` goes on from the stage that failed, on the same commit; a change to the source
 needs a new candidate. `--rehearsal` goes through every stage and the approval with
-nothing built, signed or published.
+nothing built, signed or published; `--fail notarize` makes that stage fail the first
+time, to try `resume`.
 
 What is done is kept in build/RC<n>/pipeline.json, beside each stage's logs. Approving
 is the user's own click: never an agent's (AGENTS.md)."""
@@ -54,7 +55,16 @@ def output(*command, cwd=None):
 
 
 def api(path, *arguments):
-    return json.loads(output('gh', 'api', path, *arguments) or 'null')
+    """GitHub's answer. Only reads and statuses come through here, so asking again is
+    safe: a network that comes back within ten minutes doesn't end a release."""
+    for wait in (5, 15, 30, 60, 120, 180, 190, None):
+        try:
+            return json.loads(output('gh', 'api', path, *arguments) or 'null')
+        except Stop as why:
+            if wait is None or re.search(r'HTTP 4(?!29|08)', str(why)):
+                raise
+            print(f'GitHub did not answer; again in {wait} s', flush=True)
+            time.sleep(wait)
 
 
 def sha256(path):
@@ -103,6 +113,20 @@ def cask(text, version, digest):
                                (r'sha256 "[0-9a-f]{64}"', f'sha256 "{digest}"', 1)])
 
 
+def candidate_problems(reports):
+    """What the candidate's reports say is wrong. Some of the scripts only write a
+    failure down, so what must be there is asked for by name."""
+    problems = [f'{name}: {line.strip()}' for name, text in reports.items() for line in text.splitlines()
+                if re.search(r'\bexit(?: code)? -?[1-9]|MISMATCH|^FAIL|missing$', line)]
+    for name, wanted in (('inspect.txt', 'SUPublicEDKey matches the source'), ('inspect.txt', '\nidentical\n'),
+                         ('package.txt', 'contents identical'), ('package.txt', 'modes and links identical'),
+                         ('upgrade-probe.log', 'upgrade probe exit 0'), ('candidate-driver.log', 'notices check exit 0'),
+                         ('candidate-driver.log', 'release build exit 0'), ('embedded.txt', 'embedded helper) exit 0')):
+        if wanted not in reports[name]:
+            problems.append(f'{name} doesn\'t say "{wanted.strip()}"')
+    return problems
+
+
 def approved(approvals, owner=OWNER):
     """Whether the owner approved the `release` environment. Any rejection ends the
     candidate, a later approval included."""
@@ -136,9 +160,9 @@ class Release:
         # The page is public: this Mac's folders stay out of it.
         description = ' '.join(description.replace(str(Path.home()), '~').split())
         print(f'{time.strftime("%H:%M:%S")}  {stage}: {description}', flush=True)
-        output('gh', 'api', f'repos/{REPO}/statuses/{self.state["commit"]}', '-f', f'state={state}',
-               '-f', f'context=release/{self.state["run"]}/{stage}', '-f', f'description={description[:140]}',
-               '-f', f'target_url={self.page()}')
+        api(f'repos/{REPO}/statuses/{self.state["commit"]}', '-f', f'state={state}',
+            '-f', f'context=release/{self.state["run"]}/{stage}', '-f', f'description={description[:140]}',
+            '-f', f'target_url={self.page()}')
 
     def page(self):
         return f'https://github.com/{REPO}/actions/runs/{self.state["run"]}'
@@ -162,14 +186,24 @@ class Release:
         try:
             self.workflow()
         except Stop:
-            output('gh', 'run', 'cancel', str(s['run']), '-R', REPO)
+            # `main` moved in between: that run isn't this release's.
+            wrong, s['run'] = s['run'], None
+            self.save()
+            output('gh', 'run', 'cancel', str(wrong), '-R', REPO)
             raise
 
     def wait_for_approval(self):
+        """Returns once the owner approved this run at this commit; kept in the state, so
+        that a resume after a failed publish doesn't ask for it again."""
+        given = {'run': self.state['run'], 'commit': self.state['commit']}
+        if self.state.get('approved') == given:
+            return
         told = False
         while True:
             run = self.workflow()
             if approved(api(f'repos/{REPO}/actions/runs/{run["id"]}/approvals')):
+                self.state['approved'] = given
+                self.save()
                 return
             if run['status'] == 'completed':
                 raise Stop(f'The run on GitHub ended ({run["conclusion"]}) before an approval. See {self.page()}, '
@@ -177,6 +211,25 @@ class Release:
             if run['status'] == 'waiting' and not told:
                 told = True
                 print(f'Everything passed. Waiting for the user to approve: {self.page()}', flush=True)
+            time.sleep(20)
+
+    def rerun_failed(self, wait):
+        """The page's failed jobs again: a new attempt of the same run, at the same
+        commit, possible once the run has ended. With `wait`, a run that has a failed job
+        is waited for; one without is left alone, waiting for its approval included."""
+        while True:
+            run = self.workflow()
+            if run['status'] == 'completed':
+                if run['conclusion'] != 'success':
+                    output('gh', 'run', 'rerun', str(run['id']), '-R', REPO, '--failed')
+                    for _ in range(30):
+                        if self.workflow()['status'] != 'completed':
+                            break
+                        time.sleep(5)
+                return
+            jobs = api(f'repos/{REPO}/actions/runs/{run["id"]}/jobs?per_page=100')['jobs']
+            if not wait or not any(job['conclusion'] in ('failure', 'cancelled', 'timed_out') for job in jobs):
+                return
             time.sleep(20)
 
     # The Mac's stages. Each raises Stop when it fails and returns what the page says.
@@ -199,6 +252,10 @@ class Release:
 
     def candidate(self):
         self.script('candidate.sh', 'candidate-driver.log')
+        names = ('candidate-driver.log', 'inspect.txt', 'package.txt', 'upgrade-probe.log', 'embedded.txt')
+        problems = candidate_problems({name: (self.out / name).read_text() for name in names})
+        if problems:
+            raise Stop('; '.join(problems))
         zips = list(self.out.glob('Noon-*-signed-*.zip'))
         if len(zips) != 1:
             raise Stop(f'expected one signed ZIP in build/RC{self.rc}, found {len(zips)}')
@@ -231,26 +288,57 @@ class Release:
             raise Stop('final/Noon.zip is not the notarized one')
         return self.state['final']
 
+    def published(self, tag):
+        """None, "draft" or "published". An unanswered question is never "no release"."""
+        asked = subprocess.run(['gh', 'release', 'view', tag, '-R', RELEASES, '--json', 'isDraft', '--jq', '.isDraft'],
+                               capture_output=True, text=True)
+        if asked.returncode == 0:
+            return 'draft' if asked.stdout.strip() == 'true' else 'published'
+        if 'release not found' in asked.stderr:
+            return None
+        raise Stop(f'GitHub did not say whether {tag} exists: {asked.stderr.strip()[-200:]}')
+
+    def make_appcast(self, appcast, notes):
+        """Signed once for this ZIP and kept: a second one would differ from the published."""
+        if appcast.exists() and self.state.get('appcast') == sha256(appcast):
+            return
+        self.report('publish', 'pending', 'Signing the update (macOS may ask on the Mac)')
+        self.run_script('appcast.log', self.source / 'scripts/make-appcast.sh', '--zip', self.final,
+                        '--version', self.state['version'], '--notes', notes, '--sparkle-bin',
+                        self.out / 'Release/SourcePackages/artifacts/sparkle/Sparkle/bin')
+        self.state['appcast'] = sha256(appcast)
+        self.save()
+
     def publish(self):
-        s, digest, tag = self.state, self.check_final(), f'v{self.state["version"]}'
-        notes = self.out / 'release-notes.md'
-        appcast = self.final.parent / 'appcast.xml'
-        exists = subprocess.run(['gh', 'release', 'view', tag, '-R', RELEASES], capture_output=True).returncode == 0
-        if not exists:
-            self.report('publish', 'pending', 'Signing the update (macOS may ask on the Mac)')
-            self.run_script('appcast.log', self.source / 'scripts/make-appcast.sh', '--zip', self.final,
-                            '--version', s['version'], '--notes', notes)
+        digest, tag = self.check_final(), f'v{self.state["version"]}'
+        notes, appcast = self.out / 'release-notes.md', self.final.parent / 'appcast.xml'
+        there = self.published(tag)
+        if there == 'published' and not self.state.get('appcast'):
+            raise Stop(f'{tag} was already published by something else')
+        if there != 'published':
+            self.make_appcast(appcast, notes)
             body = self.out / 'release-body.md'
             body.write_text(f'{notes.read_text()}\n---\n\nApple silicon. `Noon.zip` SHA-256: `{digest}`\n')
-            output('gh', 'release', 'create', tag, str(self.final), str(appcast), '-R', RELEASES, '--title',
-                   f'Noon {s["version"]}', '--notes-file', str(body), '--latest')
+            # A draft until both files are up, so an interrupted upload is never public.
+            if there is None:
+                output('gh', 'release', 'create', tag, '-R', RELEASES, '--draft', '--title',
+                       f'Noon {self.state["version"]}', '--notes-file', str(body))
+            output('gh', 'release', 'upload', tag, str(self.final), str(appcast), '-R', RELEASES, '--clobber')
+            output('gh', 'release', 'edit', tag, '-R', RELEASES, '--draft=false', '--latest')
         # Whether made now or before an interruption: what anyone downloads is what was approved.
         with tempfile.TemporaryDirectory() as folder:
-            for name in ('Noon.zip', 'appcast.xml'):
-                output('curl', '-sfL', '--retry', '5', '--retry-all-errors', '-o', f'{folder}/{name}',
-                       f'https://github.com/{RELEASES}/releases/latest/download/{name}')
-            if sha256(f'{folder}/Noon.zip') != digest or sha256(f'{folder}/appcast.xml') != sha256(appcast):
-                raise Stop(f'the download from {tag} is not what was published')
+            for attempt in range(12):
+                try:
+                    for name in ('appcast.xml', 'Noon.zip'):
+                        output('curl', '-sfL', '-o', f'{folder}/{name}',
+                               f'https://github.com/{RELEASES}/releases/latest/download/{name}')
+                    if sha256(f'{folder}/Noon.zip') == digest and sha256(f'{folder}/appcast.xml') == self.state['appcast']:
+                        break
+                except Stop:
+                    pass
+                time.sleep(10)
+            else:
+                raise Stop(f'{tag} is out, but the latest download is not it')
             signature = re.search(r'edSignature="([^"]+)"', Path(folder, 'appcast.xml').read_text())[1]
             key = output('/usr/libexec/PlistBuddy', '-c', 'Print :SUPublicEDKey',
                          str(self.final.parent / 'extract/Noon.app/Contents/Info.plist'))
@@ -266,7 +354,7 @@ class Release:
             path.write_text(edit(path.read_text(), self.state['version'], self.state['final']))
         if output('git', 'status', '--porcelain', cwd=clone):
             if (clone / 'tools/check-site.py').exists():
-                output('python3', 'tools/check-site.py', cwd=clone)
+                output('python3', '-I', 'tools/check-site.py', cwd=clone)
             output('git', 'commit', '-qam', f'Noon {self.state["version"]}: version and checksum', cwd=clone)
             output('git', 'push', '-q', 'origin', 'HEAD:main', cwd=clone)
         return output('git', 'rev-parse', '--short', 'HEAD', cwd=clone)
@@ -288,32 +376,58 @@ class Release:
 
     # In order
 
+    def check_source(self):
+        """What is built, tested and published is the commit the page names and the user
+        approves, asked before every stage."""
+        head = output('git', 'rev-parse', 'HEAD', cwd=self.source)
+        if head != self.state['commit'] or output('git', 'status', '--porcelain', cwd=self.source):
+            raise Stop(f'{self.source} is not the frozen commit {self.state["commit"][:8]}, unchanged: '
+                       'a change needs a new candidate')
+
+    def rehearse(self, stage):
+        if self.state.get('fail') == stage:
+            self.state['fail'] = None
+            self.save()
+            raise Stop('Rehearsal: this failure is on purpose')
+        return 'Rehearsal: nothing was done'
+
     def run_stage(self, stage):
         if stage in self.state['done']:
             return
         self.report(stage, 'pending', 'Running on the Mac')
         started = time.monotonic()
         try:
-            said = 'Rehearsal: nothing was done' if self.rehearsal else getattr(self, stage)()
+            if self.rehearsal:
+                said = self.rehearse(stage)
+            else:
+                self.check_source()
+                said = getattr(self, stage)()
+                self.check_source()
         except BaseException as error:
             why = str(error) if isinstance(error, Stop) else f'interrupted ({type(error).__name__})'
-            self.report(stage, 'failure', f'Failed: {why}')
-            # The page's jobs for what comes after end too, so that `resume` can rerun them.
-            stages = BEFORE if stage in BEFORE else AFTER
-            for later in stages[stages.index(stage) + 1:]:
-                self.report(later, 'failure', f'Not run: {stage} failed')
+            try:
+                self.report(stage, 'failure', f'Failed: {why}')
+                # The page's jobs for what comes after end too, so that `resume` can rerun them.
+                stages = BEFORE if stage in BEFORE else AFTER
+                for later in stages[stages.index(stage) + 1:]:
+                    self.report(later, 'failure', f'Not run: {stage} failed')
+            except Stop as unsent:
+                print(f'(the page was not told: {unsent})', file=sys.stderr)
             raise
         self.state['done'][stage] = {'said': said, 'seconds': round(time.monotonic() - started)}
         self.save()
         self.report(stage, 'success', said)
 
-    def go(self):
+    def go(self, resumed=False):
         for stage in BEFORE:
             self.run_stage(stage)
-        self.rerun_failed()
+        if resumed and not self.state.get('approved'):
+            self.rerun_failed(wait=True)
         self.wait_for_approval()
         for stage in AFTER:
             self.run_stage(stage)
+        if resumed:  # so that the page ends green
+            self.rerun_failed(wait=True)
         gates = [f'RC{self.rc} = Noon {self.state["version"]} build {self.state["build"]}, frozen {self.state["commit"][:8]}. '
                  + ('REHEARSAL: nothing was built or published.' if self.rehearsal else f'PUBLISHED {time.strftime("%B %d, %Y")}.'),
                  f'page: {self.page()}']
@@ -323,22 +437,7 @@ class Release:
         (self.out / 'gates.txt').write_text('\n'.join(gates) + '\n')
         print('\n'.join(gates))
 
-    def rerun_failed(self):
-        """After a stage or a test failed, the page's failed jobs again (a new attempt of
-        the same run, at the same commit)."""
-        if not self.state.pop('failed', False):
-            return
-        for _ in range(360):
-            run = self.workflow()
-            if run['status'] == 'completed':
-                if run['conclusion'] != 'success':
-                    output('gh', 'run', 'rerun', str(run['id']), '-R', REPO, '--failed')
-                    time.sleep(10)
-                break
-            time.sleep(20)
-        self.save()
-
-    def start(self, version, build, rehearsal):
+    def start(self, version, build, rehearsal, fail):
         if self.state:
             raise Stop(f'RC{self.rc} was started already: use resume, or the next number')
         if not re.fullmatch(r'\d+\.\d+\.\d+', version):
@@ -355,8 +454,8 @@ class Release:
             if named != {(version, str(build))}:
                 raise Stop(f'the Xcode project says {sorted(named)}, not {version} build {build}')
             notes = notes_for(tracked('docs/RELEASE_USER_GUIDE.md'), version)
-            if subprocess.run(['gh', 'release', 'view', f'v{version}', '-R', RELEASES], capture_output=True).returncode == 0:
-                raise Stop(f'v{version} is published already')
+            if self.published(f'v{version}'):
+                raise Stop(f'v{version} exists already')
             if 'AC Power' not in output('pmset', '-g', 'batt'):
                 raise Stop('plug the Mac in: a release takes about two hours')
             if '"AppleClamshellState" = Yes' in output('ioreg', '-r', '-k', 'AppleClamshellState'):
@@ -370,7 +469,7 @@ class Release:
             raise Stop(f'{source} exists already')
         self.out.mkdir(parents=True, exist_ok=True)
         self.state = {'rc': self.rc, 'version': version, 'build': build, 'commit': commit, 'run': None,
-                      'rehearsal': rehearsal, 'source': str(source), 'done': {}}
+                      'rehearsal': rehearsal, 'fail': fail, 'source': str(source), 'done': {}}
         if not rehearsal:
             (self.out / 'release-notes.md').write_text(notes)
             old = self.out / 'old-runtimes'
@@ -388,18 +487,17 @@ class Release:
     def resume(self):
         if not self.state:
             raise Stop(f'RC{self.rc} was never started')
-        if not self.rehearsal and output('git', 'status', '--porcelain', cwd=self.source):
-            raise Stop(f'{self.source} has changes: a release is only ever the frozen commit')
-        if not self.state['run']:
+        if self.state['run']:
+            self.workflow()
+        else:
             self.begin_workflow()
-        self.state['failed'] = True
-        self.save()
-        # What is done says so again for a rerun's jobs; what failed is pending again.
-        for stage in [s for s in BEFORE + AFTER if s not in self.state['done']]:
-            self.report(stage, 'pending', 'Waiting its turn on the Mac')
-        if all(s in self.state['done'] for s in BEFORE):
-            self.rerun_failed()
-        self.go()
+        # The page's jobs read the newest status: what is done says so again (its report may
+        # not have arrived), and what failed is pending again.
+        for stage in BEFORE + AFTER:
+            done = self.state['done'].get(stage)
+            self.report(stage, 'success' if done else 'pending', done['said'] if done else 'Waiting its turn on the Mac')
+        self.rerun_failed(wait=False)
+        self.go(resumed=True)
 
     def show(self):
         if not self.state:
@@ -417,7 +515,10 @@ def main():
     parser.add_argument('--version')
     parser.add_argument('--build', type=int)
     parser.add_argument('--rehearsal', action='store_true')
+    parser.add_argument('--fail', choices=BEFORE + AFTER, help='a rehearsal\'s stage that fails the first time')
     args = parser.parse_args()
+    if args.fail and not args.rehearsal:
+        parser.error('--fail is for a rehearsal')
     try:
         release = Release(args.rc)
         if args.what == 'status':
@@ -431,7 +532,7 @@ def main():
         if args.what == 'start':
             if not args.version or not args.build:
                 parser.error('start needs --version and --build')
-            release.start(args.version, args.build, args.rehearsal)
+            release.start(args.version, args.build, args.rehearsal, args.fail)
         else:
             release.resume()
         return 0
