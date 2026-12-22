@@ -336,13 +336,17 @@ public struct ActivityTimeline: Equatable, Sendable {
             // A kind a newer runtime records (on a host, or before going back to an
             // older Noon) is left out; it doesn't cost the page and all after it.
             if ActivityObservation.kinds.contains(event.kind) { try event.validate() }
-            guard position < Int64.max, event.seq == position + 1, event.seq <= page.highWatermark else {
+            // In order, not contiguous: a removed task takes its records with it, which leaves holes.
+            guard position < Int64.max, event.seq > position, event.seq <= page.highWatermark else {
                 throw RuntimeFailure("Noon couldn’t load this task’s activity. Try again.")
             }
             position = event.seq
         }
-        guard next.seq == position, page.hasMore == (position < page.highWatermark),
-              !page.hasMore || !page.events.isEmpty else { throw RuntimeFailure("Activity page did not advance") }
+        // An empty page can say more remain: the newest records were a removed task's. There
+        // is nothing to load until the next record, so the timeline doesn't say there is.
+        guard next.seq == position, page.hasMore == (position < page.highWatermark) else {
+            throw RuntimeFailure("Activity page did not advance")
+        }
         let recover = page.gap || page.reset
         var retained = recover ? [] : observations
         retained.append(contentsOf: page.events.filter { ActivityObservation.kinds.contains($0.kind) })
@@ -358,7 +362,7 @@ public struct ActivityTimeline: Equatable, Sendable {
             if cost + size > 2 * 1024 * 1024 { break }
             cost += size; count += 1
         }
-        observations = Array(retained.suffix(count)); cursor = page.nextCursor; hasMore = page.hasMore
+        observations = Array(retained.suffix(count)); cursor = page.nextCursor; hasMore = page.hasMore && !page.events.isEmpty
         historyTruncated = historyTruncated || recover || page.droppedThrough > 0 || count < combinedCount
         if recover { recoveryCount += 1 }
         return recover

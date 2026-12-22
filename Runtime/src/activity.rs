@@ -582,6 +582,40 @@ mod tests {
             .is_err());
         }
     }
+    /// A removed task's records leave holes, which the app's reader goes over
+    /// (`ActivityTimeline`); the rest keep their numbers.
+    #[test]
+    fn a_removed_tasks_records_leave_holes_and_the_rest_keep_their_sequence() {
+        let (_dir, db, session) = fixture();
+        for id in ["middle", "newest"] {
+            let mut other = session.clone();
+            other.id = id.into();
+            db.save_session(&other).unwrap();
+            other.state = "failed".into();
+            db.save_session(&other).unwrap();
+            append(&db.0, &observation()).unwrap(); // "s", after each of them
+        }
+        let mut last = observation();
+        last.session_id = "newest".into();
+        append(&db.0, &last).unwrap();
+        let seqs = |page: &Value| -> Vec<i64> {
+            let events = page["events"].as_array().unwrap();
+            events.iter().map(|e| e["seq"].as_i64().unwrap()).collect()
+        };
+        assert_eq!(seqs(&page(&db, None, 128)), [1, 2, 3, 4, 5, 6, 7, 8]);
+        db.delete_session("middle").unwrap();
+        assert_eq!(seqs(&page(&db, None, 128)), [1, 4, 5, 6, 7, 8]);
+        db.delete_session("newest").unwrap();
+        let rest = page(&db, None, 128);
+        assert_eq!(seqs(&rest), [1, 4, 7]);
+        assert!(rest["has_more"].as_bool().unwrap() && !rest["gap"].as_bool().unwrap());
+        let cursor = rest["next_cursor"].as_str().unwrap().to_owned();
+        let end = page(&db, Some(cursor.clone()), 128);
+        assert!(seqs(&end).is_empty() && end["has_more"].as_bool().unwrap());
+        assert_eq!(end["next_cursor"], cursor.as_str());
+        append(&db.0, &observation()).unwrap();
+        assert_eq!(seqs(&page(&db, Some(cursor), 128)), [9]);
+    }
     #[test]
     fn retention_and_page_count_and_bytes_are_bounded_with_explicit_gaps() {
         let (_dir, db, _session) = fixture();

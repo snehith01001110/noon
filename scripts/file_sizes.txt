@@ -48,5 +48,5 @@
 1572 Runtime/syntax/src/swift_index.rs
 1482 Runtime/syntax/src/web_resolve.rs
 1899 scripts/test_file_viewer.swift
-1527 scripts/test_inspection_coordinator.swift
+1503 scripts/test_inspection_coordinator.swift
 1108 scripts/test_workbench.swift
