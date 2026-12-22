@@ -17,7 +17,7 @@ final class PhoneProtocolTests: XCTestCase {
             .hello(version: 2, device: "iPhone", features: []), .welcome(version: 2, mac: "Studio", features: [.typed]),
             .input(id: "a", data: Data("y".utf8), n: 7), .typed(id: "a", n: 7, problem: nil), .typed(id: "a", n: 8, problem: "gone"),
             .interrupted(id: "a", message: "away"), .interrupted(id: "a", message: nil), .typed(id: "a", n: 8, problem: "gone", unsure: true),
-            .open(id: "a", cols: 44, rows: 30, take: false, after: .init(seq: 1 << 40, plus: 3)), .got(n: 12),
+            .open(id: "a", cols: 44, rows: 30, take: false, after: .init(seq: 1 << 40, plus: 3, redraw: true)), .got(n: 12),
             .output(id: "a", data: Data(), n: 3, end: .init(seq: 9), fresh: true),
         ]
         for message in messages {

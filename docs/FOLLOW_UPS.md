@@ -10,6 +10,10 @@ map tickets.
 ## Open follow-ups
 
 - From the reviews of PH19 to PH22 (December 22), minors:
+  - when the output window drains in the middle of a page, the message sent alone is a full
+    piece, not 2 KB, so the way there and back is measured a little too long (80 ms at
+    1 Mbit/s); a way that becomes longer, or a rate that falls to a thirtieth, takes some
+    seconds to learn (once, up to 13 s of output waits);
   - no test fails if the phone's 256 KiB reader limit (`NoonLink.untakenLimit`) is
     removed;
   - a chunk sent in part when the runtime dies is gone from the phone's screen when it

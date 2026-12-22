@@ -77,8 +77,8 @@ final class PhoneOutputTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix("line 199\r\n"))
         XCTAssertFalse(text.contains("line 100"))
         XCTAssertLessThan(text.utf8.count, 200)
-        XCTAssertEqual(PhoneOutput.CatchUp.modes(in: Data("a\u{1b}[?1;2h\u{1b}[31m\u{1b}[?2004l\u{1b}[?25".utf8)).map { "\($0) \($1)" },
-                       ["1 true", "2 true", "2004 false"])
+        XCTAssertEqual(PhoneOutput.CatchUp.modes(in: Data("a\u{1b}[?1;2h\u{1b}[31m\u{1b}[?;99999999999999999999h\u{1b}[?2004l\u{1b}[?1l\u{1b}[?25".utf8))
+            .map { "\($0) \($1)" }, ["2 true", "2004 false", "1 false"])
     }
 
     /// Each mode once, as it was last, in the order of those last times.
@@ -103,6 +103,8 @@ final class PhoneOutputTests: XCTestCase {
         XCTAssertEqual(all(skipping), Data("short\r\n".utf8))
         skipping.add(Data(("\u{1b}]52;c;" + String(repeating: "QUJD", count: 100)).utf8))
         XCTAssertTrue(skipping.skipped)
+        // Sent on before its end came: the rest goes into a string of its own.
+        XCTAssertEqual(all(skipping), PhoneOutput.CatchUp.settle + Data("\u{1b}]99999;".utf8))
         skipping.add(Data(String(repeating: "QUJD", count: 100).utf8))
         skipping.add(Data("\u{07}after".utf8))
         XCTAssertEqual(all(skipping), PhoneOutput.CatchUp.settle + Data("after".utf8))

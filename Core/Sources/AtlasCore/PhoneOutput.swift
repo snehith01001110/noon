@@ -128,7 +128,7 @@ enum PhoneOutput {
         private var kept = Data()
         /// Each private mode the part left out set or reset, as it was last, oldest first.
         /// A program that marks each frame has thousands; one terminal has a few dozen.
-        private var modes: [(number: String, on: Bool)] = []
+        private var modes: [(number: Int, on: Bool)] = []
         private static let mostModes = 64
         /// What's kept starts inside a string (a title, a clipboard) cut in two: up to its
         /// end it would print as text.
@@ -166,14 +166,13 @@ enum PhoneOutput {
             guard skipped else { return Data() }
             return Self.settle + Data(modes.map { "\u{1b}[?\($0.number)\($0.on ? "h" : "l")" }.joined().utf8)
         }
-        /// The last of what was printed; everything, when nothing had to be left out.
-        var end: Data { kept }
+        /// The last of what was printed; everything, when nothing had to be left out. Still
+        /// inside a string, the start of one the phone's terminal doesn't know, which takes in
+        /// the rest that's yet to come.
+        var end: Data { insideString ? Data("\u{1b}]99999;".utf8) : kept }
 
         private mutating func leaveOut(_ bytes: Data) {
-            for mode in Self.modes(in: bytes) {
-                modes.removeAll { $0.number == mode.number }
-                modes.append(mode)
-            }
+            for mode in Self.modes(in: bytes) { Self.note(mode, in: &modes) }
             if modes.count > Self.mostModes { modes.removeFirst(modes.count - Self.mostModes) }
         }
 
@@ -184,24 +183,44 @@ enum PhoneOutput {
             return [0x5d, 0x50, 0x5f, 0x5e, 0x58].contains(rest.first) && !rest.contains(0x07)
         }
 
-        /// The private modes set and reset (`ESC [ ? … h` or `l`), as printed.
-        static func modes(in bytes: Data) -> [(number: String, on: Bool)] {
-            var found: [(String, Bool)] = [], index = bytes.startIndex
-            while let start = bytes[index...].firstIndex(of: 0x1b) {
-                index = bytes.index(after: start)
-                guard bytes[index...].starts(with: [0x5b, 0x3f]) else { continue }
-                let from = bytes.index(index, offsetBy: 2)
-                var end = from
-                while end < bytes.endIndex, (0x30...0x39).contains(bytes[end]) || bytes[end] == 0x3b { end = bytes.index(after: end) }
-                guard end < bytes.endIndex else { break }
-                if bytes[end] == 0x68 || bytes[end] == 0x6c {
-                    for number in bytes[from..<end].split(separator: 0x3b) where number.count <= 5 {
-                        found.append((String(decoding: number, as: UTF8.self), bytes[end] == 0x68))
+        /// The private modes set and reset (`ESC [ ? … h` or `l`), each as it was last, in the
+        /// order of those last times. Over the bytes themselves: an agent drawing frames sets
+        /// tens of thousands in a megabyte, and a key's echo waits behind this.
+        static func modes(in bytes: Data) -> [(number: Int, on: Bool)] {
+            var found: [(number: Int, on: Bool)] = []
+            bytes.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                var at = 0
+                while at < raw.count, let escape = memchr(base + at, 0x1b, raw.count - at) {
+                    at = UnsafeRawPointer(escape) - base + 1
+                    guard at + 1 < raw.count, raw[at] == 0x5b, raw[at + 1] == 0x3f else { continue }
+                    var end = at + 2
+                    while end < raw.count, raw[end] >= 0x30, raw[end] <= 0x39 || raw[end] == 0x3b { end += 1 }
+                    guard end < raw.count else { return }
+                    if raw[end] == 0x68 || raw[end] == 0x6c {
+                        var number = 0, digits = 0
+                        for index in (at + 2)...end {
+                            if raw[index] >= 0x30, raw[index] <= 0x39 {
+                                digits += 1
+                                if digits <= 5 { number = number * 10 + Int(raw[index] - 0x30) }
+                            } else {
+                                if digits > 0, digits <= 5 { Self.note((number, raw[end] == 0x68), in: &found) }
+                                number = 0; digits = 0
+                            }
+                        }
                     }
+                    at = end
                 }
-                index = end
             }
             return found
+        }
+
+        /// The mode is now the last one set.
+        private static func note(_ mode: (number: Int, on: Bool), in modes: inout [(number: Int, on: Bool)]) {
+            var index = modes.count - 1
+            while index >= 0, modes[index].number != mode.number { index -= 1 }
+            if index >= 0 { modes.remove(at: index) }
+            modes.append(mode)
         }
     }
 }

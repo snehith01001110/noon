@@ -14,6 +14,10 @@ import XCTest
         private var toPhone: [(at: ContinuousClock.Instant, message: PhoneMessage)] = []
         private var toMac: [(at: ContinuousClock.Instant, n: Int)] = []
         private(set) var drawn = Data()
+        /// Where the phone's screen ends, which it asks to go on from; and when it last got
+        /// something.
+        private(set) var end: PhoneOutputPosition?
+        private(set) var arrivals: [ContinuousClock.Instant] = []
         init(rate: Double, way: Duration) { self.rate = rate; self.way = way }
 
         func send(_ line: Data) {
@@ -26,8 +30,10 @@ import XCTest
         /// The phone draws what's there, and the Mac hears of it.
         @MainActor func pass(_ relay: PhoneRelay) {
             while let next = lock.withLock({ toPhone.first.flatMap { $0.at <= .now ? toPhone.removeFirst() : nil } }) {
-                guard case let .output(_, data, n, _, _) = next.message else { continue }
+                guard case let .output(_, data, n, end, _) = next.message else { continue }
                 drawn.append(data)
+                self.end = end
+                arrivals.append(.now)
                 if let n { toMac.append((next.at + way, n)) }
             }
             while let next = toMac.first, next.at <= .now {
@@ -43,11 +49,13 @@ import XCTest
     /// Each look takes `look`, as on a slow computer.
     private final class Agent: PhoneTerminalLink, @unchecked Sendable {
         private let lock = NSLock()
-        private let flood = FloodLink(rate: 0)
+        private let flood: FloodLink
         private let answer: Int, look: Duration, spins: Bool
         private var spun = ContinuousClock.now
         private var asked: [Int] = []
-        init(answer: Int = 0, look: Duration = .zero, spins: Bool = false) { self.answer = answer; self.look = look; self.spins = spins }
+        init(answer: Int = 0, look: Duration = .zero, spins: Bool = false, rate: Double = 0) {
+            self.answer = answer; self.look = look; self.spins = spins; flood = FloodLink(rate: rate)
+        }
         var sizes: [Int] { lock.withLock { asked } }
         func print(lines: Int) { flood.burst(lines * 64, chunk: 4096) }
         func output(after: Int64, wait: Bool) async throws -> PhoneOutputPage {
@@ -69,8 +77,53 @@ import XCTest
         }
     }
 
+    /// A full-screen agent that draws only the rows that change, and all of them when its size
+    /// does.
+    private final class RowsAgent: PhoneTerminalLink, @unchecked Sendable {
+        private let lock = NSLock()
+        private let flood = FloodLink(rate: 0)
+        private var rows = [String](repeating: "", count: 20), size = 20, count = 0, sizes = 0
+        var redraws: Int { lock.withLock { sizes } }
+        var truth: [String] { lock.withLock { rows } }
+        /// Each row named is written `times`, the rest of the screen stays.
+        func draw(_ changed: [Int], times: Int) async throws {
+            var bytes = Data()
+            lock.withLock {
+                for _ in 0..<times {
+                    for row in changed { count += 1; rows[row] = "row \(row), change \(count)".padding(toLength: 56, withPad: ".", startingAt: 0) }
+                    for row in changed { bytes += line(row) }
+                }
+            }
+            for start in stride(from: 0, to: bytes.count, by: 4096) { try await flood.input(bytes.subdata(in: start..<min(bytes.count, start + 4096))) }
+        }
+        /// One change of a row in the middle of far more than the phone takes.
+        func burst(changing row: Int) async throws {
+            try await draw([10], times: 5000); try await draw([row], times: 1); try await draw([10], times: 5000)
+        }
+        private func line(_ row: Int) -> Data { Data("\u{1b}[\(row + 1);1H\(rows[row])".utf8) }
+        func output(after: Int64, wait: Bool) async throws -> PhoneOutputPage { try await flood.output(after: after, wait: wait) }
+        func input(_ bytes: Data) async throws {}
+        func resize(columns: Int, rows new: Int) async throws {
+            let all = lock.withLock { () -> Data? in
+                guard new != size else { return nil }
+                size = new; sizes += 1
+                return rows.indices.reduce(into: Data()) { $0 += line($1) }
+            }
+            if let all { try await flood.input(all) }
+        }
+        /// What the bytes leave on a screen.
+        static func screen(_ drawn: Data) -> [String] {
+            var rows = [String](repeating: "", count: 20)
+            for part in String(decoding: drawn, as: UTF8.self).components(separatedBy: "\u{1b}[").dropFirst() {
+                let place = part.components(separatedBy: ";1H")
+                if place.count == 2, let row = Int(place[0]), rows.indices.contains(row - 1) { rows[row - 1] = String(place[1].prefix(56)) }
+            }
+            return rows
+        }
+    }
+
     private var hosts: [EchoHost] = []
-    private func open(_ link: Agent, _ network: Network, after: PhoneOutputPosition? = nil) -> PhoneRelay {
+    private func open(_ link: any PhoneTerminalLink, _ network: Network, after: PhoneOutputPosition? = nil) -> PhoneRelay {
         let host = EchoHost()
         host.other = link
         hosts.append(host)
@@ -126,21 +179,82 @@ import XCTest
     }
 
     /// An agent that prints its conversation again when asked to redraw, more than a slow
-    /// phone takes: asked once, not for ever. With a spinner too, and while typing.
-    func testARedrawThatIsSkippedIsNotAskedForAgain() async {
-        PhoneRelay.farBehind = .seconds(2); PhoneRelay.redrawAgain = .seconds(5)
+    /// phone takes, isn't asked for ever: a few times, the later ones cut short sooner. With
+    /// a spinner too, and while typing.
+    func testARedrawThatIsSkippedIsNotAskedForForEver() async {
+        PhoneRelay.farBehind = .seconds(2); PhoneRelay.redrawAgain = .seconds(4)
         defer { PhoneRelay.farBehind = .seconds(20); PhoneRelay.redrawAgain = .seconds(30) }
         @MainActor func run(spins: Bool, types: Bool) async {
             let link = Agent(answer: 10_000, spins: spins), network = Network(rate: 125_000, way: .milliseconds(50)), relay = open(link, network)
-            for second in 0..<16 {
+            for second in 0..<40 {
                 if types, second > 1, second < 6 { relay.receive(PhoneMessage.input(id: "task-a", data: Data("y".utf8), n: second).encoded().dropLast()) }
                 await pass(relay, network, seconds: 1)
             }
             XCTAssertTrue(network.text.contains(settle), "it skipped")
-            XCTAssertEqual(link.sizes, [20, 19, 20], "spins \(spins), types \(types)")
+            XCTAssertEqual(link.sizes, [20] + Array(repeating: [19, 20], count: PhoneRelay.mostCuts).flatMap { $0 }, "spins \(spins), types \(types)")
             relay.stop()
         }
         let cases = [(false, false), (true, false), (true, true)].map { spins, types in Task { @MainActor in await run(spins: spins, types: types) } }
         for one in cases { await one.value }
+    }
+
+    /// More output right after a redraw, skipped as well: what it changed is drawn again too,
+    /// though it looked like the agent's answer.
+    func testOutputSkippedRightAfterARedrawIsDrawnAgainToo() async throws {
+        PhoneRelay.farBehind = .seconds(1); PhoneRelay.redrawAgain = .seconds(5)
+        defer { PhoneRelay.farBehind = .seconds(20); PhoneRelay.redrawAgain = .seconds(30) }
+        for later in [0.4, 1.5, 2.5] {
+            let link = RowsAgent(), network = Network(rate: 125_000, way: .milliseconds(50)), relay = open(link, network)
+            try await link.draw(Array(0..<20), times: 1)
+            await pass(relay, network, seconds: 1)
+            try await link.burst(changing: 5)
+            await pass(relay, network, seconds: 10) { link.redraws == 2 }
+            XCTAssertEqual(link.redraws, 2)
+            await pass(relay, network, seconds: later)
+            XCTAssertEqual(RowsAgent.screen(network.drawn), link.truth, "the answer came")
+            try await link.burst(changing: 6)
+            await pass(relay, network, seconds: 14) { RowsAgent.screen(network.drawn) == link.truth }
+            XCTAssertEqual(RowsAgent.screen(network.drawn), link.truth, "\(later) s after")
+            relay.stop()
+        }
+    }
+
+    /// The link is lost after output was skipped, before the agent drew it again: the phone's
+    /// next connection has it drawn.
+    func testALinkLostBeforeTheRedrawLosesNoRedraw() async throws {
+        PhoneRelay.farBehind = .seconds(1)
+        defer { PhoneRelay.farBehind = .seconds(20) }
+        for later in [0.0, 0.2, 0.4] {
+            let link = RowsAgent(), network = Network(rate: 125_000, way: .milliseconds(50)), relay = open(link, network)
+            try await link.draw(Array(0..<20), times: 1)
+            await pass(relay, network, seconds: 1)
+            try await link.burst(changing: 5)
+            await pass(relay, network, seconds: 10) { network.drawn.suffix(56) == Data(link.truth[10].utf8) }
+            await pass(relay, network, seconds: later)
+            relay.stop(lost: true)
+            XCTAssertNotEqual(RowsAgent.screen(network.drawn), link.truth, "the check checks something")
+            XCTAssertEqual(link.redraws, 0)
+            let again = Network(rate: 125_000, way: .milliseconds(50)), next = open(link, again, after: network.end)
+            await pass(next, again, seconds: 8) { RowsAgent.screen(network.drawn + again.drawn) == link.truth }
+            XCTAssertEqual(RowsAgent.screen(network.drawn + again.drawn), link.truth, "\(later) s after")
+            // Once: a place given back after the redraw asks for no other.
+            await pass(next, again, seconds: 1)
+            next.stop(lost: true)
+            XCTAssertEqual(again.end?.redraw, false)
+            XCTAssertEqual(link.redraws, 2)
+        }
+    }
+
+    /// An agent that prints faster than a far computer is read has no newest output to
+    /// reach: the phone still sees some of it every moment.
+    func testCatchingUpEndsThoughTheAgentPrintsOn() async {
+        PhoneRelay.farBehind = .milliseconds(300)
+        defer { PhoneRelay.farBehind = .seconds(20) }
+        let link = Agent(look: .milliseconds(200), rate: 2_000_000), network = Network(rate: 125_000, way: .milliseconds(50)), relay = open(link, network)
+        await pass(relay, network, seconds: 10)
+        let gaps = zip(network.arrivals, network.arrivals.dropFirst()).map { $0.duration(to: $1) }
+        XCTAssertTrue(network.text.contains(settle), "it skipped")
+        XCTAssertLessThan(gaps.max() ?? .seconds(99), .seconds(3))
+        relay.stop()
     }
 }

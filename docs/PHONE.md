@@ -308,7 +308,7 @@ that can't be read costs that row, not the list.
 | --- | --- | --- | --- |
 | phone | `pair` | `secret` | PH9: to the gateway, before `hello`, until the Mac accepts the code (the gateway section). The app never sees it. |
 | phone | `hello` | `version`, `device`, optional `features` | First message. A different version is refused with an `error` that says which side to update. |
-| phone | `open` | `id`, `cols`, `rows`, optional `take`, `seq`, `plus` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. PH15: with `take` false (a reconnection of a phone that didn't have the size) it doesn't, if the Mac or another phone shows the task. PH19: with `seq` and `plus` (an `output`'s), only what came after it. |
+| phone | `open` | `id`, `cols`, `rows`, optional `take`, `seq`, `plus`, `redraw` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. PH15: with `take` false (a reconnection of a phone that didn't have the size) it doesn't, if the Mac or another phone shows the task. PH19: with `seq`, `plus` and `redraw` (an `output`'s), only what came after it. |
 | phone | `got` | `n` | PH19: the phone drew every `output` up to `n`. |
 | phone | `input` | `id`, base64 `data`, optional `n` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. PH18: `n` numbers it, for a Mac that names `typed`. |
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
@@ -319,7 +319,7 @@ that can't be read costs that row, not the list.
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac`, optional `features` | The phone is paired and greeted. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
-| Mac | `output` | `id`, base64 `data`, optional `n`, `seq`, `plus`, `fresh` | What the terminal printed, at most 32 KiB a message (0.6.0: 256 KiB). PH19, to a phone that names `flow`: its number, where it ends (the runtime's `seq`, and `plus` bytes of the chunk after it), and `fresh` when the screen must be cleared first, because what `open` asked to go on from is gone. Empty when nothing is new: the terminal is live. |
+| Mac | `output` | `id`, base64 `data`, optional `n`, `seq`, `plus`, `redraw`, `fresh` | What the terminal printed, at most 32 KiB a message (0.6.0: 256 KiB). PH19, to a phone that names `flow`: its number, where it ends (the runtime's `seq`, and `plus` bytes of the chunk after it), `redraw` while the agent has yet to draw again what was skipped, and `fresh` when the screen must be cleared first, because what `open` asked to go on from is gone. Empty when nothing is new: the terminal is live. |
 | Mac | `size` | `id`, `cols`, `rows`, `yours` | PH15: the size the open task's terminal has now, and whether it's this phone's; sent when either changes. |
 | Mac | `ended` | `id`, optional `message` | The task ended or is gone from Noon. (0.6.0 also said it when the terminal couldn't be read once.) |
 | Mac | `interrupted` | `id`, optional `message` | PH18, to a phone that names it: the task's terminal can't be read right now, and why; Noon keeps trying. Without `message`: it's over, and the output goes on where it was. |
@@ -384,8 +384,13 @@ up with (`PhoneOutput.swift` has the rules, `PhoneRelay` runs them):
   alternate screen, the mouse) are kept, each as it was last. Colours and
   characters start plain. The agent is asked to draw its screen again (a row less,
   and back) while the terminal has the phone's size: once the phone keeps up, or
-  after 3 s, at most every 30 s. What it prints for that may be skipped too; it
-  isn't asked again for that.
+  after 3 s, at most every 30 s. When some of what it prints for that is skipped
+  too, it's asked again, three times in a row at most: an agent that prints its whole
+  conversation each time ends it with the newest screen, and that's enough. Until it
+  has drawn, each `output` says so (`redraw`), and the phone gives that back in `open`:
+  a link lost meanwhile doesn't leave a wrong screen.
+- **No newest output to reach** (an agent printing as fast as it can be read, a far
+  computer): the phone gets the end of what each second reads.
 - **Back after a lost link,** the phone asks for what came after its screen's end
   (`open`'s `seq` and `plus`), and nothing is cleared. The runtime keeps a task's
   newest 1 MiB; past that the phone gets what's left, on a clean screen, and

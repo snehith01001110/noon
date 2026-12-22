@@ -43,11 +43,14 @@ public enum PhoneFeature: String, CaseIterable, Sendable {
 }
 
 /// PH19: a place in a task's output: everything up to the runtime's chunk `seq`, and
-/// `plus` bytes of the one after it.
+/// `plus` bytes of the one after it. `redraw`: the agent has yet to draw its screen again
+/// for the phone, as output before it was skipped; the phone gives it back with the place,
+/// so a link lost meanwhile doesn't lose that.
 public struct PhoneOutputPosition: Equatable, Sendable {
     public var seq: Int64
     public var plus: Int
-    public init(seq: Int64, plus: Int = 0) { self.seq = seq; self.plus = plus }
+    public var redraw: Bool
+    public init(seq: Int64, plus: Int = 0, redraw: Bool = false) { self.seq = seq; self.plus = plus; self.redraw = redraw }
 }
 
 /// A task as the phone lists it: what the Mac's Agents list says of it.
@@ -157,7 +160,7 @@ public enum PhoneMessage: Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
-        case key, sandbox, alert, start, card, since, features, n, problem, unsure, seq, plus, fresh
+        case key, sandbox, alert, start, card, since, features, n, problem, unsure, seq, plus, redraw, fresh
     }
 
     public func encoded() -> Data {
@@ -166,6 +169,7 @@ public enum PhoneMessage: Equatable, Sendable {
             guard let position else { return }
             object["seq"] = position.seq
             if position.plus > 0 { object["plus"] = position.plus }
+            if position.redraw { object["redraw"] = true }
         }
         switch self {
         case let .hello(version, device, features):
@@ -233,7 +237,7 @@ public enum PhoneMessage: Equatable, Sendable {
         func bool(_ key: Key) -> Bool? { (object[key.rawValue] as? NSNumber).map { $0.boolValue } }
         func bytes(_ key: Key) -> Data? { string(key).flatMap { Data(base64Encoded: $0) } }
         var position: PhoneOutputPosition? {
-            (object[Key.seq.rawValue] as? NSNumber).map { .init(seq: max(0, $0.int64Value), plus: max(0, int(.plus) ?? 0)) }
+            (object[Key.seq.rawValue] as? NSNumber).map { .init(seq: max(0, $0.int64Value), plus: max(0, int(.plus) ?? 0), redraw: bool(.redraw) ?? false) }
         }
         // An older side names none, a newer one some this build doesn't know.
         var features: Set<PhoneFeature> {
