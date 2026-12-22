@@ -31,7 +31,42 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 21, 2026)
+## State (December 22, 2026)
+
+- **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
+  request and answers, December 21: "both", through their server; `708b7897`,
+  repairs `d3dbe06a`, `31f2aa1e`): alerts when an agent finishes, needs you or
+  hits an error, and a live card on the Lock Screen and in the Dynamic Island,
+  while the app is closed; off until turned on in the app. The Mac seals the
+  words with the phone's key; `noon-push` (`noon-phone/push`, `deploy/push/`)
+  holds Apple's push key and can't read them. Rules: PHONE.md, "Notifications".
+  - Checks exit 0: Core `--filter Phone`, `test_phone_link.sh`, noon-push's
+    tests and clippy, its Linux build, swift test Terminal, `verify.sh static`,
+    a private Debug build, the iPhone simulator and unsigned device Release
+    builds, renders of the card and Settings (`build/PN1/`).
+  - One fresh review: eight majors (among them: silent after pairing again, a
+    card that never ended, an old alert over a newer one, task names shown
+    against the Mac's setting, privacy words that weren't exact), then one in
+    the repair (a card nothing updates with an older Mac), repaired and
+    confirmed. Not checked: a real delivery or a tap (no Apple key yet), a
+    signed build with the new capability. Opus 5.6 (untagged).
+
+- **A runtime that exits early leaves no login shell stuck** (the user's
+  word, December 21, the FOLLOW_UPS ticket; `9083262e`, `3df14560`): the
+  shell read at start ends whenever the runtime stops serving, gets none of
+  Terminal's variables, and gets through its exit hooks when the runtime is
+  killed outright. The `atlas-g07-real` fixture ends the Git it left behind
+  each run (18 other suites that block a Git read leave none). It reaches
+  the app and hosts with the next release.
+  - Checks exit 0: two new tests (5 of 5 cases fail on the old runtime; 10
+    of 10 runs pass), cargo test (795 + 76), clippy, fmt, twelve affected
+    suites, `test_inspection_coordinator.sh`; on Linux clippy,
+    `test_listen.py`, `test_host_remove_data.py` and a probe of the four
+    exits with bash; `verify.sh static`; a private Debug build
+    (`build/LoginShell/`). Two timing tests failed once under load and
+    passed on rerun (FOLLOW_UPS.md).
+  - One fresh review: no blockers or majors; one minor taken, one to
+    FOLLOW_UPS.md. Not checked: fish. Opus 5.6 (untagged).
 
 - **The iPhone's terminal scrolls and its keyboard hides** (the user's
   report, December 21; `b412309f`, repair `9e8943f0`): a drag or flick goes to
@@ -1033,6 +1068,20 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   you are in the sprint (iroh over a relay of our own, SSH retired, our
   own wrapper built from source, the relay's address in the QR code, no
   notifications while the app is closed).
+- **Notifications on the iPhone (PN1), four steps, yours:**
+  1. **An Apple push key** (developer.apple.com → Certificates, Identifiers &
+     Profiles → Keys; `deploy/push/README.md`, step 1). Keep the `.p8` file out
+     of the repository, with an offline copy.
+  2. **Your yes to install `noon-push` on the relay server** and open port
+     8443 there. Nothing was put on it yet.
+  3. **Your yes to a new TestFlight upload** (build 2): the app's ID gains Push
+     Notifications and two extension IDs. Before it, the privacy answer about
+     the push token (TESTFLIGHT.md) and a line on the privacy page.
+  4. **A Mac release:** an installed 0.6.0 doesn't send notifications.
+  Then the checklist's alerts, live card and unpairing rows. Decisions taken for
+  you (say if any should change): off until turned on; alerts wait while you use
+  Noon on the Mac; a card starts after 20 s of work and goes 10 minutes after
+  all are done; every Mac sends through your server, whatever its relay.
 - **One task on both screens (PH15), acceptance:** the checklist's "One task
   open on both" row, with the phone app built from `main`. It reaches your
   installed Mac app and TestFlight only with a new release of each, on your
@@ -1457,6 +1506,12 @@ In the order that unblocks the most:
   trimmed past them and the agent doesn't print them again when resized, a
   drag scrolls only the phone's own lines (not measured). A Mac on 0.6.0 or
   older still sends a flick's lines to a far host one by one.
+- **Notifications on the iPhone (PN1, December 22):** none while the Mac sleeps
+  or Noon is closed (a card then says "Not updated lately" after 20 minutes);
+  before iOS 17.2 a card starts only from the open app; unpaired on the phone
+  with the Mac out of reach, fixed-word alerts ("An agent finished") can still
+  come until the Mac removes it; an app someone builds under another bundle ID
+  needs its own server.
 - **One task on both screens (PH15, December 21):** over a slow link, the
   phone laying itself out again can take the size back from someone typing
   on the Mac, until their next key; on the Mac, scrolling in a full-screen
@@ -1819,9 +1874,9 @@ sample the process (`sample <pid> 2`) before quitting it.
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
   already-running task whose first output page hasn't arrived.
-- **Test leftovers:** a test that blocks Git's config read on purpose
-  (`atlas-g07-real` fixtures) can leave that Git process running after it
-  kills its runtime; one was found and ended on October 16.
+- **Login shell after a kill (December 22):** when the runtime is killed
+  outright (SIGKILL), a profile that itself hangs keeps its shell until the
+  profile ends; no runtime is left to stop it.
 - **Shell-read attribution:** two rare gaps, listed in the provider
   contract's "Known gaps".
 - **Large overviews (sprint AM):** loose folders are cards, so some

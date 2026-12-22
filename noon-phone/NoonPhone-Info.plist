@@ -13,5 +13,13 @@
 			</array>
 		</dict>
 	</array>
+	<!-- PN1: the live card, changed often while agents work; and where the app and its
+	     extensions share the key that opens notifications (PhonePushKey). -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
+	<key>NoonKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)dev.thenoonlight.noon.shared</string>
 </dict>
 </plist>

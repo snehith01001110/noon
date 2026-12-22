@@ -20,6 +20,8 @@ import SystemConfiguration
 final class PhoneBridge: ObservableObject {
     @Published private(set) var connectedPhones: Set<String> = []
     @Published private var renderProblem: String?
+    /// PN1: notifications aren't reaching the phones; nil while they do.
+    @Published private(set) var pushProblem: String?
 
     var phones: [PairedPhone] { link?.book.phones ?? [] }
     var pairing: PhoneLinkPairing? { link?.pairing }
@@ -69,6 +71,7 @@ final class PhoneBridge: ObservableObject {
     private var connections: [Int: PhoneSocketConnection] = [:]
     private var tick: Timer?
     private var ticks = 0
+    private var push: PhonePushService?
     private let keepAwake = PhoneKeepAwake(wanted: PhoneKeepAwake.savedWanted())
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
@@ -111,9 +114,12 @@ final class PhoneBridge: ObservableObject {
             do { try PhoneSSHCleanup.removeLines(from: keysFile, socketFolder: socketFolder) }
             catch { NSLog("Noon couldn't remove Noon for iPhone's SSH lines: %@", error.localizedDescription) }
         }
+        push = PhonePushService(folder: dataDirectory)
+        push?.onProblem = { [weak self] in self?.pushProblem = $0 }
         // PH15: whose size a task's terminal has changed; the phones that have it open hear it.
         store?.terminalRegistry.onSizeChanged = { [weak self] id in self?.relays.values.forEach { $0.sizeChanged(id) } }
-        // `phonesChanged` serves the phones' sockets once the list is read (PH17).
+        // `phonesChanged` serves the phones' sockets, and drops the notifications of phones
+        // no longer paired, only once the list is read (PH17).
         link.loadAndStart()
         // The Mac is going to sleep: connected phones hear it before the link drops.
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -186,6 +192,7 @@ final class PhoneBridge: ObservableObject {
     // MARK: Connections
 
     private func phonesChanged() {
+        push?.keep(Set(phones.map(\.id)))
         updateServer()
         updateKeepAwake()
         // A phone that must pair again, or one removed, has no business connected.
@@ -245,6 +252,7 @@ final class PhoneBridge: ObservableObject {
             relay.refreshTasks()
             if ticks % 10 == 0 { relay.ping() }
         }
+        lookForNotifications()
         // Plugged in or unplugged since the last look.
         if ticks % 10 == 0 {
             keepAwake.update()
@@ -253,6 +261,16 @@ final class PhoneBridge: ObservableObject {
                 objectWillChange.send()
             }
         }
+    }
+
+    /// PN1: what the phones that asked are told while their app is closed.
+    private func lookForNotifications() {
+        // Before this Mac's first snapshot no task is known, which isn't "all done".
+        guard let store, let push, store.local.snapshot != nil else { return }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        push.look(.init(sessions: store.liveSessions, tasks: phoneTasks(), mac: Self.macName(), connected: connectedPhones,
+                        present: NSApp.isActive && idle < 60,
+                        titles: UserDefaults.standard.object(forKey: AgentNotificationService.titlesKey) as? Bool ?? true))
     }
 
     // MARK: This Mac
@@ -300,6 +318,8 @@ extension PhoneBridge: PhoneRelayHost {
     }
 
     func phoneHeardRelay(phoneID: String, url: String) { link?.phoneHeardRelay(phone: phoneID, url: url) }
+
+    func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) { push?.register(phoneID, registration) }
 
     func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
         let phone = relays[connection].flatMap { relay in phones.first { $0.id == relay.phoneID } }

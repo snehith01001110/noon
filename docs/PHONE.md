@@ -275,6 +275,7 @@ login shell's greeting, for example).
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
 | phone | `close` | `id` | Leaves the terminal, and gives up its size. |
 | phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
+| phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card`, `since` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
 | phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
@@ -283,6 +284,7 @@ login shell's greeting, for example).
 | Mac | `size` | `id`, `cols`, `rows`, `yours` | PH15: the size the open task's terminal has now, and whether it's this phone's; sent when either changes. |
 | Mac | `ended` | `id`, optional `message` | The task ended, or its computer can't be reached. |
 | Mac | `error` | `message` | Shown to the user. A refusal closes the connection after it. |
+| Mac | `push_heard` | | PN1: the Mac kept the phone's `push`. A Mac from before PN1 never answers, and the phone says to update it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
 | Mac | `relay` | `url` | PH8: the relay changed. The phone dials it from now on, and answers `relay_heard`. |
 | Mac | `bye` | `reason` | PH12: the Mac is going away, `sleep` (it's about to sleep) or `quit` (Noon is closing; the connection ends after it). The phone keeps the reason and its time, and shows them once it can't reach the Mac. An unknown reason is ignored. |
@@ -326,6 +328,52 @@ cut off.
 The phone's emulator doesn't answer terminal queries while it replays output.
 The Mac's view of the task gives those answers.
 
+## Notifications
+
+PN1, off until turned on in the app. Two kinds, each with its switch: **alerts**
+(an agent finished, needs you or hit an error) and **the live card** (a Live
+Activity: what the agents are doing now, on the Lock Screen and in the Dynamic
+Island).
+
+```text
+Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple ──> iPhone
+          (what the phone asked for: `push`)  relay.thenoonlight.com:8443
+```
+
+- **Why a server:** Apple takes notifications for the app only from the holder of
+  its push key, which can't be in every copy of the Mac app. `noon-push`
+  (`noon-phone/push`, set up by [deploy/push](../deploy/push/README.md)) holds it.
+  Every Mac uses Noon's, whatever its relay (`PhonePushClient.defaultServer`).
+- **What it can read:** nothing of the words. The phone makes a key, keeps it in
+  the Keychain on that device, and gives it to the Mac over their own link; the
+  Mac seals each alert and card with it (ChaCha20-Poly1305, `PhonePushSeal`), and
+  the phone's extensions open them. The server and Apple see the phone's token, a
+  kind (alert or card; finished, needs you or error), the size, the time and a code
+  that's the same for alerts about one task (`PhonePushSeal.collapse`), and the
+  server the Mac's IP address. The server stores and logs none of it; its limits hold
+  the address and the token in memory for some minutes (`limits.rs`). An alert that
+  can't be opened shows fixed words ("An agent finished").
+- **Alerts** (`PhoneAlertQueue`) follow the rules and words of the Mac's own
+  notifications. While you are at the Mac (Noon in front, the Mac used within the
+  last minute) they wait; one whose task you open there is dropped. Those about
+  one task replace each other. A failed one is tried again after 2, 10 and 60 s
+  while it's still true, unseen on the Mac and the newest about its task.
+- **The card** (`PhoneCardPlan`): the open app starts one, without the
+  tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
+  starts one once agents have worked for 20 s (iOS 17.2 or later). It changes at
+  most every 5 s, at once when an agent needs you, and at least every 10 minutes
+  (past 20 the phone says "Not updated lately"). It ends 10 minutes after every
+  agent is done, and a new one replaces it after Apple's limit of 8 hours. Swiped
+  away, it doesn't return until the agents were all done and work again.
+- **Kept on the Mac** in `phone-push-v1.json` (0600, in the data folder): the key
+  and tokens of each phone, forgotten with Remove, when both are turned off, and
+  token by token as Apple says one is dead. Unpairing on the phone asks the Mac to
+  stop, and makes a new key, so nothing a Mac out of reach still sends can be read.
+- **When a card started while the app was closed,** iOS starts the app in the
+  background; it connects just long enough to give the Mac the card's token
+  (`NoonClient.deliverPush`), and opens no terminal.
+- **The Mac must be awake with Noon open.** Asleep or closed, nothing is sent.
+
 ## The iPhone app
 
 - `noon-phone/link`'s library, built by `scripts/build-noon-link-xcframework.sh`
@@ -355,8 +403,13 @@ The Mac's view of the task gives those answers.
     doesn't select text. Anything else scrolls the phone's own 5,000 lines.
   - The keyboard key at the right of the bar above the keyboard hides the
     keyboard; tapping the terminal brings it back.
-- It connects while it's on screen and lets go in the background. Notifications
-  while it's closed need a push service and are out of scope.
+- It connects while it's on screen and lets go in the background, except for the
+  moment a changed notification token needs to reach the Mac.
+- Two extensions (PN1): `NoonCard` draws the live card, `NoonAlerts` opens an alert
+  before it's shown. They link only `NoonPhonePush` (the seal, the card's look, the
+  shared Keychain key), not the link. The app's ID needs Apple's Push Notifications
+  capability, and each extension its own ID (`dev.thenoonlight.noon.card`,
+  `.alerts`); automatic signing makes them.
 
 Build and install on a connected iPhone:
 
@@ -436,6 +489,13 @@ Or open the project in Xcode, choose your iPhone, and Run.
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes
   online through it with the token and not with another.
+- Notifications (PN1): Core's `PhonePushTests` (the seal, the card's and the
+  alerts' rules, the service with a stand-in server); `noon-push`'s own tests
+  (the real server over TLS, a stand-in Apple); `noon-phone/push/tests/requests.jsonl`,
+  which Core's tests write and both check; `NoonClientTests` (what the Mac hears,
+  from the background too). `NOON_CARD_RENDERS=<folder> swift test --package-path
+  noon-phone/NoonPhoneKit --filter PhoneCard` draws the card with made-up tasks.
+  Not checked without a phone and Apple's key: a real delivery.
 - `scripts/render_screens.sh --only settings-iphone,settings-iphone-unreachable,iphone-relay,iphone-preparing,iphone-pair,iphone-paired`.
 
 ## Not yet

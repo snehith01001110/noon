@@ -1,0 +1,41 @@
+# systemd unit for noon-push (deploy/push/README.md).
+# Install: /etc/systemd/system/noon-push.service
+[Unit]
+Description=Notifications for Noon for iPhone
+Documentation=https://github.com/snehith01001110/noon/tree/main/deploy/push
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/noon-push
+# NOON_PUSH_KEY_ID and NOON_PUSH_TEAM_ID.
+EnvironmentFile=/etc/noon-push/noon-push.env
+Environment=NOON_PUSH_LISTEN=0.0.0.0:8443
+Environment=NOON_PUSH_TOPIC=dev.thenoonlight.noon
+# Both files stay root's (0600): systemd hands this service its own copies.
+LoadCredential=apns.p8:/etc/noon-push/apns.p8
+LoadCredential=certificate.pem:/etc/noon-push/certificate.pem
+Environment=NOON_PUSH_KEY=%d/apns.p8
+Environment=NOON_PUSH_CERTIFICATE=%d/certificate.pem
+DynamicUser=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=200M
+LimitNOFILE=4096
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

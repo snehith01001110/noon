@@ -89,6 +89,78 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PN1: the Mac hears what the phone wants on every connection, on a change, and from the
+    /// background, where the phone connects only for that and opens no terminal.
+    func testTheMacHearsWhichNotificationsThePhoneWants() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        var wanted = PhonePushRegistration(key: Data(repeating: 1, count: 32), sandbox: true, alert: String(repeating: "ab", count: 32))
+        client.setPush(wanted)
+        client.pair(try openPairing())
+        client.setPush(wanted)
+        client.setActive(true)
+        try await eventually { self.mac.pushes == [wanted] }
+        wanted.start = String(repeating: "cd", count: 80)
+        client.setPush(wanted); client.setPush(wanted)
+        try await eventually { self.mac.pushes.count == 2 && self.mac.pushes.last == wanted }
+        try await eventually { client.pushAnswered }
+        XCTAssertFalse(client.pushUnanswered)
+
+        let screen = Screen()
+        client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+        try await eventually { self.mac.opened.count == 1 }
+        client.setActive(false)
+        await client.deliverPush()
+        XCTAssertEqual(mac.hellos, 1, "nothing new: no connection")
+        wanted.card = String(repeating: "ef", count: 80)
+        client.setPush(wanted)
+        await client.deliverPush()
+        XCTAssertEqual(mac.pushes.last, wanted)
+        XCTAssertEqual(mac.hellos, 2)
+        XCTAssertEqual(mac.opened.count, 1, "the terminal stays the Mac's")
+        XCTAssertNotEqual(client.status, .connected)
+        client.setActive(true)
+        try await eventually { self.mac.opened.count == 2 }
+
+        // Unpairing asks for silence first, and the app is told to make a new key.
+        var ended = 0
+        client.onPairingEnded = { ended += 1 }
+        client.unpair()
+        XCTAssertEqual(ended, 1)
+        XCTAssertFalse(client.pushAnswered)
+        try await eventually { self.mac.pushes.last?.isEmpty == true }
+        // Paired again, the Mac hears them again, under the new key.
+        let again = PhonePushRegistration(key: Data(repeating: 2, count: 32), sandbox: true, alert: wanted.alert)
+        client.onPaired = { client.setPush(again) }
+        client.pair(try openPairing())
+        XCTAssertEqual(ended, 1)
+        try await eventually { self.mac.pushes.last == again }
+    }
+
+    /// PN1: coming to the front during a delivery, the phone has its terminal again.
+    func testOpeningTheAppDuringADeliveryOpensItsTerminal() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually { client.status == .connected }
+        let screen = Screen()
+        client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+        try await eventually { self.mac.opened.count == 1 }
+        client.setActive(false)
+        mac.answersPush = false
+        client.setPush(PhonePushRegistration(key: Data(repeating: 1, count: 32), sandbox: true, alert: String(repeating: "ab", count: 32)))
+        let delivery = Task { await client.deliverPush() }
+        try await eventually { self.mac.pushes.count == 1 }
+        client.pushPatience = .milliseconds(100)
+        client.setActive(true)
+        try await eventually { self.mac.opened.count == 2 }
+        try await eventually { client.pushUnanswered && !client.pushAnswered }
+        mac.answersPush = true
+        client.reconnect()
+        try await eventually { !client.pushUnanswered && client.status == .connected }
+        await delivery.value
+        XCTAssertEqual(client.status, .connected)
+    }
+
     func testFollowsTheMacToANewRelay() async throws {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store, relayRoot: root)
@@ -340,6 +412,50 @@ import XCTest
                          addrs: [], secret: Data(count: 32))
     }
 
+    /// PN1: iOS can start the app before the phone's first unlock, when the Keychain
+    /// can't be read; opened later, the same process has its pairing.
+    func testAPairingUnreadableAtFirstIsReadWhenTheAppOpens() {
+        final class Locked: PairingStore, @unchecked Sendable {
+            let inside = MemoryPairingStore()
+            var locked = true
+            func load() throws -> SavedPairing? {
+                if locked { throw KeychainUnavailable(status: errSecInteractionNotAllowed) }
+                return inside.load()
+            }
+            func save(_ pairing: SavedPairing) { inside.save(pairing) }
+            func clear() { inside.clear() }
+            func phoneKey() -> Data { inside.phoneKey() }
+        }
+        let store = Locked()
+        store.inside.save(SavedPairing(link: link()))
+        let client = NoonClient(store: store, networkAvailable: { false })
+        var paired = 0
+        client.onPaired = { paired += 1 }
+        XCTAssertNotEqual(client.status, .unpaired, "it can't tell yet")
+        XCTAssertNil(client.pairing)
+        store.locked = false
+        client.setActive(true)
+        XCTAssertEqual(client.pairing?.link, link())
+        XCTAssertEqual(paired, 1)
+        client.setActive(false)
+    }
+
+    /// PN1 with PH17: trying another Mac's code ends the first one's notifications, and
+    /// going back asks for them again, with whatever the app wants by then.
+    func testGoingBackAsksForNotificationsAgain() {
+        var first = SavedPairing(link: link()); first.paired = true
+        let client = NoonClient(store: MemoryPairingStore(first), networkAvailable: { false })
+        var said: [String] = []
+        client.onPairingEnded = { said.append("ended") }
+        client.onPaired = { said.append("paired") }
+        client.pair(PhoneLinkPairing(id: "other1", mac: "Other", endpoint: String(repeating: "b", count: 64), relay: nil,
+                                     addrs: [], secret: Data(count: 32)))
+        XCTAssertEqual(said, ["ended", "paired"])
+        client.goBack()
+        XCTAssertEqual(said, ["ended", "paired", "paired"])
+        XCTAssertEqual(client.pairing, first)
+    }
+
     func testPairingAndUnpairingKeepTheStoreInStep() {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store)
@@ -468,6 +584,15 @@ final class StandInMac: @unchecked Sendable {
     var opened: [(id: String, cols: Int, take: Bool)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
     var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
+    private var pushesStore: [PhonePushRegistration] = []
+    /// PN1: what each `push` asked for.
+    var pushes: [PhonePushRegistration] { lock.withLock { pushesStore } }
+    private var answersPushStore = true
+    /// False: a Noon from before notifications.
+    var answersPush: Bool {
+        get { lock.withLock { answersPushStore } }
+        set { lock.withLock { answersPushStore = newValue } }
+    }
     private var hellosStore = 0
     /// How many connections said hello: one per connection the phone made.
     var hellos: Int { lock.withLock { hellosStore } }
@@ -529,6 +654,9 @@ final class StandInMac: @unchecked Sendable {
             lock.withLock { resizedStore.append("\(cols)x\(rows)") }
         case let .close(id):
             lock.withLock { closedStore.append(id) }
+        case let .push(wanted):
+            let answers = lock.withLock { () -> Bool in pushesStore.append(wanted); return answersPushStore }
+            if answers { connection.send(PhoneMessage.pushHeard.encoded()) }
         case let .relayHeard(url):
             lock.withLock { relaysHeardStore.append(url) }
         default: break

@@ -6,12 +6,15 @@ struct TasksView: View {
     @Environment(NoonClient.self) private var client
     @State private var confirmingUnpair = false
     @State private var showingLicenses = false
+    @State private var showingNotifications = false
+    @Environment(PhoneNotifications.self) private var notifications
 
     var body: some View {
         List {
+            if !notifications.offered, client.hasHeardFromMac { Section { NotificationsOffer() } }
             Section {
                 ForEach(client.tasks) { task in
-                    NavigationLink(value: task) { TaskRow(task: task) }
+                    NavigationLink(value: task.id) { TaskRow(task: task) }
                 }
             } header: {
                 StatusLine()
@@ -32,13 +35,15 @@ struct TasksView: View {
             }
         }
         .navigationTitle(client.macName ?? "Noon")
-        .navigationDestination(for: PhoneTask.self) { task in TerminalScreen(taskID: task.id) }
+        .navigationDestination(for: String.self) { task in TerminalScreen(taskID: task).id(task) }
+        .navigationDestination(isPresented: $showingNotifications) { NotificationsView() }
         .navigationDestination(isPresented: $showingLicenses) { LicensesView() }
         .refreshable { client.reconnect() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
+                    Button("Notifications", systemImage: "bell") { showingNotifications = true }
                     Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
                     Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
                     if let other = client.otherMac {

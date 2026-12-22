@@ -1668,6 +1668,16 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   Mac: it fills its pane again, and the phone shows the Mac's screen whole,
   small, with "Use iPhone Size". Type on the phone: its own size again. Leave
   the task on the phone: the Mac's size.
+- [ ] Alerts (PN1): press Turn On above the tasks and allow. Lock the phone and
+  leave Noon on the Mac: an agent finishing, asking and failing each show one
+  alert naming the task; a tap opens it. While you use Noon on the Mac nothing
+  comes, and a reply you opened there never does.
+- [ ] The live card (PN1): with the app closed, a card appears on the Lock Screen
+  (and in the Dynamic Island) about 20 seconds after an agent starts; it changes
+  as agents finish or need you, says "All agents are done", and goes about 10
+  minutes later. Swipe it away: it doesn't return for that work. Its rows open
+  their tasks. Turn it off in Notifications: it goes.
+- [ ] Notifications after unpairing: none arrive.
 - [ ] Cellular with Wi-Fi off on the phone, nothing else installed: it
   connects (its status line reads "Live, through the relay", or "Live" when
   a direct path was found), opens a terminal and types.

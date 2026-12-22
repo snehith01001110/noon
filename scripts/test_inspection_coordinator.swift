@@ -967,7 +967,8 @@ private actor FixtureActivityLoader: ActivityLoading {
         print("Atlas application fixture directory: \(fixtureRoot.path)")
         let root = fixtureRoot.appendingPathComponent("atlas-g07-real-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let blocked = BlockedConfigs()
+        defer { blocked.end(removing: root) }
         func git(_ repo: URL, _ args: [String]) throws -> String {
             let process = Process(), output = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
@@ -1034,11 +1035,10 @@ private actor FixtureActivityLoader: ActivityLoading {
             let initialPIDMarker = String(initialTerminal[initialMatch])
             let snapshot = try await client.snapshot()
             for value in snapshot.sessions { try Data("edited \(value.id)\n".utf8).write(to: URL(fileURLWithPath: value.workspace).appendingPathComponent("a.js")) }
-            var originals: [URL: Data] = [:]
             for id in projects.prefix(2) {
                 let config = repos[id]!.appendingPathComponent(".git/config"), fifo = root.appendingPathComponent("blocked-\(id)")
                 guard mkfifo(fifo.path, 0o600) == 0 else { throw FixtureFailure(message: "FIFO creation failed") }
-                let original = try Data(contentsOf: config); originals[config] = original
+                let original = try Data(contentsOf: config); blocked.originals[config] = original
                 var modified = original; modified.append(Data("\n[include]\n\tpath = \(fifo.path)\n".utf8))
                 try modified.write(to: config)
             }
@@ -1079,7 +1079,7 @@ private actor FixtureActivityLoader: ActivityLoading {
             print("PASS retained live shell \(initialPIDMarker) during activity and two blocked repository scans")
             let controlDuration = ContinuousClock.now - start
             try check(coordinator.queue.inFlightCount == 2, "blocked scans had already finished before controls")
-            for (config, original) in originals { try original.write(to: config) }
+            for (config, original) in blocked.originals { try original.write(to: config) }
             try await idle(coordinator.queue, seconds: 12)
             for id in projects { coordinator.refreshGraph(projectID: id) }
             try await settle(coordinator)

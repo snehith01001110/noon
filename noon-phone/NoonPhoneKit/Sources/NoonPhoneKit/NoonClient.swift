@@ -1,4 +1,5 @@
 import Foundation
+@_exported import NoonPhonePush
 import Observation
 #if canImport(UIKit)
 import UIKit
@@ -56,13 +57,32 @@ public final class NoonClient {
     private var watchdog: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var failures = 0
-    private var wanted = false
     /// The Mac's words on this connection, and why it ended it, if it said.
     private var refusal: (words: String, why: PhoneRefusal?)?
     /// PH17: the store couldn't say yet whether this phone is paired.
     private var unread = false
     /// PH17: the pairing changed and the store hasn't taken it yet.
     private var unsaved = false
+    /// The app is on screen.
+    private var active = false
+    /// PN1: connected from the background only to give the Mac `push`.
+    private var delivering = false
+    private var wanted: Bool { active || delivering }
+    /// PN1: the notifications this phone wants; the ones sent and not yet answered; the
+    /// last the Mac kept.
+    private var push: PhonePushRegistration?
+    private var unheard: [PhonePushRegistration] = []
+    private var heard: PhonePushRegistration?
+    /// The Mac didn't answer: its Noon is from before notifications.
+    public private(set) var pushUnanswered = false
+    /// This Mac keeps what the phone wants, so it writes the live card.
+    public private(set) var pushAnswered = false
+    /// How long the Mac may take to answer (shorter in tests).
+    var pushPatience: Duration = .seconds(8)
+    /// This pairing is over (unpaired, or another code scanned).
+    public var onPairingEnded: () -> Void = {}
+    /// There's a pairing now: a code was scanned, or the Keychain could be read at last.
+    public var onPaired: () -> Void = {}
     /// PH12: what the Mac last said before going away, and when.
     private var bye: (reason: PhoneByeReason, at: Date)?
     private let networkAvailable: @Sendable () -> Bool
@@ -109,8 +129,8 @@ public final class NoonClient {
             let saved = try store.load()
             unread = false
             // A code read meanwhile is tried first, and what was kept is gone back to.
-            if pairing == nil { adopt(saved) }
-            else if let saved, saved.paired { previous = saved }
+            if pairing == nil { adopt(saved); if saved != nil { onPaired() } }
+            else if let saved, saved.paired { previous = saved; leave(); onPaired() }
             else { save() }
             return true
         } catch {
@@ -126,6 +146,8 @@ public final class NoonClient {
     /// already paired keeps that pairing until the new Mac accepts.
     public func pair(_ link: PhoneLinkPairing) {
         if let pairing, pairing.paired { previous = pairing }
+        // PN1: the Mac being left can hear it only now. Gone back to, it's asked again.
+        if pairing != nil { leave() }
         use(SavedPairing(link: link))
     }
 
@@ -143,12 +165,14 @@ public final class NoonClient {
         tasks = []; hasHeardFromMac = false; failures = 0; bye = nil
         status = .offline("")
         save()
+        onPaired()
         if wanted { connect() }
     }
 
     public func unpair() {
         do { try store.clear() }
         catch { notice = "Couldn’t unpair. \(error.localizedDescription)"; return }
+        leave()
         disconnect()
         pairing = nil; previous = nil; macName = nil; tasks = []; hasHeardFromMac = false
         unread = false; unsaved = false
@@ -163,10 +187,65 @@ public final class NoonClient {
         return !unsaved
     }
 
+    /// This pairing is over: the Mac is asked, if it can hear, to send this phone no more
+    /// notifications. The link outlives `disconnect` for a moment, so the words get there.
+    private func leave() {
+        if welcomed, let link {
+            link.send(PhoneMessage.push(PhonePushRegistration(key: Data(count: 32), sandbox: false)).encoded())
+            self.link = nil
+            Task { try? await Task.sleep(for: .seconds(1)); link.close() }
+        }
+        push = nil; heard = nil; pushUnanswered = false; pushAnswered = false
+        onPairingEnded()
+    }
+
     /// The app is on screen (true) or not: connect, or let go of the link.
     public func setActive(_ active: Bool) {
-        wanted = active
-        if active { failures = 0; connect() } else { disconnect() }
+        let was = self.active
+        self.active = active
+        if active {
+            // A link made in the background has no terminal open.
+            if !was, delivering { disconnect() }
+            failures = 0; connect()
+        } else if !delivering { disconnect() }
+    }
+
+    // MARK: Notifications (PN1)
+
+    /// What the Mac should send this phone from now on.
+    public func setPush(_ wanted: PhonePushRegistration) {
+        guard push != wanted else { return }
+        push = wanted
+        if welcomed { sendPush() }
+    }
+
+    private func sendPush() {
+        guard let push else { return }
+        unheard.append(push)
+        send(.push(push))
+        guard !push.isEmpty else { pushUnanswered = false; return }
+        let generation = generation
+        Task { [weak self] in
+            try? await Task.sleep(for: self?.pushPatience ?? .zero)
+            guard let self, generation == self.generation, self.welcomed else { return }
+            self.pushUnanswered = !self.unheard.isEmpty
+            if self.pushUnanswered { self.pushAnswered = false }
+        }
+    }
+
+    /// From the background: connects just long enough to give the Mac what changed (the
+    /// token of a card that started while the app was closed).
+    public func deliverPush(within limit: Duration = .seconds(20)) async {
+        guard !active, !delivering, pairing?.paired == true, push != heard, !pushUnanswered else { return }
+        delivering = true
+        failures = 0
+        connect()
+        let start = ContinuousClock.now
+        while push != heard, start.duration(to: .now) < limit, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        delivering = false
+        if !active { disconnect() }
     }
 
     public func reconnect() {
@@ -220,6 +299,7 @@ public final class NoonClient {
         retry?.cancel(); retry = nil
         link?.close(); link = nil
         welcomed = false
+        unheard = []
         route = .unknown
         if status != .unpaired { status = .offline("") }
     }
@@ -270,6 +350,7 @@ public final class NoonClient {
         consumer = nil
         watchdog?.cancel(); watchdog = nil
         welcomed = false
+        unheard = []
         route = .unknown
         let mac = macName ?? "the Mac"
         if turnedAway(refusal ?? Self.refusal(in: error)) { return }
@@ -363,7 +444,10 @@ public final class NoonClient {
             hasHeardFromMac = true
             status = .connected
             if pairing?.paired != true { accepted() }
-            if let terminal {
+            sendPush()
+            // From the background only the notifications are the point: opening the
+            // terminal would take its size from whoever uses the Mac.
+            if active, let terminal {
                 terminal.sink(.reset)
                 // Back after a lost connection: the size only if this phone had it.
                 send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours))
@@ -388,6 +472,9 @@ public final class NoonClient {
         case let .bye(reason):
             // Said while the Mac can still be heard; shown once it can't.
             bye = (reason, Date())
+        case .pushHeard:
+            if !unheard.isEmpty { heard = unheard.removeFirst() }
+            pushUnanswered = false; pushAnswered = true
         case .back:
             // The Mac woke with this link up: the sleep it announced is over.
             bye = nil

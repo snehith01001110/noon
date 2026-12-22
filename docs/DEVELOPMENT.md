@@ -295,7 +295,9 @@ Test notes:
 - Every runtime reads the login shell's environment once at start
   (`Runtime/src/login_env.rs`: `$SHELL -i -l -c`, 5 s, in a session of its
   own) and gives it to agents and the agent check. Test runtimes read yours
-  too; the RG1 tests start runtimes with a private `HOME` instead.
+  too; the RG1 tests start runtimes with a private `HOME` instead. The shell
+  ends with the runtime, and gets none of Terminal's variables
+  (`TERM_PROGRAM`, `TERM_SESSION_ID`…); `test_runtime.Client` drops them too.
 - Starting a test runtime sweeps dead `/tmp/atlas-{git,hooks,codex}-*`
   folders on the machine. Live ones are kept.
 
