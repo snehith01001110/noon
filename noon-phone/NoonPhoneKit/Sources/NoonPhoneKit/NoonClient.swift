@@ -7,8 +7,8 @@ import UIKit
 
 // PH4, PH9: the phone's connection to Noon on the paired Mac, as the app's screens use it:
 // the task list, kept live, and the one terminal on screen. It dials the Mac over NoonLink
-// (by its endpoint ID, through its relay or directly), reconnects on its own, notices a
-// dead link when the Mac's pings stop, and follows the Mac to a new relay.
+// (by its endpoint ID, through its relays or directly), reconnects on its own, notices a
+// dead link when the Mac's pings stop, and follows the Mac to new relays.
 
 @MainActor @Observable
 public final class NoonClient {
@@ -377,13 +377,10 @@ public final class NoonClient {
         let relayRoot = relayRoot
         let timeout = connectTimeout, relayOnly = relayOnly
         connecting = Task { [weak self] in
-            let (events, sink) = AsyncStream<LinkEvent>.makeStream()
             do {
-                let link = try await NoonLink.connect(
-                    key: key, mac: pairing.link.endpoint, relay: pairing.relay, addrs: pairing.link.addrs,
-                    relayRoot: relayRoot, timeout: timeout, relayOnly: relayOnly,
-                    onData: { sink.yield(.data($0)) },
-                    onClose: { sink.yield(.closed($0)); sink.finish() })
+                let (link, events) = try await NoonLink.connect(
+                    key: key, mac: pairing.link.endpoint, relays: pairing.relays, addrs: pairing.link.addrs,
+                    relayRoot: relayRoot, timeout: timeout, relayOnly: relayOnly)
                 guard let self, generation == self.generation, self.wanted else { link.close(); return }
                 self.connected(link, events: events, generation: generation)
             } catch {
@@ -412,7 +409,7 @@ public final class NoonClient {
         if status != .unpaired { status = .offline("") }
     }
 
-    private func connected(_ link: NoonLink, events: AsyncStream<LinkEvent>, generation: Int) {
+    private func connected(_ link: NoonLink, events: AsyncStream<NoonLink.Event>, generation: Int) {
         connecting = nil
         self.link = link
         lines = PhoneLineBuffer()
@@ -440,6 +437,7 @@ public final class NoonClient {
                 self.route = self.link?.route ?? .unknown
                 // The Mac lets go of a phone it hasn't heard from in 30 s.
                 if beats % 2 == 0 { self.link?.send(PhoneMessage.ping.encoded()) }
+                if self.link?.relayLost == true { self.askTheMac(within: .milliseconds(2500)) }
                 if self.lastHeard.duration(to: .now) > self.silenceLimit {
                     self.link?.close()
                     return
@@ -614,11 +612,11 @@ public final class NoonClient {
             else if let problem { typingFailed("\(PhoneProtocol.typingFailed). \(problem)", in: id) }
             // Typed after the notice was up, so it was seen.
             else if n > noticeAfter, openTerminal?.id == id { openTerminal?.typingNotice = nil }
-        case let .relay(url):
-            // The Mac moved to another relay. Kept before answering, so an answered
-            // change survives the app being closed (the Mac keeps only phones that answer).
-            pairing?.relay = url
-            if save() { send(.relayHeard(url: url)) }
+        case let .relay(relays):
+            // The Mac's relays changed. Kept before answering, so an answered change
+            // survives the app being closed (until then the Mac keeps the old ones too).
+            pairing?.relays = relays
+            if save() { send(.relayHeard(relays)) }
         case let .error(text, nil) where welcomed && text.hasPrefix(PhoneProtocol.typingFailed):
             // Noon 0.6.0's way to say it; the connection goes on.
             typingFailed(text)
@@ -769,7 +767,6 @@ public final class NoonClient {
 
     // MARK: Connecting
 
-    enum LinkEvent: Sendable { case data(Data), closed(Error?) }
 
     static var deviceName: String {
         #if canImport(UIKit)

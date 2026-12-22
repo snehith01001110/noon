@@ -12,7 +12,7 @@ final class PhoneProtocolTests: XCTestCase {
             .welcome(version: 1, mac: "Studio"), .tasks([task]), .output(id: "a", data: Data("héllo\r\n".utf8)),
             .ended(id: "a", message: nil), .ended(id: "a", message: "gone"), .error(message: "no"),
             .error(message: "no", code: 4), .ping,
-            .relay(url: "https://r.example/"), .relayHeard(url: "https://r.example/"), .pair(secret: "c2VjcmV0"), .paired,
+            .relay(PhoneRelays(main: "https://r.example/")), .relayHeard(PhoneRelays(main: "https://r.example/", spare: "https://s.example/")), .pair(secret: "c2VjcmV0"), .paired,
             .bye(reason: .sleep), .bye(reason: .quit), .back,
             .hello(version: 2, device: "iPhone", features: []), .welcome(version: 2, mac: "Studio", features: [.typed]),
             .input(id: "a", data: Data("y".utf8), n: 7), .typed(id: "a", n: 7, problem: nil), .typed(id: "a", n: 8, problem: "gone"),
@@ -390,8 +390,10 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     func phoneTaskIsActive(_ sessionID: String) -> Bool { active.contains(sessionID) }
     func phoneIsPaired(_ phoneID: String) -> Bool { paired.contains(phoneID) }
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append((phoneID, device)) }
-    var relaysHeard: [(String, String)] = []
-    func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append((phoneID, url)) }
+    var relaysToTell: PhoneRelays?
+    func phoneRelaysToTell(phoneID: String) -> PhoneRelays? { relaysToTell }
+    var relaysHeard: [PhoneRelays] = []
+    func phoneHeardRelays(phoneID: String, _ relays: PhoneRelays) { relaysHeard.append(relays) }
     var pushes: [(String, PhonePushRegistration)] = []
     func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) { pushes.append((phoneID, registration)) }
     var sizes = TerminalSizeBook()
@@ -689,14 +691,17 @@ private final class Outbox: @unchecked Sendable {
     func testANewRelayIsToldAndItsAnswerPassedToTheApp() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
-        relay.tellRelay("https://new.example/")
+        let one = PhoneRelays(main: "https://new.example/"), two = PhoneRelays(main: "https://new.example/", spare: "https://s.example/")
+        relay.tellRelays(one)
         XCTAssertTrue(outbox.messages.isEmpty, "not before hello")
+        // PH23: one that was away for the change hears of it as it connects.
+        host.relaysToTell = one
         relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
-        relay.tellRelay("https://new.example/")
-        XCTAssertEqual(outbox.messages.last, .relay(url: "https://new.example/"))
-        relay.receive(line(.relayHeard(url: "https://new.example/")))
-        XCTAssertEqual(host.relaysHeard.map(\.1), ["https://new.example/"])
-        XCTAssertEqual(PhoneMessage.decode(PhoneMessage.relayHeard(url: "u").encoded()), .relayHeard(url: "u"))
+        XCTAssertEqual(outbox.messages.filter { $0 == .relay(one) }.count, 1)
+        relay.tellRelays(two)
+        XCTAssertEqual(outbox.messages.last, .relay(two))
+        relay.receive(line(.relayHeard(two)))
+        XCTAssertEqual(host.relaysHeard, [two])
     }
 
     func testByeSaysWhyAndQuittingEndsTheConnection() {

@@ -109,9 +109,9 @@ public enum PhoneMessage: Equatable, Sendable {
     case close(id: String)
     /// PH19: the phone drew every `output` up to `n`.
     case got(n: Int)
-    /// PH8: the phone took the Mac's new relay (`relay`). Only a phone that answers
-    /// so keeps its pairing across the change; the others must pair again.
-    case relayHeard(url: String)
+    /// PH8, PH23: the relays the phone kept from the Mac's `relay`, and dials from now on.
+    /// Until it says so, the Mac stays where it can find it. (Noon 0.6.0's keeps no spare.)
+    case relayHeard(PhoneRelays)
     /// PH9: a pairing phone's first line, to the Mac's gateway (PHONE.md, "The
     /// gateway"): the QR code's secret. Never reaches Noon itself.
     case pair(secret: String)
@@ -147,9 +147,8 @@ public enum PhoneMessage: Equatable, Sendable {
     case error(message: String, code: Int? = nil)
     /// Sent every few seconds by each side, so a dead link is noticed on both.
     case ping
-    /// PH8: the Mac's relay changed (Settings → iPhone → Relay). The phone dials
-    /// this relay from now on.
-    case relay(url: String)
+    /// PH8, PH23: the Mac's relays, when the phone dials others. It dials these from now on.
+    case relay(PhoneRelays)
     /// PH12: the Mac is about to go away: it's going to sleep (the link drops when it
     /// does), or Noon is quitting (the Mac closes the link after it). The phone says so
     /// while it can't reach the Mac, rather than guessing.
@@ -160,7 +159,7 @@ public enum PhoneMessage: Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
-        case key, sandbox, alert, start, card, since, features, n, problem, unsure, seq, plus, redraw, fresh
+        case key, sandbox, alert, start, card, since, features, n, problem, unsure, seq, plus, redraw, fresh, spare
     }
 
     public func encoded() -> Data {
@@ -210,8 +209,10 @@ public enum PhoneMessage: Equatable, Sendable {
             object = ["type": "error", "message": message]
             if let code { object["code"] = code }
         case .ping: object = ["type": "ping"]
-        case let .relay(url): object = ["type": "relay", "url": url]
-        case let .relayHeard(url): object = ["type": "relay_heard", "url": url]
+        case let .relay(relays), let .relayHeard(relays):
+            object = ["type": "relay", "url": relays.main]
+            if case .relayHeard = self { object["type"] = "relay_heard" }
+            if let spare = relays.spare { object["spare"] = spare }
         case let .pair(secret): object = ["type": "pair", "secret": secret]
         case .paired: object = ["type": "paired"]
         case let .bye(reason): object = ["type": "bye", "reason": reason.rawValue]
@@ -277,8 +278,8 @@ public enum PhoneMessage: Equatable, Sendable {
             return .typed(id: id, n: n, problem: string(.problem), unsure: bool(.unsure) ?? false)
         case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.", code: int(.code))
         case "ping": return .ping
-        case "relay": return string(.url).map { .relay(url: $0) }
-        case "relay_heard": return string(.url).map { .relayHeard(url: $0) }
+        case "relay": return string(.url).map { .relay(PhoneRelays(main: $0, spare: string(.spare))) }
+        case "relay_heard": return string(.url).map { .relayHeard(PhoneRelays(main: $0, spare: string(.spare))) }
         case "pair": return string(.secret).map { .pair(secret: $0) }
         case "paired": return .paired
         case "back": return .back
@@ -344,6 +345,19 @@ public struct PhoneLineBuffer: Sendable {
     }
 }
 
+/// PH23: the relays a Mac can be reached through, `https://name/`, with `?token=…` for one
+/// that asks for it. A phone dials the main one, and the spare when that doesn't answer.
+public struct PhoneRelays: Codable, Equatable, Sendable {
+    public var main: String
+    public var spare: String?
+
+    public init(main: String, spare: String? = nil) { self.main = main; self.spare = spare }
+    public var all: [String] { [main] + (spare.map { [$0] } ?? []) }
+
+    /// Which relay it is: its address without the token.
+    public static func address(_ relay: String) -> String { String(relay.prefix { $0 != "?" }) }
+}
+
 /// PH8: what a version-3 QR code carries (docs/PHONE_ANYWHERE_SPRINT.md, "Pairing,
 /// version 3"). No private key: the phone makes its own when it scans, dials the Mac by
 /// its endpoint ID and presents `secret` first; the Mac's gateway spends it once.
@@ -362,15 +376,16 @@ public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     /// The Mac's endpoint ID: its public key, 64 hex characters. The phone talks only
     /// to the holder of its private half.
     public let endpoint: String
-    /// The one relay the Mac keeps a connection to.
+    /// The Mac's main relay, and its spare (PH23; a phone from before that ignores it).
     public let relay: String?
+    public let spare: String?
     /// The Mac's addresses on its own networks: hints for a direct path.
     public let addrs: [String]
     /// 32 random bytes, base64: good once, for 10 minutes.
     public let secret: String
 
-    public init(id: String, mac: String, endpoint: String, relay: String?, addrs: [String], secret: Data) {
-        self.v = Self.version; self.id = id; self.mac = mac; self.endpoint = endpoint; self.relay = relay
+    public init(id: String, mac: String, endpoint: String, relay: String?, spare: String? = nil, addrs: [String], secret: Data) {
+        self.v = Self.version; self.id = id; self.mac = mac; self.endpoint = endpoint; self.relay = relay; self.spare = spare
         self.addrs = addrs; self.secret = secret.base64EncodedString()
     }
 
@@ -396,7 +411,7 @@ public struct PhoneLinkPairing: Codable, Equatable, Sendable {
               let decoded = try? JSONDecoder().decode(PhoneLinkPairing.self, from: data),
               Self.validPhoneID(decoded.id), Self.validEndpoint(decoded.endpoint),
               Data(base64Encoded: decoded.secret)?.count == 32,
-              decoded.relay.map({ URL(string: $0)?.scheme == "https" || URL(string: $0)?.scheme == "http" }) ?? true
+              [decoded.relay, decoded.spare].allSatisfy({ $0.map { ["https", "http"].contains(URL(string: $0)?.scheme) } ?? true })
         else { return nil }
         self = decoded
     }

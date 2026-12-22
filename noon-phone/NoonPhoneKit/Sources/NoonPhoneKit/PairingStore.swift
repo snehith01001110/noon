@@ -10,13 +10,20 @@ import Security
 /// (it can move: `relay`), and whether the code's secret was spent.
 public struct SavedPairing: Codable, Equatable, Sendable {
     public var link: PhoneLinkPairing
-    public var relay: String?
+    /// The relays it dials now: the code's, until the Mac says others. (Two fields, as the
+    /// builds before PH23 keep and read `relay`.)
+    private var relay: String?
+    private var spare: String?
+    public var relays: PhoneRelays? {
+        get { relay.map { PhoneRelays(main: $0, spare: spare) } }
+        set { relay = newValue?.main; spare = newValue?.spare }
+    }
     public var paired: Bool
     /// PH18: the Mac said this pairing is over, in these words. Kept, because a Mac with no
     /// phone left doesn't answer at all.
     public var over: String?
 
-    public init(link: PhoneLinkPairing) { self.link = link; relay = link.relay; paired = false }
+    public init(link: PhoneLinkPairing) { self.link = link; relay = link.relay; spare = link.spare; paired = false }
     public var mac: String { link.mac }
 }
 

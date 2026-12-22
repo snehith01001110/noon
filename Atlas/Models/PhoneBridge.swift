@@ -31,9 +31,11 @@ final class PhoneBridge: ObservableObject {
     var justPaired: PairedPhone? {
         link?.justPaired.map { paired in phones.first { $0.id == paired.id } ?? paired }
     }
-    var relay: String? { link?.book.relay }
-    var customRelay: String? { link?.book.customRelay }
-    var relayReached: Bool? { link?.relayReached }
+    /// The relays this Mac is reached through, and those that are the user's own.
+    var macRelays: PhoneRelays? { link?.book.relays }
+    var customRelays: PhoneRelays? { link?.book.customRelay == nil ? nil : macRelays }
+    /// Whether the Mac is connected to each, by address; empty while that isn't known.
+    var relayStates: [String: Bool] { link?.relayStates ?? [:] }
     var changingRelay: Bool { link?.changingRelay ?? false }
     var problem: String? {
         link?.problem ?? (link?.gatewayProblem ?? socketProblem).map { "iPhones can’t connect right now: \($0) Noon keeps trying." } ?? renderProblem
@@ -51,8 +53,8 @@ final class PhoneBridge: ObservableObject {
     /// On battery with the setting on and a phone paired: the Mac sleeps as usual.
     var keepAwakeWaitingForPower: Bool { keepAwake.waitingForPower }
 
-    /// Noon's default relays, measured for the nearest when no phone depends on the one
-    /// pinned. Empty: n0's public relays, for development and testing, until the
+    /// Noon's default relays: the nearest two that answer become the main one and the
+    /// spare, at the first pairing. Empty: n0's public relays, meant for testing, until the
     /// default is decided (PHONE_ANYWHERE_SPRINT.md, "Waiting on the user").
     static let defaultRelays: [String] = []
     /// The phone pings every 10 s; this long without a line and its connection closes.
@@ -96,9 +98,9 @@ final class PhoneBridge: ObservableObject {
     private func adopt(_ link: PhoneLinkController) {
         self.link = link
         link.connectedPhones = { [weak self] in self?.connectedPhones ?? [] }
-        link.tellRelay = { [weak self] phones, relay in
+        link.tellRelays = { [weak self] phones, new in
             guard let self else { return }
-            for connection in self.relays.values where phones.contains(connection.phoneID) { connection.tellRelay(relay) }
+            for relay in self.relays.values where phones.contains(relay.phoneID) { relay.tellRelays(new) }
         }
         link.phonesChanged = { [weak self] in self?.phonesChanged() }
     }
@@ -171,17 +173,17 @@ final class PhoneBridge: ObservableObject {
 
     func dismissPaired() { link?.dismissPaired() }
 
-    func setRelay(custom: String?) { link?.setRelay(custom: custom) }
+    func setRelays(custom: PhoneRelays?) { link?.setRelays(custom: custom) }
 
     /// Off-screen renders only (scripts/render_screens.swift): the sheet's and the
     /// pane's states from made-up data, with no gateway started and nothing written.
     func showForRender(pairing: PhoneLinkPairing?, paired: PairedPhone?, phones: [PairedPhone] = [],
-                       relay: String? = nil, customRelay: String? = nil, relayReached: Bool? = nil, preparing: Bool = false) {
-        let book = PhoneLinkBook(phones: phones, relay: relay, customRelay: customRelay)
+                       relays: PhoneRelays? = nil, custom: Bool = false, relayStates: [String: Bool] = [:], preparing: Bool = false) {
+        let book = PhoneLinkBook(phones: phones, relay: relays?.main, spare: relays?.spare, customRelay: custom ? relays?.main : nil)
         let configuration = PhoneLinkController.Configuration(dataDirectory: FileManager.default.temporaryDirectory, executable: nil)
         let link = self.link ?? PhoneLinkController(configuration: configuration, book: book)
         if self.link == nil { adopt(link) }
-        link.showForRender(book: book, pairing: pairing, paired: paired, relayReached: relayReached, preparing: preparing)
+        link.showForRender(book: book, pairing: pairing, paired: paired, relayStates: relayStates, preparing: preparing)
     }
 
     /// Forgets the phone and closes its connections (the gateway drops it).
@@ -328,7 +330,9 @@ extension PhoneBridge: PhoneRelayHost {
         updateListening()
     }
 
-    func phoneHeardRelay(phoneID: String, url: String) { link?.phoneHeardRelay(phone: phoneID, url: url) }
+    func phoneRelaysToTell(phoneID: String) -> PhoneRelays? { link?.relaysToTell(phone: phoneID) }
+
+    func phoneHeardRelays(phoneID: String, _ relays: PhoneRelays) { link?.phoneHeardRelays(phone: phoneID, relays) }
 
     func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) { push?.register(phoneID, registration) }
 

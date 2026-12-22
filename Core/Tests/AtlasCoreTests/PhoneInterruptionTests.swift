@@ -32,11 +32,10 @@ import XCTest
         host = EchoHost()
         host.paired = ["phone1", "phone2"]
         for phone in host.paired.sorted() { try serve(phone) }
-        let gateway = PhoneGateway(executable: URL(fileURLWithPath: gatewayPath), dataDirectory: folder,
-                                   relay: String(relays.split(separator: ",")[0]), relayRoot: URL(fileURLWithPath: root))
+        let gateway = PhoneGateway(executable: URL(fileURLWithPath: gatewayPath), dataDirectory: folder, relayRoot: URL(fileURLWithPath: root))
         let events = events
         gateway.onEvent = { event in events.add(event) }
-        gateway.start()
+        gateway.start(relays: [String(relays.split(separator: ",")[0])])
         self.gateway = gateway
         ready = try await eventually("the gateway is ready") { events.ready }
     }

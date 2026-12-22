@@ -40,8 +40,9 @@ public protocol PhoneTerminalLink: Sendable {
     func phoneIsPaired(_ phoneID: String) -> Bool
     /// A phone said hello on `connectionID`; older connections of the same phone are stale.
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int)
-    /// The phone confirmed it took the Mac's new relay.
-    func phoneHeardRelay(phoneID: String, url: String)
+    /// The Mac's relays, when this phone dials others (PH23); and those it says it has now.
+    func phoneRelaysToTell(phoneID: String) -> PhoneRelays?
+    func phoneHeardRelays(phoneID: String, _ relays: PhoneRelays)
     /// PN1: the notifications the phone wants from now on.
     func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration)
     /// PH15: the phone on `connection` opened the task or uses it, at its own size
@@ -161,6 +162,7 @@ public protocol PhoneTerminalLink: Sendable {
             self.features = features
             host.phoneDidConnect(phoneID: phoneID, device: String(device.prefix(64)), connectionID: connectionID)
             send(PhoneMessage.welcome(version: PhoneProtocol.version, mac: host.phoneMacName).encoded())
+            if let relays = host.phoneRelaysToTell(phoneID: phoneID) { tellRelays(relays) }
             refreshTasks()
             return
         }
@@ -178,8 +180,8 @@ public protocol PhoneTerminalLink: Sendable {
             if grids[id] != nil { use(id, grid: TerminalGrid(columns: cols, rows: rows)) }
         case let .close(id): closeTerminal(id)
         case .ping: ping()
-        case let .relayHeard(url):
-            host.phoneHeardRelay(phoneID: phoneID, url: url)
+        case let .relayHeard(relays):
+            host.phoneHeardRelays(phoneID: phoneID, relays)
         case let .push(registration):
             host.phoneWantsPush(phoneID: phoneID, registration)
             send(PhoneMessage.pushHeard.encoded())
@@ -198,8 +200,8 @@ public protocol PhoneTerminalLink: Sendable {
 
     public func ping() { if greeted && !stopped { send(PhoneMessage.ping.encoded()) } }
 
-    /// PH8: the Mac's relay changed; the phone dials this one from now on.
-    public func tellRelay(_ url: String) { if greeted && !stopped { send(PhoneMessage.relay(url: url).encoded()) } }
+    /// PH8, PH23: the Mac's relays, which the phone dials from now on.
+    public func tellRelays(_ relays: PhoneRelays) { if greeted && !stopped { send(PhoneMessage.relay(relays).encoded()) } }
 
     /// PH12: the Mac is going away. `.quit` then ends the connection (the gateway still
     /// delivers these last words); `.sleep` leaves it to drop when the Mac sleeps.

@@ -291,7 +291,8 @@ acceptance remains the user's after SH5.
 A paired iPhone sees the Agents list's tasks and relays one task's terminal,
 from any network with nothing else installed. It dials the Mac's endpoint ID
 with its own key over iroh (`noon-phone/link`: NoonLink on the phone,
-directly or through the one relay the Mac keeps; a relay that wants a token
+directly or through one of the relays the Mac keeps, a main one and a spare, each
+with an endpoint of its own (PH23); a relay that wants a token
 is named `https://<name>/?token=<token>`, and noon-link's `Relay` sends the
 token as a bearer token, never in the address it dials; `deploy/relay/` runs
 one). On the Mac,
@@ -318,7 +319,7 @@ up, so the phone can tell that from the relay or the Mac being out of
 reach.
 PH21: every 10 s `PhoneSockets` makes a missing socket again and
 `PhoneLinkController.look` starts a gateway again that is stuck away from its
-relay.
+relays, and other default relays are found when fewer than two work.
 PN1: a phone that wants notifications says so over its link (`push`).
 `PhonePushService` then looks at the tasks once a second (from `PhoneBridge`'s
 tick) and sends alerts and the live card's changes, sealed with the phone's

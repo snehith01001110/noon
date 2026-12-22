@@ -129,9 +129,12 @@ On the Mac: Settings → iPhone → Relay → **Change…**, and enter
 https://relay.example.com/?token=<your token>
 ```
 
-The Relay row then shows `relay.example.com` and whether the Mac reaches
-it. iPhones connected at that moment move to the new relay; any other paired
-iPhone has to pair again. New pairing codes carry the new relay.
+Settings then shows `relay.example.com` and whether the Mac reaches it.
+iPhones connected at that moment move to the new relay, the others the next
+time they connect: until then the Mac also stays at the old one, so keep that
+running. New pairing codes carry the new relay. A second relay of your own, in
+another place, can be the spare (the same window): iPhones use it when the
+first doesn't answer.
 
 ## The token
 
@@ -144,14 +147,18 @@ for a relay on your own network, sends it in the clear). On the Mac, Noon
 passes it to its gateway in the environment, not on the command line.
 
 To change it, in this order (the other order strands the iPhones that can
-reach the Mac only through the relay):
+reach the Mac only through this relay):
 
 1. In Noon, enter the address with the new token. iPhones connected at that
-   moment take it; the Relay row then says the relay can't be reached,
-   because the relay still wants the old token.
+   moment take it; Settings then says the relay can't be reached, because the
+   relay still wants the old token.
 2. On the server, put the new token in `token.env` and restart the relay
    (`systemctl restart iroh-relay`, or `sudo podman restart noon-relay`).
    The Mac and the iPhones reconnect by themselves.
+
+An iPhone that wasn't connected then still has the old token: it takes the new
+one the next time it connects on the Mac's network or through a spare relay,
+and has to pair again if it can do neither.
 
 Without a token, replace `access.shared_token = [...]` in `relay.toml` with
 `access = "everyone"` (no `token.env` is needed then; leave `--env-file`

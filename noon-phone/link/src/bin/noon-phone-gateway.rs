@@ -1,9 +1,8 @@
 //! `noon-phone-gateway`: the Mac's side of Noon for iPhone (src/gateway.rs).
 
 fn main() {
-    let token = std::env::var(noon_link::gateway::RELAY_TOKEN_ENV).ok();
     let options = match noon_link::gateway::Options::parse(std::env::args().skip(1))
-        .and_then(|options| options.with_relay_token(token))
+        .and_then(|options| options.with_relay_tokens(|name| std::env::var(name).ok()))
     {
         Ok(options) => options,
         Err(e) => {

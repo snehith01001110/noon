@@ -46,11 +46,10 @@ import XCTest
         try server.start()
         self.server = server
 
-        let gateway = PhoneGateway(executable: URL(fileURLWithPath: gatewayPath), dataDirectory: folder,
-                                   relay: String(relays.split(separator: ",")[0]), relayRoot: URL(fileURLWithPath: root))
+        let gateway = PhoneGateway(executable: URL(fileURLWithPath: gatewayPath), dataDirectory: folder, relayRoot: URL(fileURLWithPath: root))
         let events = events
         gateway.onEvent = { event in events.add(event) }
-        gateway.start()
+        gateway.start(relays: [String(relays.split(separator: ",")[0])])
         self.gateway = gateway
         ready = try await eventually("the gateway is ready") { events.ready }
     }
@@ -124,11 +123,11 @@ import XCTest
         let link = try openPairing()
         let process = try startProbe(link, ["--pair", "--seconds", "3"])
         _ = try await eventually("the phone connected") { self.host.connected.isEmpty ? nil : true }
-        for relay in hub.relays.values { relay.tellRelay("https://relay.example/") }
+        for relay in hub.relays.values { relay.tellRelays(PhoneRelays(main: "https://relay.example/", spare: "https://spare.example/")) }
         let result = try await finish(process)
         XCTAssertEqual(result.status, 0, result.output)
-        XCTAssertTrue(result.output.contains("relay https://relay.example/"), result.output)
-        XCTAssertEqual(host.relaysHeard, ["https://relay.example/"])
+        XCTAssertTrue(result.output.contains("relay https://relay.example/ https://spare.example/"), result.output)
+        XCTAssertEqual(host.relaysHeard, [PhoneRelays(main: "https://relay.example/", spare: "https://spare.example/")])
     }
 
     // MARK: Helpers
@@ -227,8 +226,9 @@ final class GatewayEvents: @unchecked Sendable {
     func phoneTaskIsActive(_ sessionID: String) -> Bool { sessionID == "task-a" }
     func phoneIsPaired(_ phoneID: String) -> Bool { paired.contains(phoneID) }
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append(phoneID) }
-    var relaysHeard: [String] = []
-    func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append(url) }
+    var relaysHeard: [PhoneRelays] = []
+    func phoneRelaysToTell(phoneID: String) -> PhoneRelays? { nil }
+    func phoneHeardRelays(phoneID: String, _ relays: PhoneRelays) { relaysHeard.append(relays) }
     func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) {}
     var sizes = TerminalSizeBook()
     /// The Mac's own size, while it shows the task (nil: it doesn't).

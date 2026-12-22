@@ -259,11 +259,10 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         server.onConnect = { connection in Task { @MainActor in hub.accept(connection, host) } }
         try server.start()
         self.server = server
-        let gateway = PhoneGateway(executable: URL(fileURLWithPath: path), dataDirectory: folder,
-                                   relay: String(relays.split(separator: ",")[0]), relayRoot: URL(fileURLWithPath: root))
+        let gateway = PhoneGateway(executable: URL(fileURLWithPath: path), dataDirectory: folder, relayRoot: URL(fileURLWithPath: root))
         let events = events
         gateway.onEvent = { events.add($0) }
-        gateway.start()
+        gateway.start(relays: [String(relays.split(separator: ",")[0])])
         self.gateway = gateway
         for _ in 0..<1000 where events.ready == nil { try await Task.sleep(for: .milliseconds(20)) }
     }

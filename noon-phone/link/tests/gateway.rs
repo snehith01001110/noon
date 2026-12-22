@@ -785,29 +785,132 @@ async fn the_apps_last_words_arrive_while_the_phone_keeps_sending() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn pick_relay_names_a_relay_that_answers() {
-    // PH8: the Mac pins the nearest relay once. A dead candidate is passed
-    // over; nothing here touches the internet.
-    let (relay, root, _server) = common::local_relay().await.unwrap();
+async fn pick_relay_names_two_relays_that_answer() {
+    // PH8, PH23: the Mac pins the nearest relay and the next one, its spare. A
+    // dead candidate is passed over; nothing here touches the internet.
+    let (relays, root) = common::local_relays(2).await.unwrap();
+    let live: Vec<String> = relays.iter().map(|(url, _)| url.to_string()).collect();
     let dir = std::env::temp_dir().join(format!("noon-gw-pick-{}", rand::random::<u32>()));
     std::fs::create_dir_all(&dir).unwrap();
     let root_file = dir.join("relay-root.der");
     std::fs::write(&root_file, &root).unwrap();
-    let output = timeout(
-        Duration::from_secs(30),
-        Command::new(env!("CARGO_BIN_EXE_noon-phone-gateway"))
-            .args(["--pick-relay", "--relay", "https://127.0.0.1:9/"])
-            .args(["--relay", &relay.to_string()])
-            .args(["--relay-root", root_file.to_str().unwrap()])
-            .output(),
-    )
-    .await
-    .expect("done in time")
-    .unwrap();
+    let pick = |candidates: Vec<String>| {
+        let root_file = root_file.clone();
+        async move {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_noon-phone-gateway"));
+            command.arg("--pick-relay");
+            for candidate in &candidates {
+                command.args(["--relay", candidate]);
+            }
+            command.args(["--relay-root", root_file.to_str().unwrap()]);
+            let output = timeout(Duration::from_secs(30), command.output())
+                .await
+                .expect("done in time")
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let line: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(line["type"], "relays");
+            let mut urls: Vec<String> = serde_json::from_value(line["urls"].clone()).unwrap();
+            urls.sort();
+            urls
+        }
+    };
+    let dead = "https://127.0.0.1:9/".to_string();
+    let mut both = live.clone();
+    both.sort();
+    assert_eq!(
+        pick(vec![dead.clone(), live[0].clone(), live[1].clone()]).await,
+        both
+    );
+    let begun = std::time::Instant::now();
+    assert_eq!(pick(vec![dead, live[0].clone()]).await, [live[0].clone()]);
+    assert!(
+        begun.elapsed() < Duration::from_secs(8),
+        "one is enough: {:?}",
+        begun.elapsed()
+    );
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(output.status.success(), "{output:?}");
-    let line: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(line, json!({"type": "relay", "url": relay.to_string()}));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_reaches_the_mac_through_either_relay() {
+    // PH23: a main relay and a spare; a phone names one of them. Either may die.
+    let (mut relays, root) = common::local_relays(2).await.unwrap();
+    let urls: Vec<RelayUrl> = relays.iter().map(|(url, _)| url.clone()).collect();
+    let data = std::env::temp_dir().join(format!("noon-gw-two-{}", rand::random::<u32>()));
+    std::fs::create_dir_all(&data).unwrap();
+    let root_file = data.join("relay-root.der");
+    std::fs::write(&root_file, &root).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_noon-phone-gateway"))
+        .args(["--data", data.to_str().unwrap()])
+        .args(["--relay", &urls[0].to_string()])
+        .args(["--relay", &urls[1].to_string()])
+        .args(["--relay-root", root_file.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut events = BufReader::new(child.stdout.take().unwrap()).lines();
+    let state = |online: [bool; 2]| {
+        json!([{"url": urls[0].to_string(), "online": online[0]},
+               {"url": urls[1].to_string(), "online": online[1]}])
+    };
+    async fn until(events: &mut Lines<BufReader<ChildStdout>>, relays: &Value) -> Value {
+        timeout(Duration::from_secs(60), async {
+            loop {
+                let event = next_any_event(events).await;
+                if event["type"] == "ready" && &event["relays"] == relays {
+                    return event;
+                }
+            }
+        })
+        .await
+        .expect("the relays' states")
+    }
+    let ready = until(&mut events, &state([true, true])).await;
+    assert_eq!(ready["relay"], urls[0].to_string(), "the main one");
+    let mac: EndpointId = ready["id"].as_str().unwrap().parse().unwrap();
+
+    let key: [u8; 32] = rand::random();
+    let me = iroh::SecretKey::from_bytes(&key).public().to_string();
+    let _socket = app_socket(&data, "p1");
+    let mut stdin = child.stdin.take().unwrap();
+    let allow = format!("{}\n", json!({"type": "allow", "phones": {me: "p1"}}));
+    stdin.write_all(allow.as_bytes()).await.unwrap();
+    stdin.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let call = |n: usize| {
+        let config = LinkConfig {
+            relay: Some(urls[n].clone().into()),
+            relay_only: true,
+            relay_roots_der: vec![root.clone()],
+        };
+        let to = mac_address(mac, Some(urls[n].clone()), &[]);
+        async move {
+            let phone = bind(key, &config, false).await.unwrap();
+            let link = dial(&phone, to, Duration::from_secs(5)).await?;
+            let (_conn, mut send, mut recv) = link;
+            send.write_all(b"hello\n").await.unwrap();
+            let line = read_line(&mut recv).await;
+            phone.close().await;
+            anyhow::Ok(line)
+        }
+    };
+    for n in [0, 1, 0, 1] {
+        assert!(!call(n).await.unwrap().is_empty(), "through relay {n}");
+    }
+    let (_, main) = relays.remove(0);
+    main.shutdown().await.unwrap();
+    assert!(call(0).await.is_err(), "the main relay is dead");
+    assert!(!call(1).await.unwrap().is_empty(), "the spare isn't");
+    let ready = until(&mut events, &state([false, true])).await;
+    assert_eq!(ready["online"], true, "reached through the spare");
+
+    drop(stdin);
+    let _ = timeout(WAIT, child.wait()).await;
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 #[tokio::test(flavor = "multi_thread")]
