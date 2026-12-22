@@ -619,6 +619,7 @@ fn moves_of_the_branch_are_told_as_one_and_once() {
             ("modified".to_owned(), path)
         };
         let moved = crate::branch_moves::Move {
+            request: format!("moved:{n}"),
             target_ref: "refs/heads/main".into(),
             before: format!("{n}"),
             after: format!("{}", n + 1),
@@ -651,9 +652,12 @@ fn moves_of_the_branch_are_told_as_one_and_once() {
     assert!(later.starts_with("Noon: main gained 1 commit; "), "{later}");
     // One the branch lost is forgotten, untold.
     moved(5, 1, &["src/e.ts"], "me");
-    let gone = ["6".to_owned()].into();
-    crate::branch_moves::forget(&db.0, "p", "refs/heads/main", &gone).unwrap();
+    let gone = ["moved:5".to_owned()];
+    crate::branch_moves::set_aside(&db.0, "p", &gone, true).unwrap();
     assert_eq!(ask(Moment::Tool, 500_000), "");
+    crate::branch_moves::set_aside(&db.0, "p", &gone, false).unwrap();
+    let back = ask(Moment::Tool, 550_000);
+    assert!(back.starts_with("Noon: main gained 1 commit; "), "{back}");
     // A database an older runtime made has no such table.
     db.0.execute_batch("DROP TABLE branch_moves").unwrap();
     assert_eq!(ask(Moment::Tool, 600_000), "");

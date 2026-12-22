@@ -195,6 +195,7 @@ impl Server {
             seen: seen(&self.dir).remove(project).unwrap_or_default(),
             tasks,
             recorded,
+            told: crate::branch_moves::told(&self.db.0, project)?,
         };
         let watched = self.landed.projects.entry(project.to_owned()).or_default();
         // Read before the look: a move during it is looked at again.
@@ -263,15 +264,18 @@ impl Server {
         };
         let at = crate::protocol::now();
         let mut recorded = Vec::new();
-        if !found.landed.is_empty() || found.moved.is_some() || !found.gone.is_empty() {
+        let moves = &found.moves;
+        if !found.landed.is_empty() || *moves != Default::default() {
             let transaction = self.db.0.unchecked_transaction()?;
             for landing in &found.landed {
                 if record(&transaction, &found.project, landing, at)? {
                     recorded.push(landing);
                 }
             }
-            crate::branch_moves::forget(&transaction, &found.project, &reference, &found.gone)?;
-            if let Some(moved) = &found.moved {
+            for (rows, dropped) in [(&moves.dropped, true), (&moves.back, false)] {
+                crate::branch_moves::set_aside(&transaction, &found.project, rows, dropped)?;
+            }
+            for moved in &moves.gained {
                 crate::branch_moves::record(&transaction, &found.project, moved, at)?;
             }
             transaction.commit()?;
@@ -404,7 +408,7 @@ impl Server {
         let mut statement = self.db.0.prepare_cached(
             "SELECT project_id, count(*), coalesce(max(updated_at), 0) FROM
                (SELECT project_id, updated_at FROM integrations WHERE state='completed'
-                UNION ALL SELECT project_id, updated_at FROM branch_moves)
+                UNION ALL SELECT project_id, updated_at FROM branch_moves WHERE NOT dropped)
              GROUP BY project_id",
         )?;
         let rows = statement.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
@@ -476,7 +480,8 @@ impl Server {
                     (SELECT live_sessions, took_sessions FROM integrations
                        WHERE project_id=?1 AND state='completed'
                      UNION ALL
-                     SELECT live_sessions, took_sessions FROM branch_moves WHERE project_id=?1)
+                     SELECT live_sessions, took_sessions FROM branch_moves
+                       WHERE project_id=?1 AND NOT dropped)
                   WHERE instr(coalesce(live_sessions, ''), ?2) > 0
                      OR instr(coalesce(took_sessions, ''), ?2) > 0)",
                 params![session.project_id, format!("\"{}\"", session.id)],

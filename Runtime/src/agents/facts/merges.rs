@@ -371,7 +371,7 @@ impl Facts {
         rows.extend(self.rows_of(
             "SELECT request_id, target_ref, updated_at, changed_paths, live_sessions, NULL, commits
              FROM branch_moves
-             WHERE project_id = ?1 AND instr(live_sessions, ?2) > 0
+             WHERE project_id = ?1 AND NOT dropped AND instr(live_sessions, ?2) > 0
              ORDER BY updated_at DESC, rowid DESC",
         )?);
         rows.reverse();

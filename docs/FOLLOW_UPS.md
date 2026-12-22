@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From MG7's review (December 22), minors of what a branch's own commits tell: a
+  `git pull --rebase` over local commits is a rewrite, so what it pulled isn't told;
+  a reset that takes back only the last commits of a longer move leaves the rest of
+  that move untold until the reset is undone; a task holding part of a move is told
+  its copy has old versions of all its files; the 17th and later landings of one look
+  are told as the branch's commits.
 - From the slow Git retry's review (December 22), minors: `review.rs` writes the
   timeout's words itself instead of using `review_retry::TIMED_OUT` (it is at
   its size limit), so rewording them would turn the retry off unseen; tasks'

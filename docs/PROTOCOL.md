@@ -658,17 +658,22 @@ rebase landings record no such row. The same rows are what an older runtime read
 
 **Commits no task landed (MG7).** The same look keeps, in the table
 `branch_moves`, a move that brought commits of no landing: `request_id`
-(`moved:<before>:<after>`), `project_id`, `target_ref`, `expected_target`,
+(`moved:<ref>:<before>:<after>`), `project_id`, `target_ref`, `expected_target`,
 `result_commit`, `updated_at`, `commits` (how many, merge commits not counted,
 less those of every task's landed tip), `changed_paths` (the files those commits
-changed that differ between the two; past 1,000 commits every file that differs),
-`live_sessions` and `took_sessions`. A running task is listed when its branch
-lacks some of the commits and some of those files differ there. The hooks and
-tools read the rows beside the journal's, and a task that takes the commits is
-taken out as below. A move forward only: a reset or a rewrite deletes the rows
-whose commit it dropped and adds none. The newest 64 a project are kept. The
-table is added when the database opens; an older runtime leaves it alone, and
-no snapshot carries it.
+changed that differ between the two; past 1,000 commits every file that differs;
+past 4 MiB of names the first of them), `live_sessions`, `took_sessions` and
+`dropped`. A running task is listed when its branch lacks some of the commits and
+some of those files differ there. A commit can arrive twice (on another branch and
+then on this one, or after a reset was undone): a task that an earlier row told of
+it is listed only for what that row didn't hold, in a row of its own (`+<commit>`
+after the id). A move forward only: a reset or a rewrite adds no row and marks those
+whose last commit it took off the branch `dropped` (not read, not told) until the
+branch has that commit again. The hooks and tools read the rows beside the
+journal's, and a task that takes the commits is taken out as below. The newest 64 a
+project are kept. If Git fails here (its time limit), the move isn't told and the
+landings are still recorded. The table is added when the database opens; an older
+runtime leaves it alone, and no snapshot carries it.
 
 **What a merge changed (PA1, `merge_news_v1`).** When a merge Noon makes
 completes, its thread records in the merge journal's `changed_paths` (a

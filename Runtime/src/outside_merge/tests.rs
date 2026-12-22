@@ -10,6 +10,8 @@ pub(super) struct Project {
     pub(super) root: PathBuf,
     seen: BTreeMap<String, String>,
     pub(super) recorded: HashSet<(String, String)>,
+    /// The recorded moves.
+    pub(super) db: rusqlite::Connection,
     tasks: Vec<Task>,
 }
 
@@ -44,11 +46,18 @@ impl Project {
         std::fs::write(root.join("base.txt"), "base\n").unwrap();
         git(&root, &["add", "-A"]);
         git(&root, &["commit", "-qm", "base"]);
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE projects(id TEXT PRIMARY KEY); INSERT INTO projects VALUES('p');",
+        )
+        .unwrap();
+        crate::branch_moves::migrate(&db).unwrap();
         let mut project = Project {
             _dir: dir,
             root,
             seen: BTreeMap::new(),
             recorded: HashSet::new(),
+            db,
             tasks: Vec::new(),
         };
         project.observe();
@@ -102,6 +111,7 @@ impl Project {
             seen: self.seen.clone(),
             tasks: self.tasks.clone(),
             recorded: self.recorded.clone(),
+            told: crate::branch_moves::told(&self.db, "p").unwrap(),
         })
     }
 
@@ -115,6 +125,12 @@ impl Project {
         assert_eq!(found.error, None);
         if let Some((reference, commit)) = found.now.clone() {
             self.seen.insert(reference, commit);
+        }
+        for (rows, dropped) in [(&found.moves.dropped, true), (&found.moves.back, false)] {
+            crate::branch_moves::set_aside(&self.db, "p", rows, dropped).unwrap();
+        }
+        for moved in &found.moves.gained {
+            crate::branch_moves::record(&self.db, "p", moved, 1).unwrap();
         }
         for landing in &found.landed {
             self.recorded

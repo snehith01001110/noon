@@ -33,7 +33,7 @@
 //! MG7: a move that brings commits no landing does (the user's own, a pull, another
 //! branch's, a squash) is news of its own to the running tasks (`branch_moves`).
 
-use crate::branch_moves::Move;
+use crate::branch_moves::{Moved, Moves, Told};
 use crate::review::GitReader;
 use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -66,6 +66,8 @@ pub struct Look {
     /// (task, source commit) of every completed row the journal holds for the
     /// project: a landing already recorded isn't recorded again.
     pub recorded: HashSet<(String, String)>,
+    /// MG7: the moves already recorded.
+    pub told: Vec<Told>,
 }
 
 #[derive(Debug, Default)]
@@ -75,10 +77,8 @@ pub struct Found {
     /// (what was seen stays).
     pub now: Option<(String, String)>,
     pub landed: Vec<Landing>,
-    /// MG7: the commits that arrived otherwise.
-    pub moved: Option<Move>,
-    /// Commits a reset or a rewrite took off the branch.
-    pub gone: BTreeSet<String>,
+    /// MG7: the commits that arrived otherwise, and what a reset took off the branch.
+    pub moves: Moves,
     pub error: Option<String>,
 }
 
@@ -105,8 +105,7 @@ pub fn look(look: Look) -> Found {
             project,
             now,
             landed: news.landed,
-            moved: news.moved,
-            gone: news.gone,
+            moves: news.moves,
             error: None,
         },
         Err(error) => Found {
@@ -120,8 +119,7 @@ pub fn look(look: Look) -> Found {
 #[derive(Default)]
 struct News {
     landed: Vec<Landing>,
-    moved: Option<Move>,
-    gone: BTreeSet<String>,
+    moves: Moves,
 }
 type Seen = (Option<(String, String)>, News);
 
@@ -216,26 +214,23 @@ fn landed(
     if missing {
         return Ok(News::default());
     }
-    if !contains(git, after, before)? {
-        // A reset or a rewrite: nothing landed by moving forward, and what a task's
-        // copy lacks can't be said from one commit to the other: nothing is told, and
-        // what was to be told of the commits it dropped is forgotten.
-        let raw = git.bytes(&["rev-list", before, &format!("^{after}")])?;
+    let mut moved = Moved {
+        reference,
+        before,
+        after,
+        forward: contains(git, after, before)?,
+        known: BTreeSet::new(),
+        behind: &[],
+        told: &look.told,
+    };
+    if !moved.forward {
+        // A reset or a rewrite: nothing landed by moving forward.
         return Ok(News {
-            gone: String::from_utf8(raw)?.lines().map(str::to_owned).collect(),
+            moves: moves(git, &moved),
             ..Default::default()
         });
     }
     let landings = who(git, look, reference, before, after)?;
-    let known: BTreeSet<&str> = landings
-        .iter()
-        .map(|(_, tip)| tip.as_str())
-        .chain(look.recorded.iter().map(|(_, tip)| tip.as_str()))
-        .collect();
-    let mut moved = crate::branch_moves::gained(git, reference, before, after, &known)?;
-    if landings.is_empty() && moved.is_none() {
-        return Ok(News::default());
-    }
     // The other running tasks that don't have `after` yet.
     let tips = branches(git, &[])?;
     let mut behind = Vec::new();
@@ -250,7 +245,7 @@ fn landed(
     let mut out = Vec::new();
     for (session, tip) in &landings {
         let from = git.text(&["merge-base", before, tip])?;
-        let raw = git.bytes(&[
+        let args = [
             "diff-tree",
             "-r",
             "--no-renames",
@@ -258,7 +253,8 @@ fn landed(
             "-z",
             from.trim(),
             tip,
-        ])?;
+        ];
+        let (raw, _) = crate::branch_moves::files(git, &args, None)?;
         out.push(Landing {
             live: behind
                 .iter()
@@ -273,17 +269,21 @@ fn landed(
             paths: crate::merge_news::parse(&raw),
         });
     }
-    if let Some(moved) = &mut moved {
-        for (id, tip) in behind {
-            if crate::branch_moves::lacks(git, moved, &known, &tip)? {
-                moved.live.push(id);
-            }
-        }
-    }
+    let tips = landings.iter().chain(&look.recorded);
+    moved.known = tips.map(|(_, tip)| tip.as_str()).collect();
+    moved.behind = &behind;
     Ok(News {
         landed: out,
-        moved,
-        gone: BTreeSet::new(),
+        moves: moves(git, &moved),
+    })
+}
+
+/// The move's own news. A failure (Git past its time limit in a huge repository) costs
+/// only that: the landings stand, and the look isn't repeated for ever.
+fn moves(git: &GitReader, moved: &Moved) -> Moves {
+    crate::branch_moves::since(git, moved).unwrap_or_else(|error| {
+        diag!("what {} gained can't be told: {error:#}", moved.reference);
+        Moves::default()
     })
 }
 
