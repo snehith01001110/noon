@@ -10,7 +10,7 @@
 //! `noon_link_free` come last, once no other call on that handle is running.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ffi::{c_char, CStr, CString},
     net::SocketAddr,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -22,7 +22,7 @@ use anyhow::{anyhow, Result};
 use iroh::{endpoint::Connection, Endpoint, SecretKey};
 use tokio::sync::{watch, Mutex};
 
-use crate::{bind, dial, mac_address, parse_id, route, LinkConfig, Relay};
+use crate::{bind, dial, mac_address, parse_id, route, LinkConfig, Refused, Relay};
 
 /// Traffic goes only through the relay (measurement and tests).
 pub const NOON_LINK_RELAY_ONLY: u32 = 1;
@@ -41,6 +41,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 
 thread_local! {
     static LAST_ERROR: RefCell<CString> = RefCell::new(CString::default());
+    static LAST_REFUSAL: Cell<i32> = const { Cell::new(0) };
 }
 
 fn set_error(message: String) {
@@ -53,10 +54,13 @@ fn guard<T>(failed: T, body: impl FnOnce() -> Result<T>) -> T {
     match catch_unwind(AssertUnwindSafe(body)) {
         Ok(Ok(value)) => value,
         Ok(Err(error)) => {
+            let refused = error.downcast_ref::<Refused>().map_or(0, |r| r.code);
+            LAST_REFUSAL.with(|cell| cell.set(refused));
             set_error(format!("{error:#}"));
             failed
         }
         Err(_) => {
+            LAST_REFUSAL.with(|cell| cell.set(0));
             set_error("the link failed unexpectedly".into());
             failed
         }
@@ -104,6 +108,14 @@ pub struct NoonLinkConn {
 #[no_mangle]
 pub extern "C" fn noon_link_last_error() -> *const c_char {
     LAST_ERROR.with(|cell| cell.borrow().as_ptr())
+}
+
+/// PH17: the code the Mac turned this phone away with, when that is why the
+/// last call on this thread that failed did (`noon_link_connect`; its words are
+/// the last error); else 0.
+#[no_mangle]
+pub extern "C" fn noon_link_last_refusal() -> i32 {
+    LAST_REFUSAL.with(|cell| cell.get())
 }
 
 /// Writes the public ID of a 32-byte secret key into `out` (NUL-terminated).

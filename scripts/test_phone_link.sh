@@ -51,9 +51,16 @@ export NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/ex
     NOON_LOCAL_RELAY="${bin}/examples/local_relay"
 if (( interruptions )); then
     export NOON_PHONE_INTERRUPTIONS=1
-    swift test --package-path Core --filter PhoneInterruptionTests
-    swift test --package-path noon-phone/NoonPhoneKit --filter NoonClientInterruptionTests
+    core=(--filter PhoneInterruptionTests) kit=(--filter NoonClientInterruptionTests)
 else
-    swift test --package-path Core --filter 'PhoneLinkEndToEndTests|PhoneProbeTests'
-    swift test --package-path noon-phone/NoonPhoneKit --skip NoonClientInterruptionTests
+    core=(--filter 'PhoneLinkEndToEndTests|PhoneProbeTests') kit=(--skip NoonClientInterruptionTests)
 fi
+# The two packages at once: each builds in its own folder and uses its own gateways.
+swift test --package-path Core "${core[@]}" > "${tmp}/core.log" 2>&1 &
+core_pid=$!
+kit_status=0
+swift test --package-path noon-phone/NoonPhoneKit "${kit[@]}" || kit_status=$?
+core_status=0
+wait "${core_pid}" || core_status=$?
+cat "${tmp}/core.log"
+(( core_status == 0 && kit_status == 0 )) || { echo "test_phone_link: Core exit ${core_status}, NoonPhoneKit exit ${kit_status}" >&2; exit 1; }

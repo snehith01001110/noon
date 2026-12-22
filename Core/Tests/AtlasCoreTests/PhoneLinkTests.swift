@@ -137,13 +137,80 @@ final class PhoneLinkBookTests: XCTestCase {
         // A row as the SSH-era build wrote it.
         try Data(#"[{"id":"ssh1","name":"iPhone","pairedAt":800000000,"confirmed":true}]"#.utf8)
             .write(to: folder.appendingPathComponent("phones-v1.json"))
-        var book = PhoneLinkBook.load(from: folder)
+        var book = try PhoneLinkBook.read(from: folder).book
         XCTAssertEqual(book.phones, [], "Noon for iPhone no longer uses SSH (PH10)")
         book.relay = "https://r1.example/"; book.customRelay = "https://r1.example/"
         book.beginPairing(id: "p1", now: now)
         book.paired(phone: "p1", endpoint: "e1")
         try book.save(to: folder)
-        XCTAssertEqual(PhoneLinkBook.load(from: folder), book)
+        let read = try PhoneLinkBook.read(from: folder)
+        XCTAssertEqual(read.book, book)
+        XCTAssertNil(read.damage)
+    }
+
+    // MARK: PH17: the list is never lost
+
+    private func savedFolder(_ ids: [String] = ["p1", "p2"]) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-book-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        var book = PhoneLinkBook(relay: "https://r1.example/")
+        for id in ids { book.beginPairing(id: id, now: now); book.paired(phone: id, endpoint: "e-\(id)") }
+        try book.save(to: folder)
+        return folder
+    }
+
+    private func setAside(_ folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains("-damaged-") }.sorted()
+    }
+
+    func testNoFilesIsAnEmptyListButAnUnreadableOneThrows() throws {
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent("noon-book-\(UUID().uuidString)")
+        XCTAssertEqual(try PhoneLinkBook.read(from: empty).book, PhoneLinkBook())
+        for name in [PhoneLinkBook.phonesFile, PhoneLinkBook.linkFile] {
+            let folder = try savedFolder(), file = folder.appendingPathComponent(name)
+            chmod(file.path, 0)
+            XCTAssertThrowsError(try PhoneLinkBook.read(from: folder), name) { XCTAssertTrue($0 is PhoneLinkBook.Unreadable) }
+            chmod(file.path, 0o600)
+            XCTAssertEqual(try PhoneLinkBook.read(from: folder).book.allowed.count, 2)
+        }
+    }
+
+    func testADamagedRowCostsOnlyItsPhoneAndTheFileIsSetAside() throws {
+        let folder = try savedFolder(), file = folder.appendingPathComponent(PhoneLinkBook.phonesFile)
+        var rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        rows[0]["pairedAt"] = "yesterday"
+        let damaged = try JSONSerialization.data(withJSONObject: rows)
+        try damaged.write(to: file)
+        let read = try PhoneLinkBook.read(from: folder, now: now)
+        XCTAssertEqual(read.book.phones.map(\.id), ["p2"])
+        XCTAssertNotNil(read.damage)
+        XCTAssertEqual(try setAside(folder), ["phones-v1-damaged-1800000000.json"])
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("phones-v1-damaged-1800000000.json")), damaged)
+    }
+
+    func testAFileThatIsntAListIsSetAside() throws {
+        let folder = try savedFolder()
+        try Data().write(to: folder.appendingPathComponent(PhoneLinkBook.phonesFile))
+        let read = try PhoneLinkBook.read(from: folder)
+        XCTAssertTrue(read.book.phones.isEmpty)
+        XCTAssertNotNil(read.damage)
+        XCTAssertEqual(read.book.relay, "https://r1.example/", "the relay's own file is whole")
+        XCTAssertEqual(try setAside(folder).count, 1)
+    }
+
+    func testPhonesWhoseRelayIsLostMustPairAgain() throws {
+        for damage in ["{", nil] {
+            let folder = try savedFolder(), file = folder.appendingPathComponent(PhoneLinkBook.linkFile)
+            if let damage { try Data(damage.utf8).write(to: file) } else { try FileManager.default.removeItem(at: file) }
+            let read = try PhoneLinkBook.read(from: folder)
+            XCTAssertEqual(read.book.phones.map(\.needsPairing), [true, true])
+            XCTAssertNotNil(read.damage)
+            XCTAssertTrue(read.book.mayPickRelay, "the next pairing picks a relay")
+            // Saved as it was read, it isn't damaged any more.
+            try read.book.save(to: folder)
+            XCTAssertNil(try PhoneLinkBook.read(from: folder).damage)
+        }
     }
 
     func testRelayAddressesAreTidiedOrRefused() {
@@ -215,7 +282,7 @@ final class PhoneLinkControllerTests: XCTestCase {
         XCTAssertEqual(link.book.customRelay, "https://mine.example/", "the user's relay is still chosen")
         XCTAssertEqual(link.book.relay, "https://mine.example/")
         XCTAssertNotEqual(link.book.phones.first?.needsPairing, true)
-        XCTAssertEqual(PhoneLinkBook.load(from: folder).customRelay, nil, "nothing was saved")
+        XCTAssertEqual(try PhoneLinkBook.read(from: folder).book.customRelay, nil, "nothing was saved")
         link.stop()
     }
 
@@ -229,13 +296,53 @@ final class PhoneLinkControllerTests: XCTestCase {
         XCTAssertEqual(link.book.relay, "https://default.example/", "the pairing didn't cut the change short")
         XCTAssertNil(link.book.customRelay)
         XCTAssertEqual(link.book.phones.first { $0.id == "p1" }?.needsPairing, true, "nobody answered")
-        let saved = PhoneLinkBook.load(from: folder)
+        let saved = try PhoneLinkBook.read(from: folder).book
         XCTAssertEqual(saved.relay, "https://default.example/")
         XCTAssertNil(saved.customRelay)
         // The stand-in never says ready, so the pairing gives up with words.
         try await waitUntil("the pairing gives up") { !link.preparing }
         XCTAssertNil(link.pairing)
         XCTAssertEqual(link.problem, "Noon’s phone gateway didn’t start.")
+        link.stop()
+    }
+
+    /// PH17: one failed read at launch forgot every phone.
+    func testAListThatCantBeReadIsKeptAndReadLater() async throws {
+        try pairedBook().save(to: folder)
+        let file = folder.appendingPathComponent(PhoneLinkBook.phonesFile)
+        let saved = try Data(contentsOf: file)
+        chmod(file.path, 0)
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: try stub(pick: "exit 1"), readAgain: 0.1),
+                                       book: PhoneLinkBook())
+        var changes = 0
+        link.phonesChanged = { changes += 1 }
+        link.loadAndStart()
+        XCTAssertTrue(link.problem?.contains("can’t read its list") == true, link.problem ?? "nil")
+        XCTAssertFalse(link.gatewayRunning)
+        // Nothing done meanwhile writes over it.
+        link.beginPairing(macName: "Test Mac"); link.setRelay(custom: nil); link.seen(id: "p1", device: "x"); link.remove("p1")
+        XCTAssertFalse(link.preparing); XCTAssertFalse(link.changingRelay)
+        XCTAssertNotNil(link.problem, "it still says why")
+        chmod(file.path, 0o600)
+        XCTAssertEqual(try Data(contentsOf: file), saved)
+        changes = 0
+        try await waitUntil("it's read") { !link.book.phones.isEmpty }
+        XCTAssertEqual(link.book.phones.map(\.id), ["p1"])
+        XCTAssertNil(link.problem)
+        XCTAssertEqual(changes, 1, "the app serves its socket")
+        XCTAssertTrue(link.gatewayRunning)
+        link.stop()
+    }
+
+    func testPairingsNeverFinishedAreDroppedAtLaunch() throws {
+        var book = pairedBook()
+        book.beginPairing(id: "open1", now: Date())
+        try book.save(to: folder)
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: nil), book: PhoneLinkBook())
+        link.loadAndStart()
+        XCTAssertEqual(link.book.phones.map(\.id), ["p1"])
+        XCTAssertNil(link.problem)
+        XCTAssertEqual(try PhoneLinkBook.read(from: folder).book.phones.map(\.id), ["p1"])
         link.stop()
     }
 

@@ -22,11 +22,14 @@ public final class PhoneLinkController: ObservableObject {
         public var relayRoot: URL?
         public var pairingLifetime: TimeInterval
         public var readyTimeout: TimeInterval
+        /// How often a list of phones that couldn't be read is tried again.
+        public var readAgain: TimeInterval
 
         public init(dataDirectory: URL, executable: URL?, defaultRelays: [String] = [], relayRoot: URL? = nil,
-                    pairingLifetime: TimeInterval = 600, readyTimeout: TimeInterval = 20) {
+                    pairingLifetime: TimeInterval = 600, readyTimeout: TimeInterval = 20, readAgain: TimeInterval = 5) {
             self.dataDirectory = dataDirectory; self.executable = executable; self.defaultRelays = defaultRelays
             self.relayRoot = relayRoot; self.pairingLifetime = pairingLifetime; self.readyTimeout = readyTimeout
+            self.readAgain = readAgain
         }
     }
 
@@ -64,15 +67,56 @@ public final class PhoneLinkController: ObservableObject {
     private var relayChanges = 0 { didSet { changingRelay = relayChanges > 0 } }
     private var relayAsked: String?
     private var relayHeard: Set<String> = []
+    /// PH17: why the saved list of phones can't be read now. Until it can, nothing is
+    /// saved (that would forget every phone), and nothing is paired or changed.
+    private var unread: String?
+    private var readTask: Task<Void, Never>?
 
     public init(configuration: Configuration, book: PhoneLinkBook) {
         self.configuration = configuration; self.book = book
+    }
+
+    /// Reads the saved list of phones, without the pairings never finished, and runs the
+    /// gateway when a phone is paired. PH17: a list that can't be read now is tried again
+    /// until it can, and is never saved over meanwhile.
+    public func loadAndStart() {
+        readTask?.cancel(); readTask = nil
+        if readBook() { start(); return }
+        let wait = configuration.readAgain
+        readTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, let self else { return }
+                if self.readBook() { self.readTask = nil; self.start(); return }
+            }
+        }
+    }
+
+    /// Whether the saved list was read; it's then the book, and the app is told.
+    private func readBook() -> Bool {
+        do {
+            var (book, damage) = try PhoneLinkBook.read(from: configuration.dataDirectory)
+            let whole = book
+            book.phones = book.phones.filter(\.confirmed)
+            if problem == unread { problem = nil }
+            unread = nil
+            self.book = book
+            if book != whole || damage != nil { save() }
+            if let damage { problem = damage }
+            phonesChanged()
+            return true
+        } catch {
+            unread = error.localizedDescription
+            problem = unread
+            return false
+        }
     }
 
     /// Runs the gateway when a phone is paired over iroh.
     public func start() { updateGateway() }
 
     public func stop() {
+        readTask?.cancel(); readTask = nil
         pairingTask?.cancel(); pairingExpiry?.cancel(); relayTask?.cancel()
         gateway?.stop(); gateway = nil; ready = nil; relayReached = nil
         resumeReadyWaiters(nil)
@@ -87,7 +131,9 @@ public final class PhoneLinkController: ObservableObject {
     /// pairing and shows its code. The code carries no key: the phone makes its own.
     public func beginPairing(macName: String) {
         cancelPairing()
-        problem = nil; justPaired = nil
+        justPaired = nil
+        problem = unread
+        guard unread == nil else { return }
         guard let executable = configuration.executable else { problem = "Noon’s phone gateway is missing from the app."; return }
         preparing = true
         pairingTask = Task { [weak self] in
@@ -169,12 +215,6 @@ public final class PhoneLinkController: ObservableObject {
         save()
     }
 
-    /// The app's own record changed (SSH-era phones at launch).
-    public func replaceBook(_ book: PhoneLinkBook) {
-        self.book = book
-        save()
-    }
-
     /// Off-screen renders only: states from made-up data, nothing started or written.
     public func showForRender(book: PhoneLinkBook, pairing: PhoneLinkPairing?, paired: PairedPhone?,
                               relayReached: Bool?, preparing: Bool) {
@@ -189,7 +229,8 @@ public final class PhoneLinkController: ObservableObject {
     /// again. The choice is saved only once its relay is pinned, so a failed or
     /// interrupted change leaves the old one in force, and the user can try again.
     public func setRelay(custom: String?) {
-        problem = nil
+        problem = unread
+        guard unread == nil else { return }
         // A code for the old relay would strand the phone that used it.
         cancelPairing()
         let previous = relayTask
@@ -323,6 +364,7 @@ public final class PhoneLinkController: ObservableObject {
     }
 
     private func save() {
+        guard unread == nil else { return }
         do { try book.save(to: configuration.dataDirectory) } catch { problem = error.localizedDescription }
     }
 

@@ -75,7 +75,9 @@ public enum PhoneMessage: Equatable, Sendable {
     case size(id: String, cols: Int, rows: Int, yours: Bool)
     /// The task ended, or its terminal can't be read any more; `message` says why.
     case ended(id: String, message: String?)
-    case error(message: String)
+    /// Something went wrong. With `code`, the Mac ends the connection for that reason
+    /// (PH17; an older Mac sends only its words, `PhoneRefusal.init(words:)`).
+    case error(message: String, code: Int? = nil)
     /// Sent every few seconds by each side, so a dead link is noticed on both.
     case ping
     /// PH8: the Mac's relay changed (Settings → iPhone → Relay). The phone dials
@@ -89,7 +91,7 @@ public enum PhoneMessage: Equatable, Sendable {
     /// that didn't happen): an earlier `bye` no longer says why it can't be reached.
     case back
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours }
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
@@ -111,7 +113,9 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .ended(id, message):
             object = ["type": "ended", "id": id]
             if let message { object["message"] = message }
-        case let .error(message): object = ["type": "error", "message": message]
+        case let .error(message, code):
+            object = ["type": "error", "message": message]
+            if let code { object["code"] = code }
         case .ping: object = ["type": "ping"]
         case let .relay(url): object = ["type": "relay", "url": url]
         case let .relayHeard(url): object = ["type": "relay_heard", "url": url]
@@ -160,7 +164,7 @@ public enum PhoneMessage: Equatable, Sendable {
             guard let id = string(.id), let data = bytes(.data) else { return nil }
             return .output(id: id, data: data)
         case "ended": return string(.id).map { .ended(id: $0, message: string(.message)) }
-        case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.")
+        case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.", code: int(.code))
         case "ping": return .ping
         case "relay": return string(.url).map { .relay(url: $0) }
         case "relay_heard": return string(.url).map { .relayHeard(url: $0) }
@@ -170,6 +174,30 @@ public enum PhoneMessage: Equatable, Sendable {
         case "bye": return string(.reason).flatMap(PhoneByeReason.init(rawValue:)).map { .bye(reason: $0) }
         default: return nil
         }
+    }
+}
+
+/// PH17: why the Mac turned a phone away. 1 to 4 are also the codes the gateway closes a
+/// connection with (`close` in noon-phone/link/src/gateway.rs).
+public enum PhoneRefusal: Int, Sendable {
+    case notPaired = 1, codeRefused = 2, notReady = 3, removed = 4, updatePhone = 5, updateMac = 6
+
+    /// The phone can't get in until it's paired with a new code: dialling again won't help.
+    public var needsPairing: Bool { self == .notPaired || self == .codeRefused || self == .removed }
+
+    /// What a Mac that sends no code (0.6.0) meant, from its words. They are fixed there.
+    public init?(words: String) {
+        let known: [(String, PhoneRefusal)] = [
+            ("This iPhone isn't paired with this Mac.", .notPaired),
+            ("This phone isn't paired with Noon on this Mac.", .notPaired),
+            ("This phone must pair again", .notPaired),
+            ("This pairing code was already used or has expired.", .codeRefused),
+            ("Noon on the Mac isn't ready.", .notReady),
+            ("This iPhone was removed", .removed), ("This phone was removed", .removed),
+            ("Update Noon on your iPhone", .updatePhone), ("Update Noon on this Mac", .updateMac),
+        ]
+        guard let match = known.first(where: { words.hasPrefix($0.0) }) else { return nil }
+        self = match.1
     }
 }
 

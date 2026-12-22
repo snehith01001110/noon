@@ -307,6 +307,20 @@ async fn a_stranger_is_turned_away_when_no_pairing_is_open() {
     assert_eq!(reason, close::NOT_PAIRED_TEXT);
 }
 
+/// PH17: turned away while still dialling (the close can come before the
+/// phone's stream is open), a phone hears why, not "the relay can't be reached".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_turned_away_while_dialling_hears_why() {
+    let gw = Gateway::start().await;
+    let stranger = gw.phone().await;
+    let conn = gw.connect(&stranger).await;
+    closed_with(&conn).await;
+    let error = noon_link::open_stream(conn).await.unwrap_err();
+    let refused = error.downcast_ref::<noon_link::Refused>().expect("why");
+    assert_eq!(refused.code as u32, close::NOT_PAIRED);
+    assert_eq!(refused.words, close::NOT_PAIRED_TEXT);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pairing_secret_lets_in_one_phone_once() {
     let mut gw = Gateway::start().await;

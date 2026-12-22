@@ -36,16 +36,6 @@ public final class PhoneSocketServer: @unchecked Sendable {
     public func start() throws {
         try queue.sync {
             guard descriptor < 0 else { return }
-            var address = sockaddr_un()
-            address.sun_family = sa_family_t(AF_UNIX)
-            let bytes = Array(path.utf8)
-            guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else {
-                throw Failure("The phone socket's path is too long: \(path)")
-            }
-            withUnsafeMutableBytes(of: &address.sun_path) { buffer in
-                buffer.copyBytes(from: bytes)
-                buffer[bytes.count] = 0
-            }
             // Only a socket left by an earlier Noon is removed; one data folder has one app.
             var status = stat()
             if lstat(path, &status) == 0 {
@@ -56,10 +46,11 @@ public final class PhoneSocketServer: @unchecked Sendable {
             }
             let fd = socket(AF_UNIX, SOCK_STREAM, 0)
             guard fd >= 0 else { throw Self.failure("make the phone socket") }
-            let bound = withUnsafePointer(to: &address) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-            }
-            guard bound == 0 else { let error = Self.failure("open the phone socket"); close(fd); throw error }
+            do {
+                try Self.withAddress(path) { address, length in
+                    guard bind(fd, address, length) == 0 else { throw Self.failure("open the phone socket") }
+                }
+            } catch { close(fd); throw error }
             chmod(path, 0o600)
             guard listen(fd, 8) == 0 else { let error = Self.failure("listen on the phone socket"); close(fd); unlink(path); throw error }
             Self.setNonBlocking(fd)
@@ -95,6 +86,45 @@ public final class PhoneSocketServer: @unchecked Sendable {
             var one: Int32 = 1
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
             onConnect(PhoneSocketConnection(id: Self.nextConnectionID(), descriptor: fd, queue: queue))
+        }
+    }
+
+    /// The socket address for `path`, for bind() or connect(). PH17: macOS takes at most
+    /// 103 bytes there, which a long home folder's name passes ("/Users/<over 21
+    /// characters>/Library/Application Support/…"). Such a path is reached through a link
+    /// to its folder, in a private folder (0700) made in /tmp and removed right after; the
+    /// socket itself is still made at `path`.
+    static func withAddress(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) throws -> Void) throws {
+        var address = sockaddr_un()
+        let limit = MemoryLayout.size(ofValue: address.sun_path) - 1
+        guard path.utf8.count > limit else {
+            fill(&address, path)
+            return try withRebound(&address, body)
+        }
+        let file = path as NSString
+        var template = Array("/tmp/noon.XXXXXX".utf8CString)
+        guard mkdtemp(&template) != nil else { throw failure("make a folder for the phone socket's path") }
+        let folder = String(cString: template), link = folder + "/d"
+        defer { unlink(link); rmdir(folder) }
+        guard symlink(file.deletingLastPathComponent, link) == 0 else { throw failure("link the phone socket's folder") }
+        let short = link + "/" + file.lastPathComponent
+        guard short.utf8.count <= limit else { throw Failure("The phone socket's name is too long: \(file.lastPathComponent)") }
+        fill(&address, short)
+        try withRebound(&address, body)
+    }
+
+    private static func fill(_ address: inout sockaddr_un, _ path: String) {
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            let bytes = Array(path.utf8)
+            buffer.copyBytes(from: bytes)
+            buffer[bytes.count] = 0
+        }
+    }
+
+    private static func withRebound(_ address: inout sockaddr_un, _ body: (UnsafePointer<sockaddr>, socklen_t) throws -> Void) throws {
+        try withUnsafePointer(to: &address) {
+            try $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { try body($0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
     }
 

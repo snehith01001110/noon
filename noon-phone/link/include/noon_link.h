@@ -20,6 +20,10 @@ typedef struct NoonLinkConn NoonLinkConn;
 
 // The last error on this thread, or "". Valid until the next call on it.
 const char *noon_link_last_error(void);
+// The code the Mac turned this phone away with (as noon_link_close_reason's),
+// when that is why the last call that failed on this thread did
+// (noon_link_connect); else 0.
+int32_t noon_link_last_refusal(void);
 
 // Writes the public ID of a 32-byte secret key into out (NUL-terminated).
 // Returns its length, or -1.

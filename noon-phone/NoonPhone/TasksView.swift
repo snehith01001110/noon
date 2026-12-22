@@ -22,7 +22,13 @@ struct TasksView: View {
         .background(Theme.background.ignoresSafeArea())
         .overlay {
             if client.tasks.isEmpty {
-                ContentUnavailableView(emptyTitle, systemImage: "terminal", description: Text(emptyDetail))
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: "terminal")
+                } description: {
+                    Text(emptyDetail)
+                } actions: {
+                    if let previous = client.previous { Button("Go Back to \(previous.mac)") { client.goBack() } }
+                }
             }
         }
         .navigationTitle(client.macName ?? "Noon")
@@ -35,7 +41,11 @@ struct TasksView: View {
                     Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
                     Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
                     Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
-                    Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
+                    if let previous = client.previous {
+                        Button("Go Back to \(previous.mac)", systemImage: "arrow.uturn.backward") { client.goBack() }
+                    } else {
+                        Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }

@@ -102,7 +102,10 @@ To the app, on its standard output:
 | `error` | `message` | A command it refused. Nothing changed. |
 
 A phone ID is 1–32 lowercase letters and digits: it names
-`<data>/phone-<id>.sock`.
+`<data>/phone-<id>.sock`. macOS takes at most 103 bytes of socket path, which
+a long home folder's name passes (PH17), so neither end names the whole path:
+the gateway works in the data folder, and `PhoneSocketServer` binds a long one
+through a link to the folder in a private `/tmp` folder it removes at once.
 
 **A phone's connection:**
 
@@ -115,14 +118,19 @@ A phone ID is 1–32 lowercase letters and digits: it names
 - **A paired phone starts with the protocol** (`hello`). The gateway passes
   its bytes on unchanged, its first line included.
 - **When the gateway turns a phone away** once its stream is open, the words
-  come first as a protocol line, `{"type":"error","message":"…"}`, and the
-  stream ends. The gateway closes with the code only after the phone has
+  come first as a protocol line, `{"type":"error","message":"…","code":N}`,
+  and the stream ends. The gateway closes with the code only after the phone has
   closed, or after 5 s. The codes:
   - 1: not paired;
   - 2: the pairing code was used or expired;
   - 3: Noon isn't ready (the phone's socket isn't served, or too many unknown
     phones are connecting at once);
   - 4: removed in Settings (sent at once, with no line).
+
+  Noon itself ends a connection the same way, with 1 and 4, and 5 (update the
+  phone's app) or 6 (update Noon on the Mac). A Mac on 0.6.0 sends no code;
+  the phone knows its fixed words (`PhoneRefusal`). A phone turned away while
+  it's still dialling hears the same (`noon_link_last_refusal`).
 - **Each side's end reaches the other, as with `nc -U`.** When the phone
   stops sending, the app's socket is half-closed. When the app closes, the
   stream is finished, and the phone has 5 s to read the rest and close.
@@ -137,7 +145,12 @@ A phone ID is 1–32 lowercase letters and digits: it names
 **Version 3 (PH8), over iroh.** Core's `PhoneLinkController` holds the
 paired phones (`phones-v1.json`) and the relay (`phone-link-v1.json`), and
 runs the gateway while a phone is paired over iroh or a pairing is being set
-up. The app's `PhoneBridge` serves each listed phone's socket.
+up. **It never saves over a list it couldn't read** (PH17): Settings says so,
+nothing can be paired or changed meanwhile, and it's read again every 5 s. A
+file whose text is damaged is copied to `<name>-damaged-<time>.json` first and
+the rows that can be read are kept; phones whose relay was lost with it must
+pair again. No older copy is restored: it could bring back a removed phone.
+The app's `PhoneBridge` serves each listed phone's socket.
 
 1. Settings → iPhone → **Pair iPhone…**. The sheet reads "Getting ready…"
    while Noon settles the relay and starts the gateway:
@@ -190,7 +203,12 @@ pairing (`SavedPairing`: the code, the relay it dials now, whether the
 secret was spent) and its own key (32 bytes, made once and kept across
 pairings) in its Keychain, on that device only. It presents the secret
 until the Mac accepts it, then its key alone. A link that would replace a
-pairing asks first. A `relay` message is kept before it's answered, so a
+pairing asks first, and **the phone stays paired with its Mac until the new
+one accepts** (PH17): turned away, it goes back to it and says why; while the
+new one can't be reached, "Go Back to <Mac>" does. The Keychain saying
+"nothing there" and not answering (before the first unlock after a restart)
+are different (`PairingStore`): the second never makes a new key or shows the
+phone as unpaired, and items are updated in place. A `relay` message is kept before it's answered, so a
 change the Mac counted survives the app being closed.
 
 ## Staying reachable (PH12)

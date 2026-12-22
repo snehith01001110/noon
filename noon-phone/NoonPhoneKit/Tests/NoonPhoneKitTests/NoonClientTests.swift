@@ -139,6 +139,48 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PH17: a code from another Mac that doesn't pair leaves the phone with the Mac it
+    /// had; one that does replaces it.
+    func testAnotherMacsCodeReplacesThePairingOnlyOnceAccepted() async throws {
+        let store = MemoryPairingStore()
+        let client = NoonClient(store: store, relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        let first = try XCTUnwrap(client.pairing)
+
+        // Another Mac: its own folder, key and gateway.
+        let other = folder.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let otherMac = StandInMac(path: PhoneSocketServer.path(folder: other.path, phoneID: "kit456"))
+        try otherMac.start()
+        defer { otherMac.stop() }
+        let otherGateway = try TestGateway(executable: gatewayPath, data: other, relay: relays[0],
+                                           root: folder.appendingPathComponent("relay-root.der").path)
+        defer { otherGateway.stop() }
+        try await eventually(seconds: 20) { otherGateway.ready != nil }
+        let ready = try XCTUnwrap(otherGateway.ready)
+        let secret = NoonLink.newKey()
+        func code(_ secret: Data) -> PhoneLinkPairing {
+            PhoneLinkPairing(id: "kit456", mac: "Other Mac", endpoint: ready.id, relay: ready.relay, addrs: ready.addrs, secret: secret)
+        }
+        otherGateway.send(["type": "pairing", "phone": "kit456", "secret": secret.base64EncodedString(), "expires_ms": 600_000])
+        client.pair(code(NoonLink.newKey()))  // not the secret that Mac shows
+        XCTAssertEqual(store.load(), first)
+        try await eventually(seconds: 20) { client.previous == nil && client.status == .connected }
+        XCTAssertEqual(client.pairing, first)
+        XCTAssertEqual(client.macName, "Stand-in")
+        XCTAssertTrue(client.notice?.contains("couldn’t pair with Other Mac") == true, client.notice ?? "nil")
+        XCTAssertTrue(client.notice?.hasSuffix("It’s still paired with Stand-in.") == true, client.notice ?? "nil")
+
+        client.pair(code(secret))
+        try await eventually(seconds: 20) { otherMac.hellos == 1 && client.status == .connected }
+        XCTAssertNil(client.previous)
+        XCTAssertEqual(store.load()?.link.endpoint, ready.id)
+        XCTAssertEqual(store.load()?.paired, true)
+        client.setActive(false)
+    }
+
     func testNoonNotReadyOnTheMacIsToldSo() async throws {
         let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
         client.pair(try openPairing())
