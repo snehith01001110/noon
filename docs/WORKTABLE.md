@@ -31,7 +31,24 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 21, 2026)
+## State (December 22, 2026)
+
+- **A runtime that exits early leaves no login shell stuck** (the user's
+  word, December 21, the FOLLOW_UPS ticket; `9083262e`, `3df14560`): the
+  shell read at start ends whenever the runtime stops serving, gets none of
+  Terminal's variables, and gets through its exit hooks when the runtime is
+  killed outright. The `atlas-g07-real` fixture ends the Git it left behind
+  each run (18 other suites that block a Git read leave none). It reaches
+  the app and hosts with the next release.
+  - Checks exit 0: two new tests (5 of 5 cases fail on the old runtime; 10
+    of 10 runs pass), cargo test (795 + 76), clippy, fmt, twelve affected
+    suites, `test_inspection_coordinator.sh`; on Linux clippy,
+    `test_listen.py`, `test_host_remove_data.py` and a probe of the four
+    exits with bash; `verify.sh static`; a private Debug build
+    (`build/LoginShell/`). Two timing tests failed once under load and
+    passed on rerun (FOLLOW_UPS.md).
+  - One fresh review: no blockers or majors; one minor taken, one to
+    FOLLOW_UPS.md. Not checked: fish. Opus 5.6 (untagged).
 
 - **The iPhone's terminal scrolls and its keyboard hides** (the user's
   report, December 21; `b412309f`, repair `9e8943f0`): a drag or flick goes to
@@ -1819,9 +1836,9 @@ sample the process (`sample <pid> 2`) before quitting it.
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
   already-running task whose first output page hasn't arrived.
-- **Test leftovers:** a test that blocks Git's config read on purpose
-  (`atlas-g07-real` fixtures) can leave that Git process running after it
-  kills its runtime; one was found and ended on October 16.
+- **Login shell after a kill (December 22):** when the runtime is killed
+  outright (SIGKILL), a profile that itself hangs keeps its shell until the
+  profile ends; no runtime is left to stop it.
 - **Shell-read attribution:** two rare gaps, listed in the provider
   contract's "Known gaps".
 - **Large overviews (sprint AM):** loose folders are cards, so some
