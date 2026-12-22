@@ -7073,6 +7073,8 @@ open class Terminal {
         let range: Range<Int>
         let isExplicit: Bool
         let rowRanges: [RowRange]
+        /// Atlas: the character of `text` at the location asked; nil for an explicit link.
+        var offset: Int? = nil
     }
 
     func bufferFromKind (kind: BufferKind) -> Buffer
@@ -7247,6 +7249,7 @@ open class Terminal {
             }
 
             var containsTarget = false
+            var targetOffset: Int?
             var rowStart: Int?
             var rowEnd: Int?
             var rowBounds: [Int: (start: Int, end: Int)] = [:]
@@ -7267,6 +7270,7 @@ open class Terminal {
                     rowEnd = max(rowEnd ?? cellEnd, cellEnd)
                     if lineMap.targetCol >= cell.col && lineMap.targetCol < cellEnd {
                         containsTarget = true
+                        targetOffset = targetOffset ?? idx - startOffset
                     }
                 }
             }
@@ -7293,7 +7297,8 @@ open class Terminal {
                 row: lineMap.targetRow,
                 range: rowStart..<rowEnd,
                 isExplicit: false,
-                rowRanges: rowRanges
+                rowRanges: rowRanges,
+                offset: targetOffset
             )
         }
         return nil
@@ -7361,13 +7366,23 @@ open class Terminal {
         let noTrailingPunctuation = #"(?<![,.])"#
         let noTrailingColon = #"(?<!:)"#
         let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
-        let dottedPathLookahead = #"(?=[\w\-.~:\/?#@!$&*+;=%]*\.)"#
-        let nonDottedPathLookahead = #"(?![\w\-.~:\/?#@!$&*+;=%]*\.)"#
+        // Atlas: a path character with what may follow it in brackets: a folder's or file's
+        // own ("app/[id]/page.tsx", "(group)/", "[[...slug]]") or a compiler's "(12,3)". One
+        // token an iteration, as in the URL branch.
+        let bracketed = #"(?:\[\[?[\w.\-]+\]\]?|\(\d{1,9}(?:,\d{1,9})?\)|\([\w.\-]+\)(?=[\w\/]))"#
+        let pathToken = "(?:" + pathChars + bracketed + "?)"
+        let firstBracketedFolder = "(?:" + bracketed + #"(?=\/))?"#
+        let dottedPathLookahead = "(?=" + pathToken + #"*\.)"#
+        let nonDottedPathLookahead = "(?!" + pathToken + #"*\.)"#
+        // Atlas: a word that can't go on with the path before it: another path's start, or
+        // the shell's "&&".
+        let anotherWord = #"(?!\w+:\/\/|\/|~\/|\.{1,2}\/|&&)"#
         // Atlas: a path goes on over a space with the whole next word (upstream's ended at that
         // word's last "/" or ".", losing "rs:42"), and not once it has an extension, so two
         // files side by side stay two links.
-        let dottedPathSpaceSegments = #"(?:(?<!:)(?<!\.\w{1,10}(?:[:#]L?\d{1,9}){0,2}) (?!\w+:\/\/)(?=[\w\-.~:\/?#@!$&*+;=%]*[\/.])[\w\-.~:\/?#@!$&*+;=%]+)*"#
-        let anyPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]+)*"#
+        let afterExtension = #"(?<!\.\w{1,10}(?:[:#]L?\d{1,9}){0,2}(?:-L?\d{1,9})?)(?<!\.\w{1,10}\(\d{1,9}(?:,\d{1,9})?\))"#
+        let dottedPathSpaceSegments = "(?:(?<!:)" + afterExtension + " " + anotherWord + "(?=" + pathToken + #"*[\/.])"# + pathToken + "+)*"
+        let anyPathSpaceSegments = "(?:(?<!:) " + anotherWord + pathToken + "+)*"
 
         // The body used to be `(?:IPV6|CHARS+SUFFIX?)+`: a `+` nested directly inside a `+`, so a
         // run of N body characters could be split across iterations in exponentially many ways.
@@ -7391,18 +7406,19 @@ open class Terminal {
             schemeURLToken + "+" +
             noTrailingPunctuation
 
-        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
+        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/\])])\/(?!\/))"#
         let rootedOrRelativePathBranch =
             rootedOrRelativePathPrefix +
+            firstBracketedFolder +
             "(?:" +
             dottedPathLookahead +
-            pathChars + "+" +
+            pathToken + "+" +
             dottedPathSpaceSegments +
             noTrailingColon +
             trailingSpacesAtEOL +
             "|" +
             nonDottedPathLookahead +
-            pathChars + "+" +
+            pathToken + "+" +
             anyPathSpaceSegments +
             noTrailingColon +
             trailingSpacesAtEOL +
@@ -7414,7 +7430,8 @@ open class Terminal {
         let bareRelativePathBranch =
             dottedPathLookahead +
             bareRelativePathPrefix +
-            pathChars + "+" +
+            firstBracketedFolder +
+            pathToken + "+" +
             dottedPathSpaceSegments +
             noTrailingColon +
             trailingSpacesAtEOL

@@ -1207,6 +1207,8 @@ extension TerminalView {
         }
     }
 
+    public static var linkOffsetKey: String { "atlas-offset" }
+
     func linkForClick(at position: Position, hasCommandModifier: Bool) -> (link: String, params: [String:String])?
     {
         let mode: Terminal.LinkLookupMode = implicitLinkCouldBeVisible(hasCommandModifier: hasCommandModifier)
@@ -1223,7 +1225,8 @@ extension TerminalView {
            let (url, params) = urlAndParamsFrom(payload: payload) {
             return (url, params)
         }
-        return (match.text, [:])
+        // Atlas: where in the text the click was; the pattern can run over several words.
+        return (match.text, match.offset.map { [Self.linkOffsetKey: String($0)] } ?? [:])
     }
     
     /// Returns the selection range for the specified row, if any.

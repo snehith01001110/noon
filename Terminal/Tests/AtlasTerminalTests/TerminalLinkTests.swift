@@ -1,7 +1,7 @@
 import AppKit
 import AtlasCore
 import Foundation
-import SwiftTerm
+@testable import SwiftTerm
 import Testing
 @testable import AtlasTerminal
 
@@ -39,10 +39,26 @@ struct TerminalLinkTests {
         ("git add src/a.rs docs/b.md", "docs", "docs/b.md"),
         ("git add src/a.rs docs/b.md", "src", "src/a.rs"),
         ("src/a.rs:42 docs/b.md:7", "docs", "docs/b.md:7"),
+        ("src/a.rs:42-50 docs/b.md", "docs", "docs/b.md"),
+        ("cd /Users/ada/proj && vim src/a.rs", "/Users", "/Users/ada/proj"),
+        ("moved /tmp/foo to /Users/ada/a.md", "ada", "/Users/ada/a.md"),
+        // Folders in brackets, and a compiler's position.
+        ("in src/app/[id]/page.tsx:4 now", "page", "src/app/[id]/page.tsx:4"),
+        ("app/(shop)/[[...slug]]/page.tsx", "app", "app/(shop)/[[...slug]]/page.tsx"),
+        ("at ~/[x]/a.ts", "~", "~/[x]/a.ts"),
+        ("src/a.rs(12,3): error", "src", "src/a.rs(12,3)"),
+        ("see (src/a.rs) or [src/b.rs]", "src", "src/a.rs"),
+        ("[docs](docs/a.md)", "docs/", "docs/a.md"),
         ("open https://example.com/a.md now", "https", "https://example.com/a.md"),
     ])
     func aPrintedReferenceIsOneLink(text: String, word: String, expected: String) {
         #expect(link(shown(text), at: word) == expected)
+    }
+
+    @Test func aLinkSaysWhichCharacterWasClicked() {
+        let terminal = shown("Read ~/Documents/atlas and src/foo.rs:42 now")
+        let match = terminal.linkMatch(at: .screen(Position(col: 31, row: 0)), mode: .explicitAndImplicit)
+        #expect(match?.text.hasPrefix("~/Documents/atlas and src/foo.rs:42") == true && match?.offset == 26)
     }
 
     @Test func aReferenceTheTerminalOrTheAgentWrappedIsWhole() {
@@ -54,10 +70,11 @@ struct TerminalLinkTests {
     }
 
     @Test func aLongLineIsSearchedQuickly() {
-        let words = Array(repeating: "/a b.c/d e/f. g:h/", count: 200).joined(separator: " ")
-        let terminal = shown(words, columns: 400)
-        let took = ContinuousClock().measure { _ = link(terminal, at: "/a") }
-        #expect(took < .seconds(1), "\(took)")
+        for word in ["/a b.c/d e/f. g:h/", "a/[b](1,2)", "a/[[b", "/(a)(a)(", "and "] {
+            let terminal = shown(String(repeating: word, count: 3600 / word.count), columns: 400)
+            let took = ContinuousClock().measure { _ = link(terminal, at: String(word.prefix(2))) }
+            #expect(took < .seconds(1), "\(word) \(took)")
+        }
     }
 
     private func click(_ view: TerminalView, at point: NSPoint, in window: NSWindow) throws {
@@ -84,7 +101,7 @@ struct TerminalLinkTests {
         func row(_ index: Int) -> NSPoint { NSPoint(x: 20, y: view.bounds.height - rowHeight * (CGFloat(index) + 0.5)) }
 
         try click(view, at: row(0), in: window)
-        #expect(links.map(\.text) == ["src/foo.rs:42"] && links.first?.terminalID == "task")
+        #expect(links.map(\.text) == ["src/foo.rs:42"] && links.first?.clicked == 2 && links.first?.terminalID == "task")
         try click(view, at: row(2), in: window)
         #expect(pages.map(\.absoluteString) == ["https://example.com/x"] && links.count == 1)
         try await Task.sleep(for: .milliseconds(50))

@@ -630,7 +630,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         if let url = URL(string: link), ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
             openWebAddress(url)
         } else {
-            onOpenLink(TerminalLink(text: link, terminalID: sessionID, say: { [weak self] in self?.host?.say($0) }))
+            onOpenLink(TerminalLink(text: link, clicked: params[TerminalView.linkOffsetKey].flatMap(Int.init), terminalID: sessionID, say: { [weak self] in self?.host?.say($0) }))
         }
     }
 }

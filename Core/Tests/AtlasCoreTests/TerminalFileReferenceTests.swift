@@ -46,6 +46,33 @@ func aPrintedReferencesLikeliestReading(link: String, path: String, line: Int?) 
     #expect(whole < cut)
 }
 
+@Test(arguments: [
+    ("/Users/ada/proj && vim src/a.rs", "a.rs", "src/a.rs", "/Users/ada/proj"),
+    ("/etc/hosts src/a.rs:4", "src", "src/a.rs", "/etc/hosts"),
+    ("/tmp/foo to /Users/ada/a.md", "ada", "/Users/ada/a.md", "/tmp/foo"),
+    ("~/Documents/atlas and src/foo.rs:42", "foo", "src/foo.rs", "~/Documents/atlas"),
+    ("~/Documents/atlas and src/foo.rs:42", "atlas", "~/Documents/atlas", "src/foo.rs"),
+    ("/etc/hosts README.md", "README", "README.md", "/etc/hosts"),
+])
+func onlyReadingsThatCoverTheClickCount(link: String, clicked: String, wanted: String, never: String) {
+    let offset = link.distance(from: link.startIndex, to: link.range(of: clicked)!.lowerBound)
+    let reference = TerminalFileReference(link: link, clicked: offset)!
+    #expect(reference.candidates.contains { $0.path == wanted } && !reference.candidates.contains { $0.path == never })
+}
+
+@Test func aSpacedPathClickedAnywhereIsTriedWholeAndNamedWhole() {
+    let path = "/Users/ada/Library/Application Support/dev.x/src/a.rs"
+    for word in ["/Users", "Support", "a.rs"] {
+        let link = path + ":12 and/or it", offset = link.distance(from: link.startIndex, to: link.range(of: word)!.lowerBound)
+        let reference = TerminalFileReference(link: link, clicked: offset)!
+        #expect(reference.candidates.contains(Candidate(path: path, line: 12)) && reference.shown == (word == "/Users" ? path : reference.shown))
+    }
+    #expect(TerminalFileReference(link: path + ":12", clicked: 45)!.candidates.first == Candidate(path: path, line: 12))
+    #expect(TerminalFileReference(link: "src/gone.ts:3")!.shown == "src/gone.ts")
+    // Out of range, or a wide character before it: still a reading, never a crash.
+    #expect(TerminalFileReference(link: "src/é.ts", clicked: 900)!.candidates.first?.path == "src/é.ts")
+}
+
 @Test func otherReadingsFollowTheLikeliest() {
     #expect(paths("src/a:12") == ["src/a", "src/a:12"])
     #expect(paths("a/src/x.c") == ["a/src/x.c", "src/x.c"])

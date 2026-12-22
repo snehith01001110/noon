@@ -18,7 +18,7 @@ import Foundation
     }
 
     private func openTerminalLink(_ link: TerminalLink, base: FileLocateBase, connection: RuntimeConnection?) {
-        guard let reference = TerminalFileReference(link: link.text) else { return }
+        guard let reference = TerminalFileReference(link: link.text, clicked: link.clicked) else { return }
         let computer = connection?.endpoint.hostID
         guard let connection, connection.ready, let client = connection.client else {
             link.say(TerminalLinkText.notConnected(host: computer.map { hostAliases[$0] ?? $0 }))
@@ -45,7 +45,7 @@ import Foundation
 
     /// Shows what was found; or why it can't be shown, in a sentence.
     private func show(_ found: LocatedFile?, reference: TerminalFileReference, computer: String) -> String? {
-        guard let found else { return TerminalLinkText.missing(reference.candidates[0].path) }
+        guard let found else { return TerminalLinkText.missing(reference.shown) }
         // An archived task's or an unlisted project's tabs close by themselves.
         let browsed: Bool = switch found.root {
         case .session(let id): record(id).map { !$0.isArchived } ?? false

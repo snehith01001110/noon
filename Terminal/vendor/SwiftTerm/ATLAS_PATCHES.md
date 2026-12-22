@@ -41,11 +41,17 @@ covers it.
 **Links (TL3):** a press on a link that a click opens belongs to the terminal:
 the program that has the mouse is told neither the press, the drag nor the
 release (upstream sent it the press alone). The link opens only when the button
-also went down on one and moved less than 4 pt before a selection began. The
-implicit path pattern takes the whole word after a space inside a path
-(upstream ended at that word's last `/` or `.`, so `Application
-Support/x/a.rs:42` lost `rs:42`), and stops at a space after a file extension,
-so two paths side by side are two links. `TerminalLinkTests.swift` covers both.
+comes up on the same link it went down on, less than 4 pt away. A printed
+link's `params` say which of its characters was clicked (`linkOffsetKey`),
+since the pattern can run over several words. The pattern for printed paths:
+
+- takes the whole word after a space inside a path (upstream ended at that
+  word's last `/` or `.`, so `Application Support/x/a.rs:42` lost `rs:42`);
+- stops at a space after a file extension, or before another path or `&&`;
+- takes folders in brackets (`app/[id]/page.tsx`, `(group)/`) and a compiler's
+  `(12,3)`.
+
+`TerminalLinkTests.swift` covers it.
 
 **The iOS keyboard key:** `TerminalAccessory.onKeyboardKey`, when set, is what
 the key bar's keyboard key does instead of showing the function-key pad, and

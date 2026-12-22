@@ -5,6 +5,8 @@ import AppKit
 public struct TerminalLink {
     /// The link as printed, or its target when the program gave one.
     public let text: String
+    /// The character of `text` clicked, for a printed one: it can run over several words.
+    public let clicked: Int?
     /// The task's session, or the user's own terminal.
     public let terminalID: String
     /// Says over that terminal why nothing opened.

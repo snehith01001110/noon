@@ -714,8 +714,8 @@ content, others are read again when activated.
 A path ⌘-clicked in a terminal opens the same way (TL3). The app never looks at the
 path itself, because the file may be on a host: `TerminalPresentation` hands every
 link that isn't http(s) to its registry's `onOpenLink`;
-`TerminalFileReference` (AtlasCore) reads the text as up to 16 guesses, likeliest
-first; the runtime of the terminal's own computer says which one exists and in which
+`TerminalFileReference` (AtlasCore) reads the text as up to 16 guesses that cover the
+clicked character, the longest first; the runtime of the terminal's own computer says which one exists and in which
 root (`files.locate`, PROTOCOL.md); `AtlasStore+TerminalLinks.swift` shows it. The
 text is the agent's, so it is only looked up and shown: nothing is run and no other
 app opens it. The last click wins, and a click that opens nothing says why in a note

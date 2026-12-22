@@ -13,14 +13,19 @@ public struct TerminalFileReference: Equatable, Sendable {
         public init(path: String, line: Int? = nil) { self.path = path; self.line = line }
     }
     public let candidates: [Candidate]
+    /// The path to name when none of them exists.
+    public let shown: String
 
     /// `files.locate`'s bounds, and what fits an ordinary request frame.
     public static let maximumCandidates = 16
     static let maximumBytes = 2048
 
     /// Nil for a link that can't name a file: another scheme, or nothing left of it.
-    public init?(link: String) {
+    /// `clicked`: the character clicked. The terminal's pattern can take in several words
+    /// ("/tmp/a and src/b.rs"), so only a reading that covers it counts.
+    public init?(link: String, clicked: Int? = nil) {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clicked = max(0, (clicked ?? 0) - link.prefix { $0.isWhitespace }.count)
         guard !text.isEmpty, text.utf8.count <= Self.maximumBytes, !text.utf8.contains(0) else { return nil }
         var found: [Candidate] = []
         func add(_ candidate: Candidate) {
@@ -29,11 +34,14 @@ public struct TerminalFileReference: Equatable, Sendable {
         }
         if let url = Self.fileURL(text) {
             add(url)
+            shown = url.path
         } else if text.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) != nil || Self.isOtherScheme(text) {
             return nil
         } else {
-            for shorter in Self.shortened(text) {
-                let bare = Self.unwrapped(shorter)
+            let (readings, named) = Self.readings(text, clicked: clicked)
+            shown = Self.position(Self.unwrapped(named)).path
+            for reading in readings {
+                let bare = Self.unwrapped(reading)
                 let parsed = Self.position(bare)
                 add(parsed)
                 // A name that really ends in ":12" or "(1)".
@@ -45,23 +53,32 @@ public struct TerminalFileReference: Equatable, Sendable {
             }
         }
         guard !found.isEmpty else { return nil }
-        // Far more prose than path: the shortest readings are the likely ones, so the
-        // middle goes.
-        let first = Self.maximumCandidates / 4
-        candidates = found.count <= Self.maximumCandidates ? found : found.prefix(first) + found.suffix(Self.maximumCandidates - first)
+        // Far more prose than path: the shortest readings are the likely ones.
+        candidates = found.suffix(Self.maximumCandidates)
     }
 
-    /// The text, then with its last word left out, again and again: the longest first,
-    /// because a path's own spaces come before the prose after it.
-    private static func shortened(_ text: String) -> [String] {
-        var result = [text], rest = Substring(text)
-        while let space = rest.lastIndex(of: " ") {
-            rest = rest[..<space]
-            while rest.last == " " { rest = rest.dropLast() }
-            if rest.isEmpty { break }
-            result.append(String(rest))
+    /// The runs of words around the clicked one that may be a path, the longest first (a
+    /// path's own spaces come before the prose beside it), and the likeliest one's text. A
+    /// path starts at the text's start or at a word with a "/"; or the word is a bare name.
+    private static func readings(_ text: String, clicked: Int) -> ([String], named: String) {
+        var words: [Range<String.Index>] = [], at = text.startIndex
+        while at < text.endIndex {
+            let end = text[at...].firstIndex(of: " ") ?? text.endIndex
+            if end > at { words.append(at..<end) }
+            at = end < text.endIndex ? text.index(after: end) : end
         }
-        return result
+        let target = text.index(text.startIndex, offsetBy: clicked, limitedBy: text.endIndex) ?? text.endIndex
+        let chosen = words.lastIndex { $0.lowerBound <= target } ?? 0
+        let starts = (0...chosen).filter { $0 == 0 || text[words[$0]].contains("/") }
+        var runs = starts.flatMap { start in (chosen..<words.count).map { (start, $0) } }
+        if starts.last != chosen { runs.append((chosen, chosen)) }
+        runs.sort { ($0.1 - $0.0, $1.0) > ($1.1 - $1.0, $0.0) }
+        func string(_ run: (Int, Int)) -> String { String(text[words[run.0].lowerBound..<words[run.1].upperBound]) }
+        // For words only: a path whose folder's name goes on after a space.
+        var named = (starts.last ?? 0, chosen)
+        while named.1 + 1 < words.count, let first = text[words[named.1 + 1]].first, !"/~.".contains(first),
+              text[words[named.1 + 1]].contains("/"), text[words[named.1]].split(separator: "/").last?.contains(".") != true { named.1 += 1 }
+        return (runs.map(string), string(named))
     }
 
     private static let openers: Set<Character> = ["\"", "'", "`", "(", "[", "<", "{", "“", "‘"]

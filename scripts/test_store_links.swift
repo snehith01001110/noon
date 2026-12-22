@@ -8,8 +8,9 @@ import Foundation
 @MainActor func terminalLinks(store: AtlasStore, root: URL, localID: String, remoteID: String) async throws {
     func check(_ value: Bool, _ message: String) throws { if !value { throw RuntimeFailure(message) } }
     var said: [String] = []
-    func click(_ text: String, task: String) {
-        store.terminalRegistry.onOpenLink(TerminalLink(text: text, terminalID: task, say: { said.append($0) }))
+    func click(_ text: String, on word: String? = nil, task: String) {
+        let clicked = word.flatMap { text.range(of: $0) }.map { text.distance(from: text.startIndex, to: $0.lowerBound) }
+        store.terminalRegistry.onOpenLink(TerminalLink(text: text, clicked: clicked, terminalID: task, say: { said.append($0) }))
     }
     func wait(_ what: String, _ ready: () -> Bool) async throws {
         let end = Date().addingTimeInterval(10)
@@ -36,6 +37,11 @@ import Foundation
     // One in a project this window doesn't list opens the same way.
     click("/Users/ada/other/x.md", task: localID)
     try await wait("an unlisted project's file") { workbench.active == file(.computer(""), "Users/ada/other/x.md") }
+
+    // Of two paths in one link, the one clicked.
+    click("/Users/ada/.claude/plan.md src/b.ts:9", on: "b.ts", task: localID)
+    try await wait("the second path") { workbench.active == file(.session(localID), "src/b.ts") }
+    try check(workbench.activeDocumentModel?.pendingReveal?.line == 9, "the second path opened at another line")
 
     // The last click wins, however the answers come; a busy runtime is asked again.
     click("src/a.ts", task: localID); click("src/b.ts", task: localID)
