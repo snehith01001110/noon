@@ -518,8 +518,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     enum SizeEvent { case used, hidden, sent }
     var onSize: @MainActor (SizeEvent) -> Void = { _ in }
     /// Set while a phone's size rules: this view sends none, and its emulator takes the
-    /// phone's grid, as the agent draws for it; the host shows that grid whole (scaled
-    /// down if it must be). Cleared, the host sizes the emulator and the PTY again.
+    /// phone's grid, as the agent draws for it; the host says so in its place. Cleared, the
+    /// host sizes the emulator and the PTY again.
     var phoneSize: PhoneSize? {
         didSet {
             guard phoneSize != oldValue, !disposed else { return }

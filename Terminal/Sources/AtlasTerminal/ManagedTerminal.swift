@@ -82,10 +82,6 @@ public final class TerminalHostView: NSView {
     private var badgeHide: Task<Void, Never>?
     private var badgeGeneration = 0
     private let latestButton = NSButton()
-    /// Holds the emulator. It fills the host, except while a phone's size rules (PH15):
-    /// then it's that grid's own size, centred and scaled down to fit, never cut off.
-    /// (Its bounds do the scaling, as a scroll view's magnification does.)
-    private let stage = NSView()
     private let phoneNotice = TerminalPhoneNotice()
     private let startingNotice = TerminalStartingNotice()
     var onColumns: ((Int) -> Void)?
@@ -111,7 +107,6 @@ public final class TerminalHostView: NSView {
             presentation.useThisMac()
             window?.makeFirstResponder(presentation.terminalView)
         }
-        addSubview(stage)
         latestButton.isBordered = false
         latestButton.wantsLayer = true
         latestButton.layer?.cornerRadius = 11
@@ -158,12 +153,13 @@ public final class TerminalHostView: NSView {
 
     func install(_ value: TerminalPresentation) {
         presentation = value
-        stage.addSubview(value.terminalView)
+        addSubview(value.terminalView)
         // Above the emulator.
-        addSubview(phoneNotice)
         addSubview(startingNotice)
         addSubview(latestButton)
         addSubview(sizeBadge)
+        // Over all of it.
+        addSubview(phoneNotice)
         (value.terminalView as? AccessibleTerminalView)?.onFocusChange = { [weak self] focused in self?.showFocus(focused) }
         showFocus(value.terminalView.hasFocus)
         // A terminal shown here takes this host's size at once (no hold, also mid-resize),
@@ -187,6 +183,7 @@ public final class TerminalHostView: NSView {
         badgeHide?.cancel(); badgeHide = nil; badgeGeneration += 1; sizeBadge.isHidden = true
         (value.terminalView as? AccessibleTerminalView)?.onFocusChange = nil
         value.terminalView.removeFromSuperview()
+        value.terminalView.isHidden = false
         phoneNotice.removeFromSuperview()
         latestButton.removeFromSuperview(); sizeBadge.removeFromSuperview(); startingNotice.removeFromSuperview()
         presentation = nil
@@ -228,16 +225,10 @@ public final class TerminalHostView: NSView {
         presentation.applyRequestedFont()
         // The user opened the task here: this Mac is the device in use. Before the size is
         // chosen: AppKit drops a `needsLayout` set during layout (PH15's review).
-        if presentation.phoneSize != nil {
-            focusIfAsked(presentation)
-            if openedHere { presentation.useThisMac() }
-        }
+        if openedHere || pendingFocus != nil { presentation.useThisMac() }
         openedHere = false
-        if presentation.phoneSize != nil {
-            layoutPhoneSize(presentation)
-            return
-        }
-        if stage.frame != bounds || stage.bounds != bounds { stage.frame = bounds; stage.bounds = bounds }
+        // Under the notice the emulator keeps the phone's grid.
+        if presentation.phoneSize != nil { return }
         let view = presentation.terminalView
         // Zero-size intermediate hosts never resize the retained emulator or PTY.
         if view.frame.size != bounds.size {
@@ -256,13 +247,13 @@ public final class TerminalHostView: NSView {
     private func focusIfAsked(_ presentation: TerminalPresentation) {
         if let request = pendingFocus, window?.makeFirstResponder(presentation.terminalView) == true {
             consumedFocus = request; pendingFocus = nil
-            presentation.useThisMac()
         }
     }
 
     // MARK: A phone's size (PH15)
 
-    /// The phone took the terminal's size, changed it or gave it back.
+    /// The phone took the terminal's size, changed it or gave it back. While it has it, the
+    /// agent draws for a narrow screen, so a notice stands here in the terminal's place.
     func sharedSizeChanged() {
         settleTask?.cancel(); settleTask = nil; isHoldingSize = false
         badgeHide?.cancel(); badgeHide = nil; badgeGeneration += 1; sizeBadge.isHidden = true
@@ -274,30 +265,16 @@ public final class TerminalHostView: NSView {
 
     private func updatePhoneNotice() {
         let phone = presentation?.phoneSize
-        phoneNotice.isHidden = phone == nil
         if let phone { phoneNotice.phone = phone.name }
+        guard let terminal = presentation?.terminalView else { phoneNotice.isHidden = true; return }
+        // The keyboard goes with what's shown. Asked first: hiding a view takes it away.
+        let had = window?.firstResponder
+        phoneNotice.isHidden = phone == nil
+        terminal.isHidden = phone != nil
+        if phone != nil, had === terminal { window?.makeFirstResponder(phoneNotice) }
+        if phone == nil, had === phoneNotice { window?.makeFirstResponder(terminal) }
     }
 
-    /// The phone's grid, whole: under the notice, centred, at the user's font or smaller.
-    private func layoutPhoneSize(_ presentation: TerminalPresentation) {
-        let view = presentation.terminalView
-        let natural = view.frame.size
-        let height = min(TerminalPhoneNotice.height, bounds.height)
-        phoneNotice.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
-        let room = NSSize(width: bounds.width, height: max(1, bounds.height - height))
-        guard natural.width > 0, natural.height > 0 else { return }
-        let scale = min(1, room.width / natural.width, room.height / natural.height)
-        let size = NSSize(width: natural.width * scale, height: natural.height * scale)
-        let frame = NSRect(x: ((room.width - size.width) / 2).rounded(), y: room.height - size.height, width: size.width, height: size.height)
-        if stage.frame != frame { stage.frame = frame }
-        if stage.bounds != NSRect(origin: .zero, size: natural) { stage.bounds = NSRect(origin: .zero, size: natural) }
-        if view.frame.origin != .zero { view.setFrameOrigin(.zero) }
-        updateLatestButton()
-    }
-
-    /// Tests: how much smaller than the user's font the phone's grid is drawn.
-    var phoneScale: CGFloat { stage.bounds.width > 0 ? stage.frame.width / stage.bounds.width : 1 }
-    var phoneStageFrame: NSRect { stage.frame }
     var showsPhoneNotice: Bool { !phoneNotice.isHidden }
 
     /// Keeps the grid while the size changes; settles once it holds still.
@@ -361,6 +338,7 @@ public final class TerminalHostView: NSView {
     // MARK: Accessories
 
     private func layoutAccessories() {
+        phoneNotice.frame = bounds
         let notice = startingNotice.fittingSize
         let noticeWidth = min(notice.width, max(0, bounds.width - 32))
         startingNotice.frame = NSRect(x: (bounds.width - noticeWidth) / 2, y: (bounds.height - notice.height) / 2,

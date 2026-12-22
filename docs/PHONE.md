@@ -468,15 +468,17 @@ where the old link was dead and still looked alive.
 A task's PTY has one size, so with the task open on both devices the one you
 use last sets it, as tmux's `window-size latest` does (PH15;
 `TerminalSizeBook` in Core has the rules, `TerminalRegistry` keeps the book).
-The other device shows that grid whole, scaled down if it must be, and never
-cut off.
+The phone shows the Mac's grid whole, scaled down if it must be, and never cut
+off. The Mac shows no phone screen, which would be a narrow column in a wide
+pane: a notice stands in the terminal's place (`TerminalPhoneNotice`).
 
 - **The phone takes it** by opening the task, typing in it, turning the
   phone, or "Use iPhone Size" (`open`, `input`, `resize`). The Mac's view of
-  the task sends no size of its own, its emulator takes the phone's grid, and
-  a strip over it says "Sized for <phone>" with "Use This Mac's Size".
-- **The Mac takes it back** when you type or paste in its terminal, open the
-  task there (its row, the map, a notification), or press that button. The phone is told (`size`), draws the
+  the task sends no size of its own, its emulator takes the phone's grid out
+  of sight, and the notice says "Open on <phone>" with "Use on This Mac".
+- **The Mac takes it back** when you click the notice or press a key on it (the
+  key isn't sent: the agent's screen can't be seen), or open the
+  task there (its row, the map, a notification). The phone is told (`size`), draws the
   Mac's grid scaled to fit, and offers "Use iPhone Size".
 - **The mouse moving or scrolling** over a program that watches it isn't
   typing, on either device (`TerminalInput.isReport`).

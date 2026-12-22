@@ -1,45 +1,96 @@
 import AppKit
 
-/// PH15: the strip over a terminal that has a paired phone's size: whose it is, and a
-/// button that gives the terminal this Mac's size again (typing does too).
+/// PH15: in the terminal's place while a paired phone has its size: which phone, and a
+/// button that brings the terminal back to this Mac. A click anywhere or a key does too.
+/// That key isn't sent: the agent's screen can't be seen, and it could answer a question.
 @MainActor
 final class TerminalPhoneNotice: NSView {
-    static let height: CGFloat = 32
     var onUseThisMac: () -> Void = {}
     var phone = "" {
         didSet {
             guard phone != oldValue else { return }
-            label.stringValue = "Sized for \(phone)"
-            label.toolTip = "\(phone) has this task open. Type here, or use this Mac’s size, to fit it to this window again."
-            needsLayout = true
+            title.stringValue = "Open on \(phone)"
+            title.toolTip = title.stringValue
+            setAccessibilityLabel(title.stringValue)
         }
     }
-    private let label = NSTextField(labelWithString: "")
+    private let title = NSTextField(wrappingLabelWithString: "")
     private let button = NSButton()
+    private let icon = NSImageView()
+    private var cardWidth: NSLayoutConstraint?
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = TerminalPresentation.noonlight(0x211d18).cgColor
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = TerminalPresentation.noonlight(0xa89984)
-        label.lineBreakMode = .byTruncatingTail
+        clipsToBounds = true
+        layer?.backgroundColor = TerminalPresentation.backgroundColor.cgColor
+        icon.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 34, weight: .light))
+        icon.contentTintColor = TerminalPresentation.caretColor
+        icon.setAccessibilityElement(false)
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        title.textColor = TerminalPresentation.noonlight(0xebdbb2)
+        title.maximumNumberOfLines = 2
+        let detail = NSTextField(wrappingLabelWithString: "The agent keeps working.\nClick or press any key to continue here.")
+        detail.font = .systemFont(ofSize: 13)
+        detail.textColor = TerminalPresentation.noonlight(0xa89984)
+        for label in [title, detail] {
+            label.alignment = .center
+            label.isSelectable = false
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
         button.isBordered = false
-        button.attributedTitle = NSAttributedString(string: "Use This Mac’s Size", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: TerminalPresentation.caretColor])
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 6
+        button.layer?.backgroundColor = TerminalPresentation.caretColor.cgColor
+        button.attributedTitle = NSAttributedString(string: "Use on This Mac", attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: TerminalPresentation.caretTextColor])
         button.target = self
         button.action = #selector(useThisMac)
-        addSubview(label); addSubview(button)
+
+        let card = NSStackView(views: [icon, title, detail, button])
+        card.orientation = .vertical
+        card.alignment = .centerX
+        card.spacing = 8
+        card.setCustomSpacing(12, after: icon)
+        card.setCustomSpacing(18, after: detail)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(card)
+        let width = card.widthAnchor.constraint(equalToConstant: 300)
+        cardWidth = width
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: centerXAnchor), card.centerYAnchor.constraint(equalTo: centerYAnchor),
+            width,
+            button.widthAnchor.constraint(equalToConstant: button.fittingSize.width + 32), button.heightAnchor.constraint(equalToConstant: 30)
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        cardWidth?.constant = max(0, min(300, size.width - 32))
+        // In a short pane the words and the button matter more.
+        icon.isHidden = size.height < 200
+    }
+
     @objc private func useThisMac() { onUseThisMac() }
 
-    override func layout() {
-        super.layout()
-        let title = button.fittingSize, text = label.fittingSize
-        button.frame = NSRect(x: max(0, bounds.width - title.width - 12), y: (bounds.height - title.height) / 2,
-                              width: title.width, height: title.height).integral
-        label.frame = NSRect(x: 12, y: (bounds.height - text.height) / 2, width: max(0, button.frame.minX - 24), height: text.height).integral
+    override var acceptsFirstResponder: Bool { true }
+    override func mouseDown(with event: NSEvent) { useThisMac() }
+    /// Once the key is up again: held down, it would repeat into the terminal.
+    private var pressed = false
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command) { super.keyDown(with: event) } else { pressed = true }
+    }
+    override func keyUp(with event: NSEvent) {
+        if pressed { pressed = false; useThisMac() }
+    }
+    override func resignFirstResponder() -> Bool { pressed = false; return super.resignFirstResponder() }
+    /// The words are part of the notice, not something to click by themselves.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit.isDescendant(of: button) ? hit : self
     }
 }

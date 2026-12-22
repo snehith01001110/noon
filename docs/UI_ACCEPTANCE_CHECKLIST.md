@@ -1726,9 +1726,9 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   typing works, on the same screen.
 - [ ] Remove the phone in Settings while a task is open on it: the bar says it was
   removed, the list offers Pair Again, and it opens the pairing screen (PH18).
-- [ ] One task open on both (PH15; the user says it works, December 22): opening it on the phone, the Mac shows the
-  phone's screen whole under "Sized for <phone>", nothing cut off. Type on the
-  Mac: it fills its pane again, and the phone shows the Mac's screen whole,
+- [ ] One task open on both (PH15; the user says it works, December 22): opening it on the phone, the Mac shows
+  "Open on <phone>" in the terminal's place, with "Use on This Mac" (PH25). Click it, or
+  press a key (not sent to the agent): the terminal fills its pane again, and the phone shows the Mac's screen whole,
   small, with "Use iPhone Size". Type on the phone: its own size again. Leave
   the task on the phone: the Mac's size.
 - [ ] The live card follows what you do on the Mac (PN3): with the phone locked, one agent
@@ -1753,8 +1753,7 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   card changes without a sound.
 - [ ] Notifications after unpairing: none arrive.
 - [ ] Cellular with Wi-Fi off on the phone, nothing else installed: it
-  connects (its status line reads "Live, through the relay", or "Live" when
-  a direct path was found), opens a terminal and types.
+  connects (its status line reads "Live"), opens a terminal and types.
 - [ ] Wi-Fi to cellular mid-session (PH13): with a terminal open on the
   phone, walk out of the Wi-Fi's range or turn Wi-Fi off. Within about 30
   s it reads "Live" again (on its own, or after a reconnect that redraws

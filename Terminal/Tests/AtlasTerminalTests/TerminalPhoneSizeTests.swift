@@ -6,7 +6,7 @@ import Testing
 @testable import AtlasTerminal
 
 /// PH15: one PTY, shown on this Mac and on a paired phone: the device in use sets its
-/// size, and the other shows that grid whole.
+/// size. The Mac says so in the terminal's place, and the phone shows the Mac's grid whole.
 @Suite(.serialized)
 @MainActor
 struct TerminalPhoneSizeTests {
@@ -15,7 +15,7 @@ struct TerminalPhoneSizeTests {
         return TerminalGrid(columns: terminal.cols, rows: terminal.rows)
     }
 
-    @Test func aPhonesGridIsShownWholeAndGivenBackWhenItLeaves() async throws {
+    @Test func aPhonesGridIsTakenAndGivenBackWhenItLeaves() async throws {
         let transport = FixtureTransport()
         transport.append("hello")
         let registry = TerminalRegistry(); defer { registry.dispose() }
@@ -25,17 +25,13 @@ struct TerminalPhoneSizeTests {
         try await eventually { transport.sizes.count == 1 }
         let mac = grid(value)
         #expect(registry.phoneSize(sessionID: "a") == nil)
-        // A tall phone: more rows than fit here, so the whole grid is drawn smaller.
         for phone in [TerminalGrid(columns: 55, rows: 60), TerminalGrid(columns: 41, rows: 12), TerminalGrid(columns: 173, rows: 20)] {
             registry.phoneUses(sessionID: "a", connection: 1, phone: "p1", name: "Ada’s iPhone", grid: phone)
             host.layoutSubtreeIfNeeded()
             #expect(grid(value) == phone, "the emulator has the grid the agent draws for: \(grid(value)), not \(phone)")
             #expect(registry.phoneSize(sessionID: "a")?.grid == phone && registry.phoneSize(sessionID: "a")?.connection == 1)
-            #expect(host.bounds.insetBy(dx: -1, dy: -1).contains(host.phoneStageFrame), "nothing is cut off: \(host.phoneStageFrame) in \(host.bounds)")
-            #expect(host.phoneScale <= 1)
-            #expect(host.showsPhoneNotice)
+            #expect(host.showsPhoneNotice && value.terminalView.isHidden, "no narrow screen in a wide pane")
         }
-        #expect(host.phoneScale < 1)
         // This Mac's window changing size sends nothing while the phone's size rules.
         window.setContentSize(NSSize(width: 420, height: 400)); host.layoutSubtreeIfNeeded()
         value.requestVisibleResize()
@@ -46,7 +42,7 @@ struct TerminalPhoneSizeTests {
         host.layoutSubtreeIfNeeded()
         try await eventually { transport.sizes.count == 2 }
         #expect(grid(value) == mac && transport.sizes[1] == (mac.columns, mac.rows))
-        #expect(!host.showsPhoneNotice && value.terminalView.frame == host.bounds && host.phoneScale == 1)
+        #expect(!host.showsPhoneNotice && !value.terminalView.isHidden && value.terminalView.frame == host.bounds)
         #expect(registry.phoneSize(sessionID: "a") == nil)
     }
 
@@ -97,11 +93,77 @@ struct TerminalPhoneSizeTests {
         // So does asking for the task on screen (a notification, Show Terminal), with only
         // the window's own layout passes (the review's stuck view).
         registry.phoneUses(sessionID: "a", connection: 1, phone: "p1", name: "iPhone", grid: phone)
-        try await eventually { host.phoneScale < 1 }
+        try await eventually { host.showsPhoneNotice }
         let sent = transport.sizes.count
         host.requestFocus(7)
         try await eventually { transport.sizes.count > sent }
-        #expect(value.phoneSize == nil && grid(value) == mac && host.phoneScale == 1 && !host.showsPhoneNotice)
+        #expect(value.phoneSize == nil && grid(value) == mac && !host.showsPhoneNotice && window.firstResponder === value.terminalView)
+    }
+
+    /// The agent's screen can't be seen, so what brings it back doesn't reach the agent.
+    @Test func aKeyOrAClickOnTheNoticeBringsTheTerminalBackAndIsntSent() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 1 }
+        let mac = grid(value)
+        func key(_ type: NSEvent.EventType, repeats: Bool = false) throws {
+            window.sendEvent(try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: "1", charactersIgnoringModifiers: "1", isARepeat: repeats, keyCode: 18)))
+        }
+        func phoneTakesIt() {
+            registry.phoneUses(sessionID: "a", connection: 1, phone: "p1", name: "Ada’s iPhone", grid: TerminalGrid(columns: 50, rows: 40))
+            host.layoutSubtreeIfNeeded()
+        }
+        window.makeFirstResponder(value.terminalView)
+        phoneTakesIt()
+        #expect(window.firstResponder is TerminalPhoneNotice, "the hidden terminal doesn't keep the keyboard")
+        // A key let go that went down before the phone took it.
+        try key(.keyUp)
+        #expect(value.phoneSize != nil)
+        try key(.keyDown); try key(.keyDown, repeats: true)
+        #expect(value.phoneSize != nil)
+        try key(.keyUp)
+        host.layoutSubtreeIfNeeded()
+        #expect(value.phoneSize == nil && grid(value) == mac && window.firstResponder === value.terminalView)
+        // Not typing here when the phone takes it: the keyboard stays where it was.
+        window.makeFirstResponder(nil)
+        phoneTakesIt()
+        #expect(!(window.firstResponder is TerminalPhoneNotice))
+        let middle = NSPoint(x: host.bounds.midX, y: host.bounds.midY + 20)
+        let hit = try #require(host.hitTest(middle))
+        #expect(hit is TerminalPhoneNotice)
+        hit.mouseDown(with: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: middle, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        #expect(value.phoneSize == nil && window.firstResponder === value.terminalView && !value.terminalView.isHidden)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(transport.inputs.isEmpty)
+        // One shown in another host, or none, isn't left hidden.
+        phoneTakesIt()
+        host.detach()
+        #expect(!value.terminalView.isHidden)
+    }
+
+    /// Drawn off screen into NOON_TERMINAL_RENDERS, when that's set.
+    @Test func theNoticeFitsItsPane() throws {
+        for (name, size) in [("wide", NSSize(width: 900, height: 560)), ("narrow", NSSize(width: 280, height: 300)), ("short", NSSize(width: 640, height: 150))] {
+            let notice = TerminalPhoneNotice()
+            notice.phone = name == "narrow" ? "Someone’s very long iPhone Air name" : "Ada’s iPhone"
+            notice.appearance = NSAppearance(named: .darkAqua)
+            let pane = NSView(frame: NSRect(origin: .zero, size: size))
+            pane.addSubview(notice)
+            notice.frame = pane.bounds
+            notice.layoutSubtreeIfNeeded()
+            let card = try #require(notice.subviews.first)
+            #expect(notice.bounds.contains(card.frame), "\(name): \(card.frame)")
+            guard let folder = ProcessInfo.processInfo.environment["NOON_TERMINAL_RENDERS"] else { continue }
+            let rep = try #require(notice.bitmapImageRepForCachingDisplay(in: notice.bounds))
+            notice.cacheDisplay(in: notice.bounds, to: rep)
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder).appendingPathComponent("notice-\(name).png"))
+        }
     }
 
     @Test func aSizeThatChangedWhileTheWindowWasHiddenShowsWhenItsBack() async throws {
@@ -116,13 +178,12 @@ struct TerminalPhoneSizeTests {
         registry.phoneUses(sessionID: "a", connection: 1, phone: "p1", name: "iPhone", grid: phone)
         try await Task.sleep(for: .milliseconds(100))
         window.orderFront(nil)
-        try await eventually { host.phoneScale < 1 }
-        #expect(host.bounds.insetBy(dx: -1, dy: -1).contains(host.phoneStageFrame) && host.showsPhoneNotice)
+        try await eventually { host.showsPhoneNotice }
         window.orderOut(nil)
         registry.phoneLeft(sessionID: "a", connection: 1)
         try await Task.sleep(for: .milliseconds(100))
         window.orderFront(nil)
-        try await eventually { host.phoneScale == 1 && value.terminalView.frame == host.bounds }
+        try await eventually { value.terminalView.frame == host.bounds }
         #expect(grid(value) == mac && !host.showsPhoneNotice)
     }
 

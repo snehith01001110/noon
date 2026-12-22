@@ -130,7 +130,7 @@ struct StatusLine: View {
     }
     private var text: String {
         switch client.status {
-        case .connected: client.route == .relay ? "Live, through the relay" : "Live"
+        case .connected: "Live"
         case .connecting: "Connecting…"
         case let .offline(reason): reason.isEmpty ? "Not connected" : reason
         case let .needsPairing(reason): reason
