@@ -14,8 +14,12 @@ first eight characters of their ids.
 
 ## Status
 
-Nothing is started. MG1–MG8, MG11, MG12 and MG13 need no answer from the
-user. MG9, MG10 and the default in MG12 each wait for one (below).
+Started December 22, 2026, in the order below; each ticket lands by itself.
+Nothing waits for the user: they answered MG9, MG10 and MG12 (below).
+
+| Ticket | State |
+| --- | --- |
+| MG1 | On `main` (December 22) |
 
 ## What was seen
 
@@ -112,18 +116,17 @@ size limits (brief 600 characters, prompt 400, note 240) and the hook's time
 limit (`hook_limit.rs`). No ticket changes a hook definition, which would
 cost a new trust prompt in Codex.
 
-## Waiting on the user
+## The user's answers (December 22, 2026)
 
-- **MG9:** may a task be told the first line of another task's instruction?
-  Recommended: yes. PARALLEL_SPRINT.md left this question open.
-- **MG10:** may Noon record and show the messages agents already send each
-  other? Recommended: yes, and build no channel of its own. It changes the
-  rule "agents never message each other" (WORKTABLE.md, "Decisions that
-  hold") to "Noon doesn't carry messages between agents".
-- **MG12's default:** may Noon free merged, clean workspaces without being
-  set to? Recommended: yes, after 3 days, and at once when a new task would
-  hit the limit. It changes the November 14 decision (off until the user
-  chooses the days).
+- **MG9:** yes, a task may be told the first line of another task's
+  instruction, in the brief and `noon_status`.
+- **MG10:** yes, Noon may record and show that agents messaged each other
+  (sender, recipient and time, never the text). The rule becomes "Noon doesn't
+  carry messages between agents".
+- **MG12's default:** yes, merged, clean workspaces are freed after 3 days
+  when the user chose nothing, and at once when a new task would hit the
+  limit. A stored "never" stays never; days chosen by hand hold at the limit
+  too.
 
 ---
 
@@ -312,7 +315,7 @@ uncommitted edits included, without entering its workspace.
   4 MB patch; a file deleted meanwhile; a link out of the workspace; an
   ignored `.env` is refused.
 
-## MG9: each task's goal *(waits for the user)*
+## MG9: each task's goal
 
 **Result:** the brief and `noon_status` say what each running task was asked to
 do, not only what it is called.
@@ -328,7 +331,7 @@ do, not only what it is called.
 - **Checks:** both providers, a renamed task, an instruction of one word or
   beginning with a line break, PA8's cases, the brief's limit with three tasks.
 
-## MG10: messages between agents are visible *(waits for the user)*
+## MG10: messages between agents are visible
 
 **Result:** when an agent messages another task's agent with its own tool, both
 tasks show that it happened.
@@ -382,12 +385,12 @@ don't fill the limit.
 - Never a folder Git tracks, never `.env` or another file that could hold a
   secret, and never the project's own folder shared for writing.
 
-**MG12b, freeing** *(the default waits for the user)*
+**MG12b, freeing**
 - **What exists:** `auto_free.rs` frees merged workspaces under PL13's rules
   once the user picks 1, 3 or 7 days (`auto_free_days`). Starting a task at the
   20-worktree limit fails.
-- **How:** with no answer needed: at the limit, the error offers the
-  workspaces that can be freed. With a yes: unset means 3 days (a stored
+- **How:** at the limit, the error offers the
+  workspaces that can be freed. Unset means 3 days (a stored
   "never" stays never), and a start at the limit first frees the oldest
   workspace that already passes every rule, and says which.
   - The proof doesn't change: merged, clean, nothing ignored that Noon doesn't
