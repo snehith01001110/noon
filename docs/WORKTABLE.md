@@ -36,6 +36,25 @@ below pass. No readiness percentage or date.
 - **The phone reliability sprint is under way**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
   word, December 22: "execute this sprint"). On `main`:
+  - **PH16 and PH18, versions needn't match and the phone tells the truth**
+    (`493650ec`, repairs `4c4c178f`, and the commit before this entry): the
+    two apps name what they can do (`features`; the version stays 2, so each
+    works with the other's 0.6.0); a terminal whose computer is away says so and
+    comes back instead of "ended"; typing is confirmed, or said to be lost or
+    unsure; a phone no longer paired stops dialling and offers Pair Again;
+    Settings says why the gateway can't run. Rules: PHONE.md.
+    - Checks exit 0: Core `--filter Phone` (113, 11 skipped),
+      `test_phone_link.sh`, `--interruptions` (before the repairs),
+      `test_phone_versions.sh` (new, in `verify.sh app`: 0.6.0's phone and
+      gateway with today's Mac, and the reverse), `test_phone_terminal.sh`,
+      noon-link's cargo test, clippy and fmt, Terminal's tests, `verify.sh
+      static`, a private Debug build, the iPhone simulator build
+      (`build/PH18/`).
+    - One fresh review: four majors (a Mac's only phone, removed, dialled for
+      ever; a size set too early never applied; typing answered late told as
+      lost; an ended task on a slow computer without its history), repaired
+      and confirmed, with its minors. Not checked: a real iPhone, a real 0.6.0
+      app window. Opus 5.6 (untagged).
   - **PH17, a pairing is never lost** (`a6d38b7d`, repairs `e78c01e5`,
     `b732ded1`): the Mac never saves over a list of phones it couldn't read
     (it says so, tries again, and sets a damaged file aside); the phone tells
@@ -1021,8 +1040,8 @@ launching it).
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
    findings, the main ones reproduced; `build/PhoneReview/`), then "execute
-   this sprint" (December 22). PH17 is done; PH16 and PH18 are being built
-   together, then PH19–PH24 in order.
+   this sprint" (December 22). Stage 1 (PH16–PH18) is done; PH19 (slow
+   networks) is being built, then PH20–PH24 in order.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
