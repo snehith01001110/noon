@@ -21,6 +21,8 @@ mod contested_tests;
 #[cfg(test)]
 mod copies_tests;
 #[cfg(test)]
+mod goals_tests;
+#[cfg(test)]
 mod merges_tests;
 #[cfg(test)]
 mod names_tests;

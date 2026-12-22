@@ -786,6 +786,7 @@ fn task(session: &str, _was: &str, provider: &str, title: &str) -> TaskRef {
 fn other(t: TaskRef, files: usize, system: &str, live: bool, edit_at: Option<i64>) -> OtherTask {
     OtherTask {
         task: t,
+        goal: None,
         state: if live { "working" } else { "ended" },
         files: FileCounts {
             added: 0,

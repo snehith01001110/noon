@@ -366,6 +366,12 @@ moments, and nothing otherwise:
   When it changes after an agent heard the old one (`told.json` keeps the
   name last used), the next mention with room for it reads “new” (earlier “old”),
   once (MG5). A copy of a task goes by its task's name.
+  **What a task was asked (MG9)** is the first line of the instruction it
+  was started with, at most 120 characters, cleaned as a name is and quoted
+  (“login” (Codex), asked “Fix the login redirect”), when its name isn't that
+  line. The brief tells as many as leave its other sentences in, `noon_status`
+  the same (`detail: "full"` for the rest). Nothing is summarised, and later
+  prompts aren't read.
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook

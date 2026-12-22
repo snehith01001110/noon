@@ -1411,7 +1411,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   start and a note when it reads the file the first changed ("Noon: “<its name>” (Codex)
   … modified <the file> just now"); asked "which other tasks work here?", an
   agent calls `noon_status` with no permission dialog and names the other
-  task. Noon → Settings… → General → "Let agents see other tasks" off: a new
+  task (a renamed one also by what you asked it, MG9); asked what the other task
+  changed in the file, it calls `noon_file` with `diff` and shows it, uncommitted
+  edits included (MG8). Noon → Settings… → General → "Let agents see other tasks" off: a new
   task has no noon tools and still gets the notes. The agent's card and the
   task's Coordination popover list "Recently, Noon and the agent" (the
   newest five: "Told the agent: …", "Asked Noon about session.rs"), and the

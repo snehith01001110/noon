@@ -1022,13 +1022,15 @@ and what it says when a map is partial.
   and policies. Review their approval requests before granting access.
 - **What Noon tells your agents:** when several tasks work on one project,
   Noon tells each agent about the others, from what it observes: when the
-  agent starts, which other tasks run (the name each goes by in Noon, its agent kind,
-  where it changed files); at a prompt, what
+  agent starts, which other tasks run (the name each goes by in Noon, the first line
+  of what you asked it, its agent kind, where it changed files); at a prompt, what
   changed since; and when it reads or is about to edit a file another task
   changed, or runs a script that names one, a one-line note saying who and when, and whether a merge is
   predicted to conflict there. Agents never message each other. Each note shows in the task's activity.
+  Don't put a password or key on the first line of a task's instructions: up to 120
+  characters of that line reach the project's other agents, and their providers.
   Agents can also ask Noon (three read-only tools: who works where, one
-  file's story, where a name lives). To start tasks without those tools,
+  file's story and what others changed in it, where a name lives). To start tasks without those tools,
   turn off Noon → Settings… → General → "Let agents see other tasks"; the
   notes are given either way. What Noon told an agent, and what it asked,
   shows on its card on the map and in the task's Coordination popover

@@ -120,8 +120,37 @@ fn fit(sentences: impl IntoIterator<Item = String>, limit: usize) -> String {
 
 /// The brief: the other live tasks (three at most), what this task shares
 /// with them, and, when Noon's tools are declared, how to ask. `None` when
-/// no other task runs.
+/// no other task runs. MG9: what each was asked is told of as many of them as
+/// leaves every other sentence in.
 pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<String> {
+    let goals = others.tasks.iter().filter(|t| t.live);
+    let goals = goals.take(BRIEF_TASKS).filter(|t| t.goal.is_some()).count();
+    (1..=goals)
+        .rev()
+        .filter_map(|goals| brief_with(others, shared, tools, now, goals))
+        .map(|sentences| sentences.join(" "))
+        .find(|brief| brief.chars().count() <= BRIEF_CHARS)
+        .or_else(|| Some(fit(brief_with(others, shared, tools, now, 0)?, BRIEF_CHARS)))
+}
+
+/// `who`, and what it was asked while `goals` lasts.
+fn who_asked(task: &super::facts::OtherTask, goals: &mut usize) -> String {
+    match &task.goal {
+        Some(goal) if *goals > 0 => {
+            *goals -= 1;
+            format!("{}, asked {goal}", who(&task.task))
+        }
+        _ => who(&task.task),
+    }
+}
+
+fn brief_with(
+    others: &Others,
+    shared: &Shared,
+    tools: bool,
+    now: i64,
+    mut goals: usize,
+) -> Option<Vec<String>> {
     let live: Vec<_> = others.tasks.iter().filter(|t| t.live).collect();
     if live.is_empty() {
         return None;
@@ -138,32 +167,27 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
     )];
     for task in live.iter().take(BRIEF_TASKS) {
         let files = task.files.added + task.files.modified + task.files.deleted;
+        let named = who_asked(task, &mut goals);
         let mut sentence = if files == 0 {
             // AF1: "no changes" isn't an all-clear: say it still works, and where.
             match &task.last_touch {
                 Some(touch) => format!(
-                    "{}: no changes listed yet, still {} (last {} {} {})",
-                    who(&task.task),
+                    "{named}: no changes listed yet, still {} (last {} {} {})",
                     task.state,
                     did(&touch.kind),
                     touch.path,
                     ago(now, touch.at)
                 ),
-                None => format!(
-                    "{}: no changes listed yet, still {}",
-                    who(&task.task),
-                    task.state
-                ),
+                None => format!("{named}: no changes listed yet, still {}", task.state),
             }
         } else {
             match task.systems.first() {
                 Some(system) => format!(
-                    "{}: {} in {}",
-                    who(&task.task),
+                    "{named}: {} in {}",
                     plural(files, "file", "files"),
                     system.name
                 ),
-                None => format!("{}: {}", who(&task.task), plural(files, "file", "files")),
+                None => format!("{named}: {}", plural(files, "file", "files")),
             }
         };
         if let Some(touch) = task
@@ -198,7 +222,7 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
             "Ask noon_status, noon_file or noon_find before editing files others changed.".into(),
         );
     }
-    Some(fit(sentences, BRIEF_CHARS))
+    Some(sentences)
 }
 
 /// One sentence per change since the agent was last told; `None` when
@@ -548,6 +572,39 @@ pub fn status(
     full: bool,
     now: i64,
 ) -> String {
+    let (limit, more) = if full {
+        (STATUS_FULL, "the rest was cut")
+    } else {
+        (STATUS_CONCISE, "ask with detail: \"full\"")
+    };
+    // MG9: what as many tasks were asked as leaves every other line in.
+    let told = |t: &&super::facts::OtherTask| (t.live || full) && t.goal.is_some();
+    let goals = others.tasks.iter().filter(told).count();
+    for n in (1..=goals).rev() {
+        let (mut lines, footer) = status_with(own, others, shared, full, now, n);
+        if n < goals {
+            lines.push(format!(
+                "What {} more were asked didn't fit; {more}.",
+                goals - n
+            ));
+        }
+        let size: usize = lines.iter().map(|l| l.chars().count() + 1).sum();
+        if size + footer.chars().count() <= limit {
+            return lines_within(lines, footer, limit, more);
+        }
+    }
+    let (lines, footer) = status_with(own, others, shared, full, now, 0);
+    lines_within(lines, footer, limit, more)
+}
+
+fn status_with(
+    own: &Own,
+    others: &Others,
+    shared: &Shared,
+    full: bool,
+    now: i64,
+    mut goals: usize,
+) -> (Vec<String>, String) {
     let mut lines = Vec::new();
     let mut mine = format!("Your task: {}", counts(&own.files));
     if !own.systems.is_empty() {
@@ -576,7 +633,7 @@ pub fn status(
     for task in others.tasks.iter().filter(|t| t.live || full) {
         let mut line = format!(
             "- {} [{}]: {}",
-            who(&task.task),
+            who_asked(task, &mut goals),
             task.state,
             counts(&task.files)
         );
@@ -647,12 +704,7 @@ pub fn status(
         .as_deref()
         .or(others.behind.as_deref())
         .or(shared.behind.as_deref());
-    let footer = footer(now, as_of, behind);
-    if full {
-        lines_within(lines, footer, STATUS_FULL, "the rest was cut")
-    } else {
-        lines_within(lines, footer, STATUS_CONCISE, "ask with detail: \"full\"")
-    }
+    (lines, footer(now, as_of, behind))
 }
 
 /// A touch's kind as a past verb.
