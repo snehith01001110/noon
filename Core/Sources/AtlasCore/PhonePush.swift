@@ -24,9 +24,14 @@ public struct PhonePushRegistration: Codable, Equatable, Sendable {
     public var card: String?
     /// When that card began (seconds since 1970): iOS ends one after 8 hours.
     public var since: Int?
+    /// PN4: which installation of the app this is; another after each update, with which iOS
+    /// takes the card away. Nil after the user swiped the card away, or from an older app.
+    public var install: String?
 
-    public init(key: Data, sandbox: Bool, alert: String? = nil, start: String? = nil, card: String? = nil, since: Int? = nil) {
+    public init(key: Data, sandbox: Bool, alert: String? = nil, start: String? = nil, card: String? = nil, since: Int? = nil,
+                install: String? = nil) {
         self.key = key; self.sandbox = sandbox; self.alert = alert; self.start = start; self.card = card; self.since = since
+        self.install = install
     }
 
     /// Nothing to send: the phone turned both off.

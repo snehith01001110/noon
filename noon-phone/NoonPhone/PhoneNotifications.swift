@@ -147,8 +147,12 @@ final class PhoneNotifications {
         let cards = card && cardsAllowed
         return PhonePushRegistration(key: key, sandbox: sandbox, alert: alerts && permission != .denied ? alertToken : nil,
                                      start: cards ? startToken : nil, card: cards ? cardToken : nil,
-                                     since: cards && cardToken != nil ? cardID.flatMap { since[$0] } : nil)
+                                     since: cards && cardToken != nil ? cardID.flatMap { since[$0] } : nil,
+                                     install: swipedAway ? nil : Self.install)
     }
+
+    /// iOS puts the app in a folder of another name with each installation and update.
+    private static let install = Bundle.main.bundleURL.deletingLastPathComponent().lastPathComponent
 
     private func changed() {
         client.setPush(registration())

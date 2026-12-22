@@ -177,7 +177,7 @@ public enum PhoneMessage: Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
-        case key, sandbox, alert, start, card, since, features, n, problem, unsure, seq, plus, redraw, fresh, spare
+        case key, sandbox, alert, start, card, since, install, features, n, problem, unsure, seq, plus, redraw, fresh, spare
     }
 
     public func encoded() -> Data {
@@ -238,6 +238,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .push(wanted):
             object = ["type": "push", "key": wanted.key.base64EncodedString(), "sandbox": wanted.sandbox]
             object["alert"] = wanted.alert; object["start"] = wanted.start; object["card"] = wanted.card; object["since"] = wanted.since
+            object["install"] = wanted.install
         case .pushHeard: object = ["type": "push_heard"]
         }
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -304,7 +305,8 @@ public enum PhoneMessage: Equatable, Sendable {
         case "push":
             guard let key = bytes(.key) else { return nil }
             let wanted = PhonePushRegistration(key: key, sandbox: bool(.sandbox) ?? false, alert: string(.alert),
-                                               start: string(.start), card: string(.card), since: int(.since))
+                                               start: string(.start), card: string(.card), since: int(.since),
+                                               install: string(.install).flatMap { $0.utf8.count <= 64 ? $0 : nil })
             return wanted.isValid ? .push(wanted) : nil
         case "push_heard": return .pushHeard
         case "bye": return string(.reason).flatMap(PhoneByeReason.init(rawValue:)).map { .bye(reason: $0) }

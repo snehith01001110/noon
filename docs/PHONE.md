@@ -350,7 +350,7 @@ that can't be read costs that row, not the list.
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
 | phone | `close` | `id` | Leaves the terminal, and gives up its size. |
 | phone | `relay_heard` | `url`, optional `spare` | PH8, PH23: the relays the phone kept from `relay` and dials from now on. Until it answers, the Mac also stays where the phone can find it. (Noon 0.6.0's phone names no `spare`.) |
-| phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card`, `since` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
+| phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card`, `since`, `install` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
 | phone | `ping` | | Every 10 s, and to ask whether the link still works (PH20): a Mac that names `pong` answers with its own `ping` at once. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac`, optional `features` | The phone is paired and greeted. |
@@ -580,7 +580,9 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   most every 5 s; and it's sent at least every 10 minutes
   (past 20 the phone says "Not updated lately"). It ends 10 minutes after every
   agent is done (or the last news), and a new one replaces it after Apple's limit of 8 hours. Swiped
-  away, it doesn't return until the agents were all done and work again.
+  away, it doesn't return until the agents were all done and work again. iOS also takes it
+  away with an update of the app: `install` then names another installation (left out once
+  the user swiped the card away), and the Mac starts a new one (PN4).
 - **Kept on the Mac** in `phone-push-v1.json` (0600, in the data folder): the key
   and tokens of each phone, forgotten with Remove, when both are turned off, and
   token by token as Apple says one is dead. Unpairing on the phone asks the Mac to

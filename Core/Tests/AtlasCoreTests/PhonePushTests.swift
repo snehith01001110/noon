@@ -83,7 +83,7 @@ final class PhonePushFormatTests: XCTestCase {
     }
 
     func testThePhonesMessageIsAdditiveAndChecked() {
-        let wanted = PhonePushRegistration(key: key, sandbox: true, alert: alertToken, start: nil, card: cardToken, since: 1_800_000_000)
+        let wanted = PhonePushRegistration(key: key, sandbox: true, alert: alertToken, start: nil, card: cardToken, since: 1_800_000_000, install: "A-1")
         let line = PhoneMessage.push(wanted).encoded().dropLast()
         XCTAssertEqual(PhoneMessage.decode(Data(line)), .push(wanted))
         XCTAssertEqual(PhoneMessage.decode(Data(PhoneMessage.pushHeard.encoded().dropLast())), .pushHeard)
@@ -510,6 +510,33 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         service.look(look([session()], [task()]), now: at(4))
         try await until { sender.sent.count == 2 }
         XCTAssertNotNil(PhonePushSeal.open(PhoneCard.self, from: sender.sent[1].sealed, key: fresh, for: .card))
+    }
+
+    /// PN4: iOS takes the card away with an update of the app. Another starts, by itself,
+    /// unless the user had swiped the card away.
+    func testAnUpdateOfTheAppBringsTheCardBack() async throws {
+        for (install, expected) in [("two", ["update", "start"]), ("one", ["update"]), (nil, ["update"])] as [(String?, [String])] {
+            let data = folder.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+            let sender = StandInSender()
+            var service = PhonePushService(folder: data, sender: sender)
+            service.register("p1", .init(key: key, sandbox: false, start: startToken, card: cardToken, install: "one"), now: at(0))
+            service.look(look([session()], [task()]), now: at(0))
+            try await until { sender.sent.count == 1 }
+            // The Mac's Noon may have been restarted since.
+            service = PhonePushService(folder: data, sender: sender)
+            service.look(look([session()], [task()]), now: at(10))
+            try await until { sender.sent.count == 2 }
+            let gone = PhonePushRegistration(key: key, sandbox: false, start: startToken, install: install)
+            service.register("p1", gone, now: at(100))
+            service.look(look([session()], [task()]), now: at(110))
+            // Its token isn't there yet, and the app says the same again: no second one.
+            try await Task.sleep(for: .milliseconds(20))
+            service.register("p1", gone, now: at(111))
+            service.look(look([session()], [task()]), now: at(140))
+            try await Task.sleep(for: .milliseconds(20))
+            XCTAssertEqual(sender.sent.dropFirst().map(\.kind.rawValue), expected, install ?? "swiped away")
+        }
     }
 
     func testADeadTokenIsForgottenAndAnUnreachableServerIsSaid() async throws {

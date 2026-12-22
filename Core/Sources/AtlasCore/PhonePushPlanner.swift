@@ -116,6 +116,14 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         }
     }
 
+    /// The app was updated, and iOS took the card with the old one: the user didn't swipe it
+    /// away, so there may be another. Not one the Mac just started, which this app is
+    /// launched to answer for.
+    mutating func updated() {
+        guard began == nil, !pending else { return }
+        started = false; notBefore = nil
+    }
+
     private mutating func none() { began = nil; started = false; pending = false; sent = nil }
 
     /// Whether the card tells the user the news, so that no ordinary alert does: there is one

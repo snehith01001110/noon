@@ -134,10 +134,11 @@ public struct PhonePushClient: PhonePushSending {
     public func register(_ phoneID: String, _ registration: PhonePushRegistration, now: Date = Date()) {
         if registration.isEmpty { phones[phoneID] = nil; calls[phoneID] = nil } else {
             var phone = phones[phoneID] ?? Phone(registration: registration)
-            let before = phones[phoneID]?.registration.card
+            let before = phones[phoneID]?.registration.card, installed = phones[phoneID]?.registration.install
             if phone.registration.key != registration.key { phone.plan.rekeyed() }
             phone.registration = registration
             phone.plan.registered(card: registration.card, before: before, since: registration.since, now: now)
+            if registration.card == nil, let install = registration.install, install != installed { phone.plan.updated() }
             phones[phoneID] = phone
             if !phone.plan.pending { calls[phoneID]?.removeAll(where: \.unanswered) }
             if registration.card != before { settled[phoneID] = now.addingTimeInterval(Self.settling) }
