@@ -898,10 +898,10 @@ tab offers **Free This Workspace…**, which opens the same window on that task.
   (files Git ignores don't come back) so you can clean it up again, or, if
   its folder is already gone, removes its Git registration and merged branch.
 - **A project has room for 20 workspaces.** Finished tasks keep theirs until
-  you free them, and other Git worktrees of the project count too. When a new
-  task can't start for this reason, its panel says so and offers **Open
-  Workspace Cleanup**: free finished workspaces there, then start the task
-  again.
+  you or Noon frees them (**Freed by themselves**, above),
+  and other Git worktrees of the project count too. When a new task can't start
+  for this reason, its panel says so and offers **Open Workspace Cleanup**: free
+  finished workspaces there, then start the task again.
 
 ## The systems map
 
