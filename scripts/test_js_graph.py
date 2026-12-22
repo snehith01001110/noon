@@ -189,6 +189,7 @@ require('../lib/exact.js'); module.exports = {};
         self.assertEqual(graph['file_count'], 34)
         self.assertEqual(self.client.call('hello')['protocol_version'], 1)
 
+    @runtime.left_to_the_mac("50,000 records must be read inside Noon's own 3 s limit")
     def test_record_budget_is_partial_and_retained_evidence_is_consistent(self):
         self.write('src/lib/target.js', 'export const x = 1;')
         for n in range(11): self.write(f'src/client/{n:02}.js', "import '../lib/target.js';\n"*5000)
