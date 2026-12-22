@@ -38,7 +38,7 @@ It refuses to run where managed settings could override that: the
    repository and from the user's folder (`agent_skill_probe.py`).
 7. PN3: in its own terminal interface, an approval answered with a number,
    Return, "No" or Esc, and two asked at once, reads in Noon as it is within a
-   second and a half (`agent_answer_probe.py`; about 15 seconds).
+   second and a half, and so does an interrupted turn with a prompt queued (`agent_answer_probe.py`; about 15 seconds).
 
 What print mode leaves out, and only the real-agent tier (`verify.sh agents`,
 AG-R1, on the user's account) covers: the interactive terminal the app runs,
@@ -351,13 +351,14 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
             answered = agent_answer_probe.answers(options.claude, tests, folder)
     finally:
         tests.tearDown()
-    soon = lambda case, answer: [state for at, state in answered[case].get('said', [[]] * 2)[answer] if at < 1.5][-1:]
+    soon = lambda case, answer: [state for at, state in answered[case].get('said', [[]] * 4)[answer] if at < 1.5][-1:]
     ran = {case: answered[case].get('ran') for case in answered}
     check([soon(c, 0) for c in ('number', 'return', 'refuse', 'esc')] == [['working'], ['working'], ['ready'], ['ready']]
           and [ran[c] for c in ('number', 'return', 'refuse', 'esc')] == [1, 1, 0, 0],
           'an approval is answered when its key is pressed (PN3)', json.dumps(answered))
     check(soon('two', 0) == ['approval'] and soon('two', 1) in (['working'], ['review']),
           'of two approvals asked at once, each answer settles one (PN3)', json.dumps(answered['two']))
+    check(soon('queued', 3) == ['working'], 'interrupted with a prompt queued, it goes on with that (PN3)', json.dumps(answered['queued']))
     # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
     # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe

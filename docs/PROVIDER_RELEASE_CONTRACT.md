@@ -148,7 +148,10 @@ that answers the dialog in the task's terminal (on the Mac or the phone) settles
 approval asked first: Return, 1–9, Esc or Ctrl-C, and Codex's letters `y a p d n`.
 Pastes, arrows, clicks and new lines in a text don't. A question is settled by its own hook, or by
 leaving it. A refusal and an interrupted turn read "ready", from Claude Code's
-Interrupt (before 2.1.335, from its idle notice a minute later) or Codex's.
+Interrupt (before 2.1.335, from its idle notice a minute later) or Codex's; with a prompt
+queued, Claude Code goes on with that, so it stays "working". An agent still running in the background
+after an interrupt shows with its next tool. When a hook says that another request
+went on than the one a key settled (two asked at the same moment), Claude Code's is put back.
 Known limit: Noon goes by the key and doesn't read the dialog, so one
 pressed for something else while it's open (a number to move through a dialog's own
 text field, say) clears "Needs approval" early; the dialog stays in the terminal.

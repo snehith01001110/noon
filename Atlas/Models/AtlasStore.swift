@@ -377,11 +377,14 @@ final class AtlasStore: ObservableObject, TickPublishing {
               liveSessions.contains(where: { $0.id == id && $0.attention && !$0.isArchived }),
               !connection.acknowledgements.isPending(id), connection.acknowledgeRetryAt[id].map({ $0 <= Date() }) ?? true else { return }
         guard seenOnMac.canHaveSeen(id, idle: MacUse.idle, now: Date()) else {
+            // Someone reading it needs no banner about it, nor a badge.
+            if MacUse.recent { notifications.clear(sessionID: id) }
             guard !seenAgain else { return }
             seenAgain = true
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))
                 self?.seenAgain = false
+                self?.updateDockBadge()
                 self?.acknowledgeViewed()
             }
             return
@@ -404,7 +407,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     /// The number of tasks with new attention, on Atlas's Dock icon.
     func updateDockBadge() {
-        let count = attentionSessions.count
+        let read = MacUse.recent ? viewedSessionID : nil
+        let count = attentionSessions.count { $0.id != read || $0.awaitsUser }
         guard count != dockBadgeCount else { return }
         dockBadgeCount = count
         NSApp?.dockTile.badgeLabel = count > 0 ? "\(count)" : nil

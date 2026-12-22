@@ -135,6 +135,7 @@ public struct PhonePushClient: PhonePushSending {
         if registration.isEmpty { phones[phoneID] = nil; calls[phoneID] = nil } else {
             var phone = phones[phoneID] ?? Phone(registration: registration)
             let before = phones[phoneID]?.registration.card
+            if phone.registration.key != registration.key { phone.plan.rekeyed() }
             phone.registration = registration
             phone.plan.registered(card: registration.card, before: before, since: registration.since, now: now)
             phones[phoneID] = phone

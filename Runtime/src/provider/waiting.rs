@@ -6,7 +6,7 @@
 //! answer goes through this task's terminal, so the key that gives it there settles the
 //! request: Return, a number or Esc (Codex takes letters too). Noon doesn't read the
 //! dialog: a key meant for something else while one is open settles it early.
-use super::{ClaudeObserver, PendingRequest};
+use super::{ClaudeObserver, HookEvent, PendingRequest, RequestKey};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +56,13 @@ pub struct Answers {
     last: Option<Instant>,
     /// No hook has come since the answer.
     unconfirmed: bool,
+    /// The main agent is in a turn, and a prompt came during it: Claude Code keeps that
+    /// one, tells of it once, and sends it itself when the turn is interrupted.
+    turn: bool,
+    queued: bool,
+    /// The requests keys settled, until a hook of theirs says so. Two hooks sent at once
+    /// can arrive in the other order than their dialogs show: then it was another's.
+    guessed: Vec<(RequestKey, PendingRequest)>,
 }
 impl Answers {
     pub(super) fn request(&mut self, state: &'static str) -> PendingRequest {
@@ -119,7 +126,9 @@ impl ClaudeObserver {
         } else if let Some(pending) = self.pending.get_mut(&first) {
             pending.asked = pending.asked.saturating_sub(1);
             if pending.asked == 0 {
-                self.pending.remove(&first);
+                if let Some(settled) = self.pending.remove(&first) {
+                    self.answers.guessed.push((first, settled));
+                }
             }
             self.state = "working".into();
         }
@@ -135,11 +144,86 @@ impl ClaudeObserver {
         self.pending.retain(|key, _| !key.actor().is_empty());
         self.active_tools.retain(|(actor, _), _| !actor.is_empty());
         self.answers.went_on();
+        self.answers.guessed.clear();
         if self.pending.is_empty() {
             self.untracked_attention = None;
             self.tracking_gap = false;
         }
-        self.state = if self.background { "working" } else { "ready" }.into();
+        // Nothing says whether a background agent still runs: one that does shows itself
+        // with its next tool (`after_hook`).
+        self.background = !self.pending.is_empty();
+        self.state = "ready".into();
+    }
+
+    pub(super) fn interrupted(&mut self) {
+        self.left();
+        self.answers.turn = std::mem::take(&mut self.answers.queued);
+        if self.answers.turn {
+            self.state = "working".into();
+        }
+    }
+
+    fn approvals(&self) -> usize {
+        self.pending
+            .values()
+            .filter(|p| p.state == "approval")
+            .count()
+    }
+
+    /// Before a hook changes the state: how many approvals are open, for `after_hook`.
+    pub(super) fn before_hook(&mut self, event: &HookEvent) -> usize {
+        let answers = &mut self.answers;
+        if event.actor.is_empty() {
+            match event.event.as_str() {
+                "idle_prompt" | "permission_prompt" => {}
+                "UserPromptSubmit" => {
+                    answers.queued = answers.turn;
+                    answers.turn = true;
+                    answers.guessed.clear();
+                }
+                "Stop" | "StopFailure" => {
+                    answers.turn = false;
+                    answers.queued = false;
+                    answers.guessed.clear();
+                }
+                "PreToolUse" => answers.queued = false,
+                _ => {}
+            }
+            if !matches!(event.event.as_str(), "idle_prompt" | "permission_prompt") {
+                answers.went_on();
+            }
+        }
+        if let ("PostToolUse" | "PostToolUseFailure" | "PostToolBatch", Some(id)) =
+            (event.event.as_str(), &event.call_id)
+        {
+            let call = RequestKey::Call(event.actor.clone(), id.clone());
+            let tool = RequestKey::Tool(event.actor.clone(), event.tool.clone());
+            answers.guessed.retain_mut(|(key, settled)| {
+                let its = *key == tool && settled.candidates.remove(id);
+                *key != call && !(its && settled.candidates.is_empty())
+            });
+        }
+        self.approvals()
+    }
+
+    pub(super) fn after_hook(&mut self, event: &HookEvent, approvals: usize) {
+        match event.event.as_str() {
+            // One went on that no key had settled: the key was for its dialog, and the one
+            // it settled is still open.
+            "PostToolUse" | "PostToolUseFailure" | "PostToolBatch"
+                if self.approvals() < approvals =>
+            {
+                if let Some((key, settled)) = self.answers.guessed.pop() {
+                    self.pending.entry(key).or_insert(settled);
+                }
+            }
+            // At work after all: the main agent, or one in the background.
+            "PreToolUse" if self.state == "ready" => {
+                self.background |= !event.actor.is_empty();
+                self.state = "working".into();
+            }
+            _ => {}
+        }
     }
 
     /// Whatever else happened, a failed turn and a request still open are what the task says.
@@ -182,7 +266,7 @@ impl ClaudeObserver {
 #[cfg(test)]
 mod tests {
     use super::super::tests::tool_event;
-    use super::super::{HookEvent, Update};
+    use super::super::Update;
     use super::*;
     use std::path::Path;
 
@@ -279,6 +363,22 @@ mod tests {
             o.typed(b"\r");
             assert_eq!(o.state, left);
         }
+        // Two hooks that arrived in the other order than their dialogs: b's was answered.
+        let mut o = observer(&[
+            ("PreToolUse", "Read", Some("a"), "one"),
+            ("PreToolUse", "Read", Some("b"), "two"),
+            ("PermissionRequest", "Read", None, "one"),
+            ("PermissionRequest", "Read", None, "two"),
+        ]);
+        o.typed(b"1");
+        assert_eq!(o.state, "approval");
+        o.reduce(tool_event("PostToolUse", "Read", Some("b"), "two"));
+        assert_eq!(o.state, "approval", "one's dialog is open");
+        o.typed(b"1");
+        assert_eq!(o.state, "working");
+        o.reduce(tool_event("PostToolUse", "Read", Some("a"), "one"));
+        assert_eq!(o.state, "working");
+        assert!(o.pending.is_empty() && o.answers.guessed.is_empty());
         // A question's answer isn't guessed: its own hook says so.
         let mut o = observer(&[("PreToolUse", "AskUserQuestion", Some("q"), "")]);
         o.typed(b"\r");
@@ -326,6 +426,35 @@ mod tests {
         o.reduce(tool_event("PostToolUse", "Bash", Some("a"), ""));
         o.reduce(tool_event("idle_prompt", "", None, ""));
         assert_eq!(o.state, "working");
+        // A prompt queued during the turn is sent once it's left.
+        let mut o = observer(&[
+            ("PreToolUse", "Bash", Some("a"), ""),
+            ("UserPromptSubmit", "", None, ""),
+            ("PostToolUseFailure", "Bash", Some("a"), ""),
+            ("Interrupt", "", None, ""),
+        ]);
+        assert_eq!(o.state, "working");
+        o.reduce(tool_event("Interrupt", "", None, ""));
+        assert_eq!(o.state, "ready", "that one too");
+        // Taken in at the next tool, it isn't queued any more.
+        let mut o = observer(&[
+            ("UserPromptSubmit", "", None, ""),
+            ("PreToolUse", "Bash", Some("a"), ""),
+            ("Interrupt", "", None, ""),
+        ]);
+        assert_eq!(o.state, "ready");
+        // An agent still at work in the background shows itself.
+        o.reduce(tool_event("PreToolUse", "Read", Some("b"), "child"));
+        assert_eq!(o.state, "working");
+        // One that ended before, and woke the main agent, doesn't hold it.
+        let mut o = observer(&[]);
+        o.reduce(HookEvent {
+            background: 1,
+            ..tool_event("Stop", "", None, "")
+        });
+        o.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        o.reduce(tool_event("Interrupt", "", None, ""));
+        assert_eq!(o.state, "ready");
         // A failed turn stays failed.
         let mut o = observer(&[("PermissionRequest", "Bash", None, "")]);
         o.reduce(HookEvent {

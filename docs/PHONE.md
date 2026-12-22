@@ -535,7 +535,8 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   notifications. While you are at the Mac (Noon in front, the Mac used within the
   last minute) news waits; one whose task you open there is dropped. A task that's
   already open in front counts as seen only once the mouse or keyboard was used after
-  its news came (`SeenOnMac`, PN3): with nobody there, the phone is told.
+  its news came (`SeenOnMac`, PN3): with nobody there, the phone is told. Read there within the minute, it makes no
+  banner or badge on the Mac.
 - **How** (`PhoneCardPlan.carries`, `PhonePushService.look`): each piece of news goes
   one way, for each phone.
   - By the card: an update, or a start, with `what`. With none on the phone yet the
@@ -572,7 +573,7 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
   starts one once agents have worked for 20 s, or with the first news (iOS 17.2 or later). It follows
   what you do on the Mac (PN3): when who needs you changes (one asks, you answer one or open
-  one that finished) it changes at once and urgently, without a sound unless it's news, and is sent
+  one that finished) it changes urgently, at once or 5 s after the last change, without a sound, and is sent
   once more 30 s later, as Apple tries a silent change once. Anything else changes it at
   most every 5 s; and it's sent at least every 10 minutes
   (past 20 the phone says "Not updated lately"). It ends 10 minutes after every

@@ -51,7 +51,7 @@ extension PhoneCard {
 public struct PhoneCardPlan: Codable, Equatable, Sendable {
     /// An agent works this long before a card starts by itself.
     static let startAfter: TimeInterval = 20
-    /// Between two updates; one about who needs you doesn't wait.
+    /// Between two updates, news aside (`call`): what the server allows a phone.
     static let gap: TimeInterval = 5
     /// PN3: who needs you changed: the card is sent once more after this. Apple tries a silent
     /// change once, and a red card for an agent you answered must not stay.
@@ -157,9 +157,10 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         if longIdle { return request(.end, to: token, card, registration, urgent: true) }
         let since = sentAt.map { now.timeIntervalSince($0) } ?? .infinity
         guard let sent else { return update(token, card, registration, urgent: true, nil, now) }
-        // PN3: who needs you, or ended, is different: answered or opened on the Mac, say. At
-        // once, and urgent, as Apple may hold the others back for a phone asleep.
+        // PN3: who needs you, or ended, is different: answered or opened on the Mac, say.
+        // Urgent, as Apple may hold the others back for a phone asleep.
         let news = card.asks != sent.asks, done = card.isIdle && !sent.isIdle
+        if news, since < Self.gap { return nil }
         if news { toldAgain = now.addingTimeInterval(Self.again) }
         let again = !news && toldAgain.map { now >= $0 } ?? false
         if again { toldAgain = nil }
@@ -190,6 +191,9 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
             PhonePushRequest(to: token, sandbox: registration.sandbox, kind: kind, what: call, sealed: $0, urgent: urgent, stale: Self.stale)
         }
     }
+
+    /// The phone has a new key: it can't read the card it shows.
+    mutating func rekeyed() { sent = nil; notBefore = nil }
 
     /// The last push didn't get through: the card is sent again, a little later.
     mutating func failed(_ kind: PhonePushRequest.Kind, now: Date, pause: TimeInterval = PhoneCardPlan.retry) {

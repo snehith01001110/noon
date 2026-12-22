@@ -17,7 +17,9 @@ from pathlib import Path
 
 # What is asked for, and the keys that answer each dialog, one after another.
 CASES = {'number': (1, [b'1']), 'return': (1, [b'\r']), 'esc': (1, [b'\x1b']), 'refuse': (1, [b'4']),
-         'two': (2, [b'1', b'1'])}
+         'two': (2, [b'1', b'1']),
+         # Approved; a prompt typed while the command runs; Esc: Claude Code sends that prompt at once.
+         'queued': (1, [b'1', b'and then', b'\r', b'\x1b'])}
 LONG = 6
 EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PermissionDenied', 'PostToolUse', 'PostToolUseFailure',
           'PostToolBatch', 'Notification', 'Stop', 'StopFailure', 'Interrupt']
@@ -49,7 +51,9 @@ class Asking(http.server.BaseHTTPRequestHandler):
         case = next((c for c in CASES if any(t.strip() == f'noon-answer-{c}' for t in said)), None)
         tools = {t.get('name') for t in request.get('tools') or []}
         blocks, stop = [({'type': 'text', 'text': ''}, {'type': 'text_delta', 'text': 'done'})], 'end_turn'
-        if case and 'Bash' in tools and '"tool_result"' not in text:
+        if case == 'queued' and any(t.strip() == 'and then' for t in said):
+            time.sleep(LONG)
+        elif case and 'Bash' in tools and '"tool_result"' not in text:
             stop, blocks = 'tool_use', []
             for n in range(CASES[case][0]):
                 name, command = 'Bash', json.dumps({'command': f'sleep {LONG}; touch ran-{n}.txt', 'description': 'A check'})
@@ -115,7 +119,9 @@ exec {shlex.quote(str(claude))} "$@"
         said = []
         keys = cases[case][1]
         for index, key in enumerate(keys):
-            time.sleep(1.5)  # as a person would; the dialog is drawn
+            # As a person would; the dialog is drawn. While the command runs, for the queued prompt.
+            quick = case == 'queued' and index > 0
+            time.sleep(.3 if quick else 1.5)
             call('session.input', {'id': session['id'], 'data': base64.b64encode(key).decode()})
             if SCREENS is not None:
                 with lock:
@@ -123,7 +129,7 @@ exec {shlex.quote(str(claude))} "$@"
             answered = time.monotonic()
             keyed[session['id']] = keyed.get(session['id'], []) + [time.time()]
             said.append([])
-            while time.monotonic() - answered < (1.5 if index < len(keys) - 1 else LONG + 3):
+            while time.monotonic() - answered < ((.6 if case == 'queued' else 1.5) if index < len(keys) - 1 else LONG + 3):
                 now = state(session['id'])
                 if not said[-1] or said[-1][-1][1] != now:
                     said[-1].append((round(time.monotonic() - answered, 1), now))

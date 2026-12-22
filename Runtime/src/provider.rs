@@ -453,6 +453,7 @@ impl ClaudeObserver {
             self.commands = 0;
             self.settled_commands = 0;
             self.unsettled = None;
+            self.answers = Default::default();
             self.state = "ready".into();
             return;
         }
@@ -462,9 +463,7 @@ impl ClaudeObserver {
             return;
         }
         let notification = RequestKey::Notification(event.actor.clone());
-        if root && !matches!(event.event.as_str(), "idle_prompt" | "permission_prompt") {
-            self.answers.went_on();
-        }
+        let approvals = self.before_hook(&event);
         match event.event.as_str() {
             "SessionStart" if root && self.state == "connecting" => self.state = "ready".into(),
             "UserPromptSubmit" if root => {
@@ -666,13 +665,14 @@ impl ClaudeObserver {
                 self.failed_turn = true;
             }
             // The user ended the turn: Esc, or No to an approval. No Stop follows.
-            "Interrupt" if root => self.left(),
+            "Interrupt" if root => self.interrupted(),
             // A Claude Code without that hook: idle after an answer, the answer was No.
             "idle_prompt" if root && self.pending.is_empty() && self.answers.unconfirmed() => {
                 self.left()
             }
             _ => {}
         }
+        self.after_hook(&event, approvals);
         self.keep_waiting();
     }
     /// Records the commands a root Stop reports still running; true when more run

@@ -281,7 +281,7 @@ final class PhoneBridge: ObservableObject {
         // Before this Mac's first snapshot no task is known, which isn't "all done".
         guard let store, let push, store.local.snapshot != nil else { return }
         push.look(.init(sessions: store.liveSessions, tasks: phoneTasks(), mac: Self.macName(), connected: connectedPhones,
-                        present: NSApp.isActive && MacUse.idle < 60,
+                        present: NSApp.isActive && MacUse.recent,
                         titles: UserDefaults.standard.object(forKey: AgentNotificationService.titlesKey) as? Bool ?? true))
     }
 

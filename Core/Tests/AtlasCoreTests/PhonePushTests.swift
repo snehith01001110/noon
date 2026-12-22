@@ -142,13 +142,14 @@ final class PhoneCardPlanTests: XCTestCase {
         let update = plan.next(two, registration: shown, appOpen: false, now: at(5))
         XCTAssertEqual(update?.urgent, false)
         let needs = card(task(), task("b", "Docs", working: false, waiting: true))
-        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(6))?.urgent, true)
+        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(6)), "with no call: what the server allows")
+        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(10))?.urgent, true)
         // Once more soon after, then once in a while, before it goes stale.
-        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(35)))
-        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(36))?.urgent, true)
+        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(39)))
+        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(40))?.urgent, true)
         XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(500)))
-        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(635)))
-        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(636))?.urgent, true)
+        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(639)))
+        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(640))?.urgent, true)
         // Changing all the while, one every ten minutes is urgent: Apple may drop the others.
         let urgent = (1...12).compactMap { n in
             plan.next(n % 2 == 0 ? two : card(task()), registration: shown, appOpen: false, now: at(700 + 100 * Double(n)))?.urgent
@@ -170,21 +171,22 @@ final class PhoneCardPlanTests: XCTestCase {
         }
         let a = task("a", "Docs", working: false, waiting: true), b = task("b", "Login", working: false, waiting: true)
         XCTAssertNotNil(plan.next(card(a, b), registration: shown, appOpen: false, call: "needs_you", now: at(1)))
-        // One answered, the next second: the other alone.
-        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(2))),
+        // One answered: the other alone, as soon as the server takes another.
+        XCTAssertNil(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(2)))
+        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(6))),
                        ["1", "agent needs a response", "Login", "Login Needs a response", "Docs Working"])
         // Then that one: nobody needs you.
-        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), task("b", "Login")), registration: shown, appOpen: false, now: at(3))),
+        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), task("b", "Login")), registration: shown, appOpen: false, now: at(12))),
                        ["2", "agents working", "", "Docs Working", "Login Working"])
         // Another one asks as the first is answered: as many as before, but not the same.
         XCTAssertNotNil(plan.next(card(a, task("b", "Login")), registration: shown, appOpen: false, call: "needs_you", now: at(50)))
-        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(51))).dropFirst(2).first, "Login")
+        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(55))).dropFirst(2).first, "Login")
         // One that finished, until it's opened on the Mac.
         plan = PhoneCardPlan()
         plan.registered(card: cardToken, before: nil, now: at(0))
         let done = [task("a", "Docs", working: false), task("b", "Login")]
         XCTAssertNotNil(plan.next(PhoneCard(mac: "m", tasks: done, over: ["a": .finished]), registration: shown, appOpen: false, call: "finished", now: at(1)))
-        XCTAssertEqual(try says(plan.next(PhoneCard(mac: "m", tasks: done), registration: shown, appOpen: false, now: at(2))).last, "Login Working")
+        XCTAssertEqual(try says(plan.next(PhoneCard(mac: "m", tasks: done), registration: shown, appOpen: false, now: at(6))).last, "Login Working")
     }
 
     func testItSaysAllDoneThenGoes() {
@@ -480,6 +482,20 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         XCTAssertEqual(sender.sent.count, 2)
     }
 
+    /// PN3: an updated phone app makes a new key; the card it shows was sealed with the old.
+    func testANewKeyWritesTheCardAgain() async throws {
+        let sender = StandInSender()
+        let service = PhonePushService(folder: folder, sender: sender)
+        service.register("p1", .init(key: key, sandbox: false, card: cardToken), now: at(0))
+        service.look(look([session()], [task()]), now: at(0))
+        try await until { sender.sent.count == 1 }
+        let fresh = Data(repeating: 9, count: 32)
+        service.register("p1", .init(key: fresh, sandbox: false, card: cardToken), now: at(3))
+        service.look(look([session()], [task()]), now: at(4))
+        try await until { sender.sent.count == 2 }
+        XCTAssertNotNil(PhonePushSeal.open(PhoneCard.self, from: sender.sent[1].sealed, key: fresh, for: .card))
+    }
+
     func testADeadTokenIsForgottenAndAnUnreachableServerIsSaid() async throws {
         let sender = StandInSender([.later, .later, .sent, .gone])
         let service = PhonePushService(folder: folder, sender: sender, retries: [.milliseconds(1)])
@@ -654,7 +670,7 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
     func testWithAlertsOffTheCardIsSilent() async throws {
         let sender = StandInSender()
         let service = try await withCard(sender, alert: nil)
-        for second in 1..<4 {
+        for second in 4..<8 {
             service.look(look([session(agent: "input")], [task(working: false, waiting: true)]), now: at(TimeInterval(second)))
             try await Task.sleep(for: .milliseconds(20))
         }
