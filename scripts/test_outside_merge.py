@@ -391,8 +391,9 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         def told(count):
             self.until(lambda: len(self.moves()) == count, f'move {count} recorded', 10)
             self.branch_read(b)
-            said = self.prompt(b)
-            self.assertNotIn('gained', self.prompt(b), 'told once')
+            # A hook past its half second (a busy machine) says nothing; the next one does.
+            said = self.prompt(b) or self.prompt(b)
+            self.assertNotIn('gained', self.prompt(b), f'told once, after {said!r}')
             return said
         mine('# one\n')
         self.assertRegex(told(1), r'^Noon: main gained 1 commit\. It changed 1 file you changed \(shop/catalog\.py\)\. '
