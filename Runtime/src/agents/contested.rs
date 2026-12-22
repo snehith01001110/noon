@@ -4,8 +4,9 @@
 //! only that a path is in its text. A path built from pieces, or named in a script
 //! the command runs, isn't seen. The command is never stored.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::rc::Rc;
 
 mod reading;
 
@@ -15,14 +16,16 @@ pub const TEXT_LIMIT: usize = 256 * 1024;
 const NAMES: usize = 4_096;
 /// Stands for the workspace's folder in the text searched.
 const ROOT: char = '\u{1}';
+/// Folders looked up for one command.
+const FOLDERS: usize = 64;
 /// A path in quotes is at most this long.
 const QUOTED: usize = 1_024;
 
 /// The repository-relative paths `command`, run in `cwd`, may name, in order, each
 /// once: every word of it and every quoted string, taken whole, but none of a part
 /// that can only read (`reading`). A relative one is
-/// taken against the first folder it changes to, else `cwd`; none counts when that
-/// folder is outside the workspace or can't be known.
+/// taken against the folder its part runs in (`cd`, `git -C`, else `cwd`); none counts
+/// when that folder is outside the workspace or can't be known.
 pub fn names(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<String> {
     if command.len() > TEXT_LIMIT || command.contains(ROOT) {
         return Vec::new();
@@ -30,10 +33,27 @@ pub fn names(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<String>
     let Ok(root) = workspace.canonicalize() else {
         return Vec::new();
     };
-    let base = crate::shell_writes::folder(command, cwd).and_then(|folder| {
-        let folder = folder.canonicalize().ok()?;
-        Some(folder.strip_prefix(&root).ok()?.to_str()?.to_owned())
-    });
+    // Each folder's path in the workspace, looked up once.
+    let mut bases: BTreeMap<Rc<Path>, Option<String>> = BTreeMap::new();
+    let mut base_of = |folder: &Rc<Path>| -> Option<String> {
+        if let Some(known) = bases.get(folder) {
+            return known.clone();
+        }
+        if bases.len() == FOLDERS {
+            return None;
+        }
+        let inside = || {
+            let folder = match folder.to_str()?.strip_prefix(ROOT) {
+                Some(inside) => root.join(inside),
+                None => folder.to_path_buf(),
+            };
+            let folder = folder.canonicalize().ok()?;
+            Some(folder.strip_prefix(&root).ok()?.to_str()?.to_owned())
+        };
+        let base = inside();
+        bases.insert(folder.clone(), base.clone());
+        base
+    };
     // The workspace's own folder may hold spaces (macOS's Application Support).
     let mut text = command.to_owned();
     for folder in [workspace.to_str(), root.to_str()].into_iter().flatten() {
@@ -41,21 +61,32 @@ pub fn names(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<String>
             text = text.replace(&format!("{written}/"), &ROOT.to_string());
         }
     }
-    let text = reading::without(&text);
-    let mut found: Vec<(usize, &str)> = Vec::new();
-    for line in text.lines() {
-        let at = line.as_ptr() as usize;
-        words(line, at, &mut found);
-        quoted(line, at, &mut found);
+    let mut found: Vec<(usize, &str, usize)> = Vec::new();
+    let parts = reading::parts(&text, cwd);
+    for (part, ranges) in parts.iter().map(|p| &p.ranges).enumerate() {
+        let mut here: Vec<(usize, &str)> = Vec::new();
+        for line in ranges.iter().flat_map(|range| text[range.clone()].lines()) {
+            let at = line.as_ptr() as usize;
+            words(line, at, &mut here);
+            quoted(line, at, &mut here);
+        }
+        found.extend(here.into_iter().map(|(at, name)| (at, name, part)));
     }
     found.sort_unstable();
     let mut seen = BTreeSet::new();
+    // The part last looked at, and its folder's.
+    let mut here: (usize, Option<String>) = (usize::MAX, None);
     let mut paths = Vec::new();
-    for (_, name) in found {
+    for (_, name, part) in found {
         let path = match name.strip_prefix(ROOT) {
             Some(inside) => plain("", inside),
             None if name.starts_with(['/', '~', '$', '-']) => None,
-            None => base.as_deref().and_then(|base| plain(base, name)),
+            None => {
+                if here.0 != part {
+                    here = (part, parts[part].folder.as_ref().and_then(&mut base_of));
+                }
+                here.1.as_deref().and_then(|base| plain(base, name))
+            }
         };
         if let Some(path) = path.filter(|p| like_a_file(p)) {
             if seen.insert(path.clone()) {

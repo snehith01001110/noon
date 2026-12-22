@@ -45,6 +45,26 @@ fn a_path_is_found_whole_in_any_language() {
         "cat <<EOF | python3 -\nopen('src/b.ts')\nEOF\npython3 fix.py src/a.ts",
         "echo \"$(python3 fix.py src/a.ts)\"",
         "(cd . && ruby fix.rb src/a.ts)",
+        // A reader's output redirected there, wherever it stands.
+        "V=$(git rev-parse HEAD)\ncat > src/a.ts <<'EOF'\nx\nEOF",
+        "cd Core && cat >../src/a.ts <<'EOF'\nx\nEOF",
+        "git show main:x >| 'src/a.ts'",
+        "V=$(date); sed -Ei 's/a/b/' src/a.ts",
+        "sort -o src/a.ts src/a.ts",
+        "export F=src/a.ts; python3 fix.py",
+        // A here-string isn't a here-document.
+        "grep -q foo <<< \"$OUT\"\npython3 - <<'EOF'\nopen('src/a.ts','w')\nEOF",
+        "while read f; do echo $f; done <<< \"$LIST\"\npython3 fix.py src/a.ts",
+        "echo $'don\\'t'; python3 fix.py src/a.ts",
+        "cat <<\"END MARK\"\nx\nEND MARK\npython3 fix.py src/a.ts",
+        // What a reader prints is run, or names what is written.
+        "cat <<'EOF' | python3 -\nopen('src/a.ts','w')\nEOF",
+        "echo src/a.ts | sort | xargs -n 1 sed -i '' s/a/b/",
+        "grep -l foo src/a.ts | xargs sed -i '' s/a/b/",
+        "git diff src/a.ts | git apply -R",
+        "ls src/a.ts | while read f; do rm $f; done",
+        "sed -i '' s/a/b/ $(grep -l foo src/a.ts)",
+        "cat > /tmp/edit.py <<'EOF'\nopen('src/a.ts','w')\nEOF\npython3 /tmp/edit.py",
     ] {
         assert!(has(command), "{command}");
     }
@@ -63,6 +83,9 @@ fn a_path_is_found_whole_in_any_language() {
         "git show main:src/a.ts > /tmp/x",
         "git add src/a.ts && git commit -qm 'Fix the parser in src/a.ts.'",
         "cat > notes.md <<'EOF'\nsee src/a.ts; don't\nEOF\nls",
+        "cat src/a.ts | python3 -c 'import sys; print(sys.stdin.read())'",
+        "LC_ALL=C sort src/a.ts | xargs -n 1 grep foo",
+        "N=$(grep -c foo src/a.ts); echo $N 2>&1",
         "if [ -f src/a.ts ]; then echo src/a.ts; fi # src/a.ts",
     ] {
         assert!(!has(command), "{command}");
@@ -102,6 +125,32 @@ fn a_relative_path_is_taken_against_the_folder_the_command_works_in() {
     ] {
         let named = one(&format!("cd {to} && vim src/a.ts '{w}/src/b.ts'"), &root);
         assert_eq!(named, ["src/b.ts"], "{to}");
+    }
+    // The folder of the part that names it, not the command's first or last.
+    let long = "# filler\n".repeat(3_000);
+    for command in [
+        "S=$(mktemp -d); cd \"$S\" && python3 fix.py src/a.ts".to_owned(),
+        format!("(cd '{other}' && python3 fix.py src/a.ts)"),
+        format!("cd '{other}' && python3 - <<'EOF'\n{long}open('src/a.ts')\nEOF"),
+        format!("git -C '{other}' checkout main -- src/a.ts"),
+        "cd nowhere || cd elsewhere; vim src/a.ts".to_owned(),
+        "cd Core; popd; vim src/a.ts".to_owned(),
+        "cd; vim src/a.ts".to_owned(),
+    ] {
+        let named = one(&command, &root);
+        assert!(!named.contains(&"src/a.ts".to_owned()), "{command}");
+    }
+    for command in [
+        "(cd Core && python3 fix.py Sources/P.swift)".to_owned(),
+        "(cd nowhere && ls); vim Core/Sources/P.swift".to_owned(),
+        format!("cd '{other}' && make; cd '{w}/Core' && vim Sources/P.swift"),
+        format!("cd {}/Core; vim Sources/P.swift", w.replace(' ', "\\ ")),
+        "git -C Core checkout main -- Sources/P.swift".to_owned(),
+        "cd Core && cat > Sources/P.swift <<'EOF'\nx\nEOF".to_owned(),
+        "cd Core || exit 1; vim Sources/P.swift".to_owned(),
+        format!("cat > Core/Sources/P.swift <<'EOF'\n{long}EOF"),
+    ] {
+        assert!(one(&command, &root).contains(&core_file), "{command}");
     }
     assert!(one(&"x".repeat(TEXT_LIMIT + 1), &root).is_empty());
 }
@@ -269,6 +318,41 @@ fn mg6_replay() {
     std::fs::write(std::env::var("NOON_MG6_OUT").unwrap(), out).unwrap();
 }
 
+/// Hostile text of the greatest length: nothing grows with its square or its depth.
+#[test]
+fn a_hostile_command_is_searched_in_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    let deep = format!("cd {}\n", "d/".repeat(400));
+    for (before, unit) in [
+        ("", "|"),
+        ("", "cat a.b|"),
+        ("", "xargs "),
+        ("", "$("),
+        ("", "("),
+        ("", "`"),
+        ("", "<<E "),
+        ("", "<<'"),
+        ("", "cd a;"),
+        ("", "cd /;(cd .);"),
+        ("sed ", "$(ls a.b) "),
+        ("cd ", "a.b/"),
+        (deep.as_str(), "ls;"),
+        ("", "cat >a.b;"),
+        ("", "\""),
+        ("", "'a.b "),
+        ("x ", "./a.b "),
+    ] {
+        let command = before.to_owned() + &unit.repeat((TEXT_LIMIT - before.len()) / unit.len());
+        let started = std::time::Instant::now();
+        found(&command, &root, &root);
+        // An unoptimised build on a busy machine; a square would take minutes.
+        let took = started.elapsed();
+        eprintln!("{unit:?}: {took:?}");
+        assert!(took.as_secs() < 5, "{unit:?}: {took:?}");
+    }
+}
+
 #[test]
 fn no_command_breaks_the_search() {
     let dir = tempfile::tempdir().unwrap();
@@ -276,7 +360,7 @@ fn no_command_breaks_the_search() {
     let parts = [
         "src/a.ts", "é", "'", "\"", "`", "$(", "(", ")", "\\", "<<", "<<'E'", "E", "\n", ";", "|",
         "&&", ">", "#", " ", "python3", "cat", "$", "<<<", "\t", "`x`", "\u{1}", "{", "}",
-        "sed -i",
+        "sed -i", "cd ", "git -C ", "xargs ", "$'", "&>", ">|", "=", "||",
     ];
     // A fixed pseudo-random walk: the same commands every run.
     let mut state = 0x2545_f491_4f6c_dd1d_u64;

@@ -79,38 +79,6 @@ pub fn targets(command: &str, cwd: Option<&Path>) -> Vec<PathBuf> {
     found
 }
 
-/// MG6: where `command`, run in `cwd`, works: the first folder it changes to, else
-/// `cwd`. `None` when that isn't written plainly (a variable, `popd`).
-pub fn folder(command: &str, cwd: Option<&Path>) -> Option<PathBuf> {
-    let here = cwd.map(Path::to_path_buf);
-    let Some(commands) = (command.len() <= COMMAND_LIMIT)
-        .then(|| parse_prefix(command))
-        .flatten()
-    else {
-        return here;
-    };
-    for simple in &commands {
-        let mut words = simple
-            .words
-            .iter()
-            .skip_while(|w| w.literal && is_assignment(&w.text));
-        let name = words.next().filter(|w| w.literal);
-        if name.is_none_or(|w| !matches!(w.text.as_str(), "cd" | "pushd" | "popd")) {
-            continue;
-        }
-        let to = words
-            .find(|w| !w.text.starts_with('-'))
-            .filter(|w| w.literal)?;
-        let to = Path::new(&to.text);
-        return if to.is_absolute() {
-            Some(to.to_path_buf())
-        } else {
-            Some(here?.join(to))
-        };
-    }
-    here
-}
-
 fn is_assignment(text: &str) -> bool {
     text.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
