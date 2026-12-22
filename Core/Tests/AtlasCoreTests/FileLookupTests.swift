@@ -120,6 +120,9 @@ private func session(_ id: String, state: SessionState = .running, created: Int6
     let empty = GoToFileList.rows(query: "  ", root: root, matches: [], recents: recents)
     #expect(empty.map(\.path) == ["src/z.swift", "src/app.js", "src/app.js"] && empty.map(\.root) == [root, .session("s"), root])
     #expect(empty.allSatisfy(\.recent) && empty[0].name == "z.swift" && empty[0].folder == "src")
+    // Files outside every project aren't listed, nor do they use up rows (TL2).
+    let outside = (0..<GoToFileList.limit).map { WorkbenchDocument.file(.computer(""), fileID: id("tmp/\($0)")) }
+    #expect(GoToFileList.rows(query: "", root: root, matches: [], recents: outside + recents) == empty)
     // A query: matches best first, recent ones of the same root first (most recent first).
     let matches = [FileFindMatch(id: id("src/app.ts"), path: "src/app.ts", score: 90), FileFindMatch(id: id("src/app.js"), path: "src/app.js", score: 80),
                    FileFindMatch(id: id("lib/a.py"), path: "lib/a.py", score: 70), FileFindMatch(id: id("src/z.swift"), path: "src/z.swift", score: 10),
