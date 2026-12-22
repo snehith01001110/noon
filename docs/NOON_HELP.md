@@ -610,9 +610,10 @@ or turning on, on either device.
 - **A phone paired over SSH by an earlier Noon** is forgotten, and the line
   that Noon added for it to `~/.ssh/authorized_keys` is removed when Noon
   starts (nothing else in the file changes). Pair it again.
-- **Size:** while your phone has a task open, the task's terminal takes the
-  phone's size, and the Mac shows it at that size. Leaving the task on the
-  phone gives it back the Mac's size.
+- **Size:** with a task open on both, its terminal has the size of the
+  device you used last, and the other one shows that screen whole, scaled to
+  fit. Type on either one, or press **Use This Mac's Size** or **Use iPhone
+  Size**, to give the terminal that device's size.
 - Noon must be open on the Mac and the Mac awake. The phone says when it
   can't reach Noon, and connects again on its own.
 

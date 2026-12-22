@@ -306,8 +306,9 @@ for its own data folder's phones, and forgets those phones (PH10,
 Each connection gets a `PhoneRelay`, which makes the same `session.output`,
 `session.input` and `session.resize` requests as the app's terminal views,
 through the task's own `RuntimeClient`. The runtime is unchanged and still
-takes one client. While a phone has a task open, `TerminalRegistry.holdSize`
-keeps the Mac's view from sending sizes, and the PTY takes the phone's.
+takes one client. A PTY has one size: the device used last sets it (PH15,
+`TerminalSizeBook`, kept by `TerminalRegistry`), and every other screen draws
+that grid whole, scaled down to fit.
 PH12: `PhoneKeepAwake` holds an idle-sleep assertion on power while a phone
 is paired; `PhoneBridge` sends each connected phone `bye` before the Mac
 sleeps and as Noon quits (a closing connection keeps itself until written,

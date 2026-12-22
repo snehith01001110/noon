@@ -67,6 +67,28 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PH15: told the size is the Mac's, a phone that reconnects only watches; asking for
+    /// its own size (or typing) takes it, and a reconnection then keeps it.
+    func testAPhoneThatIsWatchingDoesntTakeTheSizeWhenItReconnects() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually { client.status == .connected }
+        let screen = Screen()
+        client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+        try await eventually { self.mac.opened.count == 1 }
+        mac.tellSize("t1", 150, 44, yours: false)
+        try await eventually { screen.sizes == ["150x44 theirs"] }
+        mac.dropAll()
+        try await eventually(seconds: 15) { self.mac.opened.count == 2 }
+        client.resizeTerminal("t1", columns: 41, rows: 19)
+        try await eventually { self.mac.resized == ["41x19"] }
+        mac.dropAll()
+        try await eventually(seconds: 15) { self.mac.opened.count == 3 }
+        XCTAssertEqual(mac.opened.map(\.take), [true, false, true])
+        client.setActive(false)
+    }
+
     func testFollowsTheMacToANewRelay() async throws {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store, relayRoot: root)
@@ -290,10 +312,12 @@ import XCTest
 @MainActor final class Screen {
     var text = ""
     var resets = 0
+    var sizes: [String] = []
     func add(_ event: NoonClient.TerminalEvent) {
         switch event {
         case .reset: resets += 1; text = ""
         case let .output(data): text += String(decoding: data, as: UTF8.self)
+        case let .size(columns, rows, yours): sizes.append("\(columns)x\(rows) \(yours ? "yours" : "theirs")")
         case .ended: text += "[ended]"
         }
     }
@@ -370,10 +394,12 @@ final class StandInMac: @unchecked Sendable {
     private let server: PhoneSocketServer
     private let lock = NSLock()
     private var connections: [PhoneSocketConnection] = []
-    private var openedStore: [(id: String, cols: Int)] = []
+    private var openedStore: [(id: String, cols: Int, take: Bool)] = []
     private var closedStore: [String] = []
+    private var resizedStore: [String] = []
+    var resized: [String] { lock.withLock { resizedStore } }
     private var relaysHeardStore: [String] = []
-    var opened: [(id: String, cols: Int)] { lock.withLock { openedStore } }
+    var opened: [(id: String, cols: Int, take: Bool)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
     var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
     private var hellosStore = 0
@@ -404,6 +430,11 @@ final class StandInMac: @unchecked Sendable {
         for connection in all { connection.send(PhoneMessage.relay(url: url).encoded()) }
     }
 
+    func tellSize(_ id: String, _ columns: Int, _ rows: Int, yours: Bool) {
+        let all = lock.withLock { connections }
+        for connection in all { connection.send(PhoneMessage.size(id: id, cols: columns, rows: rows, yours: yours).encoded()) }
+    }
+
     func bye(_ reason: PhoneByeReason) {
         let all = lock.withLock { connections }
         for connection in all { connection.send(PhoneMessage.bye(reason: reason).encoded()) }
@@ -423,11 +454,13 @@ final class StandInMac: @unchecked Sendable {
             connection.send(PhoneMessage.tasks([PhoneTask(id: "t1", title: "Task one", project: "p", computer: "This Mac",
                                                           agent: "Claude Code", status: "Needs input", waiting: true,
                                                           working: false, running: true)]).encoded())
-        case let .open(id, cols, _):
-            lock.withLock { openedStore.append((id, cols)) }
+        case let .open(id, cols, _, take):
+            lock.withLock { openedStore.append((id, cols, take)) }
             connection.send(PhoneMessage.output(id: id, data: Data("history".utf8)).encoded())
         case let .input(id, data):
             connection.send(PhoneMessage.output(id: id, data: data).encoded())
+        case let .resize(_, cols, rows):
+            lock.withLock { resizedStore.append("\(cols)x\(rows)") }
         case let .close(id):
             lock.withLock { closedStore.append(id) }
         case let .relayHeard(url):

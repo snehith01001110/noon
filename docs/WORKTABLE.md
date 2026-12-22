@@ -33,6 +33,22 @@ below pass. No readiness percentage or date.
 
 ## State (December 21, 2026)
 
+- **A task open on the Mac and the iPhone fits both screens: PH15 passed**
+  (the user's report, December 21; `8f0d1313`, repairs `bc025366`): the Mac's
+  terminal looked cut off while the phone had the task open. Now the device
+  used last sets the terminal's size (opening the task, typing, or a button),
+  and the other one draws that screen whole, scaled to fit, saying whose size
+  it is. Rules: PHONE.md, "The terminal's size" (`TerminalSizeBook`).
+  - Checks exit 0: swift test Terminal (64), Core `--filter Phone` (69, 10
+    skipped), NoonPhoneKit, `test_phone_link.sh` (also `--interruptions`),
+    `test_store_idle.sh`, `verify.sh static`, a private Debug build, the
+    iPhone simulator build, an off-screen render of the Mac's view
+    (`build/PH15/`).
+  - One fresh review: three majors (the Mac stuck at the phone's grid after
+    opening the task, or after its window was hidden; choosing a row didn't
+    take the size), repaired and confirmed. Not checked: a real iPhone.
+    Opus 5.6 (untagged).
+
 - **Noon for iPhone on TestFlight: PH14's app side is on `main`** (the
   user's word, December 21; `dc4886ff`…`313ff87e`;
   [TESTFLIGHT.md](TESTFLIGHT.md)): a Licenses screen, a Privacy link
@@ -961,6 +977,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   you are in the sprint (iroh over a relay of our own, SSH retired, our
   own wrapper built from source, the relay's address in the QR code, no
   notifications while the app is closed).
+- **One task on both screens (PH15), acceptance:** the checklist's "One task
+  open on both" row, with the phone app built from `main`. It reaches your
+  installed Mac app and TestFlight only with a new release of each, on your
+  word.
 - **Noon for iPhone, hands-on (now possible):** build the app
   (`scripts/build-noon-link-xcframework.sh`, then PHONE.md's commands; it
   uses n0's public relays until you choose), pair from a Debug build's
@@ -1375,6 +1395,11 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **One task on both screens (PH15, December 21):** over a slow link, the
+  phone laying itself out again can take the size back from someone typing
+  on the Mac, until their next key; on the Mac, scrolling in a full-screen
+  program without mouse support counts as typing (it sends arrow keys); a
+  0.1.0 (1) phone app ignores the Mac's size.
 - **Interruption checks (PH13, December 18):** a direct path lost
   mid-session falling back to the relay isn't checked automatically (both
   ends on one Mac; it needs a firewall rule); the checks need a network
