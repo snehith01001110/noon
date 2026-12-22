@@ -398,11 +398,14 @@ class PipelineTests(unittest.TestCase):
                            ('the second half never ran', old), ('the first half never ended', case + good),
                            ('a title', fine + two + '✘ Test "A title" failed after 1 seconds with 1 issue.\n' + ran(2)),
                            ('an issue of no test', fine + two + ran(2)), ('a garbled line', case + executed(2) + good),
+                           ('a second one garbled', case.replace('testOne]\'', 'testOther]\'') + executed(1) + good),
                            ('one without a name', old + ran(1))):
             self.assertIsNone(failed(text), name)
-        self.assertTrue(passed(0, fine))
+        self.assertTrue(passed(0, '\t Executed 1 test, with 0 failures (0 unexpected) in 1 (1) seconds\n'))
+        self.assertTrue(passed(0, good))
+        self.assertFalse(passed(0, '\t Executed 1 test, with 1 test skipped and 0 failures\n'))
         self.assertFalse(passed(0, '\t Executed 0 tests, with 0 failures\n✔ Test run with 0 tests passed after 0.001 seconds.\n'))
-        self.assertFalse(passed(1, fine))
+        self.assertFalse(passed(1, good))
 
     def test_a_source_that_moved_builds_and_publishes_nothing(self):
         release = Pretend(self.folder, GitHub())
