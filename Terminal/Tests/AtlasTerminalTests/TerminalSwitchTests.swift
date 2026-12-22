@@ -30,8 +30,8 @@ struct TerminalSwitchTests {
         // Same call: the old view is gone and the new one is in, below the accessories.
         #expect(host.presentation === b && b.isAttached && !a.isAttached)
         #expect(a.terminalView.superview == nil)
-        #expect(host.subviews.filter { $0 is TerminalView }.map(ObjectIdentifier.init) == [ObjectIdentifier(b.terminalView)])
-        #expect(host.subviews.first === b.terminalView, "the starting notice, Latest and size badge stay above the emulator")
+        #expect(host.subviews[0].subviews.filter { $0 is TerminalView }.map(ObjectIdentifier.init) == [ObjectIdentifier(b.terminalView)])
+        #expect(host.subviews[0].subviews.first === b.terminalView, "the starting notice, Latest and size badge stay above the emulator")
         host.layoutSubtreeIfNeeded()
         #expect(b.terminalView.frame == host.bounds)
         // Accessibility reads the new terminal.
@@ -41,7 +41,7 @@ struct TerminalSwitchTests {
 
         // And back: the retained emulator keeps its screen.
         host.bind(a); host.layoutSubtreeIfNeeded()
-        #expect(host.presentation === a && a.terminalView.superview === host && b.terminalView.superview == nil)
+        #expect(host.presentation === a && a.terminalView.isDescendant(of: host) && b.terminalView.superview == nil)
         #expect(screen(a).contains("alpha") && !screen(a).contains("bravo"))
     }
 

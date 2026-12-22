@@ -114,6 +114,8 @@ final class PhoneBridge: ObservableObject {
             catch { NSLog("Noon couldn't remove Noon for iPhone's SSH lines: %@", error.localizedDescription) }
         }
         link.replaceBook(book)
+        // PH15: whose size a task's terminal has changed; the phones that have it open hear it.
+        store?.terminalRegistry.onSizeChanged = { [weak self] id in self?.relays.values.forEach { $0.sizeChanged(id) } }
         updateServer()
         updateKeepAwake()
         link.start()
@@ -303,8 +305,17 @@ extension PhoneBridge: PhoneRelayHost {
 
     func phoneHeardRelay(phoneID: String, url: String) { link?.phoneHeardRelay(phone: phoneID, url: url) }
 
-    func phoneHoldSize(_ sessionID: String) { store?.terminalRegistry.holdSize(sessionID: sessionID) }
-    func phoneReleaseSize(_ sessionID: String) { store?.terminalRegistry.releaseSize(sessionID: sessionID) }
+    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
+        let phone = relays[connection].flatMap { relay in phones.first { $0.id == relay.phoneID } }
+        store?.terminalRegistry.phoneUses(sessionID: sessionID, connection: connection, name: phone?.name ?? "iPhone",
+                                          grid: grid, take: take)
+    }
+    func phoneLeavesSize(_ sessionID: String, connection: Int) {
+        store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection)
+    }
+    func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
+        store?.terminalRegistry.phoneSize(sessionID: sessionID)
+    }
 }
 
 /// A task's terminal through the runtime that owns it: the requests the Mac's own

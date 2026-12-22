@@ -610,9 +610,10 @@ or turning on, on either device.
 - **A phone paired over SSH by an earlier Noon** is forgotten, and the line
   that Noon added for it to `~/.ssh/authorized_keys` is removed when Noon
   starts (nothing else in the file changes). Pair it again.
-- **Size:** while your phone has a task open, the task's terminal takes the
-  phone's size, and the Mac shows it at that size. Leaving the task on the
-  phone gives it back the Mac's size.
+- **Size:** with a task open on both, its terminal has the size of the
+  device you used last, and the other one shows that screen whole, scaled to
+  fit. Type on either one, or press **Use This Mac's Size** or **Use iPhone
+  Size**, to give the terminal that device's size.
 - Noon must be open on the Mac and the Mac awake. The phone says when it
   can't reach Noon, and connects again on its own.
 
@@ -690,7 +691,9 @@ no sign-in in Noon); for another host, **Copy Branch Name**. New commits later:
 **Push 2 New Commits**. A remote branch with someone else's commits refuses the
 push; Noon never forces it. Once a fetch shows the task's work in your remote's
 branch (merged, squashed or rebased), its row says "Its changes are in
-origin/main".
+origin/main". Noon makes that fetch itself, so a pull request merged on GitHub,
+by you or by the agent, shows within a few minutes; **Pull** then brings it into
+your own branch.
 
 **Reading the change:** Changes lists the changed files; a click marks one.
 **Double-click** a file (or right-click it, **Open Diff**) to open its diff as
@@ -764,6 +767,11 @@ copy its ID or message.
 
 - **Fetch** downloads from the upstream's remote (or `origin`) without
   changing your files.
+- **By itself,** Noon fetches only your branch's upstream, and only while a task
+  has pushed work that isn't merged there yet: after its agent's turn ends and
+  every five minutes. Your branch and files don't change. To turn it off, run
+  `git config --global noon.autoFetch false` (or without `--global`, for one
+  repository), for example if your SSH key asks for approval at each use.
 - **Pull** fetches, then moves your branch forward only when it can do so
   without merging (a fast-forward). It never merges, rebases, stashes or
   commits; if your branch and the remote have both moved on, it stops and
@@ -1022,13 +1030,14 @@ and what it says when a map is partial.
 - **Merging, committing, pulling, pushing and switching** run your
   repository's Git hooks, as your own Git would. Merge's Skip hooks skips only the pre-merge-commit and
   commit-msg hooks; Commit's skips the pre-commit and commit-msg hooks.
-- **Fetch, Pull and Push** use your Git sign-in (keychain, SSH agent) to talk
+- **Fetch, Pull and Push,** and the fetch Noon makes by itself while a pushed
+  task waits to be merged, use your Git sign-in (keychain, SSH agent) to talk
   to your remotes, as Terminal would; Noon never stores or reads passwords.
   Merge never pushes; only the Repository tab's Push does, when you confirm.
 - **Agents share your repository's Git settings.** A task's workspace uses
   your repository's `.git` folder, so an agent can change its Git settings,
   and some settings make Git run a program (Git itself, or Noon when it
-  makes a later task's workspace). Noon runs your repository's hooks only
+  makes a later task's workspace or fetches). Noon runs your repository's hooks only
   for Merge, Commit, Pull, Push and Switch (as your own Git would), never its
   fsmonitor, but review what agents run as you would any program you give
   access to your files.

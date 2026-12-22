@@ -307,8 +307,9 @@ for its own data folder's phones, and forgets those phones (PH10,
 Each connection gets a `PhoneRelay`, which makes the same `session.output`,
 `session.input` and `session.resize` requests as the app's terminal views,
 through the task's own `RuntimeClient`. The runtime is unchanged and still
-takes one client. While a phone has a task open, `TerminalRegistry.holdSize`
-keeps the Mac's view from sending sizes, and the PTY takes the phone's.
+takes one client. A PTY has one size: the device used last sets it (PH15,
+`TerminalSizeBook`, kept by `TerminalRegistry`), and every other screen draws
+that grid whole, scaled down to fit.
 PH12: `PhoneKeepAwake` holds an idle-sleep assertion on power while a phone
 is paired; `PhoneBridge` sends each connected phone `bye` before the Mac
 sleeps and as Noon quits (a closing connection keeps itself until written,
@@ -786,6 +787,11 @@ Close Others, survives a reconnect, and stays as a read-only "(deleted)" tab
 when its task or project is removed; `applicationShouldTerminate` asks about
 unsaved documents before the Git-write and running-task questions. Open in passes the cursor's line to
 editors with a command-line tool (`EditorLauncher.invocation`).
+
+A pull request merged on GitHub is only in the remote until someone fetches, so
+`upstream_fetch` (scheduled by `server/upstream.rs`) fetches the project's
+upstream branch while a pushed task isn't in it: that one remote-tracking ref,
+on a worker, with the rules below, giving way to the user's own operation.
 
 `session.git.stage`, `.discard` and `.commit` (GP1) and
 `project.repository.operate` (GP3: fetch, pull, push, switch) write as the

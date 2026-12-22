@@ -303,7 +303,7 @@ public struct WorkspaceChanges: Decodable, Sendable {
     /// which the runtime reads with filters off (RG5), and couldn't be checked:
     /// Git LFS files are compared with their pointers (LF1); absent from older runtimes.
     public var contentFilter: Bool? = nil
-    /// OG8: the target's upstream as last fetched (no fetch is made for it); absent from
+    /// OG8: the target's upstream as last fetched (the runtime fetches it while a pushed task waits); absent from
     /// older runtimes, nil with no upstream, a local one or a gone one.
     public var targetUpstream: TargetUpstream? = nil
     enum CodingKeys: String, CodingKey {

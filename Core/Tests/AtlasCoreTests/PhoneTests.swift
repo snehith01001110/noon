@@ -243,7 +243,12 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
         try await Task.sleep(for: .milliseconds(20))
         return PhoneOutputPage(chunks: [], firstAvailable: nil, truncated: false, more: false)
     }
-    func input(_ bytes: Data) async throws { lock.withLock { inputs.append(bytes) } }
+    /// A far host: each request takes this long.
+    var inputTakes: Duration = .zero
+    func input(_ bytes: Data) async throws {
+        if inputTakes > .zero { try await Task.sleep(for: inputTakes) }
+        lock.withLock { inputs.append(bytes) }
+    }
     func resize(columns: Int, rows: Int) async throws { lock.withLock { resizes.append((columns, rows)) } }
     var snapshot: (inputs: [Data], resizes: [(Int, Int)], afters: [Int64]) { lock.withLock { (inputs, resizes, afters) } }
 }
@@ -255,7 +260,6 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     var active: Set<String> = []
     var paired: Set<String> = ["phone1"]
     var connected: [(String, String)] = []
-    var holds: [String: Int] = [:]
     func phoneTasks() -> [PhoneTask] { tasks }
     func phoneLink(for sessionID: String) -> (any PhoneTerminalLink)? { links[sessionID] }
     func phoneTaskIsActive(_ sessionID: String) -> Bool { active.contains(sessionID) }
@@ -263,8 +267,22 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append((phoneID, device)) }
     var relaysHeard: [(String, String)] = []
     func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append((phoneID, url)) }
-    func phoneHoldSize(_ sessionID: String) { holds[sessionID, default: 0] += 1 }
-    func phoneReleaseSize(_ sessionID: String) { holds[sessionID, default: 0] -= 1 }
+    var sizes = TerminalSizeBook()
+    /// The Mac's own size, while it shows the task (nil: it doesn't).
+    var macGrid: TerminalGrid?
+    var onSize: (String) -> Void = { _ in }
+    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
+        sizes.phoneUses(sessionID, connection: connection, grid: grid, take: take, macShows: macGrid != nil)
+        onSize(sessionID)
+    }
+    func phoneLeavesSize(_ sessionID: String, connection: Int) { sizes.phoneLeft(sessionID, connection: connection); onSize(sessionID) }
+    func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
+        switch sizes.owner(sessionID) {
+        case nil: nil
+        case let .phone(connection, grid)?: (grid, connection)
+        case .mac?: macGrid.map { ($0, nil) }
+        }
+    }
 }
 
 private final class Outbox: @unchecked Sendable {
@@ -371,6 +389,26 @@ private final class Outbox: @unchecked Sendable {
         XCTAssertTrue(outbox.closed)
     }
 
+    /// A flick on a far host waits as one request, and what's typed after it stays apart.
+    @MainActor func testScrollingThatWaitsGoesTogetherAndTypingDoesNot() async {
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [])
+        link.inputTakes = .milliseconds(80)
+        host.links["a"] = link; host.active = ["a"]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        let wheel = "\u{1b}[<64;3;4M", arrow = "\u{1b}[A"
+        relay.receive(line(.input(id: "a", data: Data("x".utf8))))
+        await eventually { link.snapshot.inputs.count == 1 }
+        for _ in 0..<100 { relay.receive(line(.input(id: "a", data: Data(wheel.utf8)))) }
+        for key in ["\u{1b}", "y", "\r"] { relay.receive(line(.input(id: "a", data: Data(key.utf8)))) }
+        for _ in 0..<3 { relay.receive(line(.input(id: "a", data: Data(arrow.utf8)))) }
+        await eventually { link.snapshot.inputs.count == 6 }
+        XCTAssertEqual(link.snapshot.inputs.map { String(decoding: $0, as: UTF8.self) },
+                       ["x", String(repeating: wheel, count: 100), "\u{1b}", "y", "\r", String(repeating: arrow, count: 3)])
+        relay.stop()
+    }
+
     func testOpenResizesThenRelaysHistoryAndLiveOutputAndHoldsTheSize() async {
         let host = FakeHost(), outbox = Outbox()
         let link = FakeLink(pages: [
@@ -383,7 +421,7 @@ private final class Outbox: @unchecked Sendable {
         let relay = relay(host, outbox)
         relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "a", cols: 40, rows: 9000)))
-        XCTAssertEqual(host.holds["a"], 1)
+        XCTAssertEqual(host.sizes.owner("a"), .phone(connection: 1, grid: TerminalGrid(columns: 40, rows: 500)))
         await eventually { outbox.messages.contains(.output(id: "a", data: Data("three".utf8))) }
         XCTAssertTrue(outbox.messages.contains(.output(id: "a", data: Data("one two ".utf8))))
         XCTAssertFalse(outbox.messages.contains { if case let .output(_, data) = $0 { return data == Data("dup ".utf8) }; return false })
@@ -397,9 +435,9 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.input(id: "other", data: Data("x".utf8))))
 
         relay.receive(line(.close(id: "a")))
-        XCTAssertEqual(host.holds["a"], 0)
+        XCTAssertNil(host.sizes.owner("a"))
         relay.stop()
-        XCTAssertEqual(host.holds["a"], 0, "a closed terminal isn't released twice")
+        XCTAssertNil(host.sizes.owner("a"))
     }
 
     func testAnEndedTaskSendsItsHistoryThenEnded() async {
@@ -409,7 +447,7 @@ private final class Outbox: @unchecked Sendable {
         let relay = relay(host, outbox)
         relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
-        XCTAssertNil(host.holds["a"], "an ended task's size isn't held")
+        XCTAssertNil(host.sizes.owner("a"), "an ended task's size isn't set")
         await eventually { outbox.messages.contains(.ended(id: "a", message: nil)) }
         XCTAssertTrue(outbox.messages.contains(.output(id: "a", data: Data("bye".utf8))))
         XCTAssertTrue(relay.openTerminals.isEmpty)
@@ -423,9 +461,56 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
         relay.receive(line(.open(id: "b", cols: 40, rows: 20)))
         relay.receive(line(.open(id: "a", cols: 41, rows: 20)))
-        XCTAssertEqual(host.holds, ["a": 1, "b": 1])
+        XCTAssertNotNil(host.sizes.owner("a")); XCTAssertNotNil(host.sizes.owner("b"))
         relay.stop()
-        XCTAssertEqual(host.holds, ["a": 0, "b": 0])
+        XCTAssertNil(host.sizes.owner("a")); XCTAssertNil(host.sizes.owner("b"))
+    }
+
+    /// PH15: the device in use sets the size; the other is told it, and never sends its own.
+    func testTheDeviceInUseSetsTheSizeAndThePhoneIsToldWhose() async {
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [])
+        host.links["a"] = link; host.active = ["a"]; host.macGrid = TerminalGrid(columns: 150, rows: 44)
+        let relay = relay(host, outbox)
+        host.onSize = { relay.sizeChanged($0) }
+        func sizes() -> [PhoneMessage] { outbox.messages.filter { if case .size = $0 { true } else { false } } }
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 50, rows: 40)))
+        XCTAssertEqual(sizes(), [.size(id: "a", cols: 50, rows: 40, yours: true)])
+        await eventually { link.snapshot.resizes.map(\.0) == [50] }
+        // The user types on the Mac.
+        host.sizes.macUsed("a"); relay.sizeChanged("a"); relay.sizeChanged("a")
+        XCTAssertEqual(sizes().last, .size(id: "a", cols: 150, rows: 44, yours: false))
+        XCTAssertEqual(sizes().count, 2, "told once")
+        // A mouse report from the phone isn't typing; a key is, and goes after the size.
+        relay.receive(line(.input(id: "a", data: Data("\u{1b}[<65;3;4M".utf8))))
+        XCTAssertEqual(host.sizes.owner("a"), .mac)
+        relay.receive(line(.input(id: "a", data: Data("y".utf8))))
+        XCTAssertEqual(sizes().last, .size(id: "a", cols: 50, rows: 40, yours: true))
+        await eventually { link.snapshot.resizes.map(\.0) == [50, 50] && link.snapshot.inputs.count == 2 }
+        // The phone's own size button (`resize`) takes it too.
+        host.sizes.macUsed("a"); relay.sizeChanged("a")
+        relay.receive(line(.resize(id: "a", cols: 60, rows: 30)))
+        XCTAssertEqual(sizes().last, .size(id: "a", cols: 60, rows: 30, yours: true))
+        await eventually { link.snapshot.resizes.count == 3 }
+        // Back after a lost connection, it only watches when it wasn't in use.
+        relay.receive(line(.close(id: "a")))
+        relay.receive(line(.open(id: "a", cols: 60, rows: 30, take: false)))
+        XCTAssertEqual(sizes().last, .size(id: "a", cols: 150, rows: 44, yours: false))
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(link.snapshot.resizes.map(\.0), [50, 50, 60], "watching sends no size")
+        // The Mac doesn't show the task: the phone has it to itself.
+        relay.receive(line(.close(id: "a"))); host.macGrid = nil
+        relay.receive(line(.open(id: "a", cols: 60, rows: 30, take: false)))
+        XCTAssertEqual(host.sizes.owner("a"), .phone(connection: 1, grid: TerminalGrid(columns: 60, rows: 30)))
+    }
+
+    func testTheSizeMessagesAreAdditive() throws {
+        XCTAssertEqual(PhoneMessage.decode(Data(#"{"type":"open","id":"a","cols":1,"rows":2}"#.utf8)), .open(id: "a", cols: 1, rows: 2, take: true))
+        for message in [PhoneMessage.open(id: "a", cols: 1, rows: 2, take: false), .size(id: "a", cols: 3, rows: 4, yours: false),
+                        .size(id: "a", cols: 3, rows: 4, yours: true)] {
+            XCTAssertEqual(PhoneMessage.decode(message.encoded().dropLast()), message)
+        }
+        XCTAssertFalse(String(decoding: PhoneMessage.open(id: "a", cols: 1, rows: 2).encoded(), as: UTF8.self).contains("take"))
     }
 
     func testATaskWithoutALinkEndsAtOnce() {

@@ -331,3 +331,36 @@
          #if false //canImport(Subprocess)
          startProcessWithSubprocess(executable: executable, args: args, environment: environment, execName: execName, currentDirectory: currentDirectory)
          #else
+--- a/Sources/SwiftTerm/iOS/iOSAccessoryView.swift
++++ b/Sources/SwiftTerm/iOS/iOSAccessoryView.swift
+@@ -30,6 +30,14 @@
+         }
+     }
+     
++    /// Atlas: what the keyboard key does instead of showing the function-key pad.
++    public var onKeyboardKey: (() -> Void)? {
++        didSet { labelKeyboardKey() }
++    }
++    private func labelKeyboardKey() {
++        keyboardButton?.accessibilityLabel = onKeyboardKey == nil ? nil : "Hide Keyboard"
++    }
++
+     var touchButton: UIButton!
+     var keyboardButton: UIButton!
+     
+@@ -148,6 +156,7 @@
+ 
+ 
+     @objc func toggleInputKeyboard (_ sender: UIButton) {
++        if let onKeyboardKey { onKeyboardKey(); return }
+         guard let tv = terminalView else { return }
+ 
+         if tv.inputView == nil {
+@@ -217,6 +226,7 @@
+         touchButton.isSelected = !(terminalView?.allowMouseReporting ?? false)
+         rightViews.append (touchButton)
+         keyboardButton = makeButton ("", #selector(toggleInputKeyboard), icon: "keyboard.chevron.compact.down", isNormal: false)
++        labelKeyboardKey()
+         rightViews.append (keyboardButton)
+ 
+         // calculate aditional space we can give to keys we want to be bigger (all top level except function keys)
