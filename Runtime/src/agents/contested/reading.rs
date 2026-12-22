@@ -70,6 +70,7 @@ pub fn parts(text: &str, cwd: Option<&Path>) -> Vec<Part> {
     let mut commands = commands(text, cwd);
     for command in &mut commands {
         command.reads = command.only_reads();
+        command.runs = command.program().is_some();
     }
     // A file written here and named again by what isn't a reader is likely run by it.
     let run: HashSet<&str> = commands
@@ -117,7 +118,7 @@ fn feeds_a_writer(command: &Command, commands: &[Command]) -> bool {
         && from.within.is_some_and(|outer| {
             let outer = &commands[outer];
             // A variable set to it is common, and seldom a list of files to write.
-            outer.program().is_some() && !outer.reads
+            outer.runs && !outer.reads
         })
 }
 
@@ -133,6 +134,8 @@ struct Command {
     folder: Option<Rc<Path>>,
     /// It can only read (`only_reads`, asked once).
     reads: bool,
+    /// It names a program (`program`, looked for once).
+    runs: bool,
     /// The command its output is piped into.
     into: Option<usize>,
     /// The command whose `$(…)` it stands in.
@@ -239,7 +242,8 @@ fn moved(from: Option<&Path>, to: &str) -> Option<Rc<Path>> {
     if to.starts_with(['/', ROOT]) {
         return Some(Path::new(to).into());
     }
-    Some(from?.join(to).into())
+    let folder = from?.join(to);
+    (folder.as_os_str().len() <= LONGEST).then(|| folder.into())
 }
 
 /// `NAME=value`.
@@ -377,6 +381,11 @@ fn commands(text: &str, cwd: Option<&Path>) -> Vec<Command> {
         };
         if let Some((length, closes)) = inner {
             open.word.push(b'$');
+            // A target ends here: what follows is the inner command's to say.
+            if let Some(from) = open.target.take() {
+                let word = String::from_utf8_lossy(&open.word).into_owned();
+                done[open.index].targets.push((from..at, word));
+            }
             done[open.index].ranges.push(open.start..at);
             let within = (byte != b'(').then_some(open.index);
             let folder = open.folder.clone();
@@ -466,7 +475,15 @@ fn commands(text: &str, cwd: Option<&Path>) -> Vec<Command> {
                 open.end_word(at, &mut done);
                 open.target = Some(at + 1);
             }
-            b'&' | b'|' if at > 0 && bytes[at - 1] == b'>' => {}
+            b'&' | b'|' if at > 0 && bytes[at - 1] == b'>' => {
+                // `2>&1` and `>&-` name no file.
+                if bytes
+                    .get(at + 1)
+                    .is_some_and(|b| b.is_ascii_digit() || *b == b'-')
+                {
+                    open.target = None;
+                }
+            }
             b';' | b'|' | b'&' | b'\n' => {
                 open.end(at, &mut done);
                 let doubled = bytes.get(at + 1) == Some(&byte);

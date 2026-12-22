@@ -86,6 +86,8 @@ fn a_path_is_found_whole_in_any_language() {
         "cat src/a.ts | python3 -c 'import sys; print(sys.stdin.read())'",
         "LC_ALL=C sort src/a.ts | xargs -n 1 grep foo",
         "N=$(grep -c foo src/a.ts); echo $N 2>&1",
+        "for i in 1 2 3; do grep foo src/a.ts 2>&1 | head; done",
+        "timeout 1 make; cat src/a.ts 2>&1",
         "if [ -f src/a.ts ]; then echo src/a.ts; fi # src/a.ts",
     ] {
         assert!(!has(command), "{command}");
@@ -323,6 +325,7 @@ fn mg6_replay() {
 fn a_hostile_command_is_searched_in_time() {
     let dir = tempfile::tempdir().unwrap();
     let root = workspace(dir.path());
+    let settings = "A=1 ".repeat(TEXT_LIMIT / 8);
     let deep = format!("cd {}\n", "d/".repeat(400));
     for (before, unit) in [
         ("", "|"),
@@ -339,6 +342,10 @@ fn a_hostile_command_is_searched_in_time() {
         ("cd ", "a.b/"),
         (deep.as_str(), "ls;"),
         ("", "cat >a.b;"),
+        ("", "cat >$("),
+        ("", "cat >("),
+        ("", "cat &>$(a "),
+        (settings.as_str(), "$(ls a.b) "),
         ("", "\""),
         ("", "'a.b "),
         ("x ", "./a.b "),
