@@ -26,7 +26,7 @@ below pass. No readiness percentage or date.
 | Hosts | Linux x86_64/aarch64 over SSH in the next release; macOS and Windows hosts unsupported. Manual SSH/real-agent acceptance pending. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
-| Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. The user's decision, November 14: merged workspaces are also freed automatically, under PL13's added rules (on `main` since November 16; off until the user chooses the days). |
+| Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. The user's decision, November 14: merged workspaces are also freed automatically, under PL13's added rules (on `main` since November 16). Their answer of December 22 (MG12b): after 3 days when nothing is chosen, and the oldest at once when a task starts at the 20-worktree limit; never stays never, and people are told first. |
 | Distribution | Signed, notarized direct download from noon-releases. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. The source is public at github.com/snehith01001110/noon (renamed from `atlas`, November 30). |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
@@ -116,7 +116,7 @@ below pass. No readiness percentage or date.
     weren't guarded), repaired and confirmed; minors to FOLLOW_UPS.md. Not
     checked: the live app, the fifth and sixth batches on Linux. Opus 5.6 (untagged).
 
-- **The managed agents sprint: MG1–MG11 and MG13's script are on `main`**
+- **The managed agents sprint is built (MG1–MG13); its "after" is the user's**
   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
   user's word, December 22; Opus 5.6, high, their statement). What each does,
   its checks and its review are in its commits:
@@ -132,7 +132,12 @@ below pass. No readiness percentage or date.
     what each other task was asked (MG9, `1516222a`, `ba4511cd`); which agents
     messaged each other, never the text (MG10, `9c11aa4d`, `869df6ef`).
   - **The machine they share:** an overloaded computer is said in the status
-    bar and to its agents (MG11, `efba96d9`, `c9fc6b2d`).
+    bar and to its agents (MG11, `efba96d9`, `c9fc6b2d`). Merged workspaces are
+    freed after 3 days when nothing is chosen, once a card has said so, and a
+    start at the 20-worktree limit frees the oldest at once (MG12b, `715c676a`,
+    repairs `55ebe9d6`, `90af80f2`). Warm build folders are closed (MG12a): a
+    first build with a cloned folder took 24 s against 28 s (cargo) and 178 s
+    against 190 s (the app); the gate was under half.
   - Checks exit 0: every runtime suite on MG1–MG9 (88; `measure_load` on a
     rerun, its first run lacked its folder); on all of it with `main` merged:
     cargo test, clippy, `verify.sh static`, `test_agent_facts.py`,
@@ -140,6 +145,7 @@ below pass. No readiness percentage or date.
     `test_parallel_scenario.py`, the released runtime on the same data,
     `test_task_rows.sh`, `test_panes.sh`, the affected Core tests, a private
     Debug build, renders (`build/Stage1/`, `build/Land7/`, `build/Land7b/`).
+    MG12b on top: @@CHECKS@@
     `test_mcp.py`'s killed-servers case failed once beside builds and passed
     17 times after (FOLLOW_UPS.md).
   - One fresh review each: every major repaired and confirmed; minors to
@@ -969,9 +975,8 @@ launching it).
    the user's (Waiting on the user).
 3. **The managed agents sprint**
    ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
-   user's request, December 22; [Opus 5.5 or 5.6, high+]): under way in task
-   `e7599d1d`; left: MG12 (warm build folders, freeing at the limit) and
-   MG13's measurement of a session on this build.
+   user's request, December 22; [Opus 5.5 or 5.6, high+]): built and on `main`; left: MG13's measurement of an ordinary session of five
+   or more tasks on this build (Waiting on the user).
 4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
@@ -1065,8 +1070,11 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   with five or more tasks; tell an agent "measure the managed agents sprint" and
   it compares the session with December 21's (MG13). The checklist's rows: "Your
   own commits on main (MG7)", "Agents messaging each other (MG10)", "An
-  overloaded Mac (MG11)". Decisions taken for you (say if any should change):
-  landings are looked for at every tool call, forecasts once a minute; a
+  overloaded Mac (MG11)", and Workspace Cleanup's (MG12b: the card that says
+  merged workspaces go after 3 days, **Never Free** and **OK**). Decisions taken for you (say if any should change):
+  days you chose by hand hold at the worktree limit too (the start then fails,
+  naming what can go); the first freeing comes a day after the card at the
+  earliest, except at the limit; landings are looked for at every tool call, forecasts once a minute; a
   rewritten `main` is told to nobody.
 - **Side-panel dividers, acceptance:** from Play, drag and click both: no
   amber during or after. With Keyboard navigation on, Tab to one: amber, and
@@ -1355,8 +1363,8 @@ In the order that unblocks the most:
   - **Decisions taken for you; say if any should change:** Noon pastes a
     prepared message into the agent's input and never sends it (PL11);
     Commit and Merge… reaches merged in two clicks, freeing the workspace
-    is off until ticked and then adds a third (PL10); automatic freeing is
-    off until you choose, then waits the days you choose, never stops an
+    is off until ticked and then adds a third (PL10); automatic freeing
+    waits 3 days or the days you choose (MG12b), never stops an
     agent, and keeps any workspace holding an ignored file Noon doesn't
     recognise, a program working in it, or no commits of its own (PL13);
     pull requests open in the browser with no GitHub sign-in in Noon
@@ -1529,7 +1537,8 @@ In the order that unblocks the most:
   archived tasks). The limit of 20 is fixed inside iso-code
   and counts every worktree of the project, yours included; raising it
   means a change in ISO-Framework and a push there, which waits for your
-  word.
+  word. Since MG12b a start at the limit frees the oldest merged workspace, so it
+  matters less.
 
 ## Known limits
 
@@ -1844,7 +1853,11 @@ sample the process (`sample <pid> 2`) before quitting it.
 - **Index updates (PL26):** after an update that reads files differently,
   projects aren't rebuilt in map order (the ones on the map first), and the
   swap is measured on fixtures only, not on cal.com.
-- **Automatic freeing (PL13):** work contained only on the remote (a squash
+- **Automatic freeing (PL13, MG12b):** nothing goes by default until the main
+  window has shown the card, so with the sidebar hidden a start at the limit
+  still fails; past the limit (worktrees of your own) nothing is freed for a
+  start; a task's copy of another project at that project's limit still fails.
+  Work contained only on the remote (a squash
   or rebase merge not yet in the local branch) isn't freed by itself, since
   the cleanup's proof is local ancestry; the SSH fixture wasn't run.
 - **Map zoom:** cards and edges of the new scene appear at once (no fade),

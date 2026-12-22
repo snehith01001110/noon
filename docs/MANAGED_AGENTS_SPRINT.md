@@ -26,7 +26,8 @@ Nothing waits for the user: they answered MG9, MG10 and MG12 (below).
 | MG7, MG8, MG9 | On `main` (December 22), landed together |
 | MG10 | On `main` (December 22); its gate passed: the payload names the recipient, and a name or socket that matches one task for certain is recorded |
 | MG11 | On `main` (December 22) |
-| MG12 | Being built |
+| MG12a | Closed, not built: its gate failed (December 22, 18 cores, load 6 to 18). The first `cargo test --no-run` took 23.9 s with a cloned `Runtime/target` against 28.1 s cold, and the first Debug build 178 s against 190 s: Noon's own crates and everything Xcode builds are compiled again at a new path. A clone takes 4 to 5 s; afterwards it had used 1.6 GB against 2.1 (cargo) and 4.3 against 4.7 (the app) |
+| MG12b | On `main` (December 22) |
 | MG13 | The script is on `main` (`scripts/measure_managed_agents.py`); on December 21's evidence it found what this file reports: 4 landings taken by subagents, 1 false "old versions", 32 of Git's writes as edits, 7 of 43 contested writes with no note (two of those tasks' branches have been deleted since, so it now says "not measured" where it needs them). A task's branch must still exist when it runs. The "after" waits for a session of five or more tasks on this build |
 
 ## What was seen
