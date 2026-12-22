@@ -187,11 +187,13 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         let settle = String(decoding: PhoneOutput.CatchUp.settle, as: UTF8.self)
         for skips in 1...2 {
             link.burst(400_000)
-            await draw(relay, bytesAMillisecond: 100, for: .milliseconds(3500))
+            await draw(relay, bytesAMillisecond: 100, for: .seconds(15)) {
+                self.phone.text.components(separatedBy: settle).count - 1 == skips && link.sizes.count >= 3
+            }
             XCTAssertEqual(phone.text.components(separatedBy: settle).count - 1, skips)
-            XCTAssertEqual(link.sizes, [20, 19, 20])
+            XCTAssertEqual(link.sizes, [20, 19, 20], "not again so soon")
         }
-        await draw(relay, bytesAMillisecond: 100, for: .seconds(2))
+        await draw(relay, bytesAMillisecond: 100, for: .seconds(15)) { link.sizes.count >= 5 }
         XCTAssertEqual(link.sizes, [20, 19, 20, 19, 20])
         relay.stop()
     }
@@ -216,22 +218,27 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         await eventually { !self.phone.output.isEmpty }
         say(relay, .input(id: "task-a", data: Data("\r".utf8), n: 1))
         link.burst(400_000)
-        await draw(relay, bytesAMillisecond: 200, for: .seconds(3))
+        await draw(relay, bytesAMillisecond: 200, for: .seconds(15)) { self.phone.bytes >= 400_000 }
         XCTAssertEqual(phone.text.components(separatedBy: "line ").count - 1, 400_000 / 64)
         XCTAssertFalse(phone.text.contains(String(decoding: PhoneOutput.CatchUp.settle, as: UTF8.self)))
         relay.stop()
     }
 
-    /// The phone draws, and confirms, this fast.
+    /// The phone draws, and confirms, this fast, for `time` or until `done`. It keeps to a
+    /// schedule: a busy computer oversleeps, and would make it a slower phone.
     private var said = 0
-    private func draw(_ relay: PhoneRelay, bytesAMillisecond rate: Int, for time: Duration) async {
+    private func draw(_ relay: PhoneRelay, bytesAMillisecond rate: Int, for time: Duration, until done: @MainActor () -> Bool = { false }) async {
         let until = ContinuousClock.now + time
-        while ContinuousClock.now < until {
-            if said < phone.output.count {
-                let output = phone.output[said]
-                try? await Task.sleep(for: .microseconds(output.data.count * 1000 / rate))
+        var drawn = ContinuousClock.now
+        while ContinuousClock.now < until, !done() {
+            let waiting = phone.output.dropFirst(said)
+            // Nothing to draw: the next piece starts when it comes.
+            if waiting.isEmpty { try? await Task.sleep(for: .milliseconds(5)); drawn = .now; continue }
+            for output in waiting where ContinuousClock.now < until {
+                drawn += .microseconds(output.data.count * 1000 / rate)
+                if drawn > .now { try? await Task.sleep(until: drawn, clock: .continuous) }
                 say(relay, .got(n: output.n ?? 0)); said += 1
-            } else { try? await Task.sleep(for: .milliseconds(5)) }
+            }
         }
     }
 }

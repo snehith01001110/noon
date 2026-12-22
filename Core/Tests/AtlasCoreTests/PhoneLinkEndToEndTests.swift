@@ -78,7 +78,8 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         // The code is spent: another phone presenting it is refused before Noon hears it.
         let copycat = try await phone(pairing.url.absoluteString, key: folder.appendingPathComponent("other.key").path,
                                       pair: true, say: [#"{"type":"sneak"}"#], lines: 1)
-        XCTAssertNotEqual(copycat.status, 0, copycat.text)
+        XCTAssertTrue(copycat.text.contains("isn't paired with this Mac"), copycat.text)
+        XCTAssertFalse(copycat.text.contains(#"{"type":"paired"}"#), copycat.text)
         XCTAssertFalse(heard.all.contains(#"{"type":"sneak"}"#))
         XCTAssertEqual(link.book.phones.count, 1)
 

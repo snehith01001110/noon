@@ -61,6 +61,33 @@ async fn a_stranger_is_turned_away_when_no_pairing_is_open() {
     assert_eq!(reason, close::NOT_PAIRED_TEXT);
 }
 
+/// PH24: a phone is told why on its stream, at once: closing words alone can be lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_that_speaks_hears_why_on_its_stream() {
+    let mut gw = Gateway::start().await;
+    let stranger = gw.phone().await;
+    for (code, words) in [
+        (close::NOON_NOT_READY, close::NOON_NOT_READY_TEXT),
+        (close::NOT_PAIRED, close::NOT_PAIRED_TEXT),
+    ] {
+        let began = std::time::Instant::now();
+        let (conn, mut send, mut recv) = gw.dial(&stranger).await;
+        send.write_all(b"{\"type\":\"hello\"}\n").await.unwrap();
+        let said: Value = serde_json::from_str(&read_line(&mut recv).await).unwrap();
+        assert_eq!(
+            said,
+            json!({"type": "error", "message": words, "code": code})
+        );
+        assert!(
+            recv.read(&mut [0u8; 8]).await.unwrap().is_none(),
+            "all of it"
+        );
+        assert!(began.elapsed() < Duration::from_secs(4), "not after a wait");
+        conn.close(0u8.into(), b"");
+        gw.send(json!({"type": "allow", "phones": {}})).await;
+    }
+}
+
 /// PH17: turned away while still dialling (the close can come before the
 /// phone's stream is open), a phone hears why, not "the relay can't be reached".
 #[tokio::test(flavor = "multi_thread")]

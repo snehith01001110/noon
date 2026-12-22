@@ -30,7 +30,7 @@ iPhone ──NoonLink (iroh: direct, or through a relay)────> noon-phone
 - **No port to forward.** The gateway's only network sockets are iroh's UDP
   sockets (one for each relay it keeps, the main one's on the same port each time,
   PH21), for direct paths; strangers are refused
-  at its handshake (below). The Mac's gateway is built with iroh's port
+  (below). The Mac's gateway is built with iroh's port
   mapping (`--features portmapper`): while it runs it asks the router, by
   UPnP, NAT-PMP or PCP, to map that UDP port, so direct paths are likelier
   (Help's privacy section says so). The gateway joins each phone's stream to a Unix
@@ -143,9 +143,11 @@ through a link to the folder in a private `/tmp` folder it removes at once.
 - **Each side's end reaches the other, as with `nc -U`.** When the phone
   stops sending, the app's socket is half-closed. When the app closes, the
   stream is finished, and the phone has 5 s to read the rest and close.
-- **A stranger is refused at the handshake** whenever no pairing is open.
-  While one is open, at most 64 unknown endpoints are heard at once, for 5 s
-  each; one turned away frees its place at once.
+- **A stranger is refused** whenever no pairing is open, whatever it says: after its first
+  line it hears why on its own stream (a connection's closing words go out once, on one
+  path, and a phone that missed them would dial for ever; PH24). At most 64 unknown
+  endpoints are heard at once, for 5 s each, a pairing open or not; one turned away frees
+  its place at once.
 - **A phone gets one stream** (the protocol's) and small receive windows
   (256 KiB a stream, 512 KiB a connection). The phone's own are the same, and at
   most 512 KiB waits in the gateway for a slow one (PH19).

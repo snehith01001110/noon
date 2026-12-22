@@ -552,31 +552,31 @@ async fn serve(
     strangers: Arc<Semaphore>,
 ) {
     let peer = conn.remote_id();
-    // A stranger is turned away at once unless a pairing is open, and only a
-    // few unknown endpoints are heard at a time.
+    // A stranger is turned away unless a pairing is open, and only a few unknown
+    // endpoints are heard at a time. It's told why on its own stream, which is sent
+    // again until it arrives: a connection's closing words go out on one path only, and a
+    // phone that missed them would dial for ever.
     let known = state.lock().unwrap().allow.get(&peer).cloned();
     let mut stranger = None;
+    let mut unwelcome = None;
     if known.is_none() {
         let (open, told) = {
             let mut state = state.lock().unwrap();
             (state.pairing_open(), state.told)
         };
         if !open {
-            let (code, words) = if told {
+            unwelcome = Some(if told {
                 (close::NOT_PAIRED, close::NOT_PAIRED_TEXT)
             } else {
                 (close::NOON_NOT_READY, close::NOON_NOT_READY_TEXT)
-            };
-            conn.close(code.into(), words.as_bytes());
-            return;
+            });
         }
         match strangers.clone().try_acquire_owned() {
             Ok(permit) => stranger = Some(permit),
             Err(_) => {
-                conn.close(
-                    close::NOON_NOT_READY.into(),
-                    close::NOON_NOT_READY_TEXT.as_bytes(),
-                );
+                let (code, words) =
+                    unwelcome.unwrap_or((close::NOON_NOT_READY, close::NOON_NOT_READY_TEXT));
+                conn.close(code.into(), words.as_bytes());
                 return;
             }
         }
@@ -593,9 +593,15 @@ async fn serve(
     })
     .await;
     let Ok(Ok((mut send, recv, first, rest))) = opened else {
-        conn.close(0u8.into(), b"");
+        let (code, words) = unwelcome.unwrap_or((0, ""));
+        conn.close(code.into(), words.as_bytes());
         return;
     };
+    if let Some((code, words)) = unwelcome {
+        drop(stranger);
+        refuse(&conn, send, code, words).await;
+        return;
+    }
 
     // A pairing phone presents its secret first; a paired one starts talking.
     let pair = serde_json::from_slice::<PairLine>(&first)
