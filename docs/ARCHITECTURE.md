@@ -1643,6 +1643,8 @@ environment.
   - it tells the child to pause while a map is being made;
   - it starts another child after a recycle, and after a crash at most three
     times in ten minutes (then `failed`, `indexer_stopped`);
+  - a base whose Git read ran out of its time (a busy Mac) is asked for again,
+    three times at most;
   - a parse stuck past its own time limit (a grammar's scanner looping inside
     one step; 30 s and 20 s of processor time) ends its process, the indexer or
     a map's worker, after noting the file's length and SHA-256 in
