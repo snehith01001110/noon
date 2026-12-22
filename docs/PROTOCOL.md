@@ -1280,7 +1280,7 @@ is this section's version 2 preview and holds no reconciliation key; only a free
 one, as the user's own cleanup does. The looks give the standing total. Days count from
 the latest of the task's last completed Noon merge, the look that first found it merged
 at its current commit (`auto_free_merged:<id>` holds "<ms> <commit>") and its agent's
-end. A task whose agent ended because Noon quit (`quit_ended`, written at shutdown) or
+end. A copy is judged by its task. A task whose agent ended because Noon quit (`quit_ended`, written at shutdown) or
 was `interrupted` waits a day whatever the setting. A task that made no commits and that
 Noon didn't merge is kept. A freeing commits a version 2 request (external writers taken
 as closed) with one rule on the commit's own admission: no process has its working folder
@@ -1348,8 +1348,12 @@ task it was leaves the database too.
 `session.discard.preview {id}` reads what deleting an ended task would lose: `{id,
 workspaces: [{session_id, project_id, folder, commits, changed_files, untracked_files,
 state}]}`, the task's workspace first, then its copies'. `commits` counts those on no
-other branch, remote branch or tag; a count is null when it can't be read. Neither
-Finder's nor Claude's own files count.
+other branch, remote branch or tag (one that only a stash still reaches counts); a count
+is null when it can't be read or Git's status wouldn't show the work: files marked
+assume-unchanged or skip-worktree, an operation under way, submodules (their repositories
+go with the registration), a missing project. Neither Finder's nor Claude's own files
+count. `state` is opaque; the counts are part of it, so more commits to lose than were
+shown refuse. Automatic freeing pauses for a minute after a preview.
 
 `session.discard {id, confirmed: true, states: {<session_id>: <state>}}` deletes each
 workspace's folder, its registration in `.git/worktrees`, its ISO entry
