@@ -26,6 +26,9 @@ and contact them only when needed.
   probes in disposable repositories with private app data, updating the
   worktable and docs, committing finished work on a task branch, merging it
   into local `main` after its review passes, and moving on to the next item.
+- **Commit as you go** (the user's instruction, December 22): commit on the
+  task branch after each working step, not once at the end. Stage files by
+  name, so an edit you didn't make isn't swept in.
 - **Push as you go** (the user's instruction, November 4): push `main` to
   `origin` after each merge (`scripts/land.sh` does), and task branches
   while they're in review.
@@ -114,6 +117,15 @@ and contact them only when needed.
   check not performed. Put long logs under `build/<Task>/`. Don't write
   per-ticket handoff documents; update the lasting docs (ARCHITECTURE,
   PROTOCOL, the provider contract, the checklist) when behavior changes.
+- **Git safety:**
+  - Never force-push.
+  - Never use a bare `git stash` or `git stash pop`: every worktree shares
+    one stash, so you could pop another session's work. Commit instead.
+  - When an earlier branch in a stack was rewritten, rebase the later one
+    with `git rebase --onto <new parent> <old parent tip>`.
+  - Resolve conflicts file by file and check that no markers remain. Never
+    script `git add -A` with `git rebase --continue`: it has committed
+    conflict markers (November 16).
 - **The worktable last** (OG4; parallel tasks always conflicted there):
   edit `docs/WORKTABLE.md` only in a task's last commit, made after it took
   `main` (`git merge main`) and immediately before `scripts/land.sh`; its
