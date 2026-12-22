@@ -72,9 +72,9 @@ below pass. No readiness percentage or date.
       added). Not checked: a real iPhone.
       Opus 5.6 (untagged).
 
-- **Follow-ups cleared, five batches** (the user's word, December 22;
+- **Follow-ups cleared, six batches** (the user's word, December 22;
   `02896f5f`, `0cb2145e`, `ead9c763`, `b3e8c6c1`,
-  `f10f0010`, repair `35c42d3a`): items no other running task held; the rest stay in FOLLOW_UPS.md.
+  `f10f0010`, repair `35c42d3a`; `3e2498fa`): items no other running task held; the rest stay in FOLLOW_UPS.md.
   - Runtime: a task's watcher ends its Git with the task; signals are handled
     before the login shell starts; an ending host runtime admits no other
     client; skills and a worktree's `commondir` never wait on a FIFO, and an
@@ -82,7 +82,8 @@ below pass. No readiness percentage or date.
     workspace when the running processes can't be listed; titles drop hidden
     text; a waiting task's bad request is refused when it's made.
   - Maps: a source file that hangs its parser is noted and skipped, instead of
-    stopping every project's code graph (ARCHITECTURE.md, `stuck-parses-v1`).
+    stopping every project's code graph (ARCHITECTURE.md, `stuck-parses-v1`);
+    a code graph that failed because Git was slow is asked for again.
   - App: an activity record of an unknown kind is left out, not the whole page;
     switching to an ended terminal can't evict it; resizing Settings no
     longer holds the map; Add Project over SSH passes on the "Project added"
@@ -98,10 +99,11 @@ below pass. No readiness percentage or date.
     `main`, two more timed out in their set-up and passed on rerun. The
     fifth batch: cargo test, Core's tests, eight affected suites and a private
     Debug build; five code graph cases, before and after its change, hit the
-    Git timeout under load and passed on rerun (being looked into).
+    Git timeout under load and passed on rerun, which the sixth is for
+    (cargo test, the four suites side by side, a private Debug build).
   - A fresh review of each: one major (the fifth's: seven of the map's parses
     weren't guarded), repaired and confirmed; minors to FOLLOW_UPS.md. Not
-    checked: the live app, the fifth batch on Linux. Opus 5.6 (untagged).
+    checked: the live app, the fifth and sixth batches on Linux. Opus 5.6 (untagged).
 
 - **The managed agents sprint is under way**
   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the

@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From the slow Git retry's review (December 22), minors: `review.rs` writes the
+  timeout's words itself instead of using `review_retry::TIMED_OUT` (it is at
+  its size limit), so rewording them would turn the retry off unseen; tasks'
+  changes wait behind each try's listing (up to 120 s, four times at worst);
+  the log doesn't say that a failed base will be asked for again.
 - `check_claude_hooks_installed.py`'s folder-trust check (PL4) fails with the
   installed Claude Code (December 22): it no longer asks about an untrusted
   folder in the probe, so whether trusting the project's folder covers a task's
