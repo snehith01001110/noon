@@ -174,7 +174,7 @@ pub struct ClaudeObserver {
     answers: waiting::Answers,
 }
 impl ClaudeObserver {
-    pub fn new(id: &str, workspace: &Path, observe_batches: bool) -> Result<Self> {
+    pub fn new(id: &str, workspace: &Path, newer: waiting::NewerHooks) -> Result<Self> {
         // macOS Unix socket paths are limited to 104 bytes; private short /tmp path.
         let directory = crate::private_tmp::Folder::create("atlas-hooks-")?;
         let endpoint = directory.path().join("events.sock");
@@ -208,9 +208,13 @@ impl ClaudeObserver {
             };
             hooks.insert(event.into(), json!([{"matcher":matcher,"hooks":[{"type":"command","command":command,"timeout":2}]}]));
         }
-        if observe_batches {
+        let newer = [
+            ("PostToolBatch", newer.batches),
+            ("Interrupt", newer.interrupts),
+        ];
+        for (event, _) in newer.iter().filter(|(_, known)| *known) {
             hooks.insert(
-                "PostToolBatch".into(),
+                (*event).into(),
                 json!([{"hooks":[{"type":"command","command":command,"timeout":2}]}]),
             );
         }
@@ -458,6 +462,9 @@ impl ClaudeObserver {
             return;
         }
         let notification = RequestKey::Notification(event.actor.clone());
+        if root && !matches!(event.event.as_str(), "idle_prompt" | "permission_prompt") {
+            self.answers.went_on();
+        }
         match event.event.as_str() {
             "SessionStart" if root && self.state == "connecting" => self.state = "ready".into(),
             "UserPromptSubmit" if root => {
@@ -658,7 +665,12 @@ impl ClaudeObserver {
                 self.tracking_gap = false;
                 self.failed_turn = true;
             }
-            "idle_prompt" if root && matches!(self.state.as_str(), "ready" | "review") => {}
+            // The user ended the turn: Esc, or No to an approval. No Stop follows.
+            "Interrupt" if root => self.left(),
+            // A Claude Code without that hook: idle after an answer, the answer was No.
+            "idle_prompt" if root && self.pending.is_empty() && self.answers.unconfirmed() => {
+                self.left()
+            }
             _ => {}
         }
         self.keep_waiting();
@@ -766,6 +778,7 @@ fn valid_packet(event: &HookEvent) -> bool {
                 | "Outside"
                 | "Stop"
                 | "StopFailure"
+                | "Interrupt"
                 | "permission_prompt"
                 | "idle_prompt"
                 | "elicitation_dialog"

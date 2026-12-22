@@ -171,21 +171,27 @@ fn providers_on(search: &OsStr) -> Vec<Value> {
     }).collect()
 }
 
-/// Claude Code's PostToolBatch hook (moved from `provider.rs`, N11's split).
-/// Register the additional hook from the version whose contract we inspected,
-/// 2.1.289, onward, so a Claude Code update keeps it. Older or unreadable
-/// versions keep the existing observer; a probe failure never prevents the
+/// Claude Code's PostToolBatch hook, from the version whose contract we inspected, 2.1.289,
+/// and its Interrupt hook (PN3), from the one its documentation names, 2.1.335, onward, so
+/// a Claude Code update keeps them. Older or unreadable versions keep the other hooks; a probe failure never prevents the
 /// terminal from starting. No model request or settings mutation.
-pub fn batch_supported(program: &Path) -> bool {
+pub fn newer_hooks(program: &Path) -> crate::provider::waiting::NewerHooks {
+    crate::provider::waiting::NewerHooks {
+        batches: claude_since(program, "claude.batch", (2, 1, 289)),
+        interrupts: claude_since(program, "claude.interrupt", (2, 1, 335)),
+    }
+}
+
+fn claude_since(program: &Path, key: &'static str, first: (u64, u64, u64)) -> bool {
     // PL2: once per binary (`probe_cache`).
-    crate::probe_cache::remembered("claude.batch", program, || {
+    crate::probe_cache::remembered(key, program, || {
         crate::codex::probe(
             program,
             &["--version"],
             Instant::now() + Duration::from_millis(450),
         )
         .and_then(|s| claude_version(&s))
-        .is_some_and(|version| version >= (2, 1, 289))
+        .is_some_and(|version| version >= first)
     })
 }
 

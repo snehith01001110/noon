@@ -1769,7 +1769,8 @@ fn a_reply_is_kept_only_once_printed_and_its_packet_text_fits() {
 #[test]
 fn claude_gets_noon_s_server_pre_approved_on_start_and_resume_and_never_strict() {
     let dir = tempfile::tempdir().unwrap();
-    let mut observer = crate::provider::ClaudeObserver::new("s1", dir.path(), false).unwrap();
+    let mut observer =
+        crate::provider::ClaudeObserver::new("s1", dir.path(), Default::default()).unwrap();
     let plain = observer.args("prompt");
     assert!(
         !plain

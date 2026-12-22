@@ -312,8 +312,12 @@ mod tests {
             std::path::PathBuf::from("/w/one"),
             std::path::PathBuf::from("/w/two"),
         ];
-        let mut claude =
-            crate::provider::ClaudeObserver::new("t", std::path::Path::new("/tmp"), false).unwrap();
+        let mut claude = crate::provider::ClaudeObserver::new(
+            "t",
+            std::path::Path::new("/tmp"),
+            Default::default(),
+        )
+        .unwrap();
         assert!(!claude.args("p").contains(&"--add-dir".to_string()));
         claude.add_dirs(folders.clone());
         let args = claude.args("do it");

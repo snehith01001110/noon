@@ -414,8 +414,8 @@ fn run_owned() -> Result<()> {
         Some(Observer::Claude(crate::provider::ClaudeObserver::new(
             &session.id,
             std::path::Path::new(&session.workspace),
-            spec["claude_batch"].as_bool().unwrap_or_else(|| {
-                crate::tools::batch_supported(std::path::Path::new(&session.program))
+            serde_json::from_value(spec["claude_newer"].clone()).unwrap_or_else(|_| {
+                crate::tools::newer_hooks(std::path::Path::new(&session.program))
             }),
         )?))
     } else if session.integration.as_deref() == Some("codex_hooks") {

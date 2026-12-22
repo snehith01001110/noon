@@ -1,7 +1,8 @@
 //! PN3: what the agent waits for, and when the user has answered it.
 //!
 //! No hook says that an approval was answered: Claude Code and Codex next report the
-//! tool's return, which for a long command is minutes later, and a refusal not at all. The
+//! tool's return, which for a long command is minutes later (a No, in Claude Code before
+//! `Interrupt`, never). The
 //! answer goes through this task's terminal, so the key that gives it there settles the
 //! request: Return, a number or Esc (Codex takes letters too). Noon doesn't read the
 //! dialog: a key meant for something else while one is open settles it early.
@@ -32,12 +33,29 @@ pub fn key(bytes: &[u8], letters: &[u8]) -> Option<Key> {
     }
 }
 
+/// Hooks that only newer versions of Claude Code know (`tools::newer_hooks`): an older one
+/// warns the user of a name it doesn't.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NewerHooks {
+    pub batches: bool,
+    pub interrupts: bool,
+}
+#[cfg(test)]
+impl NewerHooks {
+    pub const ALL: Self = Self {
+        batches: true,
+        interrupts: true,
+    };
+}
+
 /// The answers given, and what they changed until the next poll.
 #[derive(Default)]
 pub struct Answers {
     asked: u64,
     state: Option<String>,
     last: Option<Instant>,
+    /// No hook has come since the answer.
+    unconfirmed: bool,
 }
 impl Answers {
     pub(super) fn request(&mut self, state: &'static str) -> PendingRequest {
@@ -57,6 +75,14 @@ impl Answers {
     pub fn answered(&mut self, state: &str) {
         self.state = Some(state.into());
         self.last = Some(Instant::now());
+        self.unconfirmed = true;
+    }
+    /// The main agent reported something else: it took the answer and went on.
+    pub fn went_on(&mut self) {
+        self.unconfirmed = false;
+    }
+    pub fn unconfirmed(&self) -> bool {
+        self.unconfirmed
     }
     /// The state an answer left, once.
     pub fn state(&mut self) -> std::option::IntoIter<String> {
@@ -76,7 +102,7 @@ impl ClaudeObserver {
             return;
         };
         // Claude Code shows one dialog at a time, the oldest first. A question's own hook
-        // says when it's answered, but not that the user left it.
+        // says when it's answered, but in older versions not that the user left it.
         let Some(first) = self
             .pending
             .iter()
@@ -87,29 +113,33 @@ impl ClaudeObserver {
             return;
         };
         let root = first.actor().is_empty();
+        let before = self.state.clone();
         if key == Key::Leave && root {
-            // Leaving the main agent's dialog ends its turn, with all it asked. No hook says so.
-            self.pending.retain(|key, _| !key.actor().is_empty());
-            self.active_tools.retain(|(actor, _), _| !actor.is_empty());
+            self.left();
         } else if let Some(pending) = self.pending.get_mut(&first) {
             pending.asked = pending.asked.saturating_sub(1);
             if pending.asked == 0 {
                 self.pending.remove(&first);
             }
+            self.state = "working".into();
         }
-        let before = std::mem::replace(
-            &mut self.state,
-            if key == Key::Leave && root && !self.background {
-                "ready"
-            } else {
-                "working"
-            }
-            .into(),
-        );
         self.keep_waiting();
         if self.state != before {
             self.answers.answered(&self.state);
         }
+    }
+
+    /// The main agent's turn ended at the user's word, with all it asked. A background
+    /// agent goes on, and may still ask.
+    pub(super) fn left(&mut self) {
+        self.pending.retain(|key, _| !key.actor().is_empty());
+        self.active_tools.retain(|(actor, _), _| !actor.is_empty());
+        self.answers.went_on();
+        if self.pending.is_empty() {
+            self.untracked_attention = None;
+            self.tracking_gap = false;
+        }
+        self.state = if self.background { "working" } else { "ready" }.into();
     }
 
     /// Whatever else happened, a failed turn and a request still open are what the task says.
@@ -157,7 +187,12 @@ mod tests {
     use std::path::Path;
 
     fn observer(events: &[(&str, &str, Option<&str>, &str)]) -> ClaudeObserver {
-        let mut o = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+        let mut o = ClaudeObserver::new(
+            "fixture",
+            Path::new("/fixture"),
+            crate::provider::waiting::NewerHooks::ALL,
+        )
+        .unwrap();
         o.reduce(tool_event("UserPromptSubmit", "", None, ""));
         for (event, tool, call, actor) in events {
             o.reduce(tool_event(event, tool, *call, actor));
@@ -270,6 +305,26 @@ mod tests {
         o.typed(b"\x03");
         assert_eq!(o.state, "approval");
         o.typed(b"\x1b");
+        assert_eq!(o.state, "working");
+        // With "No", the hook says that the turn is over.
+        let mut o = observer(&[("PermissionRequest", "Bash", None, "")]);
+        o.typed(b"4");
+        assert_eq!(o.state, "working");
+        o.reduce(tool_event("Interrupt", "", None, ""));
+        assert_eq!(o.state, "ready");
+        // Before 2.1.335 there's none: idle after the answer says it.
+        let mut o = observer(&[("PermissionRequest", "Bash", None, "")]);
+        o.typed(b"4");
+        o.reduce(tool_event("idle_prompt", "", None, ""));
+        assert_eq!(o.state, "ready");
+        // Not once the agent went on.
+        let mut o = observer(&[
+            ("PreToolUse", "Bash", Some("a"), ""),
+            ("PermissionRequest", "Bash", None, ""),
+        ]);
+        o.typed(b"1");
+        o.reduce(tool_event("PostToolUse", "Bash", Some("a"), ""));
+        o.reduce(tool_event("idle_prompt", "", None, ""));
         assert_eq!(o.state, "working");
         // A failed turn stays failed.
         let mut o = observer(&[("PermissionRequest", "Bash", None, "")]);

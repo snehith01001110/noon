@@ -35,7 +35,12 @@ fn outside_packets_are_records_without_files() {
         file_id: Some("YQ==".into()),
         ..outside("read")
     }));
-    let mut observer = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+    let mut observer = ClaudeObserver::new(
+        "fixture",
+        Path::new("/fixture"),
+        crate::provider::waiting::NewerHooks::ALL,
+    )
+    .unwrap();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     let endpoint = observer
         .directory
