@@ -50,9 +50,10 @@ below pass. No readiness percentage or date.
   reads Ready, on the Mac too (provider contract, "An answered approval"). The user
   saw on their locked iPhone (December 22): one card with its sound and no second
   notification, the task's title with "Needs a response", and the red going when they
-  answered on the Mac. **PN4** (`5f65c122`, `1dc1d51a`), at their request: one agent at
-  work is its title and "Agent working", a number only from two. That app is installed
-  on the iPhone; not yet seen there.
+  answered on the Mac. **PN4** (`5f65c122`…`d9a944fe`): one agent at
+  work is its title and "Agent working", a number only from two (at their request); and
+  the card comes back after an update of the iPhone app, which takes it away (found when
+  one was installed over the cable). Neither seen on the iPhone yet.
 - **One live card on the iPhone does everything (PN2;** `94d2d48e`…`bdfab839`):
   it sounds and opens large when an agent needs you, finishes or fails; an
   ordinary alert only where the card can't tell it (PHONE.md, "Notifications").
@@ -296,7 +297,7 @@ On `main` since 0.6.0:
   file it edits take its colour; Recent activity's clock isn't amber.
 - **The live card (PN3, PN4),** the rest of "The live card follows what you do on the
   Mac" with the phone locked: one agent working (no number), two asking, approving a
-  long command, and what a tap opens. Then the rest of "One live card", "The card's life",
+  long command, what a tap opens, and the card back by itself after an app update. Then the rest of "One live card", "The card's life",
   "Without a card", "Notifications after unpairing".
 - **The iPhone app:** build it again (PHONE.md) and go through "Noon for iPhone";
   above all "Scrolling" (also a task that has run for hours), "Hiding the
@@ -365,7 +366,8 @@ Published, never checked by hand:
   starting a card that never comes loses its backup alert; before iOS 17.2 a card
   starts only from the open app; unpaired with the Mac out of reach, fixed-word
   alerts come until the Mac removes the phone; another bundle ID needs its own
-  push server.
+  push server; a card swiped away with the app closed can return after an app update,
+  and one the Mac had just started, never confirmed by the phone, doesn't.
 - **An answered approval (PN3)** is told by the key: one pressed for something else
   can clear the wait early (Claude Code's is put back when its hooks show it, Codex's
   isn't); after an interrupt, agents still running in the background show with their
