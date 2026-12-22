@@ -3,7 +3,11 @@
 The resume point: release scope, current state, what's next, what waits on
 the user and the known limits. [AGENTS.md](../AGENTS.md) has the working
 rules. Keep this file short: finished work goes in a commit message and, in
-a line, under State; `git log` is the history. The finished sprint and
+a line, under State; `git log` is the history. Every session loads this whole
+file, so State keeps only the latest few entries: when you add one, remove the
+oldest that are finished, after checking that their commits hold the detail and
+moving anything still open to Next, Waiting on the user or Known limits. The
+finished sprint and
 ticket files and HISTORY.md (finished tickets with their checks and reviews
 until November 9) were removed on November 20, 2026; they are in Git, as
 `git show b53c49ae:docs/<name>.md` (AC_SPRINT, ACROSS_PROJECTS_SPRINT,
