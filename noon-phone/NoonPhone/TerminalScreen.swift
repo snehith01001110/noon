@@ -104,7 +104,7 @@ private struct TerminalHost: UIViewRepresentable {
         let view = coordinator.view
         view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         // Open once the view has its size; `sizeChanged` opens it sooner when it can.
-        DispatchQueue.main.async { coordinator.openIfReady() }
+        DispatchQueue.main.async { coordinator.session.openIfReady() }
         return coordinator.stage
     }
 
@@ -119,7 +119,7 @@ private struct TerminalHost: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ stage: TerminalStage, coordinator: TerminalCoordinator) {
-        coordinator.close()
+        coordinator.session.close()
     }
 }
 
@@ -129,7 +129,7 @@ final class TerminalStage: UIView {
     let terminal: TerminalView
     /// Scaled in its place: SwiftTerm draws from its own frame, which a transform would change.
     private let scaler = UIView()
-    var foreign: (columns: Int, rows: Int)? { didSet { setNeedsLayout() } }
+    var foreign: TerminalCells? { didSet { setNeedsLayout() } }
 
     init(terminal: TerminalView) {
         self.terminal = terminal
@@ -152,37 +152,36 @@ final class TerminalStage: UIView {
             return
         }
         let emulator = terminal.getTerminal(), optimal = terminal.getOptimalFrameSize()
-        guard emulator.cols > 0, emulator.rows > 0 else { return }
-        // Half a point over: a width of exactly n cells could round down to n − 1.
-        let size = CGSize(width: optimal.width / CGFloat(emulator.cols) * CGFloat(foreign.columns) + 0.5,
-                          height: optimal.height / CGFloat(emulator.rows) * CGFloat(foreign.rows) + 0.5)
-        let scale = min(1, bounds.width / size.width, bounds.height / size.height)
-        scaler.bounds = CGRect(origin: .zero, size: size)
-        scaler.center = CGPoint(x: bounds.midX, y: size.height * scale / 2)
+        guard emulator.cols > 0, emulator.rows > 0,
+              let fit = TerminalFit(foreign, cellWidth: optimal.width / CGFloat(emulator.cols),
+                                    cellHeight: optimal.height / CGFloat(emulator.rows), into: bounds.width, by: bounds.height)
+        else { return }
+        scaler.bounds = CGRect(x: 0, y: 0, width: fit.width, height: fit.height)
+        scaler.center = CGPoint(x: bounds.midX, y: fit.height * fit.scale / 2)
         terminal.frame = scaler.bounds
-        scaler.transform = CGAffineTransform(scaleX: scale, y: scale)
+        scaler.transform = CGAffineTransform(scaleX: fit.scale, y: fit.scale)
     }
 }
 
 @MainActor
-private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
-    let taskID: String
-    let client: NoonClient
+private final class TerminalCoordinator: NSObject, TerminalViewDelegate, TerminalDisplay {
     var onForeign: (Bool) -> Void
     let view: PhoneTerminalView
     let stage: TerminalStage
+    private(set) var session: TerminalSession!
     private var askedForThisPhone: Int
-    private var opened = false
-    /// Bytes fed from the Mac; the emulator's own answers to them (cursor reports and
-    /// the like) are the Mac's terminal's to give, so they aren't sent back.
-    private var feeding = false
 
     init(taskID: String, client: NoonClient, useThisPhone: Int, onForeign: @escaping (Bool) -> Void) {
-        self.taskID = taskID; self.client = client; self.onForeign = onForeign
+        self.onForeign = onForeign
         askedForThisPhone = useThisPhone
         view = PhoneTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         stage = TerminalStage(terminal: view)
         super.init()
+        session = TerminalSession(taskID: taskID, channel: client, display: self)
+        // Not during the view update this may run in.
+        session.onForeign = { [weak self] _ in
+            DispatchQueue.main.async { if let self { self.onForeign(self.session.isForeign) } }
+        }
         view.terminalDelegate = self
         view.nativeBackgroundColor = UIColor(Theme.background)
         view.nativeForegroundColor = UIColor(Theme.foreground)
@@ -198,64 +197,36 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
         0x928374, 0xfb4934, 0xb8bb26, 0xfabd2f, 0x83a598, 0xd3869b, 0x8ec07c, 0xfbf1c7,
     ]
 
-    func openIfReady() {
-        let terminal = view.getTerminal()
-        guard !opened, view.bounds.width > 0, terminal.cols > 0, terminal.rows > 0 else { return }
-        opened = true
-        client.openTerminal(taskID, columns: terminal.cols, rows: terminal.rows) { [weak self] event in
-            self?.handle(event)
-        }
-    }
-
-    /// The user asked for this phone's size: fill the screen again and tell the Mac.
     func useThisPhone(asked: Int) {
         guard asked != askedForThisPhone else { return }
         askedForThisPhone = asked
-        setForeign(nil)
-        stage.layoutIfNeeded()
+        session.useThisSize()
+    }
+
+    // MARK: TerminalDisplay
+
+    var cells: TerminalCells? {
         let terminal = view.getTerminal()
-        client.resizeTerminal(taskID, columns: terminal.cols, rows: terminal.rows, asked: true)
+        guard view.bounds.width > 0, terminal.cols > 0, terminal.rows > 0 else { return nil }
+        return TerminalCells(columns: terminal.cols, rows: terminal.rows)
     }
-
-    private func setForeign(_ grid: (columns: Int, rows: Int)?) {
-        guard grid != nil || stage.foreign != nil else { return }
-        stage.foreign = grid
-        // Not during the view update this may run in.
-        DispatchQueue.main.async { [self] in onForeign(stage.foreign != nil) }
+    func reset() {
+        view.getTerminal().resetToInitialState()
+        view.setNeedsDisplay()
     }
-
-    func close() { if opened { client.closeTerminal(taskID) } }
-
-    private func handle(_ event: NoonClient.TerminalEvent) {
-        switch event {
-        case .reset:
-            view.getTerminal().resetToInitialState()
-            view.setNeedsDisplay()
-        case let .output(bytes):
-            feeding = true
-            view.feed(byteArray: ArraySlice(bytes))
-            feeding = false
-        case let .size(columns, rows, yours):
-            setForeign(yours ? nil : (columns, rows))
-            // Before the output drawn for it.
-            stage.layoutIfNeeded()
-        }
+    func feed(_ bytes: Data) { view.feed(byteArray: ArraySlice(bytes)) }
+    func show(foreign: TerminalCells?) {
+        if stage.foreign != foreign { stage.foreign = foreign }
+        stage.layoutIfNeeded()
     }
 
     // MARK: TerminalViewDelegate
 
-    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-        // Another device's grid isn't this phone's size.
-        guard stage.foreign == nil else { return }
-        if opened { client.resizeTerminal(taskID, columns: newCols, rows: newRows) } else { openIfReady() }
-    }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { session.sizeChanged() }
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        guard !feeding else { return }
-        // Not live: nothing is typed ahead (the bar says why), and a key says so at once.
-        if !client.sendInput(taskID, Data(data)), !TerminalInput.isScrolling(Data(data)) {
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        }
+        // Not live: the bar says why, and a key says so at once.
+        if !session.send(Data(data)) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
     }
 
     func setTerminalTitle(source: TerminalView, title: String) {}

@@ -26,7 +26,7 @@ below pass. No readiness percentage or date.
 | Hosts | Linux x86_64/aarch64 over SSH in the next release; macOS and Windows hosts unsupported. Manual SSH/real-agent acceptance pending. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
-| Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. The user's decision, November 14: merged workspaces are also freed automatically, under PL13's added rules (on `main` since November 16). Their answer of December 22 (MG12b): after 3 days when nothing is chosen, and the oldest at once when a task starts at the 20-worktree limit; never stays never, and people are told first. |
+| Cleanup | The user's decisions, December 22: a finished task's workspace is deleted as soon as its work is merged and its agent has ended, ignored files with it; Remove deletes a task whole, after saying which work would be lost; nothing is left on the computer. There is no recovery copy. Uncommitted, untracked, unmerged, unsaved or in-use work is never deleted without that question. |
 | Distribution | Signed, notarized direct download from noon-releases. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. The source is public at github.com/snehith01001110/noon (renamed from `atlas`, November 30). |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
@@ -36,6 +36,34 @@ below pass. No readiness percentage or date.
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
 ## State (December 22, 2026)
+
+- **A finished task leaves nothing behind** (the user's report and answers,
+  December 22: "too many workspaces" again, "a long term fix not a bandaid",
+  "NO trace"; WL1–WL6: `46fb7c6f`, `39f5e5ff`, `b4f7eea2`, repairs `2bcdcc48`,
+  `bedc1a33`, `9bc97c0a`; ISO `8f950bb`). Why it kept coming back: Remove Task
+  only hid a task; automatic freeing skipped hidden ones; the cleanup check
+  refused for ever on tracked links and on repositories in ignored folders;
+  records without a folder couldn't be cleared; and iso-code's limit of 20
+  counted every worktree of the project.
+  - Now: no limit; merged work goes as soon as its agent has ended (Settings can
+    wait 1, 3 or 7 days, or never); Remove deletes folder, registration, branch
+    and record after naming what is lost, and finishes after an interruption;
+    what older versions hid is swept once it holds nothing, and Workspace Cleanup
+    can delete the rest. Rules: PROTOCOL.md, "Removing a task".
+  - Checks exit 0: clippy, `verify.sh static`, a private Debug build, renders,
+    `test_task_rows.sh`, `test_workspace_cleanup_model.sh`,
+    `test_task_remove.py` (new, 15), `test_auto_free.py`, `test_task_copies.py`,
+    `test_workspace_commit.py`, `test_upstream_fetch.py`,
+    `test_workspace_ownership.py`, `test_host_remove_data.py`, the cleanup finish
+    and commit suites (`build/WL/`). The Mac was at a load of 40–90: cargo test
+    (3 and 6 of 864 failed, each passed alone), Core (1 of 735, passed alone),
+    and cases of `test_runtime.py`, `test_outside_merge.py`, the cleanup preview
+    and full suites timed out and passed on rerun, except
+    `test_significant_source_path_whitespace…`, which never passed here and
+    times out the same way on `main`'s runtime.
+  - One fresh review: a blocker (hidden work called "nothing") and six majors,
+    then two after the repair, all repaired and confirmed. Not checked: the live
+    app, Linux, a host. Opus 5.6 (untagged).
 
 - **Both apps release from one GitHub page** (the user's request, December
   21–22; `a83da333`…, `0c633d3c`…): one command starts a release, its page shows
@@ -64,8 +92,34 @@ below pass. No readiness percentage or date.
 - **The phone reliability sprint is under way**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
   word, December 22: "execute this sprint"). On `main`:
+  - **PH19–PH22, slow networks, changing ones, a Mac that looks after its side,
+    every iPhone and iPad** (`e66c3ad7`…`4ad25395`). Rules: PHONE.md.
+    - PH19: the Mac sends no more than the phone keeps up with, so a key shows
+      in under a second at 1 Mbit/s while an agent prints without end; a phone
+      far behind goes to the newest output and the agent draws again; back
+      after a lost link, the screen goes on where it was.
+    - PH20: live again 0.1–3.2 s after a network returns, 20 of 20 (bar 5 s).
+    - PH21: a phone's socket that failed is made again, a gateway that is stuck
+      or silent started again, no App Nap while a phone is connected; "Open Noon
+      when you log in", offered after pairing, off until chosen.
+    - PH22: one scanner for every device, which says why it can't scan; a code
+      that comes as a link asks first; the checks build the iPhone app. The
+      code as a web link is read, not shown yet (Waiting on the user).
+    - Checks exit 0 on the merged tree: Core `--filter Phone` (148, 15
+      skipped), Terminal's tests, `test_phone_link.sh`, `--interruptions`,
+      `test_phone_versions.sh`, `test_phone_terminal.sh`,
+      `build_phone_app.sh`, `test_store_idle.sh`, noon-link's cargo test,
+      clippy and fmt, `verify.sh static`, a private Debug build
+      (`build/PH22/`). One gateway test (Noon's last words) failed once at a load
+      of 50 and passed on rerun; PH23 mends it.
+    - One fresh review each. PH19: four majors, then two in the repair (output
+      skipped while the agent was redrawing, or a link lost before it had, left a
+      wrong screen); PH20: two (a second network change missed; a long paste
+      taken for a dead link); PH21: a new address at each restart, a silent
+      gateway missed. All repaired and confirmed. Not checked: a real iPhone, a
+      real slow network. Opus 5.6 (untagged).
   - **PH16 and PH18, versions needn't match and the phone tells the truth**
-    (`493650ec`, repairs `4c4c178f`, and the commit before this entry): the
+    (`493650ec`, repairs `4c4c178f`, `acd2b906`): the
     two apps name what they can do (`features`; the version stays 2, so each
     works with the other's 0.6.0); a terminal whose computer is away says so and
     comes back instead of "ended"; typing is confirmed, or said to be lost or
@@ -921,16 +975,6 @@ below pass. No readiness percentage or date.
   upgraded the global Codex from 0.167.0 to 0.169.0; not reverted
   (`npm install -g @openai/codex@0.167.0` restores it). The scripts now turn
   Codex's update check off.
-- **Stale task workspaces removed by hand** (the user's request, November
-  20): 13 archived Atlas tasks' worktrees and 2 tigermonkey ones (about
-  105 GB), dead entries pruned in paloma and snehithnayak.github.io; the
-  project now holds 5 worktrees. Nothing was lost: branches are kept;
-  uncommitted edits (`8a4aefe2`, `ce8dcbb0`, `cb6b8682`, tigermonkey
-  `2ea34982`) are commits under `refs/backup/worktree-cleanup/<id>` and
-  patches in `build/FromWorkspaces/`; `7135591b`'s unmerged `003ac30`
-  (named capsules) keeps its branch and a backup ref. Noon still lists
-  these archived tasks, but their folders are gone (Known limits,
-  Workspace Cleanup).
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision). Since the repository went public (November 30), hosted
   runs are free and start again; the billing block applied to the private
@@ -978,8 +1022,8 @@ launching it).
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
    findings, the main ones reproduced; `build/PhoneReview/`), then "execute
-   this sprint" (December 22). Stage 1 (PH16–PH18) is done; PH19 (slow
-   networks) is being built, then PH20–PH24 in order.
+   this sprint" (December 22). PH16–PH22 are done; PH23 (two relays) is in
+   review, PH24 (the proof) is being built.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -1106,10 +1150,16 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
   slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
-- **The phone reliability sprint, one answer before PH23**
-  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): the default
-  relay for everyone (recommended: Noon's own, with n0's as the spare). Best
-  before outside testers: Stage 1 (PH16–PH18) in both apps.
+- **The phone reliability sprint**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)):
+  - **One answer:** the default relay for everyone (recommended: Noon's own,
+    with n0's as the spare).
+  - **The pairing code as a web link (PH22)** needs the app's public link
+    (TestFlight or the App Store), a page at thenoonlight.com/pair and your yes to
+    push it; until then the Mac shows `noon://` codes.
+  - **Acceptance** from Play and a phone app built from `main`: the checklist's
+    PH18–PH22 rows under "Noon for iPhone". Best before outside testers: these in
+    both apps.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,
@@ -1261,10 +1311,6 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   parent's diff, as GitHub does; authors show initials, no pictures
   fetched; Split appears when a tab is 760 pt or wider.
 - **The outside Git sprint (OUTSIDE_GIT_SPRINT.md), done; yours:**
-  - **Free some workspaces:** the project holds 18 of its 20 worktrees
-    (November 21), mostly archived tasks already in `main`; each new task
-    takes one. File → Workspace Cleanup…, or choose the days for automatic
-    freeing.
   - **Seven decisions taken for you, as shipped** (its "Decisions taken
     for the user"): a task merged in a terminal counts as merged; only a
     task landing is recorded, not your own commits or pulls; a squash or
@@ -1334,12 +1380,17 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   - **One product question it leaves to you:** whether a task may be told
     another task's full instruction (worth much in one study; today Noon
     tells only a task's name).
-- **Workspace Cleanup, acceptance:** from Play, File → Workspace Cleanup…
-  with a merged task, a kept one and a running one (the checklist's
-  "Workspace Cleanup" rows): rows stop spinning once checked, Free This
-  Workspace… frees only that one, Check Again after merging a kept one.
-  Say if the summary bar, the "Deleted / Stays" lists or the wording should
-  change.
+- **Nothing left behind (WL), acceptance:** from Play, the checklist's "Merged
+  workspaces freed by themselves", "Removing a task" and "A kept row" rows.
+  Decisions taken for you, say if any should change: when quitting Noon ended the
+  agent, a merged task's workspace waits a day so it can be resumed; a task that
+  made no commits stays until you remove it; a setting of 1, 3 or 7 days moves
+  once to "As soon as they're merged" (Never stays); Remove is refused while a
+  program works in the workspace; with the project's folder missing, Remove goes
+  on and says that the branch is still in that repository.
+- **Your word on two leftovers:** pushing `owned-no-count-limit` to ISO's `main`
+  (Noon builds from the branch meanwhile), and what isn't Noon's in its
+  `workspaces` folder (`target`, `pa0-at-commit`, `suite-at-commit.log`).
 - **One name per task, acceptance:** from Play, the checklist's "One name
   for a task and its agent" row: no "Agent N" anywhere, Rename… changes the
   name everywhere, empty goes back to the agent's own title.
@@ -1377,10 +1428,7 @@ In the order that unblocks the most:
   - **Decisions taken for you; say if any should change:** Noon pastes a
     prepared message into the agent's input and never sends it (PL11);
     Commit and Merge… reaches merged in two clicks, freeing the workspace
-    is off until ticked and then adds a third (PL10); automatic freeing
-    waits 3 days or the days you choose (MG12b), never stops an
-    agent, and keeps any workspace holding an ignored file Noon doesn't
-    recognise, a program working in it, or no commits of its own (PL13);
+    is off until ticked and then adds a third (PL10);
     pull requests open in the browser with no GitHub sign-in in Noon
     (PL12); a project's setup command is never taken from the repository
     (PL3); the spacing scale's starting values (PL17); Stop keeps shared
@@ -1546,16 +1594,16 @@ In the order that unblocks the most:
 - **Rust pinning (P0.10):** whether to pin Rust locally with
   `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
   before the next build, Play's included).
-- **The 20-worktree limit (decision only):** the project held 5 worktrees
-  after the November 20 removal and 18 that evening (13 of them merged,
-  archived tasks). The limit of 20 is fixed inside iso-code
-  and counts every worktree of the project, yours included; raising it
-  means a change in ISO-Framework and a push there, which waits for your
-  word. Since MG12b a start at the limit frees the oldest merged workspace, so it
-  matters less.
-
 ## Known limits
 
+- **Slow networks on the iPhone (PH19–PH22, December 22):** what is skipped
+  leaves a gap in the phone's own scrollback (the Mac's has it all); while the phone
+  only watches at the Mac's size, a skip isn't followed by a redraw; the first key
+  into a new flood takes about 1.5 s, at worst 3.5 s; a very distant link carries 60–85 %
+  of its rate under endless output; an older phone app can wait behind about
+  1 MB; an agent that reprints more than the phone takes is asked three times at
+  most. A link that dies with no word from iOS and nothing typed is noticed after
+  25 s.
 - **Scrolling on the iPhone (December 21):** the phone knows an agent scrolls
   itself from codes it prints when it starts; if a long task's history was
   trimmed past them and the agent doesn't print them again when resized, a
@@ -1867,13 +1915,12 @@ sample the process (`sample <pid> 2`) before quitting it.
 - **Index updates (PL26):** after an update that reads files differently,
   projects aren't rebuilt in map order (the ones on the map first), and the
   swap is measured on fixtures only, not on cal.com.
-- **Automatic freeing (PL13, MG12b):** nothing goes by default until the main
-  window has shown the card, so with the sidebar hidden a start at the limit
-  still fails; past the limit (worktrees of your own) nothing is freed for a
-  start; a task's copy of another project at that project's limit still fails.
-  Work contained only on the remote (a squash
-  or rebase merge not yet in the local branch) isn't freed by itself, since
-  the cleanup's proof is local ancestry; the SSH fixture wasn't run.
+- **Automatic freeing (WL, PL13):** work merged only on the remote isn't freed
+  until the local branch has it; a squash or rebase merge never by itself. A
+  workspace with submodules stays until its task is removed, which then always
+  asks, since Noon doesn't look inside them. A task whose workspace went can't be
+  resumed. A host does all this only once its helper updates; until then Remove
+  there hides the task as before.
 - **Map zoom:** cards and edges of the new scene appear at once (no fade),
   and an inside that takes over 3 s to lay out jumps to fit when it arrives.
   Breadcrumb jumps glide to fit without the box handoff.
@@ -1886,10 +1933,8 @@ sample the process (`sample <pid> 2`) before quitting it.
   starting. A merge or cleanup, whose own lock waits are seconds, can be
   refused while a burst of starts polls for the lock.
 - **Workspace Cleanup:** an always-visible "N GB can be freed" notice needs
-  background previews. A workspace folder deleted outside Atlas can't be
-  cleaned and blocks Remove All Atlas Data. Since RG6 a Time Machine restore
-  brings back the database without its workspaces, which then hit the same
-  limit (restores already failed the workspaces' inode ownership checks).
+  background previews. A workspace folder deleted outside Atlas blocks Remove
+  All Atlas Data until its task is removed.
   A cleanup interrupted during deletion stays needs-attention until the user
   chooses Finish Interrupted Cleanup (CL8); deleted ignored files don't come
   back when its workspace is put back, and a folder whose `.git` link was

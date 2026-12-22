@@ -9,11 +9,34 @@ map tickets.
 
 ## Open follow-ups
 
-- From MG12b's review (December 22), minors: when an automatic freeing is refused
-  between its record and its first removal (Git moved just then, the database busy), the
-  cleanup stays "requested" and its task can't resume until the cleanup is retried; only
-  a freeing called off takes its record back. A task's copy of another project at that
-  project's limit still fails instead of making room.
+- **Tests that fail on a busy Mac** (WL, December 22; the same on `main`): the padded
+  cases of `test_workspace_cleanup_preview.py` (30 s Git deadline), above all
+  `test_significant_source_path_whitespace…`, `test_workspace_cleanup_full.py`'s 5,000
+  files, `test_runtime.py`'s hung login shell, and Rust's time limits
+  (`hostile_*_stay_fast`, `cached_pages_and_coalesced…`, `deep_nesting…`).
+- From WL's review (December 22), a minor: when a Git read times out while a task is
+  removed its branch is kept, with a note; nothing removes it later.
+- From the reviews of PH19 to PH22 (December 22), minors:
+  - when the output window drains in the middle of a page, the message sent alone is a full
+    piece, not 2 KB, so the way there and back is measured a little too long (80 ms at
+    1 Mbit/s); a way that becomes longer, or a rate that falls to a thirtieth, takes some
+    seconds to learn (once, up to 13 s of output waits);
+  - a second catch-up that begins inside the same unfinished long string (an inline
+    image) can print a piece of it as text; a link that drops again and again can have
+    the agent asked for a redraw at each return, not every 30 s;
+  - no test fails if the phone's 256 KiB reader limit (`NoonLink.untakenLimit`) is
+    removed;
+  - a chunk sent in part when the runtime dies is gone from the phone's screen when it
+    goes on (until the agent redraws);
+  - the network changing in the middle of a long paste on a slow network: the phone's
+    question waits behind the paste, so past 2.5 s it dials again, and says the typing may
+    not have arrived;
+  - Open Noon when you log in, turned off in System Settings, may show as waiting to be
+    allowed (`requiresApproval`); not seen on a real Mac.
+
+- `test_mcp.py`'s killed-servers case failed once beside builds (December 22: a file
+  came or went in the data folder) and passed 17 times after, alone and under load. It
+  now names the files; the next failure says which.
 - From MG10's review (December 22), a minor: a prompt the user types that begins with
   Claude Code's own message tag and a running task's process id is recorded as a message.
 - From MG8's review (December 22), older than it: Changes' own `git diff` refreshes the
@@ -98,10 +121,7 @@ map tickets.
   - the gateway gives the app's sockets 150 ms to end on quit, so a `bye`
     queued behind a busy terminal's output can be lost, and its exit can
     take 0.15 + 1 + 2 s, past `PhoneGateway.stop()`'s 3 s before
-    `terminate()`;
-  - `PhoneBridge.accept`'s `onLine` and `onClose` capture their connection
-    strongly (a cycle, pre-existing), so the app's connections are never
-    freed; harmless today.
+    `terminate()`.
 
 - From PH11's review (December 18), the relay kit's minors:
   - `scripts/test_relay_kit.sh` joins `verify.sh fast`, so the hosted gate

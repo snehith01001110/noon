@@ -16,10 +16,11 @@ public enum PhoneProtocol {
     /// What this build can do beyond version 2, said in `hello` and `welcome`. Each side
     /// uses only what the other named; an older one names nothing.
     public static let features: Set<PhoneFeature> = Set(PhoneFeature.allCases)
-    /// The longest line either side accepts; an output message carries at most
-    /// `maxOutputBytes` before base64.
+    /// The longest line either side accepts.
     public static let maxLineBytes = 1 << 20
-    public static let maxOutputBytes = 256 << 10
+    /// The terminal bytes in one `output` to a phone without `flow` (Noon 0.6.0 sent up to
+    /// 256 KiB); to one with it, the link's speed decides (`PhoneOutputWindow`).
+    public static let pieceBytes = 32 << 10
     /// How a Mac's words about typing that failed start, to a phone that sends no `n`
     /// (and from Noon 0.6.0 to every phone).
     public static let typingFailed = "Your typing didn’t reach the agent"
@@ -33,6 +34,23 @@ public enum PhoneFeature: String, CaseIterable, Sendable {
     case typed
     /// The phone understands `interrupted` (PH18).
     case interrupted
+    /// Output is numbered and placed, the phone answers it with `got`, and `open` can go
+    /// on from what the phone already drew (PH19).
+    case flow
+    /// The Mac answers `ping` with `ping` at once, so a phone can ask whether its link
+    /// still works (PH20).
+    case pong
+}
+
+/// PH19: a place in a task's output: everything up to the runtime's chunk `seq`, and
+/// `plus` bytes of the one after it. `redraw`: the agent has yet to draw its screen again
+/// for the phone, as output before it was skipped; the phone gives it back with the place,
+/// so a link lost meanwhile doesn't lose that.
+public struct PhoneOutputPosition: Equatable, Sendable {
+    public var seq: Int64
+    public var plus: Int
+    public var redraw: Bool
+    public init(seq: Int64, plus: Int = 0, redraw: Bool = false) { self.seq = seq; self.plus = plus; self.redraw = redraw }
 }
 
 /// A task as the phone lists it: what the Mac's Agents list says of it.
@@ -83,11 +101,14 @@ public enum PhoneMessage: Equatable, Sendable {
     case hello(version: Int, device: String, features: Set<PhoneFeature> = PhoneProtocol.features)
     /// `take` false (PH15): the phone comes back after a lost connection without having
     /// had the terminal's size, so it doesn't take it. Left out (true) by older phones.
-    case open(id: String, cols: Int, rows: Int, take: Bool = true)
+    /// `after` (PH19): the phone still shows the terminal up to there; send what's new.
+    case open(id: String, cols: Int, rows: Int, take: Bool = true, after: PhoneOutputPosition? = nil)
     /// `n` (PH18): the phone's own count, which `typed` answers.
     case input(id: String, data: Data, n: Int? = nil)
     case resize(id: String, cols: Int, rows: Int)
     case close(id: String)
+    /// PH19: the phone drew every `output` up to `n`.
+    case got(n: Int)
     /// PH8: the phone took the Mac's new relay (`relay`). Only a phone that answers
     /// so keeps its pairing across the change; the others must pair again.
     case relayHeard(url: String)
@@ -105,8 +126,10 @@ public enum PhoneMessage: Equatable, Sendable {
     case paired
     case welcome(version: Int, mac: String, features: Set<PhoneFeature> = PhoneProtocol.features)
     case tasks([PhoneTask])
-    /// Bytes the task's terminal printed; the first after `open` start its history.
-    case output(id: String, data: Data)
+    /// Bytes the task's terminal printed; the first after `open` start its history. PH19:
+    /// `n` numbers the message for `got`; `end` is where the phone is after it. `fresh`:
+    /// what the phone asked to go on from is gone, so its screen is cleared first.
+    case output(id: String, data: Data, n: Int? = nil, end: PhoneOutputPosition? = nil, fresh: Bool = false)
     /// PH15: the size the open task's terminal has now. `yours`: it's this phone's, so the
     /// phone draws at its own size; else another device's, whose grid the phone draws
     /// whole, scaled to fit. Typing, or `resize`, takes it. An older phone ignores it.
@@ -137,17 +160,24 @@ public enum PhoneMessage: Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
-        case key, sandbox, alert, start, card, since, features, n, problem, unsure
+        case key, sandbox, alert, start, card, since, features, n, problem, unsure, seq, plus, redraw, fresh
     }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
+        func place(_ position: PhoneOutputPosition?) {
+            guard let position else { return }
+            object["seq"] = position.seq
+            if position.plus > 0 { object["plus"] = position.plus }
+            if position.redraw { object["redraw"] = true }
+        }
         switch self {
         case let .hello(version, device, features):
             object = ["type": "hello", "version": version, "device": device, "features": features.map(\.rawValue).sorted()]
-        case let .open(id, cols, rows, take):
+        case let .open(id, cols, rows, take, after):
             object = ["type": "open", "id": id, "cols": cols, "rows": rows]
             if !take { object["take"] = false }
+            place(after)
         case let .size(id, cols, rows, yours):
             object = ["type": "size", "id": id, "cols": cols, "rows": rows, "yours": yours]
         case let .input(id, data, n):
@@ -155,12 +185,17 @@ public enum PhoneMessage: Equatable, Sendable {
             if let n { object["n"] = n }
         case let .resize(id, cols, rows): object = ["type": "resize", "id": id, "cols": cols, "rows": rows]
         case let .close(id): object = ["type": "close", "id": id]
+        case let .got(n): object = ["type": "got", "n": n]
         case let .welcome(version, mac, features):
             object = ["type": "welcome", "version": version, "mac": mac, "features": features.map(\.rawValue).sorted()]
         case let .tasks(tasks):
             let rows = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks))) ?? []
             object = ["type": "tasks", "tasks": rows]
-        case let .output(id, data): object = ["type": "output", "id": id, "data": data.base64EncodedString()]
+        case let .output(id, data, n, end, fresh):
+            object = ["type": "output", "id": id, "data": data.base64EncodedString()]
+            if let n { object["n"] = n }
+            if fresh { object["fresh"] = true }
+            place(end)
         case let .ended(id, message):
             object = ["type": "ended", "id": id]
             if let message { object["message"] = message }
@@ -201,6 +236,9 @@ public enum PhoneMessage: Equatable, Sendable {
         func int(_ key: Key) -> Int? { (object[key.rawValue] as? NSNumber).map { $0.intValue } }
         func bool(_ key: Key) -> Bool? { (object[key.rawValue] as? NSNumber).map { $0.boolValue } }
         func bytes(_ key: Key) -> Data? { string(key).flatMap { Data(base64Encoded: $0) } }
+        var position: PhoneOutputPosition? {
+            (object[Key.seq.rawValue] as? NSNumber).map { .init(seq: max(0, $0.int64Value), plus: max(0, int(.plus) ?? 0), redraw: bool(.redraw) ?? false) }
+        }
         // An older side names none, a newer one some this build doesn't know.
         var features: Set<PhoneFeature> {
             Set((object[Key.features.rawValue] as? [Any] ?? []).compactMap { ($0 as? String).flatMap(PhoneFeature.init(rawValue:)) })
@@ -209,7 +247,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case "hello": return int(.version).map { .hello(version: $0, device: string(.device) ?? "iPhone", features: features) }
         case "open":
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
-            return .open(id: id, cols: cols, rows: rows, take: bool(.take) ?? true)
+            return .open(id: id, cols: cols, rows: rows, take: bool(.take) ?? true, after: position)
         case "size":
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows), let yours = bool(.yours) else { return nil }
             return .size(id: id, cols: cols, rows: rows, yours: yours)
@@ -220,6 +258,7 @@ public enum PhoneMessage: Equatable, Sendable {
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
             return .resize(id: id, cols: cols, rows: rows)
         case "close": return string(.id).map { .close(id: $0) }
+        case "got": return int(.n).map { .got(n: $0) }
         case "welcome": return int(.version).map { .welcome(version: $0, mac: string(.mac) ?? "Mac", features: features) }
         case "tasks":
             // PH16: a row this build can't read costs that row, not the list.
@@ -230,7 +269,7 @@ public enum PhoneMessage: Equatable, Sendable {
             })
         case "output":
             guard let id = string(.id), let data = bytes(.data) else { return nil }
-            return .output(id: id, data: data)
+            return .output(id: id, data: data, n: int(.n), end: position, fresh: bool(.fresh) ?? false)
         case "ended": return string(.id).map { .ended(id: $0, message: string(.message)) }
         case "interrupted": return string(.id).map { .interrupted(id: $0, message: string(.message)) }
         case "typed":
@@ -311,6 +350,10 @@ public struct PhoneLineBuffer: Sendable {
 public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     public static let version = 3
     public static let scheme = "noon"
+    /// PH22: the same code as a web link, which leads somewhere on a phone without the
+    /// app. The phone reads both; the Mac shows `noon://` until that page is there. What
+    /// follows the `#` is never sent to the site.
+    public static let webHost = "thenoonlight.com", webPath = "/pair"
     public let v: Int
     /// Which paired phone this is on the Mac (it names the phone's socket there).
     public let id: String
@@ -373,7 +416,10 @@ public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     }
 
     private static func json(_ url: URL) -> [String: Any]? {
-        guard url.scheme == scheme, url.host == "pair", let fragment = url.fragment, !fragment.isEmpty else { return nil }
+        let to = (url.scheme?.lowercased(), url.host?.lowercased())
+        let isApp = to == (scheme, "pair")
+        let isWeb = to == ("https", webHost) && [webPath, webPath + "/"].contains(url.path(percentEncoded: false))
+        guard isApp || isWeb, let fragment = url.fragment, !fragment.isEmpty else { return nil }
         var base64 = fragment.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while base64.count % 4 != 0 { base64.append("=") }
         guard let data = Data(base64Encoded: base64) else { return nil }

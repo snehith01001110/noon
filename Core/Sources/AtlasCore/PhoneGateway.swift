@@ -23,7 +23,10 @@ public final class PhoneGateway: @unchecked Sendable {
         /// The phone that presented an open pairing's secret, by its endpoint ID.
         case paired(phone: String, endpoint: String)
         case error(String)
-        /// It exited; `restarting` says whether it will be started again.
+        /// PH21: its answer to `ask()`.
+        case alive
+        /// It exited; `restarting` says whether it will be started again. One ended by
+        /// Noon exits with 0, however it went.
         case exited(status: Int32, restarting: Bool)
     }
 
@@ -44,7 +47,7 @@ public final class PhoneGateway: @unchecked Sendable {
     private var stopping = false
     private var failures = 0
     private var startedAt = Date.distantPast
-    private var restart: DispatchWorkItem?
+    private var retry: DispatchWorkItem?
     /// Nil until the app has said: the gateway then turns nobody away for good (PH18).
     private var allowed: [String: String]?
     /// Open pairings. A pairing is forgotten when it's used (`paired`), cancelled
@@ -84,12 +87,26 @@ public final class PhoneGateway: @unchecked Sendable {
     public func stop() {
         queue.async { [self] in
             wanted = false
-            restart?.cancel(); restart = nil
-            guard let process else { return }
-            stopping = true
-            try? input?.close(); input = nil
-            queue.asyncAfter(deadline: .now() + 3) { if process.isRunning { process.terminate() } }
+            retry?.cancel(); retry = nil
+            end()
         }
+    }
+
+    /// PH21: ends it as `stop()` does and starts it again, told the same phones and
+    /// pairings. One waiting to be tried again is left to that.
+    public func restart() {
+        queue.async { [self] in if wanted { end() } }
+    }
+
+    /// PH21: one that works answers with `alive`.
+    public func ask() { queue.async { [self] in send(["type": "status"]) } }
+
+    private func end() {
+        guard let process, !stopping else { return }
+        stopping = true
+        try? input?.close(); input = nil
+        // SIGKILL: one stuck enough to need this may not heed less, and it has nothing to save.
+        queue.asyncAfter(deadline: .now() + 3) { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
     }
 
     /// The phones let in, endpoint ID → phone ID. Replaces the list; a phone left
@@ -266,7 +283,7 @@ public final class PhoneGateway: @unchecked Sendable {
         try? input?.close(); input = nil
         let wasStopping = stopping
         stopping = false
-        let status = ended.terminationStatus
+        let status = wasStopping ? 0 : ended.terminationStatus
         if status != 0, let why = String(data: output.stderr, encoding: .utf8)?
             .split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
             onEvent(.error(String(why)))
@@ -291,7 +308,7 @@ public final class PhoneGateway: @unchecked Sendable {
             guard let self, self.wanted, self.process == nil else { return }
             self.launch()
         }
-        restart = item
+        retry = item
         queue.asyncAfter(deadline: .now() + Self.backoff(afterFailures: failures), execute: item)
     }
 
@@ -342,6 +359,8 @@ public final class PhoneGateway: @unchecked Sendable {
             return .paired(phone: phone, endpoint: endpoint)
         case "error":
             return .error(object["message"] as? String ?? "")
+        case "alive":
+            return .alive
         default:
             return nil
         }

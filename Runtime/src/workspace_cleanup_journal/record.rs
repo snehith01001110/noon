@@ -11,7 +11,7 @@ pub struct Consent<'a> {
     /// Judges the fresh admission proof (its preview) before anything is recorded or
     /// removed: a sentence keeps the workspace, so nothing it didn't see is deleted.
     pub admit: &'a dyn Fn(&serde_json::Value) -> Option<String>,
-    /// Asked last, right before the first removal is recorded (MG12b): `false` keeps the
+    /// Asked last, right before the first removal is recorded: `false` keeps the
     /// workspace and leaves no record, so its task can go on.
     pub wanted: &'a dyn Fn() -> bool,
 }

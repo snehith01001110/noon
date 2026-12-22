@@ -95,7 +95,11 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
 
     def land(self, record):
         """The task's branch fast-forwarded into main in the project's own
-        folder, by hand; main's new commit."""
+        folder, by hand; main's new commit. After Noon's first look at the branch: a
+        landing before it can't be told from what was there (on Linux a task starts,
+        commits and lands within the scan's first second)."""
+        seen = self.directory / 'branches-seen-v1.json'
+        self.until(lambda: seen.exists() and self.project in json.loads(seen.read_text()), 'the first look', 30)
         self.git('merge', '--quiet', '--ff-only', record['branch'])
         return self.git('rev-parse', 'main')
 

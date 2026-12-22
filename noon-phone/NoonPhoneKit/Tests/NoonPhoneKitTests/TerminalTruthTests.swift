@@ -91,7 +91,7 @@ import XCTest
         XCTAssertEqual(mac.opened.count, 1)
         mac.running = true
         try await eventually { self.mac.opened.count == 2 && client.openTerminal?.state == .live }
-        XCTAssertEqual(screen.resets, 1)
+        XCTAssertEqual(screen.resets, 0)
         XCTAssertEqual(screen.text, "history")
         XCTAssertEqual(mac.opened.last?.take, false, "resumed on the Mac, which is the device in use")
         client.setActive(false)
@@ -154,6 +154,31 @@ import XCTest
         again.setActive(false)
     }
 
+    /// PH19: back after a lost link, the phone asks for what's new since its screen, and
+    /// confirms every output it drew. With Noon 0.6.0, all of it again on a clean screen.
+    func testTheScreenGoesOnWhereItWas() async throws {
+        for features in [PhoneProtocol.features, []] {
+            let flows = features.contains(.flow), opens = mac.afters.count, got = mac.got.count
+            let (client, screen) = try await opened(features: features)
+            client.sendInput("t1", Data("a".utf8))
+            // Its `got` too, or dropping the link could lose it.
+            try await eventually { screen.text == "historya" && self.mac.got.count == got + (flows ? 2 : 0) }
+            mac.dropAll()
+            try await eventually(seconds: 15) { self.mac.afters.count == opens + 2 && client.openTerminal?.state == .live }
+            XCTAssertEqual(screen.resets, flows ? 0 : 1)
+            XCTAssertEqual(screen.text, flows ? "historya" : "history")
+            XCTAssertEqual(mac.afters.last, flows ? .some(.init(seq: 2)) : .some(nil))
+            // Far more than the phone holds unread arrives whole.
+            let line = Data((String(repeating: "x", count: 1023) + "\n").utf8)
+            for _ in 0..<64 { mac.print(Data((0..<32).flatMap { _ in line })) }
+            let length = screen.text.count + 64 * 32 * 1024
+            try await eventually(seconds: 20) { screen.text.count == length }
+            try await eventually { self.mac.got.count == got + (flows ? 3 + 64 : 0) }
+            client.unpair()
+            try await eventually { self.mac.closed.last == "t1" }
+        }
+    }
+
     /// Leaving the app right after typing waits for it to arrive, not for long; coming
     /// back meanwhile keeps the link.
     func testLeavingWaitsForWhatWasTyped() async throws {
@@ -162,6 +187,7 @@ import XCTest
         let left = await client.leaveScreen()
         XCTAssertTrue(left)
         XCTAssertEqual(mac.typed, ["y"])
+        try await eventually { self.mac.closed == ["t1"] }  // its size goes back to the Mac now
         XCTAssertNil(client.openTerminal?.typingNotice)
         XCTAssertNotEqual(client.status, .connected)
 

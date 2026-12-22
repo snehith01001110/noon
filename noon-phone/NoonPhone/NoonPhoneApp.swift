@@ -23,14 +23,14 @@ struct NoonPhoneApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 // The system camera opens the Mac's QR code here. A link can come from
-                // anywhere, so one that would replace this phone's pairing asks first.
+                // anywhere, so it asks first.
                 .onOpenURL { url in
                     if let task = PhoneTaskLink.task(url) {
                         if client.pairing != nil { delegate.navigation.open(task) }
                         return
                     }
                     switch PairingCode(url: url) {
-                    case let .code(link): if client.isPaired { offered = link } else { client.pair(link) }
+                    case let .code(link): offered = link
                     case let .problem(words): problem = words
                     }
                 }

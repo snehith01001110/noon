@@ -2,9 +2,9 @@
 
 Atlas creates and removes task workspaces through `iso-code` 0.2.0 from the
 open-source ISO repository (github.com/snehith01001110/ISO-Framework, local
-checkout `~/Documents/ISO`), pinned to commit `117b573` (RID1 and its repair:
-identities by path and inode, the device number informational, owners and
-directories compared across a renumbering; on ISO's `main`) in
+checkout `~/Documents/ISO`), pinned to commit `8f950bb` (WL1: the owned profile has no
+worktree count limit, and `forget_owned`; on ISO's branch
+`owned-no-count-limit`) in
 `Runtime/Cargo.toml` and `Runtime/Cargo.lock`. ISO is the source of truth and
 Atlas carries no copy; the safety fixes and the owned-worktree profile
 (`Manager::create_owned`, the `restricted` module) that Atlas used to vendor
@@ -86,11 +86,12 @@ including ignored ones, then its worktree registration, its exact ISO entry
 cleanup is left, `remove_empty_home` and the runtime remove `atlas-iso` and
 `atlas-operation.lock` from `.git`. Version 1 requests keep the older
 files-only behavior. External editors and terminals must stay closed until
-cleanup finishes. There is no GC or recovery copy. Since PL13 the runtime may
-free a merged workspace by itself when the user turned it on (Settings →
-Workspaces): through this same version 2 commit and proof, with its rules added
-on the commit's own admission (`auto_free.rs`); see PROTOCOL's "Freeing merged
-workspaces automatically".
+cleanup finishes. There is no recovery copy. The runtime frees a merged
+workspace by itself once its agent has ended (Settings → Workspaces), through
+this same version 2 commit and proof (`auto_free.rs`); see PROTOCOL's "Freeing
+merged workspaces automatically". Removing a task needs no such proof, because
+the user confirmed what is lost: `workspace_discard.rs` deletes the folder, the
+registration, the entry (`forget_owned`) and the branch; see "Removing a task".
 
 ## Hardening in iso-code 0.2.0
 

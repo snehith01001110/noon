@@ -20,6 +20,7 @@ import SystemConfiguration
 final class PhoneBridge: ObservableObject {
     @Published private(set) var connectedPhones: Set<String> = []
     @Published private var renderProblem: String?
+    @Published private var socketProblem: String?
     /// PN1: notifications aren't reaching the phones; nil while they do.
     @Published private(set) var pushProblem: String?
 
@@ -35,7 +36,7 @@ final class PhoneBridge: ObservableObject {
     var relayReached: Bool? { link?.relayReached }
     var changingRelay: Bool { link?.changingRelay ?? false }
     var problem: String? {
-        link?.problem ?? link?.gatewayProblem.map { "iPhones can’t connect right now: \($0) Noon keeps trying." } ?? renderProblem
+        link?.problem ?? (link?.gatewayProblem ?? socketProblem).map { "iPhones can’t connect right now: \($0) Noon keeps trying." } ?? renderProblem
     }
 
     /// Settings → iPhone → "Keep this Mac awake while it's plugged in" (PH12).
@@ -68,13 +69,15 @@ final class PhoneBridge: ObservableObject {
     var observedLink: PhoneLinkController { link ?? noLink }
     private lazy var noLink = PhoneLinkController(
         configuration: .init(dataDirectory: FileManager.default.temporaryDirectory, executable: nil), book: PhoneLinkBook())
-    private var servers: [String: PhoneSocketServer] = [:]
+    private var sockets: PhoneSockets?
     private var relays: [Int: PhoneRelay] = [:]
     private var connections: [Int: PhoneSocketConnection] = [:]
     private var tick: Timer?
     private var ticks = 0
     private var push: PhonePushService?
     private let keepAwake = PhoneKeepAwake(wanted: PhoneKeepAwake.savedWanted())
+    /// PH21: "Open Noon when you log in"; made when Settings first asks.
+    private(set) lazy var openAtLogin = OpenAtLogin()
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     /// What Settings last showed of "waiting for power", to redraw it when that changes.
@@ -101,9 +104,6 @@ final class PhoneBridge: ObservableObject {
     }
 
     var socketFolder: String? { dataDirectory?.path }
-    private func socketPath(_ phoneID: String) -> String? {
-        socketFolder.map { PhoneSocketServer.path(folder: $0, phoneID: phoneID) }
-    }
 
     /// At launch: reads the paired phones, removes pairings never finished, serves each
     /// paired phone's socket and starts the gateway when a phone is paired.
@@ -115,6 +115,9 @@ final class PhoneBridge: ObservableObject {
         Task.detached(priority: .utility) {
             do { try PhoneSSHCleanup.removeLines(from: keysFile, socketFolder: socketFolder) }
             catch { NSLog("Noon couldn't remove Noon for iPhone's SSH lines: %@", error.localizedDescription) }
+        }
+        sockets = PhoneSockets(folder: socketFolder) { [weak self] connection, phoneID in
+            Task { @MainActor in self?.accept(connection, phoneID: phoneID) }
         }
         push = PhonePushService(folder: dataDirectory)
         push?.onProblem = { [weak self] in self?.pushProblem = $0 }
@@ -131,7 +134,7 @@ final class PhoneBridge: ObservableObject {
         // Awake again: a phone whose link survived the sleep forgets that `bye`.
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.relays.values.forEach { $0.back() } }
+            MainActor.assumeIsolated { self?.link?.woke(); self?.relays.values.forEach { $0.back() } }
         }
     }
 
@@ -146,8 +149,7 @@ final class PhoneBridge: ObservableObject {
         }
         sleepObserver = nil; wakeObserver = nil
         link?.stop()
-        for server in servers.values { server.stop() }
-        servers = [:]
+        sockets?.stop()
         tick?.invalidate(); tick = nil
     }
 
@@ -195,7 +197,7 @@ final class PhoneBridge: ObservableObject {
 
     private func phonesChanged() {
         push?.keep(Set(phones.map(\.id)))
-        updateServer()
+        serveSockets()
         updateKeepAwake()
         // A phone that must pair again, or one removed, has no business connected.
         let allowed = Set(phones.filter { $0.confirmed && $0.needsPairing != true }.map(\.id))
@@ -206,19 +208,11 @@ final class PhoneBridge: ObservableObject {
     }
 
     /// One socket per paired phone (and one for a pairing open), none for a phone gone.
-    private func updateServer() {
-        let wanted = Set(phones.map(\.id))
-        for (id, server) in servers where !wanted.contains(id) { server.stop(); servers[id] = nil }
-        for id in wanted where servers[id] == nil {
-            guard let path = socketPath(id) else { continue }
-            let server = PhoneSocketServer(path: path)
-            server.onConnect = { [weak self] connection in
-                Task { @MainActor in self?.accept(connection, phoneID: id) }
-            }
-            do { try server.start(); servers[id] = server }
-            catch { link?.problem = error.localizedDescription }
-        }
-        if servers.isEmpty { tick?.invalidate(); tick = nil }
+    private func serveSockets() {
+        guard let sockets else { return }
+        sockets.serve(Set(phones.map(\.id)))
+        socketProblem = sockets.problem
+        if phones.isEmpty { tick?.invalidate(); tick = nil; keepAwake.phoneListening = false }
         else if tick == nil {
             tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.onTick() }
@@ -227,21 +221,24 @@ final class PhoneBridge: ObservableObject {
     }
 
     private func accept(_ connection: PhoneSocketConnection, phoneID: String) {
-        let relay = PhoneRelay(connectionID: connection.id, phoneID: phoneID, host: self,
-                               send: { connection.send($0) }, close: { connection.closeAfterSending() })
-        relays[connection.id] = relay
-        connections[connection.id] = connection
+        let id = connection.id
+        let relay = PhoneRelay(connectionID: id, phoneID: phoneID, host: self,
+                               send: { connection.send($0) }, close: { connection.closeAfterSending() },
+                               drained: { await connection.drained() })
+        relays[id] = relay
+        connections[id] = connection
+        // By number: a connection holding itself was never freed.
         connection.onLine = { [weak self] line in
-            Task { @MainActor in self?.relays[connection.id]?.receive(line) }
+            Task { @MainActor in self?.relays[id]?.receive(line) }
         }
         connection.onClose = { [weak self] in
-            Task { @MainActor in self?.closed(connection.id) }
+            Task { @MainActor in self?.closed(id) }
         }
         connection.start()
     }
 
     private func closed(_ id: Int) {
-        relays.removeValue(forKey: id)?.stop()
+        relays.removeValue(forKey: id)?.stop(lost: true)
         connections.removeValue(forKey: id)
         connectedPhones = Set(relays.values.map(\.phoneID))
     }
@@ -255,14 +252,25 @@ final class PhoneBridge: ObservableObject {
             if ticks % 10 == 0 { relay.ping() }
         }
         lookForNotifications()
+        updateListening()
         // Plugged in or unplugged since the last look.
         if ticks % 10 == 0 {
+            // PH21: a socket that failed or is gone, a gateway stuck away from its relay.
+            sockets?.look()
+            if socketProblem != sockets?.problem { socketProblem = sockets?.problem }
+            link?.look(network: NetworkPath.shared.available)
             keepAwake.update()
             if keepAwake.waitingForPower != shownWaitingForPower {
                 shownWaitingForPower = keepAwake.waitingForPower
                 objectWillChange.send()
             }
         }
+    }
+
+    /// PH21: at once when a phone connects: macOS slows the tick of an app nobody uses.
+    private func updateListening() {
+        let listening = !connectedPhones.isEmpty || push?.isWanted == true
+        if keepAwake.phoneListening != listening { keepAwake.phoneListening = listening }
     }
 
     /// PN1: what the phones that asked are told while their app is closed.
@@ -313,23 +321,24 @@ extension PhoneBridge: PhoneRelayHost {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) {
         // The same phone again: its older connections are stale (they still hold sizes).
         for (id, relay) in relays where id != connectionID && relay.phoneID == phoneID {
-            relay.refuse("This phone connected again.")
+            relay.replaced()
         }
         link?.seen(id: phoneID, device: device)
         connectedPhones = Set(relays.values.map(\.phoneID))
+        updateListening()
     }
 
     func phoneHeardRelay(phoneID: String, url: String) { link?.phoneHeardRelay(phone: phoneID, url: url) }
 
     func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) { push?.register(phoneID, registration) }
 
-    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
-        let phone = relays[connection].flatMap { relay in phones.first { $0.id == relay.phoneID } }
-        store?.terminalRegistry.phoneUses(sessionID: sessionID, connection: connection, name: phone?.name ?? "iPhone",
-                                          grid: grid, take: take)
+    func phoneUsesSize(_ sessionID: String, phoneID: String, connection: Int, grid: TerminalGrid, take: Bool) {
+        let phone = phones.first { $0.id == phoneID }
+        store?.terminalRegistry.phoneUses(sessionID: sessionID, connection: connection, phone: phoneID,
+                                          name: phone?.name ?? "iPhone", grid: grid, take: take)
     }
-    func phoneLeavesSize(_ sessionID: String, connection: Int) {
-        store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection)
+    func phoneLeavesSize(_ sessionID: String, connection: Int, lost: Bool) {
+        store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection, after: lost ? PhoneRelay.sizeKept : nil)
     }
     func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
         store?.terminalRegistry.phoneSize(sessionID: sessionID)

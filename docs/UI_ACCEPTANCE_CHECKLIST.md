@@ -612,17 +612,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   More** (a disconnected task service, too many workspaces, a folder without
   Git) opens the section that explains it. VoiceOver reads the sections and the
   page.
-- [ ] **Merged workspaces freed by themselves (PL13, pending):** with a merged
-  task, the sidebar's foot shows the finished workspaces' size and "can be
-  freed", and until you choose, a card saying they go after 3 days, with Never Free
-  and OK (MG12b); at 20 workspaces a new task says "Freeing a merged workspace first",
-  starts, and the foot names the one freed; with Never or days chosen it fails instead,
-  naming those that can go; Settings → Workspaces offers
-  Never, 1, 3 or 7 days; after the days (or with the clock moved in a test
-  build) the workspace goes and Workspace Cleanup lists it under "Freed
-  automatically"; a workspace with an unknown ignored file, an unsaved file in
-  Noon, uncommitted or unmerged work, or a running agent stays, with the reason
-  in Cleanup.
+- [ ] **Merged workspaces freed by themselves (WL3, pending):** merge a task and
+  let its agent end: within a few minutes its workspace and branch are gone
+  (`git worktree list`, `git branch`), the row stays with its history, and Workspace
+  Cleanup lists it under "Freed automatically". Settings → Workspaces offers As soon
+  as they're merged, 1, 3 or 7 days, and Never. Quit Noon with a merged task's agent
+  running and reopen: it can still be resumed. A workspace with an unsaved file in
+  Noon, uncommitted or unmerged work, or a running agent stays.
 - [ ] **Pull requests (PL12, pending):** on a repository with a GitHub (or GitLab)
   remote: Push Branch… shows the command, commit and `noon/<slug>-<id>` name;
   Push; Open Pull Request opens the compare page in the browser with the branch;
@@ -1529,8 +1525,7 @@ each step should look like.
 - [ ] **Free:** the confirmation names the size, the tasks and build output, and its
   Delete Workspaces button stays disabled until "Editors and terminals using
   these folders are closed" (the checkbox under the message) is ticked, then
-  becomes clickable. Removing a merged task offers Remove Only and Remove and
-  Delete Workspace, the second enabled by the same kind of checkbox. Afterwards the window reports the space
+  becomes clickable. Afterwards the window reports the space
   freed; in the project, `git worktree list` and `git branch` no longer show
   those tasks. Kept ones keep their files. With the window open, merge another
   task and then Free: the workspaces checked before the merge aren't deleted,
@@ -1540,9 +1535,13 @@ each step should look like.
   History of N Cleaned Tasks… (bottom left) removes them after confirmation.
 - [ ] **After a merge:** with the task stopped, the Changes tab's merge result
   shows "Free This Workspace…"; it opens the window on that task.
-- [ ] **Removing a task** whose work is merged: Remove Only keeps the
-  workspace; Remove and Delete Workspace removes it after you confirm that
-  external editors and terminals are closed. Task history stays in either case.
+- [ ] **Removing a task (WL4):** a merged one asks once (Remove); one with commits or
+  uncommitted files says how many and that they're nowhere else, Return cancels and
+  Delete deletes. Afterwards nothing of it is left: no row, folder, branch or worktree.
+  Do it for a running task, one with "Also works in" copies, one whose folder you
+  deleted in Finder, and with a terminal open in its workspace (refused, named).
+- [ ] **A kept row (WL4):** in Workspace Cleanup, Delete Task… beside a kept workspace
+  asks the same way, and the row goes.
 - [ ] **Removing a project** with merged finished tasks offers "Clean Up and
   Remove"; afterwards its `.git` has no `atlas-iso` or `atlas-operation.lock`
   once no workspace is left. While the finished workspaces are checked (and
@@ -1657,8 +1656,12 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 
 - [ ] With Remote Login off and no Tailscale, Settings → iPhone pairs: Pair
   iPhone… reads "Getting ready…", then shows a code. Scanning it with the
-  iPhone's Camera app opens Noon and pairs, and the sheet says the phone is
-  paired. Scanning it in Noon's own scanner pairs too.
+  iPhone's Camera app opens Noon, which asks first and then pairs, and the
+  sheet says the phone is paired. Scanning it in Noon's own scanner pairs too.
+- [ ] The scanner (PH22), on an iPhone and an iPad, both ways up: Scan Code asks for
+  the camera once; another QR code says it isn't Noon's and scanning goes on; Noon's
+  pairs. With Camera off for Noon in Settings, it says so and Open Settings goes there.
+  On an iPad beside another app it still scans, or says to make Noon full screen.
 - [ ] With the phone paired, scan a code from another Mac, then close that
   Mac's sheet before the phone connects (or scan an old code): the phone says
   it couldn't pair and that it's still paired with the first Mac, and is
@@ -1688,6 +1691,13 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   bar says the typing may not have arrived. Turn it off: live again by itself,
   nothing typed twice. Stop the task on the Mac, then Resume it: the phone's
   screen is live again without going back.
+- [ ] A slow network (PH19): on cellular with little signal (or Settings →
+  Developer → Network Link Conditioner, "3G"), open a busy task: typing shows
+  within a second while it prints. Lose the network for a few seconds: the same
+  screen goes on, without the history being drawn again.
+- [ ] Another network (PH20): with a task open, walk out of Wi-Fi onto cellular and
+  back, and turn Airplane Mode on and off: within 5 s of a network being there,
+  typing works, on the same screen.
 - [ ] Remove the phone in Settings while a task is open on it: the bar says it was
   removed, the list offers Pair Again, and it opens the pairing screen (PH18).
 - [ ] One task open on both (PH15): opening it on the phone, the Mac shows the
@@ -1737,6 +1747,12 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   assertions` lists Noon's). Unplug it: the setting's note says it's on
   battery, and the assertion is gone. Turn the setting off: the Mac sleeps
   as usual.
+- [ ] Open Noon when you log in (PH21): after pairing, tick it (Noon in Play's build
+  asks macOS for that build); it's listed in System Settings → General → Login Items.
+  Restart the Mac and log in: Noon opens and the phone connects with nothing pressed.
+  Turn it off in System Settings: Noon's Settings show it off.
+- [ ] Noon out of sight (PH21): on battery, with a phone connected, hide Noon behind a
+  full-screen app for ten minutes: the phone stays connected and its list current.
 - [ ] Remove the phone in Settings: it's disconnected and can't connect again
   until it pairs again.
 - [ ] SSH leftovers: with a `noon-iphone:` line in `~/.ssh/authorized_keys`

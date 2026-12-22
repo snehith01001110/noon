@@ -505,6 +505,79 @@ async fn the_gateway_exits_when_noon_closes_its_input_and_keeps_its_key() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn it_answers_while_it_works() {
+    let mut gw = Gateway::start().await;
+    gw.send(json!({"type": "status"})).await;
+    assert_eq!(
+        next_event(&mut gw.events).await,
+        json!({"type": "alive"}),
+        "PH21"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_finds_it_at_the_same_address_after_it_starts_again() {
+    // PH21's review: with its relay down, a phone on the same network has only the
+    // addresses from its pairing code, so the port must not change.
+    let data = std::env::temp_dir().join(format!("noon-gw-port-{}", rand::random::<u32>()));
+    std::fs::create_dir_all(&data).unwrap();
+    let start = || async {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_noon-phone-gateway"))
+            .args(["--data", data.to_str().unwrap()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut events = BufReader::new(child.stdout.take().unwrap()).lines();
+        let ready = next_any_event(&mut events).await;
+        let addrs: Vec<std::net::SocketAddr> = ready["addrs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap().parse().unwrap())
+            .collect();
+        (child, ready["id"].as_str().unwrap().to_string(), addrs)
+    };
+    let stop = |mut child: Child| async move {
+        drop(child.stdin.take());
+        let _ = timeout(WAIT, child.wait()).await;
+    };
+    let (child, id, first) = start().await;
+    let mac: EndpointId = id.parse().unwrap();
+    let port = noon_link::own_port(&mac);
+    assert!(!first.is_empty() && first.iter().all(|a| a.port() == port));
+    stop(child).await;
+
+    let (mut child, _, _) = start().await;
+    let key: [u8; 32] = rand::random();
+    let me = iroh::SecretKey::from_bytes(&key).public().to_string();
+    let _socket = app_socket(&data, "p1");
+    let allow = format!("{}\n", json!({"type": "allow", "phones": {me: "p1"}}));
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(allow.as_bytes()).await.unwrap();
+    stdin.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let phone = bind(key, &LinkConfig::default(), false).await.unwrap();
+    let (_conn, mut send, mut recv) = dial(&phone, mac_address(mac, None, &first), WAIT)
+        .await
+        .expect("at the address it had before");
+    send.write_all(b"hello\n").await.unwrap();
+    assert!(!read_line(&mut recv).await.is_empty());
+    phone.close().await;
+    child.stdin = Some(stdin);
+    stop(child).await;
+
+    // Someone else has the port: any other, rather than none.
+    let taken = std::net::UdpSocket::bind(("0.0.0.0", port)).unwrap();
+    let (child, _, other) = start().await;
+    assert!(!other.is_empty() && other.iter().all(|a| a.port() != port));
+    drop(taken);
+    stop(child).await;
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_apps_last_words_before_it_closes_reach_the_phone() {
     // PH7's review: closing the connection as soon as the app closed lost
     // them about one time in three. Each round is a new phone, so its

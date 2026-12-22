@@ -23,11 +23,13 @@ import XCTest
         XCTAssertEqual(mac.opened.first?.cols, 40)
 
         // The Mac drops the link: the client comes back on its own (with its key alone),
-        // and the terminal's history starts again on a clean screen.
+        // and the terminal goes on where its screen was (PH19).
         mac.dropAll()
         try await eventually { client.status != .connected }
         try await eventually(seconds: 15) { client.status == .connected }
-        try await eventually { screen.resets == 1 && screen.text.hasSuffix("history") }
+        try await eventually { client.openTerminal?.state == .live }
+        XCTAssertEqual(screen.text, "historyhi\r")
+        XCTAssertEqual(screen.resets, 0)
         XCTAssertEqual(gateway.paired.count, 1, "paired once")
         client.closeTerminal("t1")
         try await eventually { self.mac.closed.contains("t1") }
@@ -406,6 +408,15 @@ import XCTest
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         XCTAssertEqual(PairingCode(text: "noon://pair#\(encoded)"), .problem(PairingCode.olderMac))
         XCTAssertEqual(PairingCode(text: "https://example.com"), .problem(PairingCode.notNoon))
+        // PH22: the web form of the same code, only from Noon's own site and with its `#`.
+        let code = link().url.fragment!
+        for good in ["https://thenoonlight.com/pair#\(code)", "https://thenoonlight.com/pair/#\(code)", "HTTPS://TheNoonlight.com/pair#\(code)"] {
+            XCTAssertEqual(PairingCode(text: good), .code(link()))
+        }
+        for bad in ["http://thenoonlight.com/pair#\(code)", "https://thenoonlight.com.example/pair#\(code)",
+                    "https://thenoonlight.com/other#\(code)", "https://thenoonlight.com/pair?\(code)", "https://thenoonlight.com/pair"] {
+            XCTAssertEqual(PairingCode(text: bad), .problem(PairingCode.notNoon), bad)
+        }
         XCTAssertEqual(PairingCode(text: "not a link at all"), .problem(PairingCode.notNoon))
     }
 

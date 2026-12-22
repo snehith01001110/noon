@@ -73,7 +73,7 @@ import Foundation
         fileSearch.retain(known)
         reconcileAgents(sessions)
         followAgentChoices(sessions)
-        autoFree.starting(starting, connections: connections); autoFree.refreshIfDue(connections)
+        autoFree.refreshIfDue(connections)
         // PL14: the guide's facts, from what the window already shows.
         let live = sessions.filter { !$0.isArchived && $0.copyOf == nil }
         guide.update(FirstSessionGuide.Facts(

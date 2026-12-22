@@ -39,10 +39,7 @@ public struct AtlasIssue: Sendable {
             return "Instructions can be up to 32 KB. Shorten them, or put the details in a file and refer to it."
         }
         if needsWorkspaceCleanup {
-            // MG12b: the runtime names those that can go.
-            let ready = detail.range(of: " Ready to be freed: ").map { String(detail[$0.upperBound...]) }
             return "This project has too many workspaces. Free finished ones in Workspace Cleanup, then try again."
-                + (ready.map { " Ready to be freed: \($0)" } ?? "")
         }
         // The Git reader's deadline: changes, diffs, merge checks, cleanup and the map.
         if detail.contains("Git inspection timed out") {
@@ -269,11 +266,11 @@ public enum WorkspaceCleanupText {
         case "workspace_dirty":
             return "Kept: it has uncommitted changes. Commit and merge them, or discard them, then check again."
         case "disposable_uncertain":
-            return "Kept: an ignored folder in it holds another repository, a mounted volume or too many files. Delete that folder yourself, then check again."
+            return "Kept: an ignored folder in it holds a worktree of another repository, a mounted volume or too many files. Delete that folder yourself, then check again."
         case "untracked_content":
             return "Kept: it has new files or folders, such as build output. Commit or delete them, then check again."
         case "filesystem_uncertain":
-            return "Kept: it has symbolic or hard links Noon can’t check." + yourself
+            return "Kept: it has hard links or special files Noon can’t check." + yourself
         case "content_uncertain":
             return "Kept: a file is missing or its permissions changed. Restore or commit it, then check again."
         case "git_operation":
@@ -301,7 +298,8 @@ public enum WorkspaceCleanupText {
         case "retention_lock_uncertain":
             return "Kept: Noon’s lock on it is missing or changed." + yourself
         default:
-            return "Noon couldn’t check this workspace. Make sure its folder exists and “\(branch)” is a branch of this project."
+            return "Noon couldn’t check this workspace. " + (branch.isEmpty ? "Its folder may be missing."
+                : "Make sure its folder exists and “\(branch)” is a branch of this project.")
         }
     }
 }

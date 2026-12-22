@@ -25,7 +25,7 @@ public enum TerminalSizeOwner: Equatable, Sendable {
 }
 
 public struct TerminalSizeBook: Sendable {
-    private struct Phone { let connection: Int; var grid: TerminalGrid }
+    private struct Phone { let connection: Int; let id: String; var grid: TerminalGrid }
     /// Each open task's phones; the one used last is last.
     private var phones: [String: [Phone]] = [:]
     /// Tasks a phone has open whose size the Mac took back.
@@ -41,12 +41,13 @@ public struct TerminalSizeBook: Sendable {
 
     /// A phone opened the task, typed in it, or changed size. `take` is false when it
     /// only came back after a lost connection without having had the size: then it
-    /// watches, if the Mac (`macShows`) or another phone shows the task.
-    public mutating func phoneUses(_ task: String, connection: Int, grid: TerminalGrid, take: Bool = true, macShows: Bool = false) {
+    /// watches, if the Mac (`macShows`) or another phone shows the task. `phone` says
+    /// which phone it is: its connection from before a lost link gives way (PH19).
+    public mutating func phoneUses(_ task: String, connection: Int, phone id: String, grid: TerminalGrid, take: Bool = true, macShows: Bool = false) {
         var list = phones[task] ?? []
-        let others = !list.allSatisfy { $0.connection == connection }
-        list.removeAll { $0.connection == connection }
-        let phone = Phone(connection: connection, grid: grid)
+        list.removeAll { $0.connection == connection || $0.id == id }
+        let others = !list.isEmpty
+        let phone = Phone(connection: connection, id: id, grid: grid)
         if take {
             list.append(phone)
             macUses.remove(task)

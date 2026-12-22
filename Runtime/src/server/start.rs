@@ -460,6 +460,9 @@ impl Server {
         if session.archived {
             bail!("This task was removed");
         }
+        if self.discard_pending(&id)? {
+            bail!("This task is being removed");
+        }
         self.db.require_visible_project(&session.project_id)?;
         let supported = match session.integration.as_deref() {
             Some("claude_hooks") => session.provider == "Claude Code",

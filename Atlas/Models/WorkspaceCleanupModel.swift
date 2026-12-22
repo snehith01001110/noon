@@ -191,6 +191,9 @@ final class WorkspaceCleanupModel: ObservableObject {
         }
     }
 
+    /// A task deleted from here (WL4) is gone from the list too.
+    func forget(_ id: String) { items.removeAll { $0.id == id } }
+
     /// Deletes cleaned-up tasks' records and history for good (CL5).
     func deleteHistory(_ ids: [String], client: RuntimeClient) async {
         working = true; notice = nil; defer { working = false; progress = nil }

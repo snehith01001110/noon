@@ -6,6 +6,9 @@ use std::time::Instant;
 
 impl Server {
     pub(super) fn ticks(&mut self) {
+        if let Err(error) = self.discard_tick() {
+            diag!("finishing removed tasks failed: {error:#}");
+        }
         if let Err(error) = self.auto_free_tick() {
             diag!("looking at finished workspaces failed: {error:#}");
         }

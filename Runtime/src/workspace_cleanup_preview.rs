@@ -56,7 +56,7 @@ pub(crate) struct CleanupAdmission {
 const DISPOSABLE_LISTED: usize = 64;
 /// Files that tools write into every checkout, never work: Finder's folder
 /// settings anywhere, and Claude Code's per-checkout permission choices.
-fn litter(path: &Path) -> bool {
+pub(crate) fn litter(path: &Path) -> bool {
     path.file_name() == Some(std::ffi::OsStr::new(".DS_Store"))
         || path == Path::new(".claude/settings.local.json")
 }
@@ -88,9 +88,14 @@ impl AdministrativeProof {
                 bail!("Original Git reference/index/configuration evidence changed; retained");
             }
         }
-        for directory in &self.operation_directories {
+        for (n, directory) in self.operation_directories.iter().enumerate() {
             check_cancelled()?;
-            operations(directory)?;
+            // The first is the task's own registration.
+            if n == 0 {
+                own_operations(directory)?;
+            } else {
+                operations(directory)?;
+            }
         }
         Ok(())
     }
@@ -195,6 +200,42 @@ fn lfs_holds(
         )),
         other => other,
     }
+}
+fn link_mode(mode: u32) -> bool {
+    mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFLNK)
+}
+/// WL2: every tracked link still names exactly the path its blob holds. Only the
+/// links themselves are read; what they name is never opened.
+fn links_kept(
+    workspace: &GitReader,
+    checkout: &Path,
+    links: &[PathBuf],
+    tracked: &BTreeMap<PathBuf, String>,
+) -> Result<()> {
+    for batch in links.chunks(256) {
+        check_cancelled()?;
+        let oids: Vec<&str> = batch.iter().map(|p| tracked[p].as_str()).collect();
+        // A target is at most a few KiB; anything larger isn't a link's blob.
+        let output = workspace.cat_file_batch("--batch", &oids, batch.len() * 8 * 1024)?;
+        let mut rest = &output[..];
+        for path in batch {
+            let named = fs::read_link(checkout.join(path))?;
+            let named = named.as_os_str().as_bytes();
+            let mut expected = format!("{} blob {}\n", tracked[path], named.len()).into_bytes();
+            expected.extend_from_slice(named);
+            expected.push(b'\n');
+            rest = rest.strip_prefix(&expected[..]).ok_or_else(|| {
+                refuse(
+                    "workspace_dirty",
+                    "A tracked link names another path than the saved index; retained",
+                )
+            })?;
+        }
+        if !rest.is_empty() {
+            bail!("Unexpected Git object output; retained");
+        }
+    }
+    Ok(())
 }
 fn retention_lock(git_dir: &Path) -> Result<()> {
     let file = fs::OpenOptions::new()
@@ -318,10 +359,12 @@ fn inventory(path: &Path, deadline: Instant, disposable: &BTreeSet<PathBuf>) -> 
                 result.insert(relative, stat(&m));
                 continue;
             }
-            if m.is_symlink() || !(m.is_file() || m.is_dir()) || m.is_file() && m.nlink() != 1 {
+            // WL2: a link is recorded as itself and judged like a file: tracked
+            // and unchanged, or uncommitted work.
+            if !(m.is_file() || m.is_dir() || m.is_symlink()) || !m.is_dir() && m.nlink() != 1 {
                 return Err(refuse(
                     "filesystem_uncertain",
-                    "Symlink, special or shared file evidence requires manual inspection; retained",
+                    "Special or shared file evidence requires manual inspection; retained",
                 ));
             }
             name_bytes += relative.as_os_str().len();
@@ -340,9 +383,22 @@ fn inventory(path: &Path, deadline: Instant, disposable: &BTreeSet<PathBuf>) -> 
     Ok(result)
 }
 
+/// `operations` of the task's own registration, which also keeps its submodules'
+/// repositories: they would go with it. The project's own `modules` say nothing
+/// about this workspace (Git keeps them after a submodule is removed).
+pub(crate) fn own_operations(registration: &Path) -> Result<()> {
+    if fs::symlink_metadata(registration.join("modules")).is_ok() {
+        return Err(refuse(
+            "index_uncertain",
+            "Submodules were set up in this workspace; retained",
+        ));
+    }
+    operations(registration)
+}
 fn operations(git_dir: &Path) -> Result<()> {
     for name in [
         "MERGE_HEAD",
+        "MERGE_AUTOSTASH",
         "CHERRY_PICK_HEAD",
         "REVERT_HEAD",
         "rebase-apply",
@@ -611,7 +667,7 @@ fn preview_inner(
             ));
         }
         root.bytes(&["check-ref-format", &target])?;
-        operations(binding.git_dir())?;
+        own_operations(binding.git_dir())?;
         let root_git_dir = PathBuf::from(root.text(&["rev-parse", "--absolute-git-dir"])?);
         let root_git_identity = fs::symlink_metadata(&root_git_dir)?;
         if !root_git_identity.is_dir() {
@@ -716,10 +772,13 @@ fn preview_inner(
                 .split_once('\t')
                 .context("Invalid HEAD tree evidence")?;
             let parts: Vec<_> = fields.split(' ').collect();
-            if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[1] != "blob" {
+            if parts.len() != 3
+                || !matches!(parts[0], "100644" | "100755" | "120000")
+                || parts[1] != "blob"
+            {
                 return Err(refuse(
                     "index_uncertain",
-                    "Submodule, symlink or nonstandard HEAD tree is retained",
+                    "Submodule or nonstandard HEAD tree is retained",
                 ));
             }
             crate::review::validate_oid(parts[2])?;
@@ -746,6 +805,7 @@ fn preview_inner(
         }
         let raw = workspace.bytes(&["ls-files", "--stage", "-z"])?;
         let mut tracked = BTreeMap::new();
+        let mut links = Vec::new();
         for record in raw.split(|b| *b == 0).filter(|x| !x.is_empty()) {
             let record = std::str::from_utf8(record)
                 .context("Non-UTF8 tracked path needs manual inspection")?;
@@ -753,10 +813,13 @@ fn preview_inner(
                 .split_once('\t')
                 .context("Invalid tracked path evidence")?;
             let parts: Vec<_> = fields.split(' ').collect();
-            if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[2] != "0" {
+            if parts.len() != 3
+                || !matches!(parts[0], "100644" | "100755" | "120000")
+                || parts[2] != "0"
+            {
                 return Err(refuse(
                     "index_uncertain",
-                    "Submodule, symlink, conflicted or nonstandard index evidence is retained",
+                    "Submodule, conflicted or nonstandard index evidence is retained",
                 ));
             }
             crate::review::validate_oid(parts[1])?;
@@ -768,11 +831,21 @@ fn preview_inner(
                 ));
             }
             let observed = before.get(&p).context("Tracked file is absent; retained")?;
+            // WL2: a tracked link must still be a link, and a tracked file a file.
+            let link = parts[0] == "120000";
+            if link != link_mode(observed.3) {
+                return Err(refuse(
+                    "workspace_dirty",
+                    "A tracked file became a link, or a link a file; retained",
+                ));
+            }
             // Git records the owner's execute bit as the canonical executable
             // mode. Group/other execute bits cannot substitute for that bit.
+            // A link's own permissions mean nothing.
             let owner_executable = observed.3 & 0o100 != 0;
-            if owner_executable != (parts[0] == "100755")
-                || (!owner_executable && observed.3 & 0o011 != 0)
+            if !link
+                && (owner_executable != (parts[0] == "100755")
+                    || (!owner_executable && observed.3 & 0o011 != 0))
             {
                 return Err(refuse(
                     "content_uncertain",
@@ -785,6 +858,9 @@ fn preview_inner(
                 || tracked.insert(p, parts[1].to_owned()).is_some()
             {
                 bail!("Invalid or ambiguous tracked path; retained");
+            }
+            if link {
+                links.push(PathBuf::from(path));
             }
         }
         if tracked.len() != head_files.len() {
@@ -877,7 +953,10 @@ fn preview_inner(
                 .collect(),
         );
         report["disposable_bytes"] = json!(disposable_bytes);
-        let paths: Vec<_> = tracked.keys().collect();
+        links_kept(&workspace, Path::new(&current.workspace), &links, &tracked)?;
+        // `hash-object` follows links, so those were compared above.
+        let links: BTreeSet<_> = links.into_iter().collect();
+        let paths: Vec<_> = tracked.keys().filter(|p| !links.contains(*p)).collect();
         let mut lfs = Vec::new();
         for batch in paths.chunks(64) {
             let mut args = vec!["hash-object".to_owned(), "--no-filters".into(), "--".into()];
@@ -980,7 +1059,7 @@ fn preview_inner(
         {
             bail!("An integration or cleanup operation began during preview; retained");
         }
-        operations(binding.git_dir())?;
+        own_operations(binding.git_dir())?;
         operations(&root_git_dir)?;
         operations(repository.common())?;
         if inventory(Path::new(&current.workspace), deadline, &disposable)? != before
@@ -1007,7 +1086,7 @@ fn preview_inner(
         }
         // These cheap operation checks follow all potentially slow Git/SQL
         // diagnostics. A new operation during any diagnostic stays ineligible.
-        operations(binding.git_dir())?;
+        own_operations(binding.git_dir())?;
         operations(&root_git_dir)?;
         operations(repository.common())?;
         check_cancelled()?;
@@ -1056,93 +1135,4 @@ fn preview_inner(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn carried_administration_refuses_index_edits_and_new_operation_markers() {
-        let directory = tempfile::tempdir().unwrap();
-        let index = directory.path().join("index");
-        fs::write(&index, b"original index").unwrap();
-        let proof = AdministrativeProof {
-            evidence: BTreeMap::from([(
-                index.clone(),
-                Some(stat(&fs::symlink_metadata(&index).unwrap())),
-            )]),
-            operation_directories: vec![directory.path().to_owned()],
-            deadline: Instant::now() + Duration::from_secs(30),
-        };
-        proof.validate().unwrap();
-        fs::write(directory.path().join("MERGE_HEAD"), b"new operation").unwrap();
-        assert!(proof.validate().is_err());
-        fs::remove_file(directory.path().join("MERGE_HEAD")).unwrap();
-        proof.validate().unwrap();
-        fs::write(&index, b"different index").unwrap();
-        assert!(proof.validate().is_err());
-    }
-
-    #[test]
-    fn carried_administration_refuses_new_configuration_sources() {
-        let directory = tempfile::tempdir().unwrap();
-        let config = directory.path().join("config.worktree");
-        let proof = AdministrativeProof {
-            evidence: BTreeMap::from([(config.clone(), None)]),
-            operation_directories: vec![directory.path().to_owned()],
-            deadline: Instant::now() + Duration::from_secs(30),
-        };
-        proof.validate().unwrap();
-        fs::write(config, b"[filter]\n").unwrap();
-        assert!(proof.validate().is_err());
-    }
-
-    const LONG_QUERY: &str = "WITH RECURSIVE many(x) AS (VALUES(0) UNION ALL \
-        SELECT x+1 FROM many WHERE x<1000000000) SELECT sum(x) FROM many";
-
-    #[test]
-    fn sqlite_vm_deadline_interrupts_work_and_retains_the_connection() {
-        let conn = Connection::open_in_memory().unwrap();
-        let started = Instant::now();
-        bound_sqlite_reads(&conn, started + Duration::from_millis(100)).unwrap();
-        assert_eq!(
-            conn.query_row("SELECT 7", [], |r| r.get::<_, i64>(0))
-                .unwrap(),
-            7
-        );
-        let error = conn
-            .query_row(LONG_QUERY, [], |r| r.get::<_, i64>(0))
-            .unwrap_err();
-        assert_eq!(
-            error.sqlite_error_code(),
-            Some(rusqlite::ErrorCode::OperationInterrupted)
-        );
-        assert!(started.elapsed() < Duration::from_secs(2));
-        assert!(conn.is_autocommit());
-    }
-
-    #[test]
-    fn sqlite_vm_observes_the_actual_inspection_job_cancellation() {
-        use std::sync::mpsc;
-        let (ready_tx, ready_rx) = mpsc::channel();
-        let (run_tx, run_rx) = mpsc::channel();
-        let (result_tx, result_rx) = mpsc::channel();
-        let job = crate::inspection::Job::spawn(move || {
-            let conn = Connection::open_in_memory().unwrap();
-            bound_sqlite_reads(&conn, Instant::now() + Duration::from_secs(30)).unwrap();
-            ready_tx.send(()).unwrap();
-            run_rx.recv().unwrap();
-            let error = conn
-                .query_row(LONG_QUERY, [], |r| r.get::<_, i64>(0))
-                .unwrap_err();
-            result_tx.send(error.sqlite_error_code()).unwrap();
-        })
-        .unwrap();
-        ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        job.cancel();
-        run_tx.send(()).unwrap();
-        assert_eq!(
-            result_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
-            Some(rusqlite::ErrorCode::OperationInterrupted)
-        );
-        job.finish();
-    }
-}
+mod tests;

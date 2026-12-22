@@ -9,7 +9,6 @@ struct TaskStartTimingTests {
     @Test func aStartingTaskSaysWhatItWaitsFor() {
         #expect(TaskStartText.phrase(starting: "checkout", queued: true, provider: "Codex") == "Waiting for another task's workspace")
         #expect(TaskStartText.phrase(starting: "checkout", queued: false, provider: "Codex") == "Checking out")
-        #expect(TaskStartText.phrase(starting: "room", queued: false, provider: "Codex") == "Freeing a merged workspace first")
         #expect(TaskStartText.phrase(starting: "copies", queued: false, provider: "Codex") == "Preparing its other projects")
         #expect(TaskStartText.phrase(starting: "agent", queued: false, provider: "Claude Code") == "Starting Claude Code")
         // An older runtime, or a phase this app doesn't know: the record's own words.
