@@ -37,6 +37,23 @@ below pass. No readiness percentage or date.
 
 ## State (December 22, 2026)
 
+- **Both apps release from one GitHub page** (the user's request, December
+  21–22; `a83da333`…, `0c633d3c`…): one command starts a release, its page shows
+  the stages (tests on GitHub, build and checks on the Mac, the user's Approve,
+  then publishing), a failure stops it and `resume` goes on from there. Mac:
+  `scripts/release/pipeline.py`; iPhone: `scripts/release/iphone.py` (it uploads
+  the approved archive to TestFlight; the project is at build 2). Keys stay on
+  the Mac. Rules: RELEASE_PACKAGING.md. `gh workflow run runtime.yml --ref
+  <branch>` runs the release's tests on any branch.
+  - Checks exit 0: `test_release_pipeline.py` (23), `test_phone_versions.sh`,
+    `test_mcp.py`, `test_js_graph.py`, `test_workspace_watch.py`'s Git cases,
+    Core `--filter Phone`, `verify.sh static`. On GitHub (run 51028214942) four
+    of six jobs passed; Linux and the app job each failed one new test from
+    `main`, repaired since and not yet run there again.
+  - Fresh reviews: every major repaired and confirmed. Not checked: a rehearsal,
+    a signed iPhone archive with the notification extensions, a real release
+    through either. Opus 5.6 (untagged).
+
 - **The side-panel dividers stay plain under the mouse** (the user's report,
   December 22; `2dd47a1b`): a drag lit them amber and a click left them lit.
   Now only keyboard focus does. Checks exit 0: `test_panes.sh`, Core
@@ -927,18 +944,12 @@ below pass. No readiness percentage or date.
 
 ## Next
 
-0. **The release pipeline, then TestFlight** (the user's word, December
-   21, in this order):
-   - **A visible release pipeline:** one GitHub page with every stage
-     (waiting, running, passed, failed) and one command that starts a
-     release and resumes after a failed stage when the source is the same.
-     (1) Tests, Linux included, on GitHub's hosted runners, as many as can
-     run there; (2) build, sign and the full Mac checks on the user's Mac;
-     (3) the user's Approve on GitHub; (4) notarize, publish, site and tap
-     from the Mac. The signing and Sparkle keys never leave the Mac, and it
-     runs no GitHub runner (the repository is public): it asks GitHub for
-     the approval and reports results. First: which Mac tests hosted
-     runners can run (Xcode 27).
+0. **The release pipelines, then TestFlight** (the user's word, December 21
+   and 22):
+   - **Rehearse both** (publishes nothing): `pipeline.py start --rc 900
+     --version 0.6.1 --build 12 --rehearsal --fail notarize`, then `resume --rc
+     900`; `iphone.py start --rehearsal`. Each needs the user's Approve on its
+     page.
    - **PH14, TestFlight:** the app side is done (State). Left: the public
      link on the site once it exists. Theirs, in App Store Connect: the
      encryption and privacy answers (the privacy one is open,
@@ -1114,7 +1125,8 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   2. Done (your yes, December 22): `noon-push` runs on the relay server, port
      8443 open (firewall rule `noon-push`). Apple takes the key for alerts and
      cards on both its systems (checked with made-up tokens).
-  3. **Your yes to a new TestFlight upload** (build 2): the app's ID gains Push
+  3. **Your yes to a new TestFlight upload** (build 2, `scripts/release/iphone.py
+     start`): the app's ID gains Push
      Notifications and two extension IDs. Before it, the privacy answer about
      the push token (TESTFLIGHT.md) and a line on the privacy page.
   4. **A Mac release:** an installed 0.6.0 doesn't send notifications.

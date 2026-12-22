@@ -780,18 +780,19 @@ class IntegrationMergeTests(unittest.TestCase):
         self.assertEqual(self.hook_log(), ['pre-merge-commit', 'post-merge'])
 
     def background_output_hook(self):
-        """Git exits after 24 MiB; its background hook then attempts another 56 MiB."""
+        """Git exits after 56 MiB; its background hook then attempts another 24 MiB, so only
+        8 MiB must arrive in the 2 s grace to reach the 64 MiB limit on a slow machine."""
         ready = self.root/'output.ready'
         producer = self.root/'output.py'
         producer.write_text('''import os, signal, sys, time
 from pathlib import Path
 signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 chunk = b'x' * (1024 * 1024)
-for _ in range(24):
+for _ in range(56):
     os.write(1, chunk)
 Path(sys.argv[1]).write_text(str(os.getpid()))
 time.sleep(.5)
-for _ in range(56):
+for _ in range(24):
     os.write(1, chunk)
     time.sleep(.01)
 ''')

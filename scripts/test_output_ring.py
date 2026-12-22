@@ -142,18 +142,19 @@ class OutputRingTests(unittest.TestCase):
         17th once ended it."""
         runtime = self.open()
         try:
-            ids = []
+            ids, go = [], self.data / 'go'
             for _ in range(20):  # MAX_RUNNING
                 identity = str(uuid.uuid4())
                 runtime.call('session.start', dict(id=identity, project_id=self.project, title='Ring', provider='Shell',
-                                                   program='/bin/sh', args=['-c', 'sleep 2; yes x | head -c 200000; sleep 60']))
+                                                   program='/bin/sh', args=['-c', f'while [ ! -e "{go}" ]; do sleep .3; done; yes x | head -c 200000; sleep 600']))
                 ids.append(identity)
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 300  # GitHub's three cores need over 30 s
             while any(s['state'] != 'running' for s in runtime.call('snapshot')['sessions'] if s['id'] in ids):
                 self.assertLess(time.monotonic(), deadline)
                 time.sleep(.1)
-            # Held until each task's first output, about a second from now, together.
+            # Held until each task's first output, together once `go` is there.
             waits = [runtime.send('session.output', {'id': identity, 'after': 0, 'wait_ms': 5000}) for identity in ids]
+            go.touch()
             time.sleep(3)  # every task prints meanwhile; nothing is read
             # And the app keeps asking meanwhile (the review of TP1: a reply
             # behind held answers once ended the runtime).
@@ -181,7 +182,12 @@ class OutputRingTests(unittest.TestCase):
         identity = str(uuid.uuid4())
         runtime.call('session.start', dict(id=identity, project_id=self.project, title='Ring', provider='Shell',
                                            program='/bin/sh', args=['-c', 'sleep 1; echo probe > journal-probe.txt; sleep 60']))
-        time.sleep(4)  # the write, the watcher's debounce, and the batch; no read
+        probe = self.data / 'workspaces' / identity / 'journal-probe.txt'
+        deadline = time.monotonic() + 60
+        while not probe.exists():
+            self.assertLess(time.monotonic(), deadline, 'the task never wrote its file')
+            time.sleep(.05)
+        time.sleep(3)  # the watcher's debounce and the batch; no read
         runtime.kill()
         runtime = self.open()
         try:
@@ -207,11 +213,13 @@ class OutputRingTests(unittest.TestCase):
         try:
             identity = str(uuid.uuid4())
             runtime.call('session.start', dict(id=identity, project_id=self.project, title='Ring', provider='Shell',
-                                               program='/bin/sh', args=['-c', 'stty raw -echo; sleep 3; head -c 30000 > typed.bin; printf received; sleep 30']))
+                                               program='/bin/sh', args=['-c', 'stty raw -echo; printf ready; sleep 3; head -c 30000 > typed.bin; printf received; sleep 30']))
             deadline = time.monotonic() + 15
             while any(s['state'] != 'running' for s in runtime.call('snapshot')['sessions'] if s['id'] == identity):
                 self.assertLess(time.monotonic(), deadline)
                 time.sleep(.05)
+            # Typed before `stty` ran, keys would meet the terminal's own line limit.
+            self.assertIn(b'ready', self.read(runtime, identity, b'ready', timeout=20)[1])
             typed = b''.join(bytes([ord('a') + index % 26]) * 1000 for index in range(30))
             for start in range(0, len(typed), 1000):
                 runtime.call('session.input', {'id': identity, 'data': base64.b64encode(typed[start:start + 1000]).decode()})

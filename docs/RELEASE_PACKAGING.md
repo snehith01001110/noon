@@ -32,6 +32,62 @@ keeping hardened runtime enabled. This does not pre-verify future OS versions.
 Debug remains a local development build. Signing credentials are local, not
 committed; an ad-hoc default identity is not suitable for public distribution.
 
+## The pipeline
+
+A release is one command on the release Mac, on the user's word, once `main` holds
+the version, the build and a "## <version> release notes" section in
+`RELEASE_USER_GUIDE.md`:
+
+```sh
+scripts/release/pipeline.py start --rc 27 --version 0.6.1 --build 12
+scripts/release/pipeline.py resume --rc 27   # after a failure, on the same commit
+scripts/release/pipeline.py status --rc 27
+```
+
+It freezes origin's `main` in `~/Developer/atlas-rc<n>` and starts the Release
+workflow at that commit (`.github/workflows/release.yml`), whose page shows every
+stage:
+
+1. **Tests**, on GitHub's runners: the fast, runtime, app and Linux tiers.
+2. **Mac:** build and sign (`candidate.sh`), the full regression
+   (`verify-run.sh`), the soak. They run beside the tests, one after another.
+3. **Your approval:** the `release` environment's required reviewer is the user.
+   Only their own click counts; an agent never approves.
+4. **Mac:** notarize (`notarize.sh`), publish (the signed appcast, the GitHub
+   release, the download checked), the website and Homebrew.
+
+The Mac runs its own stages and reports each as a commit status,
+`release/<run>/<stage>`; the page's Mac jobs only wait for those
+(`wait_for_mac.py`, the owner's statuses only). No key, secret or runner of the Mac
+is on GitHub. Before notarizing, the command asks GitHub for the owner's approval of
+that very run and checks that the signed ZIP is the one it built. A failed stage
+ends the later ones; `resume` keeps what passed. A rejection ends the candidate, and
+so does a change to the source: take the next number. A new Sparkle version's
+`generate_appcast` may wait for the user in a keychain prompt.
+
+`--rehearsal` goes through the page, the tests and the approval with the Mac's
+stages doing nothing. State and logs are in `build/RC<n>/` (`pipeline.json`,
+`gates.txt`). The steps by hand follow.
+
+## The iPhone app's pipeline
+
+The same, for TestFlight, once `main`'s iPhone project has a new build number
+(`CURRENT_PROJECT_VERSION` in `noon-phone/NoonPhone.xcodeproj`):
+
+```sh
+scripts/release/iphone.py start
+scripts/release/iphone.py resume --build 2   # after a failure, on the same commit
+```
+
+Its page is the "Release iPhone" workflow (`.github/workflows/iphone.yml`):
+**Tests** on GitHub's runners (the app and its terminal, pairing, lost
+connections, the released Mac app); **Mac:** build and sign, beside them; **your approval**, the same
+`release` environment; **Mac:** upload that very archive to TestFlight, with the
+Apple account signed in to Xcode. State and logs are in `build/iPhone<build>/`.
+Apple then processes the build, and App Store Connect may ask the user its
+encryption question ([TESTFLIGHT.md](TESTFLIGHT.md)). `--rehearsal` uploads
+nothing. One release runs at a time on this Mac, either app's.
+
 ## Build and inspect
 
 `scripts/release/` runs every step below (P0.11), each with `--rc <n>
