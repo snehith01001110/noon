@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From MG8's review (December 22), older than it: Changes' own `git diff` refreshes the
+  index of the workspace it reads (`diff.autoRefreshIndex`; `GIT_OPTIONAL_LOCKS` doesn't
+  stop it), so it can meet the agent's Git at `index.lock`, and leave the lock when it is
+  stopped at its deadline. Off, Git lists files written again as they were, so they must
+  be left out by hand (`review/single.rs` does). And a filter named with an `=`
+  (`filter.a=b.clean`) isn't disabled by `GitReader`'s `-c`: use `--config-env`.
+- Minors of MG8's patches: a change of line endings alone shows no difference between its
+  lines; on a disk that ignores case, a path spelled otherwise reads as a new file.
 - From MG7's review (December 22), minors of what a branch's own commits tell: a
   `git pull --rebase` over local commits is a rewrite, so what it pulled isn't told;
   a reset that takes back only the last commits of a longer move leaves the rest of

@@ -14,7 +14,9 @@ const LINE: usize = 300;
 /// The tasks' changes to `path`, `left` more tasks not read.
 pub fn patches(path: &str, patches: &[Patch], left: usize) -> String {
     if patches.is_empty() {
-        return one(&format!("No other running task changed {path}: no diff."));
+        return one(&format!(
+            "No other running task is known to have changed {path}: no diff."
+        ));
     }
     let share = PATCHES / patches.len();
     let mut out: Vec<String> = Vec::new();
@@ -22,7 +24,9 @@ pub fn patches(path: &str, patches: &[Patch], left: usize) -> String {
         let task = who(&patch.task);
         let said = |what: &str| one(&format!("{task}: {what}"));
         out.push(match &patch.change {
-            None => said("its change can't be read now; ask again in a moment."),
+            None => {
+                said("its change can't be read: Git there was slow, or this isn't a plain file.")
+            }
             Some(Change::None) => said("its workspace has no change to this file now."),
             Some(Change::Ignored) => said("Git ignores this file there; Noon doesn't read it."),
             Some(Change::Filtered) => {
@@ -41,7 +45,7 @@ pub fn patches(path: &str, patches: &[Patch], left: usize) -> String {
 fn shown(task: &str, path: &str, bytes: &[u8], cut: bool, limit: usize) -> String {
     let text = String::from_utf8_lossy(bytes);
     // Git's header, or `Review::untracked`'s, up to the first hunk.
-    let new = "New file: ";
+    let new = crate::review::NEW_FILE;
     let body = text.lines().position(|l| l.starts_with("@@"));
     let untracked = text.lines().position(|l| l.starts_with(new));
     let start = match (body, untracked) {

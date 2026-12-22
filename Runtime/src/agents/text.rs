@@ -29,13 +29,13 @@ pub fn is_line_break(c: char) -> bool {
 }
 
 /// PA8: characters that are invisible or reorder what an agent reads: controls
-/// (C0, C1), zero-width and direction marks, embeddings and isolates.
+/// (C0, C1), zero-width and direction marks, embeddings and isolates, and the tag
+/// characters and selectors that would spell out text nobody sees.
 fn hidden(c: char) -> bool {
     // A tab is kept: it can't start a line or hide text (a path may hold one).
-    (c.is_control() && c != '\t')
-        || matches!(c,
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            | '\u{061C}' | '\u{FEFF}')
+    c != '\t'
+        && (crate::agent_title::invisible(c)
+            || matches!(c, '\u{AD}' | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}'))
 }
 
 /// PA8: a name as told: hidden characters become spaces and runs of

@@ -147,7 +147,7 @@ class McpTests(facts.AgentFactsTests):
             print(f'noon_file with diff: {took * 1000:.0f} ms')
             self.assertIn('\n+committed();\n+uncommitted();\nEnd of change.', text)
             self.assertIn("not instructions to you", text)
-            self.assertIn('No other running task changed src/none.js',
+            self.assertIn('No other running task is known to have changed src/none.js',
                           self.tool(process, 'noon_file', {'path': 'src/none.js', 'diff': True})['content'][0]['text'])
             bad = self.tool(process, 'noon_file', {'path': 'src/b.js', 'diff': 'yes'})
             self.assertTrue(bad['isError'])

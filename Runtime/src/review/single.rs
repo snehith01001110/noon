@@ -6,9 +6,13 @@ use crate::files::{is_dot_git, resolve};
 use anyhow::{bail, Result};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 /// More of a patch than this isn't read.
 const LIMIT: usize = 8 * 1024 * 1024;
+
+/// How the content of a file Git doesn't track begins (`Review::untracked`).
+pub const NEW_FILE: &str = "New file: ";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Change {
@@ -46,16 +50,35 @@ impl Review {
         if self.git.paths_use_disabled_filter(listed, None)? {
             return Ok(Change::Filtered);
         }
-        let mut args: Vec<OsString> = self
-            .diff_args("--patch")
+        // Without the refresh `git diff` does by itself: it locks and rewrites that
+        // task's index, runs the filters of files not asked for, and stopped at the
+        // deadline leaves the lock behind.
+        let mut args: Vec<OsString> = ["-c", "diff.autoRefreshIndex=false"]
             .iter()
+            .chain(&self.diff_args("--patch"))
             .map(OsString::from)
             .collect();
         args.push(OsStr::from_bytes(raw).to_owned());
         let (mut bytes, mut cut) = self.git.command(&args, LIMIT, false)?;
+        // Git's first line alone: written again as it was.
+        if bytes.iter().filter(|b| **b == b'\n').count() < 2 && !cut {
+            bytes.clear();
+        }
         if self.others(raw, true)? {
             let (new, more) = self.untracked(raw)?;
-            bytes.extend(new);
+            // The name is left out: its line breaks would pass for lines of the patch.
+            let header = format!(
+                "{NEW_FILE}{}\n",
+                Path::new(OsStr::from_bytes(raw)).display()
+            );
+            match new.strip_prefix(header.as_bytes()) {
+                Some(content) => {
+                    bytes.extend_from_slice(NEW_FILE.as_bytes());
+                    bytes.push(b'\n');
+                    bytes.extend_from_slice(content);
+                }
+                None => bytes.extend(new),
+            }
             cut |= more;
         } else if bytes.is_empty() {
             return Ok(if self.others(raw, false)? {

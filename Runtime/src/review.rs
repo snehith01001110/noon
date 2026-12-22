@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 mod single;
-pub use single::Change;
+pub use single::{Change, NEW_FILE};
 
 const LIST_LIMIT: usize = 4 * 1024 * 1024;
 const PATCH_LIMIT: usize = 256 * 1024;

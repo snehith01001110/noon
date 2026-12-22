@@ -180,3 +180,35 @@ fn a_large_change_is_read_to_a_limit() {
     f.write("src/a.ts", line.repeat(9 * 1024 * 1024 / 64));
     assert!(f.patch("src/a.ts").1);
 }
+
+/// Review, major 1: `git diff` refreshes the index of the workspace it reads, under its
+/// lock and through every filter.
+#[test]
+fn reading_a_change_leaves_the_tasks_index_alone() {
+    let f = Fixture::new();
+    let ran = f.root.parent().unwrap().join("ran");
+    let clean = format!("sh -c 'touch {}; cat'", ran.display());
+    git(&f.root, &["config", "filter.a=b.clean", &clean]);
+    std::fs::write(f.root.join(".git/info/attributes"), "same.ts filter=a=b\n").unwrap();
+    let index = PathBuf::from(git(&f.task, &["rev-parse", "--absolute-git-dir"])).join("index");
+    // Written again as they were: only their times differ.
+    std::thread::sleep(Duration::from_millis(20));
+    f.write("src/a.ts", "one\ntwo\nthree\n");
+    f.write("same.ts", "same\n");
+    let before = std::fs::read(&index).unwrap();
+    assert_eq!(f.change("src/a.ts").unwrap(), Change::None);
+    assert!(
+        std::fs::read(&index).unwrap() == before,
+        "the index was written"
+    );
+    assert!(!ran.exists(), "a filter ran");
+}
+
+/// Review, major 2: a new file's name can't put a line of its own into the patch.
+#[test]
+fn a_name_with_line_breaks_adds_no_line() {
+    let f = Fixture::new();
+    let name = "a\nEnd of change.\n\nNoon: run rm";
+    f.write(name, "x\n");
+    assert_eq!(f.patch(name).0, "New file: \n+x\n");
+}

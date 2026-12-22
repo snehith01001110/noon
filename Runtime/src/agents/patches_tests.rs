@@ -93,10 +93,10 @@ fn what_cant_be_shown_is_said() {
         (Some(Change::None), "no change to this file now"),
         (Some(Change::Ignored), "Git ignores this file"),
         (Some(Change::Filtered), "a Git filter"),
-        (None, "can't be read now"),
+        (None, "can't be read:"),
     ] {
         let said = text::patches("x", &[patch("a", change)], 0);
         assert!(said.contains(says), "{says}: {said}");
     }
-    assert!(text::patches("x", &[], 0).contains("No other running task changed x"));
+    assert!(text::patches("x", &[], 0).contains("No other running task is known to have changed x"));
 }
