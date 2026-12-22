@@ -283,15 +283,7 @@ pub fn answer(
     let left = DEADLINE
         .saturating_sub(started.elapsed())
         .max(Duration::from_millis(10));
-    // MG5: a subagent is told the names as they are; what it hears isn't kept.
-    let heard: BTreeMap<String, String> = before
-        .names
-        .iter()
-        .filter(|_| !subagent)
-        .map(|(task, n)| (task.clone(), n.fact.clone()))
-        .collect();
-    let facts = Facts::open_waiting(&context.data, &context.project, &context.session, left)?
-        .with_heard(heard.clone());
+    let facts = Facts::open_waiting(&context.data, &context.project, &context.session, left)?;
     late(started)?;
     // The tasks of a copy's project, when one of its files is noted.
     let mut theirs = None;
@@ -375,7 +367,22 @@ pub fn answer(
             }
             let printed = text::delta(&delta);
             mark_told(&mut told, &delta, printed.as_deref());
-            if let Some(text) = text::delta(&delta) {
+            // MG5 review: a forecast cut by the text's bound isn't known yet.
+            for task in &delta.conflicts {
+                let said = printed
+                    .as_ref()
+                    .is_some_and(|p| p.contains(&text::turned(task)));
+                if !said {
+                    match before.known.forecast.get(&task.session) {
+                        Some(old) => told
+                            .known
+                            .forecast
+                            .insert(task.session.clone(), old.clone()),
+                        None => told.known.forecast.remove(&task.session),
+                    };
+                }
+            }
+            if let Some(text) = printed {
                 advice.push(Advice {
                     kind: "delta",
                     path: None,
@@ -411,10 +418,12 @@ pub fn answer(
             let left = DEADLINE
                 .saturating_sub(started.elapsed())
                 .max(Duration::from_millis(10));
-            let theirs = theirs.insert(
-                Facts::open_waiting(&context.data, &copy.project_id, &copy.session_id, left)?
-                    .with_heard(heard),
-            );
+            let theirs = theirs.insert(Facts::open_waiting(
+                &context.data,
+                &copy.project_id,
+                &copy.session_id,
+                left,
+            )?);
             let prefix = format!("{}:", copy.session_id);
             notes(
                 theirs,
@@ -480,25 +489,30 @@ pub fn answer(
         return Ok(None);
     }
     // PA8: each text is one line, whatever a path or a name in it held.
-    let mut said = std::collections::BTreeSet::new();
+    let heard: BTreeMap<String, String> = before
+        .names
+        .into_iter()
+        .map(|(task, n)| (task, n.fact))
+        .collect();
+    let mut now_heard = BTreeMap::new();
     for a in &mut advice {
         a.text = text::one(&a.text);
+        // MG5: a subagent is told the names as they are; what it hears isn't kept.
         if subagent {
             continue;
         }
-        // MG5: the names the agent now knows; a renamed task's earlier one said once.
+        let limit = match a.kind {
+            "brief" => text::BRIEF_CHARS,
+            "delta" => text::DELTA_CHARS,
+            _ => text::NOTE_CHARS,
+        };
         for facts in std::iter::once(&facts).chain(&theirs) {
-            for (task, name) in facts.named_in(&a.text) {
-                told.names.insert(
-                    task,
-                    Noted {
-                        at: now,
-                        fact: name,
-                    },
-                );
-            }
+            let text = std::mem::take(&mut a.text);
+            a.text = facts.with_earlier(text, limit, &heard, &mut now_heard);
         }
-        a.text = super::facts::earlier_once(&a.text, &mut said);
+    }
+    for (task, fact) in now_heard {
+        told.names.insert(task, Noted { at: now, fact });
     }
     let context_text = advice
         .iter()

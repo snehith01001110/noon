@@ -358,7 +358,8 @@ moments, and nothing otherwise:
   included (PA8). **A task's one name** is the user's name for it, else the
   title its agent gave the conversation, else its instruction's first line.
   When it changes after an agent heard the old one (`told.json` keeps the
-  name last used), the next mention reads “new” (earlier “old”), once (MG5).
+  name last used), the next mention with room for it reads “new” (earlier “old”),
+  once (MG5). A copy of a task goes by its task's name.
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook

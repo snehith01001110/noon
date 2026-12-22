@@ -505,8 +505,7 @@ pub struct Touch {
 
 /// The note on a contested file: who changed or touched it and when, and
 /// whether a merge is predicted to conflict in it. The first form that fits
-/// `NOTE_CHARS`: the file's path shorter, then the task without its earlier name,
-/// then only its provider.
+/// `NOTE_CHARS`: the file's path shorter, then the task by its provider only.
 pub fn note(
     path: &str,
     touches: &[Touch],
@@ -525,7 +524,6 @@ pub fn note(
     for (name, limit) in [
         (first.name.as_str(), NOTE_PATH),
         (&first.name, NOTE_PATH / 2),
-        (super::facts::plain(&first.name), NOTE_PATH / 2),
         (&provider, NOTE_PATH),
         (&provider, NOTE_PATH / 2),
     ] {

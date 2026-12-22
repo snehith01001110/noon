@@ -50,22 +50,17 @@ fn a_long_path_keeps_its_end_and_the_note_its_bound() {
     let path = format!("{}Protocol.swift", "Sources/".repeat(40));
     let behind = Some("some changes aren't indexed yet");
     let note = |name: &str| text::note(&path, &[touch(name)], true, true, 0, behind).unwrap();
-    // The path gives way first, then an earlier name, then the name.
+    // The path gives way first, then the name.
     let name = format!("“{}”", "n".repeat(20));
     let short = note(&name);
     assert!(short.contains("Protocol.swift just now"), "{short}");
     assert!(short.contains(&name), "{short}");
-    let renamed = note(&format!("{name} (earlier “{}”)", "o".repeat(60)));
-    assert!(
-        renamed.contains(&name) && !renamed.contains("earlier"),
-        "{renamed}"
-    );
     let long = note(&format!("“{}”", "n".repeat(60)));
     assert!(
         long.contains("another Claude Code task") && long.contains("Protocol.swift just now"),
         "{long}"
     );
-    for said in [short, renamed, long] {
+    for said in [short, long] {
         assert!(said.chars().count() <= text::NOTE_CHARS, "{said}");
     }
 }
@@ -168,34 +163,6 @@ fn a_subagent_hearing_a_new_name_leaves_it_for_the_main_agent() {
 }
 
 #[test]
-fn an_earlier_name_is_cut_cleanly_from_a_text() {
-    let mut said = std::collections::BTreeSet::new();
-    let mut once = |t: &str| facts::earlier_once(t, &mut said);
-    assert_eq!(
-        once("no names (earlier or not)"),
-        "no names (earlier or not)"
-    );
-    assert_eq!(
-        once("“B (x)” (earlier “A (y)”) and “B (x)” (earlier “A (y)”) (Codex)."),
-        "“B (x)” (earlier “A (y)”) and “B (x)” (Codex)."
-    );
-    assert_eq!(once("“B (x)” (earlier “A (y)”)!"), "“B (x)”!");
-    assert_eq!(
-        once("“C” (earlier the Codex task started at 10:42) x “C” (earlier the Codex task started at 10:42)"),
-        "“C” (earlier the Codex task started at 10:42) x “C”"
-    );
-    assert_eq!(once("“D” (earlier “cut"), "“D” (earlier “cut");
-    assert_eq!(
-        facts::plain("“B (earlier x)” (earlier “A”)"),
-        "“B (earlier x)”"
-    );
-    assert_eq!(
-        facts::plain("the Codex task started at 10:42"),
-        "the Codex task started at 10:42"
-    );
-}
-
-#[test]
 fn a_file_isnt_near_itself_and_cut_lists_say_so() {
     let dir = tempfile::tempdir().unwrap();
     let (db, _store) = small(
@@ -244,4 +211,86 @@ fn a_file_isnt_near_itself_and_cut_lists_say_so() {
             && brief.contains(" And 1 more."),
         "{brief}"
     );
+}
+
+/// What one prompt says, with a forecast turned to conflicts, newly shared files and a
+/// dependency on a task known by `known` and now called `now_called`.
+fn news_after(known: &str, now_called: &str) -> (String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, mut store, context) = noted(dir.path());
+    rename(&db, "a", known);
+    read(&context, "src/a.ts", NOW);
+    at(&context, Moment::Start, NOW);
+    rename(&db, "a", now_called);
+    let (x, y) = (
+        format!("src/{}/x.ts", "x".repeat(70)),
+        format!("src/{}/y.ts", "y".repeat(70)),
+    );
+    for task in ["a", "me"] {
+        put(
+            &mut store,
+            &[(task, &x, Added, &[]), (task, &y, Added, &[])],
+        );
+    }
+    std::fs::write(
+        crate::architecture::jobs::project_directory(dir.path(), "p").join("forecast.json"),
+        serde_json::json!({
+            "revision": 1, "serial": 1, "computed_at": NOW, "target": null, "targets": [],
+            "pairs": [{"a": "a", "b": "me", "result": "conflicts", "count": 1,
+                "paths": [{"path": x, "kinds": ["content"]}]}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let first = at(&context, Moment::Prompt, NOW + 1_000);
+    let second = at(&context, Moment::Prompt, NOW + 2_000);
+    (first, second)
+}
+
+#[test]
+fn a_rename_costs_no_other_news() {
+    let long = format!("Notes {}", "n".repeat(50));
+    let (plain, after) = news_after("Short name", "Short name");
+    assert!(plain.contains("turned to conflicts"), "{plain}");
+    assert_eq!(after, "");
+    // The same words, and the earlier name only where it fits.
+    let (renamed, _) = news_after(&long, "Short name");
+    let earlier = format!(" (earlier “{long}”)");
+    assert_eq!(renamed.replacen(&earlier, "", 1), plain);
+    assert!(renamed.chars().count() <= text::DELTA_CHARS);
+    // Too long for all of it: the forecast that was cut is said at the next prompt.
+    let (first, second) = news_after("Short name", &long);
+    assert!(!first.contains("turned to conflicts"), "{first}");
+    assert!(second.contains("turned to conflicts"), "{second}");
+}
+
+#[test]
+fn a_task_and_its_copy_go_by_one_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store, context) = noted(dir.path());
+    // The task `far` works in another project; its copy here is what `me` meets.
+    db.0.execute(
+        "INSERT INTO projects VALUES('q','q','/fixture/q','/fixture/q/.git')",
+        [],
+    )
+    .unwrap();
+    let mut far = session("far", "q", "Codex", "preparing", 9, "Its first line");
+    db.save_session(&far).unwrap();
+    far.state = "running".into();
+    far.agent_title = Some("Its own title".into());
+    db.save_session(&far).unwrap();
+    let sessions = db.sessions().unwrap();
+    let mut copy = sessions.into_iter().find(|s| s.id == "a").unwrap();
+    copy.copy_of = Some("far".into());
+    copy.title = "Its first line".into();
+    db.save_session(&copy).unwrap();
+    for n in 0..3 {
+        let note = read(&context, "src/a.ts", NOW + n * (hooks::REPEAT_MS + 1));
+        assert!(
+            note.starts_with("Noon: “Its own title” (Codex) modified src/a.ts"),
+            "{note}"
+        );
+    }
+    let told = hooks::read_told(&context.folder);
+    assert_eq!(told.names["far"].fact, "“Its own title”");
 }

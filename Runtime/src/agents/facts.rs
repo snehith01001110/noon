@@ -26,7 +26,6 @@ pub use depends::Depends;
 pub use merges::{Arrived, Merged};
 #[cfg(test)]
 pub use names::short_title;
-pub use names::{earlier_once, plain};
 
 /// Other tasks listed at most (the rest are counted).
 pub const MAX_OTHERS: usize = 8;
@@ -325,8 +324,8 @@ pub struct Facts {
     now: i64,
     /// How long a read waits for a writer (the runtime, the indexer).
     wait: Duration,
-    /// MG5: the name each task was last told to this agent by (`names`).
-    heard: BTreeMap<String, String>,
+    /// The tasks of other projects whose copies are among `sessions` (MG5 review).
+    parents: HashMap<String, Session>,
 }
 
 fn now_ms() -> i64 {
@@ -438,10 +437,18 @@ impl Facts {
     ) -> Result<Facts> {
         let db = Database::open_read_only(&data.join("atlas.sqlite3"))?;
         db.0.busy_timeout(wait)?;
-        let sessions: Vec<Session> = db
+        let (sessions, elsewhere): (Vec<Session>, Vec<Session>) = db
             .sessions()?
             .into_iter()
-            .filter(|s| s.project_id == project)
+            .partition(|s| s.project_id == project);
+        let copied: BTreeSet<&str> = sessions
+            .iter()
+            .filter_map(|s| s.copy_of.as_deref())
+            .collect();
+        let parents = elsewhere
+            .into_iter()
+            .filter(|s| copied.contains(s.id.as_str()))
+            .map(|s| (s.id.clone(), s))
             .collect();
         if !sessions.iter().any(|s| s.id == session) {
             bail!("no task {session} in project {project}");
@@ -454,7 +461,7 @@ impl Facts {
             sessions,
             now: now_ms(),
             wait,
-            heard: BTreeMap::new(),
+            parents,
         })
     }
 
