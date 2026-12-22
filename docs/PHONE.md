@@ -576,11 +576,15 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
 - **The card's life** (`PhoneCardPlan`): the open app starts one, without the
   tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
   starts one once agents have worked for 20 s, or with the first news (iOS 17.2 or later). It follows
-  what you do on the Mac (PN3): when who needs you changes (one asks, you answer one or open
-  one that finished) it changes urgently, at once or 5 s after the last change, without a sound, and is sent
-  once more 30 s later, as Apple tries a silent change once. Anything else changes it at
+  what you do on the Mac (PN3): when who needs you, ended or works changes (one asks, you answer
+  one or open one that finished; from PN5 also another agent that begins or stops) it changes
+  urgently, at once or 5 s after the last change, without a sound, and is sent
+  again 30 s, 2 and 5 minutes later, as Apple tries a silent change once and doesn't say whether
+  the phone got it; so is the Mac's first word on a card, and the first one after a push that failed. Anything else (a new title) changes it at
   most every 5 s; and it's sent at least every 10 minutes
-  (past 20 the phone says "Not updated lately"). It ends 10 minutes after every
+  (past 20 the phone says "Not updated lately"). A phone that connects gets it again at once
+  (PN5), whatever it missed. Each push of a card is a line in the Mac's `Logs/runtime.log`: whether
+  it was urgent, the counts and Apple's answer; no task, phone or key. It ends 10 minutes after every
   agent is done (or the last news), and a new one replaces it after Apple's limit of 8 hours. Swiped
   away, it doesn't return until the agents were all done and work again. iOS also takes it
   away with an update of the app: `install` then names another installation (left out once

@@ -1738,7 +1738,8 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   the task on the phone: the Mac's size.
 - [ ] The live card follows what you do on the Mac (PN3): with the phone locked, one agent
   works: its title, "Agent working" and the Mac's name, no number (one working and one
-  finished: the same, the finished one below). It
+  finished: the same, the finished one below). Start a second agent on the Mac with the
+  phone still locked (PN5): "2 agents working" within seconds of it working. Stop it: the first's title again. The first
   asks: its title, "Needs a response" and the Mac's name, on red. A second asks: "2 agents
   need a response" and both titles. Answer one on the Mac: within a few seconds, without a
   sound, the other's title. Answer that: the red goes, "2 agents working". Approve a long
