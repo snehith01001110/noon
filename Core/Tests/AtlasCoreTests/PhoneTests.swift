@@ -481,6 +481,10 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.hello(version: PhoneProtocol.version, device: "x", features: [])))
         relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
         await eventually { self.terminalWords(outbox) == ["one"] }
+        // Only slow, for as long as it takes: nothing ended, as with Noon 0.6.0.
+        link.fail("still waiting", code: "pending")
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(terminalWords(outbox), ["one"])
         link.fail("connection lost")
         await eventually { relay.openTerminals.isEmpty }
         XCTAssertEqual(terminalWords(outbox), ["one", "ended: connection lost"])
@@ -517,6 +521,17 @@ private final class Outbox: @unchecked Sendable {
         host.active = ["a", "b"]; host.links["b"] = second
         await eventually { last(second) == [41, 21] }
         XCTAssertEqual(host.sizes.owner("b"), .phone(connection: 1, grid: TerminalGrid(columns: 41, rows: 21)))
+        // Opened stopped, its history slow, and resumed on the Mac: the Mac keeps the size.
+        host.tasks = [task("c", running: false)]; host.macGrid = TerminalGrid(columns: 120, rows: 40)
+        let third = FakeLink(pages: [])
+        third.fail("still waiting", code: "pending"); host.links["c"] = third
+        relay.receive(line(.open(id: "c", cols: 40, rows: 20)))
+        try? await Task.sleep(for: .milliseconds(100))
+        host.tasks = [task("c")]; host.active = ["c"]
+        third.fail(nil)
+        await eventually { host.sizes.phoneCount("c") == 1 }
+        XCTAssertEqual(host.sizes.owner("c"), .mac, "\(terminalWords(outbox).suffix(6))")
+        XCTAssertTrue(third.snapshot.resizes.isEmpty)
         relay.stop()
     }
 
@@ -534,6 +549,9 @@ private final class Outbox: @unchecked Sendable {
         link.fail("Runtime disconnected", code: nil)
         relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 2)))
         await eventually { self.terminalWords(outbox).contains("typed 2: Runtime disconnected (unsure)") }
+        link.fail("Connected elsewhere", code: "replaced")
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 3)))
+        await eventually { self.terminalWords(outbox).contains("typed 3: Connected elsewhere (unsure)") }
         relay.stop()
     }
 

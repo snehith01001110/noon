@@ -249,7 +249,9 @@ public protocol PhoneTerminalLink: Sendable {
             send(PhoneMessage.ended(id: id, message: Self.computerAway).encoded())
             return
         }
-        wanted[id] = (grid, take)
+        // A stopped task that runs again was resumed on the Mac, which is the device in use.
+        let stopped = host.phoneTasks().first { $0.id == id }?.running == false
+        wanted[id] = (grid, take && !stopped)
         if host.phoneTaskIsActive(id) { use(id, grid: grid, take: take) }
         let resize = resizes[id]
         terminals[id] = Task { [weak self, send] in
@@ -276,7 +278,7 @@ public protocol PhoneTerminalLink: Sendable {
                         let listed = host.phoneTasks().contains { $0.id == id }
                         let understands = self?.features.contains(.interrupted) == true
                         if failures > 2 && !listed || refused > 2 && !active && link != nil
-                            || !understands && failures >= Self.failuresForOlderPhones {
+                            || !understands && refused >= Self.failuresForOlderPhones {
                             send(PhoneMessage.ended(id: id, message: listed ? Self.words(error) : Self.taskGone).encoded())
                             self?.terminalFinished(id)
                             return
@@ -305,7 +307,8 @@ public protocol PhoneTerminalLink: Sendable {
                     }
                 }
                 if !bytes.isEmpty { send(PhoneMessage.output(id: id, data: bytes).encoded()) }
-                if !active && !page.more {
+                // Asked again: it may have been resumed during the look.
+                if !active && !page.more && self.host?.phoneTaskIsActive(id) != true {
                     send(PhoneMessage.ended(id: id, message: nil).encoded())
                     self.terminalFinished(id)
                     return
@@ -366,9 +369,10 @@ public protocol PhoneTerminalLink: Sendable {
                 catch where RuntimeClient.isAwaitingReply(error) {}
                 catch {
                     problem = error.localizedDescription
-                    // Only the runtime's own refusal has a code. Anything else is a
-                    // connection that ended with the bytes on their way.
-                    unsure = (error as? RuntimeFailure)?.code == nil
+                    // The runtime's own refusal has a code. Without one, or `replaced` by
+                    // another Noon, the connection ended with the bytes on their way.
+                    let code = (error as? RuntimeFailure)?.code
+                    unsure = code == nil || code == "replaced"
                     break
                 }
                 offset = end
