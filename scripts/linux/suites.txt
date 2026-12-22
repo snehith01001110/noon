@@ -47,3 +47,5 @@ test_repository_coverage.py
 test_scope_coverage.py
 test_runtime_health.py
 test_output_ring.py
+test_auto_free.py
+test_outside_merge.py
