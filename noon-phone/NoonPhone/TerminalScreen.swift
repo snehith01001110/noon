@@ -22,7 +22,8 @@ struct TerminalScreen: View {
     private var endedWords: String? {
         if case let .ended(reason?)? = client.openTerminal?.state { return reason }
         if hasEnded || task?.running == false { return "This task isn’t running, so it can’t take input." }
-        return client.status == .connected && task == nil ? "This task isn’t in Noon on the Mac any more." : nil
+        // Not while it opens: the list may not be here yet.
+        return client.status == .connected && task == nil && client.openTerminal?.state != .loading ? "This task isn’t in Noon on the Mac any more." : nil
     }
 
     var body: some View {
@@ -30,6 +31,19 @@ struct TerminalScreen: View {
                      onForeign: { foreign = $0 })
         .opacity(client.terminalTrouble == nil ? 1 : 0.55)
         .safeAreaInset(edge: .top, spacing: 0) {
+            if foreign && !hasEnded {
+                HStack {
+                    Text("Sized for your other screen").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Use iPhone Size") { useThisPhone += 1 }.fontWeight(.medium)
+                }
+                .font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.ultraThinMaterial)
+            }
+        }
+        // Over the terminal, not above it: a bar that comes and goes with the connection
+        // would change its size, and the agent would draw everything again (PH26).
+        .overlay(alignment: .top) {
             if let trouble = client.terminalTrouble {
                 HStack(spacing: 10) {
                     if case .needsPairing = client.status {} else { ProgressView().controlSize(.small) }
@@ -39,14 +53,6 @@ struct TerminalScreen: View {
                 .font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
                 .background(.ultraThinMaterial)
                 .accessibilityElement(children: .combine)
-            } else if foreign && !hasEnded {
-                HStack {
-                    Text("Sized for your other screen").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Use iPhone Size") { useThisPhone += 1 }.fontWeight(.medium)
-                }
-                .font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
-                .background(.ultraThinMaterial)
             }
         }
         .background(Theme.background.ignoresSafeArea())
@@ -103,8 +109,6 @@ private struct TerminalHost: UIViewRepresentable {
         let coordinator = context.coordinator
         let view = coordinator.view
         view.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        // Open once the view has its size; `sizeChanged` opens it sooner when it can.
-        DispatchQueue.main.async { coordinator.session.openIfReady() }
         return coordinator.stage
     }
 
@@ -123,46 +127,6 @@ private struct TerminalHost: UIViewRepresentable {
     }
 }
 
-/// Holds the emulator. It fills the screen at this phone's size; another device's grid
-/// (PH15) is laid out at its own size and scaled down whole, never cut off.
-final class TerminalStage: UIView {
-    let terminal: TerminalView
-    /// Scaled in its place: SwiftTerm draws from its own frame, which a transform would change.
-    private let scaler = UIView()
-    var foreign: TerminalCells? { didSet { setNeedsLayout() } }
-
-    init(terminal: TerminalView) {
-        self.terminal = terminal
-        super.init(frame: terminal.frame)
-        clipsToBounds = true
-        // Small text from a larger drawing: averaged, not sampled.
-        terminal.layer.minificationFilter = .trilinear
-        scaler.addSubview(terminal)
-        addSubview(scaler)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        scaler.transform = .identity
-        guard let foreign else {
-            scaler.frame = bounds
-            terminal.frame = scaler.bounds
-            return
-        }
-        let emulator = terminal.getTerminal(), optimal = terminal.getOptimalFrameSize()
-        guard emulator.cols > 0, emulator.rows > 0,
-              let fit = TerminalFit(foreign, cellWidth: optimal.width / CGFloat(emulator.cols),
-                                    cellHeight: optimal.height / CGFloat(emulator.rows), into: bounds.width, by: bounds.height)
-        else { return }
-        scaler.bounds = CGRect(x: 0, y: 0, width: fit.width, height: fit.height)
-        scaler.center = CGPoint(x: bounds.midX, y: fit.height * fit.scale / 2)
-        terminal.frame = scaler.bounds
-        scaler.transform = CGAffineTransform(scaleX: fit.scale, y: fit.scale)
-    }
-}
-
 @MainActor
 private final class TerminalCoordinator: NSObject, TerminalViewDelegate, TerminalDisplay {
     var onForeign: (Bool) -> Void
@@ -175,13 +139,15 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate, Termina
         self.onForeign = onForeign
         askedForThisPhone = useThisPhone
         view = PhoneTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
-        stage = TerminalStage(terminal: view)
+        stage = TerminalStage(terminal: view, background: UIColor(Theme.background))
         super.init()
         session = TerminalSession(taskID: taskID, channel: client, display: self)
         // Not during the view update this may run in.
         session.onForeign = { [weak self] _ in
             DispatchQueue.main.async { if let self { self.onForeign(self.session.isForeign) } }
         }
+        // The task opens once the screen gave the view its size.
+        stage.onLayout = { [weak self] in self?.session.sizeChanged() }
         view.terminalDelegate = self
         view.nativeBackgroundColor = UIColor(Theme.background)
         view.nativeForegroundColor = UIColor(Theme.foreground)
@@ -207,7 +173,7 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate, Termina
 
     var cells: TerminalCells? {
         let terminal = view.getTerminal()
-        guard view.bounds.width > 0, terminal.cols > 0, terminal.rows > 0 else { return nil }
+        guard stage.isLaidOut, terminal.cols > 0, terminal.rows > 0 else { return nil }
         return TerminalCells(columns: terminal.cols, rows: terminal.rows)
     }
     func reset() {
@@ -219,6 +185,8 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate, Termina
         if stage.foreign != foreign { stage.foreign = foreign }
         stage.layoutIfNeeded()
     }
+
+    func hold(_ held: Bool) { stage.hold(held) }
 
     // MARK: TerminalViewDelegate
 

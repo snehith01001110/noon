@@ -84,11 +84,15 @@ import XCTest
     var text = ""
     var resets = 0
     var sizes: [String] = []
+    /// PH26: when the screen is covered and when its history is through, with the text then.
+    var steps: [String] = []
     func add(_ event: NoonClient.TerminalEvent) {
         switch event {
         case .reset: resets += 1; text = ""
         case let .output(data): text += String(decoding: data, as: UTF8.self)
         case let .size(columns, rows, yours): sizes.append("\(columns)x\(rows) \(yours ? "yours" : "theirs")")
+        case .opening: steps.append("opening")
+        case .caughtUp: steps.append("caught up: \(text)")
         }
     }
 }
@@ -231,6 +235,12 @@ final class StandInMac: @unchecked Sendable {
         get { lock.withLock { typingStore } }
         set { lock.withLock { typingStore = newValue } }
     }
+    private var moreStore = false
+    /// PH26: whether it says, with each output, that more is there already.
+    var more: Bool {
+        get { lock.withLock { moreStore } }
+        set { lock.withLock { moreStore = newValue } }
+    }
     private var typedStore: [String] = []
     /// Everything typed that reached it, one entry a message.
     var typed: [String] { lock.withLock { typedStore } }
@@ -287,7 +297,7 @@ final class StandInMac: @unchecked Sendable {
             if !data.isEmpty { printed += 1 }
             return (featuresStore.contains(.flow), sent, .init(seq: printed))
         }
-        connection.send(PhoneMessage.output(id: id, data: data, n: flows ? n : nil, end: flows ? end : nil).encoded())
+        connection.send(PhoneMessage.output(id: id, data: data, n: flows ? n : nil, end: flows ? end : nil, more: more).encoded())
     }
     /// To every phone.
     func print(_ data: Data) { for connection in lock.withLock({ connections }) { print(data, "t1", connection) } }

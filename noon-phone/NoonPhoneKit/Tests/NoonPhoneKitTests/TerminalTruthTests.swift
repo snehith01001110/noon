@@ -103,6 +103,30 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PH26: the history is through at the first output that doesn't say more is there, or
+    /// when the task ends; an interruption says nothing yet.
+    func testTheScreenIsToldWhenTheHistoryIsThrough() async throws {
+        let (client, screen) = try await opened()
+        XCTAssertEqual(screen.steps, ["caught up: history"])
+        mac.more = true
+        mac.dropAll()
+        try await eventually(seconds: 15) { self.mac.opened.count == 2 && client.openTerminal?.state == .live }
+        mac.say(.output(id: "t1", data: Data("1".utf8), more: true))
+        mac.say(.interrupted(id: "t1", message: "away"))
+        try await eventually { screen.text == "history1" && client.terminalTrouble != nil }
+        XCTAssertEqual(screen.steps, ["caught up: history", "opening"])
+        mac.say(.output(id: "t1", data: Data("2".utf8)))
+        mac.say(.output(id: "t1", data: Data("3".utf8)))
+        try await eventually { screen.text == "history123" }
+        XCTAssertEqual(screen.steps, ["caught up: history", "opening", "caught up: history12"], "once")
+        mac.dropAll()
+        try await eventually(seconds: 15) { self.mac.opened.count == 3 && client.openTerminal?.state == .live }
+        mac.say(.ended(id: "t1", message: nil))
+        try await eventually { screen.steps.count == 5 }
+        XCTAssertEqual(client.openTerminal?.state, .ended(nil))
+        client.setActive(false)
+    }
+
     /// Noon 0.6.0 says "ended" when it couldn't read a terminal once: with the task still
     /// running, it's asked for again. A real end stays one.
     func testAnOlderMacsHiccupIsTriedAgain() async throws {
@@ -173,6 +197,8 @@ import XCTest
             try await eventually(seconds: 15) { self.mac.afters.count == opens + 2 && client.openTerminal?.state == .live }
             XCTAssertEqual(screen.resets, flows ? 0 : 1)
             XCTAssertEqual(screen.text, flows ? "historya" : "history")
+            // Covered before anything is cleared, and shown with all of it there (PH26).
+            XCTAssertEqual(screen.steps, ["caught up: history", "opening", "caught up: \(screen.text)"])
             XCTAssertEqual(mac.afters.last, flows ? .some(.init(seq: 2)) : .some(nil))
             // Far more than the phone holds unread arrives whole.
             let line = Data((String(repeating: "x", count: 1023) + "\n").utf8)

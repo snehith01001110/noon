@@ -28,6 +28,11 @@ public final class NoonClient {
         case output(Data)
         /// PH15: the size the task's terminal has now, and whether it's this phone's.
         case size(columns: Int, rows: Int, yours: Bool)
+        /// PH26: the terminal is asked for again; what it printed meanwhile comes now.
+        case opening
+        /// Said once after opening: what the task had printed is all here (from a Mac
+        /// before PH26, some of it), or it ended.
+        case caughtUp
     }
 
     public private(set) var status: Status
@@ -116,6 +121,8 @@ public final class NoonClient {
     /// `yours`: the terminal has this phone's size, as far as the Mac said (PH15).
     /// `end`: what the screen shows of its output, for going on from there (PH19).
     private var terminal: (id: String, columns: Int, rows: Int, yours: Bool, end: PhoneOutputPosition?, sink: (TerminalEvent) -> Void)?
+    /// PH26: opened, and not yet `caughtUp`.
+    private var catchingUp = false
     /// The Mac pings every 10 s; this long without a byte and the link is dead (25 s;
     /// shorter in tests).
     private let silenceLimit: Duration
@@ -614,7 +621,7 @@ public final class NoonClient {
         case let .tasks(list):
             tasks = list
             reopenIfResumed()
-        case let .output(id, data, n, end, fresh):
+        case let .output(id, data, n, end, fresh, more):
             // Also of a terminal closed meanwhile: it's off the way.
             defer { if let n { send(.got(n: n)) } }
             guard terminal?.id == id else { break }
@@ -623,6 +630,7 @@ public final class NoonClient {
             terminal?.end = end
             if fresh { terminal?.sink(.reset) }
             if !data.isEmpty { terminal?.sink(.output(data)) }
+            if !more { caughtUp() }
         case let .size(id, columns, rows, yours):
             guard terminal?.id == id else { break }
             terminal?.yours = yours
@@ -686,6 +694,7 @@ public final class NoonClient {
     public func openTerminal(_ id: String, columns: Int, rows: Int, sink: @escaping (TerminalEvent) -> Void) {
         if let previous = terminal, previous.id != id { send(.close(id: previous.id)) }
         terminal = (id, columns, rows, true, nil, sink)
+        catchingUp = true
         openTerminal = OpenTerminal(id: id)
         reopen?.cancel(); reopen = nil
         reopens = 0; endedAt = nil; sawItStopped = false
@@ -701,10 +710,18 @@ public final class NoonClient {
         // terminal would take its size from whoever uses the Mac.
         guard active, welcomed, let terminal else { return }
         openTerminal?.state = .loading
+        catchingUp = true
+        terminal.sink(.opening)
         endedAt = nil; sawItStopped = false
         let end = features.contains(.flow) ? terminal.end : nil
         if end == nil { self.terminal?.end = nil; terminal.sink(.reset) }
         send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours && !resumed, after: end))
+    }
+
+    private func caughtUp() {
+        guard catchingUp else { return }
+        catchingUp = false
+        terminal?.sink(.caughtUp)
     }
 
     private func ended(_ reason: String?) {
@@ -722,6 +739,7 @@ public final class NoonClient {
             return
         }
         openTerminal?.state = .ended(reason)
+        caughtUp()
         endedAt = .now
         sawItStopped = task(terminal?.id)?.running != true
     }

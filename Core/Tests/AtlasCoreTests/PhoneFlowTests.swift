@@ -79,8 +79,8 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         var messages: [PhoneMessage] { lock.withLock { stored } }
         func room(_ open: Bool) { lock.withLock { self.open = open } }
         func drained() async { while !lock.withLock({ open }), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) } }
-        var output: [(data: Data, n: Int?, end: PhoneOutputPosition?, fresh: Bool)] {
-            messages.compactMap { if case let .output(_, data, n, end, fresh) = $0 { (data, n, end, fresh) } else { nil } }
+        var output: [(data: Data, n: Int?, end: PhoneOutputPosition?, fresh: Bool, more: Bool)] {
+            messages.compactMap { if case let .output(_, data, n, end, fresh, more) = $0 { (data, n, end, fresh, more) } else { nil } }
         }
         var bytes: Int { output.reduce(0) { $0 + $1.data.count } }
         var text: String { String(decoding: output.reduce(into: Data()) { $0.append($1.data) }, as: UTF8.self) }
@@ -116,6 +116,27 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         XCTAssertGreaterThan(phone.bytes, 300_000)
         let lines = phone.text.components(separatedBy: "\r\n").dropLast()
         XCTAssertEqual(Array(lines), (0..<lines.count).map { String(FloodLink.line($0).dropLast()) })
+        relay.stop()
+    }
+
+    /// PH26: the phone shows a terminal once its history is through, so every message of a
+    /// long one but the last says that more is there. What's printed later says nothing.
+    func testALongHistorySaysWhenItIsThrough() async {
+        let flood = FloodLink(rate: 0)
+        flood.burst(600_000)
+        let relay = relay(flood)
+        say(relay, .open(id: "task-a", cols: 40, rows: 20))
+        var said = 0
+        await eventually(seconds: 10) {
+            for output in self.phone.output.dropFirst(said) { self.say(relay, .got(n: output.n ?? 0)); said += 1 }
+            return self.phone.bytes == 600_000
+        }
+        XCTAssertGreaterThan(phone.output.count, 3)
+        XCTAssertTrue(phone.output.dropLast().allSatisfy(\.more))
+        XCTAssertEqual(phone.output.last?.more, false)
+        try? await flood.input(Data("later".utf8))
+        await eventually { self.phone.text.hasSuffix("later") }
+        XCTAssertEqual(phone.output.last?.more, false)
         relay.stop()
     }
 

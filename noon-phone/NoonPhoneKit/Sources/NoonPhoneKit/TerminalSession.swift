@@ -1,13 +1,8 @@
 import Foundation
 
 // PH22: what the Terminal screen does between the emulator and the Mac, apart from
-// UIKit so that tests reach it: when it opens, whose size it shows, what is sent.
-
-public struct TerminalCells: Equatable, Sendable {
-    public var columns: Int
-    public var rows: Int
-    public init(columns: Int, rows: Int) { self.columns = columns; self.rows = rows }
-}
+// UIKit so that tests reach it: when it opens, whose size it shows, when it's
+// shown, what is sent.
 
 /// What the screen asks of the Mac (`NoonClient`).
 @MainActor public protocol TerminalChannel: AnyObject {
@@ -28,13 +23,41 @@ extension NoonClient: TerminalChannel {}
     func feed(_ bytes: Data)
     /// Another device's grid, drawn whole; nil fills the screen again. Laid out on return.
     func show(foreign: TerminalCells?)
+    /// PH26: true keeps what's shown now (nothing, at first) while the terminal is fed out
+    /// of sight; false shows it as it is by then.
+    func hold(_ held: Bool)
+}
+
+/// PH26: how long the screen waits, so that a task opens in one step: a size told twice has
+/// the agent draw everything twice, and its history would scroll past.
+public struct TerminalTiming: Sendable {
+    /// The grid holds still this long before the terminal is opened with it, or told of it.
+    public var open: Duration = .milliseconds(100)
+    public var resize: Duration = .milliseconds(150)
+    /// Caught up, the screen is shown once nothing came for `quiet`, as the agent draws again
+    /// for this phone's size; after `busy` however much still comes.
+    public var quiet: Duration = .milliseconds(300)
+    public var busy: Duration = .milliseconds(1_200)
+    /// From the first output on, a slow network keeps the screen back no longer.
+    public var most: Duration = .seconds(5)
+    public init() {}
 }
 
 @MainActor public final class TerminalSession {
     private let taskID: String
     private let channel: any TerminalChannel
     private unowned let display: any TerminalDisplay
+    private let timing: TerminalTiming
     private var opened = false
+    /// The grid that is to be told once it holds still, and whether the user asked for it.
+    private var settling: (cells: TerminalCells, asked: Bool, task: Task<Void, Never>)?
+    /// PH26: the display keeps the last picture; since the first output, until `most`;
+    /// caught up, until `busy`, or once it's quiet.
+    private var held = false
+    private var caughtUp = false
+    private var mostWait: Task<Void, Never>?
+    private var busyWait: Task<Void, Never>?
+    private var quietWait: Task<Void, Never>?
     /// Bytes from the Mac are being fed: the emulator's own answers to them (cursor
     /// reports and the like) are the Mac's terminal's to give, so they aren't sent back.
     private var feeding = false
@@ -42,47 +65,105 @@ extension NoonClient: TerminalChannel {}
     public private(set) var isForeign = false { didSet { if isForeign != oldValue { onForeign(isForeign) } } }
     public var onForeign: (Bool) -> Void = { _ in }
 
-    public init(taskID: String, channel: any TerminalChannel, display: any TerminalDisplay) {
-        self.taskID = taskID; self.channel = channel; self.display = display
+    public init(taskID: String, channel: any TerminalChannel, display: any TerminalDisplay, timing: TerminalTiming = .init()) {
+        self.taskID = taskID; self.channel = channel; self.display = display; self.timing = timing
+        hold()
     }
 
-    /// Opens the task's terminal once the view has a size.
-    public func openIfReady() {
-        guard !opened, let cells = display.cells else { return }
+    public func close() {
+        settling?.task.cancel(); settling = nil
+        stopWaiting()
+        if opened { channel.closeTerminal(taskID) }
+    }
+
+    // MARK: The size
+
+    /// The view was laid out, or its grid changed: opens the task's terminal, or tells its
+    /// new size, once that holds still. Another device's grid isn't this phone's size.
+    public func sizeChanged() { if !isForeign { settle(asked: false) } }
+
+    /// The user asked for this phone's size: fill the screen again and tell the Mac, once
+    /// the bar with the button is gone too.
+    public func useThisSize() {
+        display.show(foreign: nil)
+        isForeign = false
+        settle(asked: true)
+    }
+
+    private func settle(asked: Bool) {
+        guard let cells = display.cells else { return }
+        let asked = asked || settling?.asked == true
+        // Laid out again as it was: it holds still.
+        if let settling, settling.cells == cells, settling.asked == asked { return }
+        settling?.task.cancel()
+        settling = (cells, asked, wait(opened ? timing.resize : timing.open) { $0.settled() })
+    }
+
+    private func settled() {
+        guard let (cells, asked, _) = settling else { return }
+        settling = nil
+        // Another device took the size meanwhile.
+        guard !isForeign else { return }
+        if opened { return channel.resizeTerminal(taskID, columns: cells.columns, rows: cells.rows, asked: asked) }
         opened = true
         channel.openTerminal(taskID, columns: cells.columns, rows: cells.rows) { [weak self] in self?.handle($0) }
     }
 
-    public func close() { if opened { channel.closeTerminal(taskID) } }
-
-    /// The view's grid changed. Another device's isn't this phone's size.
-    public func sizeChanged() {
-        guard !isForeign else { return }
-        guard opened else { return openIfReady() }
-        if let cells = display.cells { channel.resizeTerminal(taskID, columns: cells.columns, rows: cells.rows, asked: false) }
+    private func wait(_ time: Duration, then act: @escaping @MainActor (TerminalSession) -> Void) -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled, let self { act(self) }
+        }
     }
 
-    /// The user asked for this phone's size: fill the screen again and tell the Mac.
-    public func useThisSize() {
-        display.show(foreign: nil)
-        isForeign = false
-        if let cells = display.cells { channel.resizeTerminal(taskID, columns: cells.columns, rows: cells.rows, asked: true) }
+    // MARK: What's shown (PH26)
+
+    private func hold() {
+        stopWaiting()
+        caughtUp = false
+        if !held { held = true; display.hold(true) }
+    }
+
+    private func show() {
+        stopWaiting()
+        if held { held = false; display.hold(false) }
+    }
+
+    private func stopWaiting() {
+        for wait in [mostWait, busyWait, quietWait] { wait?.cancel() }
+        mostWait = nil; busyWait = nil; quietWait = nil
+    }
+
+    /// Something came from the Mac. Its size alone says nothing of when the output comes.
+    private func heard(output: Bool) {
+        guard held else { return }
+        if output, mostWait == nil { mostWait = wait(timing.most) { $0.show() } }
+        guard caughtUp else { return }
+        if busyWait == nil { busyWait = wait(timing.busy) { $0.show() } }
+        quietWait?.cancel()
+        quietWait = wait(timing.quiet) { $0.show() }
     }
 
     /// What the keyboard, or a finger's scrolling, sends. False when typing goes nowhere
     /// because the terminal isn't live: nothing is typed ahead.
     public func send(_ bytes: Data) -> Bool {
         guard !feeding else { return true }
-        return channel.sendInput(taskID, bytes) || TerminalInput.isScrolling(bytes)
+        let sent = channel.sendInput(taskID, bytes), scrolling = TerminalInput.isScrolling(bytes)
+        // Its echo must show.
+        if sent, !scrolling { show() }
+        return sent || scrolling
     }
 
     private func handle(_ event: NoonClient.TerminalEvent) {
         switch event {
+        case .opening: return hold()
+        case .caughtUp: caughtUp = true
         case .reset: display.reset()
         case let .output(bytes):
             feeding = true
             display.feed(bytes)
             feeding = false
+            return heard(output: true)
         case let .size(columns, rows, yours):
             // Before the output drawn for it. Set first: the layout reports a grid that
             // isn't this phone's.
@@ -94,21 +175,6 @@ extension NoonClient: TerminalChannel {}
                 sizeChanged()
             }
         }
-    }
-}
-
-/// Where another device's grid goes on this screen (PH15): at its own size, scaled down
-/// whole, never cut off nor enlarged, at the top.
-public struct TerminalFit: Equatable, Sendable {
-    public var width: Double
-    public var height: Double
-    public var scale: Double
-
-    public init?(_ cells: TerminalCells, cellWidth: Double, cellHeight: Double, into width: Double, by height: Double) {
-        guard cells.columns > 0, cells.rows > 0, cellWidth > 0, cellHeight > 0, width > 0, height > 0 else { return nil }
-        // Half a point over: a width of exactly n cells could round down to n − 1.
-        self.width = cellWidth * Double(cells.columns) + 0.5
-        self.height = cellHeight * Double(cells.rows) + 0.5
-        scale = min(1, width / self.width, height / self.height)
+        heard(output: false)
     }
 }

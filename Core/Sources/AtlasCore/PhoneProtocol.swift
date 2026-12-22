@@ -146,8 +146,9 @@ public enum PhoneMessage: Equatable, Sendable {
     case tasks([PhoneTask])
     /// Bytes the task's terminal printed; the first after `open` start its history. PH19:
     /// `n` numbers the message for `got`; `end` is where the phone is after it. `fresh`:
-    /// what the phone asked to go on from is gone, so its screen is cleared first.
-    case output(id: String, data: Data, n: Int? = nil, end: PhoneOutputPosition? = nil, fresh: Bool = false)
+    /// what the phone asked to go on from is gone, so its screen is cleared first. `more`
+    /// (PH26): further output is there already, so the phone isn't at the newest yet.
+    case output(id: String, data: Data, n: Int? = nil, end: PhoneOutputPosition? = nil, fresh: Bool = false, more: Bool = false)
     /// PH15: the size the open task's terminal has now. `yours`: it's this phone's, so the
     /// phone draws at its own size; else another device's, whose grid the phone draws
     /// whole, scaled to fit. Typing, or `resize`, takes it. An older phone ignores it.
@@ -177,7 +178,7 @@ public enum PhoneMessage: Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
-        case key, sandbox, alert, start, card, since, install, features, n, problem, unsure, seq, plus, redraw, fresh, spare
+        case key, sandbox, alert, start, card, since, install, features, n, problem, unsure, seq, plus, redraw, fresh, more, spare
     }
 
     public func encoded() -> Data {
@@ -208,10 +209,11 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .tasks(tasks):
             let rows = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks))) ?? []
             object = ["type": "tasks", "tasks": rows]
-        case let .output(id, data, n, end, fresh):
+        case let .output(id, data, n, end, fresh, more):
             object = ["type": "output", "id": id, "data": data.base64EncodedString()]
             if let n { object["n"] = n }
             if fresh { object["fresh"] = true }
+            if more { object["more"] = true }
             place(end)
         case let .ended(id, message):
             object = ["type": "ended", "id": id]
@@ -289,7 +291,7 @@ public enum PhoneMessage: Equatable, Sendable {
             })
         case "output":
             guard let id = string(.id), let data = bytes(.data) else { return nil }
-            return .output(id: id, data: data, n: int(.n), end: position, fresh: bool(.fresh) ?? false)
+            return .output(id: id, data: data, n: int(.n), end: position, fresh: bool(.fresh) ?? false, more: bool(.more) ?? false)
         case "ended": return string(.id).map { .ended(id: $0, message: string(.message)) }
         case "interrupted": return string(.id).map { .interrupted(id: $0, message: string(.message)) }
         case "typed":
