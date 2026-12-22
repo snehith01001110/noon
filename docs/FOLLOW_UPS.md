@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- **PH15's review minors** (December 21): the phone's automatic `resize`, as the
+  "Sized for your other screen" bar goes, can still take the size on a slow link
+  (send once the bar is gone, or mark it as not taking); `terminal.yours` is
+  stale if the Mac took the size while the phone was disconnected.
+- **PN1, to check on a real iPhone** (December 22): the notification settings after
+  iOS started the app before the phone's first unlock (`readSettings`).
 - From the login shell ticket (December 22): a supervisor doesn't wait for
   its workspace watcher's Git when its task ends (`workspace_watch.rs`,
   "Never joined"), so a Git blocked reading its config (a FIFO, a dead
