@@ -139,6 +139,15 @@ fn shell(script: &str) -> Command {
         .arg(script)
         .stdin(std::process::Stdio::null())
         .process_group(0);
+    // Tests run in the background (`cargo test &`) inherit SIGINT ignored, and a
+    // shell can't trap a signal ignored when it started. The runtime handles it,
+    // so what it starts has the default.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGINT, libc::SIG_DFL);
+            Ok(())
+        });
+    }
     command
 }
 

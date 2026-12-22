@@ -9,6 +9,9 @@ map tickets.
 
 ## Open follow-ups
 
+- `hostile_python_stays_linear` (its bound is 60 s) took 61 s in a full cargo
+  test beside a build and a Linux container (December 22; 24 s alone): judge
+  it by processor time, not the clock.
 - From the review of the runtime follow-ups (December 22), minors: a runtime
   ended by SIGTERM still admits a client while it shuts down (it then sees
   its connection end), as only `shutdown` and the idle exit close the
@@ -116,10 +119,7 @@ map tickets.
   out Changes' footprint line and footer, so its 60 pt floor is a little
   optimistic.
 
-- From PA5's reviews (November 20): `session.after.create` doesn't check
-  the stored start against `session.start`'s own checks (fields, the title's
-  size, options), so a bad request fails only when it would start (it then
-  stays waiting with the error); a waiting task due at startup can delay
+- From PA5's reviews (November 20): a waiting task due at startup can delay
   the runtime's first reply by up to 5 s while the login environment loads;
   no notification says a waiting task started (NT1 has no category for it).
 
