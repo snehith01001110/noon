@@ -377,17 +377,28 @@ class PipelineTests(unittest.TestCase):
             self.assertIsNone(cargo_test_again.failed(text), name)
 
     def test_only_named_swift_failures_run_again(self):
-        old = "Test Case '-[CoreTests.PushTests testOne]' failed (1.2 seconds).\n\t Executed 9 tests, with 2 tests skipped and 1 failure (0 unexpected) in 1 (1) seconds\n"
-        fine = '\t Executed 9 tests, with 0 failures (0 unexpected) in 1 (1) seconds\n'
-        new = '✘ Test two() failed after 82.9 seconds with 1 issue.\n✘ Test run with 7 tests in 1 suites failed after 9 seconds with 1 issue.\n'
+        def executed(failures):
+            how = 'failed' if failures else 'passed'
+            return (f"Test Suite 'All tests' {how} at 2026-12-22 09:00:00.000.\n"
+                    f'\t Executed 9 tests, with 2 tests skipped and {failures} failures (0 unexpected) in 1 (1) seconds\n')
+
+        def ran(issues):
+            return f'✘ Test run with 7 tests in 1 suites failed after 9 seconds with {issues} issues.\n'
+        case = ("/a/PushTests.swift:3: error: -[CoreTests.PushTests testOne] : XCTAssertTrue failed\n"
+                "Test Case '-[CoreTests.PushTests testOne]' failed (1.2 seconds).\n")
+        two = '✘ Test two() failed after 82.9 seconds with 1 issue.\n'
+        old, fine, new = case + executed(1), executed(0), two + ran(1)
         good = '✔ Test run with 7 tests in 1 suites passed after 9 seconds.\n'
         failed, passed = swift_test_again.failed, swift_test_again.passed
         self.assertEqual(failed(old + good), [r'^CoreTests\.PushTests/testOne$'])
-        self.assertEqual(failed(fine + new), [r'\.two\('])
+        self.assertEqual(failed(fine + new), [r'[./]two\('])
+        self.assertEqual(failed(fine + '✘ Test two(n:) with 3 test cases failed after 1 seconds with 2 issues.\n' + ran(2)), [r'[./]two\('])
         self.assertEqual(len(failed(old + new)), 2)
         for name, text in (('a build', 'error: fatalError\n'), ('a crash', old + 'error: Exited with unexpected signal code 5\n'),
-                           ('cut off', old), ('a title', fine + new + '✘ Test "A title" failed after 1 seconds with 1 issue.\n'),
-                           ('one without a name', old + new.split('\n', 1)[1])):
+                           ('the second half never ran', old), ('the first half never ended', case + good),
+                           ('a title', fine + two + '✘ Test "A title" failed after 1 seconds with 1 issue.\n' + ran(2)),
+                           ('an issue of no test', fine + two + ran(2)), ('a garbled line', case + executed(2) + good),
+                           ('one without a name', old + ran(1))):
             self.assertIsNone(failed(text), name)
         self.assertTrue(passed(0, fine))
         self.assertFalse(passed(0, '\t Executed 0 tests, with 0 failures\n✔ Test run with 0 tests passed after 0.001 seconds.\n'))
