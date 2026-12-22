@@ -2803,7 +2803,7 @@ pub fn run() -> Result<()> {
     timer.lap("reconciliation_capture_ms");
     std::fs::create_dir_all(dir.join("workspaces"))?;
     // RG1: the login shell's environment for agents, read meanwhile.
-    crate::login_env::start();
+    let _shell = crate::login_env::start();
     // Observer folders of supervisors that were killed or crashed.
     crate::private_tmp::sweep();
     timer.lap("private_tmp_sweep_ms");

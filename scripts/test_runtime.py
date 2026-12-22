@@ -93,8 +93,16 @@ def as_archived_schema(directory):
     finally:
         db.close()
 
+# What Terminal gives its shells. A test runtime never gets the ones this suite was
+# started with: a profile can act on them (macOS's /etc/zshrc saves a Terminal
+# session's files into the test's home, while its tearDown deletes it).
+TERMINAL_VARIABLES = ('TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID')
+
 class Client:
-    def __init__(self, directory, env=None):
+    def __init__(self, directory, env=None, terminal=None):
+        """`terminal`: Terminal's variables, for a test that needs a runtime with them."""
+        env = {k: v for k, v in (os.environ if env is None else env).items() if k not in TERMINAL_VARIABLES}
+        env.update(terminal or {})
         self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.messages = queue.Queue()
         def receive():
@@ -226,9 +234,10 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNotNone(exited, 'the ending task exited')
         self.assertLess(worst, 0.5, 'other tasks are answered while the ended supervisor finishes its sample')
     FINDER_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
-    def login_runtime(self, profile, rc=''):
+    def login_runtime(self, profile, rc='', terminal=None):
         """A second runtime started from a Finder-like environment whose home has
-        this .zprofile and .zshrc (RG1), with its own repository and data."""
+        this .zprofile and .zshrc (RG1), with its own repository and data; with
+        `terminal`, these variables of Terminal's too."""
         name = uuid.uuid4().hex[:8]
         home = self.root/f'home-{name}'; home.mkdir()
         (home/'.zprofile').write_text(profile); (home/'.zshrc').write_text(rc)
@@ -236,11 +245,34 @@ class RuntimeTests(unittest.TestCase):
         for args in (['init','-q','-b','main'], ['-c','user.email=a@b','-c','user.name=t','commit','-q','--allow-empty','-m','x']):
             subprocess.run(['/usr/bin/git','-C',str(repo),*args], check=True, capture_output=True)
         env = {'HOME':str(home), 'PATH':self.FINDER_PATH, 'USER':os.environ.get('USER',''), 'LOGNAME':os.environ.get('LOGNAME','')}
-        client = Client(self.root/f'state-{name}', env=env)
+        client = Client(self.root/f'state-{name}', env=env, terminal=terminal)
         self.addCleanup(client.close)
         client.call('hello')
         project = client.call('project.add', {'path':str(repo)})['id']
         return client, project, home
+    def reading_shell(self, client):
+        """The login shell this runtime is reading, by its process ID, which is also its
+        group's (a session of its own). Whatever is left of it ends with the test."""
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            for row in subprocess.check_output(['/bin/ps','-axo','pid=,ppid=,pgid=,command='], text=True, errors='replace').splitlines():
+                pid, parent, group, command = row.split(None, 3)
+                if int(parent) == client.process.pid and pid == group and 'ATLAS_ENVIRONMENT_MARK' in command:
+                    self.addCleanup(self.end_group, int(pid))
+                    return int(pid)
+            time.sleep(.01)
+        self.fail('the runtime never started its login shell')
+    def end_group(self, group):
+        if self.group(group):
+            os.killpg(group, signal.SIGKILL)
+    def group(self, group):
+        rows = subprocess.check_output(['/bin/ps','-axo','pgid=,pid=,stat=,command='], text=True, errors='replace').splitlines()
+        return [row for row in rows if row.split(None, 1)[0] == str(group) and not row.split(None, 3)[2].startswith('Z')]
+    def assert_group_ends(self, group, seconds, message):
+        deadline = time.monotonic() + seconds
+        while self.group(group) and time.monotonic() < deadline:
+            time.sleep(.05)
+        self.assertEqual(self.group(group), [], message)
     def login_session(self, client, project, command):
         identity = str(uuid.uuid4())
         client.call('session.start', dict(id=identity, project_id=project, title='Environment', provider='Shell', program='/bin/sh', args=['-c', command]))
@@ -306,6 +338,37 @@ class RuntimeTests(unittest.TestCase):
         _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
         self.assertLess(time.monotonic()-started, 4, 'a failing profile falls back at once')
         self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
+    def test_a_login_shell_still_being_read_ends_with_the_runtime(self):
+        """The runtime can exit before its login shell answers; the shell and what its
+        profile started end with it, at every way out the runtime handles."""
+        ways = {'shutdown': lambda client: client.call('shutdown'),
+                'closed input': lambda client: client.process.stdin.close(),
+                'SIGTERM': lambda client: client.process.send_signal(signal.SIGTERM)}
+        for way, end in ways.items():
+            with self.subTest(way):
+                client, _, _ = self.login_runtime('', 'sleep 20\n')
+                shell = self.reading_shell(client)
+                end(client)
+                self.assertEqual(client.process.wait(timeout=8), 0)
+                self.assert_group_ends(shell, 1, 'the profile would have run for 20 s')
+                self.assertNotIn('login shell environment unavailable', client.diagnostic_text())
+    def test_a_killed_runtime_leaves_no_login_shell_stuck(self):
+        """SIGKILL lets the runtime end nothing: the shell meets a closed pipe when its
+        profile is done, and must still get through its exit hooks. zsh used to wait
+        forever on its own output's lock there, in a hook that forks a subshell:
+        Terminal's (/etc/zshrc_Apple_Terminal, with its two variables) or the user's."""
+        terminal = {'TERM_PROGRAM': 'Apple_Terminal', 'TERM_SESSION_ID': str(uuid.uuid4()).upper()}
+        hook = 'zshexit() { echo ran >| "$HOME/ran"; (umask 077; echo saved >| "$HOME/saved"); }\n'
+        for name, rc, variables in (('Terminal', '', terminal), ('own hook', hook, None)):
+            with self.subTest(name):
+                seen = 'print -r -- "[$TERM_PROGRAM|$TERM_SESSION_ID]" > "$HOME/seen"\nsleep 1\n'
+                client, _, home = self.login_runtime('', rc + seen, terminal=variables)
+                shell = self.reading_shell(client)
+                client.process.kill(); client.process.wait(timeout=5)
+                self.assert_group_ends(shell, 6, 'the shell ends once its 1 s profile is done')
+                self.assertEqual((home/'seen').read_text().strip(), '[|]', 'no Terminal variable reaches the shell')
+                self.assertFalse((home/'.zsh_sessions').exists(), 'nor its session files')
+                self.assertEqual((home/'ran').exists(), name == 'own hook', 'the exit hook ran')
     def settled_tools(self, client, seconds=10):
         """SP6: `tools.check` doesn't wait for the login shell; asked again once the
         snapshot says its environment is read, as the app does."""
