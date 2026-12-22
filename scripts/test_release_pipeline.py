@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""scripts/release/pipeline.py and wait_for_mac.py without GitHub, a build or a
+release: what they read and write, whose approval counts, and the order of the stages
+through a failure and a resume."""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'scripts/release')]
+import cargo_test_again
+import pipeline
+import wait_for_mac
+from pipeline import Stop
+
+OLD, NEW = 'a' * 64, 'b' * 64
+PAGE = f'''"softwareVersion": "0.6.0",
+<p>Version 0.6.0 · macOS 27 or later</p>
+<summary>SHA-256 · version 0.6.0</summary>
+<code>{OLD}</code>
+<p>A post about 0.6.0</p>'''
+
+
+def review(state, login=pipeline.OWNER, name='release'):
+    return {'state': state, 'user': {'login': login}, 'environments': [{'name': name}]}
+
+
+class GitHub:
+    """The Release run as its page behaves: the Mac's jobs read the newest status, a
+    group that failed ends the run, and the approval opens the last group. Time passes
+    only when the command waits."""
+
+    def __init__(self, tests='success', approves=True):
+        self.tests, self.approves = tests, approves
+        self.statuses, self.jobs, self.reviews = {}, {}, []
+        self.waited, self.reruns, self.unsent, self.log = 0, 0, set(), []
+        self.jobs = {name: None for name in ['tests', *pipeline.BEFORE]}
+        self.tick()
+
+    def tick(self):
+        for job, conclusion in list(self.jobs.items()):
+            if conclusion is None:
+                self.jobs[job] = self.tests if job == 'tests' else {
+                    'success': 'success', 'failure': 'failure'}.get(self.statuses.get(job))
+        if self.first('success') and self.reviews and pipeline.AFTER[0] not in self.jobs:
+            self.jobs.update({name: None for name in pipeline.AFTER})
+            self.tick()
+
+    def first(self, conclusion):
+        return all(self.jobs[name] == conclusion for name in ['tests', *pipeline.BEFORE])
+
+    def run(self):
+        if None in self.jobs.values():
+            status = 'in_progress'
+        elif self.first('success') and pipeline.AFTER[0] not in self.jobs:
+            status = 'waiting'
+        else:
+            status = 'completed'
+        good = set(self.jobs.values()) == {'success'}
+        return {'id': 7, 'status': status, 'conclusion': ('success' if good else 'failure') if status == 'completed' else None}
+
+    def sleep(self, seconds):
+        self.waited += seconds
+        if self.waited > 3600:
+            raise AssertionError('the command waits for ever')
+        if self.run()['status'] == 'waiting' and self.approves:
+            self.reviews.append(review('approved'))
+        self.tick()
+
+    def api(self, path, *arguments):
+        if '/statuses/' in path:
+            state, stage = arguments[1].split('=')[1], arguments[3].rsplit('/', 1)[1]
+            if (stage, state) in self.unsent:
+                self.unsent.discard((stage, state))
+                raise Stop('no network')
+            self.statuses[stage] = state
+            self.log.append((stage, state))
+            return {}
+        if path.endswith('/approvals'):
+            return self.reviews
+        if '/jobs' in path:
+            return {'jobs': [{'conclusion': c} for c in self.jobs.values()]}
+        raise AssertionError(path)
+
+    def rerun(self):
+        assert self.run()['status'] == 'completed'
+        self.reruns += 1
+        self.tests = 'success'
+        self.jobs = {name: c if c == 'success' else None for name, c in self.jobs.items()}
+
+
+class Pretend(pipeline.Release):
+    """A release on that GitHub whose stages only say they ran."""
+
+    def __init__(self, folder, github, fail=(), rehearsal=False):
+        self.main, self.rc, self.out, self.github = Path(folder), 900, Path(folder), github
+        self.file = self.out / 'pipeline.json'
+        self.state = json.loads(self.file.read_text()) if self.file.exists() else {
+            'rc': 900, 'version': '9.9.9', 'build': 1, 'commit': 'c' * 40, 'run': 7, 'rehearsal': rehearsal,
+            'source': folder, 'done': {}, 'final': NEW}
+        self.fail, self.ran, self.head = set(fail), [], 'c' * 40
+        for stage in pipeline.BEFORE + pipeline.AFTER:
+            setattr(self, stage, lambda stage=stage: self.stage(stage))
+
+    def stage(self, name):
+        self.ran.append(name)
+        if name in self.fail:
+            raise Stop(f'{name} broke')
+        return 'fine'
+
+    def workflow(self):
+        return self.github.run()
+
+    def output(self, *command, cwd=None):
+        if command[:3] == ('gh', 'run', 'rerun'):
+            self.github.rerun()
+            return ''
+        return {'rev-parse': self.head, 'status': ''}[command[1]]
+
+
+class PipelineTests(unittest.TestCase):
+    def test_the_notes_are_the_version_s_own_section(self):
+        guide = '# Guide\n\n## 1.2.0 release notes\n\nNew.\n\n- a\n\n## 1.1.0 release notes\n\nOld.\n'
+        self.assertEqual(pipeline.notes_for(guide, '1.2.0'), 'New.\n\n- a\n')
+        self.assertEqual(pipeline.notes_for(guide, '1.1.0'), 'Old.\n')
+        for missing in ('1.3.0', '1.2', '1x2.0'):
+            with self.assertRaises(Stop):
+                pipeline.notes_for(guide, missing)
+
+    def test_the_repository_s_own_notes_and_versions_read(self):
+        versions = pipeline.project_versions((ROOT / 'atlas.xcodeproj/project.pbxproj').read_text())
+        self.assertEqual(len(versions), 1, versions)
+        version, build = next(iter(versions))
+        self.assertTrue(build.isdigit())
+        pipeline.notes_for((ROOT / 'docs/RELEASE_USER_GUIDE.md').read_text(), version)
+
+    def test_the_site_and_cask_change_only_their_version_and_checksum(self):
+        page = pipeline.site_page(PAGE, '0.6.1', NEW)
+        self.assertEqual(page, PAGE.replace(OLD, NEW).replace('0.6.0', '0.6.1').replace('about 0.6.1', 'about 0.6.0'))
+        self.assertEqual(pipeline.site_page(page, '0.6.1', NEW), page, 'again changes nothing')
+        self.assertEqual(pipeline.cask(f'version "0.6.0"\nsha256 "{OLD}"', '0.6.1', NEW), f'version "0.6.1"\nsha256 "{NEW}"')
+        with self.assertRaises(Stop):
+            pipeline.site_page(PAGE + f'<code>{OLD}</code>', '0.6.1', NEW)
+
+    def test_only_the_owner_s_approval_of_the_release_counts(self):
+        self.assertTrue(pipeline.approved([review('approved')]))
+        for reviews in ([], [review('approved', 'someone')], [review('approved', name='other')], [review('pending')]):
+            self.assertFalse(pipeline.approved(reviews), reviews)
+        for reviews in ([review('rejected'), review('approved')], [review('approved'), review('rejected')]):
+            with self.assertRaises(Stop):
+                pipeline.approved(reviews)
+
+    def test_only_the_owner_s_newest_status_counts(self):
+        def status(state, login='owner', context='release/7/soak'):
+            return {'context': context, 'state': state, 'creator': {'login': login}}
+        self.assertIsNone(wait_for_mac.latest([status('success', 'someone'), status('success', context='release/6/soak')],
+                                              'release/7/soak', 'owner'))
+        statuses = [status('success', 'someone'), status('pending'), status('failure')]
+        self.assertEqual(wait_for_mac.latest(statuses, 'release/7/soak', 'owner')['state'], 'pending')
+
+    def play(self, release, resume=False):
+        """Runs the release on its GitHub, silently; the Stop it ended with, or None."""
+        github = release.github
+        with mock.patch.multiple(pipeline, api=github.api, output=release.output), \
+                mock.patch.object(pipeline.time, 'sleep', github.sleep), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            try:
+                release.resume() if resume else release.go()
+            except Stop as why:
+                return str(why)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def ended(self, github):
+        """How the page ended, its jobs having read the last reports."""
+        github.sleep(20)
+        return github.run()['conclusion']
+
+    def gates(self):
+        path = Path(self.folder) / 'gates.txt'
+        return path.read_text() if path.exists() else ''
+
+    def test_the_stages_run_in_order_with_the_approval_between(self):
+        github = GitHub()
+        release = Pretend(self.folder, github)
+        self.assertIsNone(self.play(release))
+        self.assertEqual(release.ran, pipeline.BEFORE + pipeline.AFTER)
+        self.assertEqual((self.ended(github), github.reruns), ('success', 0))
+        self.assertIn('PUBLISHED', self.gates())
+
+    def test_every_stage_can_fail_and_resume_from_there(self):
+        for stage in pipeline.BEFORE + pipeline.AFTER:
+            with self.subTest(stage), tempfile.TemporaryDirectory() as self.folder:
+                github, every = GitHub(), pipeline.BEFORE + pipeline.AFTER
+                release = Pretend(self.folder, github, fail=[stage])
+                self.assertEqual(self.play(release), f'{stage} broke')
+                self.assertEqual(release.ran, every[:every.index(stage) + 1])
+                self.assertEqual(self.gates(), '')
+                github.sleep(20)
+                self.assertEqual(github.run()['status'], 'completed', 'the later jobs ended too')
+                again = Pretend(self.folder, github)
+                self.assertIsNone(self.play(again, resume=True))
+                self.assertEqual(again.ran, every[every.index(stage):])
+                self.assertEqual((self.ended(github), github.reruns), ('success', 1))
+                self.assertEqual(len(github.reviews), 1, 'approved once')
+
+    def test_a_resume_at_once_before_the_page_saw_the_failure(self):
+        for stage in pipeline.BEFORE + pipeline.AFTER:
+            with self.subTest(stage), tempfile.TemporaryDirectory() as self.folder:
+                github = GitHub()
+                self.play(Pretend(self.folder, github, fail=[stage]))
+                self.assertIsNone(self.play(Pretend(self.folder, github), resume=True))
+                self.assertEqual(self.ended(github), 'success')
+
+    def test_a_resume_while_it_waits_for_the_approval_sees_it(self):
+        github = GitHub()
+        release = Pretend(self.folder, github)
+        release.wait_for_approval = lambda: (_ for _ in ()).throw(Stop('the session closed'))
+        self.assertEqual(self.play(release), 'the session closed')
+        github.waited = 0
+        self.assertIsNone(self.play(Pretend(self.folder, github), resume=True))
+        self.assertLess(github.waited, 200)
+
+    def test_a_report_that_never_arrived_is_sent_again(self):
+        for lost in (('regression', 'success'), ('notarize', 'success')):
+            with self.subTest(lost), tempfile.TemporaryDirectory() as self.folder:
+                github = GitHub()
+                github.unsent = {lost}
+                self.assertEqual(self.play(Pretend(self.folder, github)), 'no network')
+                again = Pretend(self.folder, github)
+                self.assertIsNone(self.play(again, resume=True))
+                self.assertNotIn(lost[0], again.ran)
+                self.assertEqual(self.ended(github), 'success')
+
+    def test_a_failed_test_on_github_stops_before_the_approval(self):
+        github = GitHub(tests='failure')
+        release = Pretend(self.folder, github)
+        self.assertIn('ended (failure) before an approval', self.play(release))
+        self.assertEqual(release.ran, pipeline.BEFORE)
+        again = Pretend(self.folder, github)
+        self.assertIsNone(self.play(again, resume=True))
+        self.assertEqual((again.ran, github.reruns), (pipeline.AFTER, 1))
+
+    def test_nothing_is_published_without_the_owner_s_approval(self):
+        for reviews, why in (([], 'waits for ever'), ([review('approved', 'someone')], 'waits for ever'), ([review('rejected')], 'rejected')):
+            with self.subTest(why), tempfile.TemporaryDirectory() as self.folder:
+                github = GitHub(approves=False)
+                github.reviews = reviews
+                release = Pretend(self.folder, github)
+                try:
+                    said = self.play(release)
+                except AssertionError as error:
+                    said = str(error)
+                self.assertIn(why, said)
+                self.assertEqual(release.ran, pipeline.BEFORE)
+
+    def test_a_rejection_after_the_approval_still_ends_it(self):
+        github = GitHub()
+        self.play(Pretend(self.folder, github, fail=['notarize']))
+        github.reviews.append(review('rejected'))
+        again = Pretend(self.folder, github)
+        self.assertIn('rejected', self.play(again, resume=True))
+        self.assertEqual(again.ran, [])
+
+    def test_publishing_through_a_draft_whatever_was_there(self):
+        """The real publish with a stand-in GitHub: no release, a draft an interruption
+        left, one this release published, and one it didn't."""
+        class Releases:
+            def __init__(self, there, breaks=False):
+                self.there, self.breaks, self.calls = there, breaks, []
+
+            def view(self, command, **_):
+                draft = {'draft': 'true', 'published': 'false'}.get(self.there)
+                lost = self.there == 'unanswered'
+                return mock.Mock(returncode=0 if draft else 1, stdout=draft or '',
+                                 stderr='error connecting' if lost else 'release not found')
+
+            def output(self, *command, cwd=None):
+                self.calls.append(command[2] if command[0] == 'gh' else command[0])
+                if command[:3] == ('gh', 'release', 'create'):
+                    assert '--draft' in command
+                    self.there = 'draft'
+                if command[:3] == ('gh', 'release', 'upload') and self.breaks:
+                    raise Stop('the upload broke')
+                if command[:3] == ('gh', 'release', 'edit'):
+                    self.there = 'published'
+                if command[0] == 'curl':
+                    name = command[3].rsplit('/', 1)[1]
+                    Path(command[3]).write_bytes((final / name).read_bytes() if self.there == 'published' else b'old')
+                return 'key'
+
+        folder = Path(self.folder)
+        final = folder / 'final'
+        final.mkdir()
+        (final / 'Noon.zip').write_bytes(b'zip')
+        (folder / 'release-notes.md').write_text('New.\n')
+        signed = []
+
+        def sign(log, *command):
+            signed.append(command)
+            (final / 'appcast.xml').write_text(f'edSignature="{len(signed)}"')
+
+        def publish(releases, **state):
+            release = Pretend(self.folder, GitHub())
+            release.state.update(final=pipeline.sha256(final / 'Noon.zip'), **state)
+            release.run_script = sign
+            with mock.patch.multiple(pipeline, api=release.github.api, output=releases.output), \
+                    mock.patch.object(pipeline.subprocess, 'run', releases.view), \
+                    mock.patch.object(pipeline.time, 'sleep', lambda _: None), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    return pipeline.Release.publish(release), release
+                except Stop as why:
+                    return str(why), release
+
+        broken = Releases(None, breaks=True)
+        self.assertEqual(publish(broken)[0], 'the upload broke')
+        self.assertEqual((broken.there, broken.calls), ('draft', ['create', 'upload']))
+        # The same release again (its state was saved): the draft is finished, not signed twice.
+        left = Releases('draft')
+        said, release = publish(left)
+        self.assertIn('is the latest', said)
+        self.assertEqual(left.calls[:2], ['upload', 'edit'])
+        self.assertEqual(len(signed), 1)
+        # Published before an interruption: only the download is checked.
+        ours = Releases('published')
+        self.assertIn('is the latest', publish(ours)[0])
+        self.assertEqual(ours.calls, ['curl', 'curl', '/usr/libexec/PlistBuddy', 'xcrun'])
+        (folder / 'pipeline.json').unlink()
+        self.assertIn('by something else', publish(Releases('published'))[0])
+        self.assertIn('did not say', publish(Releases('unanswered'))[0])
+        self.assertEqual(len(signed), 1)
+
+    def test_only_this_release_s_run_and_asking_again(self):
+        release = Pretend(self.folder, GitHub())
+        run = {'head_sha': 'c' * 40, 'path': '.github/workflows/release.yml', 'status': 'waiting'}
+        for changed, good in (({}, True), ({'head_sha': 'd' * 40}, False), ({'path': '.github/workflows/runtime.yml'}, False)):
+            with mock.patch.object(pipeline, 'api', lambda path: {**run, **changed}):
+                if good:
+                    self.assertEqual(pipeline.Release.workflow(release)['status'], 'waiting')
+                else:
+                    self.assertRaises(Stop, pipeline.Release.workflow, release)
+        for error, times in (('HTTP 502', 8), ('error connecting to api.github.com', 8), ('HTTP 429', 8), ('HTTP 404', 1), ('HTTP 403', 1)):
+            asked = []
+
+            def broken(*command):
+                asked.append(command)
+                raise Stop(error)
+            with mock.patch.object(pipeline, 'output', broken), mock.patch.object(pipeline.time, 'sleep', lambda _: None), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertRaises(Stop, pipeline.api, 'x')
+            self.assertEqual(len(asked), times, error)
+
+    def test_only_failures_with_a_test_s_name_run_again(self):
+        one = 'test a::b ... FAILED\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n'
+        self.assertEqual(cargo_test_again.failed(one + 'error: 1 target failed:\n'), ['a::b'])
+        for name, text in (('a crash beside it', one + 'process didn\'t exit successfully (signal: 6, SIGABRT)\nerror: 2 targets failed:\n'),
+                           ('an exit beside it', one + 'error: 2 targets failed:\n'),
+                           ('a doctest', one + 'test src/lib.rs - a (line 1) ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\nerror: 2 targets failed:\n'),
+                           ('a build', 'error: could not compile\n')):
+            self.assertIsNone(cargo_test_again.failed(text), name)
+
+    def test_a_source_that_moved_builds_and_publishes_nothing(self):
+        release = Pretend(self.folder, GitHub())
+        release.head = 'd' * 40
+        self.assertIn('not the frozen commit', self.play(release))
+        self.assertEqual(release.ran, [])
+
+    def test_a_rehearsal_does_nothing_and_can_fail_once(self):
+        github = GitHub()
+        release = Pretend(self.folder, github, rehearsal=True)
+        release.state['fail'] = 'notarize'
+        self.assertIn('on purpose', self.play(release))
+        again = Pretend(self.folder, github)
+        self.assertIsNone(self.play(again, resume=True))
+        self.assertEqual(release.ran + again.ran, [])
+        self.assertIn('REHEARSAL', self.gates())
+        self.assertNotIn('PUBLISHED', self.gates())
+
+    def test_a_failure_only_written_down_in_a_report_counts(self):
+        good = {'candidate-driver.log': 'notices check exit 0\nrelease build exit 0\n',
+                'inspect.txt': 'exit 0\nSUPublicEDKey matches the source (32 bytes)\n== help\nidentical\n',
+                'package.txt': 'contents identical\nmodes and links identical (155 entries)\nexit 0\n',
+                'upgrade-probe.log': 'PASS rc1\nupgrade probe exit 0\n',
+                'embedded.txt': 'LayoutHelperClientTests (embedded helper) exit 0\n'}
+        self.assertEqual(pipeline.candidate_problems(good), [])
+        for name, old, new in (('inspect.txt', 'exit 0', 'exit 1'), ('inspect.txt', 'matches the source', 'MISMATCH'),
+                               ('inspect.txt', '\nidentical', ''), ('package.txt', 'contents identical', 'Only in extract'),
+                               ('upgrade-probe.log', 'PASS', 'FAIL'), ('embedded.txt', 'exit 0', 'exit 1'),
+                               ('candidate-driver.log', 'notices check exit 0', 'notices check exit 1')):
+            self.assertTrue(pipeline.candidate_problems({**good, name: good[name].replace(old, new, 1)}), (name, new))
+
+    def test_a_failed_step_fails_the_candidate(self):
+        folder = Path(self.folder)
+        for name in ('build', 'inspect', 'package', 'upgrade', 'embedded-checks'):
+            (folder / f'{name}.sh').write_text(f'[ "$FAIL" != {name} ]\n')
+            (folder / f'{name}.sh').chmod(0o755)
+        (folder / 'candidate.sh').write_text((ROOT / 'scripts/release/candidate.sh').read_text())
+        (folder / 'common.sh').write_text(f'RC=1 SOURCE=/ OUT={folder} APP=/ SCRIPTS={folder}\n')
+        for name in ('inspect.txt', 'package.txt', 'upgrade-probe.log', 'embedded.txt'):
+            (folder / name).write_text('')
+        for fail in ('', 'build', 'inspect', 'package', 'upgrade', 'embedded-checks'):
+            code = subprocess.run(['bash', folder / 'candidate.sh'], env={**os.environ, 'FAIL': fail}, capture_output=True).returncode
+            self.assertEqual(code, 1 if fail else 0, fail)
+
+
+if __name__ == '__main__':
+    unittest.main()

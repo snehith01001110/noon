@@ -24,6 +24,17 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas-runtime'))
 
+def left_to_the_mac(why):
+    """A test GitHub's slow runners can't time (verify.sh, ATLAS_VERIFY_KEEP_GOING):
+    skipped there and named on the run's page. The release Mac always runs it."""
+    def mark(test):
+        if not os.environ.get('ATLAS_VERIFY_KEEP_GOING'):
+            return test
+        with open(os.environ.get('GITHUB_STEP_SUMMARY', os.devnull), 'a') as page:
+            page.write(f'left to the release Mac: {test.__name__} ({why})\n\n')
+        return unittest.skip('left to the release Mac: ' + why)(test)
+    return mark
+
 # The last commit before SM12 added task context (P0.17: its runtime is built from
 # history instead of an untracked 45 MB binary).
 PRE_CONTEXT_COMMIT = '24e1a530c0aefdf4cc0db3a58b9365fc7932f76e'
