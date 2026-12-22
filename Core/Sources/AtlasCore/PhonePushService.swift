@@ -174,7 +174,8 @@ public struct PhonePushClient: PhonePushSending {
             let ring = due.filter { call in !apart.contains { $0.id == call.id } }
             calls[id] = ring.isEmpty ? nil : ring
             guard busy[id] == nil else { continue }
-            let telling = look.present || !carries ? [] : ring.filter { !$0.unanswered && !$0.refused }
+            // Told by a card just started: not again while its answer is awaited.
+            let telling = look.present || !carries ? [] : ring.filter { !($0.unanswered && phone.plan.pending) && !$0.refused }
             if telling.contains(where: { $0.tries == 0 }) { phone.plan.hurry() }
             let loudest = telling.max { $0.event.kind.weight < $1.event.kind.weight }
             let request = phone.plan.next(card, registration: phone.registration, appOpen: open, call: loudest?.event.kind.what, now: now)

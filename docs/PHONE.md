@@ -538,7 +538,8 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
     about one task replace each other.
   - Apple keeps one push for an app on a phone that's off, mostly the latest. So what
     calls you is kept 4 hours, and the card's silent changes and its end aren't kept
-    (`keep_seconds`): the Mac sends the state again within 10 minutes, and the end every
+    (`keep_seconds`): the Mac sends the state again within 10 minutes (one of them urgent, which a
+    phone asleep takes too), and the end every
     10 until Apple says that the card is gone.
   - A phone connected for less than 5 s doesn't count as open: iOS starts the closed app
     for a moment to give the Mac a card's token.

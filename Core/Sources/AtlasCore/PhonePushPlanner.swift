@@ -74,6 +74,9 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     private var idleSince: Date?
     private var sent: PhoneCard?
     private var sentAt: Date?
+    /// The last urgent one: Apple may drop the others for a phone asleep, as it doesn't keep
+    /// them, so one at least every `refresh` is urgent.
+    private var urgentAt: Date?
     private var notBefore: Date?
     /// When the last card was ended. Apple doesn't keep an end for a phone that's off, so
     /// it's sent again now and then until Apple says that the card is gone.
@@ -159,7 +162,9 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
 
     private mutating func update(_ token: String, _ card: PhoneCard, _ registration: PhonePushRegistration, urgent: Bool, _ call: String?,
                                  _ now: Date) -> PhonePushRequest? {
+        let urgent = urgent || urgentAt.map { now.timeIntervalSince($0) >= Self.refresh } ?? true
         sent = card; sentAt = now
+        if urgent { urgentAt = now }
         return request(.update, to: token, card, registration, urgent: urgent, call)
     }
 

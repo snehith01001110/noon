@@ -145,7 +145,12 @@ final class PhoneCardPlanTests: XCTestCase {
         XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(6))?.urgent, true)
         // Unchanged: once in a while, before it goes stale.
         XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(500)))
-        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(606))?.kind, .update)
+        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(606))?.urgent, true)
+        // Changing all the while, one every ten minutes is urgent: Apple may drop the others.
+        let urgent = (1...12).compactMap { n in
+            plan.next(n % 2 == 0 ? two : card(task()), registration: shown, appOpen: false, now: at(606 + 100 * Double(n)))?.urgent
+        }
+        XCTAssertEqual(urgent, (1...12).map { $0 % 6 == 0 })
         XCTAssertLessThan(PhoneCardPlan.refresh, TimeInterval(PhoneCardPlan.stale))
     }
 
@@ -564,6 +569,21 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         service.look(asks, now: at(50))
         try await until { sender.sent.count == 2 }
         XCTAssertEqual(kinds(sender), ["start needs_you", "alert needs_you"])
+    }
+
+    /// The start's card never came, and its ten minutes ran out while the user was at the Mac.
+    func testNewsOfACardThatNeverCameIsToldOnceTheyLeave() async throws {
+        let sender = StandInSender()
+        let service = try await withCard(sender, card: nil)
+        var done = look([session(agent: "review")], [task(working: false)])
+        service.look(done, now: at(1))
+        try await until { sender.sent.count == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+        done.present = true
+        for second in [15, 300, 602, 603] { service.look(done, now: at(TimeInterval(second))) }
+        done.present = false
+        for second in [900, 901, 931, 932] { service.look(done, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(kinds(sender), ["start finished", "start finished", "alert finished"])
     }
 
     func testNewsDoesntWaitForASilentChangeThatFailed() async throws {
