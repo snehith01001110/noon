@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""An iPhone app release with one command, shown on one GitHub page
+(docs/RELEASE_PACKAGING.md, "The iPhone app's pipeline"). Run on the release Mac, only on
+the user's word:
+
+  scripts/release/iphone.py start [--rehearsal]
+  scripts/release/iphone.py resume --build 2
+  scripts/release/iphone.py status --build 2
+
+`start` freezes origin's `main`, whose Xcode project names the version and the build, in a
+worktree of its own and starts the "Release iPhone" workflow there. The Mac archives and
+signs the app; once GitHub's tests passed and the user approved on the page, it uploads
+that archive to TestFlight. Everything else is pipeline.py's: it stops at the first
+failure, `resume` goes on from there, and what is done is kept in build/iPhone<build>/."""
+import argparse
+import plistlib
+import sys
+from pathlib import Path
+
+import pipeline
+from pipeline import Stop, output
+
+PROJECT = 'noon-phone/NoonPhone.xcodeproj'
+BUNDLE = 'dev.thenoonlight.noon'
+TEAM = '68YAY3V65J'
+REHEARSAL = 900
+
+
+def next_build(named, uploaded):
+    """The project's (version, build), if TestFlight can take it after `uploaded` builds."""
+    if len(named) != 1:
+        raise Stop(f'the iPhone project names more than one version: {sorted(named)}')
+    version, build = next(iter(named))
+    if int(build) <= max(uploaded, default=0):
+        raise Stop(f'build {build} was uploaded already: raise CURRENT_PROJECT_VERSION in {PROJECT}')
+    return version, int(build)
+
+
+def app_problems(info, version, build):
+    wanted = {'CFBundleIdentifier': BUNDLE, 'CFBundleShortVersionString': version, 'CFBundleVersion': str(build)}
+    return [f'{key} is {info.get(key)}, not {value}' for key, value in wanted.items() if info.get(key) != value]
+
+
+class IPhoneRelease(pipeline.Release):
+    before, after = ['archive'], ['upload']
+    page_file = 'iphone.yml'
+    name = 'Noon for iPhone'
+
+    def __init__(self, build):
+        super().__init__(build)
+        self.use(build)
+
+    def use(self, build):
+        self.rc = build
+        self.out = self.main / 'build' / f'iPhone{build}'
+        self.file = self.out / 'pipeline.json'
+        self.state = pipeline.json.loads(self.file.read_text()) if self.file.exists() else None
+
+    archived = property(lambda self: self.out / 'Noon.xcarchive')
+    program = property(lambda self: self.archived / 'Products/Applications/Noon.app/Noon')
+
+    def inputs(self):
+        return '-f', f'version={self.state["version"]}', '-f', f'build={self.state["build"]}'
+
+    def archive(self):
+        self.run_script('notices.log', 'python3', 'scripts/generate-notices.py', '--check')
+        self.run_script('framework.log', 'bash', 'scripts/build-noon-link-xcframework.sh')
+        self.run_script('archive.log', 'xcodebuild', '-project', PROJECT, '-scheme', 'NoonPhone', '-configuration', 'Release',
+                        '-destination', 'generic/platform=iOS', '-derivedDataPath', self.out / 'DerivedData',
+                        '-archivePath', self.archived, '-allowProvisioningUpdates', 'archive')
+        app = self.program.parent
+        output('codesign', '--verify', '--strict', '--deep', str(app))
+        problems = app_problems(plistlib.loads((app / 'Info.plist').read_bytes()), self.state['version'], self.state['build'])
+        if problems:
+            raise Stop('; '.join(problems))
+        self.state['program'] = pipeline.sha256(self.program)
+        return f'Built and signed {self.state["version"]} ({self.state["build"]})'
+
+    def upload(self):
+        if pipeline.sha256(self.program) != self.state['program']:
+            raise Stop('the archive is not the one that was built and approved')
+        options = self.out / 'upload.plist'
+        options.write_bytes(plistlib.dumps({
+            'method': 'app-store-connect', 'destination': 'upload', 'teamID': TEAM, 'signingStyle': 'automatic',
+            'manageAppVersionAndBuildNumber': False, 'uploadSymbols': True}))
+        self.run_script('upload.log', 'xcodebuild', '-exportArchive', '-archivePath', self.archived,
+                        '-exportOptionsPlist', options, '-exportPath', self.out / 'export', '-allowProvisioningUpdates')
+        if 'Upload succeeded' not in (self.out / 'upload.log').read_text():
+            raise Stop(f'Apple didn\'t confirm the upload; see build/{self.out.name}/upload.log')
+        return f'{self.state["version"]} ({self.state["build"]}) is with Apple; TestFlight has it once processed'
+
+    def uploaded(self):
+        """The builds this Mac sent; the first went by hand on December 21."""
+        builds = [1]
+        for file in (self.main / 'build').glob('iPhone*/pipeline.json'):
+            state = pipeline.json.loads(file.read_text())
+            if 'upload' in state['done'] and not state['rehearsal']:
+                builds.append(state['build'])
+        return builds
+
+    def start(self, rehearsal, fail):
+        output('git', 'fetch', '-q', 'origin', 'main', cwd=self.main)
+        commit = output('git', 'rev-parse', 'FETCH_HEAD', cwd=self.main)
+        named = pipeline.project_versions(output('git', 'show', f'{commit}:{PROJECT}/project.pbxproj', cwd=self.main))
+        version, build = next_build(named, [] if rehearsal else self.uploaded())
+        if not rehearsal:
+            if output('git', 'rev-parse', 'main', cwd=self.main) != commit:
+                raise Stop('the local main and origin\'s main differ')
+            self.use(build)
+        if self.state:
+            raise Stop(f'{self.out.name} was started already: use resume --build {self.rc}')
+        source = Path.home() / 'Developer' / f'atlas-iphone{self.rc}'
+        if source.exists():
+            raise Stop(f'{source} exists already')
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.state = {'version': version, 'build': build, 'commit': commit, 'run': None, 'rehearsal': rehearsal,
+                      'fail': fail, 'source': str(source), 'done': {}}
+        if not rehearsal:
+            output('git', 'worktree', 'add', '-q', '--detach', str(source), commit, cwd=self.main)
+        self.save()
+        self.begin_workflow()
+        print(f'{self.name} {version} ({build}) at {commit[:8]}: {self.page()}', flush=True)
+        self.go()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('what', choices=['start', 'resume', 'status'])
+    parser.add_argument('--build', type=int, help='which one; start reads it from the Xcode project')
+    parser.add_argument('--rehearsal', action='store_true', help=f'nothing built or uploaded; kept as build {REHEARSAL}, or --build')
+    parser.add_argument('--fail', choices=IPhoneRelease.before + IPhoneRelease.after,
+                        help='a rehearsal\'s stage that fails the first time')
+    args = parser.parse_args()
+    if args.fail and not args.rehearsal:
+        parser.error('--fail is for a rehearsal')
+    if args.what == 'start' and args.build and not args.rehearsal:
+        parser.error('start takes the build from the Xcode project')
+    if args.what != 'start' and not args.build:
+        parser.error(f'{args.what} needs --build')
+    return pipeline.run(lambda: IPhoneRelease(args.build or REHEARSAL), args.what,
+                        lambda release: release.start(args.rehearsal, args.fail))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

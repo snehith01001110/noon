@@ -69,6 +69,25 @@ so does a change to the source: take the next number. A new Sparkle version's
 stages doing nothing. State and logs are in `build/RC<n>/` (`pipeline.json`,
 `gates.txt`). The steps by hand follow.
 
+## The iPhone app's pipeline
+
+The same, for TestFlight, once `main`'s iPhone project has a new build number
+(`CURRENT_PROJECT_VERSION` in `noon-phone/NoonPhone.xcodeproj`):
+
+```sh
+scripts/release/iphone.py start
+scripts/release/iphone.py resume --build 2   # after a failure, on the same commit
+```
+
+Its page is the "Release iPhone" workflow (`.github/workflows/iphone.yml`):
+**Tests** on GitHub's runners (the app and its terminal, pairing, lost
+connections); **Mac:** build and sign, beside them; **your approval**, the same
+`release` environment; **Mac:** upload that very archive to TestFlight, with the
+Apple account signed in to Xcode. State and logs are in `build/iPhone<build>/`.
+Apple then processes the build, and App Store Connect may ask the user its
+encryption question ([TESTFLIGHT.md](TESTFLIGHT.md)). `--rehearsal` uploads
+nothing. One release runs at a time on this Mac, either app's.
+
 ## Build and inspect
 
 `scripts/release/` runs every step below (P0.11), each with `--rc <n>

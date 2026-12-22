@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'scripts/release')]
 import cargo_test_again
+import iphone
 import pipeline
 import wait_for_mac
 from pipeline import Stop
@@ -37,11 +38,11 @@ class GitHub:
     group that failed ends the run, and the approval opens the last group. Time passes
     only when the command waits."""
 
-    def __init__(self, tests='success', approves=True):
-        self.tests, self.approves = tests, approves
+    def __init__(self, tests='success', approves=True, app=pipeline.Release):
+        self.tests, self.approves, self.before, self.after = tests, approves, app.before, app.after
         self.statuses, self.jobs, self.reviews = {}, {}, []
         self.waited, self.reruns, self.unsent, self.log = 0, 0, set(), []
-        self.jobs = {name: None for name in ['tests', *pipeline.BEFORE]}
+        self.jobs = {name: None for name in ['tests', *self.before]}
         self.tick()
 
     def tick(self):
@@ -49,17 +50,17 @@ class GitHub:
             if conclusion is None:
                 self.jobs[job] = self.tests if job == 'tests' else {
                     'success': 'success', 'failure': 'failure'}.get(self.statuses.get(job))
-        if self.first('success') and self.reviews and pipeline.AFTER[0] not in self.jobs:
-            self.jobs.update({name: None for name in pipeline.AFTER})
+        if self.first('success') and self.reviews and self.after[0] not in self.jobs:
+            self.jobs.update({name: None for name in self.after})
             self.tick()
 
     def first(self, conclusion):
-        return all(self.jobs[name] == conclusion for name in ['tests', *pipeline.BEFORE])
+        return all(self.jobs[name] == conclusion for name in ['tests', *self.before])
 
     def run(self):
         if None in self.jobs.values():
             status = 'in_progress'
-        elif self.first('success') and pipeline.AFTER[0] not in self.jobs:
+        elif self.first('success') and self.after[0] not in self.jobs:
             status = 'waiting'
         else:
             status = 'completed'
@@ -106,7 +107,7 @@ class Pretend(pipeline.Release):
             'rc': 900, 'version': '9.9.9', 'build': 1, 'commit': 'c' * 40, 'run': 7, 'rehearsal': rehearsal,
             'source': folder, 'done': {}, 'final': NEW}
         self.fail, self.ran, self.head = set(fail), [], 'c' * 40
-        for stage in pipeline.BEFORE + pipeline.AFTER:
+        for stage in self.before + self.after:
             setattr(self, stage, lambda stage=stage: self.stage(stage))
 
     def stage(self, name):
@@ -123,6 +124,11 @@ class Pretend(pipeline.Release):
             self.github.rerun()
             return ''
         return {'rev-parse': self.head, 'status': ''}[command[1]]
+
+
+class PretendIPhone(iphone.IPhoneRelease):
+    """The iPhone app's, on the same GitHub."""
+    __init__, stage, workflow, output = Pretend.__init__, Pretend.stage, Pretend.workflow, Pretend.output
 
 
 class PipelineTests(unittest.TestCase):
@@ -398,6 +404,50 @@ class PipelineTests(unittest.TestCase):
                                ('upgrade-probe.log', 'PASS', 'FAIL'), ('embedded.txt', 'exit 0', 'exit 1'),
                                ('candidate-driver.log', 'notices check exit 0', 'notices check exit 1')):
             self.assertTrue(pipeline.candidate_problems({**good, name: good[name].replace(old, new, 1)}), (name, new))
+
+    def test_the_iphone_app_goes_the_same_way(self):
+        for stage in (None, 'archive', 'upload'):
+            with self.subTest(stage), tempfile.TemporaryDirectory() as self.folder:
+                github = GitHub(app=iphone.IPhoneRelease)
+                release = PretendIPhone(self.folder, github, fail=[stage] if stage else [])
+                self.assertEqual(self.play(release), f'{stage} broke' if stage else None)
+                if stage:
+                    self.assertIsNone(self.play(PretendIPhone(self.folder, github), resume=True))
+                self.assertEqual((self.ended(github), len(github.reviews)), ('success', 1))
+                self.assertIn('Noon for iPhone 9.9.9 build 1', self.gates())
+        with tempfile.TemporaryDirectory() as self.folder:
+            github = GitHub(approves=False, app=iphone.IPhoneRelease)
+            github.reviews = [review('rejected')]
+            release = PretendIPhone(self.folder, github)
+            self.assertIn('rejected', self.play(release))
+            self.assertEqual(release.ran, ['archive'])
+
+    def test_an_iphone_build_is_new_and_is_the_one_approved(self):
+        self.assertEqual(iphone.next_build({('0.1.0', '2')}, [1]), ('0.1.0', 2))
+        self.assertRaises(Stop, iphone.next_build, {('0.1.0', '1')}, [1])
+        self.assertRaises(Stop, iphone.next_build, {('0.1.0', '2'), ('0.1.0', '3')}, [1])
+        named = pipeline.project_versions((ROOT / iphone.PROJECT / 'project.pbxproj').read_text())
+        self.assertEqual(len(named), 1, 'the project reads')
+        info = {'CFBundleIdentifier': iphone.BUNDLE, 'CFBundleShortVersionString': '0.1.0', 'CFBundleVersion': '2'}
+        self.assertEqual(iphone.app_problems(info, '0.1.0', 2), [])
+        self.assertEqual(len(iphone.app_problems(info, '0.1.0', 3)), 1)
+        release = PretendIPhone(self.folder, GitHub(app=iphone.IPhoneRelease))
+        release.program.parent.mkdir(parents=True)
+        release.program.write_text('approved')
+        release.state['program'] = pipeline.sha256(release.program)
+        ran = []
+
+        def sent(log, *command):
+            ran.append(log)
+            (release.out / log).write_text(said)
+        release.run_script = sent
+        said = 'Progress 100%: Upload succeeded.'
+        self.assertIn('with Apple', iphone.IPhoneRelease.upload(release))
+        said = 'something else'
+        self.assertRaises(Stop, iphone.IPhoneRelease.upload, release)
+        release.program.write_text('another')
+        self.assertRaises(Stop, iphone.IPhoneRelease.upload, release)
+        self.assertEqual(ran, ['upload.log', 'upload.log'], 'a changed archive is never sent')
 
     def test_a_failed_step_fails_the_candidate(self):
         folder = Path(self.folder)

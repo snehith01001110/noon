@@ -137,6 +137,10 @@ def approved(approvals, owner=OWNER):
 
 
 class Release:
+    """The Mac app's release; scripts/release/iphone.py has the iPhone app's."""
+    before, after = BEFORE, AFTER
+    page_file = 'release.yml'
+
     def __init__(self, rc):
         common = output('git', '-C', str(SCRIPTS), 'rev-parse', '--path-format=absolute', '--git-common-dir')
         self.main = Path(common).parent
@@ -150,6 +154,7 @@ class Release:
         temporary.write_text(json.dumps(self.state, indent=1) + '\n')
         temporary.replace(self.file)
 
+    name = property(lambda self: f'RC{self.rc} = Noon')
     source = property(lambda self: Path(self.state['source']))
     rehearsal = property(lambda self: self.state['rehearsal'])
     final = property(lambda self: self.out / 'final' / 'Noon.zip')
@@ -170,14 +175,17 @@ class Release:
     def workflow(self):
         """The release's own run: the Release workflow, at the frozen commit."""
         run = api(f'repos/{REPO}/actions/runs/{self.state["run"]}')
-        if run['head_sha'] != self.state['commit'] or run['path'].split('@')[0] != '.github/workflows/release.yml':
-            raise Stop(f'run {self.state["run"]} is not the Release workflow at {self.state["commit"][:8]}')
+        if run['head_sha'] != self.state['commit'] or run['path'].split('@')[0] != f'.github/workflows/{self.page_file}':
+            raise Stop(f'run {self.state["run"]} is not this release’s workflow at {self.state["commit"][:8]}')
         return run
+
+    def inputs(self):
+        return '-f', f'version={self.state["version"]}', '-f', f'rc={self.rc}'
 
     def begin_workflow(self):
         s = self.state
-        printed = output('gh', 'workflow', 'run', 'release.yml', '-R', REPO, '--ref', 'main',
-                         '-f', f'version={s["version"]}', '-f', f'rc={self.rc}', '-f', f'rehearsal={"true" if s["rehearsal"] else "false"}')
+        printed = output('gh', 'workflow', 'run', self.page_file, '-R', REPO, '--ref', 'main', *self.inputs(),
+                         '-f', f'rehearsal={"true" if s["rehearsal"] else "false"}')
         found = re.search(r'/actions/runs/(\d+)', printed)
         if not found:
             raise Stop(f'GitHub started the workflow without naming its run: {printed[:200]}')
@@ -246,7 +254,7 @@ class Release:
             code = subprocess.run(['caffeinate', '-i', *map(str, command)], cwd=self.source, env=clean,
                                   stdout=file, stderr=subprocess.STDOUT).returncode
         if code != 0:
-            raise Stop(f'exit {code}; see build/RC{self.rc}/{log}')
+            raise Stop(f'exit {code}; see build/{self.out.name}/{log}')
 
     def script(self, name, log, env=None):
         self.run_script(log, self.source / 'scripts/release' / name, '--rc', self.rc, '--source', self.source,
@@ -410,7 +418,7 @@ class Release:
             try:
                 self.report(stage, 'failure', f'Failed: {why}')
                 # The page's jobs for what comes after end too, so that `resume` can rerun them.
-                stages = BEFORE if stage in BEFORE else AFTER
+                stages = self.before if stage in self.before else self.after
                 for later in stages[stages.index(stage) + 1:]:
                     self.report(later, 'failure', f'Not run: {stage} failed')
             except Stop as unsent:
@@ -421,20 +429,20 @@ class Release:
         self.report(stage, 'success', said)
 
     def go(self, resumed=False):
-        for stage in BEFORE:
+        for stage in self.before:
             self.run_stage(stage)
         if resumed and not self.state.get('approved'):
             self.rerun_failed(wait=True)
         self.wait_for_approval()
-        for stage in AFTER:
+        for stage in self.after:
             self.run_stage(stage)
         if resumed:  # so that the page ends green
             self.rerun_failed(wait=True)
-        gates = [f'RC{self.rc} = Noon {self.state["version"]} build {self.state["build"]}, frozen {self.state["commit"][:8]}. '
+        gates = [f'{self.name} {self.state["version"]} build {self.state["build"]}, frozen {self.state["commit"][:8]}. '
                  + ('REHEARSAL: nothing was built or published.' if self.rehearsal else f'PUBLISHED {time.strftime("%B %d, %Y")}.'),
                  f'page: {self.page()}']
         gates += [f'{name}=0 ({d["seconds"]} s): {d["said"]}' for name, d in self.state['done'].items()]
-        if not self.rehearsal:
+        if not self.rehearsal and self.state.get('final'):
             gates.append(f'ZIP SHA-256 {self.state["final"]}')
         (self.out / 'gates.txt').write_text('\n'.join(gates) + '\n')
         print('\n'.join(gates))
@@ -488,14 +496,14 @@ class Release:
 
     def resume(self):
         if not self.state:
-            raise Stop(f'RC{self.rc} was never started')
+            raise Stop(f'{self.out.name} was never started')
         if self.state['run']:
             self.workflow()
         else:
             self.begin_workflow()
         # The page's jobs read the newest status: what is done says so again (its report may
         # not have arrived), and what failed is pending again.
-        for stage in BEFORE + AFTER:
+        for stage in self.before + self.after:
             done = self.state['done'].get(stage)
             self.report(stage, 'success' if done else 'pending', done['said'] if done else 'Waiting its turn on the Mac')
         self.rerun_failed(wait=False)
@@ -503,9 +511,9 @@ class Release:
 
     def show(self):
         if not self.state:
-            raise Stop(f'RC{self.rc} was never started')
-        print(f'Noon {self.state["version"]} build {self.state["build"]} at {self.state["commit"][:8]}\n{self.page()}')
-        for stage in BEFORE + AFTER:
+            raise Stop(f'{self.out.name} was never started')
+        print(f'{self.name} {self.state["version"]} build {self.state["build"]} at {self.state["commit"][:8]}\n{self.page()}')
+        for stage in self.before + self.after:
             done = self.state['done'].get(stage)
             print(f'  {stage:<11} {"done: " + done["said"] if done else "not yet"}')
 
@@ -521,9 +529,19 @@ def main():
     args = parser.parse_args()
     if args.fail and not args.rehearsal:
         parser.error('--fail is for a rehearsal')
+
+    def start(release):
+        if not args.version or not args.build:
+            parser.error('start needs --version and --build')
+        release.start(args.version, args.build, args.rehearsal, args.fail)
+    return run(lambda: Release(args.rc), args.what, start)
+
+
+def run(make, what, start):
+    """One release at a time on this Mac, either app's."""
     try:
-        release = Release(args.rc)
-        if args.what == 'status':
+        release = make()
+        if what == 'status':
             release.show()
             return 0
         lock = open(release.main / 'build' / '.release-pipeline.lock', 'w')
@@ -531,10 +549,8 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise Stop('another release is running on this Mac')
-        if args.what == 'start':
-            if not args.version or not args.build:
-                parser.error('start needs --version and --build')
-            release.start(args.version, args.build, args.rehearsal, args.fail)
+        if what == 'start':
+            start(release)
         else:
             release.resume()
         return 0
