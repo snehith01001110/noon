@@ -263,7 +263,7 @@ impl Facts {
     }
 
     /// MG2 review: when this task's branch last moved (Unix ms), if that was within
-    /// `UNREAD_MS` and the runtime hasn't read the branch since
+    /// `UNREAD` and the runtime hasn't read the branch since
     /// (`merge_news::updated`): it may hold a landing by now, so the news recorded
     /// before the move waits for the next call instead of being said and wrong (the
     /// call that ran `git merge main` is the first to ask). Two small files and a row

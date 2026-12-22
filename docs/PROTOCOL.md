@@ -682,7 +682,7 @@ that say where the task's branch is (its loose ref, `packed-refs`, a reftable's
 list), without Git until one changed. The commit read is kept in `metadata`
 `branch_read:<session>`. While a task's loose branch ref holds another commit
 and moved in the last 30 s, `agents::facts` leaves out the merges recorded
-after it moved (or up to 2 s before): the call that ran `git merge main` is the
+before it moved (or up to 2 s after): the call that ran `git merge main` is the
 first to ask, before the worker has read the branch. They are told at a later
 call if the branch still lacks them. A merge recovered after a
 restart records nothing; a merge made outside Noon records them as OG1 sees

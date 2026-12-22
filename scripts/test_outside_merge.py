@@ -434,16 +434,18 @@ class NothingMovedTests(scenario.ParallelScenarioTests):
         tasks = [self.start_shell() for _ in range(10)]
         fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
         self.commit(a, 'A')
-        merged = self.land(a)
+        self.land(a)
         self.landed(a)
 
         def asked():
-            """The branches looked at for this landing (`merge_news::updated`)."""
-            return [line.split()[-1] for line in (self.logs / 'log').read_text().splitlines()
-                    if 'merge-base' in line and merged in line and 'refs/heads/atlas/' in line]
+            """The tasks' branches read, one `rev-parse` a look (`merge_news::updated`)."""
+            return [line.split()[-1].removesuffix('^{commit}')
+                    for line in (self.logs / 'log').read_text().splitlines()
+                    if 'rev-parse --verify refs/heads/atlas/' in line]
         time.sleep(4)
         settled = asked()
-        self.assertLessEqual(len(settled), 2 * len(tasks), 'looked at once for the landing')
+        self.assertEqual(sorted(settled), sorted(f"refs/heads/{t['branch']}" for t in tasks),
+                         'each looked at once for the landing')
         time.sleep(6)
         self.assertEqual(asked(), settled, 'nothing moved, no Git')
         one = tasks[3]

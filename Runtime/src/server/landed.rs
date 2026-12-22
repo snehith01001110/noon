@@ -386,41 +386,47 @@ impl Server {
             return;
         }
         // The scan needn't look at this move again.
-        match self.taken(session) {
+        let taken = self.merges().map(|merges| self.taken(session, &merges));
+        match taken {
             Ok(Some(taken)) => drop(self.landed.taken.insert(session.id.clone(), taken)),
             _ => drop(self.landed.taken.remove(&session.id)),
         }
         self.bring_up_to_date(session);
     }
 
-    /// MG4: where a task's branch is and what its project's journal holds, from files
-    /// and the database. None before the project's first look.
-    fn taken(&self, session: &crate::database::Session) -> Result<Option<Taken>> {
-        let Some((_, common)) = self
+    /// MG4: how many completed merges each project's journal holds, and the newest's
+    /// time. One pass for every task (MG4 review: each second, on the control loop).
+    fn merges(&self) -> Result<HashMap<String, (i64, i64)>> {
+        let mut statement = self.db.0.prepare_cached(
+            "SELECT project_id, count(*), coalesce(max(updated_at), 0) FROM integrations
+             WHERE state='completed' GROUP BY project_id",
+        )?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// MG4: where a task's branch is, from files, and what its project's journal holds.
+    /// None before the project's first look.
+    fn taken(
+        &self,
+        session: &crate::database::Session,
+        merges: &HashMap<String, (i64, i64)>,
+    ) -> Option<Taken> {
+        let (_, common) = self
             .landed
             .projects
-            .get(&session.project_id)
-            .and_then(|w| w.places.as_ref())
-        else {
-            return Ok(None);
-        };
-        let merges = self
-            .db
-            .0
-            .prepare_cached(
-                "SELECT count(*), coalesce(max(updated_at), 0) FROM integrations
-                 WHERE project_id=?1 AND state='completed'",
-            )?
-            .query_row([&session.project_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            .get(&session.project_id)?
+            .places
+            .as_ref()?;
         let branch = common.join("refs/heads").join(&session.branch);
-        Ok(Some((
-            merges,
+        Some((
+            merges.get(&session.project_id).copied().unwrap_or_default(),
             [
                 stamp(&branch),
                 stamp(&common.join("packed-refs")),
                 stamp(&common.join("reftable/tables.list")),
             ],
-        )))
+        ))
     }
 
     /// MG4 (MANAGED_AGENTS_SPRINT.md): a running task whose branch moved, or whose
@@ -436,8 +442,12 @@ impl Server {
         self.landed
             .taken
             .retain(|id, _| running.iter().any(|s| s.id == *id));
+        if running.is_empty() {
+            return Ok(());
+        }
+        let merges = self.merges()?;
         for session in running {
-            let Some(taken) = self.taken(session)? else {
+            let Some(taken) = self.taken(session, &merges) else {
                 continue;
             };
             if self.landed.taken.get(&session.id) == Some(&taken) {
