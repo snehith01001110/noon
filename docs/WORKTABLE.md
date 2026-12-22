@@ -47,8 +47,8 @@ below pass. No readiness percentage or date.
     `test_inspection_shutdown.py`, cargo test, clippy, fmt, Core
     ProtocolTests, `test_task_rows.sh`, `verify.sh static`, a private Debug
     build (`build/UpstreamFetch/`). `git_ops`'
-    `stopping_escalates_from_interrupt_to_terminate_to_kill` failed in three
-    full runs on a loaded Mac and passes otherwise.
+    `stopping_escalates_from_interrupt_to_terminate_to_kill` failed in four
+    full runs on a loaded Mac (once with a merge lock test) and passes alone.
   - One fresh review: two majors (a branch deleted right after its merge was
     missed; a fetch a minute, without end after a squash), repaired and
     confirmed; its minors taken. Not checked: a real GitHub remote, an SSH
