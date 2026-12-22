@@ -205,7 +205,9 @@ pairings) in its Keychain, on that device only. It presents the secret
 until the Mac accepts it, then its key alone. A link that would replace a
 pairing asks first, and **the phone stays paired with its Mac until the new
 one accepts** (PH17): turned away, it goes back to it and says why; while the
-new one can't be reached, "Go Back to <Mac>" does. The Keychain saying
+new one can't be reached, "Go Back to <Mac>" does. The first Mac's
+notifications stop meanwhile (it can only be told as the phone leaves), and
+are asked for again on the way back. The Keychain saying
 "nothing there" and not answering (before the first unlock after a restart)
 are different (`PairingStore`): the second never makes a new key or shows the
 phone as unpaired, and items are updated in place. A `relay` message is kept before it's answered, so a
