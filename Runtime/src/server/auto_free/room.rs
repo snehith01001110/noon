@@ -2,8 +2,9 @@
 //! the user hasn't chosen when merged workspaces are freed (and was told what Noon does
 //! then), Noon first frees the oldest of the project's workspaces that passes every rule
 //! but the days, through the same look and commit, and creates the task's workspace
-//! again. One task at a time, each once, so tasks started together each free their own.
-//! Otherwise the task fails with the limit's error, naming the workspaces that can go.
+//! again. One task at a time, each once, so tasks started together each free their own;
+//! only where one is enough (a project can hold more than the limit, with the user's own
+//! worktrees), so nothing is freed for a task that still couldn't start. Otherwise the task fails with the limit's error, naming the workspaces that can go.
 
 use super::*;
 use crate::repository_identity::Repository;
@@ -11,6 +12,24 @@ use std::collections::VecDeque;
 
 fn name(session: &Session) -> String {
     crate::merge_name::commit_subject(&crate::merge_name::task_name(session, None))
+}
+
+/// Whether freeing one worktree is enough, from the limit's error ("already has 20
+/// worktrees, and a project can have at most 20").
+fn one_is_enough(error: &str) -> bool {
+    let after = |words: &str| -> Option<usize> {
+        let rest = &error[error.find(words)? + words.len()..];
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        rest[..end].parse().ok()
+    };
+    matches!((after("already has "), after("at most ")), (Some(n), Some(max)) if n == max)
+}
+
+/// The project's worktrees as Git keeps them (one folder each, its own not among them).
+fn worktrees(repository: &Repository) -> usize {
+    std::fs::read_dir(repository.common().join("worktrees")).map_or(0, |d| d.flatten().count())
 }
 
 /// How long a task waits for a workspace to be freed, from its turn.
@@ -22,6 +41,8 @@ struct Room {
     project: String,
     repository: Repository,
     error: String,
+    /// The project's worktrees when it was turned away.
+    worktrees: usize,
     /// Its turn began.
     since: Option<Instant>,
     /// The workspaces already looked at for it.
@@ -67,7 +88,8 @@ impl Server {
             return self.preparation_failed(id, error);
         }
         let session = self.db.session(id)?;
-        if self.auto_free_days().is_none()
+        if one_is_enough(&error)
+            && self.auto_free_days().is_none()
             && self.auto_free_told()?.is_some()
             && self.auto_free.unsaved_reported
             && self.copies.task_of(id).is_none()
@@ -82,6 +104,7 @@ impl Server {
             self.auto_free.rooms.0.push_back(Room {
                 task: id.to_owned(),
                 project: session.project_id,
+                worktrees: worktrees(&repository),
                 repository,
                 error,
                 since: None,
@@ -104,6 +127,7 @@ impl Server {
             .filter(|(_, seen)| seen.can_free)
             .filter_map(|(id, _)| self.db.session(id).ok())
             .filter(|s| s.project_id == project && !s.archived)
+            .filter(|s| !self.runners.contains_key(&s.id))
             .map(|s| (s.created_at, format!("“{}”", name(&s))))
             .collect();
         if names.is_empty() {
@@ -147,12 +171,18 @@ impl Server {
             return Ok(());
         }
         let late = front.since.get_or_insert_with(Instant::now).elapsed() >= PATIENCE;
+        let (now, then) = (worktrees(&front.repository), front.worktrees);
         // Never beside other work on a repository, as the scheduler; a workspace
         // being created holds the project's lock.
-        let busy = self.busy() || starting;
-        if busy && !late {
+        if !late && (starting || self.busy()) {
             return Ok(());
         }
+        // Others may have come or gone since: with one more, freeing one wouldn't help;
+        // with one fewer there is room already.
+        if now < then && !late {
+            return self.room_made();
+        }
+        let late = late || now > then;
         let sessions = self.db.sessions()?;
         let front = self.auto_free.rooms.0.front_mut().expect("a task");
         let project = front.project.clone();
@@ -207,6 +237,11 @@ impl Server {
     pub(in crate::server) fn cancel_waiting(&mut self, task: &str, reason: &str) -> Result<bool> {
         let rooms = &mut self.auto_free.rooms.0;
         let at = rooms.iter().position(|r| r.task == task && !r.creating);
+        // The workspace being freed was for this task: kept, if its removal hasn't begun.
+        if at == Some(0) && rooms[0].since.is_some() {
+            self.auto_free.called_off.store(true, Ordering::SeqCst);
+        }
+        let rooms = &mut self.auto_free.rooms.0;
         let waited = at.and_then(|at| rooms.remove(at)).is_some();
         if self.cancel_copies(task, reason)? {
             return Ok(true);

@@ -30,6 +30,9 @@ pub(super) struct AutoFree {
     /// The workspace being looked at or freed, and the reconciliation key a freeing
     /// holds (a look alone holds none, so merges and repository operations go on).
     running: Option<(String, Option<u64>)>,
+    /// MG12b, review: the running freeing is no longer wanted (the user chose, opened a
+    /// file of it or stopped the task it was for): its worker keeps the workspace.
+    called_off: Arc<AtomicBool>,
     /// MG12b: the tasks waiting for a workspace to be freed at the worktree limit.
     pub(super) rooms: room::Rooms,
 }
@@ -43,6 +46,7 @@ impl Default for AutoFree {
             unsaved: HashSet::new(),
             unsaved_reported: false,
             running: None,
+            called_off: Default::default(),
             rooms: Default::default(),
         }
     }
@@ -126,6 +130,9 @@ impl Server {
                 if ![0, 1, 3, 7].contains(&days) {
                     bail!("days must be 0 (never), 1, 3 or 7");
                 }
+                if self.auto_free_days() != Some(days) {
+                    self.call_off();
+                }
                 set_metadata(&self.db, "auto_free_days", &days.to_string())?;
             }
             "workspace.auto_free.unsaved" => {
@@ -137,6 +144,11 @@ impl Server {
                     .filter_map(|s| s.as_str().map(str::to_owned))
                     .collect();
                 self.auto_free.unsaved_reported = true;
+                if let Some((id, _)) = &self.auto_free.running {
+                    if self.auto_free.unsaved.contains(id) {
+                        self.call_off();
+                    }
+                }
             }
             "workspace.auto_free.told" => {
                 if self.auto_free_told()?.is_none() {
@@ -176,6 +188,11 @@ impl Server {
             "kept": seen.iter().filter_map(|(id, s)| s.kept.as_ref().map(|k| json!({"session_id": id, "reason": k}))).collect::<Vec<_>>(),
             "freed": freed,
         }))
+    }
+
+    /// The running freeing keeps its workspace, unless its removal has begun.
+    fn call_off(&self) {
+        self.auto_free.called_off.store(true, Ordering::SeqCst);
     }
 
     fn freed_list(&self) -> Result<Vec<Freed>> {
@@ -299,6 +316,8 @@ impl Server {
             key
         });
         self.auto_free.running = Some((session.id.clone(), key));
+        let called_off = Arc::new(AtomicBool::new(false));
+        self.auto_free.called_off = called_off.clone();
         // OG1: a merge seen outside Noon counts for the days, but only Noon's own
         // lets a task with no commits of its own go (as before).
         let noon_merged: bool = self.db.0.query_row(
@@ -322,7 +341,7 @@ impl Server {
                             seen_head,
                             noon_merged,
                         },
-                        free,
+                        free.then_some(&*called_off),
                     )
                 }))
                 .unwrap_or_else(|_| Looked {
@@ -393,7 +412,7 @@ fn look(
     data: &Path,
     files: crate::workspace_reconciliation::DatabaseFiles,
     mark: Mark,
-    free: bool,
+    free: Option<&AtomicBool>,
 ) -> Looked {
     let Mark {
         seen_since,
@@ -464,14 +483,14 @@ fn look(
         };
     }
     seen.can_free = true;
-    if !free {
+    let Some(called_off) = free else {
         return Looked {
             session,
             seen,
             freed: None,
             error: None,
         };
-    }
+    };
     #[cfg(debug_assertions)]
     if std::env::var("ATLAS_TEST_AUTO_FREE_HOLD").is_ok_and(|id| id == session.id) {
         // Tests change the workspace here, between its look and its freeing.
@@ -499,6 +518,9 @@ fn look(
     // moment: no process working in it or holding a file of it open (a terminal, a
     // dev server, an editor). The user's own cleanup asks them to close those.
     let admit = |fresh: &Value| {
+        if called_off.load(Ordering::SeqCst) {
+            return Some("its freeing was called off".into());
+        }
         auto_free::judge_ignored(fresh, &workspace, &brought).or_else(|| {
             let using = match crate::workspace_holders::using(&workspace, 4) {
                 Ok(using) => using,
@@ -523,6 +545,7 @@ fn look(
         request,
         true,
         &admit,
+        &|| !called_off.load(Ordering::SeqCst),
     ) {
         Ok(result) if matches!(result["kind"].as_str(), Some("removed" | "completed")) => {
             let freed = Freed {
@@ -563,8 +586,9 @@ fn look(
             }
         }
         Err(error) => {
-            seen.can_free = false;
-            seen.kept = Some(error.to_string());
+            // Called off, it may still go when it's asked for.
+            seen.can_free = called_off.load(Ordering::SeqCst);
+            seen.kept = (!seen.can_free).then(|| error.to_string());
             Looked {
                 session,
                 seen,

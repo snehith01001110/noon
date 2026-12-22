@@ -23,12 +23,13 @@ import Foundation
 
     var finishedBytes: UInt64 { statuses.values.reduce(0) { $0 + $1.finishedBytes } }
     var canFree: Int { statuses.values.reduce(0) { $0 + $1.canFree } }
-    /// The user's setting (nil until chosen); a computer's own value until the app holds one.
-    var days: Int? { chosenDays ?? statuses.values.compactMap(\.days).max() }
+    /// The user's setting (nil until chosen); this Mac's own value until the app holds
+    /// one. Never a host's: another Mac may have set it, and it doesn't hold here.
+    var days: Int? { chosenDays ?? statuses[""]?.days }
     var chosen: Bool { days != nil }
     /// What holds now: the user's days, else the default (MG12b; this Mac's runtime has
     /// it, also before it answers).
-    var daysNow: Int { days ?? statuses.values.compactMap(\.defaultDays).max() ?? 3 }
+    var daysNow: Int { days ?? statuses[""]?.defaultDays ?? 3 }
     /// MG12b: what Noon does until the user chooses is shown before the first workspace
     /// can go; nothing is freed until every computer heard that it was.
     static let toldKey = "noon.autoFree.told"

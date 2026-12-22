@@ -8,6 +8,7 @@ struct FinishedWorkspacesFoot: View {
     @EnvironmentObject private var store: AtlasStore
     @ObservedObject var model: AutoFreeModel
     @AppStorage("noon.autoFree.noticeRead") private var read = false
+    @Environment(\.controlActiveState) private var windowState
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
@@ -25,11 +26,10 @@ struct FinishedWorkspacesFoot: View {
                 }
                 .padding(AtlasTheme.Space.m)
                 .background(AtlasTheme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
-                // Shown means in front of the user, not drawn behind another app.
-                .onAppear { if NSApp?.isActive == true { model.noticeShown(store.connections) } }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    model.noticeShown(store.connections)
-                }
+                // Shown means its window is in front of the user: not behind another app,
+                // minimized or closed.
+                .onAppear { if windowState != .inactive { model.noticeShown(store.connections) } }
+                .onChange(of: windowState) { if windowState != .inactive { model.noticeShown(store.connections) } }
             }
             if let made = model.madeRoom().first {
                 Label(AutoFreeText.madeRoom(made.title, for: made.forTask.flatMap { store.taskRowContent($0)?.title }),

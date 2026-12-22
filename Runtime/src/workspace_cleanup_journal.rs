@@ -1079,12 +1079,15 @@ pub fn commit(
         request,
         external_writers_closed,
         &|_| None,
+        &|| true,
     )
 }
 
 /// `commit`, with `admit` judging the fresh admission proof (its preview) before
 /// anything is recorded or removed: a sentence keeps the workspace (PL13's
 /// automatic freeing adds its rules here, so nothing it didn't see is deleted).
+/// `wanted` is asked last, right before the first removal is recorded (MG12b): a
+/// freeing called off keeps the workspace.
 pub fn commit_with(
     expected: Session,
     repository: Repository,
@@ -1093,6 +1096,7 @@ pub fn commit_with(
     request: Request,
     external_writers_closed: bool,
     admit: &dyn Fn(&serde_json::Value) -> Option<String>,
+    wanted: &dyn Fn() -> bool,
 ) -> Result<serde_json::Value> {
     use serde_json::json;
     if !external_writers_closed {
@@ -1237,6 +1241,9 @@ pub fn commit_with(
                 administration.validate()?;
                 if text(&conn, &key)?.as_deref() != Some(&raw) {
                     bail!("Cleanup intent changed; retained");
+                }
+                if !wanted() {
+                    bail!("Kept: its freeing was called off");
                 }
                 let deleting = Phase::Deleting {
                     manifest_digest: tree.digest()?,

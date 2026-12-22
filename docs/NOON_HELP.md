@@ -830,7 +830,7 @@ copy its ID or message.
 
 **Freed by themselves:** Settings → Workspaces → "Free merged workspaces" says after
 how many days (1, 3, 7 or Never). Until you choose it is 3, and Noon tells you so in the
-sidebar at least a day before the first one goes. Then Noon frees a workspace
+sidebar at least a day before the first one goes that way. Then Noon frees a workspace
 whose work is merged into your branch without you opening Workspace Cleanup,
 but only when all of these hold: its agent has ended and the merge is that many
 days old, counted again from the start when the task gets new commits or its agent
@@ -846,8 +846,9 @@ which. An editor outside Noon that holds unsaved text without keeping the file o
 can't be seen: save in your editor before the days pass, or choose Never.
 
 **At the limit:** a project can have 20 worktrees. Until you choose a number of days or
-Never, a task you start at the limit first frees the oldest workspace that passes all of
-the above but the days, and the sidebar says which. If you chose, or none can go, the
+Never, once the sidebar has told you so, a task you start at the limit first frees the
+oldest workspace that passes all of the above but the days, and the sidebar says which.
+(Not when worktrees of your own put the project past the limit: one wouldn't be enough.) If you chose, or none can go, the
 task doesn't start, and its error names the ones ready to be freed.
 
 The foot of the sidebar shows "12.4 GB in finished workspaces · 3 can be

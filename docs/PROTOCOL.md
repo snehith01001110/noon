@@ -1355,8 +1355,10 @@ files: its state stays `preparing`, its `starting` reads `room`, and `session.st
 the wait. The project's ended tasks are looked at one after another, those already found
 free to go first, then the oldest; the first that passes every rule but the days is freed
 through the same commit (`for_task` names the starting task) and the task's workspace is
-created again. One task is served at a time and each once, for at most 60 s from its turn.
-Otherwise (the user chose days or never, nothing may go, a task's copy of another project)
+created again. One task is served at a time and each once; no look begins later than 60 s
+after its turn began. A choice of days, the app naming that workspace as unsaved, or a
+stop of the waiting task keeps the workspace until its removal is recorded. Nothing is
+freed when one wouldn't be enough (the project is past the limit). Otherwise (the user chose days or never, nothing may go, a task's copy of another project)
 the start fails as before, its error ending "Ready to be freed: “NAME”, …." when looks
 found such workspaces. Debug builds
 shorten the pace (`ATLAS_TEST_AUTO_FREE_START_MS`, `ATLAS_TEST_AUTO_FREE_EVERY_MS`)

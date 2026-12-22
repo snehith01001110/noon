@@ -224,6 +224,15 @@ class AutoFreeTests(unittest.TestCase):
         self.client.call('hello')
         self.client.call('workspace.auto_free.unsaved', {'sessions': []})
 
+    def held(self, s):
+        """Waits until the freeing of `s` is held between its look and its commit."""
+        hold = self.directory / 'auto-free-hold'
+        until = time.monotonic() + 20
+        while time.monotonic() < until and not hold.exists():
+            time.sleep(.02)
+        self.assertTrue(hold.exists())
+        return hold
+
     def fill(self, room=0):
         """Other worktrees of the project, up to iso-code's limit of 20 but `room`."""
         # The project's own folder isn't counted.
@@ -322,15 +331,40 @@ class AutoFreeTests(unittest.TestCase):
         (Path(kept['workspace']) / 'notes.txt').unlink()
         self.quiet(ATLAS_TEST_AUTO_FREE_HOLD=kept['id'])
         waiting, _ = self.launch('true')
-        until = time.monotonic() + 20
-        while time.monotonic() < until and not (self.directory / 'auto-free-hold').exists():
-            time.sleep(.02)
+        hold = self.held(kept)
         self.client.call('session.stop', {'id': waiting['id']})
         self.assertEqual(self.state(waiting['id'])['state'], 'interrupted')
-        (self.directory / 'auto-free-hold').unlink()
-        # Its freeing had begun and may end; the runtime goes on and the next task starts.
-        after, _ = self.launch('true'); self.wait_state(after['id'], {'exited'})
+        hold.unlink(); time.sleep(3)
+        self.assertTrue(Path(kept['workspace']).exists(), 'nothing is freed for a stopped start')
+        # The next one frees it.
+        after, _ = self.launch('true'); self.held(kept).unlink(); self.wait_state(after['id'], {'exited'})
+        self.assertFalse(Path(kept['workspace']).exists())
         self.assertEqual(self.state(waiting['id'])['state'], 'interrupted')
+
+    def test_a_choice_or_an_unsaved_file_during_the_freeing_keeps_the_workspace(self):
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
+        self.quiet(ATLAS_TEST_AUTO_FREE_HOLD=s['id']); self.client.call('workspace.auto_free.told'); self.fill()
+        for method, params in (('unsaved', {'sessions': [s['id']]}), ('set', {'days': 0})):
+            started, _ = self.launch('true'); hold = self.held(s)
+            self.client.call('workspace.auto_free.' + method, params)
+            hold.unlink()
+            self.assertIn('Too many task workspaces.', self.failed(started))
+            self.assertTrue(p.exists(), method)
+            self.assertEqual(self.client.call('session.workspace.cleanup.status', {'id': s['id']})['kind'], 'not_requested')
+            self.client.call('workspace.auto_free.unsaved', {'sessions': []})
+        self.assertEqual(self.status()['freed'], [])
+
+    def test_above_the_limit_nothing_is_freed_for_a_start_that_would_still_fail(self):
+        tasks = [self.merged(self.ended('true')) for _ in range(2)]
+        self.quiet(); self.client.call('workspace.auto_free.told'); self.fill()
+        for n in range(2):  # the user's own, past the limit
+            self.git('worktree', 'add', '-q', '--detach', str(self.root / f'mine-{n}'))
+        self.assertIn('already has 22', self.failed(self.launch('true')[0]))
+        self.assertTrue(all(Path(t['workspace']).exists() for t in tasks))
+        # One added after the start was turned away, before its turn's freeing.
+        self.git('worktree', 'remove', str(self.root / 'mine-0')); self.git('worktree', 'remove', str(self.root / 'mine-1'))
+        self.launch('true'); self.assertTrue(self.gone(Path(tasks[0]['workspace'])))
+        self.assertTrue(Path(tasks[1]['workspace']).exists())
 
 
 if __name__ == '__main__':
