@@ -43,7 +43,7 @@ def released_runtime():
     given = os.environ.get('ATLAS_RELEASED_RUNTIME')
     if given:
         return Path(given)
-    cache = runtime.ROOT / 'build' / 'upgrade-runtimes' / f'release-0.4.3-{RELEASED_COMMIT}'
+    cache = runtime.ROOT / 'build' / 'upgrade-runtimes' / f'release-0.4.3-{RELEASED_COMMIT}-{runtime.UPGRADE_PLATFORM}'
     binary = cache / 'atlas-runtime'
     if binary.exists():
         return binary

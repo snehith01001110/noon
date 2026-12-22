@@ -65,7 +65,10 @@ func sshTestDirectory() throws -> URL {
     let command = SSHCommand(executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-c", "import sys,time;sys.stdout.write('x'*2000000);sys.stdout.flush();time.sleep(30)"], environment: [:], input: Data(repeating: 65, count: 2_000_000), timeout: 0.2)
     let start = Date()
     await #expect(throws: RuntimeFailure.self) { try await SSHCommands.run(command) }
-    #expect(Date().timeIntervalSince(start) < 3)
+    // Well before the command's 30 s sleep (unkilled, it fails at 30 s). With the whole
+    // suite, the test process stalls about 2.5 s as it starts, idle tests included: the
+    // old 3 s bound failed six times from November 13 (worst 4.85 s); 0.21 s alone.
+    #expect(Date().timeIntervalSince(start) < 10)
     let task = Task { try await SSHCommands.run(command) }; task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
 }

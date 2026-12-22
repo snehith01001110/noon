@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import queue
 import shutil
 import signal
@@ -26,16 +27,23 @@ BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas
 # The last commit before SM12 added task context (P0.17: its runtime is built from
 # history instead of an untracked 45 MB binary).
 PRE_CONTEXT_COMMIT = '24e1a530c0aefdf4cc0db3a58b9365fc7932f76e'
+# Old runtimes built from source are cached per platform: a checkout shared by
+# macOS and the Linux container (the release's Linux tier) would otherwise run
+# the other's binary (Exec format error, RC25's Linux tier).
+UPGRADE_PLATFORM = f'{platform.system().lower()}-{platform.machine()}'
 
 
 def pre_context_runtime(variable='ATLAS_PRE_CONTEXT_RUNTIME'):
     """The runtime `variable` names if set; else the runtime of PRE_CONTEXT_COMMIT,
-    built once into build/upgrade-runtimes/ (offline when the crates are already
-    fetched; its iso-code is vendored). None in a clone without that commit."""
+    built once per platform into build/upgrade-runtimes/ (offline when the crates
+    are already fetched; its iso-code is vendored). None in a clone without that
+    commit, and on Linux, which it predates (SH0): it doesn't compile there."""
     given = os.environ.get(variable)
     if given:
         return Path(given)
-    cache = ROOT / 'build' / 'upgrade-runtimes' / f'pre-sm12-{PRE_CONTEXT_COMMIT[:7]}'
+    if platform.system() != 'Darwin':
+        return None
+    cache = ROOT / 'build' / 'upgrade-runtimes' / f'pre-sm12-{PRE_CONTEXT_COMMIT[:7]}-{UPGRADE_PLATFORM}'
     binary = cache / 'atlas-runtime'
     if binary.exists():
         return binary

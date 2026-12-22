@@ -286,7 +286,7 @@ class ArchitectureDeterminismTests(unittest.TestCase):
         # P0.17: the pre-SM12 runtime, built from history unless named.
         archive = runtime.pre_context_runtime('ATLAS_PRE_SM13_RUNTIME')
         if archive is None:
-            self.skipTest('this clone lacks the pre-SM12 commit; set ATLAS_PRE_SM13_RUNTIME to a runtime built before SM13')
+            self.skipTest('not macOS, or this clone lacks the pre-SM12 commit; set ATLAS_PRE_SM13_RUNTIME to a runtime built before SM13')
         repo = make_repo(self.root / 'repo', [FILES])
         self.client.close()
         original = runtime.BINARY
