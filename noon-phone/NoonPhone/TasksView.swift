@@ -13,7 +13,7 @@ struct TasksView: View {
         List {
             if !notifications.offered, client.hasHeardFromMac { Section { NotificationsOffer() } }
             Section {
-                ForEach(client.tasks) { task in
+                ForEach(needsPairing ? [] : client.tasks) { task in
                     NavigationLink(value: task.id) { TaskRow(task: task) }
                 }
             } header: {
@@ -24,13 +24,14 @@ struct TasksView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())
         .overlay {
-            if client.tasks.isEmpty {
+            if client.tasks.isEmpty || needsPairing {
                 ContentUnavailableView {
                     Label(emptyTitle, systemImage: "terminal")
                 } description: {
                     Text(emptyDetail)
                 } actions: {
                     if let goBack { Button(goBack) { client.goBack() } }
+                    else if needsPairing { Button("Pair Again") { client.unpair() }.buttonStyle(.borderedProminent) }
                 }
             }
         }
@@ -68,8 +69,14 @@ struct TasksView: View {
         return client.otherMac.map { "Go Back to \($0.mac)" } ?? "Stop Trying This Code"
     }
 
+    private var needsPairing: Bool { if case .needsPairing = client.status { true } else { false } }
+
     private var emptyTitle: String {
-        if case .connected = client.status { return "No tasks" }
+        switch client.status {
+        case .connected: return "No tasks"
+        case .needsPairing: return "Not paired any more"
+        default: break
+        }
         return client.hasHeardFromMac ? "Not connected" : "Connecting to \(client.macName ?? "your Mac")"
     }
 
@@ -77,6 +84,7 @@ struct TasksView: View {
         switch client.status {
         case .connected: "Tasks you start in Noon on the Mac show here."
         case let .offline(reason) where !reason.isEmpty: reason
+        case let .needsPairing(reason): reason
         default: "Noon needs to be open on the Mac, and the Mac awake."
         }
     }
@@ -105,6 +113,7 @@ struct StatusLine: View {
         case .connected: client.route == .relay ? "Live, through the relay" : "Live"
         case .connecting: "Connecting…"
         case let .offline(reason): reason.isEmpty ? "Not connected" : reason
+        case let .needsPairing(reason): reason
         case .unpaired: "Not paired"
         }
     }

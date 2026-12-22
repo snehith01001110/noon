@@ -7,25 +7,39 @@ import UIKit
 /// esc, ctrl, tab and arrow keys) that types to it. The terminal takes the size of the
 /// device in use (PH15): opening it or typing here makes it this phone's; typing on the
 /// Mac makes it the Mac's, and this screen then shows that grid whole, scaled to fit.
+/// Bars over it say when it isn't live (typing is off then) and when typing may not have
+/// arrived (PH18, `OpenTerminal`).
 struct TerminalScreen: View {
     let taskID: String
     @Environment(NoonClient.self) private var client
     @AppStorage("noon.terminalFontSize") private var fontSize = 11.0
-    @State private var ended: String?
-    @State private var hasEnded = false
     /// The terminal has another device's size.
     @State private var foreign = false
     @State private var useThisPhone = 0
 
     private var task: PhoneTask? { client.tasks.first { $0.id == taskID } }
+    private var hasEnded: Bool { if case .ended? = client.openTerminal?.state { true } else { false } }
+    private var endedWords: String? {
+        if case let .ended(reason?)? = client.openTerminal?.state { return reason }
+        if hasEnded || task?.running == false { return "This task isn’t running, so it can’t take input." }
+        return client.status == .connected && task == nil ? "This task isn’t in Noon on the Mac any more." : nil
+    }
 
     var body: some View {
         TerminalHost(taskID: taskID, client: client, fontSize: fontSize, useThisPhone: useThisPhone,
-                     onForeign: { foreign = $0 }) { reason in
-            ended = reason; hasEnded = true
-        }
+                     onForeign: { foreign = $0 })
+        .opacity(client.terminalTrouble == nil ? 1 : 0.55)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if foreign && !hasEnded {
+            if let trouble = client.terminalTrouble {
+                HStack(spacing: 10) {
+                    if case .needsPairing = client.status {} else { ProgressView().controlSize(.small) }
+                    Text(trouble).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.ultraThinMaterial)
+                .accessibilityElement(children: .combine)
+            } else if foreign && !hasEnded {
                 HStack {
                     Text("Sized for your other screen").foregroundStyle(.secondary)
                     Spacer()
@@ -52,12 +66,22 @@ struct TerminalScreen: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if hasEnded || task?.running == false {
-                Text(ended ?? "This task isn’t running, so it can’t take input.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity).padding(10)
-                    .background(.ultraThinMaterial)
+            VStack(spacing: 0) {
+                if let words = client.openTerminal?.typingNotice {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.waiting)
+                        Text(words).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("Dismiss", systemImage: "xmark") { client.dismissTypingNotice() }.labelStyle(.iconOnly)
+                    }
+                    .font(.footnote).padding(10)
+                }
+                if let endedWords {
+                    Text(endedWords).font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(10)
+                }
             }
+            .background(.ultraThinMaterial)
         }
         .toolbarBackground(Theme.background, for: .navigationBar)
     }
@@ -70,10 +94,9 @@ private struct TerminalHost: UIViewRepresentable {
     /// Goes up each time the user asks for this phone's size.
     let useThisPhone: Int
     let onForeign: (Bool) -> Void
-    let onEnded: (String?) -> Void
 
     func makeCoordinator() -> TerminalCoordinator {
-        TerminalCoordinator(taskID: taskID, client: client, useThisPhone: useThisPhone, onForeign: onForeign, onEnded: onEnded)
+        TerminalCoordinator(taskID: taskID, client: client, useThisPhone: useThisPhone, onForeign: onForeign)
     }
 
     func makeUIView(context: Context) -> TerminalStage {
@@ -87,7 +110,6 @@ private struct TerminalHost: UIViewRepresentable {
 
     func updateUIView(_ stage: TerminalStage, context: Context) {
         let view = context.coordinator.view
-        context.coordinator.onEnded = onEnded
         context.coordinator.onForeign = onForeign
         context.coordinator.useThisPhone(asked: useThisPhone)
         if abs(view.font.pointSize - fontSize) > 0.1 {
@@ -147,7 +169,6 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
     let taskID: String
     let client: NoonClient
     var onForeign: (Bool) -> Void
-    var onEnded: (String?) -> Void
     let view: PhoneTerminalView
     let stage: TerminalStage
     private var askedForThisPhone: Int
@@ -156,9 +177,8 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
     /// the like) are the Mac's terminal's to give, so they aren't sent back.
     private var feeding = false
 
-    init(taskID: String, client: NoonClient, useThisPhone: Int, onForeign: @escaping (Bool) -> Void,
-         onEnded: @escaping (String?) -> Void) {
-        self.taskID = taskID; self.client = client; self.onForeign = onForeign; self.onEnded = onEnded
+    init(taskID: String, client: NoonClient, useThisPhone: Int, onForeign: @escaping (Bool) -> Void) {
+        self.taskID = taskID; self.client = client; self.onForeign = onForeign
         askedForThisPhone = useThisPhone
         view = PhoneTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         stage = TerminalStage(terminal: view)
@@ -219,8 +239,6 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
             setForeign(yours ? nil : (columns, rows))
             // Before the output drawn for it.
             stage.layoutIfNeeded()
-        case let .ended(reason):
-            onEnded(reason)
         }
     }
 
@@ -234,7 +252,10 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         guard !feeding else { return }
-        client.sendInput(taskID, Data(data))
+        // Not live: nothing is typed ahead (the bar says why), and a key says so at once.
+        if !client.sendInput(taskID, Data(data)), !TerminalInput.isScrolling(Data(data)) {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
     }
 
     func setTerminalTitle(source: TerminalView, title: String) {}

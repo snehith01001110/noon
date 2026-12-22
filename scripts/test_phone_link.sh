@@ -55,11 +55,14 @@ if (( interruptions )); then
 else
     core=(--filter 'PhoneLinkEndToEndTests|PhoneProbeTests') kit=(--skip NoonClientInterruptionTests)
 fi
-# The two packages at once: each builds in its own folder and uses its own gateways.
-swift test --package-path Core "${core[@]}" > "${tmp}/core.log" 2>&1 &
+# The two packages at once, a few tests of each at a time: each test has its own folder and
+# gateway, and mostly waits. The interruption checks time what they interrupt: one by one.
+at_once=(--parallel --num-workers 3)
+(( interruptions )) && at_once=(--no-parallel)
+swift test --package-path Core "${at_once[@]}" "${core[@]}" > "${tmp}/core.log" 2>&1 &
 core_pid=$!
 kit_status=0
-swift test --package-path noon-phone/NoonPhoneKit "${kit[@]}" || kit_status=$?
+swift test --package-path noon-phone/NoonPhoneKit "${at_once[@]}" "${kit[@]}" || kit_status=$?
 core_status=0
 wait "${core_pid}" || core_status=$?
 cat "${tmp}/core.log"
