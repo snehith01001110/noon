@@ -244,9 +244,9 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
         if let url = URL(string: link), ["http", "https"].contains(url.scheme) { UIApplication.shared.open(url) }
     }
     func bell(source: TerminalView) { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-    func clipboardCopy(source: TerminalView, content: Data) {
-        if let text = String(data: content, encoding: .utf8) { UIPasteboard.general.string = text }
-    }
+    /// A program in the terminal asking to write the clipboard (OSC 52): never, as on the
+    /// Mac. The user's own Copy is SwiftTerm's and doesn't come through here.
+    func clipboardCopy(source: TerminalView, content: Data) {}
     func clipboardRead(source: TerminalView) -> Data? { nil }
     func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}

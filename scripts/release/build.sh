@@ -3,7 +3,11 @@
 source "$(dirname "$0")/common.sh"
 cd "$SOURCE" || exit 1
 git rev-parse HEAD > "$OUT/source.txt"
-python3 scripts/generate-notices.py --check > "$OUT/notices-check.log" 2>&1; echo "notices check exit $?"
+python3 scripts/generate-notices.py --check --release > "$OUT/notices-check.log" 2>&1
+code=$?
+echo "notices check exit $code"
+# A release never ships notices that don't match what it is built from.
+[ "$code" -eq 0 ] || { cat "$OUT/notices-check.log" >&2; exit 1; }
 rm -rf "$OUT/Release"
 xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Release -derivedDataPath "$OUT/Release" \
   -destination 'platform=macOS,arch=arm64' CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" \

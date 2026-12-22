@@ -12,11 +12,16 @@
   scripts/third-party/Sparkle; the version comes from the app's Package.resolved.
 - musl, statically linked into the Linux helpers: its complete toolchain
   COPYRIGHT and provenance are retained in scripts/third-party/musl.
+- Rust's standard library, inside every Rust program and so in both apps: its
+  notices, kept in scripts/third-party/rust, which no crate graph names.
 
 Identical license texts are printed once, listing every component that uses
-them. `--check` exits 1 when the committed file is out of date.
+them. The iPhone app's own list (its noon-link for iOS, SwiftTerm and
+Rust's standard library) is noon-phone/NoonPhone/Licenses.json, which its Licenses screen reads.
+`--check` exits 1 when a committed file is out of date; with `--release` also when
+`rustc` isn't the version whose standard library notices are kept.
 
-    scripts/generate-notices.py [--check]
+    scripts/generate-notices.py [--check] [--release]
 """
 import hashlib
 import json
@@ -27,6 +32,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / 'THIRD_PARTY_NOTICES.md'
+PHONE_OUTPUT = ROOT / 'noon-phone/NoonPhone/Licenses.json'
 RUST_TARGETS = ('aarch64-apple-darwin', 'x86_64-unknown-linux-musl',
                 'aarch64-unknown-linux-musl')
 # Each Rust graph the app ships: its manifest folder, its targets, its features.
@@ -34,6 +40,7 @@ RUST_GRAPHS = (
     ('Runtime', RUST_TARGETS, ()),
     ('noon-phone/link', ('aarch64-apple-darwin',), ('--features', 'portmapper')),
 )
+PHONE_GRAPHS = (('noon-phone/link', ('aarch64-apple-ios',), ()),)
 LICENSE_PREFIXES = ('license', 'licence', 'copying', 'notice', 'unlicense')
 # License files below a crate's top level that apply to code compiled into the
 # runtime, and those that do not (checked, so a new one is never missed).
@@ -70,9 +77,17 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
 
-def rust_components():
+def linked(folder, target, features):
+    """The crates a build links, as (name, version). `cargo metadata` also turns on what
+    dev dependencies ask for, and so lists crates no build of the app contains."""
+    tree = subprocess.check_output(['cargo', 'tree', '--locked', '--offline', '--target', target, '-e', 'normal',
+                                    '--prefix', 'none', '--format', '{p}', *features], cwd=ROOT / folder, text=True)
+    return {(name, version.removeprefix('v')) for name, version, *_ in (line.split() for line in tree.splitlines() if line)}
+
+
+def rust_components(graphs=RUST_GRAPHS):
     packages, shipped = {}, set()
-    for folder, target, features in ((f, t, x) for f, targets, x in RUST_GRAPHS for t in targets):
+    for folder, target, features in ((f, t, x) for f, targets, x in graphs for t in targets):
         metadata = json.loads(subprocess.check_output(
             ['cargo', 'metadata', '--format-version', '1', '--locked', '--offline',
              '--filter-platform', target, *features], cwd=ROOT / folder))
@@ -87,6 +102,12 @@ def rust_components():
                 if any(kind['kind'] is None for kind in dep['dep_kinds']) and dep['pkg'] not in target_shipped:
                     target_shipped.add(dep['pkg'])
                     stack.append(dep['pkg'])
+        built = linked(folder, target, features)
+        reached = {(packages[pid]['name'], packages[pid]['version']) for pid in target_shipped}
+        root = packages[metadata['resolve']['root']]
+        if built - reached - {(root['name'], root['version'])}:
+            sys.exit(f'{folder} links crates its metadata does not reach: {sorted(built - reached)}')
+        target_shipped = {pid for pid in target_shipped if (packages[pid]['name'], packages[pid]['version']) in built}
         for pid in target_shipped:
             if packages[pid]['name'] == 'libmimalloc-sys' and 'v2' in nodes[pid]['features']:
                 sys.exit('mimalloc v2 is selected: update its NESTED/NOT_SHIPPED notice classification')
@@ -142,8 +163,24 @@ def swift_components():
     ]
 
 
+def rust_library():
+    folder = ROOT / 'scripts/third-party/rust'
+    version = (folder / 'VERSION').read_text().strip()
+    installed = subprocess.check_output(['rustc', '--version'], text=True).split()[1]
+    if installed != version:
+        said = (f"rustc is {installed}, the standard library's notices are of {version}: "
+                'before a release, run scripts/third-party/rust/make-copyright.py')
+        if '--release' in sys.argv:
+            sys.exit(said)
+        print(said, file=sys.stderr)
+    return {'name': 'Rust standard library', 'version': version,
+            'license': 'Apache-2.0 OR MIT, with the notices in its text',
+            'source': 'https://github.com/rust-lang/rust', 'files': [folder / 'COPYRIGHT']}
+
+
 def toolchain_components():
     return [
+        rust_library(),
         {'name': 'musl libc', 'version': 'toolchain-provided (Linux helpers)',
          'license': 'MIT and included component notices',
          'source': 'https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT',
@@ -186,17 +223,37 @@ def render():
     return '\n'.join(lines) + '\n'
 
 
+def render_phone():
+    """The iPhone app's components, each with the indexes of its texts."""
+    swiftterm = [c for c in swift_components() if c['name'] == 'SwiftTerm']
+    texts, components = [], []
+    for c in sorted([*swiftterm, rust_library(), *rust_components(PHONE_GRAPHS)], key=lambda c: (c['name'].lower(), c['version'])):
+        # The standard library's notices are long: a text for each of their parts.
+        own = [part.strip() for f in c['files']
+               for part in re.split(r'^={72}$', f.read_text(encoding='utf-8', errors='replace'), flags=re.M)]
+        if not own:
+            if not re.search(r'\bMIT\b(?!-)', c['license']):
+                sys.exit(f"{c['name']} {c['version']} ({c['license']}) has no license file and does not offer MIT")
+            own = [f"MIT License\n\nCopyright (c) {c['authors']}\n\n{MIT}"]
+        texts += [t for t in dict.fromkeys(own) if t not in texts]
+        components.append({'name': c['name'], 'version': c['version'].split(' (')[0], 'license': c['license'],
+                           'texts': [texts.index(t) for t in dict.fromkeys(own)]})
+    return json.dumps({'components': components, 'texts': texts}, indent=1, ensure_ascii=False) + '\n'
+
+
 def main():
-    content = render()
-    if '--check' in sys.argv:
-        current = OUTPUT.read_text() if OUTPUT.exists() else ''
-        if current != content:
-            print('THIRD_PARTY_NOTICES.md is out of date; run scripts/generate-notices.py', file=sys.stderr)
-            sys.exit(1)
-        print('THIRD_PARTY_NOTICES.md is current')
-        return
-    OUTPUT.write_text(content)
-    print(f'wrote {OUTPUT.relative_to(ROOT)}')
+    stale = []
+    for output, content in ((OUTPUT, render()), (PHONE_OUTPUT, render_phone())):
+        name = output.relative_to(ROOT)
+        if '--check' not in sys.argv:
+            output.write_text(content)
+            print(f'wrote {name}')
+        elif not output.exists() or output.read_text() != content:
+            stale.append(name)
+            print(f'{name} is out of date; run scripts/generate-notices.py', file=sys.stderr)
+        else:
+            print(f'{name} is current')
+    sys.exit(1 if stale else 0)
 
 
 if __name__ == '__main__':

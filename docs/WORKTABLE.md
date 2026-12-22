@@ -31,7 +31,19 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 18, 2026)
+## State (December 21, 2026)
+
+- **Noon for iPhone on TestFlight: PH14's app side is on `main`** (the
+  user's word, December 21; `dc4886ff`…`313ff87e`;
+  [TESTFLIGHT.md](TESTFLIGHT.md)): a Licenses screen, a Privacy link
+  (thenoonlight.com/privacy/, live), the privacy manifest, and corrected
+  notices for both apps (only linked crates, and Rust's standard library; a
+  release stops on stale ones). A program in the phone's terminal can't write
+  its clipboard. 0.1.0 build 1 was uploaded from `313ff87e` on the user's
+  yes; the next upload needs a higher build number and a new yes.
+  - Checks exit 0: the signed iOS Release archive, `verify.sh static`
+    (`build/PH14/` of the main checkout). One fresh review: five majors,
+    repaired and confirmed. Not checked: a real iPhone. Opus 5.6 (untagged).
 
 - **Noon for iPhone from anywhere: PH13 passed; PH6–PH13 done** (December
   18; `9b101606`, repairs `a72aa280`): `scripts/test_phone_link.sh
@@ -808,12 +820,10 @@ below pass. No readiness percentage or date.
      runs no GitHub runner (the repository is public): it asks GitHub for
      the approval and reports results. First: which Mac tests hosted
      runners can run (Xcode 27).
-   - **PH14, TestFlight:** the phone app's third-party notices and a screen
-     for them, a privacy manifest and answers, the export-compliance answer
-     (`ITSAppUsesNonExemptEncryption` says false, though iroh encrypts by
-     itself: check Apple's rules), an archive build; the public link on the
-     site once it exists. Theirs: the App Store Connect record, the relay's
-     server, and a word before the first upload.
+   - **PH14, TestFlight:** the app side is done (State). Left: the public
+     link on the site once it exists. Theirs, in App Store Connect: the
+     encryption and privacy answers (the privacy one is open,
+     TESTFLIGHT.md), and a short video for outside testers' review.
 
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check. Each item goes
@@ -833,6 +843,12 @@ launching it).
    the user's: the hands-on, Noon's own relay as the default (0.6.0 ships
    n0's public relays, the user's choice for now), PH14 (TestFlight, App
    Store) only at their word.
+   Then **the phone reliability sprint**
+   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
+   the user's request, December 21): the review of the iPhone app (21
+   findings, the main ones reproduced; `build/PhoneReview/`) and the plan.
+   Nothing built. PH16 starts once PH15 (the terminal's size, another task)
+   and `phone/testflight` are on `main`.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -930,6 +946,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
   slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
+- **The phone reliability sprint, the plan's go-ahead**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): whether to
+  start, and before PH23 the default relay for everyone (recommended: Noon's
+  own, with n0's as the spare). Recommended: Stage 1 before outside testers.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,
