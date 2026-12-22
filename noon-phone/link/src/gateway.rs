@@ -932,8 +932,11 @@ mod tests {
         let parse = |a: &[&str]| Options::parse(a.iter().map(|s| s.to_string())).unwrap();
         let one = ["--data", "/x", "--relay", "https://a.example/"];
         let two = [&one[..], &["--relay", "https://b.example/"]].concat();
-        let names =
-            |o: Options| -> Vec<String> { o.relays.iter().map(|r| r.to_string()).collect() };
+        let names = |o: Options| {
+            let dialled: Vec<String> = o.relays.iter().map(|r| r.to_string()).collect();
+            assert_eq!(o.names, dialled, "what `ready` says of them");
+            dialled
+        };
         let env = |name: &str| match name {
             "NOON_RELAY_TOKEN" => Some("t0k".to_string()),
             _ => None,

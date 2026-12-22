@@ -16,8 +16,8 @@ pub struct Options {
     /// home relay an endpoint, so each has an endpoint of its own, all with the Mac's key;
     /// a phone names one of them when it dials.
     pub relays: Vec<Relay>,
-    /// What the app calls each of them, as `ready` says it back: it may spell an address
-    /// otherwise than iroh does.
+    /// What the app calls each of them, token and all, as `ready` says it back: it may
+    /// spell an address otherwise than iroh does.
     pub names: Vec<String>,
     /// Tests: the only root trusted for the relay's TLS.
     pub relay_root: Option<PathBuf>,
@@ -76,6 +76,9 @@ impl Options {
         for (n, relay) in self.relays.iter_mut().enumerate() {
             if let Some(token) = token(&token_env(n)) {
                 *relay = relay.clone().with_token(&token)?;
+                let name = &mut self.names[n];
+                name.truncate(name.find('?').unwrap_or(name.len()));
+                name.push_str(&format!("?token={token}"));
             }
         }
         Ok(self)
