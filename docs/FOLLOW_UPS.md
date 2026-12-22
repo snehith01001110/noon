@@ -12,6 +12,11 @@ map tickets.
 - `test_mcp.py`'s killed-servers case failed once beside builds (December 22: a file
   came or went in the data folder) and passed 17 times after, alone and under load. It
   now names the files; the next failure says which.
+- From MG12b's review (December 22), minors: when an automatic freeing is refused
+  between its record and its first removal (Git moved just then, the database busy), the
+  cleanup stays "requested" and its task can't resume until the cleanup is retried; only
+  a freeing called off takes its record back. A task's copy of another project at that
+  project's limit still fails instead of making room.
 - From MG10's review (December 22), a minor: a prompt the user types that begins with
   Claude Code's own message tag and a running task's process id is recorded as a message.
 - From MG8's review (December 22), older than it: Changes' own `git diff` refreshes the

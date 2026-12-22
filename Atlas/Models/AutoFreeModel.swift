@@ -10,7 +10,8 @@ import Foundation
 /// the unsaved list is sent again to every new connection (a restarted runtime or
 /// helper starts with none and frees nothing until it hears from the app).
 @MainActor final class AutoFreeModel: ObservableObject {
-    @Published private(set) var statuses: [String: AutoFreeStatus] = [:]
+    @Published private(set) var statuses: [String: AutoFreeStatus]
+    init(statuses: [String: AutoFreeStatus] = [:]) { self.statuses = statuses }
     @Published private(set) var chosenDays: Int? = UserDefaults.standard.object(forKey: AutoFreeModel.daysKey) as? Int
     static let daysKey = "noon.autoFree.days"
     private var timer: Timer?
@@ -22,9 +23,34 @@ import Foundation
 
     var finishedBytes: UInt64 { statuses.values.reduce(0) { $0 + $1.finishedBytes } }
     var canFree: Int { statuses.values.reduce(0) { $0 + $1.canFree } }
-    /// The user's setting (nil until chosen); a computer's own value until the app holds one.
-    var days: Int? { chosenDays ?? statuses.values.compactMap(\.days).max() }
+    /// The user's setting (nil until chosen); this Mac's own value until the app holds
+    /// one. Never a host's: another Mac may have set it, and it doesn't hold here.
+    var days: Int? { chosenDays ?? statuses[""]?.days }
     var chosen: Bool { days != nil }
+    /// What holds now: the user's days, else the default (MG12b; this Mac's runtime has
+    /// it, also before it answers).
+    var daysNow: Int { days ?? statuses[""]?.defaultDays ?? 3 }
+    /// MG12b: what Noon does until the user chooses is shown before the first workspace
+    /// can go; nothing is freed until every computer heard that it was.
+    static let toldKey = "noon.autoFree.told"
+    var mustTell: Bool { !chosen && canFree > 0 && statuses.values.contains { $0.defaultDays != nil } }
+    func noticeShown(_ connections: [RuntimeConnection]) {
+        guard !UserDefaults.standard.bool(forKey: Self.toldKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.toldKey)
+        refresh(connections)
+    }
+    /// The workspaces that lately made room for a starting task, newest first.
+    func madeRoom(now: Date = Date()) -> [AutoFreeStatus.Freed] {
+        freed.filter { $0.forTask != nil && now.timeIntervalSince1970 * 1000 - Double($0.at) < 10 * 60 * 1000 }
+    }
+    private var makingRoom = false
+    /// After a snapshot: a task that waited for room no longer does, so what was freed
+    /// for it is asked at once.
+    func starting(_ starting: [String: String], connections: [RuntimeConnection]) {
+        let now = starting.values.contains("room")
+        if makingRoom, !now { refresh(connections) }
+        makingRoom = now
+    }
     var freed: [AutoFreeStatus.Freed] { statuses.values.flatMap(\.freed).sorted { $0.at > $1.at } }
 
     /// Reads every connected computer's status now and each minute.
@@ -67,6 +93,7 @@ import Foundation
             Task {
                 guard var status = try? await client.autoFreeStatus() else { return }
                 if let chosen, status.days != chosen, let applied = try? await client.setAutoFree(days: chosen) { status = applied }
+                if status.told == false, UserDefaults.standard.bool(forKey: Self.toldKey), let told = try? await client.autoFreeTold() { status = told }
                 if statuses[key] != status { statuses[key] = status }
                 sendUnsaved(connection)
             }

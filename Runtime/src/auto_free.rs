@@ -4,7 +4,9 @@
 //! doesn't need, checked on the commit's fresh admission before anything is removed:
 //!
 //! 1. the agent has ended, and the task was merged (or first seen merged) at least
-//!    the setting's days ago (1, 3 or 7; never by default until the user chooses);
+//!    the setting's days ago (1, 3 or 7; 3 until the user chooses, from a day after the
+//!    app told them so, MG12b; at the worktree limit a starting task doesn't wait for
+//!    those three);
 //!    Noon never stops an agent to free its workspace;
 //! 2. merged by ancestry (the cleanup's own proof; its branch is deleted only then);
 //! 3. the files Git ignores in it are only: what the project's setup brought along,
@@ -66,6 +68,9 @@ pub struct Freed {
     pub project_id: String,
     pub bytes: Option<u64>,
     pub at: i64,
+    /// MG12b: the task it made room for, at the worktree limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_task: Option<String>,
 }
 
 /// Rule 3, on a cleanup preview of `workspace`: nil when every ignored entry is one

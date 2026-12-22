@@ -50,8 +50,9 @@ impl Server {
         snapshot["queued"] = json!(queued);
         // PL1: what each starting task is doing (`checkout`, `copies`, `agent`).
         let (runners, copies) = (&self.runners, &self.copies);
+        let rooms = &self.auto_free.rooms;
         self.start_times
-            .retain(|id| runners.contains_key(id) || copies.is_pending(id));
+            .retain(|id| runners.contains_key(id) || copies.is_pending(id) || rooms.holds(id));
         snapshot["starting"] = self.start_times.starting();
         // PL3: tasks whose setup failed, waiting for Run Again or Start the Agent Anyway.
         snapshot["setup"] = self.start_times.setups();

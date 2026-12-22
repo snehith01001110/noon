@@ -71,6 +71,8 @@ impl Phase {
 /// What a preparing task is doing, as the snapshot's `starting` says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Doing {
+    /// MG12b: at the worktree limit, a merged workspace is being freed for it.
+    Room,
     /// Its workspace: waiting for the project's lock, then checking out.
     Checkout,
     /// Its copies of other projects.
@@ -84,6 +86,7 @@ pub(crate) enum Doing {
 impl Doing {
     fn name(self) -> &'static str {
         match self {
+            Doing::Room => "room",
             Doing::Checkout => "checkout",
             Doing::Copies => "copies",
             Doing::Setup => "setup",

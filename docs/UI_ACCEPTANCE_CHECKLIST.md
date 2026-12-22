@@ -614,7 +614,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   page.
 - [ ] **Merged workspaces freed by themselves (PL13, pending):** with a merged
   task, the sidebar's foot shows the finished workspaces' size and "can be
-  freed", and once, the Turn On / Not Now card; Settings → Workspaces offers
+  freed", and until you choose, a card saying they go after 3 days, with Never Free
+  and OK (MG12b); at 20 workspaces a new task says "Freeing a merged workspace first",
+  starts, and the foot names the one freed; with Never or days chosen it fails instead,
+  naming those that can go; Settings → Workspaces offers
   Never, 1, 3 or 7 days; after the days (or with the clock moved in a test
   build) the workspace goes and Workspace Cleanup lists it under "Freed
   automatically"; a workspace with an unknown ignored file, an unsaved file in

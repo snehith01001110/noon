@@ -20,6 +20,7 @@ impl Server {
             + self.inspections.len()
             + self.reconciling.len()
             + self.setups.running()
+            + self.auto_free.rooms.waiting()
     }
 
     /// `shutdown {"if_idle": true}` while something runs: the reply that
