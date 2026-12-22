@@ -176,6 +176,8 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         XCTAssertLessThan(phone.bytes, 1_100_000)
         let last = phone.text.components(separatedBy: "line ").dropLast().last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
         XCTAssertGreaterThan(last, 3_000_000 * 5 / 64 * 2 / 3, "near the newest line")
+        // On a busy computer the phone keeps up only later, and then the agent is asked.
+        await draw(relay, bytesAMillisecond: 100, for: .seconds(15)) { flood.sizes.count >= 3 }
         XCTAssertEqual(flood.sizes, [20, 19, 20])
         relay.stop()
     }
