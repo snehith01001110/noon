@@ -7,12 +7,11 @@ a line, under State; `git log` is the history. Every session loads this whole
 file, so State keeps only the latest few entries: when you add one, remove the
 oldest that are finished, after checking that their commits hold the detail and
 moving anything still open to Next, Waiting on the user or Known limits. The
-finished sprint and
-ticket files and HISTORY.md (finished tickets with their checks and reviews
-until November 9) were removed on November 20, 2026; they are in Git, as
-`git show b53c49ae:docs/<name>.md` (AC_SPRINT, ACROSS_PROJECTS_SPRINT,
-FOLDERS_SPEED_SPRINT, HISTORY, LAUNCH_SPRINT, MAP_ZOOM_SPRINT, SSH_SPRINT,
-TERMINAL_SPRINT, TICKETS).
+Finished
+sprint files are removed and stay in Git: `git show b53c49ae:docs/<name>.md`
+(AC, ACROSS_PROJECTS, FOLDERS_SPEED, LAUNCH, MAP_ZOOM, SSH and TERMINAL sprints,
+HISTORY, TICKETS) and `git show 64f278da:docs/<name>.md` (BLOG, MANAGED_AGENTS,
+OPEN_SOURCE, OUTSIDE_GIT, PHONE_ANYWHERE and PHONE_RELIABILITY sprints).
 
 ## Release scope (settled with the user)
 
@@ -32,7 +31,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
 | Prompts and transcripts | Today Noon reads neither, so a task row shows no generated title or last message. The user's decision, November 14: Noon reads the title an agent gives its conversation (PL6), and the promise never to read prompts or transcripts is withdrawn from the docs and the site when PL6 lands; nothing else of them is read. |
 | After a task | A local merge today. The user's decision, November 14: also a pushed branch with a readable name and its pull request opened in the browser (PL12). |
-| Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
+| Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
 ## State (December 22, 2026)
@@ -56,11 +55,10 @@ below pass. No readiness percentage or date.
   release has gone through either yet.
 - **Noon for iPhone (PH15–PH24;** `8f0d1313`…`0699900c`): one terminal size for
   both screens (PH15), and the
-  [reliability sprint](PHONE_RELIABILITY_SPRINT.md) (PH16–PH24): versions needn't
+  reliability sprint (PH16–PH24): versions needn't
   match, a pairing is never lost, slow and changing networks, two relays, an
   hour-long soak. Scrolling and hiding the keyboard are fixed (`b412309f`).
-- **The managed agents sprint (MG1–MG13;**
-  [MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md)): what Noon tells agents
+- **The managed agents sprint (MG1–MG13):** what Noon tells agents
   is heard and true; commits made around Noon, another task's diff and prompt,
   and agents' messages are told; an overloaded computer is said.
 - **Also:** a pull request merged on GitHub shows by itself (`a9f97716`); six
@@ -124,18 +122,16 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
    and ST8 beside it; ST3–ST7 and ST11 are kept or cut by ST1's numbers. ST0 is
    the user's (Waiting on the user).
 2. **MG13**, the managed agents sprint's "after": measure an ordinary session of
-   five or more tasks on this build ([Opus 5.5 or 5.6, high+]; waits for the
+   five or more tasks on this build (`scripts/measure_managed_agents.py`) ([Opus 5.5 or 5.6, high+]; waits for the
    user's session).
 3. **PA9 and PA10, the paid measurements**
    ([PARALLEL_SPRINT.md](PARALLEL_SPRINT.md)), at the user's word.
 4. **TP8** of the terminal sprint waits for the user's Release performance
    report.
-5. **Later blog posts** only at the user's word
-   ([BLOG_SPRINT.md](BLOG_SPRINT.md), "Later posts"; copy
+5. **Later blog posts** only at the user's word (candidates:
+   `git show 64f278da:docs/BLOG_SPRINT.md`, "Later posts"; copy
    `tools/post-template.html` in the site's repository).
-6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first. The outside Git sprint's
-   "Left out" list ([OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)) holds what
-   comes after it if wanted.
+6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 Each item goes as AGENTS.md says: its own workspace, checks, one fresh review,
 the worktable in the last commit, then `scripts/land.sh`.

@@ -4,7 +4,7 @@ Noon for iPhone shows the tasks Noon has open on your Mac. Open one to watch
 its terminal live and type to its agent, from any network. It's the user's
 request of December 17, 2026 (PH1–PH5); since PH9 it needs nothing else
 installed on either device: no Tailscale, no Remote Login, no port forwarding,
-no account (the [phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md), the user's
+no account (the phone anywhere sprint, the user's
 request of December 18).
 
 It isn't on the App Store or TestFlight yet. Build it from
@@ -52,7 +52,7 @@ iPhone ──NoonLink (iroh: direct, or through a relay)────> noon-phone
 
 ## The gateway (PH7; the app runs it since PH8)
 
-The [phone anywhere sprint](PHONE_ANYWHERE_SPRINT.md) replaces sshd and the
+The phone anywhere sprint replaces sshd and the
 forced command with `noon-phone-gateway` (`noon-phone/link/src/gateway.rs`).
 It's embedded beside `atlas-runtime` by the "Build and embed phone gateway"
 phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// PA4 (PARALLEL_SPRINT.md): what New Task says about the project's running
+/// PA4: what New Task says about the project's running
 /// tasks, so the person can split the work before it collides: who is working
 /// where (facts only, nothing guessed from the instruction's words), the
 /// systems chosen for the new task that a running task is changing, and the

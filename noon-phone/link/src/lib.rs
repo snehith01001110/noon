@@ -1,4 +1,4 @@
-//! NoonLink: how Noon for iPhone reaches the Mac (docs/PHONE_ANYWHERE_SPRINT.md).
+//! NoonLink: how Noon for iPhone reaches the Mac (docs/PHONE.md).
 //!
 //! One QUIC connection over iroh, dialled by the Mac's public key. It goes
 //! direct when the two networks allow it, and through a relay otherwise. Both

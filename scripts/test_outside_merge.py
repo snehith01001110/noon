@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OG1 (OUTSIDE_GIT_SPRINT.md): a task merged into its project's branch outside
+"""OG1: a task merged into its project's branch outside
 Noon (`git merge --ff-only atlas/<id>` in the project's own folder, as agents
 land their work by hand) is merged for Noon. Real runtime, real Git, stand-in
 tasks (`test_parallel_scenario`'s).

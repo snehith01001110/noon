@@ -381,8 +381,8 @@ public struct PhoneRelays: Codable, Equatable, Sendable {
     }
 }
 
-/// PH8: what a version-3 QR code carries (docs/PHONE_ANYWHERE_SPRINT.md, "Pairing,
-/// version 3"). No private key: the phone makes its own when it scans, dials the Mac by
+/// PH8: what a version-3 QR code carries (docs/PHONE.md,
+/// "Pairing"). No private key: the phone makes its own when it scans, dials the Mac by
 /// its endpoint ID and presents `secret` first; the Mac's gateway spends it once.
 public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     public static let version = 3

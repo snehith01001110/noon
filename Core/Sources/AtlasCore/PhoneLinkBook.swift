@@ -1,7 +1,7 @@
 import Foundation
 
 // PH8: the Mac's record of Noon for iPhone's pairings over iroh
-// (docs/PHONE_ANYWHERE_SPRINT.md), kept in the data folder as `phones-v1.json` and
+// (docs/PHONE.md), kept in the data folder as `phones-v1.json` and
 // `phone-link-v1.json` (the relay). Plain state with no I/O but load and save, so its
 // rules are tested without the app.
 

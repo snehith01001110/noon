@@ -1,4 +1,4 @@
-//! OG1 (OUTSIDE_GIT_SPRINT.md): a task merged into its project's branch by anyone
+//! OG1: a task merged into its project's branch by anyone
 //! (`git merge --ff-only atlas/<id>` in a terminal, a merge commit, a pull that brings
 //! a merged pull request) is merged for Noon, not only a merge Noon made.
 //!

@@ -1,4 +1,4 @@
-//! PH6's measurement (docs/PHONE_ANYWHERE_SPRINT.md): a cold connect and
+//! PH6's measurement (docs/PHONE.md): a cold connect and
 //! 1-byte echoes between a "Mac" and a "phone" endpoint on this machine,
 //! through a local relay only, then with direct paths allowed.
 //!

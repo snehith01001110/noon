@@ -1,4 +1,4 @@
-//! OG3 (OUTSIDE_GIT_SPRINT.md): whether Git is rewriting a task's workspace now, so
+//! OG3: whether Git is rewriting a task's workspace now, so
 //! the files it writes there aren't journaled as the agent's edits. On November 20 an
 //! agent's own `git merge main` wrote three files, the watcher journaled them as its
 //! edits, and another task's brief said it "last edited" a file it never touched.

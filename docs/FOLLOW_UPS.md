@@ -229,10 +229,10 @@ map tickets.
   tiles a mark's tile-sized hit circle lands on a neighbouring tile (as the
   old capsules' dots did).
 
-- **From the blog's research (November 20):** the seven candidates were
-  checked against the code and a second reading of the papers and became
-  [PARALLEL_SPRINT.md](PARALLEL_SPRINT.md) (PA0–PA10, not started). What
-  wasn't ticketed, and why, is at its end ("Not ticketed, and why").
+- **From the blog's research (November 20):** the seven candidates became the
+  parallel agents sprint (PA0–PA8 built; PA9 and PA10 in
+  [PARALLEL_SPRINT.md](PARALLEL_SPRINT.md)). What wasn't ticketed, and why:
+  `git show 64f278da:docs/PARALLEL_SPRINT.md`, "Not ticketed, and why".
 
 - From the task-box fix's review (November 20): a task box or New Task
   sheet on a disconnected host's project is disabled with no reason given
@@ -863,3 +863,24 @@ changes) and ED1's editing follow-ups (in Git history:
   ports and file cards switch form without the 85 % rule; the group's title
   at 11 pt touches its top border by 1–2 pt at 30 % zoom; the full card has
   an unnamed accessibility action that does nothing.
+
+## Left out of the outside Git sprint (November 20)
+
+- **The branch moving without a task landing** (the user's commit, a pull
+  of others' work): the same news is worth telling, but a row needs a task
+  (`integrations.session_id`), so it needs its own record and its own
+  sentence. After OG1, with what OG1 measured.
+- **The journal's mix.** 48 % of its 4,096 records were `tool_started`
+  and `tool_finished` pairs, so three agents turn it over in about 2.6 h.
+  Folding a pair into one record changes the vocabulary an older runtime
+  and app must read (one unknown record fails a whole page), so it needs
+  its own design.
+- **The overlay's delay after a move of `main`:** 5–15 s from a task's
+  first change to its overlay, most of it relisting every followed task
+  (OG6 removes 26 of today's).
+- **Found on the way, each a line for FOLLOW_UPS.md when its file is next
+  touched:** `coordination/triggers.rs:155` lists `am`, which Trace2's
+  allowlist never reports; `scripts/check_failure_colours.py` globs
+  `Atlas/Views/*.swift` and misses `Views/Hosts`; `agents/tests.rs:1259`
+  seeds a watcher edit with the value `modified`, which `validate` would
+  refuse.

@@ -1,6 +1,6 @@
 import AppKit
 
-/// OG5 (OUTSIDE_GIT_SPRINT.md): a question asked in the middle of an operation (inside
+/// OG5: a question asked in the middle of an operation (inside
 /// `AtlasStore.perform`'s task, a SwiftUI `.task`, any async function) as a sheet on
 /// the window. `runModal()` there nests a run loop inside a main-queue job, and a
 /// main-queue job never drains the main queue again: every other main-queue block and

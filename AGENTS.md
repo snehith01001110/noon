@@ -127,6 +127,11 @@ and contact them only when needed.
   check not performed. Put long logs under `build/<Task>/`. Don't write
   per-ticket handoff documents; update the lasting docs (ARCHITECTURE,
   PROTOCOL, the provider contract, the checklist) when behavior changes.
+- **A finished sprint leaves no file** (the user's request, December 22):
+  the commit that closes a sprint's last ticket deletes its file in `docs/`,
+  after moving what's still open to the worktable or FOLLOW_UPS, and what
+  still holds to the lasting doc it belongs to. Code comments cite the lasting
+  doc or just the ticket, never a sprint file. Git keeps the old file.
 - **Git safety:**
   - Never force-push.
   - Never use a bare `git stash` or `git stash pop`: every worktree shares

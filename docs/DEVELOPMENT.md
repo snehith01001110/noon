@@ -315,7 +315,7 @@ memory on real repositories (see the [support matrix](MAP_SUPPORT_MATRIX.md)).
 
 `scripts/measure_map_coverage.py` (AM1) reports, for each repository in
 `scripts/map_corpus.json` at its pinned commit, how many files have a drawn
-home on the map (the support matrix's "Drawn homes"). It needs the release
+home on the map. It needs the release
 runtime (`cargo build --locked --release --manifest-path Runtime/Cargo.toml`).
 
 ```sh
