@@ -1116,6 +1116,13 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   open on both" row, with the phone app built from `main`. It reaches your
   installed Mac app and TestFlight only with a new release of each, on your
   word.
+- **Noon for iPhone 0.1.0 (2) is on the user's iPhone** (December 22, from
+  `f84ec6be`, a Release build signed for development, over TestFlight's build 1;
+  the Apple account now has Push Notifications and the `.card` and `.alerts` IDs).
+  Nothing is accepted yet. With the installed Mac app (0.6.0): still paired, scrolling,
+  hiding the keyboard. From Play (quit 0.6.0 first): alerts, the live card, one task on
+  both screens, Wi-Fi to cellular, Airplane Mode. Logs: `build/PhoneInstall/` of that
+  task's workspace.
 - **Noon for iPhone, hands-on (now possible):** build the app
   (`scripts/build-noon-link-xcframework.sh`, then PHONE.md's commands; it
   uses n0's public relays until you choose), pair from a Debug build's
