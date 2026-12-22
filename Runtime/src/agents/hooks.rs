@@ -14,10 +14,13 @@
 use super::facts::{Facts, Known};
 use super::text::{self, Touch};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+mod moments;
+pub use moments::*;
 
 /// The runtime's data folder, set by the supervisor for the agent.
 pub const DATA_ENV: &str = "ATLAS_DATA_DIR";
@@ -41,9 +44,14 @@ pub const REPEAT_MS: i64 = 10 * 60 * 1000;
 pub const FORGET_MS: i64 = 60 * 60 * 1000;
 /// A touch counts while it is this recent (the map's live window).
 pub const LIVE_MS: i64 = 5_000;
+/// MG1: at most this many notes given to subagents are remembered, the newest.
+pub const SUBAGENT_NOTES: usize = 128;
 /// Notes a call gives at most, and paths it looks at.
 pub const MAX_NOTES: usize = 2;
 const MAX_PATHS: usize = 8;
+
+/// MG1: the start of a subagent's keys in `Told::notes`.
+const SUBAGENT: &str = "agent:";
 
 /// When a hook speaks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,7 +148,9 @@ pub struct Told {
 impl Told {
     /// What both say: the newer `known` and brief, each path's newer note.
     fn merge(&mut self, other: Told) {
-        if other.known_at > self.known_at {
+        // MG1: a subagent's told list holds only its own notes.
+        let nothing = other.known_at == self.known_at && self.known == Known::default();
+        if other.known_at > self.known_at || nothing {
             self.known = other.known;
             self.known_at = other.known_at;
         }
@@ -168,9 +178,21 @@ pub struct Context {
     /// The folder of the task's events socket.
     pub folder: PathBuf,
     pub tools: bool,
+    /// MG1: the subagent whose hook this is; empty for the task's main agent.
+    pub caller: String,
 }
 
 impl Context {
+    /// MG1: what the keys of a subagent's notes in `told.json` start with, so they
+    /// don't silence the main agent's; empty for the main agent.
+    fn caller_prefix(&self) -> String {
+        if self.caller.is_empty() {
+            return String::new();
+        }
+        let id: String = self.caller.chars().take(128).collect();
+        format!("{SUBAGENT}{id}:")
+    }
+
     /// From the agent's environment; `None` when notes are off or the
     /// runtime didn't set it (an older runtime's task).
     pub fn from_env(session: &str, folder: &Path) -> Option<Context> {
@@ -193,6 +215,7 @@ impl Context {
             session: session.to_owned(),
             folder: folder.to_path_buf(),
             tools: read(TOOLS_ENV).as_deref() == Some("1"),
+            caller: String::new(),
         })
     }
 }
@@ -231,6 +254,12 @@ pub fn answer(
     started: Instant,
     now: i64,
 ) -> anyhow::Result<Option<Reply>> {
+    // MG1: a subagent's hook. News told to it wouldn't reach the task's main agent,
+    // and told once is told for good: it gets only the notes on its own files.
+    let subagent = !context.caller.is_empty();
+    if subagent && matches!(moment, Moment::Start | Moment::Prompt) {
+        return Ok(None);
+    }
     // The stores wait no longer than the time left.
     let left = DEADLINE
         .saturating_sub(started.elapsed())
@@ -317,7 +346,12 @@ pub fn answer(
         Moment::Read(paths) | Moment::Edit(paths) => {
             // PA2: urgent news first, then the files' notes.
             let before = told.merge_told.clone();
-            if let Some(text) = urgent(&facts, &mut told, now)? {
+            let news = if subagent {
+                None
+            } else {
+                urgent(&facts, &mut told, now)?
+            };
+            if let Some(text) = news {
                 advice.push(Advice {
                     kind: "delta",
                     path: None,
@@ -369,7 +403,7 @@ pub fn answer(
             path,
             workspace,
         } => {
-            let key = format!("original:{project}");
+            let key = format!("{}original:{project}", context.caller_prefix());
             if told.notes.get(&key).is_none_or(|n| now - n.at >= REPEAT_MS) {
                 let copies = crate::place::copies_from_env();
                 let own = project == context.project;
@@ -397,6 +431,15 @@ pub fn answer(
         }
     }
     late(started)?;
+    if subagent {
+        // Its own notes and nothing else: no mark of the main agent's is written.
+        let own = context.caller_prefix();
+        told.notes.retain(|key, _| key.starts_with(&own));
+        told = Told {
+            notes: told.notes,
+            ..Told::default()
+        };
+    }
     if advice.is_empty() {
         // Nothing to print: what is known now is kept at once.
         write_told(&context.folder, &mut told, now);
@@ -456,6 +499,19 @@ pub fn write_told(folder: &Path, told: &mut Told, now: i64) {
     }
     told.merge(read_told(folder));
     told.notes.retain(|_, n| now - n.at < FORGET_MS);
+    let mut theirs: Vec<(i64, String)> = told
+        .notes
+        .iter()
+        .filter(|(key, _)| key.starts_with(SUBAGENT))
+        .map(|(key, n)| (n.at, key.clone()))
+        .collect();
+    if theirs.len() > SUBAGENT_NOTES {
+        theirs.sort();
+        theirs.truncate(theirs.len() - SUBAGENT_NOTES);
+        for (_, key) in theirs {
+            told.notes.remove(&key);
+        }
+    }
     let Ok(bytes) = serde_json::to_vec(told) else {
         return;
     };
@@ -485,208 +541,6 @@ fn flock_within(file: &std::fs::File, wait: Duration) -> bool {
             return false;
         }
         std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
-/// A payload's path as a repository-relative path inside `workspace`, or
-/// `None` (outside it, or not a plain path). A relative path is taken
-/// against `cwd`. The file itself need not exist (a file about to be written).
-pub fn relative(workspace: &Path, cwd: Option<&Path>, path: &str) -> Option<String> {
-    if path.is_empty() || path.contains('\0') {
-        return None;
-    }
-    let path = Path::new(path);
-    let path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        cwd?.join(path)
-    };
-    let mut clean = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::RootDir => clean.push("/"),
-            Component::Normal(part) => clean.push(part),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !clean.pop() {
-                    return None;
-                }
-            }
-            Component::Prefix(_) => return None,
-        }
-    }
-    let root = workspace.canonicalize().ok()?;
-    // The deepest existing folder is resolved (macOS's /var and /tmp are links).
-    let mut existing = clean.clone();
-    let mut rest = Vec::new();
-    let resolved = loop {
-        if let Ok(found) = existing.canonicalize() {
-            break found;
-        }
-        rest.push(existing.file_name()?.to_owned());
-        if !existing.pop() {
-            return None;
-        }
-    };
-    let mut full = resolved;
-    for part in rest.into_iter().rev() {
-        full.push(part);
-    }
-    let inside = full.strip_prefix(&root).ok()?;
-    let text = inside.to_str()?;
-    (!text.is_empty()).then(|| text.to_owned())
-}
-
-/// The files a patch (Codex's `apply_patch` format) touches, from any string
-/// of a tool's input: `*** Update File:`, `*** Add File:`, `*** Delete File:`
-/// and `*** Move to:` lines, in order, each once.
-pub fn patch_paths(tool_input: &Value) -> Vec<String> {
-    const MARKS: [&str; 4] = [
-        "*** Update File: ",
-        "*** Add File: ",
-        "*** Delete File: ",
-        "*** Move to: ",
-    ];
-    fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
-        match value {
-            Value::String(s) => out.push(s),
-            Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
-            Value::Object(map) => map.values().for_each(|v| strings(v, out)),
-            _ => {}
-        }
-    }
-    let mut texts = Vec::new();
-    strings(tool_input, &mut texts);
-    let mut paths: Vec<String> = Vec::new();
-    for text in texts.into_iter().filter(|t| t.contains("*** Begin Patch")) {
-        for line in text.lines() {
-            if let Some(path) = MARKS.iter().find_map(|m| line.strip_prefix(m)) {
-                let path = path.trim().to_owned();
-                if !path.is_empty() && !paths.contains(&path) {
-                    paths.push(path);
-                }
-            }
-        }
-    }
-    paths
-}
-
-/// Claude Code's moment for a hook payload, the paths made relative to the
-/// task's `workspace`.
-pub fn claude_moment(value: &Value, workspace: &Path) -> Option<Moment> {
-    let cwd = value["cwd"].as_str().map(Path::new);
-    let tool = value["tool_name"].as_str().unwrap_or("");
-    let input = &value["tool_input"];
-    let paths = |keys: &[&str]| -> Vec<String> {
-        keys.iter()
-            .filter_map(|k| input[*k].as_str())
-            .filter_map(|p| relative(workspace, cwd, p))
-            .collect()
-    };
-    match value["hook_event_name"].as_str()? {
-        "SessionStart" => Some(Moment::Start),
-        "UserPromptSubmit" => Some(Moment::Prompt),
-        "PostToolUse" if matches!(tool, "Read" | "Grep" | "Glob") => {
-            Some(Moment::Read(paths(&["file_path", "path"])))
-        }
-        "PreToolUse" if matches!(tool, "Edit" | "Write" | "MultiEdit") => {
-            Some(Moment::Edit(paths(&["file_path"])))
-        }
-        "PreToolUse" if tool == "Bash" => shell_edit(input, workspace, cwd),
-        _ => None,
-    }
-}
-
-/// XP10: a moment with nothing of the task's own project is no moment.
-pub fn own(moment: Option<Moment>) -> Option<Moment> {
-    match moment {
-        Some(Moment::Read(paths) | Moment::Edit(paths)) if paths.is_empty() => None,
-        moment => moment,
-    }
-}
-
-/// XP10: Claude Code's moment for files in one of the task's copies: a file
-/// tool's read or search, or an edit about to happen (the first copy named),
-/// a shell command's included.
-pub fn claude_copy_moment(value: &Value, copies: &[crate::place::CopySpec]) -> Option<Moment> {
-    let cwd = value["cwd"].as_str().map(Path::new);
-    let tool = value["tool_name"].as_str().unwrap_or("");
-    let keys: &[&str] = match (value["hook_event_name"].as_str()?, tool) {
-        ("PostToolUse", "Read" | "Grep" | "Glob") => &["file_path", "path"],
-        ("PreToolUse", "Edit" | "Write" | "MultiEdit") => &["file_path"],
-        ("PreToolUse", "Bash") => return shell_copy_moment(&value["tool_input"], cwd, copies),
-        _ => return None,
-    };
-    let paths: Vec<&str> = keys
-        .iter()
-        .filter_map(|k| value["tool_input"][*k].as_str())
-        .collect();
-    in_copies(copies, cwd, &paths)
-}
-
-/// A shell command about to write files (AF1's forms) in one of the task's
-/// copies (XP11: Claude Code edited its copy with `sed -i`).
-pub fn shell_copy_moment(
-    input: &Value,
-    cwd: Option<&Path>,
-    copies: &[crate::place::CopySpec],
-) -> Option<Moment> {
-    let targets = crate::shell_writes::targets(input["command"].as_str()?, cwd);
-    let paths: Vec<&str> = targets.iter().filter_map(|p| p.to_str()).collect();
-    in_copies(copies, None, &paths)
-}
-
-/// The first copy any of `paths` is in, with those paths relative to it.
-pub fn in_copies(
-    copies: &[crate::place::CopySpec],
-    cwd: Option<&Path>,
-    paths: &[&str],
-) -> Option<Moment> {
-    copies.iter().find_map(|copy| {
-        let found: Vec<String> = paths
-            .iter()
-            .filter_map(|p| relative(Path::new(&copy.workspace), cwd, p))
-            .collect();
-        (!found.is_empty()).then(|| Moment::InCopy {
-            copy: copy.clone(),
-            paths: found,
-        })
-    })
-}
-
-/// AF1: a shell command that writes files (`sed -i`, a redirection, a
-/// here-document into a file) is an edit of those inside the workspace;
-/// `None` for one that writes none Atlas can name.
-fn shell_edit(input: &Value, workspace: &Path, cwd: Option<&Path>) -> Option<Moment> {
-    let command = input["command"].as_str()?;
-    let paths: Vec<String> = crate::shell_writes::targets(command, cwd)
-        .iter()
-        .filter_map(|p| relative(workspace, None, p.to_str()?))
-        .collect();
-    (!paths.is_empty()).then_some(Moment::Edit(paths))
-}
-
-/// Codex's moment for a raw hook payload (read before its command's 16 KiB
-/// rule): a patch, through its `apply_patch` tool or a shell command running
-/// `apply_patch`, is an edit of the files it names, as is a shell command
-/// that writes files (AF1).
-pub fn codex_moment(value: &Value, workspace: &Path) -> Option<Moment> {
-    let cwd = value["cwd"].as_str().map(Path::new);
-    match value["hook_event_name"].as_str()? {
-        "SessionStart" => Some(Moment::Start),
-        "UserPromptSubmit" => Some(Moment::Prompt),
-        "PreToolUse" => {
-            let paths: Vec<String> = patch_paths(&value["tool_input"])
-                .iter()
-                .filter_map(|p| relative(workspace, cwd, p))
-                .collect();
-            if paths.is_empty() {
-                shell_edit(&value["tool_input"], workspace, cwd)
-            } else {
-                Some(Moment::Edit(paths))
-            }
-        }
-        _ => None,
     }
 }
 
@@ -794,22 +648,34 @@ fn notes(
     // PA1: a file a merge changed after this copy was made, once per file
     // per merge (the task's own project only: a copy's merges are its own).
     let merges_here = prefix.is_empty();
+    // MG1: a subagent's notes are remembered under its own keys, a merge's too.
+    let caller = context.caller_prefix();
     for path in paths.iter().take(MAX_PATHS) {
         if advice.iter().filter(|a| a.kind == "note").count() >= MAX_NOTES {
             break;
         }
         late(started)?;
         let merged = if merges_here {
-            facts
-                .merges_of(path)?
-                .into_iter()
-                .rev()
-                .find(|m| !told.merge_told.contains(&format!("{}:{path}", m.request)))
+            facts.merges_of(path)?.into_iter().rev().find(|m| {
+                let key = format!("{}:{path}", m.request);
+                if caller.is_empty() {
+                    !told.merge_told.contains(&key)
+                } else {
+                    !told.notes.contains_key(&format!("{caller}{key}"))
+                }
+            })
         } else {
             None
         };
         if let Some(merged) = merged {
-            told.merge_told.insert(format!("{}:{path}", merged.request));
+            let key = format!("{}:{path}", merged.request);
+            if caller.is_empty() {
+                told.merge_told.insert(key);
+            } else {
+                let fact = String::new();
+                told.notes
+                    .insert(format!("{caller}{key}"), Noted { at: now, fact });
+            }
             advice.push(Advice {
                 kind: "note",
                 path: Some(path.clone()),
@@ -817,7 +683,7 @@ fn notes(
             });
             continue;
         }
-        let key = format!("{prefix}{path}");
+        let key = format!("{caller}{prefix}{path}");
         let file = facts.file(path)?;
         let mut touches: Vec<Touch> = file
             .changed_by

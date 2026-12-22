@@ -182,6 +182,7 @@ fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
         session: "me".into(),
         folder,
         tools: true,
+        caller: String::new(),
     };
     let p95 = |event: &str, moment: Moment| {
         let mut runs: Vec<std::time::Duration> = (0..40)
@@ -220,7 +221,7 @@ fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
 }
 
 /// A merge of `a` into main that changed `paths`, made while `me` ran.
-fn merge_row(db: &crate::database::Database, request: &str, paths: &[&str]) {
+pub(super) fn merge_row(db: &crate::database::Database, request: &str, paths: &[&str]) {
     use base64::Engine as _;
     let paths: Vec<(String, String)> = paths
         .iter()
@@ -240,7 +241,7 @@ fn merge_row(db: &crate::database::Database, request: &str, paths: &[&str]) {
     .unwrap();
 }
 
-fn said(reply: Option<hooks::Reply>) -> String {
+pub(super) fn said(reply: Option<hooks::Reply>) -> String {
     reply
         .map(|r| {
             r.advice
@@ -500,6 +501,7 @@ fn dependencies_are_told_two_a_prompt_and_none_is_lost() {
         session: "me".into(),
         folder,
         tools: true,
+        caller: String::new(),
     };
     let now = 1_000_000_000;
     let start = std::time::Instant::now;

@@ -14,6 +14,8 @@ pub mod text;
 pub mod tools;
 
 #[cfg(test)]
+mod callers_tests;
+#[cfg(test)]
 mod copies_tests;
 #[cfg(test)]
 mod merges_tests;

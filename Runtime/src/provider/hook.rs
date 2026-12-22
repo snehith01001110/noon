@@ -248,19 +248,23 @@ pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
             workspace: args[4].clone(),
         })
     });
-    Ok(moment.and_then(|moment| tell(&args[2], &args[3], event, moment)))
+    Ok(moment.and_then(|moment| tell(&args[2], &args[3], agent, event, moment)))
 }
 
 /// AC2: the agent's brief, delta or notes, to print as the hook's one line of
 /// output and record as one `advice` packet each. Nothing on any failure.
+/// `agent` is the subagent whose hook this is, empty for the main agent.
 fn tell(
     endpoint: &str,
     session: &str,
+    agent: &str,
     event: &str,
     moment: crate::agents::hooks::Moment,
 ) -> Option<Answer> {
     let folder = Path::new(endpoint).parent()?;
-    let context = crate::agents::hooks::Context::from_env(session, folder)?;
+    let mut context = crate::agents::hooks::Context::from_env(session, folder)?;
+    // MG1: a subagent's hook never uses up its task's news.
+    context.caller = agent.to_owned();
     let reply = crate::agents::hooks::reply(event, moment, &context)?;
     let packets = reply
         .advice

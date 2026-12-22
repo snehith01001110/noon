@@ -33,6 +33,19 @@ below pass. No readiness percentage or date.
 
 ## State (December 22, 2026)
 
+- **The managed agents sprint is under way**
+  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
+  user's word, December 22). Opus 5.6, high (the user's statement). On `main`:
+  - **MG1, news reaches the main agent** (`9456d815`, `36c753ad`): Claude
+    Code's hooks fire for subagents too, and a reviewer's read could take a
+    landing its task then never heard. A subagent now gets only the notes on
+    its own files. Checks exit 0: cargo test (`git_ops`' signal test failed
+    once under load and passes alone), clippy, fmt, two cases of
+    `test_outside_merge.py` (the new one fails without the change) and of
+    `test_agent_facts.py`, `test_parallel_scenario.py`, `verify.sh static`, a
+    private Debug build (`build/MG1/`). One fresh review: no blockers or
+    majors. Not checked: a real Claude Code subagent.
+
 - **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
   request and answers, December 21: "both", through their server; `708b7897`,
   repairs `d3dbe06a`, `31f2aa1e`): alerts when an agent finishes, needs you or
@@ -944,10 +957,9 @@ launching it).
    the user's (Waiting on the user).
 3. **The managed agents sprint**
    ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
-   user's request, December 22; [Opus 5.5 or 5.6, high+]): what a review of
-   five agents running at once found, so that Noon manages them better by
-   itself. Nothing built. MG1 is next: an agent's subagents take the news
-   meant for it. MG9, MG10 and MG12's default wait for the user.
+   user's request, December 22; [Opus 5.5 or 5.6, high+]): under way in task
+   `e7599d1d`; its Status table says what is done. Nothing in it waits for the
+   user.
 4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
@@ -1036,13 +1048,6 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
-- **The managed agents sprint, three answers**
-  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md); the rest can start
-  without them): may a task be told the first line of another's instruction
-  (MG9)? May Noon record and show that agents messaged each other, never the
-  text (MG10)? May it free merged, clean workspaces after 3 days, and at the
-  20-worktree limit, without being set to (MG12)? Recommended: yes to each;
-  the last two change decisions that hold.
 - **Scrolling and hiding the keyboard on the iPhone, acceptance:** build the
   phone app again (PHONE.md) and go through the checklist's "Scrolling" and
   "Hiding the keyboard" rows. Above all a Claude Code task that has run for
@@ -1068,12 +1073,15 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   you are in the sprint (iroh over a relay of our own, SSH retired, our
   own wrapper built from source, the relay's address in the QR code, no
   notifications while the app is closed).
-- **Notifications on the iPhone (PN1), four steps, yours:**
-  1. **An Apple push key** (developer.apple.com → Certificates, Identifiers &
-     Profiles → Keys; `deploy/push/README.md`, step 1). Keep the `.p8` file out
-     of the repository, with an offline copy.
-  2. **Your yes to install `noon-push` on the relay server** and open port
-     8443 there. Nothing was put on it yet.
+- **Notifications on the iPhone (PN1), what's left, yours:**
+  1. **A second Apple push key for Sandbox & Production.** The first (Key ID
+     8G8J8H57U2) is for Apple's test server only: Apple refuses it for TestFlight
+     and App Store builds (`BadEnvironmentKeyInToken`), so only an app
+     installed from Xcode gets notifications. Then it replaces `apns.p8` and the
+     Key ID on the server (`deploy/push/README.md`).
+  2. Done (your yes, December 22): `noon-push` runs on the relay server, port
+     8443 open (firewall rule `noon-push`); `/health` answers from outside, and
+     Apple accepted the key for its test server.
   3. **Your yes to a new TestFlight upload** (build 2): the app's ID gains Push
      Notifications and two extension IDs. Before it, the privacy answer about
      the push token (TESTFLIGHT.md) and a line on the privacy page.
