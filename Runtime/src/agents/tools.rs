@@ -26,9 +26,10 @@ pub const TOOLS: [Tool; 3] = [
     },
     Tool {
         name: "noon_file",
-        description: "One file: which other tasks changed or last touched it, when, the files near it they changed (imports both ways), and whether a merge is predicted to conflict on it. Call it before editing a file you did not create.",
+        description: "One file: which other tasks changed or last touched it, when, the files near it they changed (imports both ways), and whether a merge is predicted to conflict on it. Call it before editing a file you did not create. With diff, also what they changed in it.",
         input_schema: || {
-            json!({"type": "object", "properties": {"path": {"type": "string", "description": "Repository-relative"}},
+            json!({"type": "object", "properties": {"path": {"type": "string", "description": "Repository-relative"},
+                   "diff": {"type": "boolean", "description": "Also each task's patch, uncommitted edits included"}},
                    "required": ["path"], "additionalProperties": false})
         },
     },

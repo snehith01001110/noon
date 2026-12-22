@@ -82,6 +82,7 @@ import Foundation
             starting: session.state == .preparing ? TaskStartText.phrase(starting: agentBoard.starting[id], queued: agentBoard.queued.contains(id),
                                                                           provider: session.provider) : nil,
             git: TaskRowGit(merged ? nil : changes))
+        content.say(AgentMessageLines(task: id, messages: agentBoard.messages) { listedSession($0)?.headline })
         // PL10: Commit and Merge… while the agent isn't working and there is work to merge.
         content.canMerge = canOfferMergeFlow(session)
         // PL12.

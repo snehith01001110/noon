@@ -173,14 +173,33 @@ pub fn in_copies(
 
 /// AF1: a shell command that writes files (`sed -i`, a redirection, a
 /// here-document into a file) is an edit of those inside the workspace;
-/// `None` for one that writes none Atlas can name.
+/// `None` for one that writes none Atlas can name (`shell_command`).
 fn shell_edit(input: &Value, workspace: &Path, cwd: Option<&Path>) -> Option<Moment> {
     let command = input["command"].as_str()?;
     let paths: Vec<String> = crate::shell_writes::targets(command, cwd)
         .iter()
         .filter_map(|p| relative(workspace, None, p.to_str()?))
         .collect();
-    (!paths.is_empty()).then_some(Moment::Edit(paths))
+    let names = crate::agents::contested::names(command, cwd, workspace);
+    (!paths.is_empty()).then_some(Moment::Command {
+        writes: paths,
+        names,
+    })
+}
+
+/// MG6: a shell command about to run that writes nothing Noon can name, for the files
+/// its text names; asked last, after a copy's and another project's files.
+pub fn shell_command(value: &Value, workspace: &Path) -> Option<Moment> {
+    if value["hook_event_name"] != "PreToolUse" || value["tool_name"] != "Bash" {
+        return None;
+    }
+    let command = value["tool_input"]["command"].as_str()?;
+    let cwd = value["cwd"].as_str().map(Path::new);
+    let names = crate::agents::contested::names(command, cwd, workspace);
+    (!names.is_empty()).then_some(Moment::Command {
+        writes: Vec::new(),
+        names,
+    })
 }
 
 /// Codex's moment for a raw hook payload (read before its command's 16 KiB

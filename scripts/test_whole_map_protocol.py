@@ -29,7 +29,14 @@ class WholeMapProtocolTests(unittest.TestCase):
             if value:
                 return value
             time.sleep(.1)
-        self.fail(f'timed out waiting for {message}')
+        # Slow and failed look alike from here, so the message says where Noon was.
+        try:
+            job = self.client.call('project.architecture.read', {'id': self.project})['job']
+            base = self.client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(self.project)
+            state = f'; the map: {json.dumps(job)}; the base: {json.dumps(base)}'
+        except Exception as problem:
+            state = f'; its state can\'t be read: {problem}'
+        self.fail(f'timed out waiting for {message}{state[:2000]}')
 
     def mapped(self):
         """A map, then its code graph base."""
@@ -240,6 +247,7 @@ class WholeMapProtocolTests(unittest.TestCase):
         self.assertTrue(all(0 <= s < len(files) and 0 <= t < len(files) for s, t, _, _ in reply['edges']))
         print(f'\nedges of one owner of {count} files ({3 * count} imports): {took:.2f}s', file=sys.stderr)
 
+    @runtime.left_to_the_mac("mapping 100,000 files has a 120 s limit of Noon's own")
     def test_a_large_repository_pages_under_six_mib(self):
         count = int(os.environ.get('WHOLE_MAP_SCALE', '100000'))
         self.client.call('project.remove', {'id': self.project})

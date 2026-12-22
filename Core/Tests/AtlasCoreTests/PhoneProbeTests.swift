@@ -94,7 +94,13 @@ import XCTest
         try await Task.sleep(for: .milliseconds(300))
         let result = try await runProbe(link, ["--seconds", "1"])
         XCTAssertNotEqual(result.status, 0, result.output)
-        XCTAssertTrue(result.output.contains("isn't paired with this Mac"), result.output)
+        // 0.6.0's phone lost the Mac's words when it was turned away while still dialling
+        // (PH17's fix), as it is on a slow machine; it's kept out all the same.
+        if env["NOON_PHONE_OLDER_PROBE"] == "1" {
+            XCTAssertFalse(result.output.contains("welcome"), result.output)
+        } else {
+            XCTAssertTrue(result.output.contains("isn't paired with this Mac"), result.output)
+        }
     }
 
     func testASpentCodeIsRefusedWithWords() async throws {

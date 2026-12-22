@@ -39,6 +39,10 @@ import SwiftUI
     /// N10: each task's work in another checkout of its repository, which the map
     /// can't place.
     var outside: [String: SessionOutside] = [:]
+    /// MG10: which tasks' agents messaged each other, the newest first.
+    var messages: [AgentMessages] = []
+    /// MG11: the computers with more work than they can do, for the status bar.
+    var loads: [ComputerLoad] = []
 }
 
 @MainActor

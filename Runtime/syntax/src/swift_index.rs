@@ -13,7 +13,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 pub const SETTINGS: &str =
     "swift-grammar-0.7.3/explicit-type-v4/static-spm-pbx-v3/semantic-import-v2/1MiB-32MiB-50000/3s-100ms/nodes-200000";
@@ -453,12 +453,7 @@ fn parse(
             ControlFlow::Continue(())
         }
     };
-    let mut input = |offset: usize, _: tree_sitter::Point| &source[offset..];
-    let Some(tree) = parser.parse_with_options(
-        &mut input,
-        None,
-        Some(ParseOptions::new().progress_callback(&mut cancel)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, source, &mut cancel) else {
         p.unsafe_scope = true;
         p.diagnostic("swift_time_budget");
         return Ok(p);

@@ -38,7 +38,8 @@ and 15 is still pending. Intel support is deferred.
   - the terminal output it stores;
   - the title an agent gives its conversation.
 
-  Nothing else of an agent's prompts or conversation is read. A task shows
+  Nothing else of an agent's prompts or conversation is read, but for whether a
+  prompt is another session's message and which one sent it. A task shows
   Working, Running in background, Needs input, Needs approval or Response
   finished, plus the files its agent reads and edits. Without hooks, a task
   shows only its process status: Noon never guesses from screen text.

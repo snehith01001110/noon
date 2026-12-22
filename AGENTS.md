@@ -26,6 +26,9 @@ and contact them only when needed.
   probes in disposable repositories with private app data, updating the
   worktable and docs, committing finished work on a task branch, merging it
   into local `main` after its review passes, and moving on to the next item.
+- **Commit as you go** (the user's instruction, December 22): commit on the
+  task branch after each working step, not once at the end. Stage files by
+  name, so an edit you didn't make isn't swept in.
 - **Push as you go** (the user's instruction, November 4): push `main` to
   `origin` after each merge (`scripts/land.sh` does), and task branches
   while they're in review.
@@ -35,11 +38,21 @@ and contact them only when needed.
   product or scope decision (for example accepting a finding instead of fixing
   it), something that needs credentials or a human, or a step outside these
   rules.
+- **Confirm the version before a release starts** (the user's rule,
+  December 22): if the user named it ("ship 0.6.1"), use it with the next
+  build number and say so. If they only said "release", propose "X.Y.Z
+  (build N)" and wait for a yes. Approving the release on GitHub is a
+  separate, later step.
 - **Always needs the user's explicit instruction:** any release (a
   candidate, notarization uploads, an appcast, a GitHub release), pushing to
   other remotes (the tap, the site), publishing, launching or relaunching the production
   app or `build/Current`, stopping or interrupting a user session, and any
   operation in a real user repository.
+- **Never approve a release** (December 21): the Approve button on a Release run's
+  page is the user's own click. Agents hold the user's GitHub credentials, so never
+  approve or reject one through the API, or change the `release` environment's
+  reviewer. Starting `scripts/release/pipeline.py` (the Mac app) or `iphone.py` (the
+  iPhone app) needs the user's word for that release; `--rehearsal` doesn't.
 - **Never approve, merge or land a contributor's work** (the user's rule,
   November 16): agents act with the user's GitHub credentials, so their
   approval or their push would count as the user's and skip `main`'s
@@ -114,6 +127,15 @@ and contact them only when needed.
   check not performed. Put long logs under `build/<Task>/`. Don't write
   per-ticket handoff documents; update the lasting docs (ARCHITECTURE,
   PROTOCOL, the provider contract, the checklist) when behavior changes.
+- **Git safety:**
+  - Never force-push.
+  - Never use a bare `git stash` or `git stash pop`: every worktree shares
+    one stash, so you could pop another session's work. Commit instead.
+  - When an earlier branch in a stack was rewritten, rebase the later one
+    with `git rebase --onto <new parent> <old parent tip>`.
+  - Resolve conflicts file by file and check that no markers remain. Never
+    script `git add -A` with `git rebase --continue`: it has committed
+    conflict markers (November 16).
 - **The worktable last** (OG4; parallel tasks always conflicted there):
   edit `docs/WORKTABLE.md` only in a task's last commit, made after it took
   `main` (`git merge main`) and immediately before `scripts/land.sh`; its

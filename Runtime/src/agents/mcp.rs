@@ -207,6 +207,8 @@ enum Ask {
     File {
         path: String,
         copy: Option<(String, String)>,
+        /// MG8: each task's change to it too.
+        diff: bool,
     },
     Find {
         query: String,
@@ -243,13 +245,21 @@ fn parse(name: &str, arguments: &Value) -> std::result::Result<Ask, String> {
             }
             Ok(Ask::Status { full })
         }
-        "noon_file" => match arguments.get("path").and_then(Value::as_str) {
-            Some(path) if known(&["path"]) && !path.trim().is_empty() => Ok(Ask::File {
-                path: path.trim().trim_start_matches("./").to_owned(),
-                copy: None,
-            }),
-            _ => Err("noon_file takes {\"path\": \"<repository-relative path>\"}".into()),
-        },
+        "noon_file" => {
+            let diff = arguments.get("diff").map_or(Some(false), Value::as_bool);
+            match (arguments.get("path").and_then(Value::as_str), diff) {
+                (Some(path), Some(diff))
+                    if known(&["path", "diff"]) && !path.trim().is_empty() =>
+                {
+                    Ok(Ask::File {
+                        path: path.trim().trim_start_matches("./").to_owned(),
+                        copy: None,
+                        diff,
+                    })
+                }
+                _ => Err("noon_file takes {\"path\": \"<repository-relative path>\", \"diff\": true | false (optional)}".into()),
+            }
+        }
         "noon_find" => {
             let form = "noon_find takes {\"query\": \"<name or path fragment>\", \"limit\": 1–50 (optional, 10)}";
             let query = arguments
@@ -307,9 +317,13 @@ fn call(server: &Server, params: &Value) -> Value {
     // AC3 review: Claude's tools use absolute paths; one in the task's
     // workspace is asked about as its repository path (never a false
     // all-clear for the raw string), one outside it is refused.
-    if let Ok(Ask::File { path, .. }) = &parsed {
+    if let Ok(Ask::File { path, diff, .. }) = &parsed {
         parsed = match repository_path(server, path) {
-            Some((path, copy)) => Ok(Ask::File { path, copy }),
+            Some((path, copy)) => Ok(Ask::File {
+                path,
+                copy,
+                diff: *diff,
+            }),
             None => Err("noon_file takes a path inside your workspace: {\"path\": \"<repository-relative path>\"}".into()),
         };
     }
@@ -364,21 +378,12 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             let own = facts.own()?;
             let others = facts.others()?;
             let shared = facts.shared()?;
-            let mut answer = text::status(&own, &others, &shared, full, now);
-            // PA1: the merges this task's copy predates, each one line.
-            let limit = if full {
-                text::STATUS_FULL
-            } else {
-                text::STATUS_CONCISE
-            };
-            for line in text::merged_status(&facts.merges(&Default::default())?, now) {
-                let line = text::one(&line);
-                if answer.chars().count() + 2 + line.chars().count() > limit {
-                    break;
-                }
-                answer.push_str("\n\n");
-                answer.push_str(&line);
-            }
+            // MG11: an overloaded computer; PA1: the merges this task's copy predates,
+            // each one line.
+            let load = crate::machine_load::Load::read().and_then(|l| l.told());
+            let merged = text::merged_status(&facts.merges(&Default::default())?, now);
+            let mut answer =
+                text::status(&own, &others, &shared, load.as_deref(), &merged, full, now);
             // XP10: then each copy's project, briefly (its other tasks), naming
             // at most 8 tasks in all; past that, a count.
             let mut named = others
@@ -444,8 +449,13 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             }
             answer
         }
-        Ask::File { path, copy: None } => {
-            let mut answer = text::file(&facts.file(&path)?, now);
+        Ask::File {
+            path,
+            copy: None,
+            diff,
+        } => {
+            let file = facts.file(&path)?;
+            let mut answer = text::file(&file, now);
             // PA1: a merge that changed this file after the copy was made.
             if let Some(merged) = facts.merges_of(&path)?.last() {
                 let note = text::one(&text::merge_note(merged, &path, now));
@@ -460,17 +470,41 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
                 }
                 answer = format!("{note}\n\n{answer}");
             }
+            if diff {
+                answer = with_patches(answer, &facts, &file, started)?;
+            }
             answer
         }
         Ask::File {
             path,
             copy: Some((project, session)),
-        } => text::file(
-            &Facts::open_waiting(&server.data, &project, &session, READ_WAIT)?.file(&path)?,
-            now,
-        ),
+            diff,
+        } => {
+            let facts = Facts::open_waiting(&server.data, &project, &session, READ_WAIT)?;
+            let file = facts.file(&path)?;
+            let answer = text::file(&file, now);
+            if diff {
+                with_patches(answer, &facts, &file, started)?
+            } else {
+                answer
+            }
+        }
         Ask::Find { query, limit } => text::find(&facts.find(&query, limit)?, limit, now),
     })
+}
+
+/// MG8: the answer, then what each task changed in the file, read until just before
+/// the call's deadline.
+fn with_patches(
+    answer: String,
+    facts: &Facts,
+    file: &super::facts::FileFacts,
+    started: std::time::Instant,
+) -> Result<String> {
+    let deadline = started + CALL_DEADLINE - Duration::from_millis(250);
+    let (patches, left) = facts.patches(file, deadline)?;
+    let patches = text::patches(&file.path, &patches, left);
+    Ok(format!("{answer}\n\n{patches}"))
 }
 
 /// One `asked` packet to the task's events socket, in its agent's format;

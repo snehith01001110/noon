@@ -1,0 +1,95 @@
+name: Release iPhone
+# One page for an iPhone app release, as release.yml is for the Mac app: the tests on
+# GitHub's runners, the archive on the release Mac, the maintainer's Approve, the upload to
+# TestFlight. Started by scripts/release/iphone.py on that Mac; the jobs named "Mac" only
+# wait for its reports, and no signing key is here. See docs/RELEASE_PACKAGING.md.
+run-name: ${{ inputs.rehearsal && 'Rehearsal' || 'Release' }} iPhone ${{ inputs.version }} (${{ inputs.build }})
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as 0.1.0
+        required: true
+      build:
+        description: The build number
+        required: true
+      rehearsal:
+        description: Go through every stage and upload nothing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  statuses: read
+jobs:
+  tests:
+    name: Tests · ${{ matrix.title }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: app, title: iPhone app and terminal }
+          - { part: link, title: Pairing and connection }
+          - { part: interruptions, title: Lost connections }
+          - { part: versions, title: The released Mac app }
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      RUST: 1.94.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # test_phone_versions.sh builds Noon 0.6.0's side from its commit
+      - name: The tools
+        run: |
+          rustup toolchain install "$RUST" --profile minimal -t aarch64-apple-ios,aarch64-apple-ios-sim
+          rustup default "$RUST"
+          cargo fetch --locked --manifest-path noon-phone/link/Cargo.toml
+          # SwiftTerm's shaders; the runner's Xcode comes without it.
+          xcodebuild -downloadComponent MetalToolchain
+      - name: ${{ matrix.title }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            app)
+              scripts/test_phone_terminal.sh
+              scripts/build-noon-link-xcframework.sh
+              xcodebuild -quiet -project noon-phone/NoonPhone.xcodeproj -scheme NoonPhone -configuration Release \
+                -destination 'generic/platform=iOS' -derivedDataPath build/iphone CODE_SIGNING_ALLOWED=NO build ;;
+            link)
+              swift test --package-path Core --filter Phone
+              scripts/test_phone_link.sh ;;
+            interruptions) scripts/test_phone_link.sh --interruptions ;;
+            versions) scripts/test_phone_versions.sh ;;
+          esac
+  mac:
+    name: Mac · Build and sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      STAGE: archive
+    steps: &wait
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release/wait_for_mac.py
+          sparse-checkout-cone-mode: false
+      - name: What the Mac reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/wait_for_mac.py "$STAGE"
+  approve:
+    name: Your approval
+    needs: [tests, mac]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - run: echo "Approved. The Mac uploads now."
+  upload:
+    name: Mac · Upload to TestFlight
+    needs: approve
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      STAGE: upload
+    steps: *wait

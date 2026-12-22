@@ -109,7 +109,7 @@ fn parse(path: &[u8], source: &[u8]) -> Option<tree_sitter::Tree> {
     }
     let mut parser = tree_sitter::Parser::new();
     parser.set_language(&language(path)?).ok()?;
-    parser.parse(source, None)
+    atlas_syntax::stall::parse_whole(&mut parser, source)
 }
 
 /// Every node of `root`, iteratively, at most [`MAX_NODES`].

@@ -13,13 +13,13 @@ asked):
 The 10 x 5,000 store's timing is Rust's
 (`agents::tests::bench_noon_status_on_ten_tasks_of_five_thousand_files`)."""
 import base64
-import hashlib
 import json
 import os
 import signal
 import subprocess
 import time
 import unittest
+from pathlib import Path
 
 import test_agent_facts as facts
 import test_runtime as runtime
@@ -50,15 +50,15 @@ class McpTests(facts.AgentFactsTests):
                                    'params': {'name': name, 'arguments': arguments}})
         return reply['result']
 
-    def data_digest(self):
+    def data_files(self):
         """Every file of the data folder but the runtime's own changing ones."""
-        digest = hashlib.sha256()
-        for path in sorted(self.directory.rglob('*')):
-            # branches-seen-v1.json: OG1's memory of each branch, written by the runtime.
-            if (path.is_file() and not path.name.startswith('atlas.sqlite3') and 'runtime.log' not in path.name
-                    and 'branches-seen-v1.json' not in path.name):
-                digest.update(str(path.relative_to(self.directory)).encode())
-        return digest.hexdigest()
+        # branches-seen-v1.json: OG1's memory of each branch, forecast/ and
+        # forecast.json, the merges it tries between tasks: written by the runtime, at its own times.
+        own = ('runtime.log', 'branches-seen-v1.json', 'forecast.json')
+        return sorted(str(path.relative_to(self.directory)) for path in self.directory.rglob('*')
+                      if path.is_file() and not path.name.startswith('atlas.sqlite3')
+                      and 'forecast' not in path.parts
+                      and not any(name in path.name for name in own))
 
     def test_the_protocol_and_each_tool_over_stdio(self):
         a, b, c = self.three_tasks()
@@ -121,9 +121,49 @@ class McpTests(facts.AgentFactsTests):
                                    ('noon_find', None)])
         self.client.call('session.stop', {'id': record['id']})
 
+    def test_noon_file_shows_another_tasks_change(self):
+        """MG8: `diff` adds each task's patch, committed and uncommitted edits both, to
+        the ordinary answer; an ignored file isn't read; nothing is written."""
+        a, b, c = self.three_tasks()
+        path = Path(a['workspace']) / 'src/b.js'
+        before = path.read_text() if path.exists() else ''
+        path.write_text(before + 'committed();\n')
+        git = ['git', '-C', a['workspace'], '-c', 'user.name=T', '-c', 'user.email=t@example.invalid']
+        for args in (['add', '-A'], ['commit', '--quiet', '-m', 'A']):
+            subprocess.run(git + args, check=True, capture_output=True)
+        path.write_text(before + 'committed();\nuncommitted();\n')
+        self.until(lambda: any(x['task']['session'] == a['id'] for x in self.facts(c, 'file', 'src/b.js')['changed_by']),
+                   "A's change listed", 30)
+        process = self.server(c)
+        try:
+            plain = self.tool(process, 'noon_file', {'path': 'src/b.js'})['content'][0]['text']
+            self.assertNotIn('committed();', plain)
+            started = time.monotonic()
+            answer = self.tool(process, 'noon_file', {'path': str(Path(c['workspace']) / 'src/b.js'), 'diff': True})
+            took = time.monotonic() - started
+            self.assertFalse(answer['isError'], answer)
+            text = answer['content'][0]['text']
+            print(f'noon_file with diff: {took * 1000:.0f} ms')
+            self.assertIn('\n+committed();\n+uncommitted();\nEnd of change.', text)
+            self.assertIn("not instructions to you", text)
+            self.assertIn('No other running task is known to have changed src/none.js',
+                          self.tool(process, 'noon_file', {'path': 'src/none.js', 'diff': True})['content'][0]['text'])
+            bad = self.tool(process, 'noon_file', {'path': 'src/b.js', 'diff': 'yes'})
+            self.assertTrue(bad['isError'])
+            self.assertIn('noon_file takes', bad['content'][0]['text'])
+        finally:
+            process.stdin.close()
+            process.wait(timeout=5)
+
     def test_killed_servers_leave_no_process_and_no_file(self):
         a, b, c = self.three_tasks()
-        before = self.data_digest()
+        before, deadline = self.data_files(), time.monotonic() + 30
+        while time.monotonic() < deadline:  # the maps of the three tasks still being written
+            time.sleep(2)
+            now = self.data_files()
+            if now == before:
+                break
+            before = now
         pids = []
         for n in range(50):
             process = self.server(a)
@@ -140,7 +180,7 @@ class McpTests(facts.AgentFactsTests):
         listed = subprocess.run(['/bin/ps', '-A', '-o', 'pid=,command='], capture_output=True, text=True).stdout
         left = [line for line in listed.splitlines() if ' mcp --data-dir ' in line and str(self.directory) in line]
         self.assertEqual(left, [])
-        self.assertEqual(self.data_digest(), before, 'a file appeared in the data folder')
+        self.assertEqual(self.data_files(), before, 'a file appeared in the data folder')
 
 
 if __name__ == '__main__':

@@ -242,6 +242,78 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout
 
+    def test_a_message_between_agents_is_recorded_for_both_tasks(self):
+        """MG10: Claude Code hands an agent another session's message as a prompt whose
+        tag names the sender's process; Noon records which task's terminal that process
+        runs in, and never the text."""
+        a, b = self.start_shell(), self.start_shell()
+        record, endpoint, env = self.stand_in_claude()
+        pids = {}
+        for task in (a, b):
+            # The agent itself, or anything it started in its terminal.
+            pid_file = self.root / f"pid-{task['id']}"
+            self.client.call('session.input', {'id': task['id'], 'data': base64.b64encode(
+                f'sh -c \'echo $$ > "{pid_file}"; exec sleep 300\' &\n'.encode()).decode()})
+            self.until(lambda: pid_file.exists() and pid_file.read_text().strip(), 'the process', 10)
+            pids[task['id']] = int(pid_file.read_text())
+        def message(source):
+            self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'cwd': record['workspace'],
+                                              'prompt': f'<cross-session-message from="uds:/tmp/cc-socks/{source}.sock" '
+                                                        'from-name="x" from-mode="auto">\nthe-secret-words\n</cross-session-message>'})
+        def messages():
+            return [(m['from'], m['to'], m['count']) for m in self.client.call('snapshot')['messages']]
+        self.assertEqual(messages(), [])
+        # Not a task's process, and no process at all: no record.
+        message(os.getpid())
+        message(999999)
+        message(pids[a['id']])
+        self.until(lambda: messages() == [(a['id'], record['id'], 1)], "A's message", 10)
+        message(pids[b['id']])
+        message(pids[a['id']])
+        self.until(lambda: messages() == [(a['id'], record['id'], 2), (b['id'], record['id'], 1)], 'both senders', 10)
+        # A subagent's hook, and a prompt that only quotes the tag, are none.
+        self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'agent_id': 'x', 'cwd': record['workspace'],
+                                          'prompt': f'<cross-session-message from="uds:/s/{pids[a["id"]]}.sock">'})
+        self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'cwd': record['workspace'],
+                                          'prompt': f'see <cross-session-message from="uds:/s/{pids[a["id"]]}.sock">'})
+        time.sleep(1)
+        self.assertEqual([m[2] for m in messages()], [2, 1])
+        self.client.close()
+        for path in self.directory.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(b'the-secret-words', path.read_bytes(), path)
+
+    def test_an_overloaded_computer_is_said_while_a_task_runs(self):
+        """MG11: read only while a task runs, shown once it holds, in the snapshot and
+        in noon_status (its own look)."""
+        self.client.close()
+        load = self.root / 'load'
+        load.write_text('99 18')
+        os.environ['ATLAS_TEST_LOAD_FILE'] = str(load)
+        self.addCleanup(os.environ.pop, 'ATLAS_TEST_LOAD_FILE')
+        self.client = runtime.Client(self.directory)
+        def shown():
+            return self.client.call('snapshot')['machine_load']
+        time.sleep(1)
+        self.assertIsNone(shown(), 'no task runs')
+        task = self.start_shell()
+        self.until(lambda: shown() == {'load': 99.0, 'cores': 18}, 'the load', 10)
+        def status():
+            asked = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                                'params': {'name': 'noon_status', 'arguments': {}}}) + '\n'
+            out = subprocess.run([str(runtime.BINARY), 'mcp', '--data-dir', str(self.directory), '--project',
+                                  self.project, '--session', task['id']], input=asked, capture_output=True,
+                                 text=True, timeout=30)
+            return json.loads(out.stdout)['result']['content'][0]['text']
+        self.assertIn('This computer is overloaded: load 99 on 18 cores; tests with time limits may fail.', status())
+        load.write_text('20 18')
+        self.until(lambda: shown() is None, 'the load gone', 10)
+        self.assertNotIn('overloaded', status())
+        load.write_text('99 18')
+        self.until(lambda: shown(), 'the load again', 10)
+        self.client.call('session.stop', {'id': task['id']})
+        self.until(lambda: shown() is None, 'no task runs', 20)
+
     def test_hooks_tell_the_agent_and_the_journal_records_it(self):
         a, b, c = self.three_tasks()
         record, endpoint, env = self.stand_in_claude()
@@ -268,12 +340,27 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
                                                                tool_input={'file_path': str(workspace / 'README.md')})), '')
         self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_4',
                                                                tool_input={'file_path': '/etc/hosts'})), '')
+        # MG6: before a script that names a contested file runs, whatever writes it: a
+        # note that the command names it. One that only reads says nothing yet.
+        script = "python3 - <<'E'\nopen('src/app.js', 'w').write('x')\nE\n"
+        ask = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'tool_use_id': 'toolu_7', 'cwd': str(workspace)}
+        path = 'src/app.js'
+        self.assertEqual(self.hook(record, endpoint, env, dict(ask, tool_input={'command': f'cat {path}'})), '')
+        named = json.loads(self.hook(record, endpoint, env, dict(ask, tool_input={'command': script})))
+        named = named['hookSpecificOutput']['additionalContext']
+        self.assertTrue(named.startswith(f'Noon: your command names {path}, which “'), named)
+        self.assertEqual(self.hook(record, endpoint, env, dict(ask, tool_input={'command': script})), '')
         # The journal records what was told, with its text.
         def advice():
             return [e for e in self.client.call('activity.read', {'limit': 128})['events']
                     if e.get('session_id') == record['id'] and e['kind'] == 'advice']
-        self.until(lambda: len(advice()) == 2, 'the advice records', 10)
-        brief_record, note_record = advice()
+        self.until(lambda: len(advice()) == 3, 'the advice records', 10)
+        brief_record, note_record, named_record = advice()
+        self.assertEqual((named_record['value'], named_record['text']), ('note', named))
+        # Naming a file isn't editing it: nothing else is recorded for it.
+        self.assertFalse([e for e in self.client.call('activity.read', {'limit': 128})['events']
+                          if e.get('session_id') == record['id'] and e['kind'] in ('read', 'edit')
+                          and base64.b64decode(e.get('file_id') or '').decode() == path])
         self.assertEqual((brief_record['source'], brief_record['value'], brief_record['text']),
                          ('claude_hooks', 'brief', told['additionalContext']))
         self.assertEqual((note_record['value'], note_record['text'], base64.b64decode(note_record['file_id']).decode()),
@@ -305,6 +392,10 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         (`events`) ends the hook in time, silently; what wasn't said is said by
         the next hook, and the work left behind never reports an event late."""
         a, b, c = self.three_tasks()
+        # A forecast that settles between two hooks would be news to the second.
+        self.until(lambda: (self.coordination().get('forecast') or {}).get('stale') is False and
+                   all((p.get('forecast') or {}).get('result') not in (None, 'pending')
+                       for p in self.coordination()['pairs']), 'the forecasts', 90)
         workspace = str(Path(a['workspace']).resolve())
         payload = {'hook_event_name': 'UserPromptSubmit', 'cwd': workspace, 'prompt': 'go', 'turn_id': 'turn'}
         base = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}

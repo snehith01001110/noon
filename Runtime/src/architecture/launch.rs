@@ -27,7 +27,7 @@ use crate::swift_index::{args, children, string as literal, text as node_text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 pub const ADAPTER: &str = "process_launch";
 /// 2: the lookup may reach the call through a deferred `let` (SM26).
@@ -753,12 +753,7 @@ fn read(path: &[u8], source: &[u8], deadline: Instant, facts: &mut Facts) {
             ControlFlow::Continue(())
         }
     };
-    let mut input = |offset: usize, _: tree_sitter::Point| &source[offset..];
-    let tree = parser.parse_with_options(
-        &mut input,
-        None,
-        Some(ParseOptions::new().progress_callback(&mut cancel)),
-    );
+    let tree = atlas_syntax::stall::parse(&mut parser, source, &mut cancel);
     // A file with a syntax error is still read: only error-free declarations
     // and statement lists are used, and type uniqueness is checked on the text.
     let Some(tree) = tree else {

@@ -22,8 +22,8 @@
 #            installed and attached through real OpenSSH and a disposable sshd
 #            (needs scripts/build-remote-runtime.sh's output; the sshd fixture
 #            needs Linux as root, so on a Mac it runs inside the linux tier).
-# The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
-# don't have; run them here before merging.
+# The runtime and app tiers need Git 2.54 and Xcode 27: GitHub's `xcode-27` runners
+# have them (.github/workflows/runtime.yml, "Release checks"); run them here before merging.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
@@ -42,10 +42,33 @@ runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 # Each step's duration, in the log and in build/verify-times.txt (the regression's profile).
 mkdir -p build
 run_times=$(mktemp "${TMPDIR:-/tmp}/atlas-verify-times.XXXXXX")
+# ATLAS_VERIFY_KEEP_GOING=1 is for GitHub's three-core runners, never the release Mac: a
+# failed step, or Rust or Swift test (scripts/*_test_again.py), runs once more, a failure
+# doesn't stop the app tier, and mac_step's checks are left to the Mac. The run's page
+# names all three, and the exit status is 1 when a step failed twice.
+failed_steps=()
+say() { echo "verify: $*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2; }
 step() {
-  local start=${SECONDS}
-  "$@"
-  echo "verify: $(( SECONDS - start )) s  $*" | tee -a build/verify-times.txt "${run_times}" >&2
+  local start=${SECONDS} code=0
+  if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ] && [ "$(type -t "$1")" != function ]; then
+    "$@" || code=$?
+    if [ "${code}" != 0 ] && [[ "$*" == *swift_test_again.py* ]]; then
+      failed_steps+=("$*")  # its tests had their second run
+    elif [ "${code}" != 0 ]; then
+      echo "verify: exit ${code}, once more: $*" >&2
+      code=0
+      "$@" || code=$?
+      if [ "${code}" = 0 ]; then say "passed only on a second run: $*"; else failed_steps+=("$*"); fi
+    fi
+  else
+    "$@"
+  fi
+  echo "verify: $(( SECONDS - start )) s  $([ "${code}" = 0 ] || echo "FAILED (exit ${code}) ")$*" |
+    tee -a build/verify-times.txt "${run_times}" >&2
+}
+# A check of speed, of what a real display shows, or of the app's Linux helpers (zig).
+mac_step() {
+  if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then say "left to the release Mac: $*"; else step "$@"; fi
 }
 echo "verify ${tier} at $(git rev-parse --short HEAD 2>/dev/null) $(date '+%Y-%m-%d %H:%M:%S')" >> build/verify-times.txt
 # A `full` run that passes on a clean checkout is recorded by its tree, with the tools it
@@ -97,19 +120,27 @@ if [ "${tier}" = static ]; then
   step static_checks
 fi
 
+swift_test=(swift test)
+if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then swift_test=(python3 scripts/swift_test_again.py); fi
+cargo_test() {
+  if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then python3 scripts/cargo_test_again.py "$@"; else cargo test "$@"; fi
+}
+
 if runs fast; then
   static_checks
   # OG4: scripts/land.sh on disposable repositories.
   bash scripts/test_land.sh
+  # The release command and its page, without GitHub, a build or a release.
+  python3 scripts/test_release_pipeline.py
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
-  cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
+  cargo_test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
   # PH6: the phone's link over iroh, against a relay on this Mac (no internet).
   cargo clippy --locked --manifest-path noon-phone/link/Cargo.toml --all-targets -- -D warnings
-  cargo test --locked --manifest-path noon-phone/link/Cargo.toml
+  cargo_test --locked --manifest-path noon-phone/link/Cargo.toml
   # PN1: the phone's notifications server, against a stand-in Apple.
   cargo clippy --locked --manifest-path noon-phone/push/Cargo.toml --all-targets -- -D warnings
-  cargo test --locked --manifest-path noon-phone/push/Cargo.toml
+  cargo_test --locked --manifest-path noon-phone/push/Cargo.toml
   # PH8: pairing v3 end to end (the gateway, local relays, a phone stand-in).
   bash scripts/test_phone_link.sh
   # PH11: deploy/relay/'s configuration with the real iroh-relay and a token.
@@ -156,8 +187,9 @@ if runs app; then
   step swift build -c release --package-path Helpers/AtlasLayout
   step swift test --package-path Helpers/AtlasLayout
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" \
-    ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" swift test --package-path Core
-  step wait "${modules_pid}" || true
+    ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" "${swift_test[@]}" --package-path Core ${ATLAS_VERIFY_KEEP_GOING:+--no-parallel}
+  wait_modules() { wait "${modules_pid}" || true; }
+  step wait_modules
   step env ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" \
     bash scripts/test_layout_helper_fd.sh
   step bash scripts/test_layout_workspace.sh
@@ -178,7 +210,7 @@ if runs app; then
   step bash scripts/build_phone_app.sh
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
-  step bash scripts/measure_tile_render.sh > /dev/null
+  mac_step bash scripts/measure_tile_render.sh > /dev/null
   # MZ12: the whole map's drawing at twelve zooms on the committed fixture (six made-up
   # agents): every gate of ARCHITECTURE.md's "The map at any zoom" held (render_map --check).
   render_out="$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-map.XXXXXX")"
@@ -191,15 +223,15 @@ if runs app; then
   rm -rf "${screens_out}"
   # The store against fixture hosts (SSH, copies, names), linked to the same private
   # Debug build render_screens just made current: run here so it keeps linking.
-  step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
+  mac_step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
-  step bash scripts/measure_terminal_path.sh --enforce > /dev/null
-  step bash scripts/measure_client_decode.sh --enforce > /dev/null
+  mac_step bash scripts/measure_terminal_path.sh --enforce > /dev/null
+  mac_step bash scripts/measure_client_decode.sh --enforce > /dev/null
   step bash scripts/test_graph_shell.sh
   step bash scripts/test_session_inspector.sh
   step bash scripts/test_agent_notifications.sh
-  step bash scripts/test_file_viewer.sh
+  mac_step bash scripts/test_file_viewer.sh
   step bash scripts/test_search_reveal.sh
   step bash scripts/test_workbench.sh
   # SP3: a divider drag re-runs neither the window nor the panes; the map holds until rest.
@@ -207,16 +239,16 @@ if runs app; then
   # SP4a: a tick redraws only the rows whose task changed, not the Tasks list.
   step bash scripts/test_task_rows.sh
   # PL8: Changes' whole-change scroll against its bars (paint, scroll, open).
-  step bash scripts/measure_changes.sh > /dev/null
+  mac_step bash scripts/measure_changes.sh > /dev/null
   # PL10: Commit and Merge's runs survive Noon stopping.
   step bash scripts/test_merge_flow_model.sh
   # SP4b: idle ticks don't run the window; a changed snapshot publishes the store once.
   step bash scripts/test_store_idle.sh
   # SP7: one clock for the pulses, paused when nothing pulses, hidden or Reduce Motion.
-  step bash scripts/test_pulse_clock.sh > /dev/null
+  mac_step bash scripts/test_pulse_clock.sh > /dev/null
   step bash scripts/test_prompt_editor.sh
   step bash scripts/test_entity_files.sh
-  step bash scripts/test_commit_controls.sh
+  mac_step bash scripts/test_commit_controls.sh
   step bash scripts/test_repository_pane.sh
   # GH1/GH2: the history's pages, a commit tab, and the diff and commit tabs.
   step bash scripts/test_repository_history.sh
@@ -226,7 +258,12 @@ if runs app; then
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_workspace_cleanup_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_file_search_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_terminal_panel_model.sh
-  step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Terminal
+  step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" "${swift_test[@]}" --package-path Terminal
+fi
+
+if [ ${#failed_steps[@]} -gt 0 ]; then
+  for failure in "${failed_steps[@]}"; do say "FAILED: ${failure}"; done
+  exit 1
 fi
 
 # Opt-in only: it runs real agents on the user's account.

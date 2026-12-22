@@ -273,6 +273,13 @@ On 2.1.318 all seven checks pass. Print mode leaves out the interactive
 terminal, the folder-trust dialog and the `Notification` hook behind Needs
 input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
 
+**Messages between agents (MG10).** Noon doesn't carry messages between agents. When
+Claude Code hands one to an agent, Noon's prompt hook reads the opening tag of that
+prompt (which process sent it) and records which of its tasks messaged which, and when;
+the record holds no text. What the agent's own screen shows of a message is terminal
+output, which Noon keeps like all of it. That tag is the one thing Noon looks for in a
+prompt.
+
 **What Noon tells agents, and when (AC2, the agents' coordination sprint).**
 Through the hooks it already has (no definition changed, so no new trust
 prompt), Noon's hook command prints one line of
@@ -296,7 +303,13 @@ moments, and nothing otherwise:
   copy is left alone. Reading or editing a file a merge changed gets one
   note per file per merge. `noon_status` lists such merges, `noon_file`
   leads with one. A task that took the merge since ("Update from …") or was
-  still preparing when it began isn't told. A merge's sentence is marked
+  still preparing when it began isn't told.
+  **Commits no task landed** (MG7: the user's own, a pull's, another
+  branch's, a squash) are told the same way, as the branch's: "main gained 8
+  commits. It changed 2 files you changed (…)". Several such moves not told
+  yet are one. A task that has them all, or whose files already read the same,
+  isn't told, nor is anyone of a branch reset or rewritten; what a rewrite
+  dropped before it was told is forgotten. A merge's sentence is marked
   told only once it is printed, and never crowds out the prompt's other
   news (it waits for the next call). **News at a tool call** (PA2): a merge
   and a forecast turned to conflicts don't wait for the user's prompt; a
@@ -360,6 +373,12 @@ moments, and nothing otherwise:
   When it changes after an agent heard the old one (`told.json` keeps the
   name last used), the next mention with room for it reads “new” (earlier “old”),
   once (MG5). A copy of a task goes by its task's name.
+  **What a task was asked (MG9)** is the first line of the instruction it
+  was started with, at most 120 characters, cleaned as a name is and quoted
+  (“login” (Codex), asked “Fix the login redirect”), when its name isn't that
+  line. The brief tells as many as leave its other sentences in, `noon_status`
+  the same (`detail: "full"` for the rest). Nothing is summarised, and later
+  prompts aren't read.
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook
@@ -375,6 +394,29 @@ event, as the agents' limit did. What it told is kept beside the task's
 events socket (`told.json`) and recorded in the activity journal
 (`advice`). A task started with notes off
 (`ATLAS_AGENT_NOTES=0`, AC4's switch) is told nothing.
+
+**A command that names a contested file (MG6).** Before a shell command runs
+(both agents; a subagent's too), each path in its text that another running
+task has changed gets the ordinary note, whatever language would write it:
+"Noon: your command names src/a.ts, which “…” modified 3 min ago." A path is
+a whole word or a whole quoted string, taken against the folder its part of
+the command runs in (`cd`, a subshell's own, `git -C`, else the agent's) or
+written out under the task's workspace; the same path in another checkout, or
+in a folder that can't be told, isn't one. The parts that can only read
+(`cat`, `grep`, `sed` without `-i`, Git's commands that don't change the
+working files, `agents/contested/reading.rs`) are left out, unless their
+output is redirected to the path, or what they print is piped to a program
+that runs it, patches from it or writes the files it names: a plain read gets
+its note after it, as above. Two notes a command, the files
+not told of yet first, each repeated as any note is. It is recorded as the
+note it is, never as a read or an edit, and the command isn't kept. Replayed
+on five agents' commands of December 21, 2026: writes by script to a file
+another task had changed, 32; never warned of, 8 before and 3 after; notes an
+agent, 1.0 to 1.6 times as many (naming reads too, up to 2.75 times). The
+whole hook with 500 contested paths, release, p95: 0.9 ms for a 16 KiB
+script, 8.0 ms at the limit of 256 KiB, past which a command isn't searched.
+Not seen: a path built from pieces, or named in a script file the command
+runs (one the same command writes is).
 
 **Told across projects (XP10).** A task with copies of other projects
 (XP6–XP8) is told, through the same moments and bounds:
@@ -400,11 +442,15 @@ events socket (`told.json`) and recorded in the activity journal
   workspace. When name and path pass 400 characters, the copy is "the
   workspace you started in" for the task's own project, and
   `ATLAS_TASK_COPIES` for another. Reads there say nothing.
-- **`noon_file`** takes a path in a copy (answered from its project);
+- **`noon_file`** takes a path in a copy (answered from its project, its
+  `diff` too);
   **`noon_status`** adds "In your copy of NAME (PATH): …" for each running
   copy, naming at most 8 tasks in all (the rest counted); a copy whose
   facts can't be read is said on its own line, the rest of the answer
   unchanged.
+  On an overloaded computer (MG11) it says so, whatever else is cut: "This
+  computer is overloaded: load 47 on 18 cores; tests with time limits may
+  fail."
 Real agents (XP11, `test_real_agents.py test_task_across_two_projects`,
 November 13): Claude Code 2.1.325 and Codex 0.169.0 each edited only the
 task's workspace and its copy, also when the instruction named the

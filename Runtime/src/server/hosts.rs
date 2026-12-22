@@ -59,6 +59,10 @@ impl Server {
         // PL22: commands Stop would also end, and what a Stop couldn't end.
         snapshot["commands"] = json!(self.stop_commands);
         snapshot["left_after_stop"] = json!(self.left_after_stop);
+        // MG10: which tasks' agents messaged each other.
+        snapshot["messages"] = crate::messages::listed(&self.db.0)?;
+        // MG11: this computer's load, while it has more than it can do.
+        snapshot["machine_load"] = self.machine_load.shown();
         // One stat per project per snapshot. This is on the computer owning
         // the path; the Mac must never test a remote path on its local disk.
         if let Some(projects) = snapshot["projects"].as_array_mut() {

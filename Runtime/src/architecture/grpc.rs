@@ -31,7 +31,7 @@ use super::packages::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 pub const ADAPTER: &str = "go_grpc";
 pub const VERSION: u64 = 1;
@@ -95,12 +95,7 @@ fn parse(source: &[u8], deadline: Instant) -> Option<tree_sitter::Tree> {
             ControlFlow::Continue(())
         }
     };
-    let mut input = |offset: usize, _: tree_sitter::Point| &source[offset..];
-    let tree = parser.parse_with_options(
-        &mut input,
-        None,
-        Some(ParseOptions::new().progress_callback(&mut cancel)),
-    )?;
+    let tree = atlas_syntax::stall::parse(&mut parser, source, &mut cancel)?;
     (!tree.root_node().has_error()).then_some(tree)
 }
 

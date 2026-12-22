@@ -24,6 +24,7 @@ class TaskCopiesTests(unittest.TestCase):
     git = runtime.RuntimeTests.git
     state = runtime.RuntimeTests.state
     wait_state = runtime.RuntimeTests.wait_state
+    wait_all_started = runtime.RuntimeTests.wait_all_started
 
     def setUp(self):
         runtime.RuntimeTests.setUp(self)
@@ -156,22 +157,25 @@ class TaskCopiesTests(unittest.TestCase):
         self.assertEqual((self.directory / 'workspaces' / c_id).read_text(), 'in the way\n')
 
     def test_copies_are_prepared_together(self):
-        # PL2: each copy's checkout takes 2 s (a slow filter); prepared one after
-        # another they took 4 s, together about 2 (each holds its own project's lock).
-        for name in ('b', 'c'):
+        # PL2: each copy's checkout holds its own project's lock, so they go at once:
+        # each one's filter waits for the other's to start, and says when it never did.
+        alone = self.root / 'alone'
+        for name, other in (('b', 'c'), ('c', 'b')):
             repo = self.repos[name]
-            self.run_git(repo, 'config', 'filter.slow.smudge', 'sleep 2; cat')
+            script = self.root / f'filter-{name}.sh'
+            script.write_text(f'touch "{self.root}/began-{name}"\nn=0\n'
+                              f'while [ ! -e "{self.root}/began-{other}" ]; do\n'
+                              f'  n=$((n + 1)); [ $n -gt 200 ] && {{ echo {name} >> "{alone}"; break; }}; sleep .1\ndone\ncat\n')
+            self.run_git(repo, 'config', 'filter.slow.smudge', f'sh "{script}"')
             self.run_git(repo, 'config', 'filter.slow.clean', 'cat')
             (repo / '.gitattributes').write_text('slow.txt filter=slow\n')
             (repo / 'slow.txt').write_text('slow checkout\n')
             self.run_git(repo, 'add', '.gitattributes', 'slow.txt')
             self.run_git(repo, 'commit', '-qm', 'slow checkout')
         task, _ = self.start(also=('b', 'c'))
-        self.wait_state(task['id'], {'running'})
-        record = next(s for s in self.client.call('starts.recent')['starts'] if s['session_id'] == task['id'])
-        copies = next(p['s'] for p in record['phases'] if p['name'] == 'copies')
-        self.assertGreater(copies, 1.9, record)
-        self.assertLess(copies, 3.5, record)
+        self.wait_all_started([task], 60)
+        self.assertTrue((self.root / 'began-b').exists() and (self.root / 'began-c').exists(), 'the filters never ran')
+        self.assertFalse(alone.exists(), 'a copy was prepared only after the other')
         self.assertTrue(all(c['base_commit'] for c in self.copies(task)))
         self.client.call('session.stop', {'id': task['id']})
         self.wait_state(task['id'], {'stopped'})
@@ -185,10 +189,9 @@ class TaskCopiesTests(unittest.TestCase):
 
     def test_copies_are_not_counted_as_running_tasks(self):
         # Eight tasks with two copies each, then plain tasks up to the 20 running.
-        tasks = [self.start(also=('b', 'c'))[0] for _ in range(8)]
-        tasks += [self.start(project='d')[0] for _ in range(12)]
-        for task in tasks:
-            self.wait_state(task['id'], {'running'})
+        tasks = [self.start(also=('b', 'c'), seconds=900)[0] for _ in range(8)]
+        tasks += [self.start(project='d', seconds=900)[0] for _ in range(12)]
+        self.wait_all_started(tasks, 300)
         self.assertEqual(sum(1 for s in self.sessions().values() if s.get('copy_of')), 16)
         self.assertIn('20', self.start(project='d', error=True)[0])
         for task in tasks:
