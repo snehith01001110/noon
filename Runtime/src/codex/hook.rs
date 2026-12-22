@@ -2,8 +2,11 @@
 //! payload, sends its packets to the task's socket and prints what Noon tells
 //! the agent (moved out of `codex.rs` whole, XP4).
 use super::*;
+use crate::hook_limit::{Answer, Progress};
 
-pub fn forward_hook() -> Result<()> {
+/// The hook's work, run by `hook_limit::run`: its events are sent here, what it
+/// tells the agent is returned.
+pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
     let args: Vec<_> = std::env::args().collect();
     if args.len() != 2 && args.len() != 5 {
         bail!("invalid hook arguments");
@@ -22,7 +25,7 @@ pub fn forward_hook() -> Result<()> {
     // Without them this isn't an Atlas task; there is nothing to report.
     let Some((endpoint, owner, workspace)) = task else {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-        return Ok(());
+        return Ok(None);
     };
     // AC2: the raw payload is kept for what the agent is told (a patch's
     // paths are read before the command's 16 KiB rule).
@@ -34,7 +37,7 @@ pub fn forward_hook() -> Result<()> {
         .take(PAYLOAD_LIMIT + 1)
         .read_to_end(&mut raw);
     let Some(hook) = read_hook(&raw[..], PAYLOAD_LIMIT, &owner, &workspace) else {
-        return Ok(());
+        return Ok(None);
     };
     let socket = UnixDatagram::unbound()?;
     // The event first, then its files, within one budget. The command is read only
@@ -57,7 +60,7 @@ pub fn forward_hook() -> Result<()> {
         ))
     };
     if !send(&hook.packet)? {
-        return Ok(());
+        return Ok(None);
     }
     let projects = crate::place::Lazy::with_copies(crate::place::copies_from_env());
     let (reads, elsewhere) = hook.packets(&workspace, &projects);
@@ -66,10 +69,11 @@ pub fn forward_hook() -> Result<()> {
             break;
         }
     }
+    progress.events_sent();
     // AC2: the brief, delta or notes, after the hook's own packets.
     let p = &hook.packet;
     if p.unreadable || !p.actor.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     // `agent_choice`: the model the payload names, and the effort Codex's settings
     // keep at a session's start and a turn's end (no payload names it).
@@ -152,25 +156,18 @@ pub fn forward_hook() -> Result<()> {
             })
         });
     let (Some(moment), Some(folder)) = (moment, Path::new(&endpoint).parent()) else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(context) = crate::agents::hooks::Context::from_env(&owner, folder) else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(reply) = crate::agents::hooks::reply(&p.event, moment, &context) else {
-        return Ok(());
+        return Ok(None);
     };
-    use std::io::Write as _;
-    let mut out = std::io::stdout().lock();
-    if writeln!(out, "{}", reply.output)
-        .and_then(|_| out.flush())
-        .is_err()
-    {
-        return Ok(());
-    }
-    crate::agents::hooks::remember(&context, &reply);
-    for advice in &reply.advice {
-        let packet = Packet {
+    let packets = reply
+        .advice
+        .iter()
+        .map(|advice| Packet {
             owner: owner.clone(),
             thread: p.thread.clone(),
             event: "advice".into(),
@@ -189,12 +186,11 @@ pub fn forward_hook() -> Result<()> {
             moved: None,
             place: None,
             copy: None,
-        };
-        if !send(&packet)? {
-            break;
-        }
-    }
-    Ok(())
+        })
+        .filter_map(|packet| serde_json::to_string(&packet).ok())
+        .filter(|packet| packet.len() <= PACKET_BYTES)
+        .collect();
+    Ok(Some(Answer::new(&context, reply, &endpoint, packets)))
 }
 
 /// A readable hook payload: its packet and, for a finished shell command, the

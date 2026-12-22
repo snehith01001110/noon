@@ -594,6 +594,10 @@ title, never its state (`Runtime/src/agent_title.rs`).
   `atlas-runtime claude-event`/`codex-event`. These send small datagrams over a
   private Unix socket to the task's supervisor, which forwards normalized
   events. Datagrams carry event and tool identifiers and file paths only.
+  A hook's work runs in a forked child, and the process the agent waits for
+  prints its answer and exits in time whatever the disk does
+  (`hook_limit.rs`): at most 1.5 s in all, and 0.5 s once its events are
+  sent. Past that the child is killed, so it can't report an event late.
 - These events drive Working, Needs input, Needs approval and Response
   finished. A Claude turn that ends while background subagents run keeps the
   task Working. A turn that ends while a command it started still runs (tests,

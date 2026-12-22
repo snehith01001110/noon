@@ -59,6 +59,7 @@ mod graph_coverage;
 mod graph_index;
 mod health;
 mod highlight;
+mod hook_limit;
 mod host;
 mod host_remove;
 mod inspection;
@@ -140,11 +141,11 @@ fn main() {
         Some("facts") => agents::facts::cli(),
         Some("mcp") => agents::mcp::cli(),
         Some("claude-event") => {
-            let _ = provider::forward_hook();
+            hook_limit::run(provider::forward_hook);
             Ok(())
         }
         Some("codex-event") => {
-            let _ = codex::forward_hook();
+            hook_limit::run(codex::forward_hook);
             Ok(())
         }
         _ => Err(anyhow::anyhow!(

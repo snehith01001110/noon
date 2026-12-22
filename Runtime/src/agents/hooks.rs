@@ -7,8 +7,9 @@
 //! The hook commands (`provider::forward_hook`, `codex::forward_hook`) send
 //! their packets first, then call `reply`, which runs under `catch_unwind`
 //! and a 500 ms self-deadline: any error, panic or overrun prints nothing,
-//! and the hook still exits 0. What was told is kept in `told.json` beside
-//! the task's events socket.
+//! and the hook still exits 0. A read that doesn't return can't notice its
+//! own deadline: `hook_limit` ends that one from outside. What was told is
+//! kept in `told.json` beside the task's events socket.
 
 use super::facts::{Facts, Known};
 use super::text::{self, Touch};
@@ -86,15 +87,10 @@ pub struct Reply {
     pub output: String,
     pub advice: Vec<Advice>,
     /// What the agent will know once `output` is printed: the caller keeps
-    /// it with `remember` only then (AC2 review: a reply dropped after
+    /// it with `write_told` only then (AC2 review: a reply dropped after
     /// `told.json` was written was never said).
     pub told: Told,
     pub now: i64,
-}
-
-/// Keeps what a printed reply told (`told.json`).
-pub fn remember(context: &Context, reply: &Reply) {
-    write_told(&context.folder, &mut reply.told.clone(), reply.now);
 }
 
 /// An advice packet's text: at most `ADVICE_PACKET_BYTES` bytes, cut at a

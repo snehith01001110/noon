@@ -1156,7 +1156,7 @@ pub(super) fn told_answer(
 ) -> anyhow::Result<Option<hooks::Reply>> {
     let reply = hooks::answer(event, moment, context, started, now)?;
     if let Some(reply) = &reply {
-        hooks::remember(context, reply);
+        hooks::write_told(&context.folder, &mut reply.told.clone(), reply.now);
     }
     Ok(reply)
 }

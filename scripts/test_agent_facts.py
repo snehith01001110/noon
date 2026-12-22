@@ -17,6 +17,7 @@ with its text. Real runtime, real PTY sessions, real files."""
 import base64
 import json
 import os
+import socket
 import sqlite3
 import subprocess
 import time
@@ -297,6 +298,62 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         self.assertEqual(self.hook(record, endpoint, dict(env, ATLAS_AGENT_NOTES='0'),
                                    {'hook_event_name': 'SessionStart', 'source': 'startup', 'cwd': str(workspace)}), '')
         self.client.call('session.stop', {'id': record['id']})
+
+    def test_a_read_that_doesn_t_return_never_holds_the_agent(self):
+        """The agents stop a hook after 2 s and say so in the user's terminal. A
+        stalled look for something to say (`answer`) or a stall before the events
+        (`events`) ends the hook in time, silently; what wasn't said is said by
+        the next hook, and the work left behind never reports an event late."""
+        a, b, c = self.three_tasks()
+        workspace = str(Path(a['workspace']).resolve())
+        payload = {'hook_event_name': 'UserPromptSubmit', 'cwd': workspace, 'prompt': 'go', 'turn_id': 'turn'}
+        base = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+        base.update(ATLAS_DATA_DIR=str(self.directory), ATLAS_PROJECT_ID=self.project, ATLAS_AGENT_NOTES='1')
+        listeners = {}
+        for command, name in [('claude-event', 'c'), ('codex-event', 'x')]:
+            with self.subTest(command=command):
+                folder = self.root/name
+                folder.mkdir()
+                listener = listeners[command] = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+                self.addCleanup(listener.close)
+                listener.bind(str(folder/'events.sock'))
+                listener.settimeout(.2)
+
+                def received():
+                    kinds = []
+                    try:
+                        while True:
+                            kinds.append(json.loads(listener.recv(4096))['event'])
+                    except socket.timeout:
+                        return kinds
+
+                def hook(stall=None):
+                    env = dict(base, ATLAS_TEST_HOOK_STALL=stall) if stall else base
+                    began = time.monotonic()
+                    # `run` returns once nothing holds the hook's output, as the agents do.
+                    out = subprocess.run([str(runtime.BINARY), command, str(folder/'events.sock'), a['id'], workspace],
+                                         input=json.dumps(dict(payload, session_id=a['id'])), capture_output=True,
+                                         text=True, timeout=10, env=env)
+                    self.assertEqual((out.returncode, out.stderr), (0, ''))
+                    return out.stdout, time.monotonic() - began
+
+                said, took = hook('answer')
+                self.assertEqual((said, received()), ('', ['UserPromptSubmit']))
+                self.assertLess(took, 2)
+                self.assertFalse((folder/'told.json').exists())
+                said, _ = hook()
+                self.assertIn('Noon: ', json.loads(said)['hookSpecificOutput']['additionalContext'])
+                self.assertEqual(received(), ['UserPromptSubmit', 'advice'])
+                self.assertEqual(hook()[0], '')
+                self.assertEqual(received(), ['UserPromptSubmit'])
+                said, took = hook('events')
+                # The stall is 4 s; the limit 1.5 s.
+                self.assertEqual(said, '')
+                self.assertLess(took, 3)
+        time.sleep(4)
+        for listener in listeners.values():
+            with self.assertRaises(socket.timeout):
+                listener.recv(4096)
 
     def test_a_task_of_another_project_is_refused(self):
         a = self.start_shell()

@@ -345,9 +345,14 @@ Claude Code 2.1.319 sends each as a system message ("SessionStart hook
 additional context: Noon: …", "PostToolUse:Read hook additional context:
 Noon: …"); Codex 0.166.0 as input text of its next request. The hook works
 within 500 ms (p95 on 10 tasks of 5,000 changed files: a note 3 ms, a
-prompt 8 ms, a brief 29 ms) and prints nothing on any error. What it told
-is kept beside the task's events socket (`told.json`) and recorded in the
-activity journal (`advice`). A task started with notes off
+prompt 8 ms, a brief 29 ms) and prints nothing on any error. A read that
+doesn't return (a network home folder) is ended from outside, before the
+agents' own 2 s limit shows the user an error: the event is reported
+first, nothing is printed, and the next hook tells what wasn't told
+(`hook_limit.rs`). A stall before the event (more than 1.5 s) loses that
+event, as the agents' limit did. What it told is kept beside the task's
+events socket (`told.json`) and recorded in the activity journal
+(`advice`). A task started with notes off
 (`ATLAS_AGENT_NOTES=0`, AC4's switch) is told nothing.
 
 **Told across projects (XP10).** A task with copies of other projects

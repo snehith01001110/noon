@@ -2,8 +2,11 @@
 //! payload, sends its packets to the task's socket and prints what Noon tells
 //! the agent (moved out of `provider.rs` whole, XP4).
 use super::*;
+use crate::hook_limit::{Answer, Progress};
 
-pub fn forward_hook() -> Result<()> {
+/// The hook's work, run by `hook_limit::run`: its events are sent here, what it
+/// tells the agent is returned.
+pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
     let args: Vec<_> = std::env::args().collect();
     if args.len() != 5 {
         bail!("invalid hook arguments");
@@ -23,7 +26,7 @@ pub fn forward_hook() -> Result<()> {
         .parent()
         .context("invalid hook endpoint")?;
     let Some(moved) = crate::conversation::follow(folder, &args[3], &value, event)? else {
-        return Ok(());
+        return Ok(None);
     };
     let name = if event == "Notification" {
         value["notification_type"].as_str().unwrap_or("")
@@ -34,10 +37,11 @@ pub fn forward_hook() -> Result<()> {
         None | Some(Value::Null) => "",
         Some(Value::String(id)) => id.as_str(),
         // A malformed child identity must never become a root event.
-        _ => return Ok(()),
+        _ => return Ok(None),
     };
     if event == "PostToolBatch" {
-        return send_packets(&args[2], batch_packets(&value, &args[3], agent));
+        send_packets(&args[2], batch_packets(&value, &args[3], agent))?;
+        return Ok(None);
     }
     let tool = if event == "StopFailure" {
         failure_kind(value["error"].as_str().unwrap_or(""))
@@ -56,7 +60,7 @@ pub fn forward_hook() -> Result<()> {
             Some(Value::String(id)) => Some(id.as_str()),
             // Dropping a malformed ID would widen its effect to all calls of
             // this tool, potentially clearing an unrelated approval.
-            _ => return Ok(()),
+            _ => return Ok(None),
         }
     };
     let successful = event == "PostToolUse"
@@ -210,7 +214,8 @@ pub fn forward_hook() -> Result<()> {
             })
             .flatten()
     });
-    let sent = send_packets(&args[2], packets);
+    let _ = send_packets(&args[2], packets);
+    progress.events_sent();
     if agent.is_empty() {
         let _ = send_packets(&args[2], choice_packets(&value, &args[3], event));
     }
@@ -243,30 +248,21 @@ pub fn forward_hook() -> Result<()> {
             workspace: args[4].clone(),
         })
     });
-    if let Some(moment) = moment {
-        tell(&args[2], &args[3], event, moment);
-    }
-    sent
+    Ok(moment.and_then(|moment| tell(&args[2], &args[3], event, moment)))
 }
 
-/// AC2: prints the agent's brief, delta or notes as the hook's one line of
-/// output, and records each as an `advice` packet. Nothing on any failure.
-pub(super) fn tell(
+/// AC2: the agent's brief, delta or notes, to print as the hook's one line of
+/// output and record as one `advice` packet each. Nothing on any failure.
+fn tell(
     endpoint: &str,
     session: &str,
     event: &str,
     moment: crate::agents::hooks::Moment,
-) {
-    let Some(folder) = Path::new(endpoint).parent() else {
-        return;
-    };
-    let Some(context) = crate::agents::hooks::Context::from_env(session, folder) else {
-        return;
-    };
-    let Some(reply) = crate::agents::hooks::reply(event, moment, &context) else {
-        return;
-    };
-    let packets: Vec<HookEvent> = reply
+) -> Option<Answer> {
+    let folder = Path::new(endpoint).parent()?;
+    let context = crate::agents::hooks::Context::from_env(session, folder)?;
+    let reply = crate::agents::hooks::reply(event, moment, &context)?;
+    let packets = reply
         .advice
         .iter()
         .map(|advice| HookEvent {
@@ -287,16 +283,9 @@ pub(super) fn tell(
             place: None,
             copy: None,
         })
+        .filter_map(datagram)
         .collect();
-    use std::io::Write as _;
-    let mut out = std::io::stdout().lock();
-    if writeln!(out, "{}", reply.output)
-        .and_then(|_| out.flush())
-        .is_ok()
-    {
-        crate::agents::hooks::remember(&context, &reply);
-        let _ = send_packets(endpoint, packets);
-    }
+    Some(Answer::new(&context, reply, endpoint, packets))
 }
 
 /// `agent_choice`: the effort Claude Code's payload names, and its saved model at
@@ -398,26 +387,34 @@ pub(super) fn send_packets(
     // One budget for the whole batch, not 100 ms per call. A dropped suffix
     // leaves outstanding attention conservative; it cannot affect the PTY.
     let deadline = Instant::now() + Duration::from_millis(100);
-    for mut packet in packets {
-        if !valid_packet(&packet) {
+    for packet in packets {
+        let Some(packet) = datagram(packet) else {
             continue;
-        }
+        };
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
             break;
         };
         socket.set_write_timeout(Some(remaining.max(Duration::from_millis(1))))?;
-        let mut bytes = serde_json::to_vec(&packet)?;
-        if bytes.len() > PACKET_BYTES {
-            packet.file_id = None;
-            bytes = serde_json::to_vec(&packet)?;
-        }
-        if bytes.len() <= PACKET_BYTES && !send_by(deadline, || socket.send(&bytes))? {
+        if !send_by(deadline, || socket.send(packet.as_bytes()))? {
             break;
         }
     }
     // No stdout and always exit 0 in main: the observer cannot approve, deny,
     // block, or add instructions to a Claude interaction.
     Ok(())
+}
+
+/// A packet as sent; without its file when it's too long with it.
+fn datagram(mut packet: HookEvent) -> Option<String> {
+    if !valid_packet(&packet) {
+        return None;
+    }
+    let mut text = serde_json::to_string(&packet).ok()?;
+    if text.len() > PACKET_BYTES {
+        packet.file_id = None;
+        text = serde_json::to_string(&packet).ok()?;
+    }
+    (text.len() <= PACKET_BYTES).then_some(text)
 }
 
 /// Sends one hook datagram before `deadline`, or reports that the time ran out.
