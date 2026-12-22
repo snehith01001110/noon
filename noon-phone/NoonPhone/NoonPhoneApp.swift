@@ -30,7 +30,7 @@ struct NoonPhoneApp: App {
                         return
                     }
                     switch PairingCode(url: url) {
-                    case let .code(link): if client.pairing == nil { client.pair(link) } else { offered = link }
+                    case let .code(link): if client.isPaired { offered = link } else { client.pair(link) }
                     case let .problem(words): problem = words
                     }
                 }
@@ -39,13 +39,18 @@ struct NoonPhoneApp: App {
                     Button("Pair", role: .destructive) { if let offered { client.pair(offered) }; offered = nil }
                     Button("Cancel", role: .cancel) { offered = nil }
                 } message: {
-                    Text(Self.replaceMessage(current: client.pairing, offered: offered))
+                    Text(Self.replaceMessage(current: client.previous ?? client.pairing, offered: offered))
                 }
                 .alert("Can’t pair with this code", isPresented: Binding(
                     get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(problem ?? "")
+                }
+                .alert("Noon", isPresented: Binding(get: { client.notice != nil }, set: { if !$0 { client.notice = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(client.notice ?? "")
                 }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -63,7 +68,8 @@ struct NoonPhoneApp: App {
 extension NoonPhoneApp {
     static func replaceMessage(current: SavedPairing?, offered: PhoneLinkPairing?) -> String {
         guard let offered else { return "" }
-        let now = current.map { "This phone is paired with \($0.link.mac) now; that pairing will be forgotten. " } ?? ""
+        let other = current.flatMap { $0.link.endpoint == offered.endpoint ? nil : $0.mac }
+        let now = other.map { "This phone is paired with \($0) now, and stays so until \(offered.mac) accepts the code; \($0)’s notifications stop while it tries. " } ?? ""
         return now + "Only continue if you just chose Pair iPhone in Noon’s Settings on that Mac. "
             + "Anything you type in its tasks goes to \(offered.mac)."
     }
@@ -77,7 +83,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var navigation = navigation
         Group {
-            if client.pairing == nil {
+            if client.status == .unpaired {
                 PairView()
             } else {
                 NavigationStack(path: $navigation.path) { TasksView() }
@@ -86,6 +92,7 @@ struct RootView: View {
         .onChange(of: client.tasks) { notifications.tasksChanged() }
         .onChange(of: client.pushAnswered) { notifications.tasksChanged() }
         .onChange(of: client.pushUnanswered) { notifications.tasksChanged() }
-        .onChange(of: client.pairing?.link.endpoint) { navigation.path = [] }
+        // Another Mac's tasks. A pairing read late (PH17) keeps what a notification opened.
+        .onChange(of: client.pairing?.link.endpoint) { old, _ in if old != nil { navigation.path = [] } }
     }
 }

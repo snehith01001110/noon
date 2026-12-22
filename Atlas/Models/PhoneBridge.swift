@@ -107,8 +107,6 @@ final class PhoneBridge: ObservableObject {
     /// paired phone's socket and starts the gateway when a phone is paired.
     func start() {
         guard let dataDirectory, let socketFolder, let link else { return }
-        var book = PhoneLinkBook.load(from: dataDirectory)
-        book.phones = book.phones.filter(\.confirmed)
         // Lines an older Noon wrote for this data folder's phones (not another build's).
         // Off the main thread: the file can be on a slow home folder.
         let keysFile = sshKeysFile
@@ -116,15 +114,13 @@ final class PhoneBridge: ObservableObject {
             do { try PhoneSSHCleanup.removeLines(from: keysFile, socketFolder: socketFolder) }
             catch { NSLog("Noon couldn't remove Noon for iPhone's SSH lines: %@", error.localizedDescription) }
         }
-        link.replaceBook(book)
         push = PhonePushService(folder: dataDirectory)
         push?.onProblem = { [weak self] in self?.pushProblem = $0 }
-        push?.keep(Set(phones.map(\.id)))
         // PH15: whose size a task's terminal has changed; the phones that have it open hear it.
         store?.terminalRegistry.onSizeChanged = { [weak self] id in self?.relays.values.forEach { $0.sizeChanged(id) } }
-        updateServer()
-        updateKeepAwake()
-        link.start()
+        // `phonesChanged` serves the phones' sockets, and drops the notifications of phones
+        // no longer paired, only once the list is read (PH17).
+        link.loadAndStart()
         // The Mac is going to sleep: connected phones hear it before the link drops.
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -189,7 +185,7 @@ final class PhoneBridge: ObservableObject {
         guard let link, phones.contains(where: { $0.id == id }) else { return }
         link.remove(id)
         for relay in relays.values where relay.phoneID == id {
-            relay.refuse("This phone was removed in Noon’s Settings on the Mac.")
+            relay.refuse("This phone was removed in Noon’s Settings on the Mac.", .removed)
         }
     }
 
@@ -203,7 +199,7 @@ final class PhoneBridge: ObservableObject {
         let allowed = Set(phones.filter { $0.confirmed && $0.needsPairing != true }.map(\.id))
             .union(phones.filter { !$0.confirmed }.map(\.id))
         for relay in relays.values where !allowed.contains(relay.phoneID) {
-            relay.refuse("This phone must pair again in Noon’s Settings on the Mac.")
+            relay.refuse("This phone must pair again in Noon’s Settings on the Mac.", .notPaired)
         }
     }
 

@@ -27,8 +27,9 @@ app published by Noon takes notifications only from Noon's key.
 name and certificate, on port 8443.
 
 1. **An Apple push key.** developer.apple.com → Certificates, Identifiers &
-   Profiles → Keys → +, tick Apple Push Notifications service (APNs), for both
-   environments, limited to the app's bundle ID if offered. Download the `.p8` file (Apple lets you once) and note its
+   Profiles → Keys → +, tick Apple Push Notifications service (APNs), and under
+   Configure choose Sandbox & Production (a Sandbox key is refused for TestFlight and
+   App Store builds: `BadEnvironmentKeyInToken`) and Team Scoped. Download the `.p8` file (Apple lets you once) and note its
    Key ID. Keep a copy offline. It never goes into this repository.
 2. **Build** for the server from a Mac with zig and cargo-zigbuild:
 

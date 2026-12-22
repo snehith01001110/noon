@@ -93,12 +93,12 @@ public protocol PhoneTerminalLink: Sendable {
         if !greeted {
             guard case let .hello(version, device) = message else { return }
             guard host.phoneIsPaired(phoneID) else {
-                refuse("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.")
+                refuse("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.", .notPaired)
                 return
             }
             guard version == PhoneProtocol.version else {
-                refuse(version > PhoneProtocol.version ? "Update Noon on this Mac to use this phone app."
-                                                       : "Update Noon on your iPhone to use it with this Mac.")
+                if version > PhoneProtocol.version { refuse("Update Noon on this Mac to use this phone app.", .updateMac) }
+                else { refuse("Update Noon on your iPhone to use it with this Mac.", .updatePhone) }
                 return
             }
             greeted = true
@@ -168,11 +168,12 @@ public protocol PhoneTerminalLink: Sendable {
         return true
     }
 
-    /// Ends this connection with a message the phone shows.
-    public func refuse(_ message: String) {
+    /// Ends this connection with a message the phone shows; `why` tells the phone's app
+    /// whether trying again can help.
+    public func refuse(_ message: String, _ why: PhoneRefusal? = nil) {
         // Refused once is enough: the connection may take up to 2 s to close.
         guard !stopped else { return }
-        send(PhoneMessage.error(message: message).encoded())
+        send(PhoneMessage.error(message: message, code: why?.rawValue).encoded())
         stop()
         close()
     }

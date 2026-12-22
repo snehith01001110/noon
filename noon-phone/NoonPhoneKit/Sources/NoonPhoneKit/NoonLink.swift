@@ -82,6 +82,13 @@ public final class NoonLink: @unchecked Sendable {
                 }
                 guard let connection = noon_link_connect(endpoint, mac, relay, addrs.joined(separator: ","), milliseconds) else {
                     let why = lastError()
+                    // PH17: the Mac answered, and turned this phone away.
+                    let refused = noon_link_last_refusal()
+                    if refused > 0 {
+                        noon_link_free(endpoint)
+                        continuation.resume(throwing: NoonLinkError.refused(code: refused, why))
+                        return
+                    }
                     // PH12: the relay itself out of reach, or the Mac not there.
                     let onRelay = relay == nil ? 1 : noon_link_relay_connected(endpoint, 2000)
                     noon_link_free(endpoint)

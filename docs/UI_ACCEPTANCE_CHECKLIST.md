@@ -1640,6 +1640,11 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   iPhone… reads "Getting ready…", then shows a code. Scanning it with the
   iPhone's Camera app opens Noon and pairs, and the sheet says the phone is
   paired. Scanning it in Noon's own scanner pairs too.
+- [ ] With the phone paired, scan a code from another Mac, then close that
+  Mac's sheet before the phone connects (or scan an old code): the phone says
+  it couldn't pair and that it's still paired with the first Mac, and is
+  connected to it again. While it's trying, "Go Back to …" does the same
+  (PH17).
 - [ ] Settings → iPhone → Reaching this Mac reads "Reachable from anywhere
   through <relay>". With the Mac's Wi-Fi blocked from the internet (or the
   relay set to an address that doesn't answer), it reads "Not reachable

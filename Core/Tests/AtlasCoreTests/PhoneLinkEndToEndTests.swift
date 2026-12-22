@@ -33,7 +33,6 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         tools = Tools(gateway: URL(fileURLWithPath: gateway), phone: URL(fileURLWithPath: phone),
                       relays: relays.split(separator: ",").map(String.init), root: URL(fileURLWithPath: root))
         XCTAssertGreaterThanOrEqual(tools.relays.count, 2)
-        // A socket's path must fit 104 bytes.
         folder = URL(fileURLWithPath: "/tmp/noon-link-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
@@ -85,7 +84,7 @@ final class PhoneLinkEndToEndTests: XCTestCase {
 
         // Noon quits and starts again: the phone is still paired, nothing to redo.
         link.stop()
-        link = controller(book: PhoneLinkBook.load(from: folder))
+        link = controller(book: try PhoneLinkBook.read(from: folder).book)
         XCTAssertEqual(link.book.phones.map(\.id), [phoneID])
         XCTAssertEqual(link.book.relay, tools.relays[0])
         link.start()
@@ -97,7 +96,7 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         link.remove(phoneID)
         XCTAssertTrue(link.book.phones.isEmpty)
         XCTAssertFalse(link.gatewayRunning)
-        XCTAssertTrue(PhoneLinkBook.load(from: folder).phones.isEmpty)
+        XCTAssertTrue(try PhoneLinkBook.read(from: folder).book.phones.isEmpty)
         link.stop()
     }
 
@@ -167,6 +166,23 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         _ = try await waitFor("paired again") { link.justPaired?.id == second.id ? true : nil }
         XCTAssertEqual(link.book.phones.map(\.id), [second.id])
         XCTAssertNotEqual(link.book.phones.first?.needsPairing, true)
+        link.stop()
+    }
+
+    /// PH17: a data folder whose path is longer than a socket's may be (a long home
+    /// folder's name) pairs and talks like any other.
+    func testALongHomeFolderPairsToo() async throws {
+        folder.appendPathComponent(String(repeating: "a-long-user-name", count: 8))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let top = folder.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: top) }
+        XCTAssertGreaterThan(PhoneSocketServer.path(folder: folder.path, phoneID: "abcdefghijkm").utf8.count, 104)
+        let link = controller(book: PhoneLinkBook())
+        link.beginPairing(macName: "Test Mac")
+        let pairing = try await waitFor("the code") { link.pairing }
+        let key = folder.appendingPathComponent("phone.key").path
+        let paired = try await phone(pairing.url.absoluteString, key: key, pair: true, say: [#"{"type":"hello"}"#], lines: 2)
+        XCTAssertEqual(paired.lines, [#"LINE {"type":"paired"}"#, #"LINE {"type":"hello"}"#], paired.text)
         link.stop()
     }
 

@@ -75,7 +75,7 @@ Task {
                         say("output \(id) \(data.count) \(String(decoding: data, as: UTF8.self).debugDescription)")
                     case let .size(id, columns, rows, yours): say("size \(id) \(columns)x\(rows) \(yours ? "yours" : "theirs")")
                     case let .ended(id, reason): say("ended \(id) \(reason ?? "")")
-                    case let .error(text): say("error \(text)")
+                    case let .error(text, _): say("error \(text)")
                     case let .relay(url):
                         say("relay \(url)")
                         send(.relayHeard(url: url))
