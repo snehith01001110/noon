@@ -11,8 +11,9 @@ import Foundation
 /// helper starts with none and frees nothing until it hears from the app).
 @MainActor final class AutoFreeModel: ObservableObject {
     @Published private(set) var statuses: [String: AutoFreeStatus] = [:]
-    @Published private(set) var chosenDays: Int? = UserDefaults.standard.object(forKey: AutoFreeModel.daysKey) as? Int
-    static let daysKey = "noon.autoFree.days"
+    @Published private(set) var choice = AutoFreeChoice(stored: UserDefaults.standard.object(forKey: AutoFreeModel.key) as? Int,
+                                                        earlier: UserDefaults.standard.object(forKey: "noon.autoFree.days") as? Int)
+    static let key = "noon.autoFree.when"
     private var timer: Timer?
     /// What each computer last acknowledged, and through which connection.
     private var lastUnsaved: [String: [String]] = [:]
@@ -22,9 +23,6 @@ import Foundation
 
     var finishedBytes: UInt64 { statuses.values.reduce(0) { $0 + $1.finishedBytes } }
     var canFree: Int { statuses.values.reduce(0) { $0 + $1.canFree } }
-    /// The user's setting (nil until chosen); a computer's own value until the app holds one.
-    var days: Int? { chosenDays ?? statuses.values.compactMap(\.days).max() }
-    var chosen: Bool { days != nil }
     var freed: [AutoFreeStatus.Freed] { statuses.values.flatMap(\.freed).sorted { $0.at > $1.at } }
 
     /// Reads every connected computer's status now and each minute.
@@ -63,23 +61,19 @@ import Foundation
                 lastClient[key] = ObjectIdentifier(client)
                 lastUnsaved[key] = nil
             }
-            let chosen = chosenDays
+            let choice = choice
             Task {
                 guard var status = try? await client.autoFreeStatus() else { return }
-                if let chosen, status.days != chosen, let applied = try? await client.setAutoFree(days: chosen) { status = applied }
+                if !choice.matches(status), let applied = try? await client.setAutoFree(choice, on: status) { status = applied }
                 if statuses[key] != status { statuses[key] = status }
                 sendUnsaved(connection)
             }
         }
     }
-    func set(days: Int, connections: [RuntimeConnection]) {
-        chosenDays = days
-        UserDefaults.standard.set(days, forKey: Self.daysKey)
-        for connection in connections where connection.autoFreeAvailable {
-            guard let client = connection.client else { continue }
-            let key = key(connection)
-            Task { if let status = try? await client.setAutoFree(days: days) { statuses[key] = status } }
-        }
+    func set(_ choice: AutoFreeChoice, connections: [RuntimeConnection]) {
+        self.choice = choice
+        UserDefaults.standard.set(choice.stored, forKey: Self.key)
+        refresh(connections)
     }
     /// Tells each computer which of its tasks' workspaces hold an unsaved file in Noon.
     func reportUnsaved(_ sessions: [String], connections: [RuntimeConnection], owner: @escaping (String) -> RuntimeConnection?) {

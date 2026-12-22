@@ -2,29 +2,13 @@ import AtlasCore
 import SwiftUI
 
 /// PL13: the navigator's foot: "12.4 GB in finished workspaces · 3 can be freed"
-/// (opens Workspace Cleanup), and once, the first time a workspace qualifies, what
-/// freeing by itself would do, with Turn On and Not Now.
+/// (opens Workspace Cleanup).
 struct FinishedWorkspacesFoot: View {
     @EnvironmentObject private var store: AtlasStore
     @ObservedObject var model: AutoFreeModel
-    @AppStorage("noon.autoFree.notNow") private var notNow = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-            if !model.chosen && model.canFree > 0 && !notNow {
-                VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-                    Text("Free merged workspaces automatically?").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
-                    Text(AutoFreeText.explanation).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("Not Now") { notNow = true }.controlSize(.small)
-                        Spacer()
-                        Button("Turn On") { model.set(days: 3, connections: store.connections) }.controlSize(.small).buttonStyle(.atlasProminent)
-                    }
-                }
-                .padding(AtlasTheme.Space.m)
-                .background(AtlasTheme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
-            }
             if model.finishedBytes > 0 {
                 Button { store.showWorkspaceCleanup = true } label: {
                     Label(AutoFreeText.foot(bytes: model.finishedBytes, canFree: model.canFree), systemImage: "externaldrive")
@@ -45,12 +29,12 @@ struct AutoFreeSettingsSection: View {
 
     var body: some View {
         Section {
-            Picker("Free merged workspaces", selection: Binding(get: { model.days ?? 0 },
-                                                               set: { model.set(days: $0, connections: store.connections) })) {
-                ForEach([0, 1, 3, 7], id: \.self) { Text(AutoFreeText.days($0)).tag($0) }
+            Picker("Free merged workspaces", selection: Binding(get: { model.choice },
+                                                               set: { model.set($0, connections: store.connections) })) {
+                ForEach(AutoFreeChoice.all, id: \.self) { Text(AutoFreeText.title($0)).tag($0) }
             }
         } footer: {
-            Text("Only when the agent has stopped and nothing is uncommitted or unmerged. Freed workspaces are listed in Workspace Cleanup.")
+            Text(AutoFreeText.footer)
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

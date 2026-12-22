@@ -31,6 +31,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case workspaceCleanupV2 = "workspace_cleanup_v2"
     case workspaceCleanupFinishV1 = "workspace_cleanup_finish_v1"
     case sessionDeleteV1 = "session_delete_v1"
+    case sessionDiscardV1 = "session_discard_v1"
     case atlasEraseV1 = "atlas_erase_v1"
     case architectureMapV1 = "architecture_map_v1"
     case architectureSettingsV1 = "architecture_settings_v1"

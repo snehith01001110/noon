@@ -567,8 +567,7 @@ impl Server {
                     if !crate::workspace_cleanup_journal::cleanup_unfinished(&self.db.0, id)
                         .unwrap_or(true)
                     {
-                        let _ =
-                            crate::workspace_cleanup_journal::forget_repository(&repository, None);
+                        let _ = crate::workspace_discard::forget_repository(&repository, None);
                     }
                 }
                 Ok(json!({}))
@@ -771,34 +770,7 @@ impl Server {
                 self.refuse_copy(id)?;
                 self.output_page(id, request.params["after"].as_i64().unwrap_or(0).max(0))
             }
-            "session.archive" => {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Archive {
-                    id: String,
-                    archived: bool,
-                }
-                let params: Archive = serde_json::from_value(request.params.clone())?;
-                if self.reconciling.values().any(|id| *id == params.id) {
-                    bail!(
-                        "Workspace operation in progress; change chat visibility after it finishes"
-                    );
-                }
-                self.copies_idle(&params.id)?;
-                let mut session = self.db.session(&params.id)?;
-                if params.archived
-                    && (matches!(session.state.as_str(), "preparing" | "running" | "stopping")
-                        || self.runners.contains_key(&params.id))
-                {
-                    bail!("Stop the session before removing it. Its workspace and history will be retained.");
-                }
-                session.archived = params.archived;
-                if params.archived {
-                    session.attention = false;
-                }
-                self.db.save_session(&session)?;
-                Ok(json!({}))
-            }
+            "session.archive" => self.archive(&request.params),
             "atlas.erase" => {
                 // CL6: the last step before the app deletes its data folder.
                 // Every task must be stopped and its workspace cleaned up (or
@@ -862,7 +834,7 @@ impl Server {
                 for id in projects {
                     if let Ok(repository) = crate::repository_identity::load_record(&self.db.0, &id)
                     {
-                        match crate::workspace_cleanup_journal::forget_repository(&repository, None)
+                        match crate::workspace_discard::forget_repository(&repository, None)
                         {
                             Ok(true) => {}
                             Ok(false) if !repository.common().join("atlas-iso").exists() => {}
@@ -2502,14 +2474,6 @@ impl Server {
                 project_dir,
                 tasks,
             });
-        }
-    }
-    /// A task whose workspace a cleanup removed: the code graph forgets it.
-    fn forget_live_if_removed(&mut self, id: &str) {
-        if crate::workspace_cleanup_journal::fully_removed(&self.db.0, id).unwrap_or(false) {
-            if let Some(project) = self.live.drop_session(id) {
-                self.codegraph.drop_session(&project, id);
-            }
         }
     }
     /// Whether `generation` is the supervisor this task runs now. An ended

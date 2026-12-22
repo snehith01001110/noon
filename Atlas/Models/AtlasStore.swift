@@ -619,6 +619,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
         let projectID = project.id.uuidString.lowercased()
         let finished = liveSessions.filter { $0.projectID == projectID && !$0.state.isActive }
         perform(.project(projectID)) { client in
+            if await client.supportsTaskRemoval() {
+                try await self.removeProject(projectID, finished: finished.count, client: client)
+                return
+            }
             // CL3: offer to clean up the project's finished, merged workspaces too.
             var ready: [WorkspaceCleanupPreview] = []
             var unchecked = 0
@@ -742,89 +746,23 @@ final class AtlasStore: ObservableObject, TickPublishing {
     func control(_ method: String, id: String) {
         perform(.session(id)) { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
     }
-    func removeSession(_ session: SessionRecord) {
+    /// Removes a task for good, saying first what would be lost (`AtlasStore+Removal`);
+    /// `removed` runs once it is gone.
+    func removeSession(_ session: SessionRecord, removed: @escaping @MainActor () -> Void = {}) {
         guard !busy else { return }
         if session.state.isActive {
             let alert = NSAlert()
             alert.messageText = "Stop and remove this task?"
-            alert.informativeText = "“\(session.headline)” is still running. It stops and leaves the task list; its workspace and changes stay on disk."
+            alert.informativeText = "“\(session.headline)” is still running. " + TaskRemovalText.stopping
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
             guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the task menu's Remove, before the operation
-            perform(.session(session.id)) { client in try await self.archive(session, client: client) }
-            return
         }
         perform(.session(session.id)) { client in
-            // CL3: a finished task whose work is merged can take its workspace with it.
-            var preview: WorkspaceCleanupPreview?
-            if await client.supportsFullWorkspaceCleanup(),
-               let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(session.id)])),
-               status["kind"].string == "not_requested" {
-                let checking = WorkspaceCheckSheet(count: 1)
-                checking.present()
-                preview = await checking.run { try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30) }
-                checking.dismiss()
-            }
-            // A workspace holding unsaved text in Noon is kept (ED1).
-            let eligible = preview?.eligible == true && self.workspace.workbench.cleanupRefusal(sessionID: session.id) == nil
-            var deleteWorkspace = false
-            if eligible, let preview {
-                let alert = NSAlert()
-                alert.messageText = "Remove this task?"
-                alert.informativeText = "Its work is merged, so you can also delete its workspace and branch."
-                    + (WorkspaceCleanupFormat.ignoredList([preview]).map { " Ignored files would be deleted too: \($0)." } ?? "")
-                    + " Deleting the workspace can’t be undone."
-                // The safe choice is the default; deleting needs the acknowledgement.
-                alert.addButton(withTitle: "Remove Only")
-                let delete = alert.addButton(withTitle: "Remove and Delete Workspace"
-                    + (preview.workspaceBytes.map { " (\(WorkspaceCleanupFormat.size($0)))" } ?? ""))
-                delete.hasDestructiveAction = true
-                alert.addButton(withTitle: "Cancel")
-                let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete,
-                    title: "Editors and terminals using its workspace are closed")
-                switch await AlertSheet.ask(alert) {
-                case .alertFirstButtonReturn: deleteWorkspace = false
-                case .alertSecondButtonReturn: deleteWorkspace = acknowledgement.checked
-                default: return
-                }
-            } else if (self.integratedTargets[session.id] ?? []).isEmpty {
-                // A removed task can't be reopened in Atlas; a merged one has nothing left to lose.
-                let alert = NSAlert()
-                alert.messageText = "Remove this task?"
-                alert.informativeText = "You can’t reopen “\(session.headline)” afterward. Its unmerged changes stay on disk, but you can’t merge them from Noon."
-                alert.addButton(withTitle: "Remove")
-                alert.addButton(withTitle: "Cancel")
-                alert.alertStyle = .warning
-                guard await AlertSheet.ask(alert) == .alertFirstButtonReturn else { return }
-            }
-            try await self.archive(session, client: client)
-            if deleteWorkspace, let preview {
-                let result = try await client.commitWorkspaceCleanup(request: try workspaceCleanupRequest(preview), externalWritersClosed: true,
-                                                                     timeout: WorkspaceCleanupFormat.commitTimeout)
-                if result["kind"].string == "needs_attention" {
-                    self.runtimeError = (result["message"].string ?? "Couldn’t fully delete the workspace.") + " See File → Workspace Cleanup."
-                }
-            }
+            guard await client.supportsTaskRemoval() else { try await self.removeKeepingWorkspace(session, client: client); return }
+            if try await self.removeForGood(session, client: client) { removed() }
         }
-    }
-    /// Removes a task from the task list, stopping it first if it is still live.
-    private func archive(_ session: SessionRecord, client: RuntimeClient) async throws {
-        // Recheck the authoritative identity; navigation never invokes this path.
-        // `snapshot()` decodes off the main actor (a large history is several ms).
-        var snapshot = try await client.snapshot()
-        if let current = snapshot.sessions.first(where: { $0.id == session.id }), current.state.isActive {
-            if current.state != .stopping {
-                _ = try await client.request("session.stop", params: .object(["id": .string(session.id)]))
-            }
-            for _ in 0..<100 {
-                try await Task.sleep(for: .milliseconds(100))
-                snapshot = try await client.snapshot()
-                if snapshot.sessions.first(where: { $0.id == session.id })?.state.isActive != true { break }
-            }
-        }
-        _ = try await client.request("session.archive", params: .object(["id": .string(session.id), "archived": .bool(true)]))
-        if self.selectedLiveSessionID == session.id { self.workspace.select(.none) }
     }
     func shutdown() async {
         guard !shuttingDown else { return }

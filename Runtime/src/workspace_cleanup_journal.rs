@@ -1891,7 +1891,7 @@ fn forget_and_complete(
     if text(conn, &format!("removed_project:{}", expected.project_id))?.is_some()
         && !cleanup_unfinished(conn, &expected.project_id)?
     {
-        let _ = forget_repository(repository, Some(common));
+        let _ = crate::workspace_discard::forget_repository(repository, Some(common));
     }
     let message = match &branch_retained {
         None => "Workspace removed, with its branch and Git registration. Task history is kept.".to_owned(),
@@ -1921,42 +1921,6 @@ pub(crate) fn cleanup_unfinished(conn: &Connection, project_id: &str) -> Result<
         }
     }
     Ok(false)
-}
-
-/// CL3: once no Atlas workspace is registered in a repository (by any Atlas),
-/// remove the `atlas-iso` folder and `atlas-operation.lock` Atlas keeps in its
-/// `.git`. Holds (or briefly takes) the operation lock; a waiter on the removed
-/// lock file fails its identity check rather than sharing it. Returns whether
-/// anything was removed; anything still registered keeps both.
-pub(crate) fn forget_repository(repository: &Repository, held: Option<&StateLock>) -> Result<bool> {
-    repository.validate_directories()?;
-    let lock_path = repository.common().join("atlas-operation.lock");
-    if fs::symlink_metadata(&lock_path).is_err()
-        && fs::symlink_metadata(repository.common().join("atlas-iso")).is_err()
-    {
-        return Ok(false);
-    }
-    let acquired;
-    let common = match held {
-        Some(lock) => lock,
-        None => {
-            acquired =
-                StateLock::acquire_present_checked(&lock_path, 300, || repository.validate_lock())?;
-            &acquired
-        }
-    };
-    common.validate_held()?;
-    let removed_home =
-        iso_code::restricted::remove_empty_home(&repository.common_identity(), || {
-            common.validate_held()?;
-            repository.validate_lock()
-        })?;
-    if !removed_home && fs::symlink_metadata(repository.common().join("atlas-iso")).is_ok() {
-        return Ok(false);
-    }
-    common.validate_held()?;
-    fs::remove_file(&lock_path)?;
-    Ok(true)
 }
 
 /// Delete the task branch when safe; otherwise say why it was kept.
