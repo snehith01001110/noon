@@ -132,6 +132,8 @@ if runs fast; then
   bash scripts/test_land.sh
   # The release command and its page, without GitHub, a build or a release.
   python3 scripts/test_release_pipeline.py
+  # NL0: the audit of what tasks leave behind, on made-up folders.
+  python3 scripts/test_leftover_audit.py
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo_test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
