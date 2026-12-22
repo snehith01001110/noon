@@ -53,7 +53,9 @@ below pass. No readiness percentage or date.
   answered on the Mac. **PN4** (`5f65c122`…`d9a944fe`): one agent at
   work is its title and "Agent working", a number only from two (at their request); and
   the card comes back after an update of the iPhone app, which takes it away (found when
-  one was installed over the cable). Neither seen on the iPhone yet.
+  one was installed over the cable). The user saw both on the iPhone (back 13 s after an
+  install, by itself), two agents asking, and a tap opening a task that needs them.
+  Approving a command isn't seen yet.
 - **One live card on the iPhone does everything (PN2;** `94d2d48e`…`bdfab839`):
   it sounds and opens large when an agent needs you, finishes or fails; an
   ordinary alert only where the card can't tell it (PHONE.md, "Notifications").
@@ -212,7 +214,7 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** judge the live card, then say go (Next, 0).
+- **The next release:** the live card works on your iPhone; say go (Next, 0).
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.
@@ -296,9 +298,9 @@ On `main` since 0.6.0:
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
   file it edits take its colour; Recent activity's clock isn't amber.
 - **The live card (PN3, PN4),** the rest of "The live card follows what you do on the
-  Mac" with the phone locked: one agent working (no number), two asking, approving a
-  long command, what a tap opens, and the card back by itself after an app update. Then the rest of "One live card", "The card's life",
-  "Without a card", "Notifications after unpairing".
+  Mac" with the phone locked: approving a long command (the red goes when you approve).
+  Then the rest of "One live card" (finishing, failing, the Dynamic Island), "The card's
+  life", "Without a card", "Notifications after unpairing".
 - **The iPhone app:** build it again (PHONE.md) and go through "Noon for iPhone";
   above all "Scrolling" (also a task that has run for hours), "Hiding the
   keyboard" and the PH18–PH24 rows. You say the card before PN2, one task on both
