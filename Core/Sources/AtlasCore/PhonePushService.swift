@@ -88,6 +88,9 @@ public struct PhonePushClient: PhonePushSending {
     /// Notifications aren't getting through: words for Settings, nil once one does.
     public private(set) var problem: String? { didSet { if problem != oldValue { onProblem(problem) } } }
     public var onProblem: (String?) -> Void = { _ in }
+    /// PN5: a line for the Mac's log about each push of a card and what became of it: counts
+    /// only, no task, phone or key.
+    public var onCard: (String) -> Void = { _ in }
 
     private(set) var phones: [String: Phone] = [:]
     private var saved: [String: Phone] = [:]
@@ -166,7 +169,10 @@ public struct PhonePushClient: PhonePushSending {
         for id in Array(phones.keys) {
             guard var phone = phones[id] else { continue }
             let open = look.connected.contains(id)
-            if !open { settled[id] = nil } else if settled[id] == nil { settled[id] = now.addingTimeInterval(Self.settling) }
+            if !open { settled[id] = nil } else if settled[id] == nil {
+                settled[id] = now.addingTimeInterval(Self.settling)
+                phone.plan.reached(now: now)
+            }
             // Each piece of news goes one way: by the card, or as an ordinary alert.
             let carries = phone.plan.carries(phone.registration, appOpen: open && settled[id].map { now >= $0 } ?? false, now: now)
             let due = news(for: id, events, wanted: phone.registration.alert != nil, now: now)
@@ -188,10 +194,23 @@ public struct PhonePushClient: PhonePushSending {
             Task {
                 let outcome = await sender.send(request)
                 busy[id] = nil
+                onCard(Self.line(request, card, outcome))
                 finished(request, phone: id, outcome, told: told)
             }
         }
         save()
+    }
+
+    private static func line(_ request: PhonePushRequest, _ card: PhoneCard, _ outcome: PhonePushOutcome) -> String {
+        let how = (request.urgent ? ", urgent" : "") + (request.what.map { ", calls (\($0))" } ?? "")
+        let became = switch outcome {
+        case .sent: "sent"
+        case .gone: "gone from the phone"
+        case .later: "not taken now"
+        case let .refused(why): "refused (\(why))"
+        }
+        return "iPhone card \(request.kind.rawValue)\(how): \(card.working) working, \(card.waiting) waiting, "
+            + "\(card.finished ?? 0) finished, \(card.failed ?? 0) failed: \(became)"
     }
 
     /// What this phone is still to be told: older news while it's true and unseen on the Mac,

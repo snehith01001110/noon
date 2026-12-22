@@ -41,9 +41,11 @@ extension AgentNotificationLedger.Kind {
 }
 
 extension PhoneCard {
-    /// What on it is for the user: who needs a response or ended, and how many.
-    fileprivate var asks: [String] {
-        ["\(waiting) \(failed ?? 0) \(finished ?? 0)"] + rows.filter { $0.waiting || $0.over != nil }.map { "\($0.task) \($0.status)" }
+    /// Who it's about: who needs a response, ended or works (PN5), and how many. Not their
+    /// titles or their order, nor what one at work is doing.
+    fileprivate var who: Set<String> {
+        Set(["\(waiting) \(failed ?? 0) \(finished ?? 0) \(working)"]
+            + rows.map { $0.waiting || $0.over != nil ? "\($0.task) \($0.status)" : $0.task })
     }
 }
 
@@ -53,9 +55,10 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     static let startAfter: TimeInterval = 20
     /// Between two updates, news aside (`call`): what the server allows a phone.
     static let gap: TimeInterval = 5
-    /// PN3: who needs you changed: the card is sent once more after this. Apple tries a silent
-    /// change once, and a red card for an agent you answered must not stay.
-    static let again: TimeInterval = 30
+    /// Who it's about changed (`PhoneCard.who`): the card is sent again this long after. Apple
+    /// tries a silent change once and says nothing if the phone didn't get it, and a card that's
+    /// red for an agent you answered (PN3), or leaves one out (PN5), must not stay.
+    static let again: [TimeInterval] = [30, 120, 300]
     /// An unchanged card is sent again this often, before it goes stale.
     static let refresh: TimeInterval = 10 * 60
     static let stale = 20 * 60
@@ -88,7 +91,8 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     /// them, so one at least every `refresh` is urgent.
     private var urgentAt: Date?
     private var notBefore: Date?
-    private var toldAgain: Date?
+    /// When it's to be sent again though nothing changed.
+    private var repeats: [Date] = []
     /// When the last card was ended. Apple doesn't keep an end for a phone that's off, so
     /// it's sent again now and then until Apple says that the card is gone.
     private var ended: Date?
@@ -102,7 +106,7 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     /// one it showed is gone.
     mutating func registered(card: String?, before: String?, since: Int? = nil, now: Date) {
         guard card != before else { return }
-        sent = nil; notBefore = nil
+        sent = nil; notBefore = nil; repeats = []
         if card != nil {
             // A phone's clock can be wrong: a card is never from the future, nor past its life.
             let said = since.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? now
@@ -124,7 +128,7 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         started = false; notBefore = nil
     }
 
-    private mutating func none() { began = nil; started = false; pending = false; sent = nil }
+    private mutating func none() { began = nil; started = false; pending = false; sent = nil; repeats = [] }
 
     /// Whether the card tells the user the news, so that no ordinary alert does: there is one
     /// on the phone, or one can start. Not while the app is open, where iOS shows no card, nor
@@ -165,17 +169,22 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         if longIdle { return request(.end, to: token, card, registration, urgent: true) }
         let since = sentAt.map { now.timeIntervalSince($0) } ?? .infinity
         guard let sent else { return update(token, card, registration, urgent: true, nil, now) }
-        // PN3: who needs you, or ended, is different: answered or opened on the Mac, say.
-        // Urgent, as Apple may hold the others back for a phone asleep.
-        let news = card.asks != sent.asks, done = card.isIdle && !sent.isIdle
-        if news, since < Self.gap { return nil }
-        if news { toldAgain = now.addingTimeInterval(Self.again) }
-        let again = !news && toldAgain.map { now >= $0 } ?? false
-        if again { toldAgain = nil }
-        if news || again || since >= (card == sent ? Self.refresh : Self.gap) {
-            return update(token, card, registration, urgent: news || again || done, nil, now)
-        }
-        return nil
+        guard since >= Self.gap else { return nil }
+        // Someone else needs you, ended or works: answered or opened on the Mac, or another
+        // agent began, say. Urgent, as Apple may drop the others for a phone asleep.
+        let news = card.who != sent.who
+        if news { repeats = Self.again.map(now.addingTimeInterval) }
+        let again = repeats.contains { now >= $0 }
+        repeats.removeAll { now >= $0 }
+        guard news || again || card != sent || since >= Self.refresh else { return nil }
+        return update(token, card, registration, urgent: news || again, nil, now)
+    }
+
+    /// PN5: the phone connected, so it can be reached: it gets the card again, whatever it
+    /// missed. On a bad network it connects again and again: no closer than any two.
+    mutating func reached(now: Date) {
+        let due = max(now, sentAt.map { $0.addingTimeInterval(Self.gap) } ?? now)
+        if !repeats.contains(due) { repeats.append(due) }
     }
 
     private mutating func endAgain(_ card: PhoneCard, _ registration: PhonePushRegistration, _ now: Date) -> PhonePushRequest? {

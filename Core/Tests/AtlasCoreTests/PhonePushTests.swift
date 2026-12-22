@@ -156,23 +156,72 @@ final class PhoneCardPlanTests: XCTestCase {
         let two = card(task(), task("b", "Docs"))
         XCTAssertNil(plan.next(two, registration: shown, appOpen: false, now: at(2)), "too soon")
         let update = plan.next(two, registration: shown, appOpen: false, now: at(5))
-        XCTAssertEqual(update?.urgent, false)
+        XCTAssertEqual(update?.urgent, true, "PN5: another agent works")
         let needs = card(task(), task("b", "Docs", working: false, waiting: true))
         XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(6)), "with no call: what the server allows")
         XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(10))?.urgent, true)
-        // Once more soon after, then once in a while, before it goes stale.
-        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(39)))
-        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(40))?.urgent, true)
-        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(500)))
-        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(639)))
-        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(640))?.urgent, true)
-        // Changing all the while, one every ten minutes is urgent: Apple may drop the others.
+        // Again a few times, then once in a while, before it goes stale.
+        XCTAssertEqual(sends(&plan, needs, 11...1600).map(\.at), [40, 130, 310, 910, 1510])
+        // New titles all the while: one every ten minutes is urgent, as Apple may drop the others.
         let urgent = (1...12).compactMap { n in
-            plan.next(n % 2 == 0 ? two : card(task()), registration: shown, appOpen: false, now: at(700 + 100 * Double(n)))?.urgent
+            plan.next(card(task("a", "Title \(n)"), task("b", "Docs", working: false, waiting: true)), registration: shown, appOpen: false,
+                      now: at(1510 + 100 * Double(n)))?.urgent
         }
-        // The first: nobody needs you any more; the second says so again.
-        XCTAssertEqual(urgent, [true, true] + (3...12).map { $0 % 6 == 2 })
+        XCTAssertEqual(urgent, (1...12).map { $0 % 6 == 0 })
         XCTAssertLessThan(PhoneCardPlan.refresh, TimeInterval(PhoneCardPlan.stale))
+    }
+
+    /// What's sent if this is looked at once a second.
+    private func sends(_ plan: inout PhoneCardPlan, _ card: PhoneCard, _ seconds: ClosedRange<Int>) -> [(at: Int, request: PhonePushRequest)] {
+        seconds.compactMap { n in plan.next(card, registration: shown, appOpen: false, now: at(TimeInterval(n))).map { (n, $0) } }
+    }
+
+    /// PN5: a second agent that starts shows on a phone asleep too, and a push lost on the way
+    /// is made good. It went as one Apple may drop, and the card named one agent for minutes.
+    func testAnotherAgentAtWorkShowsAtOnceAndAgain() throws {
+        var plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        XCTAssertEqual(sends(&plan, card(task()), 0...419).map(\.at), [0])
+        let two = card(task(), task("b", "Docs"))
+        let sent = sends(&plan, two, 420...2000)
+        XCTAssertEqual(sent.map(\.at), [420, 450, 540, 720, 1320, 1920])
+        for (_, request) in sent {
+            XCTAssertEqual([request.kind.rawValue, "\(request.urgent)", request.what ?? "quiet"], ["update", "true", "quiet"])
+            let card = try XCTUnwrap(PhonePushSeal.open(PhoneCard.self, from: request.sealed, key: key, for: .card))
+            XCTAssertEqual([card.number.map(String.init), card.headline], ["2", "agents working"])
+        }
+        // One stops as another begins: as many, but not the same.
+        XCTAssertEqual(sends(&plan, card(task(), task("c", "Billing")), 2001...2020).map(\.request.urgent), [true])
+    }
+
+    func testANewTitleOrOrderIsAQuietChangeAndTheNextTimesCarryIt() throws {
+        var plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        _ = sends(&plan, card(task(), task("b", "Docs")), 0...0)
+        XCTAssertEqual(sends(&plan, card(task("b", "Docs"), task()), 1...20).map(\.request.urgent), [false])
+        // A third begins, and gets its title: told quietly, and in what's sent again.
+        XCTAssertEqual(sends(&plan, card(task(), task("b", "Docs"), task("c", "c")), 21...25).map(\.request.urgent), [true])
+        let named = sends(&plan, card(task(), task("b", "Docs"), task("c", "Billing")), 26...52)
+        XCTAssertEqual(named.map(\.at), [26, 51])
+        XCTAssertEqual(named.map(\.request.urgent), [false, true])
+        XCTAssertEqual(PhonePushSeal.open(PhoneCard.self, from: named[1].request.sealed, key: key, for: .card)?.rows.last?.title, "Billing")
+        // A newer change begins them anew.
+        XCTAssertEqual(sends(&plan, card(task()), 100...450).map(\.at), [100, 130, 220, 400])
+    }
+
+    /// PN5: a phone that connects can be reached now: whatever it missed, it gets.
+    func testAPhoneThatConnectsGetsTheCardAgain() {
+        var plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        _ = sends(&plan, card(task()), 0...0)
+        plan.reached(now: at(100))
+        let sent = sends(&plan, card(task()), 100...600)
+        XCTAssertEqual(sent.map(\.at), [100])
+        XCTAssertEqual(sent.first?.request.urgent, true)
+        // Again and again on a bad network: never closer than any two.
+        var times: [Int] = []
+        for n in 601...620 { plan.reached(now: at(TimeInterval(n))); times += sends(&plan, card(task()), n...n).map(\.at) }
+        XCTAssertEqual(times, [601, 606, 611, 616])
     }
 
     /// PN3: like an order on its way: what the user does on the Mac shows at once, quietly.
@@ -212,7 +261,7 @@ final class PhoneCardPlanTests: XCTestCase {
         let done = plan.next(card(), registration: shown, appOpen: false, now: at(10))
         XCTAssertEqual(done?.kind, .update)
         XCTAssertEqual(done?.urgent, true)
-        XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(609)))
+        XCTAssertEqual(sends(&plan, card(), 11...609).map(\.at), [40, 130, 310])
         XCTAssertEqual(plan.next(card(), registration: shown, appOpen: false, now: at(610))?.kind, .end)
         // It didn't get through (the Mac had just woken): again, until it does.
         plan.failed(.end, now: at(611))
@@ -496,6 +545,25 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         service.look(look([session(agent: "review")], [task(working: false)]), now: at(3))
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(sender.sent.count, 2)
+    }
+
+    /// PN5: the log says what was sent and what became of it, and nothing of the tasks or the phone.
+    func testAConnectingPhoneGetsTheCardAndTheLogSaysSo() async throws {
+        let sender = StandInSender([.sent, .refused("BadPath")])
+        let service = PhonePushService(folder: folder, sender: sender)
+        var lines: [String] = []
+        service.onCard = { lines.append($0) }
+        service.register("phone-one", .init(key: key, sandbox: false, card: cardToken), now: at(0))
+        var now = look([session()], [task()])
+        service.look(now, now: at(0))
+        try await until { lines.count == 1 }
+        service.look(now, now: at(100))
+        now.connected = ["phone-one"]
+        for second in 101..<110 { service.look(now, now: at(TimeInterval(second))) }
+        try await until { lines.count == 2 }
+        XCTAssertEqual(sender.sent.count, 2)
+        XCTAssertEqual(lines, ["iPhone card update, urgent: 1 working, 0 waiting, 0 finished, 0 failed: sent",
+                               "iPhone card update, urgent: 1 working, 0 waiting, 0 finished, 0 failed: refused (BadPath)"])
     }
 
     /// PN3: an updated phone app makes a new key; the card it shows was sealed with the old.
