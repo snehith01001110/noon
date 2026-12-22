@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- **Tests that fail on a busy Mac** (WL, December 22; the same on `main`): the padded
+  cases of `test_workspace_cleanup_preview.py` (30 s Git deadline), above all
+  `test_significant_source_path_whitespace…`, `test_workspace_cleanup_full.py`'s 5,000
+  files, `test_runtime.py`'s hung login shell, and Rust's time limits
+  (`hostile_*_stay_fast`, `cached_pages_and_coalesced…`, `deep_nesting…`).
+- From WL's review (December 22), a minor: when a Git read times out while a task is
+  removed its branch is kept, with a note; nothing removes it later.
 - From the reviews of PH19 to PH22 (December 22), minors:
   - when the output window drains in the middle of a page, the message sent alone is a full
     piece, not 2 KB, so the way there and back is measured a little too long (80 ms at
