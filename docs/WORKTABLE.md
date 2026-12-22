@@ -146,6 +146,17 @@ below pass. No readiness percentage or date.
     FOLLOW_UPS.md). One fresh review: two majors (a rename could cut a
     forecast for good; a task and its copy read as renamed at every note),
     repaired and confirmed. Not checked: a real agent.
+  - **MG6, a warning before a script edits a contested file** (`863bf79b`, repairs
+    `ed3f9358`, `a7fac12d`): before a shell command that can write runs, its agent
+    hears which files it names another running task changed. Its gate, December
+    21's five agents replayed: 1.0 to 1.6 times the notes (at most 2 allowed), and
+    contested writes nobody was warned of fall from 8 to 3. Checks exit 0:
+    cargo test, clippy, fmt, two cases of `test_agent_facts.py`,
+    `test_parallel_scenario.py`, `test_codex_activity.py`, `test_mcp.py`,
+    `verify.sh static`, a private Debug build (`build/MG6s/`, `build/MG6m/`,
+    `build/MG6f/`). One fresh review: majors in three rounds (commands that only
+    read taken as writes, and contrived commands that took too long to read),
+    repaired and confirmed. Not checked: a real agent.
 
 - **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
   request and answers, December 21: "both", through their server; `708b7897`,
