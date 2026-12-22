@@ -7,7 +7,7 @@ send ([docs/PHONE.md](../../docs/PHONE.md), "Notifications").
 
 It can't read a notification: the Mac seals the words with a key only the phone
 and that Mac have. It sees the Mac's IP address, the phone's Apple token, whether
-it's an alert or a card, which of three fixed kinds an alert is (finished, needs
+it's an alert or a card, which of three fixed things it calls you for (finished, needs
 you, error), and a code that's the same for alerts about one task. It stores none
 of it and logs no request; its limits hold the address and the token in memory for
 some minutes.

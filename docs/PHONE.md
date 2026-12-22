@@ -499,10 +499,12 @@ The Mac's view of the task gives those answers.
 
 ## Notifications
 
-PN1, off until turned on in the app. Two kinds, each with its switch: **alerts**
-(an agent finished, needs you or hit an error) and **the live card** (a Live
-Activity: what the agents are doing now, on the Lock Screen and in the Dynamic
-Island).
+PN1, off until turned on in the app. **One live card does everything** (PN2, the
+user's request, December 22): a Live Activity on the Lock Screen and in the Dynamic
+Island that says how many agents need you and what the others do, and that itself
+lights the screen, sounds and opens large when an agent needs you, finishes or hits
+an error. An ordinary alert comes only where the card can't tell it, never on top of
+it. Two switches: **Alerts** (to be called at all) and **Live card**.
 
 ```text
 Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple ──> iPhone
@@ -517,22 +519,42 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   the Keychain on that device, and gives it to the Mac over their own link; the
   Mac seals each alert and card with it (ChaCha20-Poly1305, `PhonePushSeal`), and
   the phone's extensions open them. The server and Apple see the phone's token, a
-  kind (alert or card; finished, needs you or error), the size, the time and a code
+  kind (alert or card; whether it calls you, and if for finished, needs you or error), the size, the time and a code
   that's the same for alerts about one task (`PhonePushSeal.collapse`), and the
   server the Mac's IP address. The server stores and logs none of it; its limits hold
   the address and the token in memory for some minutes (`limits.rs`). An alert that
   can't be opened shows fixed words ("An agent finished").
-- **Alerts** (`PhoneAlertQueue`) follow the rules and words of the Mac's own
+- **When you're called** (`PhoneAlertQueue`) follows the rules of the Mac's own
   notifications. While you are at the Mac (Noon in front, the Mac used within the
-  last minute) they wait; one whose task you open there is dropped. Those about
-  one task replace each other. A failed one is tried again after 2, 10 and 60 s
-  while it's still true, unseen on the Mac and the newest about its task.
-- **The card** (`PhoneCardPlan`): the open app starts one, without the
+  last minute) news waits; one whose task you open there is dropped.
+- **How** (`PhoneCardPlan.carries`, `PhonePushService.look`): each piece of news goes
+  one way, for each phone.
+  - By the card: an update, or a start, with `what`. With none on the phone yet the
+    news starts one at once. Several at once call you once, for what matters most
+    (needs you, then an error, then finished).
+  - As an ordinary alert (the words of the Mac's own): Live card off, or not allowed
+    by iOS; the card swiped away; Noon open on the phone (iOS shows no card over its
+    own app; the card changes silently); a card the server or Apple refused. Those
+    about one task replace each other.
+  - A card just started counts once the phone says that it's there; after 30 s without
+    a word (Noon was force-quit there, or iOS refused the card) the news goes as an
+    alert too, so that none is lost.
+  - Alerts off, Live card on: the card stays silent.
+  - What didn't get through is tried again after 2, 10 and 60 s, either way, while
+    it's still true, unseen on the Mac and the newest about its task; the card's then
+    goes as an alert.
+- **What the card says** (`PhoneCard`, `PhoneCardView`): largest, how many need you
+  (on red), else how many hit an error, else how many work, else that all are done; a bar
+  with a piece for each agent; then up to three tasks by name, who needs you first, then
+  what ended, then who works. A task that ended stays named until you open it on the
+  Mac or it works again, an hour at most. iOS cuts a card taller than 160 points, so with
+  larger text it names fewer.
+- **The card's life** (`PhoneCardPlan`): the open app starts one, without the
   tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
-  starts one once agents have worked for 20 s (iOS 17.2 or later). It changes at
+  starts one once agents have worked for 20 s, or with the first news (iOS 17.2 or later). It changes at
   most every 5 s, at once when an agent needs you, and at least every 10 minutes
   (past 20 the phone says "Not updated lately"). It ends 10 minutes after every
-  agent is done, and a new one replaces it after Apple's limit of 8 hours. Swiped
+  agent is done (or the last news), and a new one replaces it after Apple's limit of 8 hours. Swiped
   away, it doesn't return until the agents were all done and work again.
 - **Kept on the Mac** in `phone-push-v1.json` (0600, in the data folder): the key
   and tokens of each phone, forgotten with Remove, when both are turned off, and
@@ -705,8 +727,8 @@ itself.
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes
   online through it with the token and not with another.
-- Notifications (PN1): Core's `PhonePushTests` (the seal, the card's and the
-  alerts' rules, the service with a stand-in server); `noon-push`'s own tests
+- Notifications (PN1, PN2): Core's `PhonePushTests` (the seal, the card's and the
+  alerts' rules, each piece of news told one way, the service with a stand-in server); `noon-push`'s own tests
   (the real server over TLS, a stand-in Apple); `noon-phone/push/tests/requests.jsonl`,
   which Core's tests write and both check; `NoonClientTests` (what the Mac hears,
   from the background too). `NOON_CARD_RENDERS=<folder> swift test --package-path

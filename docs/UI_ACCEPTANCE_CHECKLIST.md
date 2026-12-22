@@ -1700,20 +1700,25 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   typing works, on the same screen.
 - [ ] Remove the phone in Settings while a task is open on it: the bar says it was
   removed, the list offers Pair Again, and it opens the pairing screen (PH18).
-- [ ] One task open on both (PH15): opening it on the phone, the Mac shows the
+- [ ] One task open on both (PH15; the user says it works, December 22): opening it on the phone, the Mac shows the
   phone's screen whole under "Sized for <phone>", nothing cut off. Type on the
   Mac: it fills its pane again, and the phone shows the Mac's screen whole,
   small, with "Use iPhone Size". Type on the phone: its own size again. Leave
   the task on the phone: the Mac's size.
-- [ ] Alerts (PN1): press Turn On above the tasks and allow. Lock the phone and
-  leave Noon on the Mac: an agent finishing, asking and failing each show one
-  alert naming the task; a tap opens it. While you use Noon on the Mac nothing
-  comes, and a reply you opened there never does.
-- [ ] The live card (PN1): with the app closed, a card appears on the Lock Screen
-  (and in the Dynamic Island) about 20 seconds after an agent starts; it changes
-  as agents finish or need you, says "All agents are done", and goes about 10
-  minutes later. Swipe it away: it doesn't return for that work. Its rows open
-  their tasks. Turn it off in Notifications: it goes.
+- [ ] One live card, no second notification (PN2): press Turn On above the tasks and
+  allow. Lock the phone and leave Noon on the Mac. An agent asking lights the screen,
+  sounds and shows one large red card: how many need you, and each task with what it
+  wants. An agent finishing and one failing do the same, naming the task. No separate
+  notification comes with it. A tap opens the task. In the Dynamic Island it opens
+  large, then shows a red mark and how many need you. While you use Noon on the Mac
+  nothing sounds, and a reply you opened there never does.
+- [ ] The card's life (PN1): with the app closed, it appears about 20 seconds after an
+  agent starts, or at once when one needs you; it says "All agents are done", and goes
+  about 10 minutes later. Its rows open their tasks.
+- [ ] Without a card (PN2): swipe it away, or turn Live card off in Notifications: an
+  agent that needs you gives one ordinary notification naming the task, and a tap opens
+  it. The swiped card doesn't return for that work. With Alerts off and Live card on, the
+  card changes without a sound.
 - [ ] Notifications after unpairing: none arrive.
 - [ ] Cellular with Wi-Fi off on the phone, nothing else installed: it
   connects (its status line reads "Live, through the relay", or "Live" when
