@@ -156,7 +156,7 @@ import XCTest
         try await eventually(seconds: 15) { client.status == .connected }
         gateway.send(["type": "allow", "phones": [String: String]()])
         try await eventually(seconds: 15) {
-            if case let .offline(words) = client.status { return words.contains("Noon's Settings on the Mac") }
+            if case let .needsPairing(words) = client.status { return words.contains("Noon's Settings on the Mac") }
             return false
         }
         client.setActive(false)
@@ -170,15 +170,17 @@ import XCTest
         client.pair(try openPairing())
         client.setActive(true)
         try await eventually(seconds: 15) { client.status == .connected }
+        // Removed while the app is closed, so it doesn't know.
+        client.setActive(false)
         gateway.send(["type": "allow", "phones": [String: String]()])
-        try await eventually(seconds: 15) { self.offline(client)?.contains("Noon's Settings on the Mac") == true }
         let ready = try XCTUnwrap(gateway.ready)
         client.pair(PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: ready.id, relay: ready.relay, addrs: ready.addrs,
                                      secret: NoonLink.newKey()))
+        client.setActive(true)
         XCTAssertNil(client.otherMac, "no other Mac to go back to")
         XCTAssertEqual(store.load()?.paired, true, "the code isn't kept before it's accepted")
         try await eventually(seconds: 15) { client.notice != nil }
-        XCTAssertFalse(client.notice!.contains("still paired"), client.notice!)
+        XCTAssertFalse(client.notice?.contains("still paired") ?? true, client.notice ?? "")
         // A good code from it pairs.
         client.pair(try openPairing())
         try await eventually(seconds: 15) { client.status == .connected }

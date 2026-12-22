@@ -81,7 +81,7 @@ Task {
                         say("relay \(url)")
                         send(.relayHeard(url: url))
                     case let .interrupted(id, message): say("interrupted \(id) \(message ?? "over")")
-                    case let .typed(id, n, problem): say("typed \(id) \(n) \(problem ?? "")")
+                    case let .typed(id, n, problem, _): say("typed \(id) \(n) \(problem ?? "")")
                     case .ping: say("ping")
                     default: say("other \(message)")
                     }

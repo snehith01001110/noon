@@ -87,8 +87,8 @@ public final class NoonClient {
     public var onPairingEnded: () -> Void = {}
     /// There's a pairing now: a code was scanned, or the Keychain could be read at last.
     public var onPaired: () -> Void = {}
-    /// How often in a row the Mac said this phone isn't one of its own. Once could be a
-    /// Mac just starting (Noon 0.6.0's gateway); twice is an answer.
+    /// How often in a row the Mac turned away this phone's dial as not one of its own. Once
+    /// could be a Mac just starting (Noon 0.6.0's gateway); twice is an answer.
     private var turnedAwayCount = 0
     /// What the Mac's app can do beyond version 2 (PH16).
     private var features: Set<PhoneFeature> = []
@@ -133,12 +133,12 @@ public final class NoonClient {
 
     /// Whether a new code would replace a pairing (or may: the store can't say yet).
     public var isPaired: Bool { unread || previous != nil || (pairing?.paired == true && !mustPairAgain) }
-    private var mustPairAgain: Bool { turnedAwayCount > 1 && previous == nil }
+    private var mustPairAgain: Bool { pairing?.over != nil && previous == nil }
 
     private func adopt(_ saved: SavedPairing?) {
         pairing = saved
         macName = saved?.mac
-        status = saved == nil ? .unpaired : .offline("")
+        status = saved == nil ? .unpaired : saved?.over.map(Status.needsPairing) ?? .offline("")
     }
 
     /// The store again, after it couldn't be read. False: it still can't.
@@ -148,7 +148,7 @@ public final class NoonClient {
             unread = false
             // A code read meanwhile is tried first, and what was kept is gone back to.
             if pairing == nil { adopt(saved); if saved != nil { onPaired() } }
-            else if let saved, saved.paired { previous = saved; leave(); onPaired() }
+            else if let saved, saved.paired, saved.over == nil { previous = saved; leave(); onPaired() }
             else { save() }
             return true
         } catch {
@@ -314,7 +314,10 @@ public final class NoonClient {
             } catch {
                 guard let self, generation == self.generation else { return }
                 self.connecting = nil
-                if self.turnedAway(Self.refusal(in: error)) { return }
+                let refusal = Self.refusal(in: error)
+                if self.turnedAway(refusal) { return }
+                // It said so before; a Mac with no phone left answers nothing at all.
+                if refusal == nil, self.mustPairAgain, let words = self.pairing?.over { self.status = .needsPairing(words); return }
                 self.status = .offline(Self.cantConnect(mac: self.macName ?? "the Mac", error: error, bye: self.bye,
                                                         networkAvailable: self.networkAvailable()))
                 self.scheduleRetry()
@@ -380,7 +383,7 @@ public final class NoonClient {
         watchdog?.cancel(); watchdog = nil
         linkGone()
         let mac = macName ?? "the Mac"
-        if turnedAway(refusal ?? Self.refusal(in: error)) { return }
+        if turnedAway(refusal ?? Self.refusal(in: error), welcomed: wasWelcomed) { return }
         if let refusal { status = .offline(refusal.words) }
         else if case let .refused(_, words)? = error as? NoonLinkError { status = .offline(words) }
         else if let bye { status = .offline(Self.byeWords(mac: mac, bye.reason, at: bye.at)) }
@@ -396,12 +399,20 @@ public final class NoonClient {
 
     /// The Mac won't have this phone. Trying another Mac's code, it's back to the one it's
     /// paired with (PH17); else it needs a new code, and stops dialling (PH18). True when
-    /// that settled it.
-    private func turnedAway(_ refusal: (words: String, why: PhoneRefusal?)?) -> Bool {
-        guard let refusal, refusal.why?.needsPairing == true else { turnedAwayCount = 0; return false }
+    /// that settled it. Said to a connection it had `welcomed`, or as "removed", it's no Mac
+    /// that is only starting, and there may be no second answer (its last phone is gone).
+    private func turnedAway(_ refusal: (words: String, why: PhoneRefusal?)?, welcomed: Bool = false) -> Bool {
+        // Out of reach says nothing of it.
+        guard let refusal else { return false }
+        guard refusal.why?.needsPairing == true else { turnedAwayCount = 0; return false }
         turnedAwayCount += 1
-        guard turnedAwayCount > 1 else { return false }
-        if mustPairAgain { status = .needsPairing(refusal.words); return true }
+        guard welcomed || refusal.why == .removed || turnedAwayCount > 1 else { return false }
+        if previous == nil {
+            pairing?.over = refusal.words
+            save()
+            status = .needsPairing(refusal.words)
+            return true
+        }
         notice = "This iPhone couldn’t pair with \(macName ?? "the Mac"). \(refusal.words)"
             + (otherMac.map { " It’s still paired with \($0.mac)." } ?? "")
         goBack()
@@ -490,7 +501,7 @@ public final class NoonClient {
             macName = mac
             hasHeardFromMac = true
             status = .connected
-            if pairing?.paired != true { accepted() }
+            if pairing?.paired != true || pairing?.over != nil { accepted() }
             sendPush()
             reopens = 0
             openAgain()
@@ -513,11 +524,12 @@ public final class NoonClient {
         case let .interrupted(id, message):
             guard terminal?.id == id else { break }
             openTerminal?.state = message.map { .interrupted($0) } ?? .live
-        case let .typed(id, n, problem):
+        case let .typed(id, n, problem, unsure):
             guard typing.answered(n) else { break }
-            if let problem { typingFailed("\(PhoneProtocol.typingFailed). \(problem)") }
+            if unsure { typingFailed(OpenTerminal.typingUnsure, in: id) }
+            else if let problem { typingFailed("\(PhoneProtocol.typingFailed). \(problem)", in: id) }
             // Typed after the notice was up, so it was seen.
-            else if n > noticeAfter { openTerminal?.typingNotice = nil }
+            else if n > noticeAfter, openTerminal?.id == id { openTerminal?.typingNotice = nil }
         case let .relay(url):
             // The Mac moved to another relay. Kept before answering, so an answered
             // change survives the app being closed (the Mac keeps only phones that answer).
@@ -546,6 +558,7 @@ public final class NoonClient {
     private func accepted() {
         previous = nil
         pairing?.paired = true
+        pairing?.over = nil
         save()
     }
 
@@ -563,8 +576,8 @@ public final class NoonClient {
     }
 
     /// Asks for the open terminal again, on a clean screen; the size only if this phone
-    /// had it (PH15).
-    private func openAgain() {
+    /// had it (PH15), and not when the task was resumed, which is done on the Mac.
+    private func openAgain(resumed: Bool = false) {
         reopen?.cancel(); reopen = nil
         // From the background only the notifications are the point (PN1): opening the
         // terminal would take its size from whoever uses the Mac.
@@ -572,7 +585,7 @@ public final class NoonClient {
         openTerminal?.state = .loading
         endedAt = nil; sawItStopped = false
         terminal.sink(.reset)
-        send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours))
+        send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours && !resumed))
     }
 
     private func ended(_ reason: String?) {
@@ -600,14 +613,16 @@ public final class NoonClient {
     private func reopenIfResumed() {
         guard case .ended? = openTerminal?.state, let endedAt else { return }
         if task(terminal?.id)?.running != true { sawItStopped = true }
-        else if sawItStopped || endedAt.duration(to: .now) > .seconds(3) { openAgain() }
+        else if sawItStopped || endedAt.duration(to: .now) > .seconds(3) { openAgain(resumed: true) }
     }
 
     private func task(_ id: String?) -> PhoneTask? { tasks.first { $0.id == id } }
 
-    private func typingFailed(_ words: String) {
+    /// `id`: the task it was typed in, when that's known; another one may be open by now.
+    private func typingFailed(_ words: String, in id: String? = nil) {
+        guard openTerminal != nil, id == nil || id == openTerminal?.id else { notice = words; return }
         noticeAfter = typing.sent
-        if openTerminal != nil { openTerminal?.typingNotice = words } else { notice = words }
+        openTerminal?.typingNotice = words
     }
 
     public func dismissTypingNotice() { openTerminal?.typingNotice = nil }

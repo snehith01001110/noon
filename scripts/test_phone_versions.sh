@@ -79,5 +79,5 @@ cat "${tmp}/old-mac.log"
 for log in old-phone old-mac; do
     grep -Eq "Executed [1-9][0-9]* tests, with 0 failures" "${tmp}/${log}.log" || status=1
 done
-(( status == 0 )) && echo "test_phone_versions: each app works with the other's 0.6.0" || echo "test_phone_versions: failed" >&2
+(( status == 0 )) && echo "test_phone_versions: the phone's and the Mac's protocol work with the other side's 0.6.0" || echo "test_phone_versions: failed" >&2
 exit "${status}"

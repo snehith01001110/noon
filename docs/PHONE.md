@@ -293,7 +293,7 @@ that can't be read costs that row, not the list.
 | Mac | `size` | `id`, `cols`, `rows`, `yours` | PH15: the size the open task's terminal has now, and whether it's this phone's; sent when either changes. |
 | Mac | `ended` | `id`, optional `message` | The task ended or is gone from Noon. (0.6.0 also said it when the terminal couldn't be read once.) |
 | Mac | `interrupted` | `id`, optional `message` | PH18, to a phone that names it: the task's terminal can't be read right now, and why; Noon keeps trying. Without `message`: it's over, and the output goes on where it was. |
-| Mac | `typed` | `id`, `n`, optional `problem` | PH18: everything typed up to `n` reached the agent, or (`problem`) the last of it didn't. |
+| Mac | `typed` | `id`, `n`, optional `problem`, `unsure` | PH18: everything typed up to `n` reached the agent, or (`problem`) the last of it didn't; with `unsure`, it may not have (the runtime went away with it). A runtime that only answers late counts as reached: it applies input in order. |
 | Mac | `error` | `message`, optional `code` | A refusal, which closes the connection after it, with its `code` (PH17); or, to a phone that sends no `n`, typing that didn't arrive. |
 | Mac | `push_heard` | | PN1: the Mac kept the phone's `push`. A Mac from before PN1 never answers, and the phone says to update it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
@@ -319,9 +319,16 @@ A task in the list carries `id`, `title` (`SessionRecord.headline`),
   different question. Scrolling, and arrow keys, which look the same, aren't
   told. As the app leaves the screen, it waits up to 2 s for what was typed.
 - **Ended:** opened again by itself once the task runs again.
-- **Not paired any more** (removed on the Mac, or the code expired): two such
-  answers in a row, since a Mac just starting could give one, and the phone
-  stops dialling and offers Pair Again. Opening the app asks once more.
+- **Not paired any more** (removed on the Mac, or the code expired): the phone
+  stops dialling and offers Pair Again. One answer settles it when the Mac said
+  "removed" or had welcomed the connection; otherwise two in a row do, since a
+  Mac just starting could give one. It's kept with the pairing, because a Mac
+  with no phone left stops its gateway and answers nothing. Opening the app asks
+  once more.
+
+A phone that doesn't name `interrupted` is told `ended`, with the reason, after
+about 10 s without its terminal. A size the phone set while the terminal couldn't
+be read is applied once it can be.
 
 With Noon 0.6.0 on the Mac, `ended` with a reason while the list has the task
 running counts as an interruption, and nothing is claimed about typing except

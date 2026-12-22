@@ -116,8 +116,9 @@ public enum PhoneMessage: Equatable, Sendable {
     /// PH18: the task runs on, but its terminal can't be read right now (its computer is
     /// reconnecting, say). The Mac keeps trying; without a `message`, it's read again.
     case interrupted(id: String, message: String?)
-    /// PH18: every `input` up to `n` reached the agent; with a `problem`, `n` didn't.
-    case typed(id: String, n: Int, problem: String? = nil)
+    /// PH18: every `input` up to `n` reached the agent; with a `problem`, `n` didn't;
+    /// `unsure`, it may not have (the runtime went away with it).
+    case typed(id: String, n: Int, problem: String? = nil, unsure: Bool = false)
     /// Something went wrong. With `code`, the Mac ends the connection for that reason
     /// (PH17; an older Mac sends only its words, `PhoneRefusal.init(words:)`).
     case error(message: String, code: Int? = nil)
@@ -136,7 +137,7 @@ public enum PhoneMessage: Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
-        case key, sandbox, alert, start, card, since, features, n, problem
+        case key, sandbox, alert, start, card, since, features, n, problem, unsure
     }
 
     public func encoded() -> Data {
@@ -166,9 +167,10 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .interrupted(id, message):
             object = ["type": "interrupted", "id": id]
             if let message { object["message"] = message }
-        case let .typed(id, n, problem):
+        case let .typed(id, n, problem, unsure):
             object = ["type": "typed", "id": id, "n": n]
             if let problem { object["problem"] = problem }
+            if unsure { object["unsure"] = true }
         case let .error(message, code):
             object = ["type": "error", "message": message]
             if let code { object["code"] = code }
@@ -233,7 +235,7 @@ public enum PhoneMessage: Equatable, Sendable {
         case "interrupted": return string(.id).map { .interrupted(id: $0, message: string(.message)) }
         case "typed":
             guard let id = string(.id), let n = int(.n) else { return nil }
-            return .typed(id: id, n: n, problem: string(.problem))
+            return .typed(id: id, n: n, problem: string(.problem), unsure: bool(.unsure) ?? false)
         case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.", code: int(.code))
         case "ping": return .ping
         case "relay": return string(.url).map { .relay(url: $0) }

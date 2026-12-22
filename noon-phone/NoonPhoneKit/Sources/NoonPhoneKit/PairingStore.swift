@@ -12,6 +12,9 @@ public struct SavedPairing: Codable, Equatable, Sendable {
     public var link: PhoneLinkPairing
     public var relay: String?
     public var paired: Bool
+    /// PH18: the Mac said this pairing is over, in these words. Kept, because a Mac with no
+    /// phone left doesn't answer at all.
+    public var over: String?
 
     public init(link: PhoneLinkPairing) { self.link = link; relay = link.relay; paired = false }
     public var mac: String { link.mac }

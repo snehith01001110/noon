@@ -48,8 +48,8 @@ public final class PhoneLinkController: ObservableObject {
     /// PH18: why the gateway isn't running though it should be, until it is again: no
     /// phone can connect meanwhile, and nobody may be looking at a pairing.
     @Published public private(set) var gatewayProblem: String?
-    /// The gateway's last words, for when it exits.
-    private var gatewayError: String?
+    /// The gateway's last words, for when it exits right after them.
+    private var gatewayError: (words: String, at: ContinuousClock.Instant)?
 
     /// The app's: which phones are connected now.
     public var connectedPhones: () -> Set<String> = { [] }
@@ -346,15 +346,26 @@ public final class PhoneLinkController: ObservableObject {
             resumeReadyWaiters(ready)
         case let .error(message) where source === gateway:
             if preparing || pairing != nil { problem = message }
-            gatewayError = message
+            let words = Self.sentence(message)
+            gatewayError = (words, .now)
             // Not started, or on its way out; one that runs only refused a command.
-            if ready == nil { gatewayProblem = message }
+            if ready == nil { gatewayProblem = words }
         case let .exited(status, restarting) where source === gateway:
             ready = nil; relayReached = nil
-            if restarting, status != 0 { gatewayProblem = gatewayError ?? "it stopped unexpectedly (\(status))" }
+            if restarting, status != 0 {
+                let said = gatewayError.flatMap { $0.at.duration(to: .now) < .seconds(5) ? $0.words : nil }
+                gatewayProblem = said ?? "its helper stopped unexpectedly (\(status))."
+            }
         default:
             break
         }
+    }
+
+    /// The gateway's words for Settings, which goes on after them.
+    static func sentence(_ words: String) -> String {
+        let prefix = "noon-phone-gateway: "
+        let text = words.hasPrefix(prefix) ? String(words.dropFirst(prefix.count)) : words
+        return text.last.map { ".!?…".contains($0) } ?? true ? text : text + "."
     }
 
     private func waitForReady(timeout: TimeInterval) async -> PhoneGateway.Ready? {

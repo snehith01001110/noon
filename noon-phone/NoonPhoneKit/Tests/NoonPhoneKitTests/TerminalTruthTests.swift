@@ -93,6 +93,7 @@ import XCTest
         try await eventually { self.mac.opened.count == 2 && client.openTerminal?.state == .live }
         XCTAssertEqual(screen.resets, 1)
         XCTAssertEqual(screen.text, "history")
+        XCTAssertEqual(mac.opened.last?.take, false, "resumed on the Mac, which is the device in use")
         client.setActive(false)
     }
 
@@ -127,6 +128,30 @@ import XCTest
         XCTAssertNil(client.previous)
         try await eventually(seconds: 15) { client.status == .connected }
         client.setActive(false)
+    }
+
+    /// PH18's review: the Mac's only phone, removed: Noon stops its gateway too, so there
+    /// is no second answer. Said to a connected phone, one is enough, also after the app
+    /// was closed.
+    func testTheOnlyPhoneRemovedNeedsPairingToo() async throws {
+        let store = MemoryPairingStore()
+        let client = NoonClient(store: store, relayRoot: root, connectTimeout: .seconds(3))
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        func words(_ client: NoonClient) -> String? { if case let .needsPairing(words) = client.status { words } else { nil } }
+        gateway.send(["type": "allow", "phones": [String: String]()])
+        gateway.stop()
+        try await eventually { words(client) != nil }
+        client.setActive(false)
+
+        let again = NoonClient(store: store, relayRoot: root, connectTimeout: .seconds(3))
+        XCTAssertNotNil(words(again))
+        XCTAssertFalse(again.isPaired)
+        again.setActive(true)
+        XCTAssertEqual(again.status, .connecting, "asked once more")
+        try await eventually(seconds: 15) { words(again) != nil }
+        again.setActive(false)
     }
 
     /// Leaving the app right after typing waits for it to arrive, not for long; coming

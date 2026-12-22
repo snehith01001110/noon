@@ -314,10 +314,11 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     private(set) var afters: [Int64] = []
     init(pages: [PhoneOutputPage]) { self.pages = pages }
     /// PH18: while set, every look at the terminal, and every input, fails with this.
-    private var failing: String?
-    func fail(_ words: String?) { lock.withLock { failing = words } }
+    private var failing: RuntimeFailure?
+    /// `code`: the runtime's own refusal has one, a connection that died none.
+    func fail(_ words: String?, code: String? = "failed") { lock.withLock { failing = words.map { RuntimeFailure($0, code: code) } } }
     func output(after: Int64, wait: Bool) async throws -> PhoneOutputPage {
-        if let words = lock.withLock({ failing }) { throw RuntimeFailure(words) }
+        if let failure = lock.withLock({ failing }) { throw failure }
         let page: PhoneOutputPage? = lock.withLock {
             afters.append(after)
             return pages.isEmpty ? nil : pages.removeFirst()
@@ -330,7 +331,7 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     var inputTakes: Duration = .zero
     func input(_ bytes: Data) async throws {
         if inputTakes > .zero { try await Task.sleep(for: inputTakes) }
-        if let words = lock.withLock({ failing }) { throw RuntimeFailure(words) }
+        if let failure = lock.withLock({ failing }) { throw failure }
         lock.withLock { inputs.append(bytes) }
     }
     func resize(columns: Int, rows: Int) async throws { lock.withLock { resizes.append((columns, rows)) } }
@@ -403,7 +404,7 @@ private final class Outbox: @unchecked Sendable {
             case let .output(_, data): String(decoding: data, as: UTF8.self)
             case let .interrupted(_, message): message.map { "interrupted: \($0)" } ?? "over"
             case let .ended(_, message): "ended: \(message ?? "")"
-            case let .typed(_, n, problem): "typed \(n)\(problem.map { ": \($0)" } ?? "")"
+            case let .typed(_, n, problem, unsure): "typed \(n)\(problem.map { ": \($0)" } ?? "")\(unsure ? " (unsure)" : "")"
             case let .error(message, _): "error: \(message)"
             default: nil
             }
@@ -450,6 +451,90 @@ private final class Outbox: @unchecked Sendable {
         await eventually(seconds: 8) { relay.openTerminals.isEmpty }
         XCTAssertEqual(Set(terminalWords(outbox).filter { $0.hasPrefix("ended") }),
                        ["ended: no such session", "ended: \(PhoneRelay.taskGone)"])
+    }
+
+    /// PH18: a computer that's only slow ends nothing: the stopped task's history comes.
+    func testASlowAnswerDoesNotEndAStoppedTask() async {
+        PhoneRelay.readAgain = [.milliseconds(20)]
+        defer { PhoneRelay.readAgain = [.seconds(1), .seconds(1), .seconds(2), .seconds(5)] }
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [page(1, "history")])
+        link.fail("The previous request is still waiting.", code: "pending")
+        host.links["a"] = link; host.tasks = [task("a", running: false)]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        await eventually { !self.terminalWords(outbox).isEmpty }
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(terminalWords(outbox), ["interrupted: This task’s computer is slow to answer."])
+        link.fail(nil)
+        await eventually { relay.openTerminals.isEmpty }
+        XCTAssertEqual(terminalWords(outbox).suffix(3), ["over", "history", "ended: "])
+    }
+
+    /// PH18: a phone from before `interrupted` is told in the words it knows, in time.
+    func testAnOlderPhoneHearsOfALongOutage() async {
+        PhoneRelay.readAgain = [.milliseconds(20)]
+        defer { PhoneRelay.readAgain = [.seconds(1), .seconds(1), .seconds(2), .seconds(5)] }
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [page(1, "one")])
+        host.links["a"] = link; host.active = ["a"]; host.tasks = [task("a")]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x", features: [])))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        await eventually { self.terminalWords(outbox) == ["one"] }
+        link.fail("connection lost")
+        await eventually { relay.openTerminals.isEmpty }
+        XCTAssertEqual(terminalWords(outbox), ["one", "ended: connection lost"])
+    }
+
+    /// PH18's review: a size set while the terminal can't be read, or before Noon knows
+    /// the task runs, reaches the PTY once it can.
+    func testASizeSetTooEarlyIsAppliedLater() async {
+        PhoneRelay.readAgain = [.milliseconds(20)]
+        defer { PhoneRelay.readAgain = [.seconds(1), .seconds(1), .seconds(2), .seconds(5)] }
+        func last(_ link: FakeLink) -> [Int] { link.snapshot.resizes.last.map { [$0.0, $0.1] } ?? [] }
+        let host = FakeHost(), outbox = Outbox(), relay = relay(host, outbox)
+        host.tasks = [task("a"), task("b")]; host.active = ["a"]
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        // Opened while its computer is away.
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        await eventually { self.terminalWords(outbox).last == "interrupted: \(PhoneRelay.computerAway)" }
+        let link = FakeLink(pages: [])
+        host.links["a"] = link
+        await eventually { last(link) == [40, 20] }
+        // Turned while it's away again.
+        link.fail("connection lost")
+        await eventually { self.terminalWords(outbox).last == "interrupted: connection lost" }
+        host.links["a"] = nil
+        relay.receive(line(.resize(id: "a", cols: 80, rows: 12)))
+        try? await Task.sleep(for: .milliseconds(50))
+        link.fail(nil); host.links["a"] = link
+        await eventually { last(link) == [80, 12] }
+        // Opened, and turned, before Noon has the task's state.
+        relay.receive(line(.open(id: "b", cols: 40, rows: 20)))
+        relay.receive(line(.resize(id: "b", cols: 41, rows: 21)))
+        XCTAssertNil(host.sizes.owner("b"))
+        let second = FakeLink(pages: [])
+        host.active = ["a", "b"]; host.links["b"] = second
+        await eventually { last(second) == [41, 21] }
+        XCTAssertEqual(host.sizes.owner("b"), .phone(connection: 1, grid: TerminalGrid(columns: 41, rows: 21)))
+        relay.stop()
+    }
+
+    /// PH18's review: typing a busy runtime answers late is on its way, all of it; typing
+    /// a dying connection took with it may have arrived.
+    func testLateAndLostTypingAreToldApart() async {
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [])
+        host.links["a"] = link; host.active = ["a"]; host.tasks = [task("a")]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        link.fail("taking longer than expected", code: "local_timeout")
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 1)))
+        await eventually { self.terminalWords(outbox).contains("typed 1") }
+        link.fail("Runtime disconnected", code: nil)
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 2)))
+        await eventually { self.terminalWords(outbox).contains("typed 2: Runtime disconnected (unsure)") }
+        relay.stop()
     }
 
     /// PH18: typing is confirmed once the agent has it; scrolling joined into one request
