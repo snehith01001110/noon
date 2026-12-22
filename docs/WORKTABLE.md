@@ -64,8 +64,34 @@ below pass. No readiness percentage or date.
 - **The phone reliability sprint is under way**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
   word, December 22: "execute this sprint"). On `main`:
+  - **PH19–PH22, slow networks, changing ones, a Mac that looks after its side,
+    every iPhone and iPad** (`e66c3ad7`…`4ad25395`). Rules: PHONE.md.
+    - PH19: the Mac sends no more than the phone keeps up with, so a key shows
+      in under a second at 1 Mbit/s while an agent prints without end; a phone
+      far behind goes to the newest output and the agent draws again; back
+      after a lost link, the screen goes on where it was.
+    - PH20: live again 0.1–3.2 s after a network returns, 20 of 20 (bar 5 s).
+    - PH21: a phone's socket that failed is made again, a gateway that is stuck
+      or silent started again, no App Nap while a phone is connected; "Open Noon
+      when you log in", offered after pairing, off until chosen.
+    - PH22: one scanner for every device, which says why it can't scan; a code
+      that comes as a link asks first; the checks build the iPhone app. The
+      code as a web link is read, not shown yet (Waiting on the user).
+    - Checks exit 0 on the merged tree: Core `--filter Phone` (148, 15
+      skipped), Terminal's tests, `test_phone_link.sh`, `--interruptions`,
+      `test_phone_versions.sh`, `test_phone_terminal.sh`,
+      `build_phone_app.sh`, `test_store_idle.sh`, noon-link's cargo test,
+      clippy and fmt, `verify.sh static`, a private Debug build
+      (`build/PH22/`). One gateway test (Noon's last words) failed once at a load
+      of 50 and passed on rerun; PH23 mends it.
+    - One fresh review each. PH19: four majors, then two in the repair (output
+      skipped while the agent was redrawing, or a link lost before it had, left a
+      wrong screen); PH20: two (a second network change missed; a long paste
+      taken for a dead link); PH21: a new address at each restart, a silent
+      gateway missed. All repaired and confirmed. Not checked: a real iPhone, a
+      real slow network. Opus 5.6 (untagged).
   - **PH16 and PH18, versions needn't match and the phone tells the truth**
-    (`493650ec`, repairs `4c4c178f`, and the commit before this entry): the
+    (`493650ec`, repairs `4c4c178f`, `acd2b906`): the
     two apps name what they can do (`features`; the version stays 2, so each
     works with the other's 0.6.0); a terminal whose computer is away says so and
     comes back instead of "ended"; typing is confirmed, or said to be lost or
@@ -971,8 +997,8 @@ launching it).
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
    findings, the main ones reproduced; `build/PhoneReview/`), then "execute
-   this sprint" (December 22). Stage 1 (PH16–PH18) is done; PH19 (slow
-   networks) is being built, then PH20–PH24 in order.
+   this sprint" (December 22). PH16–PH22 are done; PH23 (two relays) is in
+   review, PH24 (the proof) is being built.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -1096,10 +1122,16 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
   slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
-- **The phone reliability sprint, one answer before PH23**
-  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): the default
-  relay for everyone (recommended: Noon's own, with n0's as the spare). Best
-  before outside testers: Stage 1 (PH16–PH18) in both apps.
+- **The phone reliability sprint**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)):
+  - **One answer:** the default relay for everyone (recommended: Noon's own,
+    with n0's as the spare).
+  - **The pairing code as a web link (PH22)** needs the app's public link
+    (TestFlight or the App Store), a page at thenoonlight.com/pair and your yes to
+    push it; until then the Mac shows `noon://` codes.
+  - **Acceptance** from Play and a phone app built from `main`: the checklist's
+    PH18–PH22 rows under "Noon for iPhone". Best before outside testers: these in
+    both apps.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,
@@ -1545,6 +1577,14 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **Slow networks on the iPhone (PH19–PH22, December 22):** what is skipped
+  leaves a gap in the phone's own scrollback (the Mac's has it all); while the phone
+  only watches at the Mac's size, a skip isn't followed by a redraw; the first key
+  into a new flood takes about 1.5 s, at worst 3.5 s; a very distant link carries 60–85 %
+  of its rate under endless output; an older phone app can wait behind about
+  1 MB; an agent that reprints more than the phone takes is asked three times at
+  most. A link that dies with no word from iOS and nothing typed is noticed after
+  25 s.
 - **Scrolling on the iPhone (December 21):** the phone knows an agent scrolls
   itself from codes it prints when it starts; if a long task's history was
   trimmed past them and the agent doesn't print them again when resized, a
