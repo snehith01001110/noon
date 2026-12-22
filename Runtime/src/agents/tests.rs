@@ -582,7 +582,7 @@ pub(super) fn small(
 }
 
 /// Writes overlay rows into a test store.
-fn put(
+pub(super) fn put(
     store: &mut crate::codegraph::store::Store,
     rows: &[(&str, &str, crate::codegraph::store::OverlayStatus, &[&str])],
 ) {
@@ -1182,6 +1182,7 @@ pub(super) fn noted(dir: &Path) -> (Database, crate::codegraph::store::Store, Co
         session: "me".into(),
         folder,
         tools: false,
+        caller: String::new(),
     };
     (db, store, context)
 }

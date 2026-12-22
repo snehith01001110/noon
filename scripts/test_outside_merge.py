@@ -26,6 +26,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 import parallel_fixture as fixture
@@ -167,6 +168,31 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertRegex(note, r'^Noon: main changed this file after your copy was made \(“.*”, merged '
                                r'.*\); your copy has the old version\. git diff HEAD\.\.\.main -- shop/cart\.py')
         self.assertEqual(self.read(b, 'shop/cart.py'), '', 'noted once')
+
+    def test_a_subagents_tool_calls_leave_the_news_for_the_main_agent(self):
+        """MG1: hooks fire for an agent's subagents too, with their `agent_id`. The
+        landing that a reviewer's reads came across first is still told to the task."""
+        b = self.stand_in_b('Has a reviewer')
+        a = self.start_shell()
+        self.start(b)
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        self.commit(a, 'A')
+        self.land(a)
+        self.landed(a)
+        self.finished(a)
+
+        def reads(path, **payload):
+            return self.moment(b, f'read {path}', {
+                'hook_event_name': 'PostToolUse', 'tool_name': 'Read', 'tool_use_id': f'toolu_{uuid.uuid4().hex[:8]}',
+                'tool_input': {'file_path': str(b['workspace'] / path)}, 'tool_response': {'type': 'text'}, **payload})
+        changed = 'main changed this file after your copy was made'
+        for path in ('README.md', 'shop/cart.py', 'shop/catalog.py'):
+            heard = reads(path, agent_id='a4b15a19b3c2aed5d', agent_type='general-purpose')
+            self.assertNotIn('was merged into main', heard)
+            # Its own files' notes stay: a subagent works from an old copy too.
+            self.assertEqual(changed in heard, path != 'README.md', heard)
+        self.assertRegex(reads('README.md'), r'^Noon: “.*” was merged into main')
+        self.assertNotIn('was merged into main', self.prompt(b), 'told once')
 
     @git_activity.requires_pinned_git  # OG2 reads the task's own Git from Trace2
     def test_a_task_that_took_main_itself_isnt_told_again(self):

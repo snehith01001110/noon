@@ -44,9 +44,14 @@ pub const REPEAT_MS: i64 = 10 * 60 * 1000;
 pub const FORGET_MS: i64 = 60 * 60 * 1000;
 /// A touch counts while it is this recent (the map's live window).
 pub const LIVE_MS: i64 = 5_000;
+/// MG1: at most this many notes given to subagents are remembered, the newest.
+pub const SUBAGENT_NOTES: usize = 128;
 /// Notes a call gives at most, and paths it looks at.
 pub const MAX_NOTES: usize = 2;
 const MAX_PATHS: usize = 8;
+
+/// MG1: the start of a subagent's keys in `Told::notes`.
+const SUBAGENT: &str = "agent:";
 
 /// When a hook speaks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,7 +148,9 @@ pub struct Told {
 impl Told {
     /// What both say: the newer `known` and brief, each path's newer note.
     fn merge(&mut self, other: Told) {
-        if other.known_at > self.known_at {
+        // MG1: a subagent's told list holds only its own notes.
+        let nothing = other.known_at == self.known_at && self.known == Known::default();
+        if other.known_at > self.known_at || nothing {
             self.known = other.known;
             self.known_at = other.known_at;
         }
@@ -171,9 +178,21 @@ pub struct Context {
     /// The folder of the task's events socket.
     pub folder: PathBuf,
     pub tools: bool,
+    /// MG1: the subagent whose hook this is; empty for the task's main agent.
+    pub caller: String,
 }
 
 impl Context {
+    /// MG1: what the keys of a subagent's notes in `told.json` start with, so they
+    /// don't silence the main agent's; empty for the main agent.
+    fn caller_prefix(&self) -> String {
+        if self.caller.is_empty() {
+            return String::new();
+        }
+        let id: String = self.caller.chars().take(128).collect();
+        format!("{SUBAGENT}{id}:")
+    }
+
     /// From the agent's environment; `None` when notes are off or the
     /// runtime didn't set it (an older runtime's task).
     pub fn from_env(session: &str, folder: &Path) -> Option<Context> {
@@ -196,6 +215,7 @@ impl Context {
             session: session.to_owned(),
             folder: folder.to_path_buf(),
             tools: read(TOOLS_ENV).as_deref() == Some("1"),
+            caller: String::new(),
         })
     }
 }
@@ -234,6 +254,12 @@ pub fn answer(
     started: Instant,
     now: i64,
 ) -> anyhow::Result<Option<Reply>> {
+    // MG1: a subagent's hook. News told to it wouldn't reach the task's main agent,
+    // and told once is told for good: it gets only the notes on its own files.
+    let subagent = !context.caller.is_empty();
+    if subagent && matches!(moment, Moment::Start | Moment::Prompt) {
+        return Ok(None);
+    }
     // The stores wait no longer than the time left.
     let left = DEADLINE
         .saturating_sub(started.elapsed())
@@ -320,7 +346,12 @@ pub fn answer(
         Moment::Read(paths) | Moment::Edit(paths) => {
             // PA2: urgent news first, then the files' notes.
             let before = told.merge_told.clone();
-            if let Some(text) = urgent(&facts, &mut told, now)? {
+            let news = if subagent {
+                None
+            } else {
+                urgent(&facts, &mut told, now)?
+            };
+            if let Some(text) = news {
                 advice.push(Advice {
                     kind: "delta",
                     path: None,
@@ -372,7 +403,7 @@ pub fn answer(
             path,
             workspace,
         } => {
-            let key = format!("original:{project}");
+            let key = format!("{}original:{project}", context.caller_prefix());
             if told.notes.get(&key).is_none_or(|n| now - n.at >= REPEAT_MS) {
                 let copies = crate::place::copies_from_env();
                 let own = project == context.project;
@@ -400,6 +431,15 @@ pub fn answer(
         }
     }
     late(started)?;
+    if subagent {
+        // Its own notes and nothing else: no mark of the main agent's is written.
+        let own = context.caller_prefix();
+        told.notes.retain(|key, _| key.starts_with(&own));
+        told = Told {
+            notes: told.notes,
+            ..Told::default()
+        };
+    }
     if advice.is_empty() {
         // Nothing to print: what is known now is kept at once.
         write_told(&context.folder, &mut told, now);
@@ -459,6 +499,19 @@ pub fn write_told(folder: &Path, told: &mut Told, now: i64) {
     }
     told.merge(read_told(folder));
     told.notes.retain(|_, n| now - n.at < FORGET_MS);
+    let mut theirs: Vec<(i64, String)> = told
+        .notes
+        .iter()
+        .filter(|(key, _)| key.starts_with(SUBAGENT))
+        .map(|(key, n)| (n.at, key.clone()))
+        .collect();
+    if theirs.len() > SUBAGENT_NOTES {
+        theirs.sort();
+        theirs.truncate(theirs.len() - SUBAGENT_NOTES);
+        for (_, key) in theirs {
+            told.notes.remove(&key);
+        }
+    }
     let Ok(bytes) = serde_json::to_vec(told) else {
         return;
     };
@@ -595,22 +648,34 @@ fn notes(
     // PA1: a file a merge changed after this copy was made, once per file
     // per merge (the task's own project only: a copy's merges are its own).
     let merges_here = prefix.is_empty();
+    // MG1: a subagent's notes are remembered under its own keys, a merge's too.
+    let caller = context.caller_prefix();
     for path in paths.iter().take(MAX_PATHS) {
         if advice.iter().filter(|a| a.kind == "note").count() >= MAX_NOTES {
             break;
         }
         late(started)?;
         let merged = if merges_here {
-            facts
-                .merges_of(path)?
-                .into_iter()
-                .rev()
-                .find(|m| !told.merge_told.contains(&format!("{}:{path}", m.request)))
+            facts.merges_of(path)?.into_iter().rev().find(|m| {
+                let key = format!("{}:{path}", m.request);
+                if caller.is_empty() {
+                    !told.merge_told.contains(&key)
+                } else {
+                    !told.notes.contains_key(&format!("{caller}{key}"))
+                }
+            })
         } else {
             None
         };
         if let Some(merged) = merged {
-            told.merge_told.insert(format!("{}:{path}", merged.request));
+            let key = format!("{}:{path}", merged.request);
+            if caller.is_empty() {
+                told.merge_told.insert(key);
+            } else {
+                let fact = String::new();
+                told.notes
+                    .insert(format!("{caller}{key}"), Noted { at: now, fact });
+            }
             advice.push(Advice {
                 kind: "note",
                 path: Some(path.clone()),
@@ -618,7 +683,7 @@ fn notes(
             });
             continue;
         }
-        let key = format!("{prefix}{path}");
+        let key = format!("{caller}{prefix}{path}");
         let file = facts.file(path)?;
         let mut touches: Vec<Touch> = file
             .changed_by
