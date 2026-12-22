@@ -305,6 +305,12 @@ moments, and nothing otherwise:
   one indexed read a call), and the prompt doesn't repeat them. No hook
   definition changed (no new trust prompt); Claude Code's `PostToolBatch`
   is where this would move if the definitions change for another reason.
+  **Subagents** (MG1): Claude Code's hooks fire for an agent's subagents too.
+  A subagent is told only the notes on the files it reads or edits,
+  remembered apart from the main agent's (its own keys in `told.json`, the
+  newest 128 for an hour): no brief, merge, update, dependency or forecast
+  news, which would be used up without reaching the task's own agent. Codex's
+  subagents are told nothing.
   **An update** (PA7): after the user's "Update from …", the agent is told
   once, first, at its next tool call or prompt, which files arrived in its
   branch (three named) and to read them again before relying on them,

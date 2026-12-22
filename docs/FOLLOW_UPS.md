@@ -15,6 +15,18 @@ map tickets.
   socket's door; a task with six or more copies whose Gits can't be killed (a
   dead network mount) waits 500 ms for each as it ends; a FIFO swapped in for
   a worktree's `.git` file between its check and its read can hold the hook.
+- From the review of the title and freeing fixes (December 22), minors: a
+  process whose folder and files can't be read (another account's) is still
+  skipped without a word when a workspace is freed automatically; hidden text
+  can still ride in a title's U+FE00–FE0E, Mongolian selectors, unassigned
+  invisible code points or the six tags allowed after each black flag; the
+  length limit can cut a flag's tags.
+- **PH15's review minors** (December 21): the phone's automatic `resize`, as the
+  "Sized for your other screen" bar goes, can still take the size on a slow link
+  (send once the bar is gone, or mark it as not taking); `terminal.yours` is
+  stale if the Mac took the size while the phone was disconnected.
+- **PN1, to check on a real iPhone** (December 22): the notification settings after
+  iOS started the app before the phone's first unlock (`readSettings`).
 - `test_files_write`'s `test_refused_while_a_merge_runs` failed once beside a
   build (December 22; 5 of 5 after): its last save was refused.
 - `test_integration`'s

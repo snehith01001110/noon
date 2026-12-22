@@ -1,0 +1,7 @@
+# Install: /etc/systemd/system/noon-push-certificate.service
+[Unit]
+Description=Give noon-push the relay's renewed certificate
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/noon-push-certificate

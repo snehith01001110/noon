@@ -1,0 +1,175 @@
+import Foundation
+
+// PN1: when a paired phone's live card starts, changes and ends, and which alerts it
+// gets. Values only: the app gives it the time and the tasks once a second
+// (`PhonePushService`), and it says what to send.
+
+/// One push, as Noon's push server takes it (noon-phone/push/src/request.rs).
+public struct PhonePushRequest: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case alert, start, update, end }
+    public var to: String
+    public var sandbox: Bool
+    public var kind: Kind
+    /// An alert's: which of the server's fixed sentences shows if the phone can't open it.
+    public var what: String?
+    public var sealed: String
+    public var collapse: String?
+    public var urgent: Bool
+    /// Seconds until a card not updated again says so.
+    public var stale: Int?
+}
+
+/// One phone's live card, as the Mac keeps it.
+public struct PhoneCardPlan: Codable, Equatable, Sendable {
+    /// An agent works this long before a card starts by itself.
+    static let startAfter: TimeInterval = 20
+    /// Between two updates; one that needs you doesn't wait.
+    static let gap: TimeInterval = 5
+    /// An unchanged card is sent again this often, before it goes stale.
+    static let refresh: TimeInterval = 10 * 60
+    static let stale = 20 * 60
+    /// All agents done this long: the card goes.
+    static let endAfter: TimeInterval = 10 * 60
+    /// iOS ends a card after 8 hours.
+    static let life: TimeInterval = 8 * 3600
+    /// After a push that didn't get through.
+    static let retry: TimeInterval = 30
+
+    /// A card gone this close to its 8 hours was ended by iOS, not swiped away.
+    static let slack: TimeInterval = 10 * 60
+
+    /// The card on the phone began; or, while `pending`, the Mac started one.
+    private(set) var began: Date?
+    /// Started from here, and the phone hasn't given its token yet.
+    private var pending = false
+    /// A card already started for the agents' work now: one the user swiped away
+    /// doesn't come back until the agents were all done and begin again.
+    private(set) var started = false
+    private var workingSince: Date?
+    private var idleSince: Date?
+    private var sent: PhoneCard?
+    private var sentAt: Date?
+    private var notBefore: Date?
+
+    public init() {}
+    /// What outlives a quit; the rest starts again.
+    private enum CodingKeys: String, CodingKey { case began, started, pending }
+
+    /// The phone said which card it shows (nil: none) and since when; or Apple said that the
+    /// one it showed is gone.
+    mutating func registered(card: String?, before: String?, since: Int? = nil, now: Date) {
+        guard card != before else { return }
+        sent = nil; notBefore = nil
+        if card != nil {
+            // A phone's clock can be wrong: a card is never from the future, nor past its life.
+            let said = since.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? now
+            let from = said <= now && now.timeIntervalSince(said) < Self.life ? said : now
+            began = pending ? min(began ?? from, from) : from
+            started = true; pending = false
+        } else if !pending {
+            // At its 8 hours iOS ended it, and working agents get a new one.
+            if let began, now.timeIntervalSince(began) >= Self.life - Self.slack { started = false }
+            began = nil
+        }
+    }
+
+    private mutating func none() { began = nil; started = false; pending = false; sent = nil }
+
+    /// What to send now, if anything, as the last thing sent.
+    mutating func next(_ card: PhoneCard, registration: PhonePushRegistration, appOpen: Bool, now: Date) -> PhonePushRequest? {
+        workingSince = card.working > 0 ? workingSince ?? now : nil
+        idleSince = card.isIdle ? idleSince ?? now : nil
+        let longIdle = idleSince.map { now.timeIntervalSince($0) >= Self.endAfter } ?? false
+        if let began, now.timeIntervalSince(began) >= Self.life { none() }
+        if let notBefore, now < notBefore { return nil }
+        guard let token = registration.card, began != nil, !pending else {
+            if longIdle { none() }
+            // The open app starts its own card, and tells the Mac its token.
+            guard !appOpen, !started, let start = registration.start, let workingSince,
+                  now.timeIntervalSince(workingSince) >= Self.startAfter,
+                  let request = request(.start, to: start, card, registration, urgent: true) else { return nil }
+            started = true; pending = true; began = now
+            return request
+        }
+        // Until it got through (`succeeded`), again after each failure.
+        if longIdle { return request(.end, to: token, card, registration, urgent: false) }
+        let since = sentAt.map { now.timeIntervalSince($0) } ?? .infinity
+        guard let sent else { return update(token, card, registration, urgent: true, now) }
+        let needsYou = card.waiting > sent.waiting, done = card.isIdle && !sent.isIdle
+        if card == sent ? since >= Self.refresh : (needsYou || since >= Self.gap) {
+            return update(token, card, registration, urgent: needsYou || done, now)
+        }
+        return nil
+    }
+
+    private mutating func update(_ token: String, _ card: PhoneCard, _ registration: PhonePushRegistration, urgent: Bool, _ now: Date) -> PhonePushRequest? {
+        sent = card; sentAt = now
+        return request(.update, to: token, card, registration, urgent: urgent)
+    }
+
+    private func request(_ kind: PhonePushRequest.Kind, to token: String, _ card: PhoneCard,
+                         _ registration: PhonePushRegistration, urgent: Bool) -> PhonePushRequest? {
+        PhonePushSeal.seal(card, key: registration.key, for: .card).map {
+            PhonePushRequest(to: token, sandbox: registration.sandbox, kind: kind, sealed: $0, urgent: urgent, stale: Self.stale)
+        }
+    }
+
+    /// The last push didn't get through: the card is sent again, a little later.
+    mutating func failed(_ kind: PhonePushRequest.Kind, now: Date) {
+        notBefore = now.addingTimeInterval(Self.retry)
+        sent = nil
+        if kind == .start, pending { none() }
+    }
+
+    mutating func succeeded(_ kind: PhonePushRequest.Kind) {
+        if kind == .end { none() }
+    }
+}
+
+/// Alerts waiting to be sent to the phones. While the user is at the Mac in Noon they see
+/// what happens there, so an alert waits; it's dropped once they've seen it, and sent when
+/// they've gone.
+public struct PhoneAlertQueue: Sendable {
+    public struct Item: Equatable, Sendable {
+        public let event: AgentNotificationLedger.Event
+        let at: Date
+    }
+    /// An alert held longer than this is old news.
+    static let keep: TimeInterval = 30 * 60
+    private var ledger = AgentNotificationLedger()
+    /// Tasks seen before: one first met already finished (Noon just opened, a computer just
+    /// connected) is no news, unless it only just began.
+    private var known: Set<String> = []
+    private(set) var waiting: [Item] = []
+    /// Tasks still calling for the user on the Mac, at the last look.
+    private var calling: Set<String> = []
+
+    public init() {}
+
+    /// Whether an alert is still true and unseen: one that didn't get through at first
+    /// isn't sent again after that.
+    func stands(_ event: AgentNotificationLedger.Event) -> Bool {
+        ledger.current[event.sessionID] == event.kind && calling.contains(event.sessionID)
+    }
+
+    /// `present`: the user is at the Mac with Noon in front. `unseen`: whether the task
+    /// still calls for them there. Returns the alerts to send now.
+    public mutating func observe(_ sessions: [SessionRecord], present: Bool, unseen: (SessionRecord) -> Bool, now: Date) -> [AgentNotificationLedger.Event] {
+        let recent = Set(sessions.filter { now.timeIntervalSince1970 - Double($0.createdAt) / 1000 < 60 }.map(\.id))
+        let events = ledger.observe(sessions).filter { known.contains($0.sessionID) || recent.contains($0.sessionID) }
+        known = Set(sessions.map(\.id))
+        let changed = Set(events.map(\.sessionID))
+        waiting.removeAll { item in
+            changed.contains(item.event.sessionID) || ledger.current[item.event.sessionID] != item.event.kind
+                || now.timeIntervalSince(item.at) > Self.keep
+        }
+        // Opening a task on the Mac clears its call: that one was seen. One reported just
+        // now gets until the next look for that.
+        calling = Set(sessions.filter(unseen).map(\.id))
+        waiting.removeAll { !calling.contains($0.event.sessionID) }
+        waiting += events.map { Item(event: $0, at: now) }
+        guard !present else { return [] }
+        defer { waiting = [] }
+        return waiting.map(\.event)
+    }
+}

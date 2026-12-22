@@ -33,6 +33,37 @@ below pass. No readiness percentage or date.
 
 ## State (December 22, 2026)
 
+- **The managed agents sprint is under way**
+  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
+  user's word, December 22). Opus 5.6, high (the user's statement). On `main`:
+  - **MG1, news reaches the main agent** (`9456d815`, `36c753ad`): Claude
+    Code's hooks fire for subagents too, and a reviewer's read could take a
+    landing its task then never heard. A subagent now gets only the notes on
+    its own files. Checks exit 0: cargo test (`git_ops`' signal test failed
+    once under load and passes alone), clippy, fmt, two cases of
+    `test_outside_merge.py` (the new one fails without the change) and of
+    `test_agent_facts.py`, `test_parallel_scenario.py`, `verify.sh static`, a
+    private Debug build (`build/MG1/`). One fresh review: no blockers or
+    majors. Not checked: a real Claude Code subagent.
+
+- **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
+  request and answers, December 21: "both", through their server; `708b7897`,
+  repairs `d3dbe06a`, `31f2aa1e`): alerts when an agent finishes, needs you or
+  hits an error, and a live card on the Lock Screen and in the Dynamic Island,
+  while the app is closed; off until turned on in the app. The Mac seals the
+  words with the phone's key; `noon-push` (`noon-phone/push`, `deploy/push/`)
+  holds Apple's push key and can't read them. Rules: PHONE.md, "Notifications".
+  - Checks exit 0: Core `--filter Phone`, `test_phone_link.sh`, noon-push's
+    tests and clippy, its Linux build, swift test Terminal, `verify.sh static`,
+    a private Debug build, the iPhone simulator and unsigned device Release
+    builds, renders of the card and Settings (`build/PN1/`).
+  - One fresh review: eight majors (among them: silent after pairing again, a
+    card that never ended, an old alert over a newer one, task names shown
+    against the Mac's setting, privacy words that weren't exact), then one in
+    the repair (a card nothing updates with an older Mac), repaired and
+    confirmed. Not checked: a real delivery or a tap (no Apple key yet), a
+    signed build with the new capability. Opus 5.6 (untagged).
+
 - **A runtime that exits early leaves no login shell stuck** (the user's
   word, December 21, the FOLLOW_UPS ticket; `9083262e`, `3df14560`): the
   shell read at start ends whenever the runtime stops serving, gets none of
@@ -926,10 +957,9 @@ launching it).
    the user's (Waiting on the user).
 3. **The managed agents sprint**
    ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
-   user's request, December 22; [Opus 5.5 or 5.6, high+]): what a review of
-   five agents running at once found, so that Noon manages them better by
-   itself. Nothing built. MG1 is next: an agent's subagents take the news
-   meant for it. MG9, MG10 and MG12's default wait for the user.
+   user's request, December 22; [Opus 5.5 or 5.6, high+]): under way in task
+   `e7599d1d`; its Status table says what is done. Nothing in it waits for the
+   user.
 4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
@@ -1018,13 +1048,6 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
-- **The managed agents sprint, three answers**
-  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md); the rest can start
-  without them): may a task be told the first line of another's instruction
-  (MG9)? May Noon record and show that agents messaged each other, never the
-  text (MG10)? May it free merged, clean workspaces after 3 days, and at the
-  20-worktree limit, without being set to (MG12)? Recommended: yes to each;
-  the last two change decisions that hold.
 - **Scrolling and hiding the keyboard on the iPhone, acceptance:** build the
   phone app again (PHONE.md) and go through the checklist's "Scrolling" and
   "Hiding the keyboard" rows. Above all a Claude Code task that has run for
@@ -1050,6 +1073,20 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   you are in the sprint (iroh over a relay of our own, SSH retired, our
   own wrapper built from source, the relay's address in the QR code, no
   notifications while the app is closed).
+- **Notifications on the iPhone (PN1), four steps, yours:**
+  1. **An Apple push key** (developer.apple.com → Certificates, Identifiers &
+     Profiles → Keys; `deploy/push/README.md`, step 1). Keep the `.p8` file out
+     of the repository, with an offline copy.
+  2. **Your yes to install `noon-push` on the relay server** and open port
+     8443 there. Nothing was put on it yet.
+  3. **Your yes to a new TestFlight upload** (build 2): the app's ID gains Push
+     Notifications and two extension IDs. Before it, the privacy answer about
+     the push token (TESTFLIGHT.md) and a line on the privacy page.
+  4. **A Mac release:** an installed 0.6.0 doesn't send notifications.
+  Then the checklist's alerts, live card and unpairing rows. Decisions taken for
+  you (say if any should change): off until turned on; alerts wait while you use
+  Noon on the Mac; a card starts after 20 s of work and goes 10 minutes after
+  all are done; every Mac sends through your server, whatever its relay.
 - **One task on both screens (PH15), acceptance:** the checklist's "One task
   open on both" row, with the phone app built from `main`. It reaches your
   installed Mac app and TestFlight only with a new release of each, on your
@@ -1474,6 +1511,12 @@ In the order that unblocks the most:
   trimmed past them and the agent doesn't print them again when resized, a
   drag scrolls only the phone's own lines (not measured). A Mac on 0.6.0 or
   older still sends a flick's lines to a far host one by one.
+- **Notifications on the iPhone (PN1, December 22):** none while the Mac sleeps
+  or Noon is closed (a card then says "Not updated lately" after 20 minutes);
+  before iOS 17.2 a card starts only from the open app; unpaired on the phone
+  with the Mac out of reach, fixed-word alerts ("An agent finished") can still
+  come until the Mac removes it; an app someone builds under another bundle ID
+  needs its own server.
 - **One task on both screens (PH15, December 21):** over a slow link, the
   phone laying itself out again can take the size back from someone typing
   on the Mac, until their next key; on the Mac, scrolling in a full-screen
