@@ -535,8 +535,8 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   notifications. While you are at the Mac (Noon in front, the Mac used within the
   last minute) news waits; one whose task you open there is dropped. A task that's
   already open in front counts as seen only once the mouse or keyboard was used after
-  its news came (`SeenOnMac`, PN3): with nobody there, the phone is told. Read there within the minute, it makes no
-  banner or badge on the Mac.
+  its news came (`SeenOnMac`, PN3): with nobody there, the phone is told. While you're there, what ends makes
+  no banner or badge for the task you're reading.
 - **How** (`PhoneCardPlan.carries`, `PhonePushService.look`): each piece of news goes
   one way, for each phone.
   - By the card: an update, or a start, with `what`. With none on the phone yet the

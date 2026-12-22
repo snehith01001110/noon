@@ -331,7 +331,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
         paneObservation = workspace.$panes.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.acknowledgeViewed() }
         }
+        // Leaving too: the task was on screen, and what the user left with is their use of the Mac.
         activationObservation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification))
             .merge(with: NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification))
             .sink { [weak self] _ in self?.acknowledgeViewed() }
         if startLocal { connect(firstLaunch: true); phoneBridge.start() }
