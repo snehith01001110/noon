@@ -674,7 +674,12 @@ taken out of every merge its HEAD now contains, and (OG2) so after its own
 lists it: what counts is the task's own branch (`refs/heads/atlas/<id>`), both
 ways, so a merge it took and then lost (a reset) is told again. The column
 `took_sessions` holds the tasks taken out; each row changes in one
-statement. A merge recovered after a
+statement. MG4: the same follows, within about two seconds, when a running
+task's branch moved with no Trace2 to say so (the agent unset its trace
+target, the user has their own, Git is older than 2.54), and once when the
+project's journal gains a merge: each second the runtime compares the files
+that say where the task's branch is (its loose ref, `packed-refs`, a reftable's
+list), without Git until one changed. A merge recovered after a
 restart records nothing; a merge made outside Noon records them as OG1 sees
 it ("Merges made outside Noon" above). PA7: a successful
 `session.git.update` also writes `metadata` `update_news:<session>`
