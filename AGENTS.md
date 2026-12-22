@@ -38,6 +38,11 @@ and contact them only when needed.
   product or scope decision (for example accepting a finding instead of fixing
   it), something that needs credentials or a human, or a step outside these
   rules.
+- **Confirm the version before a release starts** (the user's rule,
+  December 22): if the user named it ("ship 0.6.1"), use it with the next
+  build number and say so. If they only said "release", propose "X.Y.Z
+  (build N)" and wait for a yes. Approving the release on GitHub is a
+  separate, later step.
 - **Always needs the user's explicit instruction:** any release (a
   candidate, notarization uploads, an appcast, a GitHub release), pushing to
   other remotes (the tap, the site), publishing, launching or relaunching the production
