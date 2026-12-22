@@ -523,6 +523,27 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - with Reduce Motion on, a still ring shows instead.
 - [ ] **Next and Previous Task:** ⌥⌘↓ and ⌥⌘↑ step through the Tasks list.
 
+- [ ] **Side-panel dividers (pending):** drag and click both: no amber during or
+  after. With Keyboard navigation on, Tab to one: amber, and Left/Right resize
+  (clicking it first doesn't allow that). The terminal panel's divider still
+  turns amber while dragged.
+- [ ] **No menu bar icon (pending):** none in the menu bar. Close the window and
+  click the Dock icon (it comes back), minimize it and click the Dock icon, and
+  Window → Noon.
+- [ ] **Projects shown or hidden (pending):** hide and show a project with its
+  row's eye and from the toolbar's map menu: a hidden row is plainly faded, its
+  eye struck through.
+- [ ] **Settings, and words (pending):** open Noon → Settings… (four tabs) and
+  look over the main window, sheets and messages for anything too terse or
+  missing. With Settings open, ⌘+ and ⌘− move the code font size's stepper too.
+- [ ] **Rows, sheets and tabs (PL18–PL20, pending):** flat tabs with a thin amber
+  line under the current one; one row look in every list (height, selection,
+  hover, monospaced counts); sheets with buttons at the bottom right and one
+  amber primary per group. With Full Keyboard Access on, Tab reaches the sheets'
+  buttons. Before and after pictures: `build/PL18/` and `build/PL19/` of the main
+  checkout.
+- [ ] **Typing in a local task (pending):** it feels instant.
+
 ## Changes and merging
 
 - [ ] **Merges and updates told to running agents (PA1–PA3, PA7, pending):**
@@ -1502,6 +1523,10 @@ each step should look like.
   VoiceOver at Fit, a card read as its name or a block still offers Open and
   its parts as actions.
 
+- [ ] **Agents' files on the map (AL1, pending):** with an agent working, its
+  token's tile shows that file's lines; pointing at another file brings that one
+  forward; Settings → Map turns it off.
+
 ## Workspace Cleanup
 
 - [ ] **At a glance:** one sentence under the title says what a workspace is;
@@ -1807,5 +1832,26 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   after work ends. A newer helper stays running and asks for Update Noon.
 - [ ] First connection to a clean Linux host from an installed/extracted app:
   install completes, supported agents run, and update/removal words are clear.
+- [ ] **A subfolder added over SSH (pending):** Add Project over SSH and choose a
+  folder inside a repository: once the sheet closes, "Project added" names the
+  repository.
 
 Automated backend/CLI probes do not mark these visual or hands-on checks passed.
+
+## Launch walk-through (PL28) — pending
+
+A stranger's first hour on the candidate build, about ninety minutes; every
+finding becomes a ticket.
+
+- [ ] A new macOS account on macOS 27: download from the site and open it, with no
+  Command Line Tools and no agents; follow the guide's install buttons.
+- [ ] The guide on a real project: trust once, the setup suggestion, two tasks,
+  the tokens, an agent waiting, a notification.
+- [ ] Read a change, then Commit and Merge in two clicks; the workspace is freed.
+- [ ] Push Branch and Open Pull Request on a test repository.
+- [ ] Stop a task that started a dev server: nothing is left running.
+- [ ] Send Feedback, and the offer after a forced quit.
+- [ ] Install an older release and update to the candidate through Check for
+  Updates: history kept, and the map shown while it updates.
+- [ ] A Debian 12 host: add it, run a task, clean up.
+- [ ] The window beside PL0's pictures (`scripts/render_screens.sh`).

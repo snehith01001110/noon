@@ -70,6 +70,19 @@ so does a change to the source: take the next number. A new Sparkle version's
 stages doing nothing. State and logs are in `build/RC<n>/` (`pipeline.json`,
 `gates.txt`). The steps by hand follow.
 
+## The release Mac
+
+- Unset `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID` for release
+  runs, and run them under `caffeinate -i` with `ATLAS_SUITE_JOBS=4`, the Mac on
+  power with its lid open.
+- It needs zig and cargo-zigbuild (see "Bundled Linux helper checks"), and the
+  Linux-tier VM needs `-m 12G` (`build/RC16/`).
+- Keep the upgrade probes from older runtimes. After publishing, update the
+  website (`snehith01001110/theNoonLight`) and the tap's checksum
+  (`snehith01001110/homebrew-noon`), and verify the anonymous download, its
+  signature and the live pages.
+- Don't claim macOS 14 or 15 before second-Mac acceptance.
+
 ## The iPhone app's pipeline
 
 The same, for TestFlight, once `main`'s iPhone project has a new build number
