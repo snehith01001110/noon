@@ -9,6 +9,10 @@ import test_workspace_ownership as ownership
 import test_inspection_shutdown as shutdown
 from unittest.mock import patch
 
+# The look at each project's branch 10 s after the runtime starts (OG1) runs Git
+# too: kept out, or a slow machine counts it beside the blocked previews.
+os.environ.setdefault('ATLAS_TEST_LANDED_START_MS', '600000')
+
 # The Git the runtime runs (a debug runtime's ATLAS_TEST_GIT: an older Git built
 # for PL25's native runs), whose processes the causal fixtures watch for.
 RUNTIME_GIT = os.environ.get('ATLAS_TEST_GIT', '/usr/bin/git')
