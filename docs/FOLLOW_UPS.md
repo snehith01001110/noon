@@ -34,6 +34,12 @@ map tickets.
   - Open Noon when you log in, turned off in System Settings, may show as waiting to be
     allowed (`requiresApproval`); not seen on a real Mac.
 
+- From the review of calling a freeing off (December 22), minors: when an automatic
+  freeing fails between recording its request and its first removal (Git moved just then,
+  the database busy), called off or not, the request stays, and its task can't resume
+  until the cleanup is retried; when that happens to one called off, nothing is logged and
+  the status still says it can be freed. A setting changed to a sooner one also calls it
+  off (tried again a minute later). No test proves the first of the two questions alone.
 - `test_mcp.py`'s killed-servers case failed once beside builds (December 22: a file
   came or went in the data folder) and passed 17 times after, alone and under load. It
   now names the files; the next failure says which.

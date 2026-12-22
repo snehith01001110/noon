@@ -135,7 +135,8 @@ cost a new trust prompt in Codex.
 - **MG12's default:** yes, merged, clean workspaces are freed after 3 days
   when the user chose nothing, and at once when a new task would hit the
   limit. A stored "never" stays never; days chosen by hand hold at the limit
-  too.
+  too. Later the same day they asked another task for more (WL): no limit, and
+  merged work goes as soon as its agent has ended. That holds.
 
 ---
 
@@ -443,7 +444,6 @@ don't fill the limit.
   needs shell paths followed outside the workspace.
 - **Shell reads that begin with `cd "$(…)"`.** 12 of 320 commands. Noon follows
   nothing after a substitution, by the contract's rule.
-- **Raising the 20-worktree limit.** It is fixed in iso-code and waits for the
-  user (WORKTABLE.md). MG12b makes it matter less.
+- **Raising the 20-worktree limit.** Done since: WL removed it (December 22).
 - **Merging duplicate builds across tasks.** A shared build folder makes tasks
   wait for each other's locks. See MG12a's numbers first.

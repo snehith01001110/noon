@@ -203,23 +203,21 @@ below pass. No readiness percentage or date.
     what each other task was asked (MG9, `1516222a`, `ba4511cd`); which agents
     messaged each other, never the text (MG10, `9c11aa4d`, `869df6ef`).
   - **The machine they share:** an overloaded computer is said in the status
-    bar and to its agents (MG11, `efba96d9`, `c9fc6b2d`). Merged workspaces are
-    freed after 3 days when nothing is chosen, once a card has said so, and a
-    start at the 20-worktree limit frees the oldest at once (MG12b, `715c676a`,
-    repairs `55ebe9d6`, `90af80f2`). Warm build folders are closed (MG12a): a
-    first build with a cloned folder took 24 s against 28 s (cargo) and 178 s
-    against 190 s (the app); the gate was under half.
+    bar and to its agents (MG11, `efba96d9`, `c9fc6b2d`). Warm build folders are
+    closed (MG12a): a first build with a cloned folder took 24 s against 28 s
+    (cargo) and 178 s against 190 s (the app); the gate was under half. MG12b
+    (freed after 3 days, and at the worktree limit) was built, then dropped
+    before landing: WL, above, does more. Kept from it (`054341f9`): a freeing
+    under way is called off when the setting changes or a file of the workspace
+    is unsaved in Noon.
   - Checks exit 0: every runtime suite on MG1–MG9 (88; `measure_load` on a
-    rerun, its first run lacked its folder); on all of it with `main` merged:
-    cargo test, clippy, `verify.sh static`, `test_agent_facts.py`,
-    `test_integration.py`, `test_codex_activity.py`,
-    `test_parallel_scenario.py`, the released runtime on the same data,
-    `test_task_rows.sh`, `test_panes.sh`, the affected Core tests, a private
-    Debug build, renders (`build/Stage1/`, `build/Land7/`, `build/Land7b/`).
-    MG12b on top: all 88 runtime suites, cargo test, Core (733; four time limits
-    ran out beside builds and passed alone), the Workspace Cleanup, store and
-    task row harnesses, a private Debug build (`build/Stage3/`, `build/MG12m/`).
-    @@LINUX@@
+    rerun, its first run lacked its folder); with `main` merged, cargo test,
+    clippy, `verify.sh static`, the affected suites, harnesses and Core tests, a
+    private Debug build, renders (`build/Stage1/`, `build/Land7b/`). The call-off
+    on WL's code: cargo test (864 + 78), clippy, static, `test_auto_free.py`,
+    `test_outside_merge.py`, `test_task_remove.py`, the cleanup finish and commit
+    suites, a private Debug build (`build/MG12c/`).
+    @@HOSTED@@
   - One fresh review each: every major repaired and confirmed; minors to
     FOLLOW_UPS.md. Not checked: a real agent, a session of five tasks on this
     build.
@@ -1031,8 +1029,8 @@ launching it).
    the user's (Waiting on the user).
 3. **The managed agents sprint**
    ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
-   user's request, December 22; [Opus 5.5 or 5.6, high+]): built and on `main`; left: MG13's measurement of an ordinary session of five
-   or more tasks on this build (Waiting on the user).
+   user's request, December 22; [Opus 5.5 or 5.6, high+]): built and on `main`; left: MG13's
+   measurement of an ordinary session of five or more tasks on this build (Waiting on the user).
 4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
@@ -1125,14 +1123,11 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 - **The managed agents sprint, acceptance:** press Play, then work as you do
   with five or more tasks; tell an agent "measure the managed agents sprint" and
   it compares the session with December 21's (MG13). The checklist's rows: "Your
-  own commits on main (MG7)", "Agents messaging each other (MG10)", "An
-  overloaded Mac (MG11)", and Workspace Cleanup's (MG12b: the card that says
-  merged workspaces go after 3 days, **Never Free** and **OK**). Decisions taken for
-  you (say if any should change): days you chose by hand hold at the worktree
-  limit too (the start then fails, naming what can go); the first freeing comes a
-  day after the card at the earliest, except at the limit; landings are looked
-  for at every tool call, forecasts once a minute; a rewritten `main` is told to
-  nobody.
+  own commits on main (MG7)", "Agents messaging each other (MG10)" and
+  "An overloaded Mac (MG11)". Decisions taken for you (say if any should change):
+  landings are looked for at every tool call, forecasts once a minute; a rewritten
+  `main` is told to nobody; your answer here about freeing (3 days, told first)
+  gave way to the one you gave WL the same day (at once).
 - **Side-panel dividers, acceptance:** from Play, drag and click both: no
   amber during or after. With Keyboard navigation on, Tab to one: amber, and
   Left/Right resize (clicking it first no longer does). The terminal panel's
