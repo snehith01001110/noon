@@ -31,7 +31,19 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 18, 2026)
+## State (December 21, 2026)
+
+- **Noon for iPhone on TestFlight: PH14's app side is on `main`** (the
+  user's word, December 21; `dc4886ff`…`313ff87e`;
+  [TESTFLIGHT.md](TESTFLIGHT.md)): a Licenses screen, a Privacy link
+  (thenoonlight.com/privacy/, live), the privacy manifest, and corrected
+  notices for both apps (only linked crates, and Rust's standard library; a
+  release stops on stale ones). A program in the phone's terminal can't write
+  its clipboard. 0.1.0 build 1 was uploaded from `313ff87e` on the user's
+  yes; the next upload needs a higher build number and a new yes.
+  - Checks exit 0: the signed iOS Release archive, `verify.sh static`
+    (`build/PH14/` of the main checkout). One fresh review: five majors,
+    repaired and confirmed. Not checked: a real iPhone. Opus 5.6 (untagged).
 
 - **Noon for iPhone from anywhere: PH13 passed; PH6–PH13 done** (December
   18; `9b101606`, repairs `a72aa280`): `scripts/test_phone_link.sh
@@ -808,12 +820,10 @@ below pass. No readiness percentage or date.
      runs no GitHub runner (the repository is public): it asks GitHub for
      the approval and reports results. First: which Mac tests hosted
      runners can run (Xcode 27).
-   - **PH14, TestFlight:** the phone app's third-party notices and a screen
-     for them, a privacy manifest and answers, the export-compliance answer
-     (`ITSAppUsesNonExemptEncryption` says false, though iroh encrypts by
-     itself: check Apple's rules), an archive build; the public link on the
-     site once it exists. Theirs: the App Store Connect record, the relay's
-     server, and a word before the first upload.
+   - **PH14, TestFlight:** the app side is done (State). Left: the public
+     link on the site once it exists. Theirs, in App Store Connect: the
+     encryption and privacy answers (the privacy one is open,
+     TESTFLIGHT.md), and a short video for outside testers' review.
 
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check. Each item goes
