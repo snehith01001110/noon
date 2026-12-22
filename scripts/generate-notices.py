@@ -18,9 +18,10 @@
 Identical license texts are printed once, listing every component that uses
 them. The iPhone app's own list (its noon-link for iOS, SwiftTerm and
 Rust's standard library) is noon-phone/NoonPhone/Licenses.json, which its Licenses screen reads.
-`--check` exits 1 when a committed file is out of date.
+`--check` exits 1 when a committed file is out of date; with `--release` also when
+`rustc` isn't the version whose standard library notices are kept.
 
-    scripts/generate-notices.py [--check]
+    scripts/generate-notices.py [--check] [--release]
 """
 import hashlib
 import json
@@ -167,8 +168,11 @@ def rust_library():
     version = (folder / 'VERSION').read_text().strip()
     installed = subprocess.check_output(['rustc', '--version'], text=True).split()[1]
     if installed != version:
-        print(f"rustc is {installed}, the standard library's notices are of {version}: "
-              'before a release, run scripts/third-party/rust/make-copyright.py', file=sys.stderr)
+        said = (f"rustc is {installed}, the standard library's notices are of {version}: "
+                'before a release, run scripts/third-party/rust/make-copyright.py')
+        if '--release' in sys.argv:
+            sys.exit(said)
+        print(said, file=sys.stderr)
     return {'name': 'Rust standard library', 'version': version,
             'license': 'Apache-2.0 OR MIT, with the notices in its text',
             'source': 'https://github.com/rust-lang/rust', 'files': [folder / 'COPYRIGHT']}

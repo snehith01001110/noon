@@ -407,8 +407,8 @@ timestamps `C617.1` for the `stat` calls of Rust's standard library and SwiftTer
 dependency change, look again for calls that need a reason:
 `xcrun nm -u <Noon.app>/Noon`.
 
-Steps 1 to 3 are enough for internal testers (people in the App Store Connect team).
-Outside testers need a review by Apple first, and so steps 4 to 6 too
+Internal testers (people in the App Store Connect team) need steps 1 to 3 and an
+upload (7). Outside testers need a review by Apple first, and so steps 4 to 6 too
 ([its guidelines](https://developer.apple.com/app-store/review/guidelines/), 2.1, 2.2
 and 5.1.1).
 
@@ -433,6 +433,6 @@ The maintainer's, in App Store Connect:
 5. **A way for Apple to try it.** Without a Mac that runs Noon and a fresh code, a
    reviewer sees only the pairing screen: a video and notes with the build, a Mac they
    can pair with, or a demo mode Apple agrees to.
-6. **A relay for other people** (`deploy/relay/`), before anyone else uses the app.
+6. **A relay for other people** (`deploy/relay/`), before outside testers use the app.
 7. **Each upload**, on the maintainer's word. The public link goes on the site once
    Apple has reviewed the first build for outside testers.
