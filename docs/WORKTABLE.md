@@ -218,55 +218,27 @@ below pass. No readiness percentage or date.
     relay), each repaired and confirmed.
   - Opus 5.5 (untagged). Evidence: `build/PH6/`.
 
-- **Noon 0.6.0 / build 11 / RC25, in progress** (the user's word,
-  December 19: "ok new release please"; they confirmed 0.6.0 build 11, n0's
-  public relays as the iPhone's default relay for now, and the iPhone in
-  the release notes only, not the site). Prep `72693156`, repairs
-  `ac697de7`: Sparkle 2.9.2 → 2.9.6 (Dependabot alert #1, a binary-diff
-  symlink overwrite fixed in 2.9.5; 2.9.6 adds installer hardening); the
-  0.6.0 notes describe the iroh connection (what the relay sees, port
-  mapping, your own relay, Keep this Mac awake); Help and PHONE.md say the
-  gateway asks the router for a port. One fresh review: one major (the
-  relay as a fallback seeing only IP addresses), repaired and confirmed.
-  - **RC23** (`2c8c6630`, `build/RC23/`) isn't shipped: the candidate,
-    upgrade probe from 20 runtimes, embedded checks and the Linux tier
-    (Debian 12, 404 s) exit 0, but its sixth regression run reached the
-    app tier's `test_store_idle.sh`, which refuses a model forwarding
-    another's changes: PhoneBridge forwarded PhoneLinkController's since
-    PH8. Fixed in `08b19e6d` (Settings → iPhone and its sheets observe the
-    controller; the bridge's `observedLink`, an inert stand-in without a
-    data folder), `3726e9c4` (a comment). Checks exit 0: a private Debug
-    build, `test_store_idle.sh`, `check_store_observers.py`, the six
-    iPhone renders, `verify.sh static` (`build/PhoneObserve/`). One fresh
-    review: no blockers or majors; its two minors taken.
-  - RC23's other runs: two load flakes in unchanged tests (each passes
-    alone, 5 of 5), two runs void with the lid closed on battery, one
-    failure from this session's Apple Terminal variables reaching a test's
-    login shell (FOLLOW_UPS.md). Release runs now unset `TERM_PROGRAM`,
-    `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID`, use `caffeinate -i` and
-    4 suites at a time (`ATLAS_SUITE_JOBS=4`), and need the Mac on power
-    with the lid open.
-  - **RC24** (`8eadfd12`, `build/RC24/`) isn't shipped: its candidate
-    exit 0, but the regression's `test_store_hosts.sh` failed: its
-    stand-in runtime answered a terminal's `session.output` poll with
-    `{}`, which the store reported as a runtime error (2 of 5 alone, 5 of
-    6 instrumented; a test fixture gap, the app unchanged). Fixed in
-    `2929fb97` (an empty output page, as a runtime answers; 10 of 10). One
-    fresh review: no blockers or majors; minors to FOLLOW_UPS.md. The rest
-    of the app tier after it passed on RC24's source (25 steps, exit 0,
-    `build/RC24/app-tail/`).
-  - **RC25** (`5fb731dc`, `build/RC25/`) isn't shipped: its candidate
-    exit 0, but the regression failed one timing bound (Core's
-    `sshControlCommandsCancelAndTimeoutWithFullPipes`, 3.24 s against 3 s)
-    and the Linux tier ran a macOS binary from the cache both share
-    (`test_task_context`, "Exec format error"). Fixed in `d506627a`,
-    `a3f301ab` (10 s) and `e38f11e5`, `c896cdf7` (a cache per platform; the
-    pre-SM12 runtime, which predates Linux support, is macOS only). Checks
-    exit 0: Core `swift test`, `test_task_context.py`,
-    `test_outside_merge.py` (`build/SSHBound/`). One fresh review each: one
-    major (that runtime can't be built on Linux), repaired and confirmed.
-  - **Next:** RC26, with the hook limit below (the user's word, December
-    21); see Next, item 0.
+- **Published: Noon 0.6.0 / build 11 / RC26** (December 21, frozen
+  `a18ac579`; the user's word: "ok new release please", 0.6.0 build 11,
+  n0's public relays for now, the iPhone in the release notes only):
+  everything on `main` since 0.5.1, led by Noon for iPhone's Mac side,
+  EM1, the hook limit and Sparkle 2.9.6. Gates exit 0: the candidate
+  (upgrade probe from 20 older runtimes), the full regression (3,818 s),
+  the Linux tier (46 suites, 371 s), the realistic soak (worst-task p95
+  4.66 s; load flagged inconclusive as before), notarization, the signed
+  appcast; the latest `noon-releases` v0.6.0, downloaded back and verified;
+  ZIP SHA-256
+  `ed544f2247147762da6949fa7661a9694ba439a45d9b40dfabaefb49e6f3d092`; site
+  `3a23850` (live checked), tap `1a75fef` (`build/RC26/gates.txt`). As
+  before, no gate opens the app: its first launch is the user's.
+  - RC23, RC24 and RC25 weren't shipped: a store forward (`08b19e6d`), a
+    test stand-in's reply (`2929fb97`), a test's time bound (`a3f301ab`) and
+    a test runtime cache shared by macOS and Linux (`e38f11e5`,
+    `c896cdf7`).
+  - Release runs unset `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` and
+    `TERM_SESSION_ID`, use `caffeinate -i` and `ATLAS_SUITE_JOBS=4`, and
+    need the Mac on power with the lid open. A new Sparkle version's
+    `generate_appcast` waits for the user in a keychain prompt.
 
 - **An agent's hook always ends in time** (the user's report and word,
   December 21: Claude Code on a host showed "UserPromptSubmit hook … timed
@@ -629,7 +601,7 @@ below pass. No readiness percentage or date.
   (next candidate). The soak stays 15 min and alone (it flags load).
   Opus 5.5 (untagged; session metadata).
 
-- **Published: Noon 0.5.1 / build 10 / RC21** (November 23, frozen
+- **Published before: Noon 0.5.1 / build 10 / RC21** (November 23, frozen
   `a5adb201`, the user's word: "yes ship 0.5.1"): everything on `main`
   since 0.5.0, led by ST10 (a task's terminal on a host no longer waits
   for Stop's process looks). Gates exit 0: the candidate (upgrade probe
@@ -824,14 +796,24 @@ below pass. No readiness percentage or date.
 
 ## Next
 
-0. **The 0.6.0 release, RC26:** freeze it from `main` in
-   `~/Developer/atlas-rc26` (branch `release/rc26`), with RC25's
-   `old-runtimes` and release notes (plus the hook's line), and run
-   `candidate.sh --rc 26`, the regression, the Linux tier and the soak, one
-   at a time, as RC23's note above says (the Mac on power, lid open). Then
-   notarize, the appcast, publish v0.6.0, the site and the tap. The user's
-   word stands ("ok new release please", 0.6.0 build 11, n0's relays).
-   Remove `~/Developer/atlas-rc25` and its branch once RC26 is frozen.
+0. **The release pipeline, then TestFlight** (the user's word, December
+   21, in this order):
+   - **A visible release pipeline:** one GitHub page with every stage
+     (waiting, running, passed, failed) and one command that starts a
+     release and resumes after a failed stage when the source is the same.
+     (1) Tests, Linux included, on GitHub's hosted runners, as many as can
+     run there; (2) build, sign and the full Mac checks on the user's Mac;
+     (3) the user's Approve on GitHub; (4) notarize, publish, site and tap
+     from the Mac. The signing and Sparkle keys never leave the Mac, and it
+     runs no GitHub runner (the repository is public): it asks GitHub for
+     the approval and reports results. First: which Mac tests hosted
+     runners can run (Xcode 27).
+   - **PH14, TestFlight:** the phone app's third-party notices and a screen
+     for them, a privacy manifest and answers, the export-compliance answer
+     (`ITSAppUsesNonExemptEncryption` says false, though iroh encrypts by
+     itself: check Apple's rules), an archive build; the public link on the
+     site once it exists. Theirs: the App Store Connect record, the relay's
+     server, and a word before the first upload.
 
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check. Each item goes
@@ -929,7 +911,7 @@ day.
   drawn at the level the boxes are; the check is an off-screen render,
   never a screenshot.
 
-**Future releases still need explicit instruction.** RC21 / 0.5.1 build 10
+**Future releases still need explicit instruction.** RC26 / 0.6.0 build 11
 is the latest. Raise the build for the next candidate (Sparkle compares
 it). Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the
 old runtime upgrade probes, freeze/check/notarize, publish ZIP and signed
@@ -946,7 +928,7 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 - **The hook that timed out on a host, two checks there:** `df -T ~/.noon`
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
-  slow. If the second takes over half a second, the program's own start is
+  slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
@@ -1405,9 +1387,9 @@ In the order that unblocks the most:
   moment between its overlay recomputing and the new base being read; a
   task the app doesn't list (archived) adds nothing; an empty project
   folder no longer offers Show Structure.
-- **Open source (November 30):** the published 0.5.1 and older still say
-  "All rights reserved" in About and in Help's Terms, until the next
-  release. Commits before `42c0d20e` carry the old LICENSE file.
+- **Open source (November 30):** 0.5.1 and older still say "All rights
+  reserved" in About and in Help's Terms (0.6.0 says Apache-2.0). Commits
+  before `42c0d20e` carry the old LICENSE file.
 - **Merged on GitHub (OG8, November 23):** read from the remote-tracking
   ref as last fetched (Noon never fetches for it), so a merge on GitHub
   shows after a Fetch or Pull, yours or the Repository pane's; only a

@@ -45,6 +45,15 @@ files on the map.
   to, outlined in the agent's colour ("Added by …"). A new, empty
   repository's map no longer stays a blank box while a task fills it.
 
+**Agents on a slow computer**
+- **Noon no longer holds up an agent when a disk stalls.** On a computer
+  with a slow disk or a network home folder, Claude Code could show
+  "UserPromptSubmit hook … timed out after 2s" and wait those two seconds.
+  Noon now gives up after half a second, silently, and tells the agent what
+  it missed at the next chance. A computer reached over SSH gets this once
+  Noon's helper there updates, which needs no task running and no Noon
+  terminal open on it.
+
 **Open source**
 - **Noon is open source under the Apache License 2.0,** at
   [github.com/snehith01001110/noon](https://github.com/snehith01001110/noon).
@@ -54,6 +63,14 @@ files on the map.
 - **Noon's updater is now Sparkle 2.9.6,** which fixes how an update's
   file differences are applied when they hold a symbolic link, and hardens
   how an update is installed.
+
+**Mac requirements** are unchanged: Apple silicon, macOS 27 (tested on
+27.0.1), Apple's Command Line Tools. Noon → Check for Updates… offers 0.6.0
+from 0.5.1 and earlier (0.4.2 can't check: download it by hand).
+
+**Acceptance:** automated checks cover these changes; hands-on acceptance
+is still pending, and Noon for iPhone hasn't yet been tried on a real
+iPhone.
 
 ## 0.5.1 release notes
 
