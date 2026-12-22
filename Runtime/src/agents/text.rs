@@ -3,7 +3,9 @@
 //! `agents::tests`.
 
 mod notes;
+mod patches;
 pub use notes::*;
+pub use patches::patches;
 
 use super::facts::{Arrived, Delta, Depends, Merged, Others, Shared, TaskRef};
 

@@ -22,10 +22,12 @@ use std::time::Duration;
 mod depends;
 mod merges;
 mod names;
+mod patches;
 pub use depends::Depends;
 pub use merges::{Arrived, Merged};
 #[cfg(test)]
 pub use names::short_title;
+pub use patches::Patch;
 
 /// Other tasks listed at most (the rest are counted).
 pub const MAX_OTHERS: usize = 8;

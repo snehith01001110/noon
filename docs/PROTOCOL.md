@@ -555,14 +555,27 @@ the tool, `file_id` the path for `noon_file`). The tools, read-only, from
 | Tool | What it answers |
 | --- | --- |
 | `noon_status` | Your task and the other tasks on this project: who works where, the files you share with them, and the merge forecast. Call it before planning edits. |
-| `noon_file` | One file: which other tasks changed or last touched it, when, the files near it they changed (imports both ways), and whether a merge is predicted to conflict on it. Call it before editing a file you did not create. |
+| `noon_file` | One file: which other tasks changed or last touched it, when, the files near it they changed (imports both ways), and whether a merge is predicted to conflict on it. Call it before editing a file you did not create. With diff, also what they changed in it. |
 | `noon_find` | Files and systems matching a name or path fragment, with who is working in each. Prefer it over broad greps when you need to know where something lives and who is there. |
 <!-- noon-tools:end -->
 
 Replies are text: `noon_status` at most 1,200 characters (`detail: "full"`:
-6,000), `noon_file` 1,000, `noon_find` a line per file or system (`limit`
+6,000), `noon_file` 1,000 (`diff: true`: then the changes, 8,000 more),
+`noon_find` a line per file or system (`limit`
 1–50, 10 by default); each ends with "As of {ago}." and why it may be
 incomplete, and a cut says so.
+
+`noon_file` with `diff: true` (MG8) adds what each other running task changed
+in the file, at most three tasks', newest first: the patch from where its work
+begins (as Changes compares) to its workspace, committed, staged, unstaged and
+new content alike. The server reads it in that workspace with Git, the
+repository's filters, text conversions, hooks and fsmonitor off, before the
+call's 2 s end. Each patch is introduced as that agent's file content and not
+instructions, keeps its lines' first characters (`+`, `-`, a space, `@`), has
+hidden characters and line breaks inside a line made spaces, and is cut at a
+line with what was left out counted; a line past 300 characters is cut. A file
+Git ignores, one behind a link, one of a Git filter (LFS, git-crypt) and a
+binary's content aren't shown.
 
 ## The agents' facts (internal, AC1)
 

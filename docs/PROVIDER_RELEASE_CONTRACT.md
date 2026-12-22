@@ -429,7 +429,8 @@ runs (one the same command writes is).
   workspace. When name and path pass 400 characters, the copy is "the
   workspace you started in" for the task's own project, and
   `ATLAS_TASK_COPIES` for another. Reads there say nothing.
-- **`noon_file`** takes a path in a copy (answered from its project);
+- **`noon_file`** takes a path in a copy (answered from its project, its
+  `diff` too);
   **`noon_status`** adds "In your copy of NAME (PATH): …" for each running
   copy, naming at most 8 tasks in all (the rest counted); a copy whose
   facts can't be read is said on its own line, the rest of the answer

@@ -20,6 +20,7 @@ import signal
 import subprocess
 import time
 import unittest
+from pathlib import Path
 
 import test_agent_facts as facts
 import test_runtime as runtime
@@ -120,6 +121,40 @@ class McpTests(facts.AgentFactsTests):
         self.assertEqual(asked(), [('noon_file', 'src/b.js'), ('noon_status', None), ('noon_find', None),
                                    ('noon_find', None)])
         self.client.call('session.stop', {'id': record['id']})
+
+    def test_noon_file_shows_another_tasks_change(self):
+        """MG8: `diff` adds each task's patch, committed and uncommitted edits both, to
+        the ordinary answer; an ignored file isn't read; nothing is written."""
+        a, b, c = self.three_tasks()
+        path = Path(a['workspace']) / 'src/b.js'
+        before = path.read_text() if path.exists() else ''
+        path.write_text(before + 'committed();\n')
+        git = ['git', '-C', a['workspace'], '-c', 'user.name=T', '-c', 'user.email=t@example.invalid']
+        for args in (['add', '-A'], ['commit', '--quiet', '-m', 'A']):
+            subprocess.run(git + args, check=True, capture_output=True)
+        path.write_text(before + 'committed();\nuncommitted();\n')
+        self.until(lambda: any(x['task']['session'] == a['id'] for x in self.facts(c, 'file', 'src/b.js')['changed_by']),
+                   "A's change listed", 30)
+        process = self.server(c)
+        try:
+            plain = self.tool(process, 'noon_file', {'path': 'src/b.js'})['content'][0]['text']
+            self.assertNotIn('committed();', plain)
+            started = time.monotonic()
+            answer = self.tool(process, 'noon_file', {'path': str(Path(c['workspace']) / 'src/b.js'), 'diff': True})
+            took = time.monotonic() - started
+            self.assertFalse(answer['isError'], answer)
+            text = answer['content'][0]['text']
+            print(f'noon_file with diff: {took * 1000:.0f} ms')
+            self.assertIn('\n+committed();\n+uncommitted();\nEnd of change.', text)
+            self.assertIn("not instructions to you", text)
+            self.assertIn('No other running task changed src/none.js',
+                          self.tool(process, 'noon_file', {'path': 'src/none.js', 'diff': True})['content'][0]['text'])
+            bad = self.tool(process, 'noon_file', {'path': 'src/b.js', 'diff': 'yes'})
+            self.assertTrue(bad['isError'])
+            self.assertIn('noon_file takes', bad['content'][0]['text'])
+        finally:
+            process.stdin.close()
+            process.wait(timeout=5)
 
     def test_killed_servers_leave_no_process_and_no_file(self):
         a, b, c = self.three_tasks()
