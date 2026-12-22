@@ -1656,8 +1656,12 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 
 - [ ] With Remote Login off and no Tailscale, Settings → iPhone pairs: Pair
   iPhone… reads "Getting ready…", then shows a code. Scanning it with the
-  iPhone's Camera app opens Noon and pairs, and the sheet says the phone is
-  paired. Scanning it in Noon's own scanner pairs too.
+  iPhone's Camera app opens Noon, which asks first and then pairs, and the
+  sheet says the phone is paired. Scanning it in Noon's own scanner pairs too.
+- [ ] The scanner (PH22), on an iPhone and an iPad, both ways up: Scan Code asks for
+  the camera once; another QR code says it isn't Noon's and scanning goes on; Noon's
+  pairs. With Camera off for Noon in Settings, it says so and Open Settings goes there.
+  On an iPad beside another app it still scans, or says to make Noon full screen.
 - [ ] With the phone paired, scan a code from another Mac, then close that
   Mac's sheet before the phone connects (or scan an old code): the phone says
   it couldn't pair and that it's still paired with the first Mac, and is
@@ -1687,6 +1691,13 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   bar says the typing may not have arrived. Turn it off: live again by itself,
   nothing typed twice. Stop the task on the Mac, then Resume it: the phone's
   screen is live again without going back.
+- [ ] A slow network (PH19): on cellular with little signal (or Settings →
+  Developer → Network Link Conditioner, "3G"), open a busy task: typing shows
+  within a second while it prints. Lose the network for a few seconds: the same
+  screen goes on, without the history being drawn again.
+- [ ] Another network (PH20): with a task open, walk out of Wi-Fi onto cellular and
+  back, and turn Airplane Mode on and off: within 5 s of a network being there,
+  typing works, on the same screen.
 - [ ] Remove the phone in Settings while a task is open on it: the bar says it was
   removed, the list offers Pair Again, and it opens the pairing screen (PH18).
 - [ ] One task open on both (PH15): opening it on the phone, the Mac shows the
@@ -1736,6 +1747,12 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   assertions` lists Noon's). Unplug it: the setting's note says it's on
   battery, and the assertion is gone. Turn the setting off: the Mac sleeps
   as usual.
+- [ ] Open Noon when you log in (PH21): after pairing, tick it (Noon in Play's build
+  asks macOS for that build); it's listed in System Settings → General → Login Items.
+  Restart the Mac and log in: Noon opens and the phone connects with nothing pressed.
+  Turn it off in System Settings: Noon's Settings show it off.
+- [ ] Noon out of sight (PH21): on battery, with a phone connected, hide Noon behind a
+  full-screen app for ten minutes: the phone stays connected and its list current.
 - [ ] Remove the phone in Settings: it's disconnected and can't connect again
   until it pairs again.
 - [ ] SSH leftovers: with a `noon-iphone:` line in `~/.ssh/authorized_keys`

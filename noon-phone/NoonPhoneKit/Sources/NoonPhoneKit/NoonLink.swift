@@ -29,6 +29,28 @@ public enum NoonLinkError: Error, LocalizedError, Equatable {
     }
 }
 
+/// A dial that can be given up from another thread, only while its endpoint is there.
+private final class Dial: @unchecked Sendable {
+    private let lock = NSLock()
+    private var endpoint: OpaquePointer?
+    private var cancelled = false
+    var givenUp: Bool { lock.withLock { cancelled } }
+    func began(_ endpoint: OpaquePointer) {
+        lock.withLock {
+            self.endpoint = endpoint
+            if cancelled { noon_link_cancel(endpoint) }
+        }
+    }
+    /// The dial returned; its endpoint may be freed from here on. False: nobody wants it.
+    func ended() -> Bool { lock.withLock { endpoint = nil; return !cancelled } }
+    func giveUp() {
+        lock.withLock {
+            cancelled = true
+            if let endpoint { noon_link_cancel(endpoint) }
+        }
+    }
+}
+
 public final class NoonLink: @unchecked Sendable {
     public enum Route: Int32, Sendable { case unknown = 0, relay = 1, direct = 2 }
 
@@ -36,8 +58,12 @@ public final class NoonLink: @unchecked Sendable {
     private let connection: OpaquePointer
     private let writes = DispatchQueue(label: "dev.thenoonlight.noon.link.write")
     private let reader = DispatchGroup()
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private var closing = false
+    /// PH19: bytes given to `onData` that `took` hasn't said were used. Past the limit the
+    /// reader waits, so a fast Mac can't fill the phone's memory.
+    private var untaken = 0
+    private static let untakenLimit = 256 << 10
 
     private init(endpoint: OpaquePointer, connection: OpaquePointer) {
         self.endpoint = endpoint; self.connection = connection
@@ -60,6 +86,8 @@ public final class NoonLink: @unchecked Sendable {
 
     /// Dials the Mac and starts reading: `onData` for each chunk the Mac sends, then
     /// `onClose` once (nil when the Mac ended the stream or `close()` was called).
+    /// Cancelling the task gives up at once (PH20): two endpoints with one key, the old
+    /// one still dialling, would take the relay's traffic from each other.
     /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac.
     public static func connect(key: Data, mac: String, relay: String?, addrs: [String], relayRoot: Data? = nil,
                                timeout: Duration = .seconds(15), relayOnly: Bool = false,
@@ -67,7 +95,8 @@ public final class NoonLink: @unchecked Sendable {
                                onClose: @escaping @Sendable (Error?) -> Void) async throws -> NoonLink {
         guard key.count == 32 else { throw NoonLinkError.failed("This phone’s key is damaged: pair it again.") }
         let milliseconds = UInt32(clamping: timeout.components.seconds * 1000)
-        let link: NoonLink = try await withCheckedThrowingContinuation { continuation in
+        let dial = Dial()
+        let link: NoonLink = try await withTaskCancellationHandler { try await withCheckedThrowingContinuation { continuation in
             Thread.detachNewThread {
                 let endpoint = key.withUnsafeBytes { bytes in
                     (relayRoot ?? Data()).withUnsafeBytes { root in
@@ -80,7 +109,10 @@ public final class NoonLink: @unchecked Sendable {
                     continuation.resume(throwing: NoonLinkError.failed("Couldn’t start the connection: \(lastError())."))
                     return
                 }
-                guard let connection = noon_link_connect(endpoint, mac, relay, addrs.joined(separator: ","), milliseconds) else {
+                dial.began(endpoint)
+                let connected = noon_link_connect(endpoint, mac, relay, addrs.joined(separator: ","), milliseconds)
+                guard dial.ended(), let connection = connected else {
+                    if let connected { noon_link_conn_free(connected) }
                     let why = lastError()
                     // PH17: the Mac answered, and turned this phone away.
                     let refused = noon_link_last_refusal()
@@ -90,9 +122,11 @@ public final class NoonLink: @unchecked Sendable {
                         return
                     }
                     // PH12: the relay itself out of reach, or the Mac not there.
-                    let onRelay = relay == nil ? 1 : noon_link_relay_connected(endpoint, 2000)
+                    let relayAnswers = relay == nil || (0..<20).contains { _ in
+                        dial.givenUp || noon_link_relay_connected(endpoint, 100) != 0
+                    }
                     noon_link_free(endpoint)
-                    if onRelay == 0, let relay {
+                    if !relayAnswers, let relay {
                         continuation.resume(throwing: NoonLinkError.relayUnreachable(relayHost(relay)))
                     } else {
                         continuation.resume(throwing: NoonLinkError.unreachable(why))
@@ -101,7 +135,7 @@ public final class NoonLink: @unchecked Sendable {
                 }
                 continuation.resume(returning: NoonLink(endpoint: endpoint, connection: connection))
             }
-        }
+        } } onCancel: { dial.giveUp() }
         link.startReading(onData: onData, onClose: onClose)
         return link
     }
@@ -113,7 +147,13 @@ public final class NoonLink: @unchecked Sendable {
             var ending: Error?
             while true {
                 let count = noon_link_read(connection, &buffer, buffer.count)
-                if count > 0 { onData(Data(buffer[0..<count])); continue }
+                if count > 0 {
+                    // This block runs as long as the link: without a pool of its own, what
+                    // the receiver autoreleases (JSON) stays until the link closes.
+                    autoreleasepool { onData(Data(buffer[0..<count])) }
+                    given(count)
+                    continue
+                }
                 if count < 0, !isClosing { ending = NoonLinkError.failed("The connection dropped: \(Self.lastError()).") }
                 // The Mac's own words, when its gateway closed the connection with a code.
                 if !isClosing, let refused = closeReason() { ending = refused }
@@ -123,6 +163,16 @@ public final class NoonLink: @unchecked Sendable {
             onClose(ending)
         }
     }
+
+    private func given(_ count: Int) {
+        lock.withLock {
+            untaken += count
+            while untaken >= Self.untakenLimit, !closing { lock.wait() }
+        }
+    }
+    /// The owner is done with `count` bytes of what `onData` gave it. Every byte is owed
+    /// this, or reading stops.
+    public func took(_ count: Int) { lock.withLock { untaken -= count; lock.signal() } }
 
     private var isClosing: Bool { lock.withLock { closing } }
 
@@ -153,7 +203,7 @@ public final class NoonLink: @unchecked Sendable {
     /// Ends the connection (once), then frees it when the reader and the writes are done.
     public func close() {
         let first = lock.withLock { () -> Bool in
-            defer { closing = true }
+            defer { closing = true; lock.broadcast() }
             return !closing
         }
         guard first else { return }

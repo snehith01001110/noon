@@ -2,6 +2,7 @@ import AppKit
 import AtlasCore
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import ServiceManagement
 import SwiftUI
 
 /// PH3, PH8, PH12: Settings → iPhone. Pair a phone with a QR code, see the paired ones,
@@ -55,6 +56,7 @@ struct PhoneSettings: View {
                     Text("Keep this Mac awake while it’s plugged in")
                     SettingNote(Self.keepAwakeNote(waitingForPower: bridge.keepAwakeWaitingForPower))
                 }
+                OpenAtLoginToggle(login: bridge.openAtLogin)
             } header: {
                 Text("Reaching this Mac")
             }
@@ -105,6 +107,25 @@ struct PhoneSettings: View {
         waitingForPower
             ? "On battery now, so this Mac sleeps as usual until it’s plugged in."
             : "While an iPhone is paired. The display still sleeps; closing the lid or choosing Sleep still sleeps the Mac."
+    }
+}
+
+/// PH21: the user's choice, kept by macOS (System Settings → General → Login Items).
+struct OpenAtLoginToggle: View {
+    @ObservedObject var login: OpenAtLogin
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { login.on }, set: { login.set($0) })) {
+            Text("Open Noon when you log in")
+            SettingNote(login.problem ?? (login.needsApproval
+                ? "macOS is waiting for you to allow it in System Settings."
+                : "Your iPhone reaches this Mac only while Noon is open."))
+        }
+        .onAppear { login.look() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.look() }
+        if login.needsApproval {
+            Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+        }
     }
 }
 
@@ -168,7 +189,9 @@ struct PhonePairSheet: View {
             if let phone = bridge.justPaired {
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).imageScale(.large).foregroundStyle(AtlasTheme.success)
                 Text("\(phone.name) is paired").font(.title3.weight(.semibold))
-                Text("Your tasks are on it now. You can close this.").foregroundStyle(.secondary)
+                Text("Your tasks are on it now.").foregroundStyle(.secondary)
+                // PH21: offered here, where it matters; off until chosen.
+                OpenAtLoginToggle(login: bridge.openAtLogin).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             } else if bridge.preparing {
                 Text("Pair your iPhone").font(.title3.weight(.semibold))

@@ -22,6 +22,7 @@ public final class PhoneSocketServer: @unchecked Sendable {
     private let queue: DispatchQueue
     private var descriptor: Int32 = -1
     private var source: DispatchSourceRead?
+    private var inode: ino_t = 0
     /// Connection IDs are unique across every server in the process (one per phone).
     private static let idLock = NSLock()
     nonisolated(unsafe) private static var lastID = 0
@@ -52,6 +53,7 @@ public final class PhoneSocketServer: @unchecked Sendable {
                 }
             } catch { close(fd); throw error }
             chmod(path, 0o600)
+            inode = fileInode ?? 0
             guard listen(fd, 8) == 0 else { let error = Self.failure("listen on the phone socket"); close(fd); unlink(path); throw error }
             Self.setNonBlocking(fd)
             descriptor = fd
@@ -63,12 +65,21 @@ public final class PhoneSocketServer: @unchecked Sendable {
         }
     }
 
+    /// PH21: accepting, with a socket still where the gateway looks for it. Another one
+    /// there is another Noon's on this folder: two never take it from each other in turns.
+    public var isServed: Bool { queue.sync { descriptor >= 0 && fileInode != nil } }
+
+    private var fileInode: ino_t? {
+        var status = stat()
+        return lstat(path, &status) == 0 ? status.st_ino : nil
+    }
+
     /// Stops accepting and removes the socket; open connections stay until they close.
     public func stop() {
         queue.sync {
             guard descriptor >= 0 else { return }
             source?.cancel(); source = nil; descriptor = -1
-            unlink(path)
+            if fileInode == inode { unlink(path) }
         }
     }
 
@@ -153,8 +164,12 @@ public final class PhoneSocketConnection: @unchecked Sendable {
     private var closing = false
     /// How long `closeAfterSending()` waits for a phone that doesn't read.
     public static let closeAfterSendingLimit: DispatchTimeInterval = .seconds(2)
-    /// More unsent than this and the phone isn't reading: the connection closes.
-    public static let outgoingLimit = 16 << 20
+    /// More unsent than this and the phone isn't reading: the connection closes. Output
+    /// waits for room (`drained`), so only a phone that is gone gets here.
+    public static let outgoingLimit = 4 << 20
+    /// PH19: this little unsent is room for more output.
+    public static let roomBelow = 32 << 10
+    private var roomWaiters: [CheckedContinuation<Void, Never>] = []
     public var onLine: @Sendable (Data) -> Void = { _ in }
     public var onClose: @Sendable () -> Void = {}
 
@@ -183,6 +198,21 @@ public final class PhoneSocketConnection: @unchecked Sendable {
             if outgoing.count > Self.outgoingLimit { finish(); return }
             flush()
         }
+    }
+
+    /// PH19: returns once little is left to write, or the connection closed.
+    public func drained() async {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                if closed || outgoing.count < Self.roomBelow { continuation.resume() } else { roomWaiters.append(continuation) }
+            }
+        }
+    }
+
+    private func wakeRoomWaiters() {
+        let waiters = roomWaiters
+        roomWaiters = []
+        for waiter in waiters { waiter.resume() }
     }
 
     public func close() { queue.async { [self] in finish() } }
@@ -223,6 +253,7 @@ public final class PhoneSocketConnection: @unchecked Sendable {
             finish(); return
         }
         outgoing = Data(outgoing)
+        if outgoing.count < Self.roomBelow { wakeRoomWaiters() }
         if outgoing.isEmpty, closing { finish(); return }
         // Wait for room only while bytes are left.
         if outgoing.isEmpty, writerRunning { writer?.suspend(); writerRunning = false }
@@ -231,8 +262,18 @@ public final class PhoneSocketConnection: @unchecked Sendable {
 
     private func finish() {
         guard !closed else { return }
+        release()
+        onClose()
+    }
+
+    /// Let go of while open (PH19): closed like any other. libdispatch traps when a
+    /// suspended source, as the writer mostly is, is freed.
+    deinit { if !closed { release() } }
+
+    private func release() {
         closed = true
         outgoing = Data()
+        wakeRoomWaiters()
         // libdispatch needs the descriptor open until every source on it has finished
         // cancelling: it closes after the last cancel handler, so its number can't be
         // reused by a new connection while an old source is still registered.
@@ -247,7 +288,6 @@ public final class PhoneSocketConnection: @unchecked Sendable {
             for source in sources { source.cancel() }
         }
         reader = nil; writer = nil
-        onClose()
     }
 }
 

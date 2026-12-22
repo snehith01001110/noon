@@ -16,7 +16,9 @@ final class PhoneProtocolTests: XCTestCase {
             .bye(reason: .sleep), .bye(reason: .quit), .back,
             .hello(version: 2, device: "iPhone", features: []), .welcome(version: 2, mac: "Studio", features: [.typed]),
             .input(id: "a", data: Data("y".utf8), n: 7), .typed(id: "a", n: 7, problem: nil), .typed(id: "a", n: 8, problem: "gone"),
-            .interrupted(id: "a", message: "away"), .interrupted(id: "a", message: nil),
+            .interrupted(id: "a", message: "away"), .interrupted(id: "a", message: nil), .typed(id: "a", n: 8, problem: "gone", unsure: true),
+            .open(id: "a", cols: 44, rows: 30, take: false, after: .init(seq: 1 << 40, plus: 3, redraw: true)), .got(n: 12),
+            .output(id: "a", data: Data(), n: 3, end: .init(seq: 9), fresh: true),
         ]
         for message in messages {
             let line = message.encoded()
@@ -30,7 +32,7 @@ final class PhoneProtocolTests: XCTestCase {
     /// any other), and what's new is named, by each side, or not there.
     func testTheVersionIsFrozenAndFeaturesAreNamed() {
         XCTAssertEqual(PhoneProtocol.version, 2)
-        XCTAssertEqual(Set(PhoneFeature.allCases.map(\.rawValue)), ["typed", "interrupted"], "names on the wire: only add")
+        XCTAssertEqual(Set(PhoneFeature.allCases.map(\.rawValue)), ["typed", "interrupted", "flow", "pong"], "names on the wire: only add")
         func decode(_ text: String) -> PhoneMessage? { PhoneMessage.decode(Data(text.utf8)) }
         XCTAssertEqual(decode(#"{"type":"hello","version":2,"device":"iPhone"}"#), .hello(version: 2, device: "iPhone", features: []))
         XCTAssertEqual(decode(#"{"type":"welcome","version":2,"mac":"Studio"}"#), .welcome(version: 2, mac: "Studio", features: []))
@@ -245,6 +247,44 @@ final class PhoneSocketServerTests: XCTestCase {
         XCTAssertEqual(got.suffix(5), Data("\nbye\n".utf8).suffix(5))
     }
 
+    /// PH19: a connection let go of while open closes (it crashed Noon: a suspended
+    /// writer was freed), and whoever waits for room in one goes on when it closes.
+    func testAConnectionLetGoOfWhileOpenCloses() async throws {
+        let queue = DispatchQueue(label: "test.phone.socket")
+        for full in [false, true] {
+            var ends: [Int32] = [0, 0]
+            XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
+            XCTAssertEqual(fcntl(ends[0], F_SETFL, O_NONBLOCK), 0)
+            var connection: PhoneSocketConnection? = PhoneSocketConnection(id: 1, descriptor: ends[0], queue: queue)
+            weak let gone = connection
+            connection?.start()
+            // Far more than the socket takes: the writer waits; or none, and it's suspended.
+            connection?.send(Data(repeating: 0x61, count: full ? 1 << 20 : 10))
+            queue.sync {}
+            connection = nil
+            for _ in 0..<100 where gone != nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertNil(gone)
+            // Closed on this side: what was written, then the end.
+            var buffer = [UInt8](repeating: 0, count: 1 << 16), count = 0
+            repeat { count = read(ends[1], &buffer, buffer.count) } while count > 0
+            XCTAssertEqual(count, 0)
+            close(ends[1])
+        }
+        var ends: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
+        XCTAssertEqual(fcntl(ends[0], F_SETFL, O_NONBLOCK), 0)
+        let connection = PhoneSocketConnection(id: 1, descriptor: ends[0], queue: queue)
+        connection.start()
+        await connection.drained()
+        connection.send(Data(repeating: 0x61, count: 1 << 20))
+        let woken = expectation(description: "room, or no connection")
+        Task { await connection.drained(); woken.fulfill() }
+        try await Task.sleep(for: .milliseconds(100))
+        connection.close()
+        await fulfillment(of: [woken], timeout: 5)
+        close(ends[1])
+    }
+
     /// PH17: a user name over 21 characters made the socket's path longer than macOS
     /// takes, so that Mac could never pair a phone.
     func testALongHomeFoldersSocketIsServed() throws {
@@ -358,11 +398,11 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     /// The Mac's own size, while it shows the task (nil: it doesn't).
     var macGrid: TerminalGrid?
     var onSize: (String) -> Void = { _ in }
-    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
-        sizes.phoneUses(sessionID, connection: connection, grid: grid, take: take, macShows: macGrid != nil)
+    func phoneUsesSize(_ sessionID: String, phoneID: String, connection: Int, grid: TerminalGrid, take: Bool) {
+        sizes.phoneUses(sessionID, connection: connection, phone: phoneID, grid: grid, take: take, macShows: macGrid != nil)
         onSize(sessionID)
     }
-    func phoneLeavesSize(_ sessionID: String, connection: Int) { sizes.phoneLeft(sessionID, connection: connection); onSize(sessionID) }
+    func phoneLeavesSize(_ sessionID: String, connection: Int, lost: Bool) { sizes.phoneLeft(sessionID, connection: connection); onSize(sessionID) }
     func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
         switch sizes.owner(sessionID) {
         case nil: nil
@@ -401,7 +441,8 @@ private final class Outbox: @unchecked Sendable {
     private func terminalWords(_ outbox: Outbox) -> [String] {
         outbox.messages.compactMap {
             switch $0 {
-            case let .output(_, data): String(decoding: data, as: UTF8.self)
+            // An empty one only says the terminal is live (PH19).
+            case let .output(_, data, _, _, _): data.isEmpty ? nil : String(decoding: data, as: UTF8.self)
             case let .interrupted(_, message): message.map { "interrupted: \($0)" } ?? "over"
             case let .ended(_, message): "ended: \(message ?? "")"
             case let .typed(_, n, problem, unsure): "typed \(n)\(problem.map { ": \($0)" } ?? "")\(unsure ? " (unsure)" : "")"
@@ -575,6 +616,19 @@ private final class Outbox: @unchecked Sendable {
         relay.stop()
     }
 
+    /// PH20: a phone asking whether its link still works is answered at once, but not
+    /// before it has said who it is.
+    func testAPingIsAnswered() {
+        let host = FakeHost(), outbox = Outbox(), relay = relay(host, outbox)
+        relay.receive(line(.ping))
+        XCTAssertFalse(outbox.messages.contains(.ping))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        let before = outbox.messages.filter { $0 == .ping }.count
+        relay.receive(line(.ping))
+        XCTAssertEqual(outbox.messages.filter { $0 == .ping }.count, before + 1)
+        relay.stop()
+    }
+
     /// PH16: a phone app from before `features` gets nothing it doesn't know, and still
     /// isn't told a hiccup was the end.
     func testAnOlderPhoneHearsOnlyWhatItKnows() async {
@@ -714,9 +768,8 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
         relay.receive(line(.open(id: "a", cols: 40, rows: 9000)))
         XCTAssertEqual(host.sizes.owner("a"), .phone(connection: 1, grid: TerminalGrid(columns: 40, rows: 500)))
-        await eventually { outbox.messages.contains(.output(id: "a", data: Data("three".utf8))) }
-        XCTAssertTrue(outbox.messages.contains(.output(id: "a", data: Data("one two ".utf8))))
-        XCTAssertFalse(outbox.messages.contains { if case let .output(_, data) = $0 { return data == Data("dup ".utf8) }; return false })
+        await eventually { self.terminalWords(outbox) == ["one two ", "three"] }
+        XCTAssertTrue(outbox.messages.contains(.output(id: "a", data: Data("three".utf8), n: 2, end: .init(seq: 3))))
         XCTAssertEqual(link.snapshot.resizes.map(\.0), [40]); XCTAssertEqual(link.snapshot.resizes.map(\.1), [500])
         XCTAssertEqual(Array(link.snapshot.afters.prefix(3)), [0, 2, 3])
 
@@ -741,7 +794,7 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
         XCTAssertNil(host.sizes.owner("a"), "an ended task's size isn't set")
         await eventually { outbox.messages.contains(.ended(id: "a", message: nil)) }
-        XCTAssertTrue(outbox.messages.contains(.output(id: "a", data: Data("bye".utf8))))
+        XCTAssertTrue(outbox.messages.contains(.output(id: "a", data: Data("bye".utf8), n: 1, end: .init(seq: 5))))
         XCTAssertTrue(relay.openTerminals.isEmpty)
     }
 
@@ -827,6 +880,9 @@ private final class FakePower: SystemPower {
         return next
     }
     func allowIdleSleep(_ assertion: UInt32) { held.removeAll { $0 == assertion } }
+    var busy = 0
+    func beginBusy(reason: String) -> NSObjectProtocol { busy += 1; return NSObject() }
+    func endBusy(_ activity: NSObjectProtocol) { busy -= 1 }
 }
 
 @MainActor final class PhoneKeepAwakeTests: XCTestCase {
@@ -869,6 +925,22 @@ private final class FakePower: SystemPower {
         XCTAssertTrue(awake.holding)
         awake.stop()
         XCTAssertTrue(power.held.isEmpty)
+    }
+
+    /// PH21: not slowed down while a phone follows, on battery too, and only then.
+    func testBusyWhileAPhoneListens() {
+        let power = FakePower()
+        power.onPower = false
+        let awake = PhoneKeepAwake(power: power, wanted: false)
+        awake.phoneListening = true
+        awake.phoneListening = true
+        XCTAssertEqual(power.busy, 1)
+        XCTAssertTrue(power.held.isEmpty, "the Mac sleeps as it would")
+        awake.phoneListening = false
+        XCTAssertEqual(power.busy, 0)
+        awake.phoneListening = true
+        awake.stop()
+        XCTAssertEqual(power.busy, 0)
     }
 
     func testOnUnlessTurnedOff() {

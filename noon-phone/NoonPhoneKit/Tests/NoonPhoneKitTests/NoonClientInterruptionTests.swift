@@ -65,7 +65,7 @@ import XCTest
     }
 
     /// The Mac's gateway restarts (Noon restarted it): the phone comes back with its key
-    /// alone, and the open terminal starts again on a clean screen.
+    /// alone, and the open terminal goes on where it was.
     func testAGatewayRestartIsRiddenOut() async throws {
         let client = makeClient()
         let pairing = try openPairing()
@@ -86,7 +86,9 @@ import XCTest
         gateway.send(["type": "pairing", "phone": "kit123", "secret": pairing.secret,
                       "expires_ms": 600_000])
         try await eventually(seconds: 60) { client.status == .connected }
-        try await eventually { screen.resets == 1 && screen.text.hasSuffix("history") }
+        try await eventually { client.openTerminal?.state == .live }
+        XCTAssertEqual(screen.text, "history")
+        XCTAssertEqual(mac.afters, [nil, .init(seq: 1)])
         XCTAssertTrue(gateway.paired.isEmpty, "in with its key alone, not paired again")
         client.setActive(false)
     }

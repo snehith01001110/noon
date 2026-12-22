@@ -110,6 +110,8 @@ public struct PhonePushClient: PhonePushSending {
     }
 
     public func wants(_ phoneID: String) -> PhonePushRegistration? { phones[phoneID]?.registration }
+    /// Whether any phone waits for notifications.
+    public var isWanted: Bool { phones.values.contains { !$0.registration.isEmpty } }
 
     /// The phone said what it wants; nothing at all forgets it, key included.
     public func register(_ phoneID: String, _ registration: PhonePushRegistration, now: Date = Date()) {

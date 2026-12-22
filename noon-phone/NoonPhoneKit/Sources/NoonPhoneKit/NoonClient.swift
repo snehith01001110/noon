@@ -22,7 +22,8 @@ public final class NoonClient {
         case needsPairing(String)
     }
     public enum TerminalEvent {
-        /// The terminal's history starts again (after a reconnect): clear the screen.
+        /// The terminal's history starts again (what the screen shows can't be gone on
+        /// from): clear the screen.
         case reset
         case output(Data)
         /// PH15: the size the task's terminal has now, and whether it's this phone's.
@@ -59,6 +60,10 @@ public final class NoonClient {
     private var connecting: Task<Void, Never>?
     private var consumer: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
+    /// PH20: a network change settling, and the Mac asked whether the link still works:
+    /// anything it says answers, and by `due` the link is given up.
+    private var settling: Task<Void, Never>?
+    private var question: (due: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var retry: Task<Void, Never>?
     private var failures = 0
     /// The Mac's words on this connection, and why it ended it, if it said.
@@ -105,7 +110,8 @@ public final class NoonClient {
     private let networkAvailable: @Sendable () -> Bool
     private let connectTimeout: Duration
     /// `yours`: the terminal has this phone's size, as far as the Mac said (PH15).
-    private var terminal: (id: String, columns: Int, rows: Int, yours: Bool, sink: (TerminalEvent) -> Void)?
+    /// `end`: what the screen shows of its output, for going on from there (PH19).
+    private var terminal: (id: String, columns: Int, rows: Int, yours: Bool, end: PhoneOutputPosition?, sink: (TerminalEvent) -> Void)?
     /// The Mac pings every 10 s; this long without a byte and the link is dead (25 s;
     /// shorter in tests).
     private let silenceLimit: Duration
@@ -121,14 +127,14 @@ public final class NoonClient {
         self.store = store
         self.relayRoot = relayRoot
         self.networkAvailable = networkAvailable
-        // Watch the network from the start, so the first failure already knows it.
-        _ = NetworkPath.shared
         self.connectTimeout = connectTimeout
         self.silenceLimit = silenceLimit
         self.relayOnly = relayOnly
         status = .offline("")
         do { adopt(try store.load()) }
         catch { unread = true; status = .offline(error.localizedDescription) }
+        // From the start, so the first failure already knows the network.
+        NetworkPath.shared.observe { [weak self] in Task { @MainActor in self?.networkChanged() } }
     }
 
     /// Whether a new code would replace a pairing (or may: the store can't say yet).
@@ -180,7 +186,7 @@ public final class NoonClient {
         disconnect()
         self.pairing = pairing
         macName = pairing.mac
-        tasks = []; hasHeardFromMac = false; failures = 0; turnedAwayCount = 0; bye = nil
+        tasks = []; hasHeardFromMac = false; failures = 0; turnedAwayCount = 0; bye = nil; features = []
         status = .offline("")
         save()
         onPaired()
@@ -209,6 +215,7 @@ public final class NoonClient {
     /// notifications. The link outlives `disconnect` for a moment, so the words get there.
     private func leave() {
         if welcomed, let link {
+            if let terminal { link.send(PhoneMessage.close(id: terminal.id).encoded()) }
             link.send(PhoneMessage.push(PhonePushRegistration(key: Data(count: 32), sandbox: false)).encoded())
             self.link = nil
             Task { try? await Task.sleep(for: .seconds(1)); link.close() }
@@ -237,8 +244,22 @@ public final class NoonClient {
             try? await Task.sleep(for: .milliseconds(20))
         }
         guard !active else { return false }
+        let leaving = closeTerminalOnMac()
         setActive(false)
-        return true
+        if let leaving { try? await Task.sleep(for: .milliseconds(300)); leaving.close() }
+        // Back on screen during that moment: it's on a new link already.
+        return !active
+    }
+
+    /// PH19: a phone put away gives the terminal's size back at once; the Mac keeps a lost
+    /// one's for a while. Returns the link that carries the words, for the caller to close
+    /// a moment later, unless it stays for notifications.
+    private func closeTerminalOnMac() -> NoonLink? {
+        guard welcomed, let link, let terminal else { return nil }
+        link.send(PhoneMessage.close(id: terminal.id).encoded())
+        guard !delivering else { return nil }
+        self.link = nil
+        return link
     }
 
     // MARK: Notifications (PN1)
@@ -278,6 +299,60 @@ public final class NoonClient {
         delivering = false
         if !active { disconnect() }
     }
+
+    // MARK: Another network (PH20)
+
+    /// The phone's network is gone, back, or another one. A link may live through that
+    /// (iroh moves it), or be dead without a word: the Mac is asked. With no link, the Mac
+    /// is dialled now, not when the next try is due; a dial begun before is given up.
+    public func networkChanged() {
+        settling?.cancel()
+        // A change comes as several.
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, let self, self.wanted, self.networkAvailable() else { return }
+            switch self.status {
+            case .unpaired, .needsPairing: return
+            default: break
+            }
+            if self.link != nil { self.askTheMac(within: .milliseconds(2500)) } else { self.redial() }
+        }
+    }
+
+    private func redial() {
+        disconnectDial()
+        failures = 0
+        // What the Mac said before going away stays on screen; "no internet" is over.
+        connect(retrying: bye != nil)
+    }
+
+    private func disconnectDial() {
+        guard connecting != nil else { return }
+        generation += 1
+        connecting?.cancel(); connecting = nil
+    }
+
+    /// Dials again unless the Mac is heard from by then. One question at a time: the one
+    /// due first.
+    private func askTheMac(within limit: Duration) {
+        guard let link else { return }
+        // Noon 0.6.0 answers nothing, but pings every 10 s.
+        let due = ContinuousClock.now + (features.contains(.pong) ? limit : .seconds(15))
+        if let question, question.due <= due { return }
+        answered()
+        link.send(PhoneMessage.ping.encoded())
+        let generation = generation
+        question = (due, Task { [weak self] in
+            try? await Task.sleep(until: due, clock: .continuous)
+            guard !Task.isCancelled, let self, generation == self.generation else { return }
+            self.question = nil
+            guard self.link != nil else { return }
+            self.disconnect()
+            self.redial()
+        })
+    }
+
+    private func answered() { question?.task.cancel(); question = nil }
 
     public func reconnect() {
         disconnect()
@@ -331,6 +406,7 @@ public final class NoonClient {
         consumer?.cancel(); consumer = nil
         watchdog?.cancel(); watchdog = nil
         retry?.cancel(); retry = nil
+        answered()
         link?.close(); link = nil
         linkGone()
         if status != .unpaired { status = .offline("") }
@@ -347,15 +423,17 @@ public final class NoonClient {
             for await event in events {
                 guard let self, generation == self.generation else { return }
                 switch event {
-                case let .data(bytes): self.received(bytes)
+                case let .data(bytes): self.received(bytes); link.took(bytes.count)
                 case let .closed(error): self.closed(error); return
                 }
             }
         }
+        // Every 5 s, a ping every 10.
+        let beat = silenceLimit / 5
         watchdog = Task { [weak self] in
             var beats = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: beat)
                 guard let self, generation == self.generation else { return }
                 beats += 1
                 if self.unsaved { self.save() }
@@ -381,6 +459,7 @@ public final class NoonClient {
         link?.close(); link = nil
         consumer = nil
         watchdog?.cancel(); watchdog = nil
+        answered()
         linkGone()
         let mac = macName ?? "the Mac"
         if turnedAway(refusal ?? Self.refusal(in: error), welcomed: wasWelcomed) { return }
@@ -478,6 +557,7 @@ public final class NoonClient {
 
     private func received(_ bytes: Data) {
         lastHeard = .now
+        answered()
         let messages: [Data]
         do { messages = try lines.append(bytes) }
         catch { link?.close(); return }
@@ -508,11 +588,15 @@ public final class NoonClient {
         case let .tasks(list):
             tasks = list
             reopenIfResumed()
-        case let .output(id, data):
+        case let .output(id, data, n, end, fresh):
+            // Also of a terminal closed meanwhile: it's off the way.
+            defer { if let n { send(.got(n: n)) } }
             guard terminal?.id == id else { break }
             openTerminal?.state = .live
             reopens = 0
-            terminal?.sink(.output(data))
+            terminal?.end = end
+            if fresh { terminal?.sink(.reset) }
+            if !data.isEmpty { terminal?.sink(.output(data)) }
         case let .size(id, columns, rows, yours):
             guard terminal?.id == id else { break }
             terminal?.yours = yours
@@ -568,14 +652,15 @@ public final class NoonClient {
 
     public func openTerminal(_ id: String, columns: Int, rows: Int, sink: @escaping (TerminalEvent) -> Void) {
         if let previous = terminal, previous.id != id { send(.close(id: previous.id)) }
-        terminal = (id, columns, rows, true, sink)
+        terminal = (id, columns, rows, true, nil, sink)
         openTerminal = OpenTerminal(id: id)
         reopen?.cancel(); reopen = nil
         reopens = 0; endedAt = nil; sawItStopped = false
         if welcomed { send(.open(id: id, cols: columns, rows: rows)) }
     }
 
-    /// Asks for the open terminal again, on a clean screen; the size only if this phone
+    /// Asks for the open terminal again: for what's new, or, from a Mac before PH19, all of
+    /// it on a clean screen; the size only if this phone
     /// had it (PH15), and not when the task was resumed, which is done on the Mac.
     private func openAgain(resumed: Bool = false) {
         reopen?.cancel(); reopen = nil
@@ -584,8 +669,9 @@ public final class NoonClient {
         guard active, welcomed, let terminal else { return }
         openTerminal?.state = .loading
         endedAt = nil; sawItStopped = false
-        terminal.sink(.reset)
-        send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours && !resumed))
+        let end = features.contains(.flow) ? terminal.end : nil
+        if end == nil { self.terminal?.end = nil; terminal.sink(.reset) }
+        send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours && !resumed, after: end))
     }
 
     private func ended(_ reason: String?) {
@@ -666,6 +752,9 @@ public final class NoonClient {
         guard terminal?.id == id, welcomed, canType else { return false }
         // An older Mac never answers, so its phone never claims to know.
         let n = features.contains(.typed) ? typing.next(typing: !TerminalInput.isScrolling(bytes)) : nil
+        // Typed into a link that's been quiet: find out now, not after 25 s. Asked first, so
+        // the answer doesn't wait for a long paste to go up.
+        if lastHeard.duration(to: .now) > .seconds(3) { askTheMac(within: .seconds(5)) }
         send(.input(id: id, data: bytes, n: n))
         return true
     }
