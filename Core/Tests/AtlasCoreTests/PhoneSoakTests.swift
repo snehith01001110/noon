@@ -65,7 +65,8 @@ import XCTest
             if due.isEmpty { due = troublesToCause.shuffled(using: &random) }
             let trouble = due.removeLast()
             // One gateway lives through the last third, long enough for a leak to show.
-            if only == nil, trouble == .gatewayKilled || trouble == .noonRestarted, ContinuousClock.now > start + .seconds(seconds * 2 / 3) { continue }
+            let replaces = trouble == .gatewayKilled || trouble == .noonRestarted, gateway = mac.gatewayPID
+            if only == nil, replaces, ContinuousClock.now > start + .seconds(seconds * 2 / 3) { continue }
             try await cause(trouble)
             let back = try await allBack("\(trouble)", Self.backWithin)
             slowest["\(trouble)"] = max(slowest["\(trouble)"] ?? .zero, back)
@@ -78,6 +79,7 @@ import XCTest
             checkLines()
             let now = Memory(gateway: mac.gatewayPID, phones: phones)
             memory.append(now)
+            if !replaces { XCTAssertEqual(now.gateway, gateway, "the gateway ended by itself (\(trouble))") }
             print("PH24 \(Int(start.duration(to: .now) / .seconds(1))) s, \(trouble): all back in \(Self.words(back)); \(now.words)")
         }
 
@@ -290,9 +292,10 @@ import XCTest
             print("PH24 memory of \(name): \(before) KiB, then \(after) KiB")
             XCTAssertLessThan(after, before + before / 5 + 8192, "\(name) grows")
         }
+        guard samples.count >= 24 else { return print("PH24: too short a run to judge memory") }
         let last = samples.filter { $0.gateway == samples.last?.gateway }[...], third = last.count / 3
-        guard samples.count >= 24, third >= 3 else { return print("PH24: too short a run to judge memory") }
-        judge(Memory.gatewayName, last.prefix(third), last.suffix(third))
+        if third >= 3 { judge(Memory.gatewayName, last.prefix(third), last.suffix(third)) }
+        else { print("PH24: no gateway lived long enough to judge its memory") }
         let quarter = samples.count / 4
         for name in [Memory.noonName] + phones.map(\.name) { judge(name, samples[quarter..<quarter * 2], samples.suffix(quarter)) }
     }
