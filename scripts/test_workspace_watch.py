@@ -113,6 +113,7 @@ class WorkspaceWatchTests(unittest.TestCase):
         (workspace/'src/app.js').write_text('after the refused merge\n')
         self.wait_event(session, 'workspace_watch', 'edit', 'write', 'src/app.js', after=before)
 
+    @git_activity.requires_pinned_git
     def test_a_merge_after_thousands_of_fixture_commands_isnt_an_edit(self):
         """MG3: a task that runs a test suite whose fixtures use Git inherits its trace
         target to them. After 5,000 such commands its own merge is still followed from
