@@ -66,6 +66,22 @@ final class PhonePushFormatTests: XCTestCase {
         XCTAssertEqual(done.rows.map(\.status), ["Finished"])
     }
 
+    /// PN4: the one at work is the headline, however many finished before it.
+    func testTheOneAtWorkIsNamedBesideManyFinished() {
+        let ended = (0..<4).map { task("d\($0)", working: false) }
+        var over = Dictionary(uniqueKeysWithValues: ended.map { ($0.id, PhoneCard.Over.finished) })
+        let card = PhoneCard(mac: "m", tasks: ended + [task("w")], over: over)
+        XCTAssertEqual(card.rows.map(\.task), ["d0", "d1", "w"])
+        XCTAssertEqual([card.alone?.task, card.tapped], ["w", "w"])
+        XCTAssertEqual([card.working, card.finished], [1, 4])
+        // Not when others matter more: one that asks, one with an error, or two at work.
+        over["d3"] = .failed
+        XCTAssertEqual(PhoneCard(mac: "m", tasks: ended + [task("w")], over: over).rows.map(\.task), ["d3", "d0", "d1"])
+        over["d3"] = .finished
+        XCTAssertEqual(PhoneCard(mac: "m", tasks: ended + [task("w"), task("v")], over: over).rows.map(\.task), ["d0", "d1", "d2"])
+        XCTAssertEqual(PhoneCard(mac: "m", tasks: ended + [task("w"), task("n", working: false, waiting: true)], over: over).rows.map(\.task), ["n", "d0", "d1"])
+    }
+
     func testThePhonesMessageIsAdditiveAndChecked() {
         let wanted = PhonePushRegistration(key: key, sandbox: true, alert: alertToken, start: nil, card: cardToken, since: 1_800_000_000)
         let line = PhoneMessage.push(wanted).encoded().dropLast()

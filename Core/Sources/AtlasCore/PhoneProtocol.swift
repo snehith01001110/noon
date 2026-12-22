@@ -89,9 +89,15 @@ extension PhoneCard {
     public init(mac: String, tasks: [PhoneTask], titles: Bool = true, over: [String: Over] = [:]) {
         func ended(_ task: PhoneTask) -> Over? { task.waiting ? nil : over[task.id] }
         func rank(_ task: PhoneTask) -> Int { task.waiting ? 0 : ended(task) == .failed ? 1 : ended(task) == .finished ? 2 : 3 }
-        let shown = tasks.enumerated().filter { $0.element.waiting || $0.element.working || ended($0.element) != nil }
+        var shown = tasks.enumerated().filter { $0.element.waiting || $0.element.working || ended($0.element) != nil }
             .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
         let idle = shown.filter { !$0.waiting && !$0.working }
+        // The one at work is what the card names largest (`alone`): several that finished
+        // don't push it off.
+        let busy = shown.indices.filter { shown[$0].working && !shown[$0].waiting }
+        if busy.count == 1, busy[0] >= Self.maxRows, !shown.contains(where: { $0.waiting || ended($0) == .failed }) {
+            shown.insert(shown.remove(at: busy[0]), at: Self.maxRows - 1)
+        }
         self.init(mac: String(mac.prefix(Self.titleCharacters)), working: tasks.filter { $0.working && !$0.waiting }.count,
                   waiting: tasks.filter(\.waiting).count,
                   rows: shown.prefix(Self.maxRows).map { task in
