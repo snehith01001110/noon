@@ -49,7 +49,9 @@ public struct PhoneTask: Codable, Equatable, Hashable, Identifiable, Sendable {
 public enum PhoneMessage: Equatable, Sendable {
     // The phone's.
     case hello(version: Int, device: String)
-    case open(id: String, cols: Int, rows: Int)
+    /// `take` false (PH15): the phone comes back after a lost connection without having
+    /// had the terminal's size, so it doesn't take it. Left out (true) by older phones.
+    case open(id: String, cols: Int, rows: Int, take: Bool = true)
     case input(id: String, data: Data)
     case resize(id: String, cols: Int, rows: Int)
     case close(id: String)
@@ -67,6 +69,10 @@ public enum PhoneMessage: Equatable, Sendable {
     case tasks([PhoneTask])
     /// Bytes the task's terminal printed; the first after `open` start its history.
     case output(id: String, data: Data)
+    /// PH15: the size the open task's terminal has now. `yours`: it's this phone's, so the
+    /// phone draws at its own size; else another device's, whose grid the phone draws
+    /// whole, scaled to fit. Typing, or `resize`, takes it. An older phone ignores it.
+    case size(id: String, cols: Int, rows: Int, yours: Bool)
     /// The task ended, or its terminal can't be read any more; `message` says why.
     case ended(id: String, message: String?)
     case error(message: String)
@@ -83,13 +89,17 @@ public enum PhoneMessage: Equatable, Sendable {
     /// that didn't happen): an earlier `bye` no longer says why it can't be reached.
     case back
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason }
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
         switch self {
         case let .hello(version, device): object = ["type": "hello", "version": version, "device": device]
-        case let .open(id, cols, rows): object = ["type": "open", "id": id, "cols": cols, "rows": rows]
+        case let .open(id, cols, rows, take):
+            object = ["type": "open", "id": id, "cols": cols, "rows": rows]
+            if !take { object["take"] = false }
+        case let .size(id, cols, rows, yours):
+            object = ["type": "size", "id": id, "cols": cols, "rows": rows, "yours": yours]
         case let .input(id, data): object = ["type": "input", "id": id, "data": data.base64EncodedString()]
         case let .resize(id, cols, rows): object = ["type": "resize", "id": id, "cols": cols, "rows": rows]
         case let .close(id): object = ["type": "close", "id": id]
@@ -123,12 +133,16 @@ public enum PhoneMessage: Equatable, Sendable {
               let type = object["type"] as? String else { return nil }
         func string(_ key: Key) -> String? { object[key.rawValue] as? String }
         func int(_ key: Key) -> Int? { (object[key.rawValue] as? NSNumber).map { $0.intValue } }
+        func bool(_ key: Key) -> Bool? { (object[key.rawValue] as? NSNumber).map { $0.boolValue } }
         func bytes(_ key: Key) -> Data? { string(key).flatMap { Data(base64Encoded: $0) } }
         switch type {
         case "hello": return int(.version).map { .hello(version: $0, device: string(.device) ?? "iPhone") }
         case "open":
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
-            return .open(id: id, cols: cols, rows: rows)
+            return .open(id: id, cols: cols, rows: rows, take: bool(.take) ?? true)
+        case "size":
+            guard let id = string(.id), let cols = int(.cols), let rows = int(.rows), let yours = bool(.yours) else { return nil }
+            return .size(id: id, cols: cols, rows: rows, yours: yours)
         case "input":
             guard let id = string(.id), let data = bytes(.data) else { return nil }
             return .input(id: id, data: data)

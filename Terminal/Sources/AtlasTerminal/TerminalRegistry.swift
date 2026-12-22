@@ -20,26 +20,71 @@ public final class TerminalRegistry {
         didSet { if font != oldValue { for entry in entries.values { entry.presentation.setFont(font) } } }
     }
 
-    /// PH2: tasks whose PTY a paired phone holds at its size, and how many phones do.
-    private var heldSizes: [String: Int] = [:]
+    /// PH15: the tasks a paired phone has open, and whose size each one's PTY has.
+    private var sizes = TerminalSizeBook()
+    /// The phones' names, for the Mac's notice ("Sized for Ada's iPhone").
+    private var phoneNames: [Int: String] = [:]
+    /// Whose size a task has, or that size, changed (`PhoneRelay.sizeChanged`).
+    public var onSizeChanged: @MainActor (String) -> Void = { _ in }
 
     public init(stoppedCacheLimit: Int = 4) { self.stoppedCacheLimit = max(0, stoppedCacheLimit) }
 
-    /// PH2: a phone opened the task's terminal; its views here stop sending sizes.
-    public func holdSize(sessionID: String) {
-        heldSizes[sessionID, default: 0] += 1
-        for (key, entry) in entries where key.sessionID == sessionID { entry.presentation.sizeHeld = true }
+    /// PH15: a phone opened the task's terminal, typed in it or changed size: the PTY takes
+    /// its size, and the view here draws that grid until this Mac is used again. `take`
+    /// false: it only came back, and watches when this Mac shows the task.
+    public func phoneUses(sessionID: String, connection: Int, name: String, grid: TerminalGrid, take: Bool = true) {
+        phoneNames[connection] = name
+        changeSize(sessionID) { $0.phoneUses(sessionID, connection: connection, grid: grid, take: take, macShows: shows(sessionID)) }
     }
 
-    /// PH2: a phone left the task's terminal; once none holds it, its view here sends
+    /// PH15: a phone left the task's terminal; once none has it open, its view here sends
     /// its own size again.
-    public func releaseSize(sessionID: String) {
-        guard let count = heldSizes[sessionID] else { return }
-        if count > 1 { heldSizes[sessionID] = count - 1; return }
-        heldSizes[sessionID] = nil
-        for (key, entry) in entries where key.sessionID == sessionID { entry.presentation.sizeHeld = false }
+    public func phoneLeft(sessionID: String, connection: Int) {
+        changeSize(sessionID) { $0.phoneLeft(sessionID, connection: connection) }
+        if !sizes.isOpen(connection: connection) { phoneNames[connection] = nil }
     }
-    public func isSizeHeld(sessionID: String) -> Bool { heldSizes[sessionID] != nil }
+
+    /// The size the task's terminal has while a phone has it open, and whose (nil: this
+    /// Mac's). Nil when no phone has it open, or before this Mac's view sent its size.
+    public func phoneSize(sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
+        switch sizes.owner(sessionID) {
+        case nil: return nil
+        case let .phone(connection, grid)?: return (grid, connection)
+        case .mac?:
+            let grid = entries.first { $0.key.sessionID == sessionID && $0.value.presentation.isShown }?.value.presentation.sentGrid
+            return grid.map { ($0, nil) }
+        }
+    }
+
+    private func shows(_ sessionID: String) -> Bool {
+        entries.contains { $0.key.sessionID == sessionID && $0.value.presentation.isShown }
+    }
+
+    private func changeSize(_ sessionID: String, _ change: (inout TerminalSizeBook) -> Void) {
+        let before = sizes.owner(sessionID)
+        change(&sizes)
+        let after = sizes.owner(sessionID)
+        guard before != after else { return }
+        let phone = phoneSizeForViews(sessionID)
+        for (key, entry) in entries where key.sessionID == sessionID { entry.presentation.phoneSize = phone }
+        onSizeChanged(sessionID)
+    }
+
+    private func phoneSizeForViews(_ sessionID: String) -> TerminalPresentation.PhoneSize? {
+        guard case let .phone(connection, grid)? = sizes.owner(sessionID) else { return nil }
+        return .init(grid: grid, name: phoneNames[connection] ?? "iPhone")
+    }
+
+    /// What a task's view here says about its size.
+    private func sizeEvent(_ event: TerminalPresentation.SizeEvent, _ sessionID: String) {
+        // Only while a phone has the task open does it matter to anyone else.
+        guard sizes.owner(sessionID) != nil else { return }
+        switch event {
+        case .used: changeSize(sessionID) { $0.macUsed(sessionID) }
+        case .hidden: changeSize(sessionID) { $0.macHid(sessionID) }
+        case .sent: if sizes.owner(sessionID) == .mac { onSizeChanged(sessionID) }
+        }
+    }
     public var presentationCount: Int { entries.count }
 
     /// PL11: pastes into a task's running terminal (`TerminalPresentation.paste`); nil
@@ -96,7 +141,8 @@ public final class TerminalRegistry {
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
         if font != CodeFont() { value.setFont(font) }
-        if heldSizes[sessionID] != nil { value.sizeHeld = true }
+        value.onSize = { [weak self] in self?.sizeEvent($0, sessionID) }
+        value.phoneSize = phoneSizeForViews(sessionID)
         entries[key] = Entry(presentation: value, lastVisit: visits, generation: generation)
         trimStopped(protecting: key)
         return value

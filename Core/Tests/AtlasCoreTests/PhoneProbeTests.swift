@@ -75,7 +75,7 @@ import XCTest
         XCTAssertEqual(host.inputs, [Data("hello\r".utf8)])
         XCTAssertTrue(host.connected.contains("probe1"))
         XCTAssertEqual(events.paired.map(\.phone), ["probe1"])
-        try await eventually("the size given back") { self.host.holds["task-a"] == 0 ? true : nil }
+        try await eventually("the size given back") { self.host.sizes.owner("task-a") == nil ? true : nil }
 
         // Paired: the same phone comes back with its key alone.
         let again = try await runProbe(link, ["--seconds", "1"])
@@ -190,7 +190,6 @@ final class GatewayEvents: @unchecked Sendable {
     var phoneMacName = "Stand-in Mac"
     var paired: Set<String> = ["probe1"]
     var connected: [String] = []
-    var holds: [String: Int] = [:]
     let link = EchoLink()
     var inputs: [Data] { link.state.inputs }
     var resizes: [(Int, Int)] { link.state.resizes }
@@ -204,8 +203,22 @@ final class GatewayEvents: @unchecked Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append(phoneID) }
     var relaysHeard: [String] = []
     func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append(url) }
-    func phoneHoldSize(_ sessionID: String) { holds[sessionID, default: 0] += 1 }
-    func phoneReleaseSize(_ sessionID: String) { holds[sessionID, default: 0] -= 1 }
+    var sizes = TerminalSizeBook()
+    /// The Mac's own size, while it shows the task (nil: it doesn't).
+    var macGrid: TerminalGrid?
+    var onSize: (String) -> Void = { _ in }
+    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
+        sizes.phoneUses(sessionID, connection: connection, grid: grid, take: take, macShows: macGrid != nil)
+        onSize(sessionID)
+    }
+    func phoneLeavesSize(_ sessionID: String, connection: Int) { sizes.phoneLeft(sessionID, connection: connection); onSize(sessionID) }
+    func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
+        switch sizes.owner(sessionID) {
+        case nil: nil
+        case let .phone(connection, grid)?: (grid, connection)
+        case .mac?: macGrid.map { ($0, nil) }
+        }
+    }
 }
 
 final class EchoLink: PhoneTerminalLink, @unchecked Sendable {

@@ -252,16 +252,17 @@ login shell's greeting, for example).
 | --- | --- | --- | --- |
 | phone | `pair` | `secret` | PH9: to the gateway, before `hello`, until the Mac accepts the code (the gateway section). The app never sees it. |
 | phone | `hello` | `version`, `device` | First message. A different version is refused with an `error` that says which side to update. |
-| phone | `open` | `id`, `cols`, `rows` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. |
+| phone | `open` | `id`, `cols`, `rows`, optional `take` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. PH15: with `take` false (a reconnection of a phone that didn't have the size) it doesn't, if the Mac or another phone shows the task. |
 | phone | `input` | `id`, base64 `data` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. |
-| phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500). |
-| phone | `close` | `id` | Leaves the terminal. Its PTY returns to the Mac's size. |
+| phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
+| phone | `close` | `id` | Leaves the terminal, and gives up its size. |
 | phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
 | phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
 | Mac | `output` | `id`, base64 `data` | What the terminal printed, at most 256 KiB a message. |
+| Mac | `size` | `id`, `cols`, `rows`, `yours` | PH15: the size the open task's terminal has now, and whether it's this phone's; sent when either changes. |
 | Mac | `ended` | `id`, optional `message` | The task ended, or its computer can't be reached. |
 | Mac | `error` | `message` | Shown to the user. A refusal closes the connection after it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
@@ -275,18 +276,34 @@ A task in the list carries `id`, `title` (`SessionRecord.headline`),
 
 ## The terminal's size
 
-As with tmux's newest client, the phone sets the size while it has a task open:
+A task's PTY has one size, so with the task open on both devices the one you
+use last sets it, as tmux's `window-size latest` does (PH15;
+`TerminalSizeBook` in Core has the rules, `TerminalRegistry` keeps the book).
+The other device shows that grid whole, scaled down if it must be, and never
+cut off.
 
-- `open` holds the size (`TerminalRegistry.holdSize`): the Mac's view of that
-  task sends no size of its own, then the PTY is resized to the phone's.
-- `close`, the task ending, or the connection closing releases the hold. When
-  no phone holds it, the Mac's view sends its own size again.
-- A connection that goes quiet for 30 s (the phone left coverage, or iOS
+- **The phone takes it** by opening the task, typing in it, turning the
+  phone, or "Use iPhone Size" (`open`, `input`, `resize`). The Mac's view of
+  the task sends no size of its own, its emulator takes the phone's grid, and
+  a strip over it says "Sized for <phone>" with "Use This Mac's Size".
+- **The Mac takes it back** when you type or paste in its terminal, open the
+  task there (its row, the map, a notification), or press that button. The phone is told (`size`), draws the
+  Mac's grid scaled to fit, and offers "Use iPhone Size".
+- **The mouse moving or scrolling** over a program that watches it isn't
+  typing, on either device (`TerminalInput.isReport`).
+- **A device that stops showing the task gives the size up:** the Mac
+  showing another task gives it to the phone; `close`, the task ending or the
+  phone's connection closing gives it to the phone used before, else to the
+  Mac. A connection that goes quiet for 30 s (the phone left coverage, or iOS
   suspended it, or the app was killed without closing) is closed
-  (`PhoneRelay.letGoIfQuiet`, which PhoneBridge applies each second), and
-  so is an older connection of a phone that connects again, so a lost phone
-  doesn't keep the size.
-- Holds are counted, so two phones on one task release it only when both leave.
+  (`PhoneRelay.letGoIfQuiet`, which PhoneBridge applies each second), and so
+  is an older connection of a phone that connects again.
+- **Coming back after a lost connection** the phone takes the size only if it
+  had it before (`open`'s `take`).
+- **Older versions:** a phone app from before PH15 ignores `size`, so while
+  the Mac has the size its screen is drawn for the Mac's until you type on
+  it. An older Mac never sends `size`, and the phone has it while the task is
+  open, as before.
 
 The phone's emulator doesn't answer terminal queries while it replays output.
 The Mac's view of the task gives those answers.
@@ -348,7 +365,8 @@ Or open the project in Xcode, choose your iPhone, and Run.
 
 - `swift test --package-path Core --filter Phone`: the protocol, the key file,
   the socket and the relay.
-- `swift test --package-path Terminal --filter aPhoneHold`: the size hold.
+- `swift test --package-path Terminal --filter TerminalPhoneSizeTests`: the
+  size on the Mac's side.
 - `scripts/test_phone_terminal.sh` (in `verify.sh app`, under a minute): the
   Terminal screen's view in an iOS simulator process, no app launched: what
   scrolling sends an agent, a flick's place kept, Hide Keyboard.

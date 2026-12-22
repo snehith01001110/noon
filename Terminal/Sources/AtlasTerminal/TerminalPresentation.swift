@@ -244,6 +244,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         pendingSize = nil
         oldHost.remove(self)
         host = nil
+        onSize(.hidden)
         onIdle()
     }
 
@@ -378,6 +379,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         guard !disposed, state == .running else { return }
         // Emulator replies follow output while detached. Keyboard/paste requires a host.
         guard feedingOutput || host?.isVisibleHost == true else { return }
+        // PH15: typing here makes this Mac the device in use.
+        if !feedingOutput, phoneSize != nil, !TerminalInput.isReport(data) { useThisMac() }
         guard queuedInput.count + data.count <= 65_536 else { onError("Terminal input queue is full. Paste a smaller amount."); return }
         if !feedingOutput {
             PerformanceLog.shared.note(.typing)
@@ -414,6 +417,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         }
         while body.last == "\n" || body.last == " " { body.removeLast() }
         guard !body.isEmpty else { return "There is nothing to paste." }
+        if phoneSize != nil { useThisMac() }
         var bytes: [UInt8] = bracketed ? Array("\u{1b}[200~".utf8) : []
         bytes += Array(body.utf8)
         if bracketed { bytes += Array("\u{1b}[201~".utf8) }
@@ -495,17 +499,65 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         // SwiftTerm sizes the grid for the new font without its scroller; size the
         // frame again so the grid fits the visible width.
         terminalView.setFrameSize(terminalView.frame.size)
+        takePhoneGrid()
     }
 
     /// Forgets a PTY size not yet sent (its host is resizing again).
     func cancelPendingResize() { pendingSize = nil }
 
-    /// PH2: a paired phone has this task's terminal open and its PTY at the phone's
-    /// size, so this view sends no size of its own. Released, it sends its size again.
-    var sizeHeld = false {
+    // MARK: Sharing the size with a phone (PH15)
+
+    /// A paired phone's size, which this task's PTY has while that phone is the device in
+    /// use, and the phone's name.
+    struct PhoneSize: Equatable { let grid: TerminalGrid; let name: String }
+    /// What the registry hears: this Mac's user used the terminal, its view went away, or
+    /// it sent the PTY its own size.
+    enum SizeEvent { case used, hidden, sent }
+    var onSize: @MainActor (SizeEvent) -> Void = { _ in }
+    /// Set while a phone's size rules: this view sends none, and its emulator takes the
+    /// phone's grid, as the agent draws for it; the host shows that grid whole (scaled
+    /// down if it must be). Cleared, the host sizes the emulator and the PTY again.
+    var phoneSize: PhoneSize? {
         didSet {
-            guard sizeHeld != oldValue else { return }
-            if sizeHeld { pendingSize = nil } else { sentSize = nil; requestVisibleResize() }
+            guard phoneSize != oldValue, !disposed else { return }
+            if phoneSize != nil {
+                pendingSize = nil
+                takePhoneGrid()
+            } else {
+                sentSize = nil
+            }
+            host?.sharedSizeChanged()
+        }
+    }
+    /// The size this view last sent the PTY.
+    var sentGrid: TerminalGrid? { sentSize.map { TerminalGrid(columns: $0.columns, rows: $0.rows) } }
+    var isShown: Bool { !disposed && state == .running && host?.isVisibleHost == true }
+
+    /// The user typed here, opened the task here, or asked for this Mac's size.
+    func useThisMac() { if phoneSize != nil { onSize(.used) } }
+
+    /// Sizes the emulator to the phone's grid at the user's font: a frame of exactly that
+    /// many cells, so its rows and columns are the ones the agent draws for.
+    func takePhoneGrid() {
+        guard let grid = phoneSize?.grid else { return }
+        let terminal = terminalView.getTerminal()
+        guard terminal.cols > 0, terminal.rows > 0 else { return }
+        let optimal = terminalView.getOptimalFrameSize()
+        let font = terminalView.font
+        // SwiftTerm's cell: a "W", rounded to the display's pixels.
+        let pixels = terminalView.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        let advance = font.advancement(forGlyph: font.glyph(withName: "W")).width
+        let cell = NSSize(width: max(1, (advance * pixels).rounded() / pixels), height: optimal.height / CGFloat(terminal.rows))
+        guard cell.width > 0, cell.height > 0 else { return }
+        let scroller = max(0, optimal.width - cell.width * CGFloat(terminal.cols))
+        // Half a point over: a width of exactly n cells could round down to n − 1.
+        var size = NSSize(width: cell.width * CGFloat(grid.columns) + scroller + 0.5, height: cell.height * CGFloat(grid.rows) + 0.5)
+        // A font set on a display with other pixels rounds differently: put that right.
+        for _ in 0..<4 {
+            terminalView.setFrameSize(size)
+            let missing = grid.columns - terminal.cols
+            if missing == 0 { break }
+            size.width += CGFloat(missing) * cell.width
         }
     }
 
@@ -517,7 +569,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     public func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         // Reflow can change the text at the same top row and size (A → B → A).
         (terminalView as? AccessibleTerminalView)?.contentChanged()
-        guard !disposed, !sizeHeld, state == .running, host?.isVisibleHost == true, newCols > 0, newRows > 0 else { return }
+        guard !disposed, phoneSize == nil, state == .running, host?.isVisibleHost == true, newCols > 0, newRows > 0 else { return }
         pendingSize = Size(columns: min(500, newCols), rows: min(500, newRows))
         guard resizeTask == nil else { return }
         resizeTask = Task { [weak self] in
@@ -528,12 +580,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     // Coalesces sizes from a view transition; a resize itself settles in
                     // the host first (`TerminalHostView.settleDelay`).
                     try await Task.sleep(for: .milliseconds(50))
-                    guard !disposed, !sizeHeld, state == .running, host?.isVisibleHost == true, let size = pendingSize else { pendingSize = nil; return }
+                    guard !disposed, phoneSize == nil, state == .running, host?.isVisibleHost == true, let size = pendingSize else { pendingSize = nil; return }
                     pendingSize = nil
                     if size != sentSize {
+                        // Before the agent redraws for it, so a phone watching draws that grid.
+                        sentSize = size
+                        onSize(.sent)
                         do { try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows) }
                         catch where RuntimeClient.isAwaitingReply(error) {}
-                        sentSize = size
+                        catch { sentSize = nil; throw error }
                     }
                 }
             } catch is CancellationError { }
