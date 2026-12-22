@@ -1640,6 +1640,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   iPhone… reads "Getting ready…", then shows a code. Scanning it with the
   iPhone's Camera app opens Noon and pairs, and the sheet says the phone is
   paired. Scanning it in Noon's own scanner pairs too.
+- [ ] The scanner (PH22), on an iPhone and an iPad, both ways up: Scan Code asks for
+  the camera once; another QR code says it isn't Noon's and scanning goes on; Noon's
+  pairs. With Camera off for Noon in Settings, it says so and Open Settings goes there.
+  On an iPad beside another app it still scans, or says the camera isn't available.
 - [ ] With the phone paired, scan a code from another Mac, then close that
   Mac's sheet before the phone connects (or scan an old code): the phone says
   it couldn't pair and that it's still paired with the first Mac, and is

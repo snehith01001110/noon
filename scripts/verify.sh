@@ -174,6 +174,8 @@ if runs app; then
   step bash scripts/test_phone_versions.sh
   # The iPhone app's terminal view in a simulator process: scrolling, Hide Keyboard.
   step bash scripts/test_phone_terminal.sh
+  # PH22: the iPhone app itself builds.
+  step bash scripts/build_phone_app.sh
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
   step bash scripts/measure_tile_render.sh > /dev/null

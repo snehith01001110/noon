@@ -171,6 +171,10 @@ The app's `PhoneBridge` serves each listed phone's socket.
    - `secret`: 32 random bytes, base64.
 
    **It carries no key.** The phone makes its own before it dials.
+
+   PH22: the phone also reads `https://thenoonlight.com/pair#<the same>`, which leads
+   somewhere on a phone without the app; browsers don't send what follows the `#`.
+   The Mac doesn't show it until that page is there.
 3. **The code works once, for 10 minutes.** The first endpoint to present
    the secret becomes that phone (the gateway's `paired`), and the sheet says
    so. Another phone presenting it afterwards is refused, as is any phone
@@ -560,6 +564,10 @@ Or open the project in Xcode, choose your iPhone, and Run.
 - `PhoneUpkeepTests`, `OpenAtLoginTests` (Core, PH21; stand-ins for the gateway and
   macOS's login items): a socket made again, when a stuck gateway is started again,
   the login item's states.
+- `TerminalSessionTests` (NoonPhoneKit, PH22; stand-ins for the emulator and the
+  Mac): when the Terminal screen opens, whose size it shows, what is sent.
+- `scripts/build_phone_app.sh` (PH22, in `verify.sh app`): the iPhone app and its
+  extensions build for the simulator.
 - `scripts/test_phone_terminal.sh` (in `verify.sh app`, under a minute): the
   Terminal screen's view in an iOS simulator process, no app launched: what
   scrolling sends an agent, a flick's place kept, Hide Keyboard.

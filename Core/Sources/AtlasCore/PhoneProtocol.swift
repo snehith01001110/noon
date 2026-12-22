@@ -346,6 +346,10 @@ public struct PhoneLineBuffer: Sendable {
 public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     public static let version = 3
     public static let scheme = "noon"
+    /// PH22: the same code as a web link, which leads somewhere on a phone without the
+    /// app. The phone reads both; the Mac shows `noon://` until that page is there. What
+    /// follows the `#` is never sent to the site.
+    public static let webHost = "thenoonlight.com", webPath = "/pair"
     public let v: Int
     /// Which paired phone this is on the Mac (it names the phone's socket there).
     public let id: String
@@ -408,7 +412,9 @@ public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     }
 
     private static func json(_ url: URL) -> [String: Any]? {
-        guard url.scheme == scheme, url.host == "pair", let fragment = url.fragment, !fragment.isEmpty else { return nil }
+        let isApp = url.scheme == scheme && url.host == "pair"
+        let isWeb = url.scheme == "https" && url.host == webHost && [webPath, webPath + "/"].contains(url.path(percentEncoded: false))
+        guard isApp || isWeb, let fragment = url.fragment, !fragment.isEmpty else { return nil }
         var base64 = fragment.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while base64.count % 4 != 0 { base64.append("=") }
         guard let data = Data(base64Encoded: base64) else { return nil }

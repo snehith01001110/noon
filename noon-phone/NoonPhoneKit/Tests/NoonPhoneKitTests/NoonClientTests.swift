@@ -408,6 +408,15 @@ import XCTest
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         XCTAssertEqual(PairingCode(text: "noon://pair#\(encoded)"), .problem(PairingCode.olderMac))
         XCTAssertEqual(PairingCode(text: "https://example.com"), .problem(PairingCode.notNoon))
+        // PH22: the web form of the same code, only from Noon's own site and with its `#`.
+        let code = link().url.fragment!
+        for good in ["https://thenoonlight.com/pair#\(code)", "https://thenoonlight.com/pair/#\(code)"] {
+            XCTAssertEqual(PairingCode(text: good), .code(link()))
+        }
+        for bad in ["http://thenoonlight.com/pair#\(code)", "https://thenoonlight.com.example/pair#\(code)",
+                    "https://thenoonlight.com/other#\(code)", "https://thenoonlight.com/pair?\(code)", "https://thenoonlight.com/pair"] {
+            XCTAssertEqual(PairingCode(text: bad), .problem(PairingCode.notNoon), bad)
+        }
         XCTAssertEqual(PairingCode(text: "not a link at all"), .problem(PairingCode.notNoon))
     }
 

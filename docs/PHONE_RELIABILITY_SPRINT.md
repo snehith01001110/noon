@@ -172,6 +172,9 @@ change PH16's files, weren't on `main` yet.
     TestFlight or App Store link.
   - The terminal's logic moves into NoonPhoneKit with tests, and the checks
     build the iPhone app.
+  - **Built, but for the web link:** the phone reads both forms of the code. The Mac
+    goes on showing `noon://` until the page and the app's link are there, and until
+    phones that only read `noon://` (0.1.0 (1)) have been updated.
 - **PH23, two relays** (6).
   - The Mac stays reachable through a main and a spare relay; the code carries
     both, and the phone tries the second when the first fails. Changing one
