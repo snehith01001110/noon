@@ -22,8 +22,14 @@ def run(arguments):
 
 
 def failed(text):
-    return sorted(set(re.findall(r'^test (\S+)(?: - should panic)? \.\.\. FAILED$', text, re.M))
-                  | set(name for block in re.findall(r'^failures:\n((?:    \S+\n)+)', text, re.M) for name in block.split()))
+    """The names of the tests that failed, or None when they don't account for the whole
+    failure: a test binary that crashed, a doctest, a build. Those are never run again."""
+    names = re.findall(r'^test (\S+)(?: - should panic)? \.\.\. FAILED$', text, re.M)
+    counts = [int(n) for n in re.findall(r'^test result: FAILED\..*?; (\d+) failed;', text, re.M)]
+    targets = re.search(r'^error: (\d+) targets? failed:', text, re.M)
+    if not names or 'signal:' in text or sum(counts) != len(names) or not targets or int(targets[1]) != len(counts):
+        return None
+    return sorted(set(names))
 
 
 def main():
@@ -32,7 +38,8 @@ def main():
     if code == 0:
         return 0
     names = failed(text)
-    if not names:  # it didn't build, or a test binary died: nothing to tell apart
+    if names is None:
+        print('cargo_test_again: more failed than tests with a name; not run again', flush=True)
         return code
     still = []
     for name in names:

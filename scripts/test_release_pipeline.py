@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'scripts/release'))
+sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'scripts/release')]
+import cargo_test_again
 import pipeline
 import wait_for_mac
 from pipeline import Stop
@@ -262,6 +263,111 @@ class PipelineTests(unittest.TestCase):
                     said = str(error)
                 self.assertIn(why, said)
                 self.assertEqual(release.ran, pipeline.BEFORE)
+
+    def test_a_rejection_after_the_approval_still_ends_it(self):
+        github = GitHub()
+        self.play(Pretend(self.folder, github, fail=['notarize']))
+        github.reviews.append(review('rejected'))
+        again = Pretend(self.folder, github)
+        self.assertIn('rejected', self.play(again, resume=True))
+        self.assertEqual(again.ran, [])
+
+    def test_publishing_through_a_draft_whatever_was_there(self):
+        """The real publish with a stand-in GitHub: no release, a draft an interruption
+        left, one this release published, and one it didn't."""
+        class Releases:
+            def __init__(self, there, breaks=False):
+                self.there, self.breaks, self.calls = there, breaks, []
+
+            def view(self, command, **_):
+                draft = {'draft': 'true', 'published': 'false'}.get(self.there)
+                lost = self.there == 'unanswered'
+                return mock.Mock(returncode=0 if draft else 1, stdout=draft or '',
+                                 stderr='error connecting' if lost else 'release not found')
+
+            def output(self, *command, cwd=None):
+                self.calls.append(command[2] if command[0] == 'gh' else command[0])
+                if command[:3] == ('gh', 'release', 'create'):
+                    assert '--draft' in command
+                    self.there = 'draft'
+                if command[:3] == ('gh', 'release', 'upload') and self.breaks:
+                    raise Stop('the upload broke')
+                if command[:3] == ('gh', 'release', 'edit'):
+                    self.there = 'published'
+                if command[0] == 'curl':
+                    name = command[3].rsplit('/', 1)[1]
+                    Path(command[3]).write_bytes((final / name).read_bytes() if self.there == 'published' else b'old')
+                return 'key'
+
+        folder = Path(self.folder)
+        final = folder / 'final'
+        final.mkdir()
+        (final / 'Noon.zip').write_bytes(b'zip')
+        (folder / 'release-notes.md').write_text('New.\n')
+        signed = []
+
+        def sign(log, *command):
+            signed.append(command)
+            (final / 'appcast.xml').write_text(f'edSignature="{len(signed)}"')
+
+        def publish(releases, **state):
+            release = Pretend(self.folder, GitHub())
+            release.state.update(final=pipeline.sha256(final / 'Noon.zip'), **state)
+            release.run_script = sign
+            with mock.patch.multiple(pipeline, api=release.github.api, output=releases.output), \
+                    mock.patch.object(pipeline.subprocess, 'run', releases.view), \
+                    mock.patch.object(pipeline.time, 'sleep', lambda _: None), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    return pipeline.Release.publish(release), release
+                except Stop as why:
+                    return str(why), release
+
+        broken = Releases(None, breaks=True)
+        self.assertEqual(publish(broken)[0], 'the upload broke')
+        self.assertEqual((broken.there, broken.calls), ('draft', ['create', 'upload']))
+        # The same release again (its state was saved): the draft is finished, not signed twice.
+        left = Releases('draft')
+        said, release = publish(left)
+        self.assertIn('is the latest', said)
+        self.assertEqual(left.calls[:2], ['upload', 'edit'])
+        self.assertEqual(len(signed), 1)
+        # Published before an interruption: only the download is checked.
+        ours = Releases('published')
+        self.assertIn('is the latest', publish(ours)[0])
+        self.assertEqual(ours.calls, ['curl', 'curl', '/usr/libexec/PlistBuddy', 'xcrun'])
+        (folder / 'pipeline.json').unlink()
+        self.assertIn('by something else', publish(Releases('published'))[0])
+        self.assertIn('did not say', publish(Releases('unanswered'))[0])
+        self.assertEqual(len(signed), 1)
+
+    def test_only_this_release_s_run_and_asking_again(self):
+        release = Pretend(self.folder, GitHub())
+        run = {'head_sha': 'c' * 40, 'path': '.github/workflows/release.yml', 'status': 'waiting'}
+        for changed, good in (({}, True), ({'head_sha': 'd' * 40}, False), ({'path': '.github/workflows/runtime.yml'}, False)):
+            with mock.patch.object(pipeline, 'api', lambda path: {**run, **changed}):
+                if good:
+                    self.assertEqual(pipeline.Release.workflow(release)['status'], 'waiting')
+                else:
+                    self.assertRaises(Stop, pipeline.Release.workflow, release)
+        for error, times in (('HTTP 502', 8), ('error connecting to api.github.com', 8), ('HTTP 429', 8), ('HTTP 404', 1), ('HTTP 403', 1)):
+            asked = []
+
+            def broken(*command):
+                asked.append(command)
+                raise Stop(error)
+            with mock.patch.object(pipeline, 'output', broken), mock.patch.object(pipeline.time, 'sleep', lambda _: None), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertRaises(Stop, pipeline.api, 'x')
+            self.assertEqual(len(asked), times, error)
+
+    def test_only_failures_with_a_test_s_name_run_again(self):
+        one = 'test a::b ... FAILED\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n'
+        self.assertEqual(cargo_test_again.failed(one + 'error: 1 target failed:\n'), ['a::b'])
+        for name, text in (('a crash beside it', one + 'process didn\'t exit successfully (signal: 6, SIGABRT)\nerror: 2 targets failed:\n'),
+                           ('an exit beside it', one + 'error: 2 targets failed:\n'),
+                           ('a doctest', one + 'test src/lib.rs - a (line 1) ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\nerror: 2 targets failed:\n'),
+                           ('a build', 'error: could not compile\n')):
+            self.assertIsNone(cargo_test_again.failed(text), name)
 
     def test_a_source_that_moved_builds_and_publishes_nothing(self):
         release = Pretend(self.folder, GitHub())

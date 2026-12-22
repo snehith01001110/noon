@@ -194,9 +194,11 @@ class Release:
 
     def wait_for_approval(self):
         """Returns once the owner approved this run at this commit; kept in the state, so
-        that a resume after a failed publish doesn't ask for it again."""
+        that a resume after a failed publish doesn't ask for it again. A rejection since
+        then still ends the candidate."""
         given = {'run': self.state['run'], 'commit': self.state['commit']}
         if self.state.get('approved') == given:
+            approved(api(f'repos/{REPO}/actions/runs/{given["run"]}/approvals'))
             return
         told = False
         while True:
