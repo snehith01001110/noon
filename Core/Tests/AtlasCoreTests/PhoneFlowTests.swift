@@ -14,6 +14,7 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
     private var chunks: [PhoneOutputPage.Chunk] = []
     private var kept = 0, seq: Int64 = 0, dropped: Int64 = 0, lines = 0, printed = 0.0
     private(set) var resizes: [(Int, Int)] = []
+    private var resized: [ContinuousClock.Instant] = []
 
     private let redraws: Bool, frames: Bool
     private var typed = Data()
@@ -52,7 +53,7 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         return PhoneOutputPage(chunks: [], firstAvailable: nil, truncated: false, more: false)
     }
     func input(_ bytes: Data) async throws { lock.withLock { advance(); typed = Data((typed + bytes).suffix(80)); add(bytes) } }
-    func resize(columns: Int, rows: Int) async throws { lock.withLock { resizes.append((columns, rows)) } }
+    func resize(columns: Int, rows: Int) async throws { lock.withLock { resizes.append((columns, rows)); resized.append(.now) } }
     func burst(_ count: Int, chunk: Int = 64) {
         lock.withLock {
             let bytes = Array((0..<count / 64).map(Self.line).joined().utf8)
@@ -60,6 +61,8 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         }
     }
     var sizes: [Int] { lock.withLock { resizes.map(\.1) } }
+    /// From one size to a later one.
+    func time(from: Int, to: Int) -> Duration { lock.withLock { resized[from].duration(to: resized[to]) } }
 }
 
 /// PH19: a relay and a phone in this process.
@@ -178,7 +181,7 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
     }
 
     /// Skipped again right after: the agent is still asked to draw it all once more, when
-    /// that's due.
+    /// that's due and not before.
     func testEverySkipIsRedrawnInTheEnd() async {
         PhoneRelay.farBehind = .milliseconds(300); PhoneRelay.redrawAgain = .seconds(6); PhoneRelay.answered = .zero
         defer { PhoneRelay.farBehind = .seconds(20); PhoneRelay.redrawAgain = .seconds(30); PhoneRelay.answered = .seconds(3) }
@@ -191,10 +194,11 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
                 self.phone.text.components(separatedBy: settle).count - 1 == skips && link.sizes.count >= 3
             }
             XCTAssertEqual(phone.text.components(separatedBy: settle).count - 1, skips)
-            XCTAssertEqual(link.sizes, [20, 19, 20], "not again so soon")
         }
         await draw(relay, bytesAMillisecond: 100, for: .seconds(15)) { link.sizes.count >= 5 }
-        XCTAssertEqual(link.sizes, [20, 19, 20, 19, 20])
+        guard link.sizes == [20, 19, 20, 19, 20] else { return XCTFail("\(link.sizes)") }
+        // Each redraw starts at the 19; the first may have been noted late.
+        XCTAssertGreaterThan(link.time(from: 1, to: 3), .seconds(5), "not again so soon")
         relay.stop()
     }
 

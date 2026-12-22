@@ -145,9 +145,10 @@ through a link to the folder in a private `/tmp` folder it removes at once.
   stream is finished, and the phone has 5 s to read the rest and close.
 - **A stranger is refused** whenever no pairing is open, whatever it says: after its first
   line it hears why on its own stream (a connection's closing words go out once, on one
-  path, and a phone that missed them would dial for ever; PH24). At most 64 unknown
-  endpoints are heard at once, for 5 s each, a pairing open or not; one turned away frees
-  its place at once.
+  path, and a phone that missed them would dial for ever; PH24). While one is open, at most
+  64 unknown endpoints are heard at once, for 5 s each. Those turned away have 64 places of
+  their own, so they can't keep out a phone with a code, and 5 s to take the words, however
+  little they read; any more are closed at once with the code.
 - **A phone gets one stream** (the protocol's) and small receive windows
   (256 KiB a stream, 512 KiB a connection). The phone's own are the same, and at
   most 512 KiB waits in the gateway for a slow one (PH19).
