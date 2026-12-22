@@ -23,9 +23,8 @@ files on the map.
   it can (the same Wi-Fi, for example), otherwise through the relay. It's
   encrypted end to end, so the relay can't read it, but it sees both
   devices' IP addresses, their device keys and when they connect. Noon's
-  default relays are, for now, the nearest two of n0's public relays (n0 makes
-  iroh, the networking library Noon uses), which are meant for testing: a main
-  one, and a spare for when that fails.
+  default relay is, for now, the nearest of n0's public relays (n0 makes
+  iroh, the networking library Noon uses), which are meant for testing;
   Settings → iPhone → Change… takes your own (`deploy/relay/` in the source
   has what you need to run one). While a phone is paired or being paired,
   Noon may ask your router to open a port for it (UPnP, NAT-PMP or PCP), so

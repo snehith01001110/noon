@@ -132,7 +132,16 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
       **Device ID** (App Functionality, not linked, not tracking) in
       `PrivacyInfo.xcprivacy` and TESTFLIGHT.md.
    2. Version, build and release notes on `main`; notes claim only what the user
-      saw work.
+      saw work. A draft through PH25 is in
+      `build/NextRelease/release-notes-draft.md` of the main checkout.
+
+   **Decide before the Mac release: an automatic cleanup can stop partway**
+   (seen December 22 under Play, with agents landing). `623d6ed0`'s workspace
+   lost 1,134 of its 1,460 tracked files and `e7599d1d`'s none; both journals say
+   "Original Git reference/index/configuration evidence changed; retained", and
+   an interrupted freeing is left out of later looks. `623d6ed0`'s commits are on
+   `main`. The cause is inferred, not reproduced: Git's files changing while the
+   folder was deleted. Both workspaces are left as found.
    3. `pipeline.py start --rc 27 --version 0.7.0 --build 12`, the user's Approve;
       then `iphone.py start`, the user's Approve.
 
