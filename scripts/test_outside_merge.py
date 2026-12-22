@@ -114,6 +114,16 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
                    f"{record['id']}'s landing recorded", timeout)
         return found[0], time.monotonic() - start
 
+    def branch_read(self, b):
+        """Noon has read B's branch since the landing: until its next scan (a second),
+        a branch that moved or was made just before holds the news back, so a call made
+        at once is told nothing yet (a task that starts within 2 s of a landing)."""
+        def read():
+            with closing(sqlite3.connect(self.directory / 'atlas.sqlite3', timeout=10)) as db:
+                row = db.execute('SELECT value FROM metadata WHERE key=?', (f"branch_read:{b['record']['id']}",)).fetchone()
+            return row and row[0] == self.git('rev-parse', b['record']['branch'])
+        self.until(read, "B's branch read", 10)
+
     def worked(self, record, name, label):
         fixture.write(record['workspace'], {name: f'{label}\n'})
         return self.commit(record, label)
@@ -169,6 +179,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.landed(a)
         # Stopped once landed, as PA1's test stops it once merged.
         self.finished(a)
+        self.branch_read(b)
         prompt = self.prompt(b)
         self.assertRegex(prompt, r'^Noon: “.*” was merged into main\. It changed 1 file you changed '
                                  r'\(shop/catalog\.py\) and 1 file your changes import \(shop/text\.py\)\. '
@@ -190,6 +201,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.land(a)
         self.landed(a)
         self.finished(a)
+        self.branch_read(b)
 
         def reads(path, **payload):
             return self.moment(b, f'read {path}', {
@@ -221,6 +233,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.land(a)
         self.landed(a)
         self.finished(a)
+        self.branch_read(b)
         self.assertEqual(ran(agent_id='a4b15a19b3c2aed5d'), '', "not a subagent's")
         # Codex's hook, for a task of its own (its `told.json` beside another socket).
         folder = self.root / 'x'  # a socket's path is short
@@ -377,6 +390,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
 
         def told(count):
             self.until(lambda: len(self.moves()) == count, f'move {count} recorded', 10)
+            self.branch_read(b)
             said = self.prompt(b)
             self.assertNotIn('gained', self.prompt(b), 'told once')
             return said
@@ -409,6 +423,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
                         'rebase', '--quiet', 'main'], check=True, capture_output=True)
         self.land(a)
         self.landed(a)
+        self.branch_read(b)
         said = self.prompt(b)
         self.assertRegex(said, r'“.*” was merged into main')
         self.assertNotIn('gained', said)
