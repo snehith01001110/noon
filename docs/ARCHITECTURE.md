@@ -589,8 +589,8 @@ against it. The terminal's bars (TP0–TP5, November 19–20):
 
 ## Agent observation
 
-Atlas never reads transcripts, prompts or credentials, and never infers
-status from screen text. The one thing it reads from the terminal's output is
+Atlas never reads transcripts or credentials, nor a prompt beyond the tag that says
+another agent sent it (MG10), and never infers status from screen text. The one thing it reads from the terminal's output is
 the title Claude Code or Codex sets on it (OSC 0 and 2, PL6): the task's
 title, never its state (`Runtime/src/agent_title.rs`).
 

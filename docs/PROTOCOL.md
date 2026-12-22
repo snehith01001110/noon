@@ -629,8 +629,8 @@ message that never arrived isn't recorded.
 
 The table `agent_messages` (`sender`, `recipient`, `at`; the newest 512) is its own,
 since an older runtime stops reading the activity journal at a kind it doesn't know;
-it leaves the table alone. Neither the text nor the names in the tag are kept or
-logged. Codex has no such tool today.
+it leaves the table alone. Neither the text nor the names in the tag are recorded or
+logged; what an agent's screen shows of a message is stored as terminal output. Codex has no such tool today.
 
 ### Advice (AC2)
 

@@ -9,6 +9,8 @@ map tickets.
 
 ## Open follow-ups
 
+- From MG10's review (December 22), a minor: a prompt the user types that begins with
+  Claude Code's own message tag and a running task's process id is recorded as a message.
 - From MG8's review (December 22), older than it: Changes' own `git diff` refreshes the
   index of the workspace it reads (`diff.autoRefreshIndex`; `GIT_OPTIONAL_LOCKS` doesn't
   stop it), so it can meet the agent's Git at `index.lock`, and leave the lock when it is

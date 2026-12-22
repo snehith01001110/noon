@@ -1034,7 +1034,8 @@ and what it says when a map is partial.
   predicted to conflict there. Each note shows in the task's activity.
   Noon doesn't carry messages between agents. When one Claude Code task messages
   another with Claude Code's own tool, both rows in the Agents list say so for ten
-  minutes; Noon keeps who, to whom and when, never the text.
+  minutes, and their tooltips after that; Noon records who, to whom and when, not the
+  text (an agent's terminal may show it, and Noon keeps terminal output).
   Don't put a password or key on the first line of a task's instructions: up to 120
   characters of that line reach the project's other agents (those of its "Also works
   in" projects too), and their providers.

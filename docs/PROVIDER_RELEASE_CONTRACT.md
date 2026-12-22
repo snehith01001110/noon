@@ -276,8 +276,9 @@ input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
 **Messages between agents (MG10).** Noon doesn't carry messages between agents. When
 Claude Code hands one to an agent, Noon's prompt hook reads the opening tag of that
 prompt (which process sent it) and records which of its tasks messaged which, and when;
-the text is never kept, shown or sent anywhere. That is the one thing Noon looks for in
-a prompt.
+the record holds no text. What the agent's own screen shows of a message is terminal
+output, which Noon keeps like all of it. That tag is the one thing Noon looks for in a
+prompt.
 
 **What Noon tells agents, and when (AC2, the agents' coordination sprint).**
 Through the hooks it already has (no definition changed, so no new trust
