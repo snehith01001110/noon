@@ -112,6 +112,7 @@ fn a_subagent_gets_no_brief_or_prompt_news_and_nothing_is_marked() {
     let reviewer = by(&main, "sub");
     assert_eq!(at(&reviewer, "SessionStart", Moment::Start, NOW), "");
     assert_eq!(at(&reviewer, "UserPromptSubmit", Moment::Prompt, NOW), "");
+    assert_eq!(at(&reviewer, "PostToolUse", Moment::Tool, NOW), "");
     assert_eq!(hooks::read_told(&main.folder), hooks::Told::default());
 }
 

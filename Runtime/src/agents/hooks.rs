@@ -62,6 +62,9 @@ pub enum Moment {
     Read(Vec<String>),
     /// Repository-relative paths the agent is about to edit.
     Edit(Vec<String>),
+    /// MG2: a finished tool call that named no file Noon follows: it carries
+    /// urgent news, nothing else.
+    Tool,
     /// XP10: paths in one of the task's copies (relative to its workspace),
     /// read or about to be edited: told from that copy's project's facts.
     InCopy {
@@ -257,18 +260,35 @@ pub fn answer(
     // MG1: a subagent's hook. News told to it wouldn't reach the task's main agent,
     // and told once is told for good: it gets only the notes on its own files.
     let subagent = !context.caller.is_empty();
-    if subagent && matches!(moment, Moment::Start | Moment::Prompt) {
+    if subagent && matches!(moment, Moment::Start | Moment::Prompt | Moment::Tool) {
         return Ok(None);
     }
+    let mut told = read_told(&context.folder);
+    // MG2: most calls end here, with one small file read and no database opened.
+    if moment == Moment::Tool && now - told.urgent_at < URGENT_EVERY_MS {
+        return Ok(None);
+    }
+    let before = told.clone();
     // The stores wait no longer than the time left.
     let left = DEADLINE
         .saturating_sub(started.elapsed())
         .max(Duration::from_millis(10));
     let facts = Facts::open_waiting(&context.data, &context.project, &context.session, left)?;
     late(started)?;
-    let mut told = read_told(&context.folder);
     let mut advice = Vec::new();
+    // PA2, MG2: at any tool call urgent news comes first.
+    if !subagent && !matches!(moment, Moment::Start | Moment::Prompt) {
+        if let Some(text) = urgent(&facts, &mut told, now)? {
+            advice.push(Advice {
+                kind: "delta",
+                path: None,
+                text,
+            });
+        }
+        late(started)?;
+    }
     match moment {
+        Moment::Tool => {}
         Moment::Start => {
             let others = facts.others()?;
             late(started)?;
@@ -302,11 +322,11 @@ pub fn answer(
         }
         Moment::Prompt => {
             let mut delta = facts.since(&told.known)?;
-            let before = std::mem::take(&mut told.known.depends);
+            let known = std::mem::take(&mut told.known.depends);
             told.known = delta.known.clone();
             // PA3 review: a dependency is known once told (printed below),
             // or if it was known before and is still true.
-            told.known.depends = told.known.depends.intersection(&before).cloned().collect();
+            told.known.depends = told.known.depends.intersection(&known).cloned().collect();
             told.known_at = now;
             // PA1: the merges this copy predates, told once: marked told only
             // when their sentence is in the text, and never crowding out the
@@ -344,23 +364,12 @@ pub fn answer(
             }
         }
         Moment::Read(paths) | Moment::Edit(paths) => {
-            // PA2: urgent news first, then the files' notes.
-            let before = told.merge_told.clone();
-            let news = if subagent {
-                None
-            } else {
-                urgent(&facts, &mut told, now)?
-            };
-            if let Some(text) = news {
-                advice.push(Advice {
-                    kind: "delta",
-                    path: None,
-                    text,
-                });
-            }
-            late(started)?;
             // A merge just told isn't noted again for these files.
-            let just: Vec<String> = told.merge_told.difference(&before).cloned().collect();
+            let just: Vec<String> = told
+                .merge_told
+                .difference(&before.merge_told)
+                .cloned()
+                .collect();
             for request in &just {
                 for path in &paths {
                     told.merge_told.insert(format!("{request}:{path}"));
@@ -441,8 +450,11 @@ pub fn answer(
         };
     }
     if advice.is_empty() {
-        // Nothing to print: what is known now is kept at once.
-        write_told(&context.folder, &mut told, now);
+        // Nothing to print: what is known now is kept at once, when it changed (MG2:
+        // a file isn't rewritten at every tool call).
+        if subagent || told != before {
+            write_told(&context.folder, &mut told, now);
+        }
         return Ok(None);
     }
     // PA8: each text is one line, whatever a path or a name in it held.
@@ -548,8 +560,8 @@ fn flock_within(file: &std::fs::File, wait: Duration) -> bool {
 /// forecasts are looked at at most this often.
 pub const URGENT_EVERY_MS: i64 = 60_000;
 
-/// PA2: what can't wait for the user's next prompt, told at a working
-/// agent's next tool call: a merge its copy predates (PA1; one indexed read
+/// PA2, MG2: what can't wait for the user's next prompt, told at a working
+/// agent's next tool call, whatever the tool: a merge its copy predates (PA1; one indexed read
 /// each call, the code graph only when one is untold) and a forecast that
 /// turned to conflicts (looked at once a minute). At most one such telling a
 /// minute; news held back waits for a later call or the prompt. What is told

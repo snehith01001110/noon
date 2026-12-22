@@ -194,6 +194,29 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertRegex(reads('README.md'), r'^Noon: “.*” was merged into main')
         self.assertNotIn('was merged into main', self.prompt(b), 'told once')
 
+    def test_the_news_rides_a_call_that_names_no_file(self):
+        """MG2: a build, a test run or a search carries a landing as a read does, for
+        both agents' hooks; the next prompt doesn't repeat it."""
+        b = self.stand_in_b('Runs the tests')
+        a = self.start_shell()
+        self.start(b)
+
+        def ran(**payload):
+            return self.moment(b, 'run', {
+                'hook_event_name': 'PostToolUse', 'tool_name': 'Bash', 'tool_use_id': f'toolu_{uuid.uuid4().hex[:8]}',
+                'tool_input': {'command': 'make "$TARGET"'}, 'tool_response': {'stdout': ''}, **payload})
+        self.assertEqual(ran(), '')
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        self.commit(a, 'A')
+        self.land(a)
+        self.landed(a)
+        self.finished(a)
+        self.assertEqual(ran(agent_id='a4b15a19b3c2aed5d'), '', "not a subagent's")
+        # A failed command carries it too.
+        self.assertRegex(ran(hook_event_name='PostToolUseFailure', error='exit 2'), r'^Noon: “.*” was merged into main')
+        self.assertEqual(ran(), '')
+        self.assertNotIn('was merged into main', self.prompt(b), 'told once')
+
     @git_activity.requires_pinned_git  # OG2 reads the task's own Git from Trace2
     def test_a_task_that_took_main_itself_isnt_told_again(self):
         """OG2: after A lands, B's agent runs `git merge main` in its workspace (with

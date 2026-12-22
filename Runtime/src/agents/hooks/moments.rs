@@ -206,3 +206,9 @@ pub fn codex_moment(value: &Value, workspace: &Path) -> Option<Moment> {
         _ => None,
     }
 }
+
+/// MG2: the moment of a tool call that named nothing Noon follows, once it
+/// finished (Claude Code tells a failed one apart; Codex doesn't).
+pub fn finished_tool(event: &str) -> Option<Moment> {
+    matches!(event, "PostToolUse" | "PostToolUseFailure").then_some(Moment::Tool)
+}
