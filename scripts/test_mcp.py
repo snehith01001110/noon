@@ -53,9 +53,10 @@ class McpTests(facts.AgentFactsTests):
         """Every file of the data folder but the runtime's own changing ones."""
         files = []
         for path in sorted(self.directory.rglob('*')):
-            # branches-seen-v1.json: OG1's memory of each branch, written by the runtime.
+            # branches-seen-v1.json: OG1's memory of each branch; forecast/: the merges it
+            # tries between tasks. Both written by the runtime, at its own times.
             if (path.is_file() and not path.name.startswith('atlas.sqlite3') and 'runtime.log' not in path.name
-                    and 'branches-seen-v1.json' not in path.name):
+                    and 'branches-seen-v1.json' not in path.name and 'forecast' not in path.parts):
                 files.append(str(path.relative_to(self.directory)))
         return files
 
@@ -122,7 +123,13 @@ class McpTests(facts.AgentFactsTests):
 
     def test_killed_servers_leave_no_process_and_no_file(self):
         a, b, c = self.three_tasks()
-        before = self.data_files()
+        before, deadline = self.data_files(), time.monotonic() + 30
+        while time.monotonic() < deadline:  # the maps of the three tasks still being written
+            time.sleep(2)
+            now = self.data_files()
+            if now == before:
+                break
+            before = now
         pids = []
         for n in range(50):
             process = self.server(a)
