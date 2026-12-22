@@ -29,7 +29,7 @@ struct PhoneSettings: View {
                         Button("Remove") { bridge.remove(phone.id) }
                     } label: {
                         Text(phone.name)
-                        SettingNote(Self.seen(phone, connected: bridge.connectedPhones.contains(phone.id)))
+                        SettingNote(Self.seen(phone, connected: bridge.connectedPhones.contains(phone.id), lost: link.isLost(phone)))
                     }
                 }
                 Button("Pair iPhone…") { bridge.beginPairing(); showingPair = true }
@@ -37,7 +37,7 @@ struct PhoneSettings: View {
                 Text("Noon for iPhone")
             } footer: {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                    SettingNote("A paired iPhone sees your tasks and their terminals, and can type to their agents, from any network. It reaches this Mac directly when it can, and through the relay below when it can’t. The relay passes encrypted traffic it can’t read.")
+                    SettingNote("A paired iPhone sees your tasks and their terminals, and can type to their agents, from any network. It reaches this Mac directly when it can, and through a relay when it can’t. The relay passes encrypted traffic it can’t read.")
                     SettingNote("Notifications are turned on in Noon for iPhone. They go through Noon’s server and Apple, encrypted so that only your iPhone can read them.")
                     // Not on the App Store or TestFlight yet (docs/PHONE.md).
                     Link("Noon for iPhone isn’t on the App Store yet: build it from Noon’s source.",
@@ -49,8 +49,9 @@ struct PhoneSettings: View {
                 LabeledContent {
                     Button("Change…") { showingRelay = true }
                 } label: {
-                    Text(Self.reachability(relay: bridge.relay, reached: bridge.relayReached))
-                    SettingNote(bridge.changingRelay ? "Changing the relay…" : Self.relayNote(custom: bridge.customRelay))
+                    Text(Self.reachability(bridge.macRelays, states: bridge.relayStates))
+                    SettingNote(bridge.changingRelay ? "Changing the relay…"
+                        : Self.relayNote(bridge.macRelays, states: bridge.relayStates, custom: bridge.customRelays != nil))
                 }
                 Toggle(isOn: $bridge.keepAwakeWanted) {
                     Text("Keep this Mac awake while it’s plugged in")
@@ -75,32 +76,38 @@ struct PhoneSettings: View {
         }
     }
 
-    static func seen(_ phone: PairedPhone, connected: Bool) -> String {
-        if phone.needsPairing == true { return "The relay changed while it was away: pair it again." }
+    static func seen(_ phone: PairedPhone, connected: Bool, lost: Bool) -> String {
+        if phone.needsPairing == true { return "It no longer knows how to find this Mac: pair it again." }
         if connected { return "Connected now" }
+        if lost { return "Connect it once on this Mac’s network: it doesn’t have the relay this Mac uses now." }
         guard let seen = phone.lastSeen else { return "Not connected yet" }
         return "Last connected " + seen.formatted(.relative(presentation: .named))
     }
 
-    static func relayName(_ relay: String?) -> String {
-        guard let relay else { return "Chosen when you pair" }
-        return URL(string: relay)?.host ?? relay
-    }
+    static func relayName(_ relay: String) -> String { URL(string: relay)?.host ?? relay }
 
     /// PH12: whether a phone away from this Mac's network can reach it.
-    static func reachability(relay: String?, reached: Bool?) -> String {
-        let name = relayName(relay)
-        switch reached {
-        case true?: return "Reachable from anywhere through \(name)"
-        case false?: return "Not reachable from other networks: \(name) can’t be reached"
-        case nil: return relay == nil ? "Relay chosen when you pair" : "Relay \(name)"
-        }
+    static func reachability(_ relays: PhoneRelays?, states: [String: Bool]) -> String {
+        guard let relays else { return "Relays chosen when you pair" }
+        guard !states.isEmpty else { return "Reached through a relay" }
+        if relays.all.contains(where: { states[PhoneRelays.address($0)] == true }) { return "Reachable from anywhere" }
+        return states.values.contains(true) ? "Reachable through the old relay" : "Not reachable from other networks"
     }
 
-    static func relayNote(custom: String?) -> String {
-        custom == nil
-            ? "Noon’s default relay for now: the nearest of n0’s public relays, meant for testing."
-            : "Your own relay."
+    static func relayNote(_ relays: PhoneRelays?, states: [String: Bool], custom: Bool) -> String {
+        let whose = custom ? "" : " Noon’s default for now: the nearest of n0’s public relays, meant for testing."
+        guard let relays else { return whose.trimmingCharacters(in: .whitespaces) }
+        let main = relayName(relays.main), spare = relays.spare.map(relayName)
+        // One that isn't known yet isn't said to be out of reach.
+        let lost = relays.all.filter { states[PhoneRelays.address($0)] == false }.map(relayName)
+        let through = switch (lost.count, spare) {
+        case (0, nil): "Through \(main)."
+        case let (0, spare?): "Through \(main), or \(spare) if that fails."
+        case let (1, spare?): "Through \(lost[0] == main ? spare : main): \(lost[0]) can’t be reached."
+        default: "\(lost.formatted(.list(type: .and))) can’t be reached."
+            + (states.values.contains(true) ? " Paired iPhones use the old relay until it can." : "")
+        }
+        return through + whose
     }
 
     static func keepAwakeNote(waitingForPower: Bool) -> String {
@@ -129,14 +136,31 @@ struct OpenAtLoginToggle: View {
     }
 }
 
-/// Settings → iPhone → Reaching this Mac → Change…: the user's own relay, or Noon's default.
+/// Settings → iPhone → Reaching this Mac → Change…: the user's own relay, with a spare if
+/// they have one (PH23), or Noon's default ones.
 struct PhoneRelaySheet: View {
     @ObservedObject var bridge: PhoneBridge
     @ObservedObject private var link: PhoneLinkController
     let done: () -> Void
     @State private var address = ""
+    @State private var spare = ""
 
     init(bridge: PhoneBridge, done: @escaping () -> Void) { self.bridge = bridge; link = bridge.observedLink; self.done = done }
+
+    /// What's entered, when it can be used.
+    private var relays: PhoneRelays? {
+        guard let main = PhoneLinkBook.relayAddress(address) else { return nil }
+        guard !spare.isEmpty else { return PhoneRelays(main: main) }
+        guard let other = PhoneLinkBook.relayAddress(spare), PhoneRelays.address(other) != PhoneRelays.address(main) else { return nil }
+        return PhoneRelays(main: main, spare: other)
+    }
+
+    private var mistake: String? {
+        if [address, spare].contains(where: { !$0.isEmpty && PhoneLinkBook.relayAddress($0) == nil }) {
+            return "A relay’s address is https:// and its name, then ?token=… if your relay asks for one."
+        }
+        return !address.isEmpty && relays == nil ? "The spare must be another relay." : nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
@@ -145,33 +169,33 @@ struct PhoneRelaySheet: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("https://relay.example.com", text: $address)
                 .textFieldStyle(.roundedBorder)
-                .onSubmit(useAddress)
-            if !address.isEmpty, PhoneLinkBook.relayAddress(address) == nil {
-                Text("A relay’s address is https:// and its name, then ?token=… if your relay asks for one.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+                .onSubmit(useRelays)
+            TextField("Spare relay (optional)", text: $spare)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(useRelays)
+            if let mistake { Text(mistake).font(.caption).foregroundStyle(.secondary) }
             if bridge.phones.contains(where: \.confirmed) {
-                Text("iPhones connected now switch to the new relay. Any other paired iPhone will need to pair again.")
+                Text("Each paired iPhone switches the next time it connects, once this Mac has reached the new relay. Keep the old one running until they all have.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("Use Noon’s Default") { bridge.setRelay(custom: nil); done() }
-                    .disabled(bridge.customRelay == nil)
+                Button("Use Noon’s Default") { bridge.setRelays(custom: nil); done() }
+                    .disabled(bridge.customRelays == nil)
                 Spacer()
                 Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Use This Relay", action: useAddress)
+                Button("Use This Relay", action: useRelays)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(PhoneLinkBook.relayAddress(address) == nil)
+                    .disabled(relays == nil)
             }
         }
         .padding(AtlasTheme.Space.xxl)
         .frame(width: 440)
-        .onAppear { address = bridge.customRelay ?? "" }
+        .onAppear { address = bridge.customRelays?.main ?? ""; spare = bridge.customRelays?.spare ?? "" }
     }
 
-    private func useAddress() {
-        guard let relay = PhoneLinkBook.relayAddress(address) else { return }
-        bridge.setRelay(custom: relay)
+    private func useRelays() {
+        guard let relays else { return }
+        bridge.setRelays(custom: relays)
         done()
     }
 }

@@ -183,6 +183,9 @@ change PH16's files, weren't on `main` yet.
     means two endpoints with the Mac's one key. If that doesn't hold up, stop
     and report.
   - Check: kill either relay; phones come back within 20 s.
+  - **Built** (PHONE.md, "The relays"): two endpoints hold up, one for each relay. A phone
+    is back 10 s after either relay stops. The default two are n0's until you choose
+    ("Waiting on the user").
 - **PH24, the proof.**
   - A one-hour automated run through a deliberately bad network (delay, loss,
     stalls, relay and gateway restarts, floods) in the release checks: no lost
@@ -203,11 +206,10 @@ prediction, resending typing, notifications while the app is closed.
 - **Go through the checklist's "Noon for iPhone" rows on a real iPhone**,
   cellular included. It is the most useful single check, and it doesn't wait
   for this sprint.
-- **The default relay for everyone (before PH23).** Recommended: Noon's own
+- **The default relay for everyone.** Recommended: Noon's own
   relay as the main one, n0's public relay as the spare. Noon's relay is one
   small server whose free tier covers 1 GB sent a month ($0.12 a GB after
-  that), so real use needs a budget. Until PH23, a relay that fails takes
-  every phone off the Mac's network with it.
+  that), so real use needs a budget.
 - **Outside testers after Stage 1.** Recommended: builds already on phones
   keep their old behaviour until updated, so PH16 and PH17 matter most before
   others install it.

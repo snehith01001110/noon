@@ -93,7 +93,7 @@ import XCTest
         #!/bin/sh
         dir="\(folder.path)"
         online=false; [ -f "$dir/ran" ] && online=true; touch "$dir/ran"
-        echo '{"type":"ready","id":"gw","relay":"https://relay.example/","addrs":[],"online":'$online'}'
+        echo '{"type":"ready","id":"gw","relay":"https://relay.example/","addrs":[],"online":'$online',"relays":[{"url":"https://relay.example/","online":'$online'}]}'
         while IFS= read -r line; do echo "$line" >> "$dir/log"; done
         """.write(to: stub, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
@@ -120,7 +120,7 @@ import XCTest
         #!/bin/sh
         dir="\(folder.path)"
         echo run >> "$dir/runs"
-        echo '{"type":"ready","id":"gw","relay":"https://relay.example/","addrs":[],"online":true}'
+        echo '{"type":"ready","id":"gw","relay":"https://relay.example/","addrs":[],"online":true,"relays":[{"url":"https://relay.example/","online":true}]}'
         while IFS= read -r line; do
           [ -f "$dir/hung" ] && continue
           case "$line" in *'"status"'*) echo status >> "$dir/answers"; echo '{"type":"alive"}';; esac

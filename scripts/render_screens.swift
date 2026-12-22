@@ -543,7 +543,8 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                                    confirmed: true, endpoint: String(repeating: "d", count: 64)),
                        PairedPhone(id: "demo00000002", name: "iPad", pairedAt: Date(), lastSeen: nil, confirmed: true,
                                    endpoint: String(repeating: "e", count: 64), needsPairing: true),
-                   ], relay: "https://relay.demo.example/", relayReached: true)
+                   ], relays: PhoneRelays(main: "https://relay.demo.example/", spare: "https://spare.demo.example/"),
+                   relayStates: ["https://relay.demo.example/": true, "https://spare.demo.example/": true])
                },
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .iphone)) }),
         // PH12: the relay can't be reached, so only a phone on the Mac's network connects.
@@ -552,15 +553,15 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                    store.phoneBridge.showForRender(pairing: nil, paired: nil, phones: [
                        PairedPhone(id: "demo00000001", name: "iPhone Air", pairedAt: Date(), lastSeen: Date().addingTimeInterval(-600),
                                    confirmed: true, endpoint: String(repeating: "d", count: 64)),
-                   ], relay: "https://relay.demo.example/?token=demo", customRelay: "https://relay.demo.example/?token=demo",
-                   relayReached: false)
+                   ], relays: PhoneRelays(main: "https://relay.demo.example/?token=demo"), custom: true,
+                   relayStates: ["https://relay.demo.example/": false])
                },
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .iphone)) }),
-        Screen(name: "iphone-relay", summary: "Settings, iPhone, the relay", size: CGSize(width: 440, height: 300),
+        Screen(name: "iphone-relay", summary: "Settings, iPhone, the relay", size: CGSize(width: 440, height: 340),
                prepare: { store in
                    store.phoneBridge.showForRender(pairing: nil, paired: nil, phones: [
                        PairedPhone(id: "demo00000001", name: "iPhone Air", pairedAt: Date(), confirmed: true, endpoint: String(repeating: "d", count: 64)),
-                   ], relay: "https://relay.demo.example/", customRelay: "https://relay.demo.example/")
+                   ], relays: PhoneRelays(main: "https://relay.demo.example/", spare: "https://spare.demo.example/"), custom: true)
                },
                view: { store in AnyView(PhoneRelaySheet(bridge: store.phoneBridge) {}) }),
         Screen(name: "iphone-preparing", summary: "Pair iPhone, getting ready", size: CGSize(width: 340, height: 360),

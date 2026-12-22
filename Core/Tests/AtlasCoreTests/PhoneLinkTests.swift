@@ -48,12 +48,19 @@ final class PhoneLinkPairingTests: XCTestCase {
         XCTAssertNil(PhoneLinkPairing(url: try link { $0["endpoint"] = String(repeating: "AB", count: 32) }))
         XCTAssertNil(PhoneLinkPairing(url: try link { $0["id"] = "../x" }))
         XCTAssertNil(PhoneLinkPairing(url: try link { $0["relay"] = "ftp://relay.example/" }))
+        XCTAssertNil(PhoneLinkPairing(url: try link { $0["spare"] = "ftp://relay.example/" }))
+        XCTAssertEqual(PhoneLinkPairing(url: try link { $0["spare"] = "https://b.example/" })?.spare, "https://b.example/")
         XCTAssertNotNil(PhoneLinkPairing(url: try link { $0["relay"] = NSNull() }), "no relay: direct only")
     }
 
     func testTheRelayMessageRoundTrips() {
-        let message = PhoneMessage.relay(url: "https://relay.example/")
-        XCTAssertEqual(PhoneMessage.decode(message.encoded().dropLast()), message)
+        for relays in [PhoneRelays(main: "https://relay.example/"), PhoneRelays(main: "https://relay.example/", spare: "https://b/")] {
+            for message in [PhoneMessage.relay(relays), .relayHeard(relays)] {
+                XCTAssertEqual(PhoneMessage.decode(message.encoded().dropLast()), message)
+            }
+        }
+        // As Noon 0.6.0 says it.
+        XCTAssertEqual(PhoneMessage.decode(Data(#"{"type":"relay","url":"https://r/"}"#.utf8)), .relay(PhoneRelays(main: "https://r/")))
         XCTAssertNil(PhoneMessage.decode(Data(#"{"type":"relay"}"#.utf8)))
     }
 }
@@ -93,28 +100,105 @@ final class PhoneLinkBookTests: XCTestCase {
         XCTAssertEqual(book.allowed, ["e1": "p2"])
     }
 
-    func testANewRelayKeepsThePhonesThatHeardItAndTheOthersPairAgain() {
+    /// PH23: a relay is given up only once every phone knows another one.
+    func testNewRelaysReachThePhonesThatWereAway() throws {
         var book = PhoneLinkBook(relay: "https://r1.example/")
         for (id, endpoint) in [("p1", "e1"), ("p2", "e2")] {
             book.beginPairing(id: id, now: now)
             book.paired(phone: id, endpoint: endpoint)
         }
-        book.phones.append(PairedPhone(id: "ssh1", name: "Old", pairedAt: now, confirmed: true))
-        XCTAssertFalse(book.mayPickRelay, "phones depend on the pinned relay")
-        XCTAssertEqual(book.reachablePhones, ["p1", "p2"], "a row with no key isn't told")
-        XCTAssertEqual(book.relayChanged(to: "https://r1.example/", heard: []), [], "the same relay")
-        let kept = book.relayChanged(to: "https://r2.example/", heard: ["p1", "ssh1"])
-        XCTAssertEqual(kept, ["p1"])
-        XCTAssertEqual(book.reachablePhones, ["p1"])
-        XCTAssertTrue(book.wantsGateway(pairingOpen: false))
-        XCTAssertEqual(book.relay, "https://r2.example/")
-        XCTAssertNil(book.phones.first { $0.id == "p1" }?.needsPairing)
-        XCTAssertEqual(book.phones.first { $0.id == "p2" }?.needsPairing, true)
-        XCTAssertNil(book.phones.first { $0.id == "ssh1" }?.needsPairing, "an SSH-era phone doesn't use the relay")
-        XCTAssertEqual(book.allowed, ["e1": "p1"], "a phone that must pair again isn't let in")
-        // Pairing again clears it.
-        book.paired(phone: "p2", endpoint: "e2")
-        XCTAssertEqual(book.allowed, ["e1": "p1", "e2": "p2"])
+        // One from a build before PH23.
+        book.phones[1].dials = nil
+        XCTAssertFalse(book.mayPickRelay, "phones depend on the relay")
+        XCTAssertEqual(book.reachablePhones, ["p1", "p2"])
+        XCTAssertNil(book.relaysToTell("p1")); XCTAssertNil(book.relaysToTell("p2"))
+
+        // A spare joins: nobody is lost, both have yet to hear of it.
+        let two = PhoneRelays(main: "https://r1.example/", spare: "https://r2.example/")
+        book.move(to: two)
+        XCTAssertEqual(book.gatewayRelays, two.all)
+        XCTAssertEqual(book.relaysToTell("p1"), two); XCTAssertEqual(book.relaysToTell("p2"), two)
+        book.sending(to: "p1")
+        XCTAssertTrue(book.heard(two, by: "p1"))
+        XCTAssertNil(book.relaysToTell("p1"))
+
+        // The main one is replaced: p1 finds the Mac through the spare, p2 only at the old one.
+        let next = PhoneRelays(main: "https://r3.example/?token=a", spare: "https://r2.example/")
+        book.move(to: next)
+        XCTAssertEqual(book.gatewayRelays, next.all + ["https://r1.example/"])
+        XCTAssertFalse(book.heard(PhoneRelays(main: "https://what.example/"), by: "p2"), "never sent it")
+        book.sending(to: "p2")
+        XCTAssertEqual(book.gatewayRelays, next.all + ["https://r1.example/"], "until it answers")
+        XCTAssertTrue(book.heard(next, by: "p2"))
+        XCTAssertEqual(book.gatewayRelays, next.all + ["https://r1.example/"], "p1 has the spare, but that may be the one that's down")
+
+        // Noon 0.6.0's phone keeps the main one, and is told again next time.
+        book.sending(to: "p1")
+        XCTAssertTrue(book.heard(PhoneRelays(main: next.main), by: "p1"))
+        XCTAssertEqual(book.relaysToTell("p1"), next)
+        XCTAssertEqual(book.gatewayRelays, next.all)
+
+        // No room for the relays of a phone away through too many changes: it pairs again.
+        book.sending(to: "p1")
+        book.heard(next, by: "p1")
+        for n in 4...6 {
+            book.move(to: PhoneRelays(main: "https://r\(n).example/", spare: "https://s\(n).example/"))
+            book.sending(to: "p2")
+            book.heard(try XCTUnwrap(book.relays), by: "p2")
+        }
+        XCTAssertNil(book.phones[0].needsPairing, "p1 alone keeps two")
+        XCTAssertEqual(book.gatewayRelays, ["https://r6.example/", "https://s6.example/"] + next.all)
+        book.phones.append(PairedPhone(id: "p3", name: "iPad", pairedAt: now, confirmed: true, endpoint: "e3",
+                                       dials: [PhoneRelays(main: "https://gone.example/")]))
+        book.move(to: PhoneRelays(main: "https://r7.example/", spare: "https://s7.example/"))
+        XCTAssertEqual(book.gatewayRelays, ["https://r7.example/", "https://s7.example/", next.main, "https://r6.example/"],
+                       "one for each phone before two for any")
+        XCTAssertEqual(book.phones.map { $0.needsPairing == true }, [false, false, true])
+        XCTAssertEqual(book.allowed, ["e1": "p1", "e2": "p2"], "a phone that must pair again isn't let in")
+        book.paired(phone: "p3", endpoint: "e3")
+        XCTAssertEqual(book.allowed, ["e1": "p1", "e2": "p2", "e3": "p3"])
+        XCTAssertNil(book.phones.first { $0.id == "p3" }?.dials, "it dials the main one")
+    }
+
+    /// PH23's review: the phone kept a change, but its answer never arrived. It may dial
+    /// either from then on, and later changes keep both until it says.
+    func testAPhoneWhoseAnswerWasLostIsStillFound() {
+        let a = "https://a.example/", b = "https://b.example/", c = "https://c.example/"
+        var book = PhoneLinkBook(relay: a)
+        book.beginPairing(id: "p1", now: now); book.paired(phone: "p1", endpoint: "e1")
+        XCTAssertFalse(book.unsent("p1"))
+        book.move(to: PhoneRelays(main: b))
+        XCTAssertTrue(book.unsent("p1")); XCTAssertEqual(book.unanswered, [])
+        book.sending(to: "p1")
+        XCTAssertFalse(book.unsent("p1")); XCTAssertEqual(book.unanswered, ["p1"])
+        book.move(to: PhoneRelays(main: c))
+        XCTAssertEqual(book.gatewayRelays, [c, a, b])
+        // The answer to the older one still counts: it dials that, not the first.
+        XCTAssertTrue(book.heard(PhoneRelays(main: b), by: "p1"))
+        XCTAssertEqual(book.gatewayRelays, [c, b])
+        XCTAssertEqual(book.unanswered, [])
+        // Sent many it never answered: those it is known to have are never let go of.
+        for n in 1...6 { book.move(to: PhoneRelays(main: "https://m\(n).example/")); book.sending(to: "p1") }
+        XCTAssertEqual(book.phones[0].dials?.first, PhoneRelays(main: b))
+        XCTAssertEqual(Array(book.gatewayRelays.prefix(2)), ["https://m6.example/", b])
+    }
+
+    /// PH23's review: one relay spelled two ways is one relay, and a token isn't part of it.
+    func testARelayIsOneRelayHoweverItIsSpelled() {
+        for text in ["https://Relay.Example.com/", "https://relay.example.com:443/", "https://relay.example.com", "https://relay.example.com/?token=Ab"] {
+            XCTAssertEqual(PhoneRelays.address(text), "https://relay.example.com/")
+        }
+        XCTAssertEqual(PhoneRelays.address("http://10.0.0.2:80/"), "http://10.0.0.2/")
+        XCTAssertEqual(PhoneRelays.address("https://relay.example.com:80/"), "https://relay.example.com:80/")
+        XCTAssertEqual(PhoneLinkBook.relayAddress("Relay.Example.com:443/?token=Ab"), "https://relay.example.com/?token=Ab")
+        // Saved by 0.6.0 as it was typed, and tidied while the phone is away.
+        var book = PhoneLinkBook(relay: "https://Relay.Example.com/?token=Ab", customRelay: "https://Relay.Example.com/?token=Ab")
+        book.beginPairing(id: "p1", now: now); book.paired(phone: "p1", endpoint: "e1")
+        book.move(to: PhoneRelays(main: "https://relay.example.com/?token=Ab"))
+        XCTAssertEqual(book.gatewayRelays, ["https://relay.example.com/?token=Ab"])
+        XCTAssertTrue(book.findsMac("p1", states: ["https://relay.example.com/": true]))
+        book.move(to: PhoneRelays(main: "https://relay.example.com/?token=Cd"))
+        XCTAssertFalse(book.findsMac("p1", states: ["https://relay.example.com/": true]), "the relay turns the old token away")
     }
 
     func testTheRelayIsMeasuredOnlyWhileNoPhoneDependsOnIt() {
@@ -139,7 +223,7 @@ final class PhoneLinkBookTests: XCTestCase {
             .write(to: folder.appendingPathComponent("phones-v1.json"))
         var book = try PhoneLinkBook.read(from: folder).book
         XCTAssertEqual(book.phones, [], "Noon for iPhone no longer uses SSH (PH10)")
-        book.relay = "https://r1.example/"; book.customRelay = "https://r1.example/"
+        book.relay = "https://r1.example/"; book.spare = "https://r2.example/"; book.customRelay = "https://r1.example/"
         book.beginPairing(id: "p1", now: now)
         book.paired(phone: "p1", endpoint: "e1")
         try book.save(to: folder)
@@ -292,7 +376,7 @@ final class PhoneLinkControllerTests: XCTestCase {
         try """
         #!/bin/sh
         if [ -f "\(bad.path)" ]; then echo "noon-phone-gateway: phone-link.key can't be read" >&2; exit 1; fi
-        echo '{"type":"ready","id":"gw","relay":"https://mine.example/","addrs":[],"online":true}'
+        echo '{"type":"ready","id":"gw","relay":"https://mine.example/","addrs":[],"online":true,"relays":[{"url":"https://mine.example/","online":true}]}'
         echo '{"type":"error","message":"not a gateway command"}'
         exec cat > /dev/null
         """.write(to: gateway, atomically: true, encoding: .utf8)
@@ -312,7 +396,7 @@ final class PhoneLinkControllerTests: XCTestCase {
         let gateway = try stub(pick: "echo 'noon-phone-gateway: none of the relays answered' >&2; exit 1")
         let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: gateway, readyTimeout: 1),
                                        book: pairedBook())
-        link.setRelay(custom: nil)
+        link.setRelays(custom: nil)
         XCTAssertTrue(link.changingRelay)
         try await waitUntil("the change ends") { !link.changingRelay }
         XCTAssertEqual(link.problem, "No relay answered: none of the relays answered.")
@@ -324,22 +408,90 @@ final class PhoneLinkControllerTests: XCTestCase {
     }
 
     func testAPairingWaitsForARelayChange() async throws {
-        let gateway = try stub(pick: #"sleep 1; echo '{"type":"relay","url":"https://default.example/"}'"#)
+        let gateway = try stub(pick: #"sleep 1; echo '{"type":"relays","urls":["https://default.example/","https://spare.example/"]}'"#)
         let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: gateway, readyTimeout: 1),
                                        book: pairedBook())
-        link.setRelay(custom: nil)
+        link.setRelays(custom: nil)
         link.beginPairing(macName: "Test Mac")
         try await waitUntil("the change ends") { !link.changingRelay }
-        XCTAssertEqual(link.book.relay, "https://default.example/", "the pairing didn't cut the change short")
+        let now = PhoneRelays(main: "https://default.example/", spare: "https://spare.example/")
+        XCTAssertEqual(link.book.relays, now, "the pairing didn't cut the change short")
         XCTAssertNil(link.book.customRelay)
-        XCTAssertEqual(link.book.phones.first { $0.id == "p1" }?.needsPairing, true, "nobody answered")
+        let away = try XCTUnwrap(link.book.phones.first { $0.id == "p1" })
+        XCTAssertNil(away.needsPairing)
+        XCTAssertEqual(link.book.gatewayRelays, now.all + ["https://mine.example/"], "nobody answered: it's still found there")
+        XCTAssertEqual(link.book.relaysToTell("p1"), now)
+        XCTAssertNil(link.relaysToTell(phone: "p1"), "not before the gateway reached the new relay")
         let saved = try PhoneLinkBook.read(from: folder).book
-        XCTAssertEqual(saved.relay, "https://default.example/")
+        XCTAssertEqual(saved.relays, now)
+        XCTAssertEqual(saved.phones.first { $0.id == "p1" }?.dials, [PhoneRelays(main: "https://mine.example/")])
         XCTAssertNil(saved.customRelay)
         // The stand-in never says ready, so the pairing gives up with words.
         try await waitUntil("the pairing gives up") { !link.preparing }
         XCTAssertNil(link.pairing)
         XCTAssertEqual(link.problem, "Noon’s phone gateway didn’t start.")
+        link.stop()
+    }
+
+    /// PH23's review: chosen before the first pairing, the user's relays are theirs already.
+    func testTheUsersRelaysAreKnownBeforeTheFirstPairing() async throws {
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: try stub(pick: "exit 1")), book: PhoneLinkBook())
+        let mine = PhoneRelays(main: "https://mine.example/", spare: "https://mine2.example/")
+        link.setRelays(custom: mine)
+        try await waitUntil("the change ends") { !link.changingRelay }
+        XCTAssertNil(link.book.relays, "none is in use yet")
+        XCTAssertEqual(link.book.customRelays, mine)
+        XCTAssertEqual(try PhoneLinkBook.read(from: folder).book.customRelays, mine)
+        link.setRelays(custom: nil)
+        try await waitUntil("back to the default") { !link.changingRelay }
+        XCTAssertNil(link.book.customRelays)
+        link.stop()
+    }
+
+    func testANewTokenIsToldBeforeTheGatewayUsesIt() async throws {
+        try await changeToken([], used: ["old,", "new,"])
+    }
+
+    /// PH23's review: also after the relay's name was mistyped with it.
+    func testANewTokenIsToldFirstAfterAMistypedNameToo() async throws {
+        try await changeToken(["https://mien.example/?token=new"], used: ["old,", "new,old", "new,"])
+    }
+
+    /// deploy/relay/README.md: a relay's new token reaches the connected phones before the
+    /// gateway uses it, because the relay takes only one of the two.
+    private func changeToken(_ mistyped: [String], used: [String]) async throws {
+        let log = folder.appendingPathComponent("runs")
+        let gateway = folder.appendingPathComponent("gateway")
+        try """
+        #!/bin/sh
+        echo "$NOON_RELAY_TOKEN,$NOON_RELAY_TOKEN_2" >> "\(log.path)"
+        echo '{"type":"ready","id":"gw","relay":"https://mine.example/","addrs":[],"online":true,"relays":[{"url":"https://mine.example/","online":true}]}'
+        exec cat > /dev/null
+        """.write(to: gateway, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gateway.path)
+        func runs() -> [String] { ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+        let old = "https://mine.example/?token=old", new = PhoneRelays(main: "https://mine.example/?token=new")
+        var book = PhoneLinkBook(relay: old, customRelay: old)
+        book.beginPairing(id: "p1", now: Date()); book.paired(phone: "p1", endpoint: String(repeating: "a", count: 64))
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: gateway), book: book)
+        link.connectedPhones = { ["p1"] }
+        var told: [[String]] = []
+        link.tellRelays = { [weak link] phones, relays in
+            told.append(runs())
+            Task { @MainActor in link?.phoneHeardRelays(phone: "p1", relays) }
+        }
+        link.start()
+        try await waitUntil("the gateway runs") { link.relayReached == true }
+        for relay in mistyped {
+            let before = runs().count
+            link.setRelays(custom: PhoneRelays(main: relay))
+            try await waitUntil("it's tried") { runs().count > before && !link.relayStates.isEmpty }
+            XCTAssertEqual(told, [], "it isn't reached")
+        }
+        link.setRelays(custom: new)
+        try await waitUntil("the new token is used") { runs() == used }
+        XCTAssertEqual(told, [Array(used.dropLast())], "told once, while the old one was in use")
+        XCTAssertEqual(link.book.phones[0].dials, [new])
         link.stop()
     }
 
@@ -358,7 +510,7 @@ final class PhoneLinkControllerTests: XCTestCase {
         XCTAssertFalse(link.gatewayRunning)
         XCTAssertTrue(link.listUnread)
         // Nothing done meanwhile writes over it.
-        link.beginPairing(macName: "Test Mac"); link.setRelay(custom: nil); link.seen(id: "p1", device: "x"); link.remove("p1")
+        link.beginPairing(macName: "Test Mac"); link.setRelays(custom: nil); link.seen(id: "p1", device: "x"); link.remove("p1")
         XCTAssertFalse(link.preparing); XCTAssertFalse(link.changingRelay)
         XCTAssertNotNil(link.problem, "it still says why")
         chmod(file.path, 0o600)
@@ -387,7 +539,7 @@ final class PhoneLinkControllerTests: XCTestCase {
     func testAPhoneThatMustPairAgainDoesntKeepTheGatewayRunning() {
         var book = pairedBook()
         XCTAssertTrue(book.wantsGateway(pairingOpen: false))
-        book.relayChanged(to: "https://other.example/", heard: [])
+        book.phones[0].needsPairing = true
         XCTAssertFalse(book.wantsGateway(pairingOpen: false))
         XCTAssertTrue(book.allowed.isEmpty)
     }

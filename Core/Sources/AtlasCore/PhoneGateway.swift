@@ -11,11 +11,13 @@ public final class PhoneGateway: @unchecked Sendable {
     public struct Ready: Equatable, Sendable {
         /// The Mac's endpoint ID: what the QR code names.
         public let id: String
-        /// The one relay it keeps a connection to, as the phone must dial it.
+        /// Its main relay, as the phone must dial it.
         public let relay: String?
         public let addrs: [String]
-        /// Whether it reached its relay (if false, only direct paths work).
+        /// Whether it's connected to any relay (if false, only direct paths work).
         public let online: Bool
+        /// Whether it's connected to each (PH23), by address without the token.
+        public var relays: [String: Bool] = [:]
     }
 
     public enum Event: Equatable, Sendable {
@@ -32,7 +34,6 @@ public final class PhoneGateway: @unchecked Sendable {
 
     public let executable: URL
     public let dataDirectory: URL
-    public let relay: String?
     /// Tests only: the local relay's certificate, the only root trusted for it.
     public let relayRoot: URL?
     /// Called on the gateway's own queue: don't call `isRunning` from it.
@@ -42,6 +43,8 @@ public final class PhoneGateway: @unchecked Sendable {
     private var process: Process?
     private var input: FileHandle?
     private var wanted = false
+    /// The relays it keeps, the main one first.
+    private var relays: [String] = []
     /// stop() was asked and the process hasn't exited yet: a start() waits for it,
     /// so two gateways never hold the Mac's key at once.
     private var stopping = false
@@ -64,8 +67,8 @@ public final class PhoneGateway: @unchecked Sendable {
     /// pairing's life is real time.
     static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC) }
 
-    public init(executable: URL, dataDirectory: URL, relay: String?, relayRoot: URL? = nil) {
-        self.executable = executable; self.dataDirectory = dataDirectory; self.relay = relay; self.relayRoot = relayRoot
+    public init(executable: URL, dataDirectory: URL, relayRoot: URL? = nil) {
+        self.executable = executable; self.dataDirectory = dataDirectory; self.relayRoot = relayRoot
     }
 
     public var isRunning: Bool {
@@ -73,12 +76,15 @@ public final class PhoneGateway: @unchecked Sendable {
         return queue.sync { process?.isRunning ?? false }
     }
 
-    public func start() {
+    /// Runs it on these relays. One running on others ends first, and one still stopping:
+    /// a phone finds the next at the same port (PH21).
+    public func start(relays: [String]) {
         queue.async { [self] in
-            guard !wanted else { return }
+            guard !wanted || relays != self.relays else { return }
             wanted = true; failures = 0
-            // A gateway still stopping starts this one when it exits.
-            if process == nil { launch() }
+            self.relays = relays
+            retry?.cancel(); retry = nil
+            if process == nil { launch() } else { end() }
         }
     }
 
@@ -132,11 +138,11 @@ public final class PhoneGateway: @unchecked Sendable {
         }
     }
 
-    /// PH8: runs `noon-phone-gateway --pick-relay` and returns the relay that answered
-    /// fastest of `candidates` (none: n0's public relays, for development and testing).
-    /// Throws with the gateway's words when none answered.
-    public static func pickRelay(executable: URL, candidates: [String] = [], relayRoot: URL? = nil,
-                                 timeout: TimeInterval = 30) async throws -> String {
+    /// PH8, PH23: runs `noon-phone-gateway --pick-relay` and returns the nearest two of
+    /// `candidates` that answer (none: n0's public relays, for development and testing), or
+    /// the one that did. Throws with the gateway's words when none answered.
+    public static func pickRelays(executable: URL, candidates: [String] = [], relayRoot: URL? = nil,
+                                  timeout: TimeInterval = 30) async throws -> PhoneRelays {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
@@ -161,8 +167,8 @@ public final class PhoneGateway: @unchecked Sendable {
                 deadline.cancel()
                 if process.terminationStatus == 0,
                    let object = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
-                   object["type"] as? String == "relay", let url = object["url"] as? String {
-                    continuation.resume(returning: url)
+                   object["type"] as? String == "relays", let urls = object["urls"] as? [String], let main = urls.first {
+                    continuation.resume(returning: PhoneRelays(main: main, spare: urls.dropFirst().first))
                     return
                 }
                 let why = String(data: errors, encoding: .utf8)?.split(separator: "\n").last
@@ -186,8 +192,8 @@ public final class PhoneGateway: @unchecked Sendable {
         var stderr = Data()
     }
 
-    /// Where the gateway reads its relay's token (noon-link's `RELAY_TOKEN_ENV`).
-    static let relayTokenVariable = "NOON_RELAY_TOKEN"
+    /// Where the gateway reads its nth relay's token (noon-link's `token_env`).
+    static func relayTokenVariable(_ n: Int) -> String { n == 0 ? "NOON_RELAY_TOKEN" : "NOON_RELAY_TOKEN_\(n + 1)" }
 
     /// `https://<name>/?token=<token>` as the address alone and its token.
     static func splitToken(_ relay: String) -> (address: String, token: String?) {
@@ -201,13 +207,13 @@ public final class PhoneGateway: @unchecked Sendable {
         process.executableURL = executable
         var arguments = ["--data", dataDirectory.path]
         var environment = ProcessInfo.processInfo.environment
-        environment[Self.relayTokenVariable] = nil
-        if let relay {
+        for n in 0..<PhoneLinkBook.mostRelays { environment[Self.relayTokenVariable(n)] = nil }
+        for (n, relay) in relays.enumerated() {
             // PH11's review: a relay's token goes in the environment, which macOS shows
             // only to the gateway's own user; any account can read its arguments.
             let (address, token) = Self.splitToken(relay)
             arguments += ["--relay", address]
-            environment[Self.relayTokenVariable] = token
+            environment[Self.relayTokenVariable(n)] = token
         }
         if let relayRoot { arguments += ["--relay-root", relayRoot.path] }
         process.arguments = arguments
@@ -352,8 +358,12 @@ public final class PhoneGateway: @unchecked Sendable {
         switch type {
         case "ready":
             guard let id = object["id"] as? String else { return nil }
+            var relays: [String: Bool] = [:]
+            for relay in object["relays"] as? [[String: Any]] ?? [] {
+                if let url = relay["url"] as? String { relays[PhoneRelays.address(url)] = relay["online"] as? Bool ?? false }
+            }
             return .ready(Ready(id: id, relay: object["relay"] as? String, addrs: object["addrs"] as? [String] ?? [],
-                                online: object["online"] as? Bool ?? false))
+                                online: object["online"] as? Bool ?? false, relays: relays))
         case "paired":
             guard let phone = object["phone"] as? String, let endpoint = object["endpoint"] as? String else { return nil }
             return .paired(phone: phone, endpoint: endpoint)

@@ -122,7 +122,8 @@ pub const ALPN: &[u8] = b"dev.thenoonlight.noon/phone/1";
 #[derive(Clone, Debug, Default)]
 pub struct LinkConfig {
     /// The one relay this endpoint keeps a connection to and can be reached
-    /// through. None means direct paths only.
+    /// through. None means direct paths only. A Mac with a spare relay has an
+    /// endpoint on each (PH23).
     ///
     /// One, never a list: given several, iroh picks its home relay itself and
     /// picks again on its own (after a restart, or when another relay answers
@@ -232,44 +233,51 @@ fn phone_transport() -> iroh::endpoint::QuicTransportConfig {
         .build()
 }
 
-/// Measures the candidate relays and returns the one that answers fastest,
-/// for the Mac to pin (PH8). No candidates: n0's public relays (for
-/// development and testing). It binds a throwaway endpoint with its own key
-/// and accepts nothing.
-pub async fn nearest_relay(
+/// The candidate relays that answer, nearest first, for the Mac to pin (PH8,
+/// PH23: the second is the spare). No candidates: n0's public relays (for
+/// development and testing). Each is called at once by an endpoint of its own
+/// with a throwaway key, so the order is the order in which they were ready.
+pub async fn nearest_relays(
     candidates: &[Relay],
     relay_roots_der: &[Vec<u8>],
     wait: Duration,
-) -> Result<Relay> {
-    let mut builder = Endpoint::builder(presets::Minimal).secret_key(SecretKey::generate());
-    builder = if candidates.is_empty() {
-        builder.relay_mode(RelayMode::Default)
+) -> Result<Vec<Relay>> {
+    let candidates: Vec<Relay> = if candidates.is_empty() {
+        let n0 = RelayMode::Default.relay_map().urls::<Vec<RelayUrl>>();
+        n0.into_iter().map(Relay::new).collect()
     } else {
-        builder.relay_mode(RelayMode::Custom(
-            candidates.iter().map(Relay::config).collect(),
-        ))
+        candidates.to_vec()
     };
-    if !relay_roots_der.is_empty() {
-        let roots = relay_roots_der
-            .iter()
-            .map(|der| rustls_pki_types::CertificateDer::from(der.clone()));
-        builder = builder.ca_tls_config(CaTlsConfig::custom_roots(roots));
+    let wanted = candidates.len().min(2);
+    let mut calls = tokio::task::JoinSet::new();
+    for relay in candidates {
+        let config = LinkConfig {
+            relay: Some(relay.clone()),
+            relay_only: true,
+            relay_roots_der: relay_roots_der.to_vec(),
+        };
+        calls.spawn(async move {
+            let endpoint = bind(SecretKey::generate().to_bytes(), &config, false).await?;
+            let online = tokio::time::timeout(wait, endpoint.online()).await;
+            tokio::spawn(async move { endpoint.close().await });
+            online.map(|()| relay).map_err(|_| anyhow!("no answer"))
+        });
     }
-    let endpoint = builder
-        .bind()
-        .await
-        .context("couldn't start the network endpoint")?;
-    let online = tokio::time::timeout(wait, endpoint.online()).await;
-    let nearest = endpoint.addr().relay_urls().next().cloned();
-    endpoint.close().await;
-    match (online, nearest) {
-        // The candidate it chose, token and all; n0's own when none was given.
-        (Ok(()), Some(url)) => Ok(candidates
-            .iter()
-            .find(|c| c.url == url)
-            .cloned()
-            .unwrap_or_else(|| Relay::new(url))),
-        _ => Err(anyhow!("none of the relays answered")),
+    let mut answered = Vec::new();
+    let mut until = tokio::time::Instant::now() + wait;
+    while let Ok(Some(call)) = tokio::time::timeout_at(until, calls.join_next()).await {
+        if let Ok(Ok(relay)) = call {
+            answered.push(relay);
+            if answered.len() == wanted {
+                break;
+            }
+            // One is enough to pair with: the others get a moment more.
+            until = until.min(tokio::time::Instant::now() + Duration::from_secs(3));
+        }
+    }
+    match answered.is_empty() {
+        true => Err(anyhow!("none of the relays answered")),
+        false => Ok(answered),
     }
 }
 

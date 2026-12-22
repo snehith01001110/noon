@@ -13,7 +13,7 @@ It isn't on the App Store or TestFlight yet. Build it from
 ## How it reaches the Mac
 
 ```text
-iPhone ──NoonLink (iroh: direct, or through the relay)──> noon-phone-gateway ──> phone-<id>.sock
+iPhone ──NoonLink (iroh: direct, or through a relay)────> noon-phone-gateway ──> phone-<id>.sock
                                                                                       │
                           Noon.app: PhoneBridge ─ PhoneRelay ─ RuntimeClient ─ atlas-runtime
 ```
@@ -21,14 +21,15 @@ iPhone ──NoonLink (iroh: direct, or through the relay)──> noon-phone-gat
 - **Dialled by key, not by address.** The phone dials the Mac's endpoint ID
   (its public key) with its own key, over QUIC, through `noon-phone/link`
   (iroh). It goes directly when the two can reach each other (the same Wi-Fi,
-  or through NAT), and otherwise through the one relay the Mac keeps a
-  connection to, over HTTPS. The relay passes encrypted packets it can't
-  read; only the holder of the Mac's key can answer. Both ends stay
-  connected to that relay even when the traffic goes directly (it's how
-  they find each other), so it sees both IP addresses, both endpoint IDs
-  and when they connect.
-- **No port to forward.** The gateway's only network socket is iroh's UDP
-  socket on a port the system picks, for direct paths; strangers are refused
+  or through NAT), and otherwise through a relay the Mac keeps a connection
+  to, over HTTPS: its main one, or its spare when that fails (PH23). A relay
+  passes encrypted packets it can't read; only the holder of the Mac's key can
+  answer. Both ends stay connected to the relay they met at even when the
+  traffic goes directly (it's how they find each other), so it sees both IP
+  addresses, both endpoint IDs and when they connect.
+- **No port to forward.** The gateway's only network sockets are iroh's UDP
+  sockets (one for each relay it keeps, the main one's on the same port each time,
+  PH21), for direct paths; strangers are refused
   at its handshake (below). The Mac's gateway is built with iroh's port
   mapping (`--features portmapper`): while it runs it asks the router, by
   UPnP, NAT-PMP or PCP, to map that UDP port, so direct paths are likelier
@@ -57,18 +58,22 @@ It's embedded beside `atlas-runtime` by the "Build and embed phone gateway"
 phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
 
 - **Its options:** `--data <folder>` (Noon's data folder) and
-  `--relay <url>` (exactly one relay; `https://<name>/?token=<token>` for a
-  relay that lets in only clients with that token, as `deploy/relay/`'s
+  `--relay <url>`, once for each relay it keeps, the main one first (one to four;
+  `https://<name>/?token=<token>` for a relay that lets in only clients with that token, as `deploy/relay/`'s
   does: noon-link's `Relay` sends it as `Authorization: Bearer`, and the
   string with it travels unchanged in `ready`, the code and `relay`). Noon
-  itself passes the token in `NOON_RELAY_TOKEN` and the address alone in
-  `--relay`: any account on the Mac can read a process's arguments, while
+  itself passes the tokens in `NOON_RELAY_TOKEN`, `NOON_RELAY_TOKEN_2` and so on, and the
+  addresses alone in `--relay`: any account on the Mac can read a process's arguments, while
   its environment is shown only to its own user. For tests only: `--relay-root <der>`
   and `--relay-only`.
-- **Measuring the relays:** `--pick-relay [--relay <url>]…` binds a
-  throwaway key, prints `{"type":"relay","url":"…"}` for the relay it settled
-  on (the nearest that answered within 15 s; n0's public relays when none is
-  given) and exits; it fails with "none of the relays answered".
+- **Measuring the relays:** `--pick-relay [--relay <url>]…` calls them all at once
+  with a throwaway key, prints `{"type":"relays","urls":["…","…"]}` with the nearest two
+  that answer (or the one that does; n0's public relays when none is given) and exits;
+  after 15 s with no answer it fails with "none of the relays answered".
+- **Two relays are two endpoints** (PH23): iroh keeps one home relay per endpoint, so the
+  gateway runs one for each relay, all with the Mac's key. A phone therefore dials one
+  relay at a time: a dial that named both failed about one time in six when either was down.
+  An endpoint for a spare that can't be opened is left out, with an `error`.
 - **Its key:** `<data>/phone-link.key`, 32 bytes, mode 0600.
   - It's made on the first start, written whole and then linked into
     place, and never replaced.
@@ -100,7 +105,7 @@ To the app, on its standard output:
 
 | Event | Fields | Meaning |
 | --- | --- | --- |
-| `ready` | `id`, `relay`, `addrs`, `online` | Bound, and again whenever `online` or `addrs` change. `relay` is the one it was given; `online` says whether it's connected to it (the first `ready` waits up to 15 s for that). |
+| `ready` | `id`, `relay`, `addrs`, `online`, `relays` | Bound, and again whenever these change. `relay` is the main one; `relays` says of each (`url`) whether it's connected to it (`online`), and `online` whether it is to any (the first `ready` waits up to 15 s for that). |
 | `paired` | `phone`, `endpoint` | A phone presented an open pairing's secret. |
 | `error` | `message` | A command it refused. Nothing changed. |
 | `alive` | | It still works (PH21). |
@@ -148,7 +153,7 @@ through a link to the folder in a private `/tmp` folder it removes at once.
 ## Pairing
 
 **Version 3 (PH8), over iroh.** Core's `PhoneLinkController` holds the
-paired phones (`phones-v1.json`) and the relay (`phone-link-v1.json`), and
+paired phones (`phones-v1.json`) and the relays (`phone-link-v1.json`), and
 runs the gateway while a phone is paired over iroh or a pairing is being set
 up. **It never saves over a list it couldn't read** (PH17): Settings says so,
 nothing can be paired or changed meanwhile, and it's read again every 5 s. A
@@ -158,19 +163,20 @@ pair again. No older copy is restored: it could bring back a removed phone.
 The app's `PhoneBridge` serves each listed phone's socket.
 
 1. Settings → iPhone → **Pair iPhone…**. The sheet reads "Getting ready…"
-   while Noon settles the relay and starts the gateway:
-   - the user's own relay, when they chose one;
-   - else the pinned relay, while any phone depends on it;
-   - else the nearest of Noon's default relays, measured with
-     `--pick-relay` and pinned. Until the default is decided (the sprint's
+   while Noon settles the relays and starts the gateway:
+   - the user's own, when they chose them;
+   - else the ones it has, while any phone depends on them;
+   - else the nearest two of Noon's default relays, measured with
+     `--pick-relay`. Until the default is decided (the sprint's
      "Waiting on the user") these are n0's public relays, meant for testing.
 2. The QR code is `noon://pair#<base64url JSON>`. The JSON
    (`PhoneLinkPairing`) holds:
    - `v`: 3;
    - the phone's ID and the Mac's name;
    - `endpoint`: the Mac's endpoint ID (64 hex digits);
-   - `relay`: the one relay the Mac keeps, whether or not it reaches it
-     at that moment;
+   - `relay` and `spare`: the Mac's relays, whether or not it reaches them
+     at that moment (`spare` only when there is one; a phone from before PH23
+     ignores it, and is told again as it connects);
    - `addrs`: the Mac's direct addresses, for the same network;
    - `secret`: 32 random bytes, base64.
 
@@ -188,27 +194,46 @@ The app's `PhoneBridge` serves each listed phone's socket.
 **Remove** forgets the phone: the gateway drops it at once, and the gateway
 itself stops with the last phone.
 
-**The relay** (Settings → iPhone → Relay → Change…): the user's own relay
-(`https://` and a name, then `?token=<token>` if the relay wants one: 1–256
-letters, digits and `-._~`), or Noon's default. Settings shows only the
-relay's name. [deploy/relay/](../deploy/relay/README.md) has everything to
-run one. When it
-changes, the phones connected at that moment are told (`{"type":"relay",
-"url":"…"}`). Those that answer `{"type":"relay_heard","url":"…"}` within
-3 s keep their pairing; every other phone (away, suspended, or slow to
-answer) is marked "pair it again", and the gateway stops letting it in.
-Only then does the gateway move to the new relay. The choice is saved once
-its relay is pinned: a change that fails (no default relay answers) leaves
-the old relay and choice in force, and says why. A pairing waits for a
-change in progress, and a change ends an open pairing (its sheet then
-says it couldn't pair). Noon
-measures and pins a relay only when nothing depends on the one pinned, or
-when the user changes the setting, so a later pairing can't strand another
-phone.
+**The relays** (PH23; Settings → iPhone → Reaching this Mac → Change…): the user's
+own (`https://` and a name, then `?token=<token>` if it wants one: 1–256 letters, digits
+and `-._~`), with a spare if they have one, or Noon's default two. Settings shows only
+their names. [deploy/relay/](../deploy/relay/README.md) has everything to run one.
+
+**A phone isn't lost because a relay changed**, as long as the old one runs until the phone
+has heard. The Mac keeps, for each phone, the relays it may dial (`PairedPhone.dials`:
+those it last said it has, then those it was sent since and hasn't answered), and the
+gateway keeps a connection to the main relay, the spare, and all of those
+(`PhoneLinkBook.gatewayRelays`):
+
+- a change starts the gateway on the new relays beside the old ones. Phones are told
+  (`relay`) only once it reached the new main one, connected ones then, the others as they
+  connect: a mistyped address, or a relay not running yet, never replaces one that works.
+  Settings meanwhile reads "Reachable through the old relay";
+- a phone answers with what it kept (`relay_heard`); a lost answer costs nothing, since
+  the Mac then stays where the phone could be;
+- a relay no phone needs any more is let go of once no phone is connected;
+- the gateway keeps four relays at most, one for each phone before two for any: a phone away
+  through several changes, for which there's no more room, is marked "pair it again".
+
+**A new token is the exception**, because a relay takes only one: the gateway uses either
+the old one or the new. The phones connected at the change are told first, and have 3 s to
+answer. One that was away still has the old token: it finds the Mac only on its network or
+through the spare, and is told there; Settings says so on its row (`isLost`).
+
+A relay is known by its address without the token, in lower case and without a default port
+(`PhoneRelays.address`). One that is still spelled two ways (`127.1`) is one to the
+gateway, which says each back as it was named.
+
+The choice is saved with the relays it leads to: a change that fails (no default relay
+answers) leaves the old ones in force, and says why. A pairing waits for a change in
+progress, and a change ends an open pairing (its sheet then says it couldn't pair). On its
+default relays, Noon looks for others by itself when fewer than two have worked for ten
+minutes (a Mac paired before PH23 has no spare; a relay may be gone for good): what works
+stays, and the nearest that answer join it.
 
 **On the phone (PH9).** The app reads only version 3 codes (`PairingCode`):
 a version 2 code says it's from an older Noon on the Mac. It keeps the
-pairing (`SavedPairing`: the code, the relay it dials now, whether the
+pairing (`SavedPairing`: the code, the relays it dials now, whether the
 secret was spent) and its own key (32 bytes, made once and kept across
 pairings) in its Keychain, on that device only. It presents the secret
 until the Mac accepts it, then its key alone. A code that comes as a link (the
@@ -222,14 +247,21 @@ are different (`PairingStore`): the second never makes a new key or shows the
 phone as unpaired, and items are updated in place. A `relay` message is kept before it's answered, so a
 change the Mac counted survives the app being closed.
 
+**A phone dials the main relay first, and the spare too when that takes over 2.5 s or
+fails** (PH23, `NoonLink.connect(relays:)`): the first to get through is the connection,
+the other is dropped. Only the main dial also tries the Mac's addresses. On a relay it has
+lost (looked at every 5 s), the phone asks the Mac and dials anew after 2.5 s without an
+answer; a relay lost on the Mac's side only is noticed by the 25 s of silence, or by
+typing. Measured with the relay in use stopped (`testEitherRelayMayGo`): back after 10 s.
+
 ## Staying reachable (PH12)
 
 **On the Mac**, Settings → iPhone's "Reaching this Mac" section says
-whether a phone can reach it from anywhere: "Reachable from anywhere
-through <relay>" while the gateway is connected to its relay, "Not
-reachable from other networks: <relay> can't be reached" when it isn't (a
-phone on the same network may still connect directly to the addresses in
-its code), and which relay will be chosen before the first pairing.
+whether a phone can reach it from anywhere: "Reachable from anywhere" while the
+gateway is connected to its main relay or the spare, "Reachable through the old relay" when
+only to one kept for the phones that know no other, "Not reachable from other networks" when it isn't
+to any (a phone on the same network may still connect directly to the addresses in
+its code), with the relays' names below and which of them can't be reached.
 
 **Keep this Mac awake while it's plugged in** (on by default; the
 `phoneKeepAwake` default): while an iPhone is paired and the Mac runs on
@@ -244,7 +276,7 @@ every 10 s while a phone is paired):
 
 - a phone's socket that couldn't be made, or whose file is gone from the data
   folder, is made again; Settings says what's wrong meanwhile;
-- a gateway away from its relay for a minute while the Mac has a network, or for
+- a gateway away from every relay for a minute while the Mac has a network, or for
   20 s in the minute after waking, is started again (`PhoneGateway.restart`), told the
   same phones and pairings; so is one that no longer answers `status`. If that doesn't
   help (the relay itself is down), each wait is twice the last, to 15 minutes. Never
@@ -261,8 +293,8 @@ time it shows it, and says when System Settings must allow it first.
 **Before the Mac goes away**, Noon tells each connected phone why: `bye`
 with `sleep` when macOS announces sleep, `quit` when Noon closes (the
 connection then closes once the line is written, or after 2 s). The gateway
-waits 150 ms for the app's sockets to end, then up to 1 s for phones to
-read what they carried (above), so a `bye` queued behind a busy terminal's
+waits up to 1 s for the app's sockets to end and the phones to read what
+they carried (above), so a `bye` queued behind a busy terminal's
 output on a slow link can be lost; the phone then says the Mac isn't
 answering. When the Mac wakes with a phone's link still up (a short sleep),
 it sends `back`, and the phone forgets the `bye`.
@@ -275,7 +307,8 @@ knows:
 2. "<Mac> went to sleep at 14:02." or "Noon was closed on <Mac> at 14:02."
    (the last `bye`, until `back` or the next `welcome`);
 3. "Can't reach the relay <relay>." (after a failed dial, the phone's own
-   endpoint couldn't reach the relay either: `noon_link_relay_connected`);
+   endpoint couldn't reach the relay either: `noon_link_relay_connected`; with a
+   spare, neither of them, and the main one is named);
 4. "<Mac> isn't answering. It may be asleep or offline, or Noon may be
    closed there." (the relay answered, the Mac didn't, and it said nothing
    before going: a lost network, a power cut, a lid closed without the
@@ -313,7 +346,7 @@ that can't be read costs that row, not the list.
 | phone | `input` | `id`, base64 `data`, optional `n` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. PH18: `n` numbers it, for a Mac that names `typed`. |
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
 | phone | `close` | `id` | Leaves the terminal, and gives up its size. |
-| phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
+| phone | `relay_heard` | `url`, optional `spare` | PH8, PH23: the relays the phone kept from `relay` and dials from now on. Until it answers, the Mac also stays where the phone can find it. (Noon 0.6.0's phone names no `spare`.) |
 | phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card`, `since` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
 | phone | `ping` | | Every 10 s, and to ask whether the link still works (PH20): a Mac that names `pong` answers with its own `ping` at once. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
@@ -327,7 +360,7 @@ that can't be read costs that row, not the list.
 | Mac | `error` | `message`, optional `code` | A refusal, which closes the connection after it, with its `code` (PH17); or, to a phone that sends no `n`, typing that didn't arrive. |
 | Mac | `push_heard` | | PN1: the Mac kept the phone's `push`. A Mac from before PN1 never answers, and the phone says to update it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
-| Mac | `relay` | `url` | PH8: the relay changed. The phone dials it from now on, and answers `relay_heard`. |
+| Mac | `relay` | `url`, optional `spare` | PH8, PH23: the Mac's relays, after `welcome` and on a change, to a phone that dials others, once the Mac reached the main one. It dials these from now on, and answers `relay_heard`. |
 | Mac | `bye` | `reason` | PH12: the Mac is going away, `sleep` (it's about to sleep) or `quit` (Noon is closing; the connection ends after it). The phone keeps the reason and its time, and shows them once it can't reach the Mac. An unknown reason is ignored. |
 | Mac | `back` | | PH12: the Mac woke with this connection still up; the phone forgets the `bye` before it. |
 

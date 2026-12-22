@@ -116,9 +116,9 @@ Task {
                     case let .size(id, columns, rows, yours): say("size \(id) \(columns)x\(rows) \(yours ? "yours" : "theirs")")
                     case let .ended(id, reason): say("ended \(id) \(reason ?? "")")
                     case let .error(text, _): say("error \(text)")
-                    case let .relay(url):
-                        say("relay \(url)")
-                        send(.relayHeard(url: url))
+                    case let .relay(relays):
+                        say("relay \(relays.all.joined(separator: " "))")
+                        send(.relayHeard(relays))
                     case let .interrupted(id, message): say("interrupted \(id) \(message ?? "over")")
                     case let .typed(id, n, problem, _): say("typed \(id) \(n) \(problem ?? "")")
                     case .ping: say("ping")

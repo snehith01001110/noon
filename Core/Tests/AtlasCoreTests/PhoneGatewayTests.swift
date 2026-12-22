@@ -8,6 +8,7 @@ import XCTest
 final class PhoneGatewayTests: XCTestCase {
     private var folder: URL!
     private var stub: URL!
+    private let relays = ["https://relay.example/"]
 
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-gateway-\(UUID().uuidString)")
@@ -25,7 +26,7 @@ final class PhoneGatewayTests: XCTestCase {
         fi
         echo "start $$" >> "$dir/life"
         echo "$@" > "$dir/args-$$"
-        echo "${NOON_RELAY_TOKEN:-none}" > "$dir/token-$$"
+        echo "${NOON_RELAY_TOKEN:-none} ${NOON_RELAY_TOKEN_2:-none}" > "$dir/token-$$"
         echo '{"type":"ready","id":"gw-'$$'","relay":"https://relay.example/","addrs":["192.168.1.2:4000"],"online":true}'
         while IFS= read -r line; do
           echo "$$ $line" >> "$dir/log"
@@ -60,7 +61,7 @@ final class PhoneGatewayTests: XCTestCase {
     }
 
     private func gateway(_ events: Events) -> PhoneGateway {
-        let gateway = PhoneGateway(executable: stub, dataDirectory: folder, relay: "https://relay.example/")
+        let gateway = PhoneGateway(executable: stub, dataDirectory: folder)
         gateway.onEvent = { events.add($0) }
         return gateway
     }
@@ -72,7 +73,7 @@ final class PhoneGatewayTests: XCTestCase {
 
     func testItStartsSaysReadyAndGetsItsOptions() throws {
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready") { !events.readies.isEmpty }
         let ready = try XCTUnwrap(events.readies.first)
         XCTAssertTrue(ready.id.hasPrefix("gw-"))
@@ -83,7 +84,7 @@ final class PhoneGatewayTests: XCTestCase {
         let args = try String(contentsOf: folder.appendingPathComponent("args-\(pid)"), encoding: .utf8)
         XCTAssertEqual(args.trimmingCharacters(in: .newlines), "--data \(folder.path) --relay https://relay.example/")
         let token = try String(contentsOf: folder.appendingPathComponent("token-\(pid)"), encoding: .utf8)
-        XCTAssertEqual(token.trimmingCharacters(in: .newlines), "none")
+        XCTAssertEqual(token.trimmingCharacters(in: .newlines), "none none")
         gateway.stop()
     }
 
@@ -91,22 +92,22 @@ final class PhoneGatewayTests: XCTestCase {
     /// its arguments (which any account on the Mac can read).
     func testARelaysTokenGoesInTheEnvironmentNotTheArguments() throws {
         let events = Events()
-        let gateway = PhoneGateway(executable: stub, dataDirectory: folder, relay: "https://relay.example/?token=s3cret")
-        gateway.onEvent = { events.add($0) }
-        gateway.start()
+        let gateway = gateway(events)
+        gateway.start(relays: ["https://relay.example/", "https://spare.example/?token=s3cret"])
         events.wait("ready") { !events.readies.isEmpty }
         let pid = try XCTUnwrap(events.readies.first).id.dropFirst(3)
         let args = try String(contentsOf: folder.appendingPathComponent("args-\(pid)"), encoding: .utf8)
-        XCTAssertEqual(args.trimmingCharacters(in: .newlines), "--data \(folder.path) --relay https://relay.example/")
+        XCTAssertEqual(args.trimmingCharacters(in: .newlines),
+                       "--data \(folder.path) --relay https://relay.example/ --relay https://spare.example/")
         let token = try String(contentsOf: folder.appendingPathComponent("token-\(pid)"), encoding: .utf8)
-        XCTAssertEqual(token.trimmingCharacters(in: .newlines), "s3cret")
+        XCTAssertEqual(token.trimmingCharacters(in: .newlines), "none s3cret")
         gateway.stop()
         XCTAssertEqual(PhoneGateway.splitToken("https://r.example/").token, nil)
     }
 
     func testCommandsReachItAsJSONLinesAndEventsComeBack() throws {
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready") { !events.readies.isEmpty }
         gateway.setAllowed(["e1": "p1"])
         gateway.addPairing(phone: "p2", secret: Data(repeating: 7, count: 32), lifetime: 60)
@@ -126,7 +127,7 @@ final class PhoneGatewayTests: XCTestCase {
 
     func testAnUnaskedExitStartsItAgainAndTellsItTheStateAgain() throws {
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready") { !events.readies.isEmpty }
         gateway.setAllowed(["e1": "p1"])
         gateway.addPairing(phone: "p3", secret: Data(repeating: 1, count: 32), lifetime: 60)
@@ -147,7 +148,7 @@ final class PhoneGatewayTests: XCTestCase {
     func testAUsedPairingIsNeverToldAgainAndItsPhoneIsLetIn() throws {
         // PH7's review: a restart re-armed a spent secret until it expired.
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready") { !events.readies.isEmpty }
         gateway.setAllowed(["e1": "p1"])
         gateway.addPairing(phone: "p2", secret: Data(repeating: 1, count: 32), lifetime: 60)
@@ -166,10 +167,10 @@ final class PhoneGatewayTests: XCTestCase {
 
     func testStopThenStartNeverRunsTwoAtOnce() throws {
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready") { !events.readies.isEmpty }
         gateway.stop()
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready again") { events.readies.count == 2 }
         events.wait("the first one's end logged") { log("life").count == 3 }
         let life = log("life")
@@ -182,7 +183,7 @@ final class PhoneGatewayTests: XCTestCase {
     func testWhyItWouldntStartReachesTheApp() throws {
         FileManager.default.createFile(atPath: folder.appendingPathComponent("bad-key").path, contents: nil)
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("the exit") { events.all.contains(.exited(status: 1, restarting: true)) }
         let errors = events.all.compactMap { if case .error(let e) = $0 { e } else { nil } }
         XCTAssertTrue(errors.first?.contains("readable by others") == true, "\(events.all)")
@@ -191,9 +192,9 @@ final class PhoneGatewayTests: XCTestCase {
 
     func testAGatewayThatWontLaunchIsRetriedWithBackoff() throws {
         let events = Events()
-        let gateway = PhoneGateway(executable: folder.appendingPathComponent("missing"), dataDirectory: folder, relay: nil)
+        let gateway = PhoneGateway(executable: folder.appendingPathComponent("missing"), dataDirectory: folder)
         gateway.onEvent = { events.add($0) }
-        gateway.start()
+        gateway.start(relays: relays)
         // Tries at 0 s and 1 s, the next at 3 s: a second either side of now.
         Thread.sleep(forTimeInterval: 2)
         gateway.stop()
@@ -203,7 +204,7 @@ final class PhoneGatewayTests: XCTestCase {
 
     func testStopClosesItsInputAndItIsntStartedAgain() throws {
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready") { !events.readies.isEmpty }
         XCTAssertTrue(gateway.isRunning)
         gateway.stop()
@@ -215,7 +216,7 @@ final class PhoneGatewayTests: XCTestCase {
 
     func testAnExpiredPairingIsntReplayed() throws {
         let events = Events(), gateway = gateway(events)
-        gateway.start()
+        gateway.start(relays: relays)
         events.wait("ready") { !events.readies.isEmpty }
         gateway.addPairing(phone: "p2", secret: Data(repeating: 1, count: 32), lifetime: 0.3)
         events.wait("one line") { log().count == 1 }
@@ -236,6 +237,9 @@ final class PhoneGatewayTests: XCTestCase {
     func testEventsAreReadFromTheirLines() {
         XCTAssertEqual(PhoneGateway.event(from: Data(#"{"type":"ready","id":"m","relay":null,"addrs":[],"online":false}"#.utf8)),
                        .ready(.init(id: "m", relay: nil, addrs: [], online: false)))
+        let two = #"{"type":"ready","id":"m","relay":"https://a/","addrs":[],"online":true,"relays":[{"url":"https://a/","online":false},{"url":"https://b/","online":true}]}"#
+        XCTAssertEqual(PhoneGateway.event(from: Data(two.utf8)),
+                       .ready(.init(id: "m", relay: "https://a/", addrs: [], online: true, relays: ["https://a/": false, "https://b/": true])))
         XCTAssertEqual(PhoneGateway.event(from: Data(#"{"type":"paired","phone":"p","endpoint":"e"}"#.utf8)),
                        .paired(phone: "p", endpoint: "e"))
         XCTAssertEqual(PhoneGateway.event(from: Data(#"{"type":"error","message":"no"}"#.utf8)), .error("no"))
@@ -254,18 +258,18 @@ final class PhoneGatewayPickTests: XCTestCase {
         return url
     }
 
-    func testItReturnsTheRelayTheGatewayPicked() async throws {
-        let gateway = try stub(#"[ "$1" = --pick-relay ] && [ "$3" = https://a.example/ ] || exit 9; echo '{"type":"relay","url":"https://a.example/"}'"#)
+    func testItReturnsTheRelaysTheGatewayPicked() async throws {
+        let gateway = try stub(#"[ "$1" = --pick-relay ] && [ "$3" = https://a.example/ ] || exit 9; echo '{"type":"relays","urls":["https://a.example/","https://b.example/"]}'"#)
         defer { try? FileManager.default.removeItem(at: gateway) }
-        let url = try await PhoneGateway.pickRelay(executable: gateway, candidates: ["https://a.example/", "https://b.example/"])
-        XCTAssertEqual(url, "https://a.example/")
+        let relays = try await PhoneGateway.pickRelays(executable: gateway, candidates: ["https://a.example/", "https://b.example/"])
+        XCTAssertEqual(relays, PhoneRelays(main: "https://a.example/", spare: "https://b.example/"))
     }
 
     func testItSaysWhyWhenNoneAnswered() async throws {
         let gateway = try stub(#"echo "noon-phone-gateway: none of the relays answered" >&2; exit 1"#)
         defer { try? FileManager.default.removeItem(at: gateway) }
         do {
-            _ = try await PhoneGateway.pickRelay(executable: gateway)
+            _ = try await PhoneGateway.pickRelays(executable: gateway)
             XCTFail("it picked something")
         } catch {
             XCTAssertEqual(error.localizedDescription, "No relay answered: none of the relays answered.")
@@ -276,7 +280,7 @@ final class PhoneGatewayPickTests: XCTestCase {
         let gateway = try stub("exec sleep 30")
         defer { try? FileManager.default.removeItem(at: gateway) }
         let started = Date()
-        await XCTAssertThrowsErrorAsync(try await PhoneGateway.pickRelay(executable: gateway, timeout: 1))
+        await XCTAssertThrowsErrorAsync(try await PhoneGateway.pickRelays(executable: gateway, timeout: 1))
         XCTAssertLessThan(Date().timeIntervalSince(started), 10)
     }
 }

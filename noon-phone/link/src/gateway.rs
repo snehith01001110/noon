@@ -22,7 +22,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use iroh::{
     endpoint::{Connection, SendStream},
-    EndpointId, Watcher as _,
+    Endpoint, EndpointId, Watcher as _,
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -63,102 +63,19 @@ pub const STRANGERS_AT_ONCE: usize = 64;
 /// before the gateway closes the connection (closing sooner can lose them).
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
-/// PH12: once the app has closed the gateway's standard input (Noon quit),
-/// how long the phones still have to read its last words (its `bye`) before
-/// the endpoint closes. The app's sockets close with the pipe, in no
-/// particular order, so the gateway first waits `QUIT_SETTLE` for theirs.
+/// PH12: once the app has closed the gateway's standard input (Noon quit), how long the
+/// phones still have to read its last words (its `bye`) before the endpoint closes. The
+/// app's sockets close with the pipe, in no particular order, and each phone's bridge ends
+/// once it has read what came before.
 const QUIT_GRACE: Duration = Duration::from_secs(1);
-const QUIT_SETTLE: Duration = Duration::from_millis(150);
 
-/// Bridges whose app side has closed while the phone still reads the rest.
-static DRAINING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Counts one bridge in `DRAINING` while it lives.
-struct Draining;
-
-impl Draining {
-    fn start() -> Self {
-        DRAINING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Draining
-    }
-}
-
-impl Drop for Draining {
-    fn drop(&mut self) {
-        DRAINING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
 /// How long the gateway waits for its relay before saying it's ready anyway.
 const ONLINE_WAIT: Duration = Duration::from_secs(15);
 /// A pairing's longest life, whatever the app asks.
 const PAIRING_LIMIT: Duration = Duration::from_secs(15 * 60);
 
-/// What the gateway is started with.
-#[derive(Clone, Debug)]
-pub struct Options {
-    /// Noon's data folder: the Mac's key and the phones' sockets.
-    pub data: PathBuf,
-    pub relay: Option<Relay>,
-    /// Tests: the only root trusted for the relay's TLS.
-    pub relay_root: Option<PathBuf>,
-    /// Tests and measurement: everything through the relay.
-    pub relay_only: bool,
-    /// `--pick-relay`: measure the `--relay` candidates (none: n0's public
-    /// relays), print the nearest and exit. Nothing is bound to the Mac's key.
-    pub pick_relay: Option<Vec<Relay>>,
-}
-
-impl Options {
-    pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
-        let mut data = None;
-        let mut relays = Vec::new();
-        let mut pick = false;
-        let mut options = Options {
-            data: PathBuf::new(),
-            relay: None,
-            relay_root: None,
-            relay_only: false,
-            pick_relay: None,
-        };
-        while let Some(arg) = args.next() {
-            let mut value = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
-            match arg.as_str() {
-                "--data" => data = Some(PathBuf::from(value("--data")?)),
-                "--relay" => relays.push(value("--relay")?.parse::<Relay>()?),
-                "--pick-relay" => pick = true,
-                "--relay-root" => options.relay_root = Some(PathBuf::from(value("--relay-root")?)),
-                "--relay-only" => options.relay_only = true,
-                other => bail!("unknown option {other}"),
-            }
-        }
-        if pick {
-            options.pick_relay = Some(relays);
-            return Ok(options);
-        }
-        if relays.len() > 1 {
-            bail!("the gateway keeps exactly one relay");
-        }
-        options.relay = relays.pop();
-        options.data = data.ok_or_else(|| anyhow!("--data is required"))?;
-        Ok(options)
-    }
-
-    /// The relay's token from the environment (`NOON_RELAY_TOKEN`), which the app
-    /// uses rather than `--relay …?token=`: any account on the Mac can read a
-    /// process's arguments, while its environment is shown only to its own user.
-    pub fn with_relay_token(mut self, token: Option<String>) -> Result<Self> {
-        if let Some(token) = token {
-            self.relay = self
-                .relay
-                .map(|relay| relay.with_token(&token))
-                .transpose()?;
-        }
-        Ok(self)
-    }
-}
-
-/// Where `noon-phone-gateway` reads its relay's token (`Options::with_relay_token`).
-pub const RELAY_TOKEN_ENV: &str = "NOON_RELAY_TOKEN";
+mod options;
+pub use options::{token_env, Options};
 
 /// From the app.
 #[derive(Debug, Deserialize)]
@@ -189,9 +106,13 @@ enum Command {
 enum Event {
     Ready {
         id: String,
+        /// The main relay.
         relay: Option<String>,
+        /// The main relay's endpoint's.
         addrs: Vec<String>,
+        /// Whether any relay is reached.
         online: bool,
+        relays: Vec<RelayState>,
     },
     Paired {
         phone: String,
@@ -201,6 +122,13 @@ enum Event {
         message: String,
     },
     Alive,
+}
+
+/// One of the gateway's relays, connected or not.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct RelayState {
+    url: String,
+    online: bool,
 }
 
 /// A phone's first line, when it's pairing.
@@ -348,35 +276,54 @@ fn rand_key() -> [u8; 32] {
 const PICK_WAIT: Duration = Duration::from_secs(15);
 
 /// Runs the gateway until its standard input closes (or, with
-/// `--pick-relay`, until it has printed the nearest relay).
+/// `--pick-relay`, until it has printed the nearest two that answer).
 pub async fn run(options: Options) -> Result<()> {
     if let Some(candidates) = &options.pick_relay {
         let mut roots = Vec::new();
         if let Some(root) = &options.relay_root {
             roots.push(std::fs::read(root).context("couldn't read the relay root")?);
         }
-        let url = crate::nearest_relay(candidates, &roots, PICK_WAIT).await?;
-        let line = serde_json::json!({"type": "relay", "url": url.to_string()});
+        let relays = crate::nearest_relays(candidates, &roots, PICK_WAIT).await?;
+        let urls: Vec<String> = relays.iter().map(|relay| relay.to_string()).collect();
+        let line = serde_json::json!({"type": "relays", "urls": urls});
         let mut stdout = tokio::io::stdout();
         stdout.write_all(format!("{line}\n").as_bytes()).await?;
         stdout.flush().await?;
         return Ok(());
     }
     let key = load_or_create_key(&options.data.join("phone-link.key"))?;
-    let mut config = LinkConfig {
-        relay: options.relay.clone(),
-        relay_only: options.relay_only,
-        relay_roots_der: Vec::new(),
-    };
+    let mut roots = Vec::new();
     if let Some(root) = &options.relay_root {
-        config
-            .relay_roots_der
-            .push(std::fs::read(root).context("couldn't read the relay root")?);
+        roots.push(std::fs::read(root).context("couldn't read the relay root")?);
     }
+    let config = |relay: Option<Relay>| LinkConfig {
+        relay,
+        relay_only: options.relay_only,
+        relay_roots_der: roots.clone(),
+    };
     // The phones' sockets are named from here on, without the folder's path.
     std::env::set_current_dir(&options.data)
         .with_context(|| format!("couldn't open {}", options.data.display()))?;
-    let endpoint = bind(key, &config, true).await?;
+    let mut endpoints = vec![bind(key, &config(options.relays.first().cloned()), true).await?];
+    // Each relay's name and the endpoint that keeps it: one relay named twice has one, and
+    // a spare that can't be kept doesn't stop the others.
+    let mut kept: Vec<&Relay> = options.relays.iter().take(1).collect();
+    let mut names: Vec<(String, Option<usize>)> = Vec::new();
+    let mut failed = Vec::new();
+    for (relay, name) in options.relays.iter().zip(&options.names) {
+        let mut at = kept.iter().position(|other| other.url == relay.url);
+        if at.is_none() {
+            match bind(key, &config(Some(relay.clone())), true).await {
+                Ok(endpoint) => {
+                    at = Some(endpoints.len());
+                    endpoints.push(endpoint);
+                    kept.push(relay);
+                }
+                Err(e) => failed.push(format!("couldn't keep {}: {e:#}", relay.url)),
+            }
+        }
+        names.push((name.clone(), at));
+    }
 
     let (events, mut outbox) = mpsc::unbounded_channel::<Event>();
     let writer = tokio::spawn(async move {
@@ -392,9 +339,11 @@ pub async fn run(options: Options) -> Result<()> {
 
     let state = Arc::new(Mutex::new(State::default()));
     let strangers = Arc::new(Semaphore::new(STRANGERS_AT_ONCE));
-    let accept = {
+    let mut accepts = Vec::new();
+    for endpoint in &endpoints {
         let (endpoint, state, events) = (endpoint.clone(), state.clone(), events.clone());
-        tokio::spawn(async move {
+        let strangers = strangers.clone();
+        accepts.push(tokio::spawn(async move {
             while let Some(incoming) = endpoint.accept().await {
                 let (state, events, strangers) = (state.clone(), events.clone(), strangers.clone());
                 tokio::spawn(async move {
@@ -403,53 +352,12 @@ pub async fn run(options: Options) -> Result<()> {
                     }
                 });
             }
-        })
-    };
-
-    // `ready`, once the relay answered or `ONLINE_WAIT` passed, then again
-    // whenever the relay connection or the direct addresses change, so the
-    // app's status and the next QR code follow the network. Phones are let in
-    // and the app's commands followed meanwhile (PH18).
-    let watch = {
-        let (endpoint, events) = (endpoint.clone(), events.clone());
-        // The one relay it keeps (`--relay`), connected or not: what a phone
-        // must dial (PH8's review: the endpoint names it only while connected).
-        let relay = options.relay.as_ref().map(|u| u.to_string());
-        tokio::spawn(async move {
-            let addrs = |addr: &iroh::EndpointAddr| -> Vec<String> {
-                let mut addrs: Vec<String> = addr.ip_addrs().map(|a| a.to_string()).collect();
-                addrs.sort();
-                addrs
-            };
-            let ready = |(online, addrs): (bool, Vec<String>)| Event::Ready {
-                id: endpoint.id().to_string(),
-                relay: relay.clone(),
-                addrs,
-                online,
-            };
-            let online = relay.is_some()
-                && tokio::time::timeout(ONLINE_WAIT, endpoint.online())
-                    .await
-                    .is_ok();
-            let mut last = (online, addrs(&endpoint.addr()));
-            if events.send(ready(last.clone())).is_err() {
-                return;
-            }
-            let mut watcher = endpoint.watch_addr().or(endpoint.home_relay_status());
-            while let Ok((addr, statuses)) = watcher.updated().await {
-                let now = (
-                    statuses.iter().any(|status| status.is_connected()),
-                    addrs(&addr),
-                );
-                if now != last {
-                    last = now.clone();
-                    if events.send(ready(now)).is_err() {
-                        break;
-                    }
-                }
-            }
-        })
-    };
+        }));
+    }
+    for message in failed {
+        let _ = events.send(Event::Error { message });
+    }
+    let watch = tokio::spawn(tell_ready(endpoints.clone(), names, events.clone()));
 
     // The app's commands, until it closes our standard input (it quit, or
     // was killed: the pipe closes either way).
@@ -474,20 +382,102 @@ pub async fn run(options: Options) -> Result<()> {
         }
     }
 
-    accept.abort();
+    for accept in accepts {
+        accept.abort();
+    }
     // The app's last words still reach the phones (PH12).
-    tokio::time::sleep(QUIT_SETTLE).await;
     let deadline = tokio::time::Instant::now() + QUIT_GRACE;
-    while DRAINING.load(std::sync::atomic::Ordering::SeqCst) > 0
-        && tokio::time::Instant::now() < deadline
-    {
+    while !state.lock().unwrap().live.is_empty() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     watch.abort();
-    let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        let mut closing = tokio::task::JoinSet::new();
+        for endpoint in endpoints {
+            closing.spawn(async move { endpoint.close().await });
+        }
+        closing.join_all().await;
+    })
+    .await;
     drop(events);
     let _ = tokio::time::timeout(Duration::from_secs(1), writer).await;
     Ok(())
+}
+
+/// `ready`, once a relay answered or `ONLINE_WAIT` passed, then again whenever a
+/// relay connection or the main endpoint's direct addresses change, so the
+/// app's status and the next QR code follow the network. Phones are let in and
+/// the app's commands followed meanwhile (PH18). `relays`: each one's name, connected or
+/// not (an endpoint names its relay only while connected), and its endpoint.
+async fn tell_ready(
+    endpoints: Vec<Endpoint>,
+    relays: Vec<(String, Option<usize>)>,
+    events: mpsc::UnboundedSender<Event>,
+) {
+    let look = || {
+        let mut addrs: Vec<String> = endpoints[0]
+            .addr()
+            .ip_addrs()
+            .map(|a| a.to_string())
+            .collect();
+        addrs.sort();
+        let online = relays
+            .iter()
+            .map(|(name, endpoint)| RelayState {
+                url: name.clone(),
+                online: endpoint.is_some_and(|at| {
+                    endpoints[at]
+                        .home_relay_status()
+                        .get()
+                        .iter()
+                        .any(|status| status.is_connected())
+                }),
+            })
+            .collect::<Vec<_>>();
+        (online, addrs)
+    };
+    let changed = Arc::new(tokio::sync::Notify::new());
+    let mut watching = tokio::task::JoinSet::new();
+    for endpoint in &endpoints {
+        let (endpoint, changed) = (endpoint.clone(), changed.clone());
+        watching.spawn(async move {
+            let mut watcher = endpoint.watch_addr().or(endpoint.home_relay_status());
+            while watcher.updated().await.is_ok() {
+                changed.notify_one();
+            }
+        });
+    }
+    let deadline = tokio::time::Instant::now() + ONLINE_WAIT;
+    let mut last = look();
+    while !relays.is_empty() && !last.0.iter().any(|relay| relay.online) {
+        if tokio::time::timeout_at(deadline, changed.notified())
+            .await
+            .is_err()
+        {
+            break;
+        }
+        last = look();
+    }
+    loop {
+        let ready = Event::Ready {
+            id: endpoints[0].id().to_string(),
+            relay: relays.first().map(|(name, _)| name.clone()),
+            addrs: last.1.clone(),
+            online: last.0.iter().any(|relay| relay.online),
+            relays: last.0.clone(),
+        };
+        if events.send(ready).is_err() {
+            return;
+        }
+        loop {
+            changed.notified().await;
+            let now = look();
+            if now != last {
+                last = now;
+                break;
+            }
+        }
+    }
 }
 
 fn apply(
@@ -780,7 +770,6 @@ async fn bridge(
             }
             ended = &mut down => {
                 if ended.is_ok() {
-                    let _draining = Draining::start();
                     let _ = tokio::time::timeout(CLOSE_GRACE, &mut closed).await;
                 }
                 return;
@@ -908,19 +897,24 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(o.data, PathBuf::from("/x"));
-        assert!(o.relay_only && o.relay.is_some());
-        assert!(
+        assert!(o.relay_only && o.relays.len() == 1);
+        let two = |b: &str| {
             parse(&[
                 "--data",
                 "/x",
                 "--relay",
                 "https://a.example/",
                 "--relay",
-                "https://b.example/"
+                b,
             ])
-            .is_err(),
-            "one relay"
+        };
+        let relays = two("https://b.example/").unwrap().relays;
+        assert_eq!(
+            relays[0].to_string(),
+            "https://a.example/",
+            "the main one first"
         );
+        assert_eq!(relays.len(), 2);
         let o = parse(&[
             "--pick-relay",
             "--relay",
@@ -934,28 +928,31 @@ mod tests {
     }
 
     #[test]
-    fn the_relays_token_can_come_from_the_environment() {
+    fn the_relays_tokens_can_come_from_the_environment() {
         let parse = |a: &[&str]| Options::parse(a.iter().map(|s| s.to_string())).unwrap();
-        let o = parse(&["--data", "/x", "--relay", "https://relay.example/"])
-            .with_relay_token(Some("t0k".into()))
-            .unwrap();
+        let one = ["--data", "/x", "--relay", "https://a.example/"];
+        let two = [&one[..], &["--relay", "https://b.example/"]].concat();
+        let names = |o: Options| {
+            let dialled: Vec<String> = o.relays.iter().map(|r| r.to_string()).collect();
+            assert_eq!(o.names, dialled, "what `ready` says of them");
+            dialled
+        };
+        let env = |name: &str| match name {
+            "NOON_RELAY_TOKEN" => Some("t0k".to_string()),
+            _ => None,
+        };
+        let spare = |name: &str| (name == "NOON_RELAY_TOKEN_2").then(|| "sp".to_string());
         assert_eq!(
-            o.relay.unwrap().to_string(),
-            "https://relay.example/?token=t0k"
+            names(parse(&one).with_relay_tokens(env).unwrap()),
+            ["https://a.example/?token=t0k"]
         );
-        let o = parse(&["--data", "/x", "--relay", "https://relay.example/"])
-            .with_relay_token(None)
-            .unwrap();
-        assert_eq!(o.relay.unwrap().token, None);
-        assert!(
-            parse(&["--data", "/x", "--relay", "https://relay.example/"])
-                .with_relay_token(Some("a b".into()))
-                .is_err()
+        assert_eq!(
+            names(parse(&two).with_relay_tokens(spare).unwrap()),
+            ["https://a.example/", "https://b.example/?token=sp"]
         );
-        assert!(parse(&["--data", "/x"])
-            .with_relay_token(Some("t".into()))
-            .unwrap()
-            .relay
-            .is_none());
+        assert!(parse(&one)
+            .with_relay_tokens(|_| Some("a b".into()))
+            .is_err());
+        assert!(names(parse(&["--data", "/x"]).with_relay_tokens(env).unwrap()).is_empty());
     }
 }

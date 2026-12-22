@@ -17,14 +17,16 @@ public struct PairedPhone: Codable, Equatable, Identifiable, Sendable {
     /// The phone's endpoint ID (its iroh key), once it paired. A confirmed row without
     /// one is a phone paired over SSH by a Noon before PH8, dropped at load (PH10).
     public var endpoint: String?
-    /// The relay changed while it wasn't connected, so it can't find this Mac: it
-    /// must pair again.
+    /// The relays it dials are gone from this Mac, so it can't find it: it must pair again.
     public var needsPairing: Bool?
+    /// PH23: the relays it may dial: those it last said it has, then any it was sent since
+    /// and hasn't answered. Nil for a phone from before that, which dials the main one.
+    public var dials: [PhoneRelays]?
 
     public init(id: String, name: String, pairedAt: Date, lastSeen: Date? = nil, confirmed: Bool,
-                endpoint: String? = nil, needsPairing: Bool? = nil) {
+                endpoint: String? = nil, needsPairing: Bool? = nil, dials: [PhoneRelays]? = nil) {
         self.id = id; self.name = name; self.pairedAt = pairedAt; self.lastSeen = lastSeen
-        self.confirmed = confirmed; self.endpoint = endpoint; self.needsPairing = needsPairing
+        self.confirmed = confirmed; self.endpoint = endpoint; self.needsPairing = needsPairing; self.dials = dials
     }
 
     /// Paired, with its key known, and not told to pair again: the gateway lets it in.
@@ -33,13 +35,49 @@ public struct PairedPhone: Codable, Equatable, Identifiable, Sendable {
 
 public struct PhoneLinkBook: Equatable, Sendable {
     public var phones: [PairedPhone] = []
-    /// The relay the gateway keeps, and every phone paired since it was set dials.
+    /// The main relay, and the spare (PH23), which a phone tries when the main one doesn't
+    /// answer. Nil until the first pairing picks them, or the user names their own.
     public var relay: String?
-    /// The relay the user chose in Settings; nil for Noon's default.
+    public var spare: String?
+    /// The main relay when it's one the user chose in Settings (the spare is then theirs
+    /// too, or none); nil for Noon's default ones.
     public var customRelay: String?
 
-    public init(phones: [PairedPhone] = [], relay: String? = nil, customRelay: String? = nil) {
-        self.phones = phones; self.relay = relay; self.customRelay = customRelay
+    public init(phones: [PairedPhone] = [], relay: String? = nil, spare: String? = nil, customRelay: String? = nil) {
+        self.phones = phones; self.relay = relay; self.spare = spare; self.customRelay = customRelay
+    }
+
+    public var relays: PhoneRelays? { relay.map { PhoneRelays(main: $0, spare: spare) } }
+    /// The user's own relays, if they chose some; before the first pairing, the ones it will use.
+    public var customRelays: PhoneRelays? { customRelay.map { PhoneRelays(main: $0, spare: spare) } }
+
+    /// The most relays the gateway keeps (`MOST_RELAYS` in noon-phone/link/src/gateway.rs).
+    static let mostRelays = 4
+
+    /// What the gateway keeps: the main relay, the spare, and all those that phones which
+    /// haven't heard of them yet may still dial. Not only one of a phone's two: that one may
+    /// be the one that's down.
+    public var gatewayRelays: [String] {
+        guard var kept = relays?.all else { return [] }
+        let others = phones.filter(\.canConnect).flatMap(dialled)
+        // One for each phone, then the rest while there's room.
+        for relays in others where !reached(relays, through: kept) { kept.append(relays.main) }
+        for relay in others.flatMap(\.all) where !reached(PhoneRelays(main: relay), through: kept) { kept.append(relay) }
+        return Array(kept.prefix(Self.mostRelays))
+    }
+
+    private func dialled(by phone: PairedPhone) -> [PhoneRelays] { phone.dials ?? relay.map { [PhoneRelays(main: $0)] } ?? [] }
+
+    private func reached(_ dials: PhoneRelays, through kept: [String]) -> Bool {
+        !Set(dials.all.map(PhoneRelays.address)).isDisjoint(with: kept.map(PhoneRelays.address))
+    }
+
+    /// Whether this phone finds the Mac through a relay the gateway reaches now (`states`,
+    /// by address), with the token it wants.
+    public func findsMac(_ id: String, states: [String: Bool]) -> Bool {
+        guard let phone = phones.first(where: { $0.id == id }) else { return false }
+        let working = gatewayRelays.filter { states[PhoneRelays.address($0)] == true }
+        return dialled(by: phone).flatMap(\.all).contains { relay in working.contains { PhoneRelays.same($0, relay) } }
     }
 
     /// The phones the gateway lets in: endpoint ID → phone ID.
@@ -77,6 +115,8 @@ public struct PhoneLinkBook: Equatable, Sendable {
         phones[at].confirmed = true
         phones[at].endpoint = endpoint
         phones[at].needsPairing = nil
+        // Whether it kept the code's spare too, it says once it's told (`relaysToTell`).
+        phones[at].dials = nil
         return phones[at]
     }
 
@@ -95,19 +135,52 @@ public struct PhoneLinkBook: Equatable, Sendable {
         if !device.isEmpty { phones[index].name = device }
     }
 
-    /// A new relay is pinned. The phones in `heard` confirmed they took it
-    /// (`relay_heard`) and keep their pairing; every other phone over iroh must pair
-    /// again, since it would dial the old relay (PH8's review: a phone told but not
-    /// answering, suspended for example, would be stranded). Returns the ones kept.
-    @discardableResult
-    public mutating func relayChanged(to relay: String, heard: Set<String>) -> [String] {
-        guard relay != self.relay else { return [] }
-        self.relay = relay
-        var kept: [String] = []
-        for index in phones.indices where phones[index].canConnect {
-            if heard.contains(phones[index].id) { kept.append(phones[index].id) } else { phones[index].needsPairing = true }
+    /// The Mac moves to these relays. A phone still dials the ones it knows, which the
+    /// gateway therefore keeps, until it says it has the new ones (`heard`). Only a phone
+    /// for whose relays there's no more room must pair again.
+    public mutating func move(to relays: PhoneRelays) {
+        for index in phones.indices where phones[index].canConnect { phones[index].dials = dialled(by: phones[index]) }
+        relay = relays.main; spare = relays.spare
+        let kept = gatewayRelays
+        for index in phones.indices where phones[index].canConnect && !dialled(by: phones[index]).contains(where: { reached($0, through: kept) }) {
+            phones[index].needsPairing = true
         }
-        return kept
+    }
+
+    /// What this phone has yet to be told: this Mac's relays, when it dials others.
+    public func relaysToTell(_ id: String) -> PhoneRelays? {
+        guard let relays, let phone = phones.first(where: { $0.id == id }), dialled(by: phone) != [relays] else { return nil }
+        return relays
+    }
+
+    /// This Mac's relays are being sent to the phone: until it answers, it may dial them or
+    /// those it had.
+    public mutating func sending(to id: String) {
+        guard let relays, let index = phones.firstIndex(where: { $0.id == id }) else { return }
+        var dials = dialled(by: phones[index])
+        if dials.last != relays { dials.append(relays) }
+        // Never the first, the only ones it is known to have.
+        if dials.count > Self.mostRelays { dials.remove(at: 1) }
+        phones[index].dials = dials
+    }
+
+    /// Whether this phone wasn't sent this Mac's relays yet.
+    public func unsent(_ id: String) -> Bool {
+        phones.contains { $0.id == id && $0.canConnect && dialled(by: $0).last != relays }
+    }
+
+    /// The phones that were sent relays and haven't answered.
+    public var unanswered: Set<String> { Set(phones.filter { ($0.dials?.count ?? 0) > 1 }.map(\.id)) }
+
+    /// The phone answered: it has these relays now, and none it had before. One from before
+    /// PH23 keeps only the main one. False: it was never sent them.
+    @discardableResult
+    public mutating func heard(_ relays: PhoneRelays, by id: String) -> Bool {
+        guard let index = phones.firstIndex(where: { $0.id == id }) else { return false }
+        let dials = dialled(by: phones[index])
+        guard let at = dials.lastIndex(where: { $0.main == relays.main }) else { return false }
+        phones[index].dials = [dials[at].spare == relays.spare ? dials[at] : PhoneRelays(main: relays.main)] + dials[(at + 1)...]
+        return true
     }
 
     /// The phones paired over iroh that can still connect: the ones to tell of a new relay.
@@ -119,6 +192,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
 
     private struct LinkFile: Codable {
         var relay: String?
+        var spare: String?
         var customRelay: String?
     }
 
@@ -154,7 +228,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
         }
         if let data = link {
             if let link = try? JSONDecoder().decode(LinkFile.self, from: data) {
-                book.relay = link.relay; book.customRelay = link.customRelay
+                book.relay = link.relay; book.spare = link.spare; book.customRelay = link.customRelay
             } else {
                 try setAside(linkFile, in: folder, now: now)
                 damaged = true; lostRelay = true
@@ -197,7 +271,7 @@ public struct PhoneLinkBook: Equatable, Sendable {
     public func save(to folder: URL) throws {
         let encoder = JSONEncoder()
         try encoder.encode(phones).write(to: folder.appendingPathComponent(Self.phonesFile), options: [.atomic])
-        try encoder.encode(LinkFile(relay: relay, customRelay: customRelay))
+        try encoder.encode(LinkFile(relay: relay, spare: spare, customRelay: customRelay))
             .write(to: folder.appendingPathComponent(Self.linkFile), options: [.atomic])
     }
 
@@ -206,11 +280,11 @@ public struct PhoneLinkBook: Equatable, Sendable {
     public static func relayAddress(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed.contains("://") ? trimmed : "https://\(trimmed)"),
-              url.scheme == "https" || url.scheme == "http", let host = url.host, !host.isEmpty,
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", let host = url.host, !host.isEmpty,
               url.fragment == nil, url.user == nil, url.path.isEmpty || url.path == "/" else { return nil }
-        var text = "\(url.scheme!)://\(host)"
+        var text = "\(scheme)://\(host)"
         if let port = url.port { text += ":\(port)" }
-        text += "/"
+        text = PhoneRelays.address(text)
         // PH11: a relay that lets in only Noon's clients takes `?token=` (noon-link's
         // rule: 1–256 letters, digits and -._~), sent to it as a bearer token.
         if let query = url.query {

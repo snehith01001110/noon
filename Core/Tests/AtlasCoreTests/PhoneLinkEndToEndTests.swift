@@ -20,7 +20,7 @@ final class PhoneLinkEndToEndTests: XCTestCase {
     private var folder: URL!
     private var servers: [String: PhoneSocketServer] = [:]
     private let heard = Heard()
-    private var told: [(Set<String>, String)] = []
+    private var told: [(Set<String>, PhoneRelays)] = []
     /// Whether the told phones answer `relay_heard` (the app passes it on).
     private var answerRelay = true
 
@@ -116,7 +116,8 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         link.stop()
     }
 
-    func testAChangedRelayTellsConnectedPhonesAndRepairsTheOthers() async throws {
+    /// PH23: nobody pairs again because the relay changed.
+    func testAChangedRelayTellsConnectedPhonesAndStillFindsTheOthers() async throws {
         let link = controller(book: PhoneLinkBook())
         link.start()
         link.beginPairing(macName: "Test Mac")
@@ -126,46 +127,137 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         XCTAssertEqual(paired.lines, [#"LINE {"type":"paired"}"#], paired.text)
         _ = try await waitFor("paired") { link.justPaired }
         let phoneID = pairing.id
+        // What the phone does: dial the Mac through the relay it knows (no direct address).
+        func dial(_ relay: String, _ line: String) async throws -> PhoneRun {
+            let link = PhoneLinkPairing(id: phoneID, mac: "Test Mac", endpoint: pairing.endpoint, relay: relay, addrs: [], secret: Data(count: 32))
+            return try await phone(link.url.absoluteString, key: key, say: [line], lines: 1)
+        }
 
-        // Connected while the user chooses their own relay: told, it answers, and it's
-        // still allowed there.
+        // Connected while the user chooses their own relay: told, and it answers.
         link.connectedPhones = { [phoneID] }
-        link.setRelay(custom: tools.relays[1])
-        _ = try await waitFor("the new relay") { link.book.relay == self.tools.relays[1] && link.relayReached == true ? true : nil }
+        link.setRelays(custom: PhoneRelays(main: tools.relays[1]))
+        _ = try await waitFor("the new relay") { self.told.isEmpty ? nil : true }
+        XCTAssertEqual(link.relayStates[PhoneRelays.address(tools.relays[1])], true, "told once it was reached")
         XCTAssertEqual(told.map(\.0), [[phoneID]])
-        XCTAssertEqual(told.map(\.1), [tools.relays[1]])
-        XCTAssertNotEqual(link.book.phones.first?.needsPairing, true)
-        // What a told phone does: dial the Mac through the new relay (no direct address).
-        let moved = PhoneLinkPairing(id: phoneID, mac: "Test Mac", endpoint: pairing.endpoint, relay: tools.relays[1],
-                                     addrs: [], secret: Data(count: 32))
-        let there = try await phone(moved.url.absoluteString, key: key, say: [#"{"type":"moved"}"#], lines: 1)
+        XCTAssertEqual(told.map(\.1.main), [tools.relays[1]])
+        XCTAssertEqual(link.book.gatewayRelays, [tools.relays[1]], "the old relay isn't needed")
+        link.connectedPhones = { [] }
+        link.look(network: true)
+        _ = try await waitFor("the new relay alone") { link.relayStates == [self.tools.relays[1]: true] ? true : nil }
+        link.connectedPhones = { [phoneID] }
+        let there = try await dial(tools.relays[1], #"{"type":"moved"}"#)
         XCTAssertEqual(there.lines, [#"LINE {"type":"moved"}"#], there.text)
 
         // Connected but not answering (suspended, say) while it changes back to Noon's
-        // default: told, yet it must pair again (PH8's review).
+        // default: the Mac is still found at the relay the phone knows.
         answerRelay = false
-        link.setRelay(custom: nil)
-        _ = try await waitFor("the default relay") { link.book.relay == self.tools.relays[0] && !link.changingRelay ? true : nil }
-        XCTAssertEqual(told.map(\.1), [tools.relays[1], tools.relays[0]])
+        link.setRelays(custom: nil)
+        _ = try await waitFor("the default relay") {
+            self.told.count == 2 && link.relayStates.values.filter { $0 }.count == 2 ? true : nil
+        }
+        XCTAssertEqual(told.map(\.1.main), [tools.relays[1], tools.relays[0]])
         XCTAssertNil(link.book.customRelay)
-        XCTAssertEqual(link.book.phones.first?.needsPairing, true)
-        XCTAssertFalse(link.gatewayRunning, "nobody left to let in")
-        XCTAssertTrue(link.book.allowed.isEmpty)
-        let back = PhoneLinkPairing(id: phoneID, mac: "Test Mac", endpoint: pairing.endpoint, relay: tools.relays[0],
-                                    addrs: [], secret: Data(count: 32))
-        let refused = try await phone(back.url.absoluteString, key: key, say: [#"{"type":"stale"}"#], lines: 1)
-        XCTAssertNotEqual(refused.status, 0, refused.text)
-        XCTAssertFalse(heard.all.contains(#"{"type":"stale"}"#))
+        XCTAssertNil(link.book.phones.first?.needsPairing)
+        let back = try await dial(tools.relays[1], #"{"type":"late"}"#)
+        XCTAssertEqual(back.lines, [#"LINE {"type":"late"}"#], back.text)
 
-        // Pairing again with the same phone replaces its row.
+        // Told as it connects, it answers, and once it's gone the old relay is let go of.
+        let now = try XCTUnwrap(link.relaysToTell(phone: phoneID))
+        XCTAssertEqual(now.main, tools.relays[0])
+        link.phoneHeardRelays(phone: phoneID, now)
+        link.look(network: true)
+        XCTAssertEqual(link.relayStates.count, 2, "not under a connected phone")
+        link.connectedPhones = { [] }
+        link.look(network: true)
+        _ = try await waitFor("the default relay alone") { link.relayStates == [self.tools.relays[0]: true] ? true : nil }
+        let home = try await dial(tools.relays[0], #"{"type":"home"}"#)
+        XCTAssertEqual(home.lines, [#"LINE {"type":"home"}"#], home.text)
+
+        // PH21: through all of it the Mac listened at the same address.
         link.beginPairing(macName: "Test Mac")
         let second = try await waitFor("the second code") { link.pairing }
         XCTAssertEqual(second.relay, tools.relays[0])
-        let repaired = try await phone(second.url.absoluteString, key: key, pair: true, say: [#"{"type":"home"}"#], lines: 2)
-        XCTAssertEqual(repaired.lines, [#"LINE {"type":"paired"}"#, #"LINE {"type":"home"}"#], repaired.text)
-        _ = try await waitFor("paired again") { link.justPaired?.id == second.id ? true : nil }
-        XCTAssertEqual(link.book.phones.map(\.id), [second.id])
-        XCTAssertNotEqual(link.book.phones.first?.needsPairing, true)
+        XCTAssertEqual(second.addrs, pairing.addrs)
+        link.stop()
+    }
+
+    /// PH23's review: a relay mistyped while a phone is connected must not replace the one
+    /// that works, on the phone or on the Mac; put right, the phone follows.
+    func testAMistypedRelayLosesNoPhone() async throws {
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: Date(), confirmed: true, endpoint: String(repeating: "a", count: 64))
+        let link = controller(book: PhoneLinkBook(phones: [phone], relay: tools.relays[0]))
+        link.connectedPhones = { ["p1"] }
+        link.start()
+        _ = try await waitFor("the relay") { link.relayReached == true ? true : nil }
+        let typo = "https://127.0.0.1:9/"
+        link.setRelays(custom: PhoneRelays(main: typo))
+        _ = try await waitFor("the old relay kept") { link.relayStates == [typo: false, self.tools.relays[0]: true] ? true : nil }
+        XCTAssertEqual(told.count, 0)
+        XCTAssertNil(link.relaysToTell(phone: "p1"), "nor as it connects")
+        XCTAssertEqual(link.relayReached, false)
+        XCTAssertFalse(link.isLost(link.book.phones[0]))
+        link.setRelays(custom: PhoneRelays(main: tools.relays[1]))
+        _ = try await waitFor("the phone told") { self.told.isEmpty ? nil : true }
+        XCTAssertEqual(told.map(\.1.main), [tools.relays[1]])
+        XCTAssertEqual(link.book.gatewayRelays, [tools.relays[1]])
+        link.stop()
+    }
+
+    /// PH23's review: a relay saved in another spelling than iroh's read as unreachable, and
+    /// once tidied the gateway refused to start.
+    func testARelaySpelledAnotherWayWorks() async throws {
+        let odd = tools.relays[0].replacingOccurrences(of: "127.0.0.1", with: "127.1").replacingOccurrences(of: "https", with: "HTTPS")
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: Date(), confirmed: true, endpoint: String(repeating: "a", count: 64))
+        let link = controller(book: PhoneLinkBook(phones: [phone], relay: odd, customRelay: odd))
+        link.start()
+        _ = try await waitFor("the relay") { link.relayReached == true ? true : nil }
+        link.setRelays(custom: PhoneRelays(main: tools.relays[0]))
+        _ = try await waitFor("the tidied relay") { link.relayStates.count == 2 && link.relayStates.values.allSatisfy { $0 } ? true : nil }
+        XCTAssertNil(link.gatewayProblem)
+        link.stop()
+    }
+
+    /// PH23: a code carries two relays, and a phone that can use only the spare gets in.
+    func testAPhonePairsThroughTheSpareRelay() async throws {
+        let link = controller(book: PhoneLinkBook(), defaults: tools.relays)
+        link.beginPairing(macName: "Test Mac")
+        let pairing = try await waitFor("the code") { link.pairing }
+        XCTAssertEqual(Set([pairing.relay, pairing.spare]), Set(tools.relays.prefix(2)))
+        XCTAssertEqual(link.book.relays?.spare, pairing.spare)
+        let spareOnly = PhoneLinkPairing(id: pairing.id, mac: pairing.mac, endpoint: pairing.endpoint, relay: pairing.spare, addrs: [],
+                                         secret: Data(base64Encoded: pairing.secret)!)
+        _ = try await waitFor("both relays") { link.relayStates.values.filter { $0 }.count == 2 ? true : nil }
+        let key = folder.appendingPathComponent("phone.key").path
+        let paired = try await phone(spareOnly.url.absoluteString, key: key, pair: true, lines: 1)
+        XCTAssertEqual(paired.lines, [#"LINE {"type":"paired"}"#], paired.text)
+        link.stop()
+    }
+
+    /// PH23: a Mac whose only relay is gone finds others once that has lasted, and keeps the
+    /// old one for the phones that know no other.
+    func testADeadDefaultRelayIsReplaced() async throws {
+        let dead = "https://127.0.0.1:9/"
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: Date(), confirmed: true, endpoint: String(repeating: "a", count: 64))
+        let link = controller(book: PhoneLinkBook(phones: [phone], relay: dead), defaults: tools.relays)
+        link.start()
+        _ = try await waitFor("no relay") { link.relayReached == false ? true : nil }
+        let now = ContinuousClock.now
+        link.look(network: true, at: now)
+        XCTAssertFalse(link.changingRelay)
+        XCTAssertEqual(link.book.relays, PhoneRelays(main: dead), "it may come back")
+        // First a new gateway, which finds the relay no better. While that starts, nothing is
+        // known of the relays, and the wait goes on.
+        let later = now + PhoneLinkController.freshenAfter
+        link.look(network: true, at: later + .seconds(20))
+        _ = try await waitFor("a new gateway") { link.relayStates.isEmpty ? true : nil }
+        link.look(network: true, at: later + .seconds(30))
+        _ = try await waitFor("still no relay") { link.relayReached == false ? true : nil }
+        XCTAssertEqual(link.book.relays, PhoneRelays(main: dead))
+        link.look(network: true, at: later + .seconds(40))
+        _ = try await waitFor("other relays") { link.relayReached == true ? true : nil }
+        XCTAssertEqual(Set(try XCTUnwrap(link.book.relays).all), Set(tools.relays.prefix(2)))
+        XCTAssertEqual(link.book.gatewayRelays.last, dead)
+        XCTAssertNil(link.book.phones.first?.needsPairing)
         link.stop()
     }
 
@@ -188,18 +280,18 @@ final class PhoneLinkEndToEndTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func controller(book: PhoneLinkBook) -> PhoneLinkController {
+    private func controller(book: PhoneLinkBook, defaults: [String]? = nil) -> PhoneLinkController {
         let configuration = PhoneLinkController.Configuration(
-            dataDirectory: folder, executable: tools.gateway, defaultRelays: [tools.relays[0]], relayRoot: tools.root)
+            dataDirectory: folder, executable: tools.gateway, defaultRelays: defaults ?? [tools.relays[0]], relayRoot: tools.root)
         let link = PhoneLinkController(configuration: configuration, book: book)
         link.phonesChanged = { [weak self, weak link] in
             guard let self, let link else { return }
             self.serve(link.book.phones.map(\.id))
         }
-        link.tellRelay = { [weak self, weak link] phones, relay in
+        link.tellRelays = { [weak self, weak link] phones, relays in
             guard let self else { return }
-            self.told.append((phones, relay))
-            if self.answerRelay { for phone in phones { link?.phoneHeardRelay(phone: phone, url: relay) } }
+            self.told.append((phones, relays))
+            if self.answerRelay { for phone in phones { link?.phoneHeardRelays(phone: phone, relays) } }
         }
         serve(book.phones.map(\.id))
         return link

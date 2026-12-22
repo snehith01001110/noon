@@ -1667,10 +1667,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   it couldn't pair and that it's still paired with the first Mac, and is
   connected to it again. While it's trying, "Go Back to …" does the same
   (PH17).
-- [ ] Settings → iPhone → Reaching this Mac reads "Reachable from anywhere
-  through <relay>". With the Mac's Wi-Fi blocked from the internet (or the
-  relay set to an address that doesn't answer), it reads "Not reachable
-  from other networks: <relay> can't be reached" within a minute.
+- [ ] Settings → iPhone → Reaching this Mac reads "Reachable from anywhere"
+  and names two relays below (PH23; one paired before it: after ten minutes with
+  no phone connected). With the Mac's Wi-Fi blocked from the internet it reads
+  "Not reachable from other networks" within a minute.
 - [ ] Close a code's sheet without scanning, then scan the code: the phone is
   refused, and no phone is added.
 - [ ] On the Mac's Wi-Fi, the task list matches the Agents list and updates
@@ -1726,11 +1726,14 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 - [ ] An office, hotel or guest network (one that blocks most outgoing
   traffic but HTTPS, or a captive portal once signed in): the phone
   connects through the relay. Say which network and what it read.
-- [ ] Relay → Change… to your own relay with the phone connected: it follows
+- [ ] Change… to your own relay with the phone connected: it follows
   and stays paired. With a relay set up from `deploy/relay/` (its README),
-  enter `https://<name>/?token=<token>`: the Relay row shows only the name
-  and says the Mac is reachable; on cellular the phone connects through it. Change back with the phone closed: Settings says "pair it
-  again", and the phone can't connect until it does.
+  enter `https://<name>/?token=<token>`: the row shows only the name
+  and says the Mac is reachable; on cellular the phone connects through it. Change
+  back with the phone closed, then open it: it connects without pairing again (PH23).
+- [ ] Change… to a relay that doesn't exist, with the phone connected: Settings reads
+  "Reachable through the old relay" and the phone goes on working, on cellular too. Put
+  the address right: the phone follows (PH23).
 - [ ] Quit Noon on the Mac with the phone connected: within a few seconds
   the phone says "Noon was closed on <Mac> at <time>", and keeps saying it
   while it retries. Reopen Noon: it reconnects.

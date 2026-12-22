@@ -3,8 +3,8 @@ import NoonLinkFFI
 import Security
 
 // PH9: the phone's connection to the Mac, over NoonLink (noon-phone/link, iroh): dialled
-// by the Mac's endpoint ID, directly when the phone can reach it, else through the Mac's
-// one relay; end to end encrypted either way. NoonLink's calls block, so each link has a
+// by the Mac's endpoint ID, directly when the phone can reach it, else through one of the
+// Mac's relays; end to end encrypted either way. NoonLink's calls block, so each link has a
 // thread that reads and a queue that writes; neither is the main thread.
 
 public enum NoonLinkError: Error, LocalizedError, Equatable {
@@ -64,6 +64,8 @@ public final class NoonLink: @unchecked Sendable {
     /// reader waits, so a fast Mac can't fill the phone's memory.
     private var untaken = 0
     private static let untakenLimit = 256 << 10
+    /// How long the main relay's dial has the Mac to itself (PH23).
+    static let mainFirst: Duration = .milliseconds(2500)
 
     private init(endpoint: OpaquePointer, connection: OpaquePointer) {
         self.endpoint = endpoint; self.connection = connection
@@ -82,6 +84,70 @@ public final class NoonLink: @unchecked Sendable {
         var bytes = [UInt8](repeating: 0, count: 32)
         precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
         return Data(bytes)
+    }
+
+    /// What a link says as it runs: each chunk the Mac sends, then why it ended, once.
+    public enum Event: Sendable { case data(Data), closed(Error?) }
+
+    /// PH23: dials the Mac through its main relay (and directly), and through its spare
+    /// when that takes over 2.5 s or fails; the first to get through is the link. Each dial
+    /// names one relay: one that named both sometimes failed with either of them down. Only
+    /// the main one tries the addresses, or two connections would share them. Throws once
+    /// the Mac turned the phone away, or both failed; cancelled, it gives up at once.
+    public static func connect(key: Data, mac: String, relays: PhoneRelays?, addrs: [String], relayRoot: Data? = nil,
+                               timeout: Duration = .seconds(15), relayOnly: Bool = false) async throws -> (NoonLink, AsyncStream<Event>) {
+        let main = Self.dial(key, mac, relays?.main, addrs, relayRoot, timeout, relayOnly)
+        guard let spare = relays?.spare else { return try await main() }
+        let other = Self.dial(key, mac, spare, [], relayRoot, timeout, relayOnly)
+        let (results, sink) = AsyncStream<Result<(NoonLink, AsyncStream<Event>), Error>>.makeStream()
+        // Cancelled, the stream takes no more: a dial that got through just then is let go of.
+        let offer = { @Sendable (result: Result<(NoonLink, AsyncStream<Event>), Error>) in
+            if case .terminated = sink.yield(result), case let .success((link, _)) = result { link.close() }
+        }
+        let mainFailed = AsyncStream<Void>.makeStream()
+        let dials = [
+            Task {
+                do { offer(.success(try await main())) } catch { mainFailed.continuation.finish(); offer(.failure(error)) }
+            },
+            Task {
+                // 2.5 s, or less when the main one fails sooner.
+                let head = Task { try? await Task.sleep(for: mainFirst); mainFailed.continuation.finish() }
+                for await _ in mainFailed.stream {}
+                head.cancel()
+                do { try Task.checkCancellation(); offer(.success(try await other())) } catch { offer(.failure(error)) }
+            },
+        ]
+        // Whichever comes second is let go of, whenever that is.
+        defer {
+            for dial in dials { dial.cancel() }
+            Task { for await result in results { if case let .success((link, _)) = result { link.close() } } }
+            Task { for dial in dials { await dial.value }; sink.finish() }
+        }
+        return try await withTaskCancellationHandler {
+            var failure: Error?
+            for await result in results.prefix(2) {
+                switch result {
+                case let .success(link): return link
+                case let .failure(error):
+                    if case .refused? = error as? NoonLinkError { throw error }
+                    // A relay that answered says more of the Mac than one that didn't.
+                    if case .relayUnreachable? = error as? NoonLinkError, failure != nil { continue }
+                    failure = error
+                }
+            }
+            throw failure ?? CancellationError()
+        } onCancel: { for dial in dials { dial.cancel() } }
+    }
+
+    private static func dial(_ key: Data, _ mac: String, _ relay: String?, _ addrs: [String], _ relayRoot: Data?, _ timeout: Duration,
+                             _ relayOnly: Bool) -> @Sendable () async throws -> (NoonLink, AsyncStream<Event>) {
+        {
+            let (events, sink) = AsyncStream<Event>.makeStream()
+            let link = try await connect(key: key, mac: mac, relay: relay, addrs: addrs, relayRoot: relayRoot, timeout: timeout,
+                                         relayOnly: relayOnly, onData: { sink.yield(.data($0)) },
+                                         onClose: { sink.yield(.closed($0)); sink.finish() })
+            return (link, events)
+        }
     }
 
     /// Dials the Mac and starts reading: `onData` for each chunk the Mac sends, then
@@ -198,6 +264,14 @@ public final class NoonLink: @unchecked Sendable {
     /// meanwhile.
     public var route: Route {
         lock.withLock { closing ? .unknown : Route(rawValue: noon_link_route(connection)) ?? .unknown }
+    }
+
+    /// It runs through a relay that this phone has lost: the Mac can't be heard until iroh
+    /// finds the relay again or the phone dials anew (PH23).
+    public var relayLost: Bool {
+        lock.withLock {
+            !closing && noon_link_route(connection) == Route.relay.rawValue && noon_link_relay_connected(endpoint, 0) == 0
+        }
     }
 
     /// Ends the connection (once), then frees it when the reader and the writes are done.

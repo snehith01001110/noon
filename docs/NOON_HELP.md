@@ -587,16 +587,19 @@ or turning on, on either device.
   already paired, a pairing link asks before it replaces that pairing.
 - **How it connects:** both the Mac (while a phone is paired and Noon is
   open) and the phone (while the app is open, connected or trying to) stay
-  connected to a relay, which is how they find each other. The traffic then goes directly
+  connected to a relay, which is how they find each other (the Mac to two, so that one
+  may fail). The traffic then goes directly
   when the phone can reach the Mac (the same Wi-Fi, for example), otherwise
   through the relay, which passes encrypted traffic it can't read.
-  Settings → iPhone → Reaching this Mac shows the relay and whether your
-  iPhone can reach this Mac from anywhere ("Reachable from anywhere through
-  …"), or only on this Mac's network because the relay can't be reached.
+  Settings → iPhone → Reaching this Mac shows the relays and whether your
+  iPhone can reach this Mac from anywhere, or only on this Mac's network
+  because no relay can be reached.
   **Change…** takes your own relay (`deploy/relay/` in Noon's source
   has what you need to run one; add `?token=…` to its address if it asks
-  for a token) or goes back to Noon's default; phones connected at that
-  moment follow, and any other paired phone must pair again.
+  for a token), and a spare if you have one, or goes back to Noon's default.
+  Each phone follows the next time it connects, once your Mac has reached the new
+  relay; keep the old one running until they all have. Until then your Mac stays
+  connected to it too.
 - **Keeping the Mac reachable:** a sleeping Mac can't answer. **Keep this
   Mac awake while it's plugged in** (on unless you turn it off, in Reaching
   this Mac) stops a Mac on power from sleeping when left alone while an
@@ -996,10 +999,11 @@ and what it says when a map is partial.
 - **Noon for iPhone:** a paired phone reads your task list and the terminals
   you open on it, and types to their agents. The Mac (while a phone is
   paired and Noon is open) and the phone (while the app is open, connected
-  or trying to) both stay connected to a relay (Settings → iPhone → Relay:
-  your own, or Noon's default, for now n0's public relays), even when their
-  traffic goes directly; choosing the default relay (at pairing, or with
-  Change…) also contacts each of n0's relays once to find the nearest. The connection is encrypted end to
+  or trying to) both stay connected to a relay, the Mac to a spare one too
+  (Settings → iPhone: your own, or Noon's default, for now two of n0's public
+  relays), even when their traffic goes directly; choosing the default relays (at
+  pairing, with Change…, or by itself when one has been out of reach for ten
+  minutes) also contacts each of n0's relays once to find the nearest. The connection is encrypted end to
   end, so a relay passes traffic it can't read, but it sees both devices'
   IP addresses, their device keys (which stay the same, so it can tell
   later connections are theirs) and when they connect. While a phone is

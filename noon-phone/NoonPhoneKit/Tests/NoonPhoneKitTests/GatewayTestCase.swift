@@ -58,7 +58,7 @@ import XCTest
     }
 
     func startGateway(relay: String) async throws -> TestGateway {
-        let gateway = try TestGateway(executable: gatewayPath, data: folder, relay: relay,
+        let gateway = try TestGateway(executable: gatewayPath, data: folder, relays: [relay],
                                       root: folder.appendingPathComponent("relay-root.der").path)
         try await eventually(seconds: 20) { gateway.ready != nil }
         return gateway
@@ -127,9 +127,9 @@ final class TestGateway: @unchecked Sendable {
     private var buffer = Data()
     private var events: [[String: Any]] = []
 
-    init(executable: String, data: URL, relay: String, root: String) throws {
+    init(executable: String, data: URL, relays: [String], root: String) throws {
         process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["--data", data.path, "--relay", relay, "--relay-root", root]
+        process.arguments = ["--data", data.path] + relays.flatMap { ["--relay", $0] } + ["--relay-root", root]
         process.standardInput = input
         process.standardOutput = output
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -166,6 +166,14 @@ final class TestGateway: @unchecked Sendable {
         lock.withLock { events.last { $0["type"] as? String == "ready" }?["online"] as? Bool }
     }
 
+    /// The same of one of its relays (PH23).
+    func online(_ relay: String) -> Bool {
+        lock.withLock {
+            (events.last { $0["type"] as? String == "ready" }?["relays"] as? [[String: Any]])?
+                .contains { $0["url"] as? String == relay && $0["online"] as? Bool == true } ?? false
+        }
+    }
+
     var pid: Int32 { process.processIdentifier }
     var isRunning: Bool { process.isRunning }
 
@@ -197,10 +205,10 @@ final class StandInMac: @unchecked Sendable {
     var got: [Int] { lock.withLock { gotStore } }
     private var resizedStore: [String] = []
     var resized: [String] { lock.withLock { resizedStore } }
-    private var relaysHeardStore: [String] = []
+    private var relaysHeardStore: [PhoneRelays] = []
     var opened: [(id: String, cols: Int, take: Bool)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
-    var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
+    var relaysHeard: [PhoneRelays] { lock.withLock { relaysHeardStore } }
     private var pushesStore: [PhonePushRegistration] = []
     /// PN1: what each `push` asked for.
     var pushes: [PhonePushRegistration] { lock.withLock { pushesStore } }
@@ -264,8 +272,6 @@ final class StandInMac: @unchecked Sendable {
         for connection in all { connection.send(message.encoded()) }
     }
 
-    func tellRelay(_ url: String) { say(.relay(url: url)) }
-
     func tellSize(_ id: String, _ columns: Int, _ rows: Int, yours: Bool) {
         say(.size(id: id, cols: columns, rows: rows, yours: yours))
     }
@@ -320,8 +326,8 @@ final class StandInMac: @unchecked Sendable {
         case let .push(wanted):
             let answers = lock.withLock { () -> Bool in pushesStore.append(wanted); return answersPushStore }
             if answers { connection.send(PhoneMessage.pushHeard.encoded()) }
-        case let .relayHeard(url):
-            lock.withLock { relaysHeardStore.append(url) }
+        case let .relayHeard(relays):
+            lock.withLock { relaysHeardStore.append(relays) }
         default: break
         }
     }

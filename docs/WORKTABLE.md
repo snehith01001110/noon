@@ -92,6 +92,25 @@ below pass. No readiness percentage or date.
 - **The phone reliability sprint is under way**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
   word, December 22: "execute this sprint"). On `main`:
+  - **PH23, two relays, so that one may fail** (`20d4d9b2`, repairs `fdfc79c0`,
+    `0c3fc771`, `b94def86`): the Mac stays connected to a main relay and a spare,
+    the code names both, and the phone tries the second when the first doesn't
+    answer: back 10 s after either stops (bar 20 s). A changed relay is told to a
+    phone once the Mac reached it, and the old one is kept until the phone has
+    answered, so a mistyped address or a phone that was away costs no pairing.
+    A Mac paired before gets its spare by itself. Until you choose, both are n0's.
+    Rules: PHONE.md, "The relays".
+    - Checks exit 0: noon-link's cargo test, clippy and fmt, Core `--filter
+      Phone`, `test_phone_link.sh`, `--interruptions`, `test_phone_versions.sh`,
+      `test_relay_kit.sh`, `build_phone_app.sh`, renders; on the merged tree
+      Core `--filter Phone`, `test_store_idle.sh`, `verify.sh static`, a private
+      Debug build (`build/PH23/`).
+    - One fresh review: three majors (a relay spelled another way read as
+      unreachable, then stopped the gateway; a mistyped relay, or a lost answer,
+      stranded phones; your own relay chosen before pairing shown as the default),
+      then one in the repair (a dead spare hid that the old relay was needed),
+      repaired and confirmed. Not checked: a real iPhone, a relay of your own with a
+      spare. Opus 5.6 (untagged).
   - **PH19–PH22, slow networks, changing ones, a Mac that looks after its side,
     every iPhone and iPad** (`e66c3ad7`…`4ad25395`). Rules: PHONE.md.
     - PH19: the Mac sends no more than the phone keeps up with, so a key shows
@@ -434,78 +453,6 @@ below pass. No readiness percentage or date.
   - One fresh review: one major (ARCHITECTURE.md described the SSH path),
     repaired and confirmed; a route read racing close() guarded.
   - Not checked: a real iPhone. Opus 5.5 (untagged).
-
-- **Noon for iPhone from anywhere: PH8 passed** (December 18; `8d6de29d`,
-  repairs `3bd6761e`, `af4b3abd`): the Mac pairs over iroh. Settings →
-  iPhone needs no Remote Login. Pair iPhone… settles the relay (yours, the
-  pinned one while a phone depends on it, else the nearest default measured
-  by the gateway's `--pick-relay`), starts the gateway and shows a version 3
-  code (endpoint, relay, addresses, a one-time secret, no key). A Relay row
-  with Change… shows whether the Mac reaches it; a change keeps only the
-  phones that confirm it (`relay_heard`), the rest pair again. Core's
-  `PhoneLinkController` and `PhoneLinkBook` hold this; PhoneBridge serves
-  the sockets.
-  - Checks exit 0: `scripts/test_phone_link.sh` (new, in `verify.sh fast`:
-    the real gateway, two local relays and a phone stand-in; pair, reconnect,
-    spent code, restart, relay change, removal); cargo test (16 gateway),
-    clippy, fmt; swift test `--filter Phone` (60, 8 skipped); NoonPhoneKit;
-    the iPhone simulator build; `verify.sh static`; notices; a private Debug
-    build; renders `settings-iphone`, `iphone-relay`, `iphone-preparing`,
-    `iphone-pair`, `iphone-paired` (`build/PH8/`).
-  - One fresh review: four majors, each repaired and confirmed:
-    - a relay change could stop halfway (choice saved, relay not pinned);
-    - a code could carry no relay, and "can't be reached" never cleared;
-    - a phone told of a new relay but suspended was stranded;
-    - words false until PH9 (one advised removing a working phone).
-    Smaller points: two taken, the rest in FOLLOW_UPS.md.
-  - Opus 5.5 (untagged).
-
-- **Noon for iPhone from anywhere: PH7 passed** (December 18; `844aca22`,
-  repairs `a49972d1`, `af2a7890`, `cafd67e4`): `noon-phone-gateway`, the
-  Mac's side over iroh, is built and embedded beside `atlas-runtime`
-  (signed, hardened runtime), and Core's `PhoneGateway` runs it. Nothing
-  the user sees changes until PhoneBridge adopts it (PH8). Its protocol is
-  in PHONE.md, "The gateway".
-  - It holds the Mac's key (0600, written whole and linked into place), lets
-    in only the allowed phones or one with an open pairing's secret (spent
-    once, 15 minutes at most, on a clock that counts sleep), and joins each
-    to its phone's socket. It exits when Noon does, SIGKILL included.
-  - Checks exit 0: cargo test, debug and release (4 unit, 5 FFI, 14 gateway
-    tests against the real binary and a local relay), clippy, fmt; swift
-    test `--filter Phone` (39, 5 SSH skipped), `generate-notices --check`,
-    `verify.sh static`, a private Debug build (`build/PH7/`). The release
-    gateway is 6.8 MB.
-  - One fresh review: four majors, each repaired and confirmed:
-    - the app's last words before closing were lost 3 times in 10;
-    - a used pairing came back after a gateway restart;
-    - strangers could take the gateway from 23 MB to 316 MB while a
-      pairing was open (now 24 MB);
-    - the gateway's 247 crates had no license notices (293 components
-      added to THIRD_PARTY_NOTICES.md).
-    Its four smaller points were taken and confirmed.
-  - Opus 5.5 (untagged).
-
-- **Noon for iPhone from anywhere: PH6 passed** (the user's request,
-  December 18: no Tailscale, nothing else to install;
-  [PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md); `b05ee0d0`, repairs
-  `278a9423`, `54ca4ab9`). `noon-phone/link` is a crate over iroh 1.7.0
-  with a blocking C API for the phone.
-  - Bars: a cold connect through a relay takes 8–17 ms locally and
-    223–238 ms through n0's relay; the relay adds under 0.1 ms an echo; the
-    iOS app grows 9.1 MB and the gateway is 5.3 MB. An iOS simulator
-    process dialled a Mac process by key (`scripts/ios_probe.sh`).
-  - Findings:
-    - the Mac pins exactly one relay (iroh otherwise moves its home relay
-      on its own);
-    - the nearest relay matters (an echo took 54 ms through US West, 336 ms
-      through Europe);
-    - `strip = true` breaks proc macros when cross-building.
-  - Checks exit 0: 5 FFI tests (debug and release), clippy, fmt,
-    `verify.sh static`; `verify.sh fast` now runs the crate's tests.
-  - One fresh review: two majors (the moving home relay; the probe's
-    cleanup), then one in the repair's doc (a pairing re-pinning the
-    relay), each repaired and confirmed.
-  - Opus 5.5 (untagged). Evidence: `build/PH6/`.
 
 - **Published: Noon 0.6.0 / build 11 / RC26** (December 21, frozen
   `a18ac579`; the user's word: "ok new release please", 0.6.0 build 11,
@@ -1020,8 +967,9 @@ launching it).
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
    findings, the main ones reproduced; `build/PhoneReview/`), then "execute
-   this sprint" (December 22). PH16–PH22 are done; PH23 (two relays) is in
-   review, PH24 (the proof) is being built.
+   this sprint" (December 22). PH16–PH23 are done; PH24 (the proof: ten
+   phones, an hour on a bad network; Copy Connection Details) is built, in its
+   checks and review.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -1147,13 +1095,14 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
 - **The phone reliability sprint**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)):
-  - **One answer:** the default relay for everyone (recommended: Noon's own,
-    with n0's as the spare).
+  - **One answer:** the default relays for everyone (recommended: Noon's own,
+    with n0's as the spare). It's one line in `PhoneBridge.defaultRelays`; a Mac
+    already paired keeps the relays it has while two of them work.
   - **The pairing code as a web link (PH22)** needs the app's public link
     (TestFlight or the App Store), a page at thenoonlight.com/pair and your yes to
     push it; until then the Mac shows `noon://` codes.
   - **Acceptance** from Play and a phone app built from `main`: the checklist's
-    PH18–PH22 rows under "Noon for iPhone". Best before outside testers: these in
+    PH18–PH23 rows under "Noon for iPhone". Best before outside testers: these in
     both apps.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
@@ -1599,6 +1548,10 @@ In the order that unblocks the most:
   1 MB; an agent that reprints more than the phone takes is asked three times at
   most. A link that dies with no word from iOS and nothing typed is noticed after
   25 s.
+- **Two relays (PH23, December 22):** a relay takes one token, so a phone that is away when
+  you change your relay's token must connect once on the Mac's network or through the
+  spare; the gateway keeps four relays at most, so a phone away through several changes can
+  have to pair again (Settings says so); a phone app from before PH23 uses the main relay only.
 - **Scrolling on the iPhone (December 21):** the phone knows an agent scrolls
   itself from codes it prints when it starts; if a long task's history was
   trimmed past them and the agent doesn't print them again when resized, a

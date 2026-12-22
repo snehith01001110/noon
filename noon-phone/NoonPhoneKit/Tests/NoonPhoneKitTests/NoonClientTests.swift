@@ -138,9 +138,10 @@ import XCTest
         client.setActive(true)
         try await eventually(seconds: 15) { client.status == .connected }
 
-        mac.tellRelay(relays[1])
-        try await eventually { client.pairing?.relay == self.relays[1] && self.mac.relaysHeard == [self.relays[1]] }
-        XCTAssertEqual(store.load()?.relay, relays[1], "kept before answering")
+        let new = PhoneRelays(main: relays[1])
+        mac.say(.relay(new))
+        try await eventually { client.pairing?.relays == new && self.mac.relaysHeard == [new] }
+        XCTAssertEqual(store.load()?.relays, new, "kept before answering")
 
         // The Mac's gateway moves to the new relay; the phone finds it there.
         let endpoint = try XCTUnwrap(gateway.paired.first?["endpoint"] as? String)
@@ -222,7 +223,7 @@ import XCTest
         let otherMac = StandInMac(path: PhoneSocketServer.path(folder: other.path, phoneID: "kit456"))
         try otherMac.start()
         defer { otherMac.stop() }
-        let otherGateway = try TestGateway(executable: gatewayPath, data: other, relay: relays[0],
+        let otherGateway = try TestGateway(executable: gatewayPath, data: other, relays: [relays[0]],
                                            root: folder.appendingPathComponent("relay-root.der").path)
         defer { otherGateway.stop() }
         try await eventually(seconds: 20) { otherGateway.ready != nil }
@@ -391,7 +392,7 @@ import XCTest
         client.pair(link())
         XCTAssertEqual(store.load()?.link, link())
         XCTAssertEqual(store.load()?.paired, false)
-        XCTAssertEqual(store.load()?.relay, "https://relay.example/")
+        XCTAssertEqual(store.load()?.relays, PhoneRelays(main: "https://relay.example/"))
         XCTAssertEqual(client.macName, "Stand-in")
         let key = store.phoneKey()
         client.unpair()

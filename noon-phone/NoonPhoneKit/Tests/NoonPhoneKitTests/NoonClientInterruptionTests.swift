@@ -64,6 +64,53 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PH23: either of the Mac's two relays goes while a phone that can only use them has a
+    /// terminal open: it's back through the other within 20 s, on the same screen.
+    func testEitherRelayMayGo() async throws {
+        gateway.stop()
+        gateway = try await startGateway(relays: relays.urls)
+        for (round, main) in [0, 1].enumerated() {
+            let spare = 1 - main
+            let client = makeClient(relayOnly: true)
+            var code = try openPairing(addrs: [])
+            code = PhoneLinkPairing(id: code.id, mac: code.mac, endpoint: code.endpoint, relay: relays.urls[main], spare: relays.urls[spare],
+                                    addrs: [], secret: Data(base64Encoded: code.secret)!)
+            client.pair(code)
+            client.setActive(true)
+            try await eventually(seconds: 20) { client.status == .connected }
+            let screen = Screen()
+            client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+            try await eventually { client.openTerminal?.state == .live }
+            let hellos = mac.hellos
+
+            // The one it uses goes.
+            try await relays.stop(main)
+            let start = ContinuousClock.now
+            try await eventually(seconds: 20) { self.mac.hellos > hellos && client.openTerminal?.state == .live }
+            print("PH23 round \(round): back in \(start.duration(to: .now))")
+            XCTAssertTrue(client.sendInput("t1", Data("spare\r".utf8)))
+            try await eventually { screen.text.contains("spare\r") }
+
+            // Opened anew with its main relay gone: 2.5 s more.
+            client.setActive(false); client.setActive(true)
+            try await eventually(seconds: 8) { client.status == .connected }
+
+            // Back on the main one, and then the spare goes: nothing to notice.
+            try await relays.start(main)
+            try await eventually(seconds: 60) { self.gateway.online(self.relays.urls[main]) }
+            client.setActive(false); client.setActive(true)
+            try await eventually(seconds: 8) { client.status == .connected }
+            let settled = mac.hellos
+            try await relays.stop(spare)
+            try await Task.sleep(for: .seconds(12))
+            XCTAssertEqual(client.status, .connected)
+            XCTAssertEqual(mac.hellos, settled, "the same connection")
+            client.setActive(false)
+            try await relays.start(spare)
+            try await eventually(seconds: 60) { self.gateway.online(self.relays.urls[spare]) }
+        }
+    }
+
     /// The Mac's gateway restarts (Noon restarted it): the phone comes back with its key
     /// alone, and the open terminal goes on where it was.
     func testAGatewayRestartIsRiddenOut() async throws {
@@ -157,8 +204,8 @@ import XCTest
         client.closeTerminal("t1")
     }
 
-    private func startGateway() async throws -> TestGateway {
-        let gateway = try TestGateway(executable: gatewayPath, data: folder, relay: relays.urls[0],
+    private func startGateway(relays urls: [String]? = nil) async throws -> TestGateway {
+        let gateway = try TestGateway(executable: gatewayPath, data: folder, relays: urls ?? [relays.urls[0]],
                                       root: folder.appendingPathComponent("relay-root.der").path)
         try await eventually(seconds: 20) { gateway.ready != nil }
         return gateway
@@ -185,7 +232,7 @@ import XCTest
     }
 }
 
-/// noon-link's `local_relay` with one relay, driven on its standard input: `stop` and
+/// noon-link's `local_relay` with two relays, driven on its standard input: `stop` and
 /// `start` take it down and bring it back on the same port with the same certificate.
 final class LocalRelays: @unchecked Sendable {
     private let process = Process()
@@ -200,7 +247,7 @@ final class LocalRelays: @unchecked Sendable {
     static func start(executable: String, root: URL) async throws -> LocalRelays {
         let relays = LocalRelays()
         relays.process.executableURL = URL(fileURLWithPath: executable)
-        relays.process.arguments = [root.path, "1"]
+        relays.process.arguments = [root.path, "2"]
         relays.process.standardInput = relays.input
         relays.process.standardOutput = relays.output
         relays.output.fileHandleForReading.readabilityHandler = { [weak relays] handle in
