@@ -133,7 +133,8 @@ fn status_tells_every_goal_it_has_room_for() {
         behind: None,
     };
     let shared = no_shared();
-    let status = |goals: &[usize], full| text::status(&own, &others(goals), &shared, &[], full, 0);
+    let status =
+        |goals: &[usize], full| text::status(&own, &others(goals), &shared, None, &[], full, 0);
     let few = status(&[120, 120, 120], false);
     assert_eq!(few.matches(", asked “").count(), 3, "{few}");
     assert!(!few.contains("didn't fit"), "{few}");
@@ -164,7 +165,8 @@ fn status_loses_nothing_to_a_goal() {
         conflicts_with: vec![],
     });
     let merged = ["Merged into main since your copy was made: “Task z”.".to_owned()];
-    let status = |goals: &[usize]| text::status(&own, &others(goals), &shared, &merged, false, 0);
+    let status =
+        |goals: &[usize]| text::status(&own, &others(goals), &shared, None, &merged, false, 0);
     for tasks in 5..9 {
         let plain = status(&vec![0; tasks]);
         assert!(plain.contains("Merge order") && plain.contains("“Task z”"));
@@ -176,6 +178,36 @@ fn status_loses_nothing_to_a_goal() {
             assert!(!text.contains("more; ask"), "{text}");
             for kept in ["Merge order", "“Task z”", "- “Task 4”"] {
                 assert!(text.contains(kept), "{kept}: {text}");
+            }
+        }
+    }
+}
+
+/// MG11, review: many tasks and shared files never cut the computer's load.
+#[test]
+fn status_always_says_the_load() {
+    let own = super::facts::Own {
+        files: Default::default(),
+        systems: vec![],
+        as_of: 0,
+        behind: None,
+    };
+    let load = crate::machine_load::Load {
+        load: 171.0,
+        cores: 128,
+    };
+    let load = load.told().or(Some("This computer is overloaded.".into()));
+    let merged = ["Merged into main since your copy was made: “Task z”.".to_owned()];
+    for goal in [0, 60, 120] {
+        for tasks in 1..=40 {
+            let (others, shared) = (others(&vec![goal; tasks]), no_shared());
+            for full in [false, true] {
+                let text = text::status(&own, &others, &shared, load.as_deref(), &merged, full, 0);
+                assert!(text.contains("overloaded"), "{tasks}: {text}");
+                assert!(
+                    text.chars().count() <= if full { 6_000 } else { 1_200 },
+                    "{text}"
+                );
             }
         }
     }

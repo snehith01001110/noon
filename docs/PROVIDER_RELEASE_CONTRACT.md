@@ -447,6 +447,9 @@ runs (one the same command writes is).
   copy, naming at most 8 tasks in all (the rest counted); a copy whose
   facts can't be read is said on its own line, the rest of the answer
   unchanged.
+  On an overloaded computer (MG11) it says so, whatever else is cut: "This
+  computer is overloaded: load 47 on 18 cores; tests with time limits may
+  fail."
 Real agents (XP11, `test_real_agents.py test_task_across_two_projects`,
 November 13): Claude Code 2.1.325 and Codex 0.169.0 each edited only the
 task's workspace and its copy, also when the instruction named the

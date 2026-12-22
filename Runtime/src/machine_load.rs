@@ -37,12 +37,10 @@ impl Load {
         }
         let mut averages = [0f64; 1];
         let read = unsafe { libc::getloadavg(averages.as_mut_ptr(), 1) };
-        // Every core, whatever a container lets this process use: the load is of them all.
-        let cores = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
         let load = averages[0];
-        (read == 1 && cores > 0 && load.is_finite()).then_some(Load {
+        (read == 1 && load.is_finite()).then_some(Load {
             load,
-            cores: cores as usize,
+            cores: cores()?,
         })
     }
 
@@ -59,6 +57,32 @@ impl Load {
             )
         })
     }
+}
+
+/// The computer's cores, however few of them this process may use: the load is of them all.
+/// (On Linux musl's sysconf counts only the ones it may use.)
+fn cores() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if let Some(n) = std::fs::read_to_string("/sys/devices/system/cpu/online")
+        .ok()
+        .and_then(|list| listed(&list))
+    {
+        return Some(n);
+    }
+    let n = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
+    usize::try_from(n).ok().filter(|n| *n > 0)
+}
+
+/// How many a kernel's list names: "0-3,8" is five.
+#[cfg(any(target_os = "linux", test))]
+fn listed(list: &str) -> Option<usize> {
+    let mut n = 0;
+    for part in list.trim().split(',') {
+        let (first, last) = part.split_once('-').unwrap_or((part, part));
+        let (first, last): (usize, usize) = (first.parse().ok()?, last.parse().ok()?);
+        n += last.checked_sub(first)?.checked_add(1)?;
+    }
+    Some(n)
 }
 
 /// The runtime's own look, for the snapshot.
@@ -108,6 +132,16 @@ mod tests {
 
     fn at(load: f64) -> Option<Load> {
         Some(Load { load, cores: 18 })
+    }
+
+    #[test]
+    fn the_kernels_list_of_cores_is_counted() {
+        assert_eq!(listed("0-127\n"), Some(128));
+        assert_eq!(listed("0-3,8,10-11"), Some(7));
+        assert_eq!(listed("0"), Some(1));
+        for bad in ["", "a-b", "3-1", "0-18446744073709551615"] {
+            assert_eq!(listed(bad), None, "{bad}");
+        }
     }
 
     #[test]

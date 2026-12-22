@@ -551,7 +551,7 @@ without hooks can report process exits, but not response completion or input.
 ## Terminals
 
 - **Load 47 on 18 cores** at the right end of the status bar: this Mac (or the named
-  host) has had more than twice the work its cores can do for a minute, so builds take
+  host) has had a load of more than twice its cores for a minute, so builds take
   longer and tests with time limits may fail. Noon only says so, to you and to agents
   that ask `noon_status`; it pauses nothing.
 - **View → Terminal (⌃`)**, or **Terminal** in the status bar at the window's

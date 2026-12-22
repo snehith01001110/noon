@@ -48,7 +48,7 @@ import Foundation
             integrations += snapshot.integrations; integrated += snapshot.integrated ?? []
             waiting += snapshot.waiting ?? []
             messages += snapshot.messages ?? [] // both tasks run on one computer
-            if let load = snapshot.machineLoad {
+            if connection.ready, let load = snapshot.machineLoad { // a lost host's says nothing
                 loads.append(ComputerLoad(host: connection.endpoint.hostID.map { hostAliases[$0] ?? $0 }, load: load))
             }
         }

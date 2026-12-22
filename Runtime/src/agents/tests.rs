@@ -1681,7 +1681,7 @@ fn a_long_status_is_cut_and_says_how_to_ask_for_more() {
         as_of: now,
         behind: None,
     };
-    let concise = text::status(&own, &others, &shared, &[], false, now);
+    let concise = text::status(&own, &others, &shared, None, &[], false, now);
     assert!(
         concise.chars().count() <= text::STATUS_CONCISE,
         "{}",
@@ -1692,7 +1692,7 @@ fn a_long_status_is_cut_and_says_how_to_ask_for_more() {
         "{concise}"
     );
     assert!(concise.ends_with("As of just now."));
-    let full = text::status(&own, &others, &shared, &[], true, now);
+    let full = text::status(&own, &others, &shared, None, &[], true, now);
     assert!(full.chars().count() <= text::STATUS_FULL);
     assert!(full.chars().count() > concise.chars().count());
 }

@@ -382,8 +382,8 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             // each one line.
             let load = crate::machine_load::Load::read().and_then(|l| l.told());
             let merged = text::merged_status(&facts.merges(&Default::default())?, now);
-            let after: Vec<String> = load.into_iter().chain(merged).collect();
-            let mut answer = text::status(&own, &others, &shared, &after, full, now);
+            let mut answer =
+                text::status(&own, &others, &shared, load.as_deref(), &merged, full, now);
             // XP10: then each copy's project, briefly (its other tasks), naming
             // at most 8 tasks in all; past that, a count.
             let mut named = others
