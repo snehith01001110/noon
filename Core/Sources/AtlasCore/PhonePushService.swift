@@ -193,6 +193,8 @@ public struct PhonePushClient: PhonePushSending {
         switch outcome {
         case .sent:
             problem = nil
+            // Unless the phone shows another card by now.
+            if let card = phones[id]?.registration.card, card != request.to { break }
             phones[id]?.plan.succeeded(request.kind)
         case .gone:
             // That token only; the phone gives new ones when its app next connects.

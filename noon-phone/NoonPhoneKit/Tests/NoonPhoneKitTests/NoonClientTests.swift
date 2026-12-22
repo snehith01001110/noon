@@ -102,6 +102,7 @@ import XCTest
         wanted.start = String(repeating: "cd", count: 80)
         client.setPush(wanted); client.setPush(wanted)
         try await eventually { self.mac.pushes.count == 2 && self.mac.pushes.last == wanted }
+        try await eventually { client.pushAnswered }
         XCTAssertFalse(client.pushUnanswered)
 
         let screen = Screen()
@@ -125,6 +126,7 @@ import XCTest
         client.onPairingEnded = { ended += 1 }
         client.unpair()
         XCTAssertEqual(ended, 1)
+        XCTAssertFalse(client.pushAnswered)
         try await eventually { self.mac.pushes.last?.isEmpty == true }
         // Paired again, the Mac hears them again, under the new key.
         let again = PhonePushRegistration(key: Data(repeating: 2, count: 32), sandbox: true, alert: wanted.alert)
@@ -151,7 +153,7 @@ import XCTest
         client.pushPatience = .milliseconds(100)
         client.setActive(true)
         try await eventually { self.mac.opened.count == 2 }
-        try await eventually { client.pushUnanswered }
+        try await eventually { client.pushUnanswered && !client.pushAnswered }
         mac.answersPush = true
         client.reconnect()
         try await eventually { !client.pushUnanswered && client.status == .connected }

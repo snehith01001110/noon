@@ -61,7 +61,9 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         guard card != before else { return }
         sent = nil; notBefore = nil
         if card != nil {
-            let from = since.map { min(now, Date(timeIntervalSince1970: TimeInterval($0))) } ?? now
+            // A phone's clock can be wrong: a card is never from the future, nor past its life.
+            let said = since.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? now
+            let from = said <= now && now.timeIntervalSince(said) < Self.life ? said : now
             began = pending ? min(began ?? from, from) : from
             started = true; pending = false
         } else if !pending {
@@ -116,7 +118,7 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     mutating func failed(_ kind: PhonePushRequest.Kind, now: Date) {
         notBefore = now.addingTimeInterval(Self.retry)
         sent = nil
-        if kind == .start { none() }
+        if kind == .start, pending { none() }
     }
 
     mutating func succeeded(_ kind: PhonePushRequest.Kind) {

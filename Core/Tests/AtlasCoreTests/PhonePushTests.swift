@@ -175,6 +175,19 @@ final class PhoneCardPlanTests: XCTestCase {
         plan.registered(card: cardToken, before: nil, since: Int(at(0).timeIntervalSince1970), now: at(5))
         plan.registered(card: startToken, before: cardToken, since: Int(at(0).timeIntervalSince1970), now: at(9000))
         XCTAssertEqual(plan.began, at(0))
+        // A phone whose clock is a day off still gets one card.
+        for wrong in [-86_400.0, 86_400] {
+            plan = PhoneCardPlan()
+            plan.registered(card: cardToken, before: nil, since: Int(at(wrong).timeIntervalSince1970), now: at(5))
+            XCTAssertEqual(plan.began, at(5))
+        }
+        // The phone started its own card while the Mac's start was failing: that one stays.
+        plan = PhoneCardPlan()
+        _ = plan.next(card(task()), registration: wanted, appOpen: false, now: at(0))
+        XCTAssertEqual(plan.next(card(task()), registration: wanted, appOpen: false, now: at(20))?.kind, .start)
+        plan.registered(card: cardToken, before: nil, now: at(21))
+        plan.failed(.start, now: at(22))
+        XCTAssertEqual(plan.next(card(task()), registration: shown, appOpen: false, now: at(60))?.kind, .update)
     }
 
     func testTheOldCardsTokenIsNotUsedForItsReplacement() {

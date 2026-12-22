@@ -96,7 +96,7 @@ final class PhoneNotifications {
             Task { await readPermission() }
         } else {
             // Something the Mac hasn't heard yet.
-            deliver()
+            deliver(leaving: true)
         }
     }
 
@@ -154,9 +154,9 @@ final class PhoneNotifications {
     }
 
     /// Gives the Mac what it hasn't heard, while iOS lets the app run in the background.
-    private func deliver() {
+    private func deliver(leaving: Bool = false) {
         let app = UIApplication.shared
-        guard alerts || card || turnedOff, app.applicationState == .background else { return }
+        guard alerts || card || turnedOff, leaving || app.applicationState == .background else { return }
         let work = Task { await client.deliverPush() }
         let id = app.beginBackgroundTask(withName: "Noon notifications") { work.cancel() }
         Task { await work.value; app.endBackgroundTask(id) }
@@ -179,8 +179,10 @@ final class PhoneNotifications {
 
     /// While the app is open it starts the card; from its first token on, the Mac writes
     /// it. It begins without the tasks' names: whether they may show is the Mac's setting.
+    /// With a Mac too old to write one there's no card: it would never change or go.
     func tasksChanged() {
-        guard active, card, cardsAllowed, client.hasHeardFromMac else { return }
+        if client.pushUnanswered { endCards(); changed(); return }
+        guard active, card, cardsAllowed, client.hasHeardFromMac, client.pushAnswered else { return }
         let now = PhoneCard(mac: client.macName ?? "Mac", tasks: client.tasks, titles: false)
         if now.isIdle { swipedAway = false; return }
         guard cardID == nil, !swipedAway, let key = PhonePushKey.make(),

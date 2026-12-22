@@ -59,6 +59,8 @@ public final class NoonClient {
     private var heard: PhonePushRegistration?
     /// The Mac didn't answer: its Noon is from before notifications.
     public private(set) var pushUnanswered = false
+    /// This Mac keeps what the phone wants, so it writes the live card.
+    public private(set) var pushAnswered = false
     /// How long the Mac may take to answer (shorter in tests).
     var pushPatience: Duration = .seconds(8)
     /// This pairing is over (unpaired, or another code scanned).
@@ -131,7 +133,7 @@ public final class NoonClient {
             self.link = nil
             Task { try? await Task.sleep(for: .seconds(1)); link.close() }
         }
-        push = nil; heard = nil; pushUnanswered = false
+        push = nil; heard = nil; pushUnanswered = false; pushAnswered = false
         onPairingEnded()
     }
 
@@ -170,6 +172,7 @@ public final class NoonClient {
             try? await Task.sleep(for: self?.pushPatience ?? .zero)
             guard let self, generation == self.generation, self.welcomed else { return }
             self.pushUnanswered = !self.unheard.isEmpty
+            if self.pushUnanswered { self.pushAnswered = false }
         }
     }
 
@@ -390,7 +393,7 @@ public final class NoonClient {
             bye = (reason, Date())
         case .pushHeard:
             if !unheard.isEmpty { heard = unheard.removeFirst() }
-            pushUnanswered = false
+            pushUnanswered = false; pushAnswered = true
         case .back:
             // The Mac woke with this link up: the sleep it announced is over.
             bye = nil

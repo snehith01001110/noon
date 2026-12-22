@@ -84,6 +84,8 @@ struct RootView: View {
             }
         }
         .onChange(of: client.tasks) { notifications.tasksChanged() }
+        .onChange(of: client.pushAnswered) { notifications.tasksChanged() }
+        .onChange(of: client.pushUnanswered) { notifications.tasksChanged() }
         .onChange(of: client.pairing?.link.endpoint) { navigation.path = [] }
     }
 }
