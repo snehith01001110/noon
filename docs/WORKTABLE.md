@@ -33,6 +33,13 @@ below pass. No readiness percentage or date.
 
 ## State (December 22, 2026)
 
+- **The side-panel dividers stay plain under the mouse** (the user's report,
+  December 22; `2dd47a1b`): a drag lit them amber and a click left them lit.
+  Now only keyboard focus does. Checks exit 0: `test_panes.sh`, Core
+  `--filter PaneLayout`, `verify.sh static`, a private Debug build
+  (`build/Divider/`). One fresh review: no blockers or majors. Sonnet 5.6
+  (untagged).
+
 - **The phone reliability sprint is under way**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
   word, December 22: "execute this sprint"). On `main`:
@@ -1160,6 +1167,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **Side-panel dividers, acceptance:** from Play, drag and click both: no
+  amber during or after. With Keyboard navigation on, Tab to one: amber, and
+  Left/Right resize (clicking it first no longer does). The terminal panel's
+  divider still turns amber while dragged; say if it shouldn't.
 - **A subfolder added over SSH, acceptance:** from Play, Add Project over SSH
   and choose a folder inside a repository: "Project added" should name the
   repository once the sheet closes (only a live window can show it).
