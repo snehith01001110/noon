@@ -29,7 +29,14 @@ class WholeMapProtocolTests(unittest.TestCase):
             if value:
                 return value
             time.sleep(.1)
-        self.fail(f'timed out waiting for {message}')
+        # Slow and failed look alike from here, so the message says where Noon was.
+        try:
+            job = self.client.call('project.architecture.read', {'id': self.project})['job']
+            base = self.client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(self.project)
+            state = f'; the map: {json.dumps(job)}; the base: {json.dumps(base)}'
+        except Exception as problem:
+            state = f'; its state can\'t be read: {problem}'
+        self.fail(f'timed out waiting for {message}{state[:2000]}')
 
     def mapped(self):
         """A map, then its code graph base."""
