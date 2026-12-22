@@ -33,6 +33,22 @@ below pass. No readiness percentage or date.
 
 ## State (December 21, 2026)
 
+- **The iPhone's terminal scrolls and its keyboard hides** (the user's
+  report, December 21; `b412309f`, repair `9e8943f0`): a drag or flick goes to
+  an agent that draws the whole screen (Claude Code's full-screen mode) as the
+  Mac sends a trackpad's (`PhoneTerminalView`); elsewhere output after a flick
+  no longer pulls the screen back. The key bar's keyboard key hides the
+  keyboard (it showed a function-key pad). The Mac's relay joins scroll input
+  that waits into one request, never typing.
+  - Checks exit 0: `test_phone_terminal.sh` (new, in `verify.sh app`: 14
+    checks of the real view in a simulator process), `test_phone_link.sh`,
+    Core `--filter Phone` (70, 10 skipped), Terminal (64),
+    `check_swiftterm_vendor.py`, `verify.sh static`, the iPhone simulator and
+    device builds, a private Debug build (`build/PhoneScroll/`).
+  - One fresh review: one major (on a far host a flick stood seconds ahead
+    of the next key), repaired and confirmed. Not checked: a real iPhone.
+    Opus 5.6 (untagged).
+
 - **A pull request merged on GitHub shows by itself** (the user's report and
   word, December 21: a merged task still listed changes and offered Merge…;
   `a9f97716`, repairs `fbcb3939`): while a pushed task isn't in its project's
@@ -979,6 +995,12 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **Scrolling and hiding the keyboard on the iPhone, acceptance:** build the
+  phone app again (PHONE.md) and go through the checklist's "Scrolling" and
+  "Hiding the keyboard" rows. Above all a Claude Code task that has run for
+  hours, and that a touch stopping a flick doesn't also click. Decisions taken
+  for you: a drag in a full-screen agent scrolls and doesn't select text; the
+  function-key pad is gone from the phone.
 - **The hook that timed out on a host, two checks there:** `df -T ~/.noon`
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
   slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
@@ -1417,6 +1439,11 @@ In the order that unblocks the most:
 
 ## Known limits
 
+- **Scrolling on the iPhone (December 21):** the phone knows an agent scrolls
+  itself from codes it prints when it starts; if a long task's history was
+  trimmed past them and the agent doesn't print them again when resized, a
+  drag scrolls only the phone's own lines (not measured). A Mac on 0.6.0 or
+  older still sends a flick's lines to a far host one by one.
 - **One task on both screens (PH15, December 21):** over a slow link, the
   phone laying itself out again can take the size back from someone typing
   on the Mac, until their next key; on the Mac, scrolling in a full-screen
