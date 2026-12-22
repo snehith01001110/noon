@@ -516,6 +516,9 @@ private func member(_ path: Data) throws -> GraphFile {
     // An agent's path with a control or a bidirectional mark shows a space.
     let odd = try record(9, "asked", "noon_file", file: "src/a\u{202E}b\u{07}.ts")
     #expect(ActivityObservation.noonExchanges([odd], of: task).first?.text == "Asked Noon about a b .ts")
+    // An emoji's joiner stays; one between letters doesn't.
+    let family = try record(10, "advice", "note", text: "Noon: “👩‍💻 ❤️‍🔥 a\u{200D}b” changed.")
+    #expect(ActivityObservation.noonExchanges([family], of: task).first?.text == "Told the agent: “👩‍💻 ❤️‍🔥 a b” changed.")
 }
 
 @Test func countsSayTheirNounOnceForOne() {

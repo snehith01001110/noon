@@ -85,9 +85,9 @@ private struct Screen {
 private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360, height: 850), CGSize(width: 760, height: 600)]
 
 @MainActor private func wait(_ what: String, seconds: Double = 10, _ condition: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(seconds)
+    let deadline = SuspendingClock.now + .seconds(seconds)
     while !condition() {
-        if Date() > deadline { throw RenderFailure(description: "timed out waiting for \(what)") }
+        if SuspendingClock.now > deadline { throw RenderFailure(description: "timed out waiting for \(what)") }
         try await Task.sleep(for: .milliseconds(20))
     }
 }
@@ -98,7 +98,8 @@ private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360,
 }
 
 @MainActor private func draw(_ view: AnyView, store: AtlasStore, size: CGSize, windowed: Bool, to url: URL) async throws -> (Double, Int, Double, CGSize) {
-    let started = Date()
+    // Time awake only: a lid closed mid-run isn't a slow draw.
+    let started = SuspendingClock.now
     // A sheet's window draws the system's dark window background under the view.
     let backed = windowed ? view : AnyView(view.background(Color(nsColor: .windowBackgroundColor)))
     let host = NSHostingView(rootView: backed.atlasStore(store).preferredColorScheme(.dark)
@@ -132,7 +133,7 @@ private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360,
     window.close()
     guard let png = rep.representation(using: .png, properties: [:]) else { throw RenderFailure(description: "no PNG") }
     try png.write(to: url)
-    let milliseconds = Date().timeIntervalSince(started) * 1000
+    let milliseconds = (SuspendingClock.now - started) / .milliseconds(1)
     // How much is drawn: pixels unlike the most common colour, and how many colours (sampled).
     var counts: [UInt32: Int] = [:]
     let step = 4

@@ -35,7 +35,7 @@ struct AddHostProjectSheet: View {
             model.onAdded = { dismiss() }
             if !model.address.isEmpty { model.connect() }
         }
-        .onDisappear { model.cancel() }
+        .onDisappear { model.cancel(); model.passNotice() }
     }
     private var computers: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {

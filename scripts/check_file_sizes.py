@@ -6,7 +6,9 @@ Every tracked `.rs` and `.swift` file outside vendored code may be at most
 its recorded size (the files already longer on November 6, 2026). A file
 over its limit fails with one line naming it. After a split, lower the
 records with `--lower` (it never raises one, and drops files back under
-`DEFAULT`). Raising a record by hand defeats the ratchet: split instead.
+`DEFAULT`). A record raised or added by hand fails too, compared with the
+one where this branch left `main` (skipped where there is no `main` to
+compare with, as in a shallow clone): split instead.
 
     check_file_sizes.py [--lower | --init | --rename OLD NEW]
 
@@ -38,15 +40,50 @@ def sources():
                 yield path, sum(1 for _ in handle)
 
 
-def read_record():
+def parse(text):
     limits = {}
-    if RECORD.exists():
-        for line in RECORD.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith('#'):
-                count, path = line.split(None, 1)
-                limits[path] = int(count)
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith('#'):
+            count, path = line.split(None, 1)
+            limits[path] = int(count)
     return limits
+
+
+def read_record():
+    return parse(RECORD.read_text()) if RECORD.exists() else {}
+
+
+def earlier_record():
+    """The limits where this branch left `main` (on `main`, its last commit's),
+    or None when Git can't say."""
+    def git(*args):
+        return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
+    for main_ref in ('main', 'origin/main'):
+        base = git('merge-base', 'HEAD', main_ref)
+        if base.returncode == 0:
+            shown = git('show', f'{base.stdout.strip()}:scripts/file_sizes.txt')
+            return parse(shown.stdout) if shown.returncode == 0 else None
+    return None
+
+
+def raised(limits, earlier):
+    """Records above what they were: `(path, limit, earlier limit)`. A file's
+    move takes its limit along (`--rename`): a new path may have the limit of
+    one that is gone."""
+    gone = sorted(limit for path, limit in earlier.items() if path not in limits)
+    found = []
+    for path, limit in sorted(limits.items(), key=lambda item: item[1]):
+        if path in earlier:
+            if limit > earlier[path]:
+                found.append((path, limit, earlier[path]))
+            continue
+        moved = next((old for old in gone if old >= limit), None)
+        if moved is None:
+            found.append((path, limit, DEFAULT))
+        else:
+            gone.remove(moved)
+    return found
 
 
 def main():
@@ -88,7 +125,11 @@ def main():
         print(f'{path}: {lines} lines, over its limit of {limit} (scripts/file_sizes.txt). '
               f'Split it, then run scripts/check_file_sizes.py --lower (after a move: --rename OLD NEW); '
               f'never raise the limit.', file=sys.stderr)
-    return 1 if over else 0
+    lifted = raised(limits, earlier_record() or limits)
+    for path, limit, was in lifted:
+        print(f'{path}: its limit went from {was} to {limit} in scripts/file_sizes.txt; put it back '
+              f'and split the file.', file=sys.stderr)
+    return 1 if over or lifted else 0
 
 
 if __name__ == '__main__':
