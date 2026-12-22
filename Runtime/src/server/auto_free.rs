@@ -1,12 +1,12 @@
 //! PL13: the scheduler for freeing merged workspaces (`crate::auto_free` has the
 //! rules). One finished workspace looked at a minute, never in the runtime's first
-//! five minutes, never while anything starts, merges, cleans, writes or operates on a
+//! minute, never while anything starts, merges, cleans, writes or operates on a
 //! repository; the look is Workspace Cleanup's own preview (read only). With the
 //! user's setting on and every rule met, the workspace goes through the cleanup's own
 //! commit, which proves everything again and applies rule 3 to its fresh proof.
 
 use super::*;
-use crate::auto_free::{self, Freed, Seen};
+use crate::auto_free::{self, Freed, Seen, When};
 use std::collections::{HashMap, HashSet};
 
 /// The scheduler's state on the control loop.
@@ -23,6 +23,8 @@ pub(super) struct AutoFree {
     /// The workspace being looked at or freed, and the reconciliation key a freeing
     /// holds (a look alone holds none, so merges and repository operations go on).
     running: Option<(String, Option<u64>)>,
+    /// The last look freed or removed something: the next one follows soon.
+    progress: bool,
 }
 impl Default for AutoFree {
     fn default() -> Self {
@@ -34,6 +36,7 @@ impl Default for AutoFree {
             unsaved: HashSet::new(),
             unsaved_reported: false,
             running: None,
+            progress: false,
         }
     }
 }
@@ -43,8 +46,9 @@ struct Mark {
     /// When a look first found it merged at `seen_head`.
     seen_since: Option<i64>,
     seen_head: Option<String>,
-    /// Noon merged it (so a task without commits of its own still counts).
-    noon_merged: bool,
+    /// A task without commits of its own still counts: Noon merged it, or the
+    /// user removed it.
+    without_commits: bool,
 }
 
 /// What a look found, from its worker.
@@ -81,25 +85,82 @@ fn millis(name: &str, default: u64) -> Duration {
 }
 
 impl Server {
-    /// The user's setting: None until chosen, Some(0) never, else days.
-    fn auto_free_days(&self) -> Option<i64> {
-        metadata(&self.db, "auto_free_days")
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<i64>().ok())
+    fn auto_free_when(&self) -> When {
+        // Unreadable: nothing is deleted on a guess.
+        match metadata(&self.db, "auto_free_days") {
+            Ok(stored) => When::read(stored.as_deref()),
+            Err(_) => When::Never,
+        }
     }
 
-    /// `workspace.auto_free.get`, `.set {days}` and `.unsaved {sessions}`.
+    /// WL3: the tasks whose agents Noon ends by quitting, with the time, so
+    /// they can be resumed for a day.
+    pub(super) fn note_quit(&self) {
+        let now = auto_free::now();
+        let mut noted = self.quit_ended();
+        noted.retain(|_, at| now - *at < auto_free::DAY_MS);
+        noted.extend(self.runners.keys().map(|id| (id.clone(), now)));
+        let noted = serde_json::to_string(&noted).unwrap_or_default();
+        if let Err(error) = set_metadata(&self.db, "quit_ended", &noted) {
+            diag!("noting the tasks this quit ends: {error:#}");
+        }
+    }
+    fn quit_ended(&self) -> HashMap<String, i64> {
+        metadata(&self.db, "quit_ended")
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+    /// A swept task that stays, and why (looked at again later).
+    pub(super) fn auto_free_kept(&mut self, id: &str, why: &str) {
+        self.auto_free.seen.insert(
+            id.to_owned(),
+            Seen {
+                at: auto_free::now(),
+                kept: Some(why.to_owned()),
+                ..Default::default()
+            },
+        );
+        self.auto_free.progress = true;
+    }
+    /// Tasks whose records are gone: nothing here names them either.
+    pub(super) fn auto_free_forget(&mut self, ids: &[String]) -> Result<()> {
+        for id in ids {
+            self.auto_free.seen.remove(id);
+        }
+        self.auto_free.progress = true;
+        let mut listed = self.freed_list()?;
+        let before = listed.len();
+        listed.retain(|freed| !ids.contains(&freed.session_id));
+        if listed.len() != before {
+            set_metadata(&self.db, "auto_freed", &serde_json::to_string(&listed)?)?;
+        }
+        let mut quit = self.quit_ended();
+        let before = quit.len();
+        quit.retain(|id, _| !ids.contains(id));
+        if quit.len() != before {
+            set_metadata(&self.db, "quit_ended", &serde_json::to_string(&quit)?)?;
+        }
+        Ok(())
+    }
+
+    /// `workspace.auto_free.get`, `.set {days}` or `{at_once: true}`, and `.unsaved {sessions}`.
     pub(super) fn auto_free_request(&mut self, request: &Request) -> Result<Value> {
         match request.method.as_str() {
             "workspace.auto_free.set" => {
-                let days = request.params["days"]
-                    .as_i64()
-                    .context("days must be 0, 1, 3 or 7")?;
-                if ![0, 1, 3, 7].contains(&days) {
-                    bail!("days must be 0 (never), 1, 3 or 7");
-                }
-                set_metadata(&self.db, "auto_free_days", &days.to_string())?;
+                let stored = if request.params["at_once"] == true {
+                    "merged".to_owned()
+                } else {
+                    let days = request.params["days"]
+                        .as_i64()
+                        .context("days must be 0, 1, 3 or 7")?;
+                    if ![0, 1, 3, 7].contains(&days) {
+                        bail!("days must be 0 (never), 1, 3 or 7");
+                    }
+                    days.to_string()
+                };
+                set_metadata(&self.db, "auto_free_days", &stored)?;
             }
             "workspace.auto_free.unsaved" => {
                 let sessions = request.params["sessions"]
@@ -132,8 +193,14 @@ impl Server {
             .iter()
             .filter(|(id, _)| live.contains(*id))
             .collect();
+        let when = self.auto_free_when();
         Ok(json!({
-            "days": self.auto_free_days(),
+            "at_once": when == When::Merged,
+            "days": match when {
+                When::Merged => None,
+                When::Never => Some(0),
+                When::Days(days) => Some(days),
+            },
             "finished_bytes": seen.iter().filter_map(|(_, s)| s.bytes).sum::<u64>(),
             "finished": seen.len(),
             "can_free": seen.iter().filter(|(_, s)| s.can_free).count(),
@@ -148,18 +215,23 @@ impl Server {
             .unwrap_or_default())
     }
 
-    /// Called on every turn of the control loop; does something at most once a minute.
+    /// Called on every turn of the control loop; does something at most once a minute,
+    /// or every few seconds while there is something to free.
     pub(super) fn auto_free_tick(&mut self) -> Result<()> {
         if self.auto_free.running.is_some()
-            || self.auto_free.started.elapsed()
-                < millis("ATLAS_TEST_AUTO_FREE_START_MS", 5 * 60 * 1000)
+            || self.auto_free.started.elapsed() < millis("ATLAS_TEST_AUTO_FREE_START_MS", 60 * 1000)
         {
             return Ok(());
         }
+        let pace = if self.auto_free.progress {
+            3 * 1000
+        } else {
+            60 * 1000
+        };
         if self
             .auto_free
             .last_look
-            .is_some_and(|at| at.elapsed() < millis("ATLAS_TEST_AUTO_FREE_EVERY_MS", 60 * 1000))
+            .is_some_and(|at| at.elapsed() < millis("ATLAS_TEST_AUTO_FREE_EVERY_MS", pace))
         {
             return Ok(());
         }
@@ -179,64 +251,98 @@ impl Server {
         {
             return Ok(());
         }
-        let days = self.auto_free_days().filter(|d| *d > 0);
-        // A workspace looked at lately waits (each look hashes its files), unless its
-        // freeing may now be due.
-        let relook = millis("ATLAS_TEST_AUTO_FREE_RELOOK_MS", 30 * 60 * 1000).as_millis() as i64;
-        let now = auto_free::now();
-        let mut candidates: Vec<&Session> = sessions
-            .iter()
-            .filter(|s| {
-                self.auto_free
-                    .seen
-                    .get(&s.id)
-                    .is_none_or(|seen| now - seen.at >= relook || (days.is_some() && seen.can_free))
-            })
-            .filter(|s| {
-                matches!(
-                    s.state.as_str(),
-                    "stopped" | "exited" | "failed" | "interrupted"
-                ) && !s.archived
-                    && s.base_commit.is_some()
-                    && !self.runners.contains_key(&s.id)
-                    && Path::new(&s.workspace).is_dir()
-                    && crate::workspace_cleanup_journal::status(&self.db.0, &s.id)
-                        .is_ok_and(|c| c["kind"] == "not_requested")
-            })
-            .collect();
         self.auto_free.last_look = Some(Instant::now());
+        self.auto_free.progress = false;
+        let when = self.auto_free_when();
+        let quit = self.quit_ended();
+        let now = auto_free::now();
+        // A workspace looked at lately waits (each look hashes its files), unless
+        // it ended or was merged since, or its freeing is now due.
+        let relook = millis("ATLAS_TEST_AUTO_FREE_RELOOK_MS", 30 * 60 * 1000).as_millis() as i64;
+        let mut candidates: Vec<(Session, Option<Mark>, bool)> = Vec::new();
+        for s in sessions {
+            if !matches!(
+                s.state.as_str(),
+                "stopped" | "exited" | "failed" | "interrupted"
+            ) || self.runners.contains_key(&s.id)
+            {
+                continue;
+            }
+            let seen = self.auto_free.seen.get(&s.id);
+            let stale = seen.is_none_or(|seen| now - seen.at >= relook);
+            let folder = std::fs::symlink_metadata(&s.workspace).is_ok();
+            // WL5: a removed task with no folder (freed, never created, deleted by
+            // hand) leaves no record, registration or branch, unless the branch
+            // holds work. A copy goes with its task.
+            if s.archived && !folder {
+                let with_task = s
+                    .copy_of
+                    .as_ref()
+                    .is_some_and(|task| self.db.session(task).is_ok());
+                if stale && !with_task && self.discards.idle() {
+                    candidates.push((s, None, true));
+                }
+                continue;
+            }
+            if s.base_commit.is_none()
+                || !Path::new(&s.workspace).is_dir()
+                || !crate::workspace_cleanup_journal::status(&self.db.0, &s.id)
+                    .is_ok_and(|c| c["kind"] == "not_requested")
+            {
+                continue;
+            }
+            // The latest Noon merge, and the look that first found it merged since it
+            // last wasn't (a resumed task with new commits starts again); the later
+            // counts. OG1: a merge seen outside Noon counts for the days, but only
+            // Noon's own lets a task with no commits of its own go.
+            let (merged_at, noon_merged): (Option<i64>, bool) = self.db.0.query_row(
+                "SELECT MAX(updated_at), COALESCE(MAX(request_id NOT LIKE 'outside:%'),0) FROM integrations WHERE session_id=?1 AND state='completed'",
+                [&s.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            // "<ms> <commit>": when a look first found it merged at that commit.
+            let mark = metadata(&self.db, &format!("auto_free_merged:{}", s.id))?;
+            let (seen_since, seen_head) = mark
+                .as_deref()
+                .and_then(|m| m.split_once(' '))
+                .and_then(|(at, head)| Some((at.parse::<i64>().ok()?, head.to_owned())))
+                .map_or((None, None), |(at, head)| (Some(at), Some(head)));
+            let merged_since = merged_at.max(seen_since);
+            // What the user removed goes whatever the setting, if it holds nothing.
+            let free = (s.archived
+                || auto_free::due(&s, merged_since, when, quit.get(&s.id).copied(), now))
+                && self.auto_free.unsaved_reported
+                && !self.auto_free.unsaved.contains(&s.id);
+            let seen_at = seen.map_or(i64::MIN, |seen| seen.at);
+            let news = s.ended_at.is_some_and(|at| at > seen_at)
+                || merged_at.is_some_and(|at| at > seen_at);
+            if stale || news || free && seen.is_some_and(|seen| seen.can_free) {
+                let mark = Mark {
+                    seen_since,
+                    seen_head,
+                    without_commits: noon_merged || s.archived,
+                };
+                candidates.push((s, Some(mark), free));
+            }
+        }
         if candidates.is_empty() {
             return Ok(());
         }
-        candidates.sort_by(|a, b| a.id.cmp(&b.id));
-        let session = candidates[self.auto_free.cursor % candidates.len()].clone();
+        candidates.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+        let chosen = self.auto_free.cursor % candidates.len();
         self.auto_free.cursor = self.auto_free.cursor.wrapping_add(1);
+        let (session, mark, free) = candidates.swap_remove(chosen);
+        let Some(mark) = mark else {
+            self.auto_free.progress = true;
+            if let Err(error) = self.sweep(&session.id) {
+                self.auto_free_kept(&session.id, &format!("{error:#}"));
+            }
+            return Ok(());
+        };
         let Ok(files) = self.reconciliation_database.clone() else {
             return Ok(());
         };
         let repository = crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
-        // The latest Noon merge, and the look that first found it merged since it last
-        // wasn't (a resumed task with new commits starts again); the later counts.
-        let merged_at: Option<i64> = self.db.0.query_row(
-            "SELECT MAX(updated_at) FROM integrations WHERE session_id=?1 AND state='completed'",
-            [&session.id],
-            |r| r.get(0),
-        )?;
-        // "<ms> <commit>": when a look first found it merged at that commit.
-        let mark = metadata(&self.db, &format!("auto_free_merged:{}", session.id))?;
-        let (seen_since, seen_head) = mark
-            .as_deref()
-            .and_then(|m| m.split_once(' '))
-            .and_then(|(at, head)| Some((at.parse::<i64>().ok()?, head.to_owned())))
-            .map_or((None, None), |(at, head)| (Some(at), Some(head)));
-        let merged_since = match (merged_at, seen_since) {
-            (Some(a), Some(b)) => Some(a.max(b)),
-            (a, b) => a.or(b),
-        };
-        let free = days
-            .is_some_and(|days| auto_free::old_enough(&session, merged_since, days, now))
-            && self.auto_free.unsaved_reported
-            && !self.auto_free.unsaved.contains(&session.id);
         // Only a freeing holds the workspace (as the user's own cleanup does).
         let key = free.then(|| {
             let key = u64::MAX - self.next_inspection;
@@ -244,31 +350,13 @@ impl Server {
             key
         });
         self.auto_free.running = Some((session.id.clone(), key));
-        // OG1: a merge seen outside Noon counts for the days, but only Noon's own
-        // lets a task with no commits of its own go (as before).
-        let noon_merged: bool = self.db.0.query_row(
-            "SELECT EXISTS(SELECT 1 FROM integrations WHERE session_id=?1 AND state='completed' AND request_id NOT LIKE 'outside:%')",
-            [&session.id],
-            |r| r.get(0),
-        )?;
         let data = self.dir.clone();
         let tx = self.tx.clone();
         std::thread::Builder::new()
             .name("atlas-auto-free".into())
             .spawn(move || {
                 let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    look(
-                        session.clone(),
-                        repository,
-                        &data,
-                        files,
-                        Mark {
-                            seen_since,
-                            seen_head,
-                            noon_merged,
-                        },
-                        free,
-                    )
+                    look(session.clone(), repository, &data, files, mark, free)
                 }))
                 .unwrap_or_else(|_| Looked {
                     session,
@@ -314,6 +402,14 @@ impl Server {
             list.push(freed);
             set_metadata(&self.db, "auto_freed", &serde_json::to_string(&list)?)?;
             self.auto_free.seen.remove(&id);
+            self.auto_free.progress = true;
+            // The user removed this task: its record goes with its workspace. With
+            // a copy still kept it stays, and the sweep above takes both later.
+            if looked.session.archived {
+                if let Err(error) = self.delete_task(&id) {
+                    diag!("removed task {id}: its record stays for now: {error:#}");
+                }
+            }
         } else {
             self.auto_free.seen.insert(id, looked.seen);
         }
@@ -334,10 +430,9 @@ fn look(
     let Mark {
         seen_since,
         seen_head,
-        noon_merged,
+        without_commits,
     } = mark;
     let workspace = PathBuf::from(&session.workspace);
-    let brought = auto_free::brought(data, &session.id);
     let mut seen = Seen {
         at: auto_free::now(),
         merged_since: seen_since,
@@ -378,20 +473,9 @@ fn look(
     seen.head = head;
     // A task that committed nothing isn't merged work (a conversation, a task stopped
     // to come back to), unless Noon merged it: kept, for the user to free.
-    if !noon_merged && preview["workspace_head"] == preview["base_commit"] {
-        seen.kept = Some(
-            "its task made no commits; free it in Workspace Cleanup when you're done with it"
-                .into(),
-        );
-        return Looked {
-            session,
-            seen,
-            freed: None,
-            error: None,
-        };
-    }
-    if let Some(kept) = auto_free::judge_ignored(&preview, &workspace, &brought) {
-        seen.kept = Some(kept);
+    if !without_commits && preview["workspace_head"] == preview["base_commit"] {
+        seen.kept =
+            Some("its task made no commits; remove the task when you're done with it".into());
         return Looked {
             session,
             seen,
@@ -421,24 +505,22 @@ fn look(
         target_ref: text("target_ref"),
         expected_target: text("target_commit"),
     };
-    // Rule 3 on the commit's own fresh proof, and nothing using the workspace at that
-    // moment: no process working in it or holding a file of it open (a terminal, a
-    // dev server, an editor). The user's own cleanup asks them to close those.
-    let admit = |fresh: &Value| {
-        auto_free::judge_ignored(fresh, &workspace, &brought).or_else(|| {
-            let using = match crate::workspace_holders::using(&workspace, 4) {
-                Ok(using) => using,
-                Err(error) => {
-                    return Some(format!("which programs use it is unknown: {error:#}"));
-                }
-            };
-            (!using.is_empty()).then(|| {
-                let names: Vec<String> = using
-                    .iter()
-                    .map(|(pid, name)| format!("{name} ({pid})"))
-                    .collect();
-                format!("it is in use by {}", names.join(", "))
-            })
+    // Nothing uses the workspace at that moment: no process works in it or holds a
+    // file of it open (a terminal, a dev server, an editor). The user's own cleanup
+    // asks them to close those.
+    let admit = |_: &Value| {
+        let using = match crate::workspace_holders::using(&workspace, 4) {
+            Ok(using) => using,
+            Err(error) => {
+                return Some(format!("which programs use it is unknown: {error:#}"));
+            }
+        };
+        (!using.is_empty()).then(|| {
+            let names: Vec<String> = using
+                .iter()
+                .map(|(pid, name)| format!("{name} ({pid})"))
+                .collect();
+            format!("it is in use by {}", names.join(", "))
         })
     };
     match crate::workspace_cleanup_journal::commit_with(

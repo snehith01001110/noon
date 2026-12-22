@@ -71,6 +71,8 @@ enum Message {
     Repository(String, Option<Response>),
     /// PL13: a look at a finished workspace (and maybe its freeing) ended.
     AutoFree(Box<auto_free::Looked>),
+    /// WL4: a removed task's workspaces are deleted (or not).
+    Discarded(Box<discard::Discarded>),
     /// OG1: a look at a project's branch, and what landed in it, ended.
     Landed(Box<crate::outside_merge::Found>),
     /// Noon's own fetch of a project's upstream branch ended.
@@ -105,6 +107,7 @@ pub(crate) mod start_timing;
 mod task_setups;
 // PL13: freeing merged workspaces without a click.
 mod auto_free;
+mod discard;
 // ED0 and OG3: a task's watcher told what Noon writes.
 mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
@@ -250,6 +253,7 @@ struct Server {
     searches: files::Searches,
     terminals: terminals::Terminals,
     auto_free: auto_free::AutoFree,
+    discards: discard::Discards,
     landed: landed::Landed,
     upstream: upstream::Upstream,
     /// When shutdown stops waiting for Git writes and repository operations.
@@ -1397,6 +1401,9 @@ impl Server {
         if request.method == "tools.check" {
             return self.tools_check(&request.id);
         }
+        if request.method == "session.discard" {
+            return self.discard(request);
+        }
         if request.method == "agent.skills" {
             return self.agent_skills(request);
         }
@@ -1413,6 +1420,9 @@ impl Server {
             let params = request.params.clone();
             return self
                 .queue_inspection(request.id.clone(), move || crate::host::folders(&params));
+        }
+        if request.method == "session.discard.preview" {
+            return self.discard_preview(request);
         }
         if request.method == "session.workspace.cleanup.commit" {
             #[derive(Deserialize)]
@@ -2542,6 +2552,7 @@ impl Server {
         for job in self.inspections.values() {
             job.cancel();
         }
+        self.note_quit();
         self.interrupt_copies()?;
         // TP3's review: each `stopping` record follows the hook records before it.
         self.write_journal();
@@ -2829,6 +2840,7 @@ pub fn run() -> Result<()> {
         searches: Default::default(),
         terminals,
         auto_free: Default::default(),
+        discards: Default::default(),
         landed: Default::default(),
         upstream: Default::default(),
     };
@@ -2936,6 +2948,7 @@ pub fn run() -> Result<()> {
                     diag!("recording a task's push failed: {error:#}");
                 }
             }
+            Ok(Message::Discarded(done)) => server.discard_done(*done),
             Ok(Message::AutoFree(looked)) => {
                 if let Err(error) = server.auto_free_done(*looked) {
                     diag!("recording a workspace's look failed: {error:#}");
@@ -3034,6 +3047,9 @@ pub fn run() -> Result<()> {
         server.codegraph.tick(server.architecture.is_busy());
         server.dispatch_live();
         server.settle_setups();
+        if let Err(error) = server.discard_tick() {
+            diag!("finishing removed tasks failed: {error:#}");
+        }
         if let Err(error) = server.auto_free_tick() {
             diag!("looking at finished workspaces failed: {error:#}");
         }

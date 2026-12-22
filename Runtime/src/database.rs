@@ -472,6 +472,10 @@ impl Database {
             "workspace_adoption",
             "workspace_incomplete",
             "workspace_reconciliation",
+            "workspace_discard",
+            "auto_free_merged",
+            "branch_read",
+            "update_news",
         ] {
             tx.execute(
                 "DELETE FROM metadata WHERE key=?1",

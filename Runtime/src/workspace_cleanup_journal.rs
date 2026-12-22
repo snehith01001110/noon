@@ -1603,12 +1603,16 @@ pub fn finish_interrupted(
             .split_once('\t')
             .context("Invalid HEAD tree evidence")?;
         let parts: Vec<_> = fields.split(' ').collect();
-        if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[1] != "blob" {
-            bail!("The task's last commit holds a link or submodule, which Noon can't put back; nothing was changed");
+        if parts.len() != 3
+            || !matches!(parts[0], "100644" | "100755" | "120000")
+            || parts[1] != "blob"
+        {
+            bail!("The task's last commit holds a submodule, which Noon can't put back; nothing was changed");
         }
         tracked.push(crate::workspace_cleanup_files::TrackedFile {
             path: PathBuf::from(path),
             executable: parts[0] == "100755",
+            link: parts[0] == "120000",
             oid: crate::review::validate_oid(parts[2])?,
         });
     }
@@ -2020,7 +2024,10 @@ fn forget_branch(
         &["update-ref", "--no-deref", "-d", &reference, &current],
         4096,
     ) {
-        Ok((false, _, false)) => Ok(None),
+        Ok((false, _, false)) => {
+            crate::workspace_discard::forget_branch_settings(&root, &journal.request.branch);
+            Ok(None)
+        }
         Ok(_) => Ok(Some("Git didn't delete it".into())),
         Err(error) => Ok(Some(format!(
             "Git didn't delete it ({})",

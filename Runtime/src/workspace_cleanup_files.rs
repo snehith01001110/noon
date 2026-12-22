@@ -31,9 +31,8 @@ const NAME_LIMIT: usize = 32 * 1024 * 1024;
 /// Entries inside one disposable folder, and in one of its directories.
 pub(crate) const DISPOSABLE_LIMIT: u64 = 2_000_000;
 const DISPOSABLE_DEPTH: usize = 120;
-/// Folder names whose nested repositories are package-manager clones that a build
-/// recreates (SwiftPM checkouts, Xcode's copy of them, npm's Git dependencies).
-const CACHE_FOLDERS: [&str; 3] = [".build", "SourcePackages", "node_modules"];
+/// The longest link target read (PATH_MAX on macOS is 1,024, on Linux 4,096).
+const LINK_LIMIT: usize = 8192;
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 struct Stamp {
@@ -75,6 +74,20 @@ impl Stamp {
             changed: (m.ctime(), m.ctime_nsec()),
         }
     }
+    /// A symbolic link itself, never what it names.
+    fn link(st: &libc::stat) -> Self {
+        Self {
+            device: st.st_dev as u64,
+            inode: st.st_ino,
+            mode: u32::from(st.st_mode),
+            uid: st.st_uid,
+            gid: st.st_gid,
+            links: st.st_nlink as u64,
+            size: st.st_size as u64,
+            modified: (st.st_mtime, st.st_mtime_nsec),
+            changed: (st.st_ctime, st.st_ctime_nsec),
+        }
+    }
     fn directory(m: &fs::Metadata) -> Self {
         let mut value = Self::file(m);
         // Removing our own children changes directory times, size and link count.
@@ -90,6 +103,9 @@ impl Stamp {
 enum Content {
     Directory,
     File(String),
+    /// WL2: a tracked symbolic link, by the SHA-256 of the path it names. The
+    /// link is read and removed; what it names is never opened.
+    Link(String),
     /// Pinned by identity; a folder's contents are removed without a manifest.
     Disposable,
 }
@@ -233,6 +249,47 @@ fn lstat_at(parent: &File, leaf: &OsStr) -> Result<libc::stat> {
 fn is_directory_mode(st: &libc::stat) -> bool {
     st.st_mode & libc::S_IFMT == libc::S_IFDIR
 }
+fn is_link_mode(st: &libc::stat) -> bool {
+    st.st_mode & libc::S_IFMT == libc::S_IFLNK
+}
+/// The path a symbolic link names, read without following it.
+fn read_link_at(parent: &File, leaf: &OsStr) -> Result<Vec<u8>> {
+    let mut buffer = vec![0u8; LINK_LIMIT + 1];
+    let read = unsafe {
+        libc::readlinkat(
+            parent.as_raw_fd(),
+            name(leaf)?.as_ptr(),
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+        )
+    };
+    if read < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if read as usize > LINK_LIMIT {
+        bail!("A link's target is too long to check; retained");
+    }
+    buffer.truncate(read as usize);
+    Ok(buffer)
+}
+/// WL2: a symbolic link's node. Its target is read between two looks at the
+/// link itself, which must agree; a link shared by hard links is refused, as a
+/// shared file is.
+fn link_node(parent: &File, leaf: &OsStr) -> Result<Node> {
+    let before = lstat_at(parent, leaf)?;
+    if !is_link_mode(&before) || before.st_nlink != 1 {
+        bail!("Cleanup refuses special and shared files");
+    }
+    let target = read_link_at(parent, leaf)?;
+    let stamp = Stamp::link(&before);
+    if Stamp::link(&lstat_at(parent, leaf)?) != stamp || target.len() as u64 != stamp.size {
+        bail!("Cleanup link changed during verification; retained");
+    }
+    Ok(Node {
+        stamp,
+        content: Content::Link(format!("{:x}", Sha256::digest(&target))),
+    })
+}
 fn named_stamp(parent: &File, leaf: &OsStr, is_directory: bool) -> Result<Stamp> {
     // Open without following links, then bind the descriptor to fstatat's entry.
     let stat = lstat_at(parent, leaf)?;
@@ -321,6 +378,14 @@ fn walk(
                     content: Content::Disposable,
                 },
             );
+            continue;
+        }
+        let stat = lstat_at(file, &leaf)?;
+        if is_link_mode(&stat) {
+            if stat.st_dev as u64 != device {
+                bail!("Cleanup refuses filesystem mount boundaries");
+            }
+            result.insert(relative, link_node(file, &leaf)?);
             continue;
         }
         let child = open_at(file, &leaf, false)?;
@@ -537,6 +602,11 @@ impl Tree {
                         bail!("Cleanup file changed; retained");
                     }
                 }
+                Content::Link(_) => {
+                    if link_node(&parent, leaf)? != *node {
+                        bail!("Cleanup link changed; retained");
+                    }
+                }
                 Content::Disposable => {
                     if Stamp::identity(&lstat_at(&parent, leaf)?) != node.stamp {
                         bail!("Cleanup disposable entry was replaced; retained");
@@ -564,6 +634,11 @@ impl Tree {
                 if Stamp::identity(&stat) != node.stamp {
                     bail!("Cleanup disposable entry was replaced; retained");
                 }
+            } else if matches!(node.content, Content::Link(_)) {
+                // Never opened: `unlinkat` below removes the link itself.
+                if link_node(&current_parent, leaf)? != *node {
+                    bail!("Cleanup original entry changed; retained");
+                }
             } else if named_stamp(&current_parent, leaf, node.is_directory())? != node.stamp {
                 bail!("Cleanup original entry changed; retained");
             }
@@ -580,7 +655,7 @@ impl Tree {
                     self.root_stamp.device,
                     self.deadline,
                     0,
-                    in_cache(&path),
+                    Some((&self.identity.path, &path)),
                     &mut count,
                     &mut || validate(self.nodes.contains_key(Path::new(".git"))),
                 )?;
@@ -630,11 +705,48 @@ impl Tree {
 fn allocated(st: &libc::stat) -> u64 {
     (st.st_blocks as u64).saturating_mul(512)
 }
-/// Whether a workspace-relative path lies inside a package-manager cache.
-fn in_cache(path: &Path) -> bool {
-    path.components().any(|component| {
-        matches!(component, Component::Normal(name) if CACHE_FOLDERS.iter().any(|cache| name == OsStr::new(cache)))
-    })
+/// WL2: whether `folder` (workspace-relative, inside `workspace`) is a linked
+/// worktree or submodule checkout of a repository that lives outside the
+/// workspace: its `.git` is a file naming a Git directory elsewhere. Such a
+/// folder is that repository's, registered there and perhaps holding
+/// uncommitted work, so an ignored folder holding one is never deleted
+/// wholesale. A repository of its own (`.git` is a folder: a clone, a
+/// package-manager checkout, a test fixture) and a worktree of one inside the
+/// workspace are ignored content like any other. The path is compared as
+/// written: no link is followed.
+fn outside_worktree(dir: &File, workspace: &Path, folder: &Path) -> Result<bool> {
+    let stat = lstat_at(dir, OsStr::new(".git"))?;
+    if stat.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Ok(false);
+    }
+    let mut text = Vec::new();
+    open_at(dir, OsStr::new(".git"), false)?
+        .take(LINK_LIMIT as u64 + 16)
+        .read_to_end(&mut text)?;
+    let Some(named) = text.strip_prefix(b"gitdir: ") else {
+        return Ok(false);
+    };
+    let named = named.strip_suffix(b"\n").unwrap_or(named);
+    if named.len() > LINK_LIMIT {
+        return Ok(true);
+    }
+    let named = Path::new(OsStr::from_bytes(named));
+    let mut resolved = if named.is_absolute() {
+        PathBuf::new()
+    } else {
+        workspace.join(folder)
+    };
+    for component in named.components() {
+        match component {
+            Component::RootDir | Component::Prefix(_) => resolved = PathBuf::from("/"),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::Normal(leaf) => resolved.push(leaf),
+        }
+    }
+    Ok(!resolved.starts_with(workspace))
 }
 
 /// Space and entries under a folder, read without following links or leaving
@@ -646,9 +758,9 @@ pub(crate) struct Usage {
 }
 
 /// Measure `path` (a workspace or one of its disposable folders). With
-/// `disposable`, refuse what cleanup must not delete wholesale: another Git
-/// repository outside a package-manager cache, a mount, or excessive depth.
-/// `relative` places `path` inside its workspace for the cache rule.
+/// `disposable`, refuse what cleanup must not delete wholesale: a worktree of
+/// a repository outside the workspace (`outside_worktree`), a mount, or
+/// excessive depth. `relative` places `path` inside its workspace.
 pub(crate) fn measure(
     path: &Path,
     relative: &Path,
@@ -659,8 +771,14 @@ pub(crate) fn measure(
     let device = root.metadata()?.dev();
     let mut usage = Usage::default();
     let mut linked = BTreeSet::new();
+    // `path` ends with `relative`: what precedes it is the workspace.
+    let workspace = path
+        .ancestors()
+        .nth(relative.components().count())
+        .context("Disposable folder lies outside its workspace")?;
     measure_in(
         &root,
+        workspace,
         relative,
         device,
         deadline,
@@ -675,6 +793,7 @@ pub(crate) fn measure(
 #[allow(clippy::too_many_arguments)] // Recursive walk state.
 fn measure_in(
     dir: &File,
+    workspace: &Path,
     relative: &Path,
     device: u64,
     deadline: Instant,
@@ -699,9 +818,9 @@ fn measure_in(
                 relative.display()
             )));
         }
-        if disposable && leaf == ".git" && !in_cache(&path) {
+        if disposable && leaf == ".git" && outside_worktree(dir, workspace, relative)? {
             bail!(Uncleanable(format!(
-                "{} contains another Git repository; retained",
+                "{} is a worktree of a repository outside this workspace; retained",
                 relative.display()
             )));
         }
@@ -718,6 +837,7 @@ fn measure_in(
             let child = open_at(dir, &leaf, true)?;
             measure_in(
                 &child,
+                workspace,
                 &path,
                 device,
                 deadline,
@@ -745,12 +865,16 @@ impl std::error::Error for Uncleanable {}
 
 /// Remove everything inside `dir` (descriptor-relative, without following
 /// links or crossing mounts). `check` runs every 1,000 entries. Returns bytes.
+/// `scope` is the workspace and `dir`'s place in it, for a disposable folder:
+/// a worktree of a repository outside the workspace stops the removal
+/// (`outside_worktree`). Without it (Noon's own registration folder) any
+/// `.git` does.
 fn empty_folder(
     dir: &File,
     device: u64,
     deadline: Instant,
     depth: usize,
-    cache: bool,
+    scope: Option<(&Path, &Path)>,
     count: &mut u64,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<u64> {
@@ -770,9 +894,14 @@ fn empty_folder(
     let mut removed = 0;
     for leaf in children_up_to(dir, deadline, DISPOSABLE_LIMIT as usize)? {
         live(deadline)?;
-        if leaf == ".git" && !cache {
+        if leaf == ".git"
+            && match scope {
+                None => true,
+                Some((workspace, folder)) => outside_worktree(dir, workspace, folder)?,
+            }
+        {
             bail!(
-                "Another Git repository appeared in a disposable folder; remaining files retained"
+                "A worktree of another repository appeared in a disposable folder; remaining files retained"
             );
         }
         let stat = lstat_at(dir, &leaf)?;
@@ -786,8 +915,18 @@ fn empty_folder(
             if opened.dev() != stat.st_dev as u64 || opened.ino() != stat.st_ino {
                 bail!("Disposable folder changed during cleanup; remaining files retained");
             }
-            let nested = cache || CACHE_FOLDERS.iter().any(|name| leaf == OsStr::new(name));
-            removed += empty_folder(&child, device, deadline, depth + 1, nested, count, check)?;
+            let inner = scope.map(|(workspace, folder)| (workspace, folder.join(&leaf)));
+            removed += empty_folder(
+                &child,
+                device,
+                deadline,
+                depth + 1,
+                inner
+                    .as_ref()
+                    .map(|(workspace, folder)| (*workspace, folder.as_path())),
+                count,
+                check,
+            )?;
         } else {
             removed += allocated(&stat);
         }
@@ -838,7 +977,7 @@ pub(crate) fn remove_folder(
         parent.device,
         deadline,
         0,
-        false,
+        None,
         &mut count,
         &mut || Ok(()),
     )?;
@@ -856,12 +995,89 @@ pub(crate) fn remove_folder(
     Ok(true)
 }
 
+/// WL4: refuses a workspace holding, in any folder, a worktree of a repository
+/// outside it (`outside_worktree`) or a mount. Its own `.git` is its own.
+pub(crate) fn holds_no_outside_worktree(workspace: &Path, deadline: Instant) -> Result<()> {
+    let root = directory(workspace)?;
+    let device = root.metadata()?.dev();
+    for leaf in children_up_to(&root, deadline, DISPOSABLE_LIMIT as usize)? {
+        let stat = lstat_at(&root, &leaf)?;
+        if !is_directory_mode(&stat) {
+            continue;
+        }
+        if stat.st_dev as u64 != device {
+            bail!(Uncleanable(format!(
+                "{} is a mounted volume; nothing was deleted",
+                Path::new(&leaf).display()
+            )));
+        }
+        measure_in(
+            &open_at(&root, &leaf, true)?,
+            workspace,
+            Path::new(&leaf),
+            device,
+            deadline,
+            1,
+            true,
+            &mut Usage::default(),
+            &mut BTreeSet::new(),
+        )?;
+    }
+    Ok(())
+}
+
+/// WL4: deletes a workspace already renamed to `trash/leaf`; `original` is
+/// where it was, which is what the worktrees inside it still name.
+pub(crate) fn remove_discarded(
+    trash: &Path,
+    leaf: &OsStr,
+    original: &Path,
+    deadline: Instant,
+) -> Result<()> {
+    let parent = directory(trash)?;
+    let device = parent.metadata()?.dev();
+    let stat = lstat_at(&parent, leaf)?;
+    if !is_directory_mode(&stat) || stat.st_dev as u64 != device {
+        bail!("Not a workspace folder; kept");
+    }
+    let child = open_at(&parent, leaf, true)?;
+    // Its own link to the repository, whose registration is already gone.
+    match lstat_at(&child, OsStr::new(".git")) {
+        Ok(stat) if stat.st_mode & libc::S_IFMT == libc::S_IFREG => {
+            if unsafe { libc::unlinkat(child.as_raw_fd(), name(OsStr::new(".git"))?.as_ptr(), 0) }
+                != 0
+            {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+        Ok(_) => {}
+        Err(error) if not_found(&error) => {}
+        Err(error) => return Err(error),
+    }
+    empty_folder(
+        &child,
+        device,
+        deadline,
+        0,
+        Some((original, Path::new(""))),
+        &mut 0,
+        &mut || Ok(()),
+    )?;
+    if unsafe { libc::unlinkat(parent.as_raw_fd(), name(leaf)?.as_ptr(), libc::AT_REMOVEDIR) } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
 /// A tracked file of the commit an interrupted cleanup's workspace is put
 /// back to (CL8).
 #[derive(Clone, Debug)]
 pub(crate) struct TrackedFile {
     pub(crate) path: PathBuf,
     pub(crate) executable: bool,
+    /// WL2: a symbolic link; its blob is the path it names.
+    pub(crate) link: bool,
     pub(crate) oid: String,
 }
 
@@ -1103,6 +1319,22 @@ pub(crate) fn restore_file(
         Err(error) if not_found(&error) => {}
         Err(error) => return Err(error),
     }
+    if file.link {
+        // A link is made in one step and never over an existing path.
+        if content.is_empty() || content.contains(&0) || content.len() > LINK_LIMIT {
+            bail!("A link's recorded target can't be put back; nothing was overwritten");
+        }
+        let target = CString::new(content)?;
+        if unsafe { libc::symlinkat(target.as_ptr(), folder.as_raw_fd(), leaf.as_ptr()) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                return Ok(false);
+            }
+            return Err(error.into());
+        }
+        folder.sync_all()?;
+        return Ok(true);
+    }
     let temporary = CString::new(format!(".noon-restore-{token}"))?;
     let fd = unsafe {
         libc::openat(
@@ -1193,21 +1425,77 @@ mod tests {
         assert!(!p.exists());
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
 
-        // A repository inside an ignored folder is refused, except in caches.
+        // WL2: repositories of their own go with the ignored folder holding them.
         let (_t, p) = fixture();
-        fs::create_dir_all(p.join("vendor/lib/.git")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
-        let refused = measure(&p.join("vendor"), Path::new("vendor"), deadline, true).unwrap_err();
-        assert!(refused.downcast_ref::<Uncleanable>().is_some());
-        // SwiftPM's checkouts, and Xcode's copy of them in a build folder.
-        for cache in [".build", "build/dd/SourcePackages"] {
-            fs::create_dir_all(p.join(cache).join("checkouts/pkg/.git")).unwrap();
-            let top = Path::new(cache).components().next().unwrap();
-            measure(&p.join(top), Path::new(&top), deadline, true).unwrap();
+        for clone in ["vendor/lib", "vendor/.build/checkouts/pkg"] {
+            fs::create_dir_all(p.join(clone).join(".git/objects")).unwrap();
         }
+        // And a worktree of one of them, absolute or relative.
+        for (folder, named) in [
+            (
+                "vendor/tree",
+                p.join("vendor/lib/.git/worktrees/tree")
+                    .display()
+                    .to_string(),
+            ),
+            ("vendor/near", "../lib/.git/worktrees/near".into()),
+        ] {
+            fs::create_dir_all(p.join(folder)).unwrap();
+            fs::write(p.join(folder).join(".git"), format!("gitdir: {named}\n")).unwrap();
+        }
+        measure(&p.join("vendor"), Path::new("vendor"), deadline, true).unwrap();
         let a = Tree::capture(&p, deadline, BTreeSet::from([PathBuf::from("vendor")])).unwrap();
+        a.remove(|_| Ok(())).unwrap();
+        assert!(!p.exists());
+    }
+
+    #[test]
+    fn an_outside_repositorys_worktree_in_an_ignored_folder_is_never_deleted() {
+        for named in ["/elsewhere/repo/.git/worktrees/tree", "../../../repo/.git"] {
+            let (_t, p) = fixture();
+            fs::create_dir_all(p.join("vendor/tree")).unwrap();
+            fs::write(p.join("vendor/tree/work"), b"uncommitted").unwrap();
+            fs::write(
+                p.join("vendor/tree/.git"),
+                format!("gitdir: {named}\n").as_bytes(),
+            )
+            .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let refused =
+                measure(&p.join("vendor"), Path::new("vendor"), deadline, true).unwrap_err();
+            assert!(
+                refused.downcast_ref::<Uncleanable>().is_some(),
+                "{refused:#}"
+            );
+            // Also when it appears after the check: its files stay.
+            let a = Tree::capture(&p, deadline, BTreeSet::from([PathBuf::from("vendor")])).unwrap();
+            assert!(a.remove(|_| Ok(())).is_err());
+            assert_eq!(
+                fs::read(p.join("vendor/tree/work")).unwrap(),
+                b"uncommitted"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tracked_link_is_removed_itself_and_a_changed_one_kept() {
+        let (_t, p) = fixture();
+        let outside = p.with_file_name("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"keep").unwrap();
+        symlink(&outside, p.join("folder-link")).unwrap();
+        symlink(outside.join("keep"), p.join("src/file-link")).unwrap();
+        symlink("nowhere", p.join("dangling")).unwrap();
+        // Pointed elsewhere after the check: everything stays.
+        let a = tree(&p);
+        fs::remove_file(p.join("dangling")).unwrap();
+        symlink("elsewhere", p.join("dangling")).unwrap();
         assert!(a.remove(|_| Ok(())).is_err());
-        assert!(p.join("vendor/lib/.git").exists());
+        assert!(p.join("src/file-link").is_symlink());
+        tree(&p).remove(|_| Ok(())).unwrap();
+        assert!(!p.exists());
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
     }
 
     #[test]
@@ -1365,6 +1653,7 @@ mod tests {
         let file = |path: &str, executable| TrackedFile {
             path: path.into(),
             executable,
+            link: false,
             oid: "0".repeat(40),
         };
         let files = [
@@ -1398,6 +1687,15 @@ mod tests {
         assert!(!p.join("new/deep/.noon-restore-ab-12").exists());
         assert!(restore_file(&root, &files[2], b"x", "ab-12").unwrap());
         assert!(absent_files(&root, &files, deadline).unwrap().is_empty());
+        // WL2: a link is put back as a link, never over an existing path.
+        let mut link = file("src/link", false);
+        link.link = true;
+        assert!(restore_file(&root, &link, b"../nowhere", "ab-12").unwrap());
+        assert_eq!(
+            fs::read_link(root.path.join("src/link")).unwrap(),
+            Path::new("../nowhere")
+        );
+        assert!(!restore_file(&root, &link, b"other", "ab-12").unwrap());
         assert!(fs::read_dir(&outside).unwrap().next().is_none());
         // A link in place of a folder is never followed while writing.
         fs::remove_dir_all(p.join("linked")).unwrap();

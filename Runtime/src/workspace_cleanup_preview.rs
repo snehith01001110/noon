@@ -56,7 +56,7 @@ pub(crate) struct CleanupAdmission {
 const DISPOSABLE_LISTED: usize = 64;
 /// Files that tools write into every checkout, never work: Finder's folder
 /// settings anywhere, and Claude Code's per-checkout permission choices.
-fn litter(path: &Path) -> bool {
+pub(crate) fn litter(path: &Path) -> bool {
     path.file_name() == Some(std::ffi::OsStr::new(".DS_Store"))
         || path == Path::new(".claude/settings.local.json")
 }
@@ -196,6 +196,42 @@ fn lfs_holds(
         other => other,
     }
 }
+fn link_mode(mode: u32) -> bool {
+    mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFLNK)
+}
+/// WL2: every tracked link still names exactly the path its blob holds. Only the
+/// links themselves are read; what they name is never opened.
+fn links_kept(
+    workspace: &GitReader,
+    checkout: &Path,
+    links: &[PathBuf],
+    tracked: &BTreeMap<PathBuf, String>,
+) -> Result<()> {
+    for batch in links.chunks(256) {
+        check_cancelled()?;
+        let oids: Vec<&str> = batch.iter().map(|p| tracked[p].as_str()).collect();
+        // A target is at most a few KiB; anything larger isn't a link's blob.
+        let output = workspace.cat_file_batch("--batch", &oids, batch.len() * 8 * 1024)?;
+        let mut rest = &output[..];
+        for path in batch {
+            let named = fs::read_link(checkout.join(path))?;
+            let named = named.as_os_str().as_bytes();
+            let mut expected = format!("{} blob {}\n", tracked[path], named.len()).into_bytes();
+            expected.extend_from_slice(named);
+            expected.push(b'\n');
+            rest = rest.strip_prefix(&expected[..]).ok_or_else(|| {
+                refuse(
+                    "workspace_dirty",
+                    "A tracked link names another path than the saved index; retained",
+                )
+            })?;
+        }
+        if !rest.is_empty() {
+            bail!("Unexpected Git object output; retained");
+        }
+    }
+    Ok(())
+}
 fn retention_lock(git_dir: &Path) -> Result<()> {
     let file = fs::OpenOptions::new()
         .read(true)
@@ -318,10 +354,12 @@ fn inventory(path: &Path, deadline: Instant, disposable: &BTreeSet<PathBuf>) -> 
                 result.insert(relative, stat(&m));
                 continue;
             }
-            if m.is_symlink() || !(m.is_file() || m.is_dir()) || m.is_file() && m.nlink() != 1 {
+            // WL2: a link is recorded as itself and judged like a file: tracked
+            // and unchanged, or uncommitted work.
+            if !(m.is_file() || m.is_dir() || m.is_symlink()) || !m.is_dir() && m.nlink() != 1 {
                 return Err(refuse(
                     "filesystem_uncertain",
-                    "Symlink, special or shared file evidence requires manual inspection; retained",
+                    "Special or shared file evidence requires manual inspection; retained",
                 ));
             }
             name_bytes += relative.as_os_str().len();
@@ -716,10 +754,13 @@ fn preview_inner(
                 .split_once('\t')
                 .context("Invalid HEAD tree evidence")?;
             let parts: Vec<_> = fields.split(' ').collect();
-            if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[1] != "blob" {
+            if parts.len() != 3
+                || !matches!(parts[0], "100644" | "100755" | "120000")
+                || parts[1] != "blob"
+            {
                 return Err(refuse(
                     "index_uncertain",
-                    "Submodule, symlink or nonstandard HEAD tree is retained",
+                    "Submodule or nonstandard HEAD tree is retained",
                 ));
             }
             crate::review::validate_oid(parts[2])?;
@@ -746,6 +787,7 @@ fn preview_inner(
         }
         let raw = workspace.bytes(&["ls-files", "--stage", "-z"])?;
         let mut tracked = BTreeMap::new();
+        let mut links = Vec::new();
         for record in raw.split(|b| *b == 0).filter(|x| !x.is_empty()) {
             let record = std::str::from_utf8(record)
                 .context("Non-UTF8 tracked path needs manual inspection")?;
@@ -753,10 +795,13 @@ fn preview_inner(
                 .split_once('\t')
                 .context("Invalid tracked path evidence")?;
             let parts: Vec<_> = fields.split(' ').collect();
-            if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[2] != "0" {
+            if parts.len() != 3
+                || !matches!(parts[0], "100644" | "100755" | "120000")
+                || parts[2] != "0"
+            {
                 return Err(refuse(
                     "index_uncertain",
-                    "Submodule, symlink, conflicted or nonstandard index evidence is retained",
+                    "Submodule, conflicted or nonstandard index evidence is retained",
                 ));
             }
             crate::review::validate_oid(parts[1])?;
@@ -768,11 +813,21 @@ fn preview_inner(
                 ));
             }
             let observed = before.get(&p).context("Tracked file is absent; retained")?;
+            // WL2: a tracked link must still be a link, and a tracked file a file.
+            let link = parts[0] == "120000";
+            if link != link_mode(observed.3) {
+                return Err(refuse(
+                    "workspace_dirty",
+                    "A tracked file became a link, or a link a file; retained",
+                ));
+            }
             // Git records the owner's execute bit as the canonical executable
             // mode. Group/other execute bits cannot substitute for that bit.
+            // A link's own permissions mean nothing.
             let owner_executable = observed.3 & 0o100 != 0;
-            if owner_executable != (parts[0] == "100755")
-                || (!owner_executable && observed.3 & 0o011 != 0)
+            if !link
+                && (owner_executable != (parts[0] == "100755")
+                    || (!owner_executable && observed.3 & 0o011 != 0))
             {
                 return Err(refuse(
                     "content_uncertain",
@@ -785,6 +840,9 @@ fn preview_inner(
                 || tracked.insert(p, parts[1].to_owned()).is_some()
             {
                 bail!("Invalid or ambiguous tracked path; retained");
+            }
+            if link {
+                links.push(PathBuf::from(path));
             }
         }
         if tracked.len() != head_files.len() {
@@ -877,7 +935,10 @@ fn preview_inner(
                 .collect(),
         );
         report["disposable_bytes"] = json!(disposable_bytes);
-        let paths: Vec<_> = tracked.keys().collect();
+        links_kept(&workspace, Path::new(&current.workspace), &links, &tracked)?;
+        // `hash-object` follows links, so those were compared above.
+        let links: BTreeSet<_> = links.into_iter().collect();
+        let paths: Vec<_> = tracked.keys().filter(|p| !links.contains(*p)).collect();
         let mut lfs = Vec::new();
         for batch in paths.chunks(64) {
             let mut args = vec!["hash-object".to_owned(), "--no-filters".into(), "--".into()];
