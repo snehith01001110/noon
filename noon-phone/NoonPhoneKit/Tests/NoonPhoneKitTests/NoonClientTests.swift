@@ -34,6 +34,13 @@ import XCTest
         client.closeTerminal("t1")
         try await eventually { self.mac.closed.contains("t1") }
         client.setActive(false)
+
+        // PH24: what Copy Connection Details copies says all that, and nobody's names.
+        let details = client.connectionDetails(about: ["App: test"])
+        for said in ["a code was read", "Noon answered", "paired", "the connection ended", "Relays: "] { XCTAssertTrue(details.contains(said), said) }
+        for secret in ["Stand-in", "t1", "hi\r", "history", "127.0.0.1", try XCTUnwrap(client.pairing?.link.endpoint), root.base64EncodedString()] {
+            XCTAssertFalse(details.contains(secret), "\(secret) in \(details)")
+        }
     }
 
     /// PH15: told the size is the Mac's, a phone that reconnects only watches; asking for

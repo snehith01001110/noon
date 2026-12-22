@@ -98,8 +98,12 @@ public final class NoonClient {
     /// What the Mac's app can do beyond version 2 (PH16).
     private var features: Set<PhoneFeature> = []
     private var typing = TypingLedger()
-    /// The last input sent when the open terminal's typing notice went up.
+    /// The last input sent when the open terminal's typing notice went up, and when that was.
     private var noticeAfter = 0
+    private var noticeUp = ContinuousClock.now
+    /// Someone who types on through a short gap must still see the notice: what arrives
+    /// takes it down only once it has been up this long.
+    var noticeStays: Duration = .seconds(5)
     /// The open terminal is asked for again: how often so far, and when it ended.
     private var reopen: Task<Void, Never>?
     private var reopens = 0
@@ -117,14 +121,17 @@ public final class NoonClient {
     private let silenceLimit: Duration
     /// Tests only (PH13): never a direct path, as when one can't be found.
     private let relayOnly: Bool
+    /// PH24: what happened to the connection, for "Copy Connection Details".
+    private let log: ConnectionLog
 
     /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac;
     /// `networkAvailable` stands in for the phone's network (PH12) in tests.
     public init(store: PairingStore = KeychainPairingStore(), relayRoot: Data? = nil,
                 networkAvailable: @escaping @Sendable () -> Bool = { NetworkPath.shared.available },
                 connectTimeout: Duration = .seconds(15), silenceLimit: Duration = .seconds(25),
-                relayOnly: Bool = false) {
+                relayOnly: Bool = false, log: ConnectionLog? = nil) {
         self.store = store
+        self.log = log ?? ConnectionLog()
         self.relayRoot = relayRoot
         self.networkAvailable = networkAvailable
         self.connectTimeout = connectTimeout
@@ -132,7 +139,7 @@ public final class NoonClient {
         self.relayOnly = relayOnly
         status = .offline("")
         do { adopt(try store.load()) }
-        catch { unread = true; status = .offline(error.localizedDescription) }
+        catch { unread = true; status = .offline(error.localizedDescription); self.log.add("couldn’t read the pairing: \(error.localizedDescription)") }
         // From the start, so the first failure already knows the network.
         NetworkPath.shared.observe { [weak self] in Task { @MainActor in self?.networkChanged() } }
     }
@@ -172,12 +179,14 @@ public final class NoonClient {
         if let pairing, pairing.paired, !mustPairAgain { previous = pairing }
         // PN1: the Mac being left can hear it only now. Gone back to, it's asked again.
         if pairing != nil { leave() }
+        log.add("a code was read")
         use(SavedPairing(link: link))
     }
 
     /// PH17: gives up on the code being tried, back to the Mac this phone is paired with.
     public func goBack() {
         guard let previous else { return }
+        log.add("back to the pairing before")
         self.previous = nil
         use(previous)
     }
@@ -198,6 +207,7 @@ public final class NoonClient {
         catch { notice = "Couldn’t unpair. \(error.localizedDescription)"; return }
         leave()
         disconnect()
+        log.add("unpaired here")
         pairing = nil; previous = nil; macName = nil; tasks = []; hasHeardFromMac = false
         unread = false; unsaved = false
         status = .unpaired
@@ -208,6 +218,7 @@ public final class NoonClient {
     @discardableResult private func save() -> Bool {
         guard let pairing, previous == nil, !unread else { return false }
         unsaved = (try? store.save(pairing)) == nil
+        if unsaved { log.add("couldn’t save the pairing") }
         return !unsaved
     }
 
@@ -227,7 +238,7 @@ public final class NoonClient {
     /// The app is on screen (true) or not: connect, or let go of the link.
     public func setActive(_ active: Bool) {
         let was = self.active
-        self.active = active
+        onScreen(active)
         if active {
             // A link made in the background has no terminal open.
             if !was, delivering { disconnect() }
@@ -235,10 +246,15 @@ public final class NoonClient {
         } else if !delivering { disconnect() }
     }
 
+    private func onScreen(_ now: Bool) {
+        if now != active { log.add(now ? "the app is on screen" : "the app left the screen") }
+        active = now
+    }
+
     /// PH18: the app left the screen. What was just typed gets a moment to arrive first;
     /// back on screen meanwhile, the link simply stays (false).
     public func leaveScreen(waiting limit: Duration = .seconds(2)) async -> Bool {
-        active = false
+        onScreen(false)
         let deadline = ContinuousClock.now + limit
         while !active, welcomed, typing.unsure, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
@@ -310,7 +326,10 @@ public final class NoonClient {
         // A change comes as several.
         settling = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled, let self, self.wanted, self.networkAvailable() else { return }
+            guard !Task.isCancelled, let self else { return }
+            let available = self.networkAvailable()
+            if self.active { self.log.add(available ? "the network changed" : "no network") }
+            guard self.wanted, available else { return }
             switch self.status {
             case .unpaired, .needsPairing: return
             default: break
@@ -347,6 +366,7 @@ public final class NoonClient {
             guard !Task.isCancelled, let self, generation == self.generation else { return }
             self.question = nil
             guard self.link != nil else { return }
+            self.log.add("asked whether it still works, the Mac didn’t answer")
             self.disconnect()
             self.redial()
         })
@@ -355,6 +375,7 @@ public final class NoonClient {
     private func answered() { question?.task.cancel(); question = nil }
 
     public func reconnect() {
+        log.add("Reconnect was tapped")
         disconnect()
         failures = 0
         if wanted { connect() }
@@ -375,17 +396,19 @@ public final class NoonClient {
         let generation = generation
         refusal = nil
         let relayRoot = relayRoot
-        let timeout = connectTimeout, relayOnly = relayOnly
+        let timeout = connectTimeout, relayOnly = relayOnly, began = ContinuousClock.now
         connecting = Task { [weak self] in
             do {
                 let (link, events) = try await NoonLink.connect(
                     key: key, mac: pairing.link.endpoint, relays: pairing.relays, addrs: pairing.link.addrs,
                     relayRoot: relayRoot, timeout: timeout, relayOnly: relayOnly)
                 guard let self, generation == self.generation, self.wanted else { link.close(); return }
+                self.log.add("connected \(Self.words(link.route)) after \(Self.seconds(since: began))")
                 self.connected(link, events: events, generation: generation)
             } catch {
                 guard let self, generation == self.generation else { return }
                 self.connecting = nil
+                self.log.add("couldn’t connect: \(Self.plainWords(error))")
                 let refusal = Self.refusal(in: error)
                 if self.turnedAway(refusal) { return }
                 // It said so before; a Mac with no phone left answers nothing at all.
@@ -434,11 +457,14 @@ public final class NoonClient {
                 guard let self, generation == self.generation else { return }
                 beats += 1
                 if self.unsaved { self.save() }
-                self.route = self.link?.route ?? .unknown
+                let route = self.link?.route ?? .unknown
+                if route != self.route, route != .unknown { self.log.add("now \(Self.words(route))") }
+                self.route = route
                 // The Mac lets go of a phone it hasn't heard from in 30 s.
                 if beats % 2 == 0 { self.link?.send(PhoneMessage.ping.encoded()) }
                 if self.link?.relayLost == true { self.askTheMac(within: .milliseconds(2500)) }
                 if self.lastHeard.duration(to: .now) > self.silenceLimit {
+                    self.log.add("nothing heard for \(Int(self.silenceLimit / .seconds(1))) s")
                     self.link?.close()
                     return
                 }
@@ -454,6 +480,7 @@ public final class NoonClient {
 
     private func closed(_ error: Error?) {
         let wasWelcomed = welcomed
+        log.add("the connection ended" + (wasWelcomed ? "" : " before Noon answered") + (error.map { ": \(Self.plainWords($0))" } ?? ""))
         link?.close(); link = nil
         consumer = nil
         watchdog?.cancel(); watchdog = nil
@@ -502,7 +529,7 @@ public final class NoonClient {
         unheard = []
         route = .unknown
         reopen?.cancel(); reopen = nil
-        if typing.unsure { typingFailed(OpenTerminal.typingUnsure) }
+        if typing.unsure { log.add("the last typing may not have arrived"); typingFailed(OpenTerminal.typingUnsure) }
         typing = TypingLedger(); noticeAfter = 0
         switch openTerminal?.state {
         case .live?, .interrupted?: openTerminal?.state = .loading
@@ -579,6 +606,7 @@ public final class NoonClient {
             macName = mac
             hasHeardFromMac = true
             status = .connected
+            log.add("Noon answered")
             if pairing?.paired != true || pairing?.over != nil { accepted() }
             sendPush()
             reopens = 0
@@ -606,15 +634,18 @@ public final class NoonClient {
         case let .interrupted(id, message):
             guard terminal?.id == id else { break }
             openTerminal?.state = message.map { .interrupted($0) } ?? .live
+            log.add(message == nil ? "the terminal can be read again" : "the Mac couldn’t read the terminal")
         case let .typed(id, n, problem, unsure):
             guard typing.answered(n) else { break }
+            if unsure || problem != nil { log.add("the Mac couldn’t type\(unsure ? " for sure" : "")") }
             if unsure { typingFailed(OpenTerminal.typingUnsure, in: id) }
             else if let problem { typingFailed("\(PhoneProtocol.typingFailed). \(problem)", in: id) }
-            // Typed after the notice was up, so it was seen.
-            else if n > noticeAfter, openTerminal?.id == id { openTerminal?.typingNotice = nil }
+            // Typed after the notice was up, and that long enough to be seen.
+            else if n > noticeAfter, noticeUp.duration(to: .now) >= noticeStays, openTerminal?.id == id { openTerminal?.typingNotice = nil }
         case let .relay(relays):
             // The Mac's relays changed. Kept before answering, so an answered change
             // survives the app being closed (until then the Mac keeps the old ones too).
+            log.add("the Mac’s relays changed")
             pairing?.relays = relays
             if save() { send(.relayHeard(relays)) }
         case let .error(text, nil) where welcomed && text.hasPrefix(PhoneProtocol.typingFailed):
@@ -622,15 +653,18 @@ public final class NoonClient {
             typingFailed(text)
         case let .error(text, code):
             refusal = (text, code.flatMap(PhoneRefusal.init(rawValue:)) ?? PhoneRefusal(words: text))
+            log.add("the Mac turned this phone away\(refusal?.why.map { " (\($0))" } ?? "")")
         case let .bye(reason):
             // Said while the Mac can still be heard; shown once it can't.
             bye = (reason, Date())
+            log.add(reason == .sleep ? "the Mac is going to sleep" : "Noon is closing on the Mac")
         case .pushHeard:
             if !unheard.isEmpty { heard = unheard.removeFirst() }
             pushUnanswered = false; pushAnswered = true
         case .back:
             // The Mac woke with this link up: the sleep it announced is over.
             bye = nil
+            log.add("the Mac woke")
         default:
             break
         }
@@ -638,6 +672,7 @@ public final class NoonClient {
 
     /// The Mac let this phone in: its pairing is the one kept from now on.
     private func accepted() {
+        log.add("paired")
         previous = nil
         pairing?.paired = true
         pairing?.over = nil
@@ -705,7 +740,7 @@ public final class NoonClient {
     /// `id`: the task it was typed in, when that's known; another one may be open by now.
     private func typingFailed(_ words: String, in id: String? = nil) {
         guard openTerminal != nil, id == nil || id == openTerminal?.id else { notice = words; return }
-        noticeAfter = typing.sent
+        noticeAfter = typing.sent; noticeUp = .now
         openTerminal?.typingNotice = words
     }
 
@@ -765,8 +800,45 @@ public final class NoonClient {
         if welcomed { send(.close(id: id)) }
     }
 
-    // MARK: Connecting
+    // MARK: Connection details (PH24)
 
+    /// What "Copy Connection Details" copies. `about`: the app's version and iOS's.
+    public func connectionDetails(about: [String]) -> String {
+        let state = switch status {
+        case .unpaired: "not paired"
+        case .connecting: "connecting"
+        case .connected: "connected \(Self.words(route))"
+        case .offline: "not connected"
+        case .needsPairing: "needs a new code"
+        }
+        let relays = pairing?.relays?.all.count ?? 0
+        return log.text(about: about + [
+            "Now: \(state)\(networkAvailable() ? "" : ", no network")",
+            "Relays: \(relays). Tasks: \(tasks.count).",
+            "The Mac’s Noon can: \(features.isEmpty ? "not known" : features.map(\.rawValue).sorted().joined(separator: ", "))",
+        ])
+    }
+
+    private static func words(_ route: NoonLink.Route) -> String {
+        switch route {
+        case .relay: "through a relay"
+        case .direct: "directly"
+        case .unknown: "(path not known yet)"
+        }
+    }
+    private static func seconds(since start: ContinuousClock.Instant) -> String {
+        "\((start.duration(to: .now) / .seconds(1)).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX")))) s"
+    }
+    /// Without the relay's or the Mac's name.
+    private static func plainWords(_ error: Error) -> String {
+        switch error as? NoonLinkError {
+        case .unreachable?: "the Mac didn’t answer"
+        case .relayUnreachable?: "no relay answered"
+        case let .refused(code, _)?: "turned away (\(PhoneRefusal(rawValue: Int(code)).map { "\($0)" } ?? "\(code)"))"
+        case let .failed(why)?: why
+        case nil: error.localizedDescription
+        }
+    }
 
     static var deviceName: String {
         #if canImport(UIKit)

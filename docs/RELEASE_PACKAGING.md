@@ -48,7 +48,8 @@ It freezes origin's `main` in `~/Developer/atlas-rc<n>` and starts the Release
 workflow at that commit (`.github/workflows/release.yml`), whose page shows every
 stage:
 
-1. **Tests**, on GitHub's runners: the fast, runtime, app and Linux tiers.
+1. **Tests**, on GitHub's runners: the fast, runtime, app and Linux tiers, and ten
+   iPhones for an hour on a bad network (PH24).
 2. **Mac:** build and sign (`candidate.sh`), the full regression
    (`verify-run.sh`), the soak. They run beside the tests, one after another.
 3. **Your approval:** the `release` environment's required reviewer is the user.
@@ -81,7 +82,7 @@ scripts/release/iphone.py resume --build 2   # after a failure, on the same comm
 
 Its page is the "Release iPhone" workflow (`.github/workflows/iphone.yml`):
 **Tests** on GitHub's runners (the app and its terminal, pairing, lost
-connections, the released Mac app); **Mac:** build and sign, beside them; **your approval**, the same
+connections, the released Mac app, an hour on a bad network); **Mac:** build and sign, beside them; **your approval**, the same
 `release` environment; **Mac:** upload that very archive to TestFlight, with the
 Apple account signed in to Xcode. State and logs are in `build/iPhone<build>/`.
 Apple then processes the build, and App Store Connect may ask the user its

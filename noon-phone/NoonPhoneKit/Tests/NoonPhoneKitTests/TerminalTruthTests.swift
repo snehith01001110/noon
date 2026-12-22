@@ -36,8 +36,14 @@ import XCTest
         try await eventually(seconds: 15) { client.openTerminal?.state == .live && client.terminalTrouble == nil }
         XCTAssertEqual(mac.typed, ["a", "y"])
         XCTAssertEqual(client.openTerminal?.typingNotice, OpenTerminal.typingUnsure, "until it's seen, or typing works")
+        // Typing on at once doesn't take it away before anyone could see it (the soak's find).
         mac.typing = .arrives
         XCTAssertTrue(client.sendInput("t1", Data("c".utf8)))
+        try await eventually { screen.text.hasSuffix("c") }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(client.openTerminal?.typingNotice, OpenTerminal.typingUnsure)
+        client.noticeStays = .zero
+        XCTAssertTrue(client.sendInput("t1", Data("d".utf8)))
         try await eventually { client.openTerminal?.typingNotice == nil }
 
         // Confirmed typing, and scrolling, leave nothing to say.

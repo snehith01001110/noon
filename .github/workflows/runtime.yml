@@ -1,7 +1,7 @@
 name: Release checks
 # The release's tests on GitHub's hosted runners (started by hand, or by
-# release.yml): the fast tier, the runtime tier in parts, the app tier and the Linux tier,
-# side by side. The `xcode-27` image has macOS 27 and the release Mac's Xcode.
+# release.yml): the fast tier, the runtime tier in parts, the app tier, the iPhone app's
+# hour on a bad network and the Linux tier, side by side. The `xcode-27` image has macOS 27 and the release Mac's Xcode.
 on:
   workflow_dispatch:
   workflow_call:
@@ -51,6 +51,7 @@ jobs:
               # SwiftTerm's shaders; the runner's Xcode comes without it.
               xcodebuild -downloadComponent MetalToolchain
               scripts/verify.sh app ;;
+            phone-soak) scripts/test_phone_link.sh --soak 3600 ;;
           esac
       - uses: actions/upload-artifact@v4
         if: always()
@@ -74,6 +75,11 @@ jobs:
     name: App and Swift packages
     runs-on: xcode-27
     timeout-minutes: 100
+    steps: *mac
+  phone-soak:
+    name: Ten phones, an hour on a bad network
+    runs-on: xcode-27
+    timeout-minutes: 110
     steps: *mac
   linux:
     name: Linux

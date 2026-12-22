@@ -376,7 +376,8 @@ A task in the list carries `id`, `title` (`SessionRecord.headline`),
   the Mac says `interrupted`. The screen dims and takes no typing: nothing is
   typed ahead.
 - **Typing that failed or may not have arrived** is said in a bar until it's
-  dismissed or later typing arrives. If the link drops before the Mac's `typed`,
+  dismissed or later typing arrives, 5 s after it went up at the earliest: someone
+  typing on through a short gap must see it. If the link drops before the Mac's `typed`,
   it reads "Your last typing may not have arrived. Check the screen before
   typing it again." It's never sent again by itself: a late "y" could answer a
   different question. Scrolling, and arrow keys, which look the same, aren't
@@ -599,6 +600,17 @@ Or open the project in Xcode, choose your iPhone, and Run.
   used when one exists.
 - **Nothing else:** no Remote Login, no Tailscale, no account.
 
+## When someone reports a problem (PH24)
+
+Noon sends no analytics, so the phone keeps what a report needs: **Copy Connection
+Details**, in the task list's menu and on the pairing screen, copies the app's and iOS's
+versions, what the phone thinks now, and the connection's last 100 events with their
+times (`ConnectionLog`): dialling, the relay or a direct path, silence, what the Mac said
+as it left, the app leaving the screen. The same thing again is counted, not repeated. It
+holds nothing a terminal printed, nothing typed, no task's or computer's name, no
+address, relay, key or token; it's kept on this phone (UserDefaults) and goes nowhere by
+itself.
+
 ## Checks
 
 - `swift test --package-path Core --filter Phone`: the protocol, the key file,
@@ -670,6 +682,22 @@ Or open the project in Xcode, choose your iPhone, and Run.
     row covers it on a phone. The direct path goes over the Mac's network
     addresses, so these checks need a network interface up (as the
     "can't be reached" ones already do).
+- `scripts/test_phone_link.sh --soak [seconds]` (PH24; 150 s in `verify.sh app`, an hour
+  on GitHub's runners for each release of either app): `PhoneSoakTests`, ten phones at
+  once, each the app's own `NoonClient` in a process of its own (`noon-phone-probe
+  --client`), two to a task, with the Mac's side as the app runs it. Between them and the
+  relays stand slow, stalling networks (`bad_link`), and one after another, in a random
+  order: the network goes, or becomes another; connections cut or stalled, up to 45 s;
+  40 KB a second under a flood; either relay gone, or both; the gateway killed or frozen;
+  Noon opened again; phones suspended, or away. After each, every phone has its live
+  terminal back within 45 s and what it types next arrives; each key typed arrived once
+  and in order, or the phone said, long enough to be seen, that it may not have; and each
+  line printed was shown once and in order, but where the Mac says it skipped some. At the
+  end every screen ends as the agent's does. In a run of about a quarter of an hour or
+  more, the memory of the gateway (one lives through the last third), of Noon's side and
+  of each phone mustn't grow. `NOON_PHONE_SOAK_SEED` repeats a run's order,
+  `NOON_PHONE_SOAK_ONLY=cut,stall` keeps to some troubles, and a phone that loses typing
+  without a word prints its connection details.
 - `scripts/test_relay_kit.sh` (in `verify.sh fast`): `deploy/relay/relay.toml`
   with the real iroh-relay 1.7.0 on this Mac (a test certificate in place of
   Let's Encrypt): `check-relay.sh` finds it healthy, and the gateway comes

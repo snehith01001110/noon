@@ -202,6 +202,9 @@ if runs app; then
   # PH13: Noon for iPhone through interruptions (relay and gateway restarts, the path
   # moving, two phones on one task, quiet phones and a quiet Mac).
   step bash scripts/test_phone_link.sh --interruptions
+  # PH24: ten phones on a bad network for two and a half minutes; a release has an hour
+  # of it on GitHub's runners (.github/workflows/runtime.yml, iphone.yml).
+  step bash scripts/test_phone_link.sh --soak 150
   # PH16: this phone with Noon 0.6.0's Mac side, and 0.6.0's phone with this one.
   step bash scripts/test_phone_versions.sh
   # The iPhone app's terminal view in a simulator process: scrolling, Hide Keyboard.

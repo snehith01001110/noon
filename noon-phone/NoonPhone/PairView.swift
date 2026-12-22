@@ -41,6 +41,7 @@ struct PairView: View {
                     Link("Privacy", destination: LicensesView.privacyPolicy)
                 }
                 .font(.footnote)
+                CopyConnectionDetails().font(.footnote).labelStyle(.titleOnly)
             }
         }
         .padding(24)

@@ -15,11 +15,22 @@
 # - NoonPhoneKit's NoonClientInterruptionTests (each with a relay of its own that stops
 #   and starts again): a relay restart, a gateway restart, the path moving from the
 #   relay to direct, a phone with no direct path staying on the relay, a Mac gone quiet.
+# With --soak [seconds] (PH24; 240 by default, 3600 for a release), Core's PhoneSoakTests:
+# ten phones at once, each the app's own client, through one thing after another going
+# wrong. Its report is printed; NOON_PHONE_SOAK_SEED repeats a run.
 # Nothing touches the internet or the user's own data (each test has its own folder).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 interruptions=0
-[[ "${1:-}" == "--interruptions" ]] && interruptions=1
+soak=""
+case "${1:-}" in
+    --interruptions) interruptions=1 ;;
+    --soak)
+        soak="${2:-240}"
+        [[ "${soak}" =~ ^[1-9][0-9]*$ ]] || { echo "--soak takes a number of seconds" >&2; exit 2; } ;;
+    "") ;;
+    *) echo "usage: scripts/test_phone_link.sh [--interruptions | --soak [seconds]]" >&2; exit 2 ;;
+esac
 manifest=noon-phone/link/Cargo.toml
 cargo build --locked --manifest-path "${manifest}" --bin noon-phone-gateway --example phone_pair --example local_relay --example bad_link
 bash scripts/build-noon-link-xcframework.sh
@@ -35,7 +46,7 @@ cleanup() {
         for _ in $(seq 50); do kill -0 "${relay_pid}" 2>/dev/null || break; sleep 0.1; done
         kill "${relay_pid}" 2>/dev/null || true
     fi
-    rm -rf "${tmp}"
+    rm -rf "${tmp}" "/tmp/noon-soak-$$"
 }
 trap cleanup EXIT
 mkfifo "${tmp}/in"
@@ -49,6 +60,11 @@ relays="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]
 export NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/examples/phone_pair" \
     NOON_PHONE_PROBE="${probe}" NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der" \
     NOON_LOCAL_RELAY="${bin}/examples/local_relay" NOON_BAD_LINK="${bin}/examples/bad_link"
+if [[ -n "${soak}" ]]; then
+    export NOON_PHONE_SOAK="${soak}" NOON_PHONE_SOAK_FOLDER="/tmp/noon-soak-$$"
+    swift test --package-path Core --no-parallel --filter PhoneSoakTests
+    exit
+fi
 if (( interruptions )); then
     export NOON_PHONE_INTERRUPTIONS=1
     core=(--filter PhoneInterruptionTests) kit=(--filter NoonClientInterruptionTests)

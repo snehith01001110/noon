@@ -8,6 +8,8 @@ import NoonPhoneKit
 //   noon-phone-probe <noon://pair#… link> --key PATH [--relay-root DER] [--pair]
 //                    [--open ID] [--input TEXT] [--cols N] [--rows N] [--seconds S] [--ping S]
 //                    [--relay-only] [--echoes] [--older]
+//   noon-phone-probe <link> --key PATH [--relay-root DER] --client NAME --open ID
+//                    (PH24: the app's own client, told what to do; ClientRun.swift)
 //
 // `--key` holds the phone's 32-byte key (made there if missing). `--pair` presents the
 // link's secret first, as a phone pairing does. It answers `relay` with `relay_heard`.
@@ -35,6 +37,7 @@ let openID = option("--open"), input = option("--input")
 let columns = option("--cols").flatMap(Int.init) ?? 40, rows = option("--rows").flatMap(Int.init) ?? 20
 let seconds = option("--seconds").flatMap(Double.init) ?? 3
 let pingEvery = option("--ping").flatMap(Double.init)
+let clientName = option("--client")
 let relayOnly = flag("--relay-only"), echoing = flag("--echoes"), older = flag("--older")
 guard let text = arguments.first, let link = PhoneLinkPairing(text: text), let keyPath else {
     FileHandle.standardError.write(Data("usage: noon-phone-probe <noon://pair#…> --key PATH [--relay-root DER] [--pair] [--open ID] [--input TEXT]\n".utf8))
@@ -46,6 +49,10 @@ if let stored = FileManager.default.contents(atPath: keyPath), stored.count == 3
     FileManager.default.createFile(atPath: keyPath, contents: key, attributes: [.posixPermissions: 0o600])
 }
 let root = rootPath.flatMap { FileManager.default.contents(atPath: $0) }
+if let clientName, let openID {
+    let run = MainActor.assumeIsolated { ClientRun(name: clientName, task: openID, link: link, key: key, root: root) }
+    withExtendedLifetime(run) { RunLoop.main.run() }
+}
 
 final class State: @unchecked Sendable {
     let lock = NSLock()

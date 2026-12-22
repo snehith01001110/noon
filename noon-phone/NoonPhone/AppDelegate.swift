@@ -15,7 +15,7 @@ final class PhoneNavigation {
 /// connection, since iOS also starts the app with no screen at all.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    let client = NoonClient()
+    let client = NoonClient(log: ConnectionLog(defaults: .standard))
     let navigation = PhoneNavigation()
     private(set) lazy var notifications = PhoneNotifications(client: client)
 

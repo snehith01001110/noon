@@ -195,6 +195,11 @@ change PH16's files, weren't on `main` yet.
     with no terminal text, so a user's report can be acted on (there are no
     analytics).
   - The user's hands-on rows on a real iPhone.
+  - **Built** (`PhoneSoakTests`, `ConnectionLog`; PHONE.md, "Checks" and "When
+    someone reports a problem"); the hour runs on GitHub's runners with each
+    release's tests. The hands-on is the user's. It found one fault in the app: the
+    notice that typing may be lost went away with the next key that arrived, often
+    within a second. It now stays 5 s at least.
 
 ## Left out, to keep it simple
 

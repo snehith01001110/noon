@@ -31,8 +31,9 @@ jobs:
           - { part: link, title: Pairing and connection }
           - { part: interruptions, title: Lost connections }
           - { part: versions, title: The released Mac app }
+          - { part: soak, title: An hour on a bad network }
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 110
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       RUST: 1.94.1
@@ -62,6 +63,7 @@ jobs:
               scripts/test_phone_link.sh ;;
             interruptions) scripts/test_phone_link.sh --interruptions ;;
             versions) scripts/test_phone_versions.sh ;;
+            soak) scripts/test_phone_link.sh --soak 3600 ;;
           esac
   mac:
     name: Mac · Build and sign
