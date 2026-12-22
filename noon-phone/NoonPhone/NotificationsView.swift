@@ -18,7 +18,7 @@ struct NotificationsView: View {
             Section {
                 Toggle("Live card", isOn: $notifications.card)
             } footer: {
-                Text("How many agents need you and what the others are doing, on the Lock Screen and in the Dynamic Island. With Alerts off, it stays silent.")
+                Text("Which agents need a response and what the others are doing, on the Lock Screen and in the Dynamic Island. With Alerts off, it stays silent.")
             }
             if let trouble {
                 Section {

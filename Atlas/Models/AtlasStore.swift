@@ -177,6 +177,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
     private var paneObservation: AnyCancellable?
     private var activationObservation: AnyCancellable?
     private var dockBadgeCount = 0
+    /// PN3: when each task's news came, and whether one on screen waits to be looked at again.
+    var seenOnMac = SeenOnMac()
+    private var seenAgain = false
     var liveSessions: [SessionRecord] { workspace.sessions }
     @Published var providers: [ProviderDescriptor] = []
     /// Apple's Git, from the runtime's tools check (nil from an older runtime).
@@ -367,11 +370,22 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     /// Acknowledges the attention of the task on screen, as opening a message marks it
     /// read: its badge clears everywhere (the task list, the map, the bell and the Dock).
-    /// An agent still waiting for an answer keeps saying so (`awaitsUser`).
+    /// An agent still waiting for an answer keeps saying so (`awaitsUser`). PN3: with nobody
+    /// at the Mac since the news came it isn't read; that's looked at again each second.
     func acknowledgeViewed() {
         guard let id = viewedSessionID, let connection = connection(forSession: id), connection.ready, let client = connection.client,
               liveSessions.contains(where: { $0.id == id && $0.attention && !$0.isArchived }),
               !connection.acknowledgements.isPending(id), connection.acknowledgeRetryAt[id].map({ $0 <= Date() }) ?? true else { return }
+        guard seenOnMac.canHaveSeen(id, idle: MacUse.idle, now: Date()) else {
+            guard !seenAgain else { return }
+            seenAgain = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.seenAgain = false
+                self?.acknowledgeViewed()
+            }
+            return
+        }
         notifications.clear(sessionID: id)
         connection.acknowledgements.sent(id)
         workspace.acknowledgeLocally(id)

@@ -19,7 +19,5 @@
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
-	<key>NoonKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)dev.thenoonlight.noon.shared</string>
 </dict>
 </plist>

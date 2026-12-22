@@ -46,7 +46,7 @@ final class PhonePushFormatTests: XCTestCase {
         let card = PhoneCard(mac: long, tasks: many)
         XCTAssertEqual([card.waiting, card.working, card.rows.count], [1, 9, 3])
         XCTAssertEqual(card.rows.first?.task, "w")
-        XCTAssertEqual(card.summary, "1 needs you, 9 working")
+        XCTAssertEqual(card.summary, "1 needs a response, 9 working")
         XCTAssertLessThan(try XCTUnwrap(PhonePushSeal.seal(card, key: key, for: .card)).utf8.count, 3 * 1024, "noon-push takes 3 KB")
         XCTAssertNil(PhoneCard(mac: "m", tasks: many, titles: false).rows[0].title)
         XCTAssertEqual(PhoneCard(mac: "m", tasks: [task(working: false)]).summary, "All agents are done")
@@ -59,7 +59,7 @@ final class PhonePushFormatTests: XCTestCase {
         let card = PhoneCard(mac: "m", tasks: tasks, over: ["d": .finished, "e": .failed, "n": .finished, "r": .failed, "gone": .finished])
         XCTAssertEqual([card.waiting, card.working, card.finished, card.failed], [1, 2, 1, 1])
         XCTAssertEqual(card.rows.map(\.task), ["n", "e", "r"])
-        XCTAssertEqual(card.rows.map(\.status), ["Needs input", "Hit an error", "Hit an error"])
+        XCTAssertEqual(card.rows.map(\.status), ["Needs a response", "Hit an error", "Hit an error"])
         XCTAssertEqual(card.rows.map(\.over), [nil, .failed, .failed])
         let done = PhoneCard(mac: "m", tasks: tasks.filter { $0.id == "d" }, over: ["d": .finished])
         XCTAssertTrue(done.isIdle)
@@ -143,15 +143,48 @@ final class PhoneCardPlanTests: XCTestCase {
         XCTAssertEqual(update?.urgent, false)
         let needs = card(task(), task("b", "Docs", working: false, waiting: true))
         XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(6))?.urgent, true)
-        // Unchanged: once in a while, before it goes stale.
+        // Once more soon after, then once in a while, before it goes stale.
+        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(35)))
+        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(36))?.urgent, true)
         XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(500)))
-        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(606))?.urgent, true)
+        XCTAssertNil(plan.next(needs, registration: shown, appOpen: false, now: at(635)))
+        XCTAssertEqual(plan.next(needs, registration: shown, appOpen: false, now: at(636))?.urgent, true)
         // Changing all the while, one every ten minutes is urgent: Apple may drop the others.
         let urgent = (1...12).compactMap { n in
-            plan.next(n % 2 == 0 ? two : card(task()), registration: shown, appOpen: false, now: at(606 + 100 * Double(n)))?.urgent
+            plan.next(n % 2 == 0 ? two : card(task()), registration: shown, appOpen: false, now: at(700 + 100 * Double(n)))?.urgent
         }
-        XCTAssertEqual(urgent, (1...12).map { $0 % 6 == 0 })
+        // The first: nobody needs you any more; the second says so again.
+        XCTAssertEqual(urgent, [true, true] + (3...12).map { $0 % 6 == 2 })
         XCTAssertLessThan(PhoneCardPlan.refresh, TimeInterval(PhoneCardPlan.stale))
+    }
+
+    /// PN3: like an order on its way: what the user does on the Mac shows at once, quietly.
+    func testAnAnswerOnTheMacShowsAtOnce() throws {
+        var plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        func says(_ request: PhonePushRequest?) throws -> [String] {
+            let request = try XCTUnwrap(request)
+            XCTAssertEqual([request.kind.rawValue, "\(request.urgent)", request.what ?? "quiet"], ["update", "true", "quiet"])
+            let card = try XCTUnwrap(PhonePushSeal.open(PhoneCard.self, from: request.sealed, key: key, for: .card))
+            return [card.count.map(String.init) ?? "", card.headline, card.alone?.title ?? ""] + card.rows.map { "\($0.title ?? "") \($0.status)" }
+        }
+        let a = task("a", "Docs", working: false, waiting: true), b = task("b", "Login", working: false, waiting: true)
+        XCTAssertNotNil(plan.next(card(a, b), registration: shown, appOpen: false, call: "needs_you", now: at(1)))
+        // One answered, the next second: the other alone.
+        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(2))),
+                       ["1", "agent needs a response", "Login", "Login Needs a response", "Docs Working"])
+        // Then that one: nobody needs you.
+        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), task("b", "Login")), registration: shown, appOpen: false, now: at(3))),
+                       ["2", "agents working", "", "Docs Working", "Login Working"])
+        // Another one asks as the first is answered: as many as before, but not the same.
+        XCTAssertNotNil(plan.next(card(a, task("b", "Login")), registration: shown, appOpen: false, call: "needs_you", now: at(50)))
+        XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(51))).dropFirst(2).first, "Login")
+        // One that finished, until it's opened on the Mac.
+        plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        let done = [task("a", "Docs", working: false), task("b", "Login")]
+        XCTAssertNotNil(plan.next(PhoneCard(mac: "m", tasks: done, over: ["a": .finished]), registration: shown, appOpen: false, call: "finished", now: at(1)))
+        XCTAssertEqual(try says(plan.next(PhoneCard(mac: "m", tasks: done), registration: shown, appOpen: false, now: at(2))).last, "Login Working")
     }
 
     func testItSaysAllDoneThenGoes() {
@@ -317,6 +350,28 @@ final class PhoneAlertQueueTests: XCTestCase {
         // The first was opened on the Mac; you left without seeing the second.
         XCTAssertEqual(look(&queue, [session(agent: "review", attention: false), session("b", agent: "input")], present: true, 2), [])
         XCTAssertEqual(look(&queue, [session(agent: "review", attention: false), session("b", agent: "input")], 3), [.input])
+    }
+
+    /// PN3: a question that comes while its task is open in front, with nobody at the Mac.
+    func testAnOpenTaskIsSeenOnlyWithSomeoneThere() {
+        var seen = SeenOnMac()
+        let asks = session(agent: "input")
+        seen.note([session(attention: false)], now: at(0))
+        seen.note([asks], now: at(10))
+        XCTAssertFalse(seen.canHaveSeen("a", idle: 3, now: at(10)), "used before it came")
+        seen.note([asks], now: at(40))
+        XCTAssertFalse(seen.canHaveSeen("a", idle: 33, now: at(40)))
+        XCTAssertTrue(seen.canHaveSeen("a", idle: 1, now: at(41)), "back at the Mac")
+        // The next question is new, also when the last was still unread.
+        seen.note([session(agent: "approval")], now: at(50))
+        XCTAssertFalse(seen.canHaveSeen("a", idle: 5, now: at(51)))
+        seen.note([session(attention: false)], now: at(60))
+        XCTAssertTrue(seen.canHaveSeen("a", idle: 500, now: at(61)), "nothing to see")
+        // So the phone is told once the minute is over.
+        var queue = PhoneAlertQueue()
+        _ = look(&queue, [session()], present: true, 0)
+        XCTAssertEqual(look(&queue, [asks], present: true, 10), [])
+        XCTAssertEqual(look(&queue, [asks], 68), [.input])
     }
 
     func testWhatEndedStaysOnTheCardUntilItsSeenOrGoesOn() {

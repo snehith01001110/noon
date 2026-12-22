@@ -95,7 +95,7 @@ public struct PhoneCard: Codable, Equatable, Sendable {
     /// "1 needs you, 2 working", or that they're all done.
     public var summary: String {
         var parts: [String] = []
-        if waiting > 0 { parts.append(waiting == 1 ? "1 needs you" : "\(waiting) need you") }
+        if waiting > 0 { parts.append(waiting == 1 ? "1 needs a response" : "\(waiting) need a response") }
         if let failed { parts.append("\(failed) hit an error") }
         if working > 0 { parts.append("\(working) working") }
         return parts.isEmpty ? "All agents are done" : parts.joined(separator: ", ")
@@ -120,11 +120,19 @@ public struct PhoneCard: Codable, Equatable, Sendable {
     public var headline: String {
         let one = count == 1
         return switch topic {
-        case .waiting: one ? "agent needs you" : "agents need you"
+        case .waiting: one ? "agent needs a response" : "agents need a response"
         case .failed: one ? "agent hit an error" : "agents hit an error"
         case .working: one ? "agent working" : "agents working"
         case .done: "All agents are done"
         }
+    }
+
+    /// The one agent that needs a response, or hit an error: the card says its title largest
+    /// instead of a number. Nil when there are several, or none.
+    public var alone: Row? {
+        guard topic == .waiting || topic == .failed, count == 1, let row = rows.first,
+              topic == .waiting ? row.waiting : row.over == .failed else { return nil }
+        return row
     }
 
     /// The others, in few words: "3 working · 1 finished". Empty when there are none.

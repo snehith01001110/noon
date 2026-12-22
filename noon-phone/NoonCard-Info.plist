@@ -7,7 +7,5 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
-	<key>NoonKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)dev.thenoonlight.noon.shared</string>
 </dict>
 </plist>

@@ -31,6 +31,9 @@ REHEARSAL = 900
 # What the app carries: its live card and what opens its notifications.
 EXTENSIONS = {'NoonCard': '.card', 'NoonAlerts': '.alerts'}
 SENT, SENDING = 'Upload succeeded', 'Starting upload'
+# Where the app keeps the key to its notifications, for both to read: without it a live
+# card can't say who needs you (PhonePushKey).
+GROUP = 'group.dev.thenoonlight.noon'
 # Apple's refusals of a build number it already has.
 TAKEN = re.compile(r'previously uploaded|already been (?:used|uploaded)|redundant binary', re.I)
 
@@ -48,6 +51,10 @@ def next_build(named, uploaded):
 def app_problems(info, version, build, bundle=BUNDLE):
     wanted = {'CFBundleIdentifier': bundle, 'CFBundleShortVersionString': version, 'CFBundleVersion': str(build)}
     return [f'{key} is {info.get(key)}, not {value}' for key, value in wanted.items() if info.get(key) != value]
+
+
+def group_problems(rights, name):
+    return [] if GROUP in rights.get('com.apple.security.application-groups', []) else [f'{name} isn\'t in {GROUP}']
 
 
 def digest(folder):
@@ -112,9 +119,10 @@ class IPhoneRelease(pipeline.Release):
                 raise Stop(f'{folder.name} isn\'t in the app')
             problems += app_problems(plistlib.loads((folder / 'Info.plist').read_bytes()), self.state['version'],
                                      self.state['build'], bundle)
-        rights = plistlib.loads(output('codesign', '-d', '--entitlements', '-', '--xml', str(app)).encode())
-        if rights.get('aps-environment') != 'production':
-            problems.append(f'its notifications are for {rights.get("aps-environment")}, not production')
+            rights = plistlib.loads(output('codesign', '-d', '--entitlements', '-', '--xml', str(folder)).encode())
+            problems += group_problems(rights, folder.name)
+            if folder == app and rights.get('aps-environment') != 'production':
+                problems.append(f'its notifications are for {rights.get("aps-environment")}, not production')
         if problems:
             raise Stop('; '.join(problems))
         self.state['archive'] = digest(self.archived / 'Products')

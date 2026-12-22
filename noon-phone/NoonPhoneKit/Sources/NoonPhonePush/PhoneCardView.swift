@@ -62,7 +62,7 @@ public struct PhoneCardView: View {
                 PhoneCardHeadline(card: card, stale: stale, size: brief ? 24 : 20)
                 Spacer(minLength: 0)
             }
-            if let card, rows > 0, !card.rows.isEmpty { PhoneCardTasks(card: card, most: rows, links: links) }
+            if let card, rows > 0 { PhoneCardTasks(card: card, most: rows, links: links) }
         }
     }
 
@@ -86,48 +86,65 @@ extension PhoneCard {
     }
 }
 
-/// How many need you, else how many work, as large as a score; a check when they're done.
+/// How many need a response, else how many work, as large as a score. A mark in its place
+/// when it's one agent, whose title is beside it, or when they're done.
 public struct PhoneCardNumber: View {
     let card: PhoneCard?
     let size: CGFloat
     public init(card: PhoneCard?, size: CGFloat = 44) { self.card = card; self.size = size }
     public var body: some View {
         Group {
-            if let count = card?.count {
+            if let count = card?.count, card?.alone == nil {
                 Text("\(count)").font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
             } else {
-                PhoneCardMark(card: card).font(.system(size: size * 0.72, weight: .semibold))
+                PhoneCardMark(card: card).font(.system(size: size * 0.66, weight: .semibold))
             }
         }
         .foregroundStyle(card?.color ?? Theme.accent)
         .lineLimit(1).fixedSize()
         .frame(height: size)
-        .accessibilityHidden(card?.count == nil)
     }
 }
 
-/// "agents need you", and the others in a line under it.
+/// "agents need a response", or the title of the one that does and what it needs; under it,
+/// always, the Mac they're on.
 public struct PhoneCardHeadline: View {
     let card: PhoneCard?
     let stale: Bool
     let size: CGFloat
     public init(card: PhoneCard?, stale: Bool, size: CGFloat = 20) { self.card = card; self.stale = stale; self.size = size }
     public var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(card?.headline ?? "Agents are working").cardFont(size, .bold).foregroundStyle(Theme.foreground)
-                .lineLimit(1).minimumScaleFactor(0.7)
-            Text(detail).cardFont(13).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 2) {
+            if let card, let one = card.alone {
+                Text(one.title ?? "An agent").cardFont(size, .bold).foregroundStyle(Theme.foreground).lineLimit(2)
+                Text(one.status).cardFont(16, .semibold).foregroundStyle(card.color).lineLimit(1)
+            } else {
+                // Nil: iOS lets it be read only once the phone was unlocked after a restart.
+                Text(card?.headline ?? "Open Noon to see your agents").cardFont(size, .bold).foregroundStyle(Theme.foreground)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            if let card { from(card) }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
-    private var detail: String {
-        if stale { return "Not updated lately" }
-        guard let card else { return "Noon" }
-        return card.others.isEmpty ? card.mac : "\(card.others) · \(card.mac)"
+
+    /// The Mac's name, then as many of the counts as there's room for: the bar shows the rest.
+    private func from(_ card: PhoneCard) -> some View {
+        let more = stale ? ["Not updated lately"] : card.others.isEmpty ? [] : card.others.components(separatedBy: " · ")
+        return ViewThatFits(in: .horizontal) {
+            ForEach((0...more.count).reversed(), id: \.self) { shown in
+                HStack(spacing: 5) {
+                    Image(systemName: "laptopcomputer").cardFont(11).accessibilityLabel("On")
+                    Text(([card.mac] + more.prefix(shown)).joined(separator: " · ")).cardFont(13, .medium).lineLimit(1).truncationMode(.middle)
+                }
+            }
+        }
+        .foregroundStyle(.secondary)
     }
 }
 
-/// A bar with a piece for each agent, then the first tasks by name, each a link to its terminal.
+/// A bar with a piece for each agent, then the first tasks by name, each a link to its
+/// terminal. Not the one whose title is the headline.
 public struct PhoneCardTasks: View {
     let card: PhoneCard
     let most: Int
@@ -135,20 +152,26 @@ public struct PhoneCardTasks: View {
     public init(card: PhoneCard, most: Int = 2, links: Bool = true) { self.card = card; self.most = most; self.links = links }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if pieces.count > 1 {
-                HStack(spacing: 4) {
-                    ForEach(Array(pieces.enumerated()), id: \.offset) { Capsule().fill($0.element).frame(height: 5) }
+        if pieces.count > 1 || !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if pieces.count > 1 {
+                    HStack(spacing: 4) {
+                        ForEach(Array(pieces.enumerated()), id: \.offset) { Capsule().fill($0.element).frame(height: 5) }
+                    }
+                    .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(card.rows.prefix(most), id: \.task) { row in
-                    if links { Link(destination: PhoneTaskLink.url(row.task)) { line(row) } } else { line(row) }
+                if !rows.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(rows, id: \.task) { row in
+                            if links { Link(destination: PhoneTaskLink.url(row.task)) { line(row) } } else { line(row) }
+                        }
+                    }
                 }
             }
         }
     }
+
+    private var rows: [PhoneCard.Row] { Array(card.rows.dropFirst(card.alone == nil ? 0 : 1).prefix(most)) }
 
     /// Who needs you first, then who works, then who is done; twelve at most.
     private var pieces: [Color] {
@@ -168,7 +191,9 @@ public struct PhoneCardTasks: View {
         return HStack(spacing: 8) {
             Image(systemName: symbol).imageScale(symbol == "circle.fill" ? .small : .medium).cardFont(12).foregroundStyle(color)
                 .frame(width: 18).accessibilityHidden(true)
-            Text(row.title ?? "An agent").cardFont(15, .semibold).foregroundStyle(Theme.foreground).lineLimit(1).privacySensitive()
+            // Shown on a locked phone too: who needs you is what the card is for. The Mac's
+            // "Show task titles in notifications" leaves them out.
+            Text(row.title ?? "An agent").cardFont(15, .semibold).foregroundStyle(Theme.foreground).lineLimit(1)
             Spacer(minLength: 8)
             Text(row.status).cardFont(15).foregroundStyle(row.waiting || row.over != nil ? color : .secondary).lineLimit(1).layoutPriority(1)
         }

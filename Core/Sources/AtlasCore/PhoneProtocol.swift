@@ -98,7 +98,8 @@ extension PhoneCard {
                       let status = switch ended(task) {
                       case .failed: "Hit an error"
                       case .finished: "Finished"
-                      case nil: String(task.status.prefix(Self.titleCharacters))
+                      // PN3: in the card's words; the Mac's row says "Needs input".
+                      case nil: task.waiting && task.status == "Needs input" ? "Needs a response" : String(task.status.prefix(Self.titleCharacters))
                       }
                       return Row(task: task.id, title: titles ? String(task.title.prefix(Self.titleCharacters)) : nil,
                                  status: status, waiting: task.waiting, over: ended(task))

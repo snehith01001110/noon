@@ -104,6 +104,7 @@ import Foundation
         if messages != agentBoard.messages { agentBoard.messages = messages }
         if loads != agentBoard.loads { agentBoard.loads = loads }
         absorb(integrations, integrated: integrated)
+        seenOnMac.note(liveSessions, now: Date())
         syncConnections(); updateDockBadge(); acknowledgeViewed()
     }
 

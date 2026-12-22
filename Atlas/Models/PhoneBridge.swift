@@ -280,9 +280,8 @@ final class PhoneBridge: ObservableObject {
     private func lookForNotifications() {
         // Before this Mac's first snapshot no task is known, which isn't "all done".
         guard let store, let push, store.local.snapshot != nil else { return }
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         push.look(.init(sessions: store.liveSessions, tasks: phoneTasks(), mac: Self.macName(), connected: connectedPhones,
-                        present: NSApp.isActive && idle < 60,
+                        present: NSApp.isActive && MacUse.idle < 60,
                         titles: UserDefaults.standard.object(forKey: AgentNotificationService.titlesKey) as? Bool ?? true))
     }
 

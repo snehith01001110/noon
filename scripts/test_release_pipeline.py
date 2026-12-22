@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -463,6 +464,12 @@ class PipelineTests(unittest.TestCase):
         info = {'CFBundleIdentifier': iphone.BUNDLE, 'CFBundleShortVersionString': '0.1.0', 'CFBundleVersion': '2'}
         self.assertEqual(iphone.app_problems(info, '0.1.0', 2), [])
         self.assertEqual(len(iphone.app_problems(info, '0.1.0', 3)), 1)
+        # The app and both extensions are signed for the folder with the notifications' key.
+        for name in ('NoonPhone', 'NoonExtension'):
+            rights = plistlib.loads((ROOT / f'noon-phone/{name}.entitlements').read_bytes())
+            self.assertEqual(iphone.group_problems(rights, name), [])
+        self.assertEqual(iphone.group_problems({}, 'NoonCard.appex'), [f'NoonCard.appex isn\'t in {iphone.GROUP}'])
+        self.assertIn(f'"{iphone.GROUP}"', (ROOT / 'noon-phone/NoonPhoneKit/Sources/NoonPhonePush/PhonePushKey.swift').read_text())
         release = PretendIPhone(self.folder, GitHub(app=iphone.IPhoneRelease))
         app = release.archived / 'Products/Applications/Noon.app'
         app.mkdir(parents=True)

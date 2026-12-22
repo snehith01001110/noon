@@ -14,7 +14,7 @@ final class PhoneCardTests: XCTestCase {
     func testAnOlderMacsCardIsStillRead() throws {
         let old = #"{"mac":"Studio","working":1,"waiting":1,"rows":[{"task":"a","title":"Docs","status":"Needs input","waiting":true}]}"#
         let card = try JSONDecoder().decode(PhoneCard.self, from: Data(old.utf8))
-        XCTAssertEqual([card.headline, card.others], ["agent needs you", "1 working"])
+        XCTAssertEqual([card.headline, card.others], ["agent needs a response", "1 working"])
         XCTAssertNil(card.rows[0].over)
     }
 
@@ -23,16 +23,55 @@ final class PhoneCardTests: XCTestCase {
             let card = PhoneCard(mac: "m", working: working, waiting: waiting, rows: [], finished: finished, failed: failed)
             return [card.count.map(String.init) ?? "", card.headline, card.others]
         }
-        XCTAssertEqual(words(3, 2, 1, 1), ["2", "agents need you", "1 hit an error · 3 working · 1 finished"])
+        XCTAssertEqual(words(3, 2, 1, 1), ["2", "agents need a response", "1 hit an error · 3 working · 1 finished"])
         XCTAssertEqual(words(3, 0, 1, 1), ["1", "agent hit an error", "3 working · 1 finished"])
         XCTAssertEqual(words(1, 0, 2), ["1", "agent working", "2 finished"])
         XCTAssertEqual(words(0, 0, 2), ["", "All agents are done", "2 finished"])
     }
 
+    /// One alone: its title is the headline, and isn't said again under it.
+    func testTheOneThatNeedsAResponseIsTheHeadline() {
+        typealias Row = PhoneCard.Row
+        let asks = Row(task: "a", title: "Docs", status: "Needs a response", waiting: true), works = Row(task: "w", title: "Login", status: "Working", waiting: false)
+        let failed = Row(task: "f", title: "Bills", status: "Hit an error", waiting: false, over: .failed)
+        XCTAssertEqual(PhoneCard(mac: "m", working: 1, waiting: 1, rows: [asks, works]).alone, asks)
+        XCTAssertEqual(PhoneCard(mac: "m", working: 1, waiting: 0, rows: [failed, works], failed: 1).alone, failed)
+        // Several, none, one with an error beside one that asks, or a card without rows.
+        XCTAssertNil(PhoneCard(mac: "m", working: 0, waiting: 2, rows: [asks, asks]).alone)
+        XCTAssertNil(PhoneCard(mac: "m", working: 1, waiting: 0, rows: [works]).alone)
+        XCTAssertEqual(PhoneCard(mac: "m", working: 0, waiting: 1, rows: [asks, failed], failed: 1).alone, asks)
+        XCTAssertNil(PhoneCard(mac: "m", working: 0, waiting: 1, rows: []).alone)
+    }
+
+    /// PN3: the key's file is made once, and never replaced while it can't be read.
+    func testTheKeysFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = PhoneKeyFile(url: folder.appendingPathComponent("deeper/push.key"))
+        XCTAssertNil(file.load())
+        let key = try XCTUnwrap(file.make())
+        XCTAssertEqual(key.count, 32)
+        XCTAssertEqual([file.make(), file.load(), PhoneKeyFile(url: file.url).load()], [key, key, key])
+        XCTAssertEqual(try file.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        // Locked since a restart, say.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.url.path)
+        XCTAssertNil(file.load())
+        XCTAssertNil(file.make())
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.url.path)
+        XCTAssertEqual(file.load(), key, "the same one")
+        file.reset()
+        XCTAssertNil(file.load())
+        XCTAssertNotEqual(try XCTUnwrap(file.make()), key)
+        // Not a key at all: a new one.
+        try Data("x".utf8).write(to: file.url)
+        XCTAssertNil(file.load())
+        XCTAssertEqual(file.make()?.count, 32)
+    }
+
     /// Three agents by name at iOS's usual text size; with larger text it names fewer
     /// rather than being cut.
     @MainActor func testItFitsTheRoomItHas() throws {
-        let rows = ["a", "b", "c"].map { PhoneCard.Row(task: $0, title: $0, status: "Needs input", waiting: true) }
+        let rows = ["a", "b", "c"].map { PhoneCard.Row(task: $0, title: $0, status: "Needs a response", waiting: true) }
         func height(_ named: Int, _ text: CGFloat) throws -> Int {
             let card = PhoneCard(mac: "Studio", working: 0, waiting: 3, rows: Array(rows.prefix(named)))
             let renderer = ImageRenderer(content: PhoneCardView(card: card, stale: false, links: false).fitted.environment(\.phoneCardTextScale, text))
@@ -43,6 +82,19 @@ final class PhoneCardTests: XCTestCase {
         // iOS's largest ordinary size is about 1.35 times its usual one.
         for text in [1, 1.12, 1.24, 1.35] { XCTAssertLessThanOrEqual(try height(3, text), 160, "text \(text)") }
         XCTAssertEqual(try height(3, 1.35), try height(2, 1.35), "the third isn't")
+        // One alone with a long title, over two lines, and others at work.
+        let title = "Move the billing page to the new settings layout and remove"
+        let others = ["b", "c"].map { PhoneCard.Row(task: $0, title: $0, status: "Working", waiting: false) }
+        for text in [1, 1.12, 1.24, 1.35] {
+            func tall(_ title: String) throws -> Int {
+                let card = PhoneCard(mac: "Someone’s MacBook Pro", working: 2, waiting: 1, rows: [
+                    PhoneCard.Row(task: "a", title: title, status: "Needs a response", waiting: true)] + others)
+                let renderer = ImageRenderer(content: PhoneCardView(card: card, stale: false, links: false).fitted.environment(\.phoneCardTextScale, text))
+                renderer.proposedSize = ProposedViewSize(width: 370, height: PhoneCardView.height)
+                return try XCTUnwrap(renderer.cgImage).height
+            }
+            XCTAssertLessThanOrEqual(try tall(title), 160, "text \(text)")
+        }
     }
 
     /// Draws the Lock Screen's card off screen with made-up tasks, into NOON_CARD_RENDERS:
@@ -54,10 +106,16 @@ final class PhoneCardTests: XCTestCase {
         let cards: [(String, PhoneCard?, Bool)] = [
             ("one", PhoneCard(mac: "Studio", working: 1, waiting: 0, rows: [working]), false),
             ("needs-one", PhoneCard(mac: "Studio", working: 0, waiting: 1, rows: [
-                Row(task: "a", title: "Update the docs", status: "Needs approval", waiting: true)]), false),
+                Row(task: "a", title: "Update the docs", status: "Needs a response", waiting: true)]), false),
+            ("needs-one-of-four", PhoneCard(mac: "Someone’s MacBook Pro", working: 2, waiting: 1, rows: [
+                Row(task: "b", title: long, status: "Needs approval", waiting: true), working,
+                Row(task: "c", title: "Tidy the tests", status: "Working", waiting: false)], finished: 1), false),
+            ("needs-two", PhoneCard(mac: "Someone’s MacBook Pro", working: 0, waiting: 2, rows: [
+                Row(task: "a", title: "Update the docs", status: "Needs a response", waiting: true),
+                Row(task: "b", title: long, status: "Needs approval", waiting: true)]), false),
             ("needs-many", PhoneCard(mac: "Someone’s MacBook Pro", working: 3, waiting: 2, rows: [
                 Row(task: "a", title: "Update the docs", status: "Needs approval", waiting: true),
-                Row(task: "b", title: long, status: "Needs input", waiting: true), working], finished: 1), false),
+                Row(task: "b", title: long, status: "Needs a response", waiting: true), working], finished: 1), false),
             ("finished", PhoneCard(mac: "Studio", working: 2, waiting: 0, rows: [
                 Row(task: "a", title: "Update the docs", status: "Finished", waiting: false, over: .finished),
                 Row(task: "b", title: nil, status: "Working", waiting: false)], finished: 1), false),

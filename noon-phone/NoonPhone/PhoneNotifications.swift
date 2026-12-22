@@ -65,6 +65,7 @@ final class PhoneNotifications {
     /// At every launch, the ones in the background included (iOS starts the app so when
     /// the Mac started a card).
     func begin() {
+        PhonePushKey.forgetKeychains()
         client.onPairingEnded = { [weak self] in self?.pairingEnded() }
         client.onPaired = { [weak self] in self?.changed() }
         // One card: the newest stays. One not seen before is newer than any that was.

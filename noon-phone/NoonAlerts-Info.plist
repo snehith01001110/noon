@@ -9,7 +9,5 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).NotificationService</string>
 	</dict>
-	<key>NoonKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)dev.thenoonlight.noon.shared</string>
 </dict>
 </plist>

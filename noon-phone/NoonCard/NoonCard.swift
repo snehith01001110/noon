@@ -26,7 +26,10 @@ struct NoonCard: Widget {
             // Large when the card calls the user, or is held; small otherwise.
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { PhoneCardNumber(card: card, size: 42).padding(.leading, 6) }
-                DynamicIslandExpandedRegion(.trailing) { PhoneCardMark(card: card).font(.title2).padding(.trailing, 6).padding(.top, 8) }
+                DynamicIslandExpandedRegion(.trailing) {
+                    // With one agent alone the mark is on the left.
+                    if card?.alone == nil, card?.count != nil { PhoneCardMark(card: card).font(.title2).padding(.trailing, 6).padding(.top, 8) }
+                }
                 DynamicIslandExpandedRegion(.center) {
                     PhoneCardHeadline(card: card, stale: context.isStale).frame(maxWidth: .infinity, alignment: .leading)
                 }

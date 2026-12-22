@@ -16,6 +16,7 @@ public struct NoonActivityAttributes: ActivityAttributes {
         }
 
         /// Nil when it was sealed for another pairing, or the phone hasn't been unlocked yet.
+        /// Drawing the card runs this where iOS allows no Keychain (`PhonePushKey`).
         public var card: PhoneCard? {
             PhonePushKey.load().flatMap { PhonePushSeal.open(PhoneCard.self, from: sealed, key: $0, for: .card) }
         }
