@@ -19,7 +19,7 @@
 				<string>CA92.1</string>
 			</array>
 		</dict>
-		<!-- NoonLink's Rust standard library calls stat and fstat, on the app's own files. -->
+		<!-- NoonLink's Rust standard library and SwiftTerm call stat and fstat, on the app's own files. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
