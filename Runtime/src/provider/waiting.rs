@@ -186,7 +186,8 @@ impl ClaudeObserver {
                     answers.queued = false;
                     answers.guessed.clear();
                 }
-                "PreToolUse" => answers.queued = false,
+                // Claude Code gives the agent what was queued with a tool's result.
+                "PostToolBatch" => answers.queued = false,
                 _ => {}
             }
             if !matches!(event.event.as_str(), "idle_prompt" | "permission_prompt") {
@@ -341,6 +342,14 @@ mod tests {
         o.reduce(tool_event("PreToolUse", "Bash", Some("b"), ""));
         o.reduce(tool_event("PermissionRequest", "Bash", None, ""));
         assert_eq!(o.state, "approval");
+        // A background agent's: its notice, seconds later, names no agent.
+        let mut o = observer(&[
+            ("PreToolUse", "Bash", Some("a"), "child"),
+            ("PermissionRequest", "Bash", None, "child"),
+            ("permission_prompt", "", None, ""),
+        ]);
+        o.typed(b"1");
+        assert_eq!(o.state, "working");
         // Typing while nothing is asked answers nothing.
         let mut o = observer(&[("PreToolUse", "Bash", Some("a"), "")]);
         o.typed(b"\r");
@@ -436,10 +445,12 @@ mod tests {
         assert_eq!(o.state, "working");
         o.reduce(tool_event("Interrupt", "", None, ""));
         assert_eq!(o.state, "ready", "that one too");
-        // Taken in at the next tool, it isn't queued any more.
+        // Taken in with a tool's result, it isn't queued any more.
         let mut o = observer(&[
-            ("UserPromptSubmit", "", None, ""),
             ("PreToolUse", "Bash", Some("a"), ""),
+            ("UserPromptSubmit", "", None, ""),
+            ("PostToolUse", "Bash", Some("a"), ""),
+            ("PostToolBatch", "Bash", Some("a"), ""),
             ("Interrupt", "", None, ""),
         ]);
         assert_eq!(o.state, "ready");

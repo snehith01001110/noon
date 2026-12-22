@@ -606,10 +606,9 @@ impl ClaudeObserver {
             }
             "permission_prompt" => {
                 // A generic delayed notification cannot reclassify an identified question,
-                // nor ask again what was just answered.
-                if !self.pending.keys().any(|key| key.actor() == event.actor)
-                    && !self.answers.just_now()
-                {
+                // nor ask again what was just answered, nor (it names no agent) what a
+                // background agent asks already.
+                if self.pending.is_empty() && !self.answers.just_now() {
                     if self.pending.len() >= TRACKING_LIMIT {
                         self.overflow_attention("approval");
                     } else {
