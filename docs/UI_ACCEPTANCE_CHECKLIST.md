@@ -1646,8 +1646,11 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 - [ ] Open a running Claude Code task: its screen redraws at the phone's width,
   typing reaches the agent, and esc, ctrl-C and the arrows work from the bar
   above the keyboard. Answer an approval from the phone.
-- [ ] While the phone has the task open, the Mac's terminal shows the phone's
-  size. Leaving the task on the phone returns the Mac's size.
+- [ ] One task open on both (PH15): opening it on the phone, the Mac shows the
+  phone's screen whole under "Sized for <phone>", nothing cut off. Type on the
+  Mac: it fills its pane again, and the phone shows the Mac's screen whole,
+  small, with "Use iPhone Size". Type on the phone: its own size again. Leave
+  the task on the phone: the Mac's size.
 - [ ] Cellular with Wi-Fi off on the phone, nothing else installed: it
   connects (its status line reads "Live, through the relay", or "Live" when
   a direct path was found), opens a terminal and types.

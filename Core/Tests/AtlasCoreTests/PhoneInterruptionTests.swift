@@ -57,18 +57,18 @@ import XCTest
     func testTwoPhonesOnOneTaskHoldItsSizeUntilBothLeave() async throws {
         let first = try startProbe(try openPairing("phone1"), ["--pair", "--open", "task-a", "--seconds", "12", "--ping", "1"],
                                    key: "phone1.key")
-        try await eventually("the first phone holds the size") { self.host.holds["task-a"] == 1 ? true : nil }
+        try await eventually("the first phone holds the size") { self.host.sizes.phoneCount("task-a") == 1 ? true : nil }
         let second = try startProbe(try openPairing("phone2"), ["--pair", "--open", "task-a", "--seconds", "3", "--ping", "1"],
                                     key: "phone2.key")
-        try await eventually("both hold it") { self.host.holds["task-a"] == 2 ? true : nil }
+        try await eventually("both hold it") { self.host.sizes.phoneCount("task-a") == 2 ? true : nil }
         // The second leaves (closes the task, then the connection): still held by the first.
         while second.isRunning { try await Task.sleep(for: .milliseconds(50)) }
-        try await eventually("one hold left") { self.host.holds["task-a"] == 1 ? true : nil }
+        try await eventually("one hold left") { self.host.sizes.phoneCount("task-a") == 1 ? true : nil }
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(host.holds["task-a"], 1, "the first phone still has the task open")
+        XCTAssertEqual(host.sizes.phoneCount("task-a"), 1, "the first phone still has the task open")
         // Then the first leaves too.
         while first.isRunning { try await Task.sleep(for: .milliseconds(50)) }
-        try await eventually("the size given back") { self.host.holds["task-a"] == 0 ? true : nil }
+        try await eventually("the size given back") { self.host.sizes.phoneCount("task-a") == 0 ? true : nil }
     }
 
     /// A phone that stops answering (iOS suspended it, it lost its network) without
@@ -79,7 +79,7 @@ import XCTest
                                    key: "phone1.key")
         let lively = try startProbe(try openPairing("phone2"), ["--pair", "--open", "task-a", "--seconds", "60", "--ping", "1"],
                                     key: "phone2.key")
-        try await eventually("both hold the size") { self.host.holds["task-a"] == 2 ? true : nil }
+        try await eventually("both hold the size") { self.host.sizes.phoneCount("task-a") == 2 ? true : nil }
         // Pinging: the quiet one's last byte is at most a ping (1 s) before it stops.
         try await Task.sleep(for: .seconds(1.5))
         let limit = Duration.seconds(3), pingEvery = Duration.seconds(1)
@@ -103,11 +103,11 @@ import XCTest
                                  "not counted from before it went quiet")
             XCTAssertLessThan(stopped.duration(to: first.at), limit + .seconds(2), "not long after the limit")
         }
-        try await eventually("its hold given back") { self.host.holds["task-a"] == 1 ? true : nil }
+        try await eventually("its hold given back") { self.host.sizes.phoneCount("task-a") == 1 ? true : nil }
         // The one that pings stays, past the limit again.
         try await Task.sleep(for: .seconds(4))
         for relay in hub.relays.values { XCTAssertFalse(relay.letGoIfQuiet(after: limit), relay.phoneID) }
-        XCTAssertEqual(host.holds["task-a"], 1)
+        XCTAssertEqual(host.sizes.phoneCount("task-a"), 1)
         XCTAssertTrue(lively.isRunning)
     }
 

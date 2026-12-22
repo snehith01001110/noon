@@ -2,8 +2,8 @@ import Foundation
 
 // PH2: one phone connection's side on the Mac. It lists the tasks the Agents list
 // shows, relays the terminal the phone opens (`session.output` pages out,
-// `session.input` and `session.resize` in), and holds that terminal's PTY at the phone's
-// size while it is open, as tmux's newest client does.
+// `session.input` and `session.resize` in), and sets that terminal's PTY to the phone's
+// size while the phone is the device in use (PH15, `TerminalSizeBook`).
 
 /// A page of a task's output, decoded.
 public struct PhoneOutputPage: Sendable {
@@ -42,8 +42,13 @@ public protocol PhoneTerminalLink: Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int)
     /// The phone confirmed it took the Mac's new relay.
     func phoneHeardRelay(phoneID: String, url: String)
-    func phoneHoldSize(_ sessionID: String)
-    func phoneReleaseSize(_ sessionID: String)
+    /// PH15: the phone on `connection` opened the task or uses it, at its own size
+    /// (`TerminalSizeBook.phoneUses`). The app then calls `sizeChanged` on every relay.
+    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool)
+    func phoneLeavesSize(_ sessionID: String, connection: Int)
+    /// Whose size the task's terminal has, and that size; nil when no phone has it open,
+    /// or while the Mac's own size isn't known yet.
+    func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)?
 }
 
 @MainActor public final class PhoneRelay {
@@ -57,6 +62,11 @@ public protocol PhoneTerminalLink: Sendable {
     private var lastTasks: [PhoneTask]?
     private var terminals: [String: Task<Void, Never>] = [:]
     private var inputTail: Task<Void, Never>?
+    /// PH15: this phone's own size for each open, running task; the size it was last told
+    /// the terminal has; and its last PTY resize (they go in order).
+    private var grids: [String: TerminalGrid] = [:]
+    private var toldSizes: [String: (grid: TerminalGrid, yours: Bool)] = [:]
+    private var resizes: [String: Task<Void, Never>] = [:]
     private var stopped = false
     /// When the phone last sent anything (it pings every 10 s).
     public private(set) var lastHeard = ContinuousClock.now
@@ -92,12 +102,12 @@ public protocol PhoneTerminalLink: Sendable {
             return
         }
         switch message {
-        case let .open(id, cols, rows): open(id, columns: cols, rows: rows)
+        case let .open(id, cols, rows, take): open(id, grid: TerminalGrid(columns: cols, rows: rows), take: take)
         case let .input(id, data): input(id, data)
         case let .resize(id, cols, rows):
-            guard terminals[id] != nil, let link = host.phoneLink(for: id) else { return }
-            let size = Self.clamp(cols, rows)
-            Task { try? await link.resize(columns: size.columns, rows: size.rows) }
+            // The phone's screen changed size, or its user asked for the terminal's size.
+            guard grids[id] != nil else { return }
+            use(id, grid: TerminalGrid(columns: cols, rows: rows))
         case let .close(id): closeTerminal(id)
         case let .relayHeard(url):
             host.phoneHeardRelay(phoneID: phoneID, url: url)
@@ -157,23 +167,49 @@ public protocol PhoneTerminalLink: Sendable {
         close()
     }
 
-    static func clamp(_ columns: Int, _ rows: Int) -> (columns: Int, rows: Int) {
-        (min(500, max(1, columns)), min(500, max(1, rows)))
+    // MARK: The terminal's size (PH15)
+
+    private func use(_ id: String, grid: TerminalGrid, take: Bool = true) {
+        grids[id] = grid
+        host?.phoneUsesSize(id, connection: connectionID, grid: grid, take: take)
+        sizeChanged(id)
     }
 
-    private func open(_ id: String, columns: Int, rows: Int) {
+    /// Whose size the task has may have changed: tells the phone, and sets the PTY's size
+    /// when it's this phone's. The app calls it on every relay after a change.
+    public func sizeChanged(_ id: String) {
+        guard !stopped, grids[id] != nil, let size = host?.phoneSize(id) else { return }
+        let yours = size.connection == connectionID
+        if let told = toldSizes[id], told.grid == size.grid, told.yours == yours { return }
+        toldSizes[id] = (size.grid, yours)
+        send(PhoneMessage.size(id: id, cols: size.grid.columns, rows: size.grid.rows, yours: yours).encoded())
+        guard yours, let link = host?.phoneLink(for: id) else { return }
+        let previous = resizes[id]
+        resizes[id] = Task { [weak self] in
+            await previous?.value
+            // Another device may have taken the size meanwhile.
+            guard let self, !self.stopped, let told = self.toldSizes[id], told.yours, told.grid == size.grid else { return }
+            try? await link.resize(columns: size.grid.columns, rows: size.grid.rows)
+        }
+    }
+
+    private func leaveSize(_ id: String) {
+        toldSizes[id] = nil; resizes[id] = nil
+        if grids.removeValue(forKey: id) != nil { host?.phoneLeavesSize(id, connection: connectionID) }
+    }
+
+    private func open(_ id: String, grid: TerminalGrid, take: Bool) {
         guard let host else { return }
         closeTerminal(id)
         guard let link = host.phoneLink(for: id) else {
             send(PhoneMessage.ended(id: id, message: "Noon can’t reach this task’s computer right now.").encoded())
             return
         }
-        let size = Self.clamp(columns, rows)
-        let active = host.phoneTaskIsActive(id)
-        if active { host.phoneHoldSize(id) }
+        if host.phoneTaskIsActive(id) { use(id, grid: grid, take: take) }
+        let resize = resizes[id]
         terminals[id] = Task { [weak self, send] in
             // The size first, so the agent's redraw for it follows the history.
-            if active { try? await link.resize(columns: size.columns, rows: size.rows) }
+            await resize?.value
             var after: Int64 = 0
             while !Task.isCancelled {
                 let requestedAfterEnd = !(self?.host?.phoneTaskIsActive(id) ?? false)
@@ -214,17 +250,19 @@ public protocol PhoneTerminalLink: Sendable {
 
     private func terminalFinished(_ id: String) {
         guard terminals.removeValue(forKey: id) != nil else { return }
-        host?.phoneReleaseSize(id)
+        leaveSize(id)
     }
 
     private func closeTerminal(_ id: String) {
         guard let task = terminals.removeValue(forKey: id) else { return }
         task.cancel()
-        host?.phoneReleaseSize(id)
+        leaveSize(id)
     }
 
     private func input(_ id: String, _ data: Data) {
         guard terminals[id] != nil, !data.isEmpty, let link = host?.phoneLink(for: id) else { return }
+        // Typing on this phone makes it the device in use.
+        if let grid = grids[id], host?.phoneSize(id)?.connection != connectionID, !TerminalInput.isReport(data) { use(id, grid: grid) }
         let previous = inputTail
         inputTail = Task { [send] in
             await previous?.value

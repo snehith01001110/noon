@@ -41,7 +41,13 @@ struct NoonPhoneApp: App {
                 }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            client.setActive(phase == .active)
+            // Inactive is a glance away (Notification Centre, a system question): the
+            // connection stays. It's let go only in the background.
+            switch phase {
+            case .active: client.setActive(true)
+            case .background: client.setActive(false)
+            default: break
+            }
         }
     }
 }

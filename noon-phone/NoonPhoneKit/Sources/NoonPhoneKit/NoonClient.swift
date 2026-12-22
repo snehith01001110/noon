@@ -21,6 +21,8 @@ public final class NoonClient {
         /// The terminal's history starts again (after a reconnect): clear the screen.
         case reset
         case output(Data)
+        /// PH15: the size the task's terminal has now, and whether it's this phone's.
+        case size(columns: Int, rows: Int, yours: Bool)
         case ended(String?)
     }
 
@@ -50,7 +52,8 @@ public final class NoonClient {
     private var bye: (reason: PhoneByeReason, at: Date)?
     private let networkAvailable: @Sendable () -> Bool
     private let connectTimeout: Duration
-    private var terminal: (id: String, columns: Int, rows: Int, sink: (TerminalEvent) -> Void)?
+    /// `yours`: the terminal has this phone's size, as far as the Mac said (PH15).
+    private var terminal: (id: String, columns: Int, rows: Int, yours: Bool, sink: (TerminalEvent) -> Void)?
     /// The Mac pings every 10 s; this long without a byte and the link is dead (25 s;
     /// shorter in tests).
     private let silenceLimit: Duration
@@ -277,12 +280,17 @@ public final class NoonClient {
             if pairing?.paired != true { update { $0.paired = true } }
             if let terminal {
                 terminal.sink(.reset)
-                send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows))
+                // Back after a lost connection: the size only if this phone had it.
+                send(.open(id: terminal.id, cols: terminal.columns, rows: terminal.rows, take: terminal.yours))
             }
         case let .tasks(list):
             tasks = list
         case let .output(id, data):
             if terminal?.id == id { terminal?.sink(.output(data)) }
+        case let .size(id, columns, rows, yours):
+            guard terminal?.id == id else { break }
+            terminal?.yours = yours
+            terminal?.sink(.size(columns: columns, rows: rows, yours: yours))
         case let .ended(id, reason):
             if terminal?.id == id { terminal?.sink(.ended(reason)) }
         case let .relay(url):
@@ -316,13 +324,14 @@ public final class NoonClient {
 
     public func openTerminal(_ id: String, columns: Int, rows: Int, sink: @escaping (TerminalEvent) -> Void) {
         if let previous = terminal, previous.id != id { send(.close(id: previous.id)) }
-        terminal = (id, columns, rows, sink)
+        terminal = (id, columns, rows, true, sink)
         if welcomed { send(.open(id: id, cols: columns, rows: rows)) }
     }
 
+    /// This phone's size for the open terminal; it takes the terminal's size (PH15).
     public func resizeTerminal(_ id: String, columns: Int, rows: Int) {
         guard terminal?.id == id else { return }
-        terminal?.columns = columns; terminal?.rows = rows
+        terminal?.columns = columns; terminal?.rows = rows; terminal?.yours = true
         if welcomed { send(.resize(id: id, cols: columns, rows: rows)) }
     }
 
