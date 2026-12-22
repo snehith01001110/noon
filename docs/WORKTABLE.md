@@ -3,7 +3,11 @@
 The resume point: release scope, current state, what's next, what waits on
 the user and the known limits. [AGENTS.md](../AGENTS.md) has the working
 rules. Keep this file short: finished work goes in a commit message and, in
-a line, under State; `git log` is the history. The finished sprint and
+a line, under State; `git log` is the history. Every session loads this whole
+file, so State keeps only the latest few entries: when you add one, remove the
+oldest that are finished, after checking that their commits hold the detail and
+moving anything still open to Next, Waiting on the user or Known limits. The
+finished sprint and
 ticket files and HISTORY.md (finished tickets with their checks and reviews
 until November 9) were removed on November 20, 2026; they are in Git, as
 `git show b53c49ae:docs/<name>.md` (AC_SPRINT, ACROSS_PROJECTS_SPRINT,
@@ -32,6 +36,13 @@ below pass. No readiness percentage or date.
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
 ## State (December 22, 2026)
+
+- **The side-panel dividers stay plain under the mouse** (the user's report,
+  December 22; `2dd47a1b`): a drag lit them amber and a click left them lit.
+  Now only keyboard focus does. Checks exit 0: `test_panes.sh`, Core
+  `--filter PaneLayout`, `verify.sh static`, a private Debug build
+  (`build/Divider/`). One fresh review: no blockers or majors. Sonnet 5.6
+  (untagged).
 
 - **The phone reliability sprint is under way**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
@@ -1160,6 +1171,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **Side-panel dividers, acceptance:** from Play, drag and click both: no
+  amber during or after. With Keyboard navigation on, Tab to one: amber, and
+  Left/Right resize (clicking it first no longer does). The terminal panel's
+  divider still turns amber while dragged; say if it shouldn't.
 - **A subfolder added over SSH, acceptance:** from Play, Add Project over SSH
   and choose a folder inside a repository: "Project added" should name the
   repository once the sheet closes (only a live window can show it).

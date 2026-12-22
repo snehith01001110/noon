@@ -102,15 +102,15 @@ private struct PaneDivider: View {
     @GestureState private var dragging = false
 
     var body: some View {
-        let active = focused || layout.isDragging(divider)
-        // PL18: a hairline in a grab area of the divider's width; amber while dragged
-        // or focused.
+        let active = focused
+        // PL18: a hairline in a grab area of the divider's width; amber only while the
+        // keyboard has it. The mouse (click or drag) never lights or focuses it.
         AtlasTheme.background.frame(width: WorkspacePaneWidths.divider)
             .overlay { Rectangle().fill(active ? AtlasTheme.accent : AtlasTheme.line).frame(width: active ? AtlasTheme.Space.xxs : AtlasTheme.Space.hairline) }
             .contentShape(Rectangle())
             .modifier(ColumnResizePointer())
-            .focusable().focused($focused)
-            .onTapGesture { focused = true }
+            .focusable(interactions: .activate).focused($focused)
+            .focusEffectDisabled()
             // In window coordinates: the divider moves with the drag, so its own coordinates
             // would shift under the pointer and make the width jitter. Follows from the
             // first point (the default waits 10 points, then jumps).
