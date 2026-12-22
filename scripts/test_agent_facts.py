@@ -320,6 +320,10 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         (`events`) ends the hook in time, silently; what wasn't said is said by
         the next hook, and the work left behind never reports an event late."""
         a, b, c = self.three_tasks()
+        # A forecast that settles between two hooks would be news to the second.
+        self.until(lambda: (self.coordination().get('forecast') or {}).get('stale') is False and
+                   all((p.get('forecast') or {}).get('result') not in (None, 'pending')
+                       for p in self.coordination()['pairs']), 'the forecasts', 90)
         workspace = str(Path(a['workspace']).resolve())
         payload = {'hook_event_name': 'UserPromptSubmit', 'cwd': workspace, 'prompt': 'go', 'turn_id': 'turn'}
         base = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
