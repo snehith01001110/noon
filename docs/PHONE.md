@@ -516,17 +516,26 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   (`noon-phone/push`, set up by [deploy/push](../deploy/push/README.md)) holds it.
   Every Mac uses Noon's, whatever its relay (`PhonePushClient.defaultServer`).
 - **What it can read:** nothing of the words. The phone makes a key, keeps it in
-  the Keychain on that device, and gives it to the Mac over their own link; the
+  a file on that device (`PhonePushKey`), and gives it to the Mac over their own link; the
   Mac seals each alert and card with it (ChaCha20-Poly1305, `PhonePushSeal`), and
   the phone's extensions open them. The server and Apple see the phone's token, a
   kind (alert or card; whether it calls you, and if for finished, needs you or error), the size, the time and a code
   that's the same for alerts about one task (`PhonePushSeal.collapse`), and the
   server the Mac's IP address. The server stores and logs none of it; its limits hold
   the address and the token in memory for some minutes (`limits.rs`). An alert that
-  can't be opened shows fixed words ("An agent finished").
+  can't be opened shows fixed words ("An agent finished"), and such a card "Open Noon to
+  see your agents".
+- **Where the key is** (PN3): in the App Group `group.dev.thenoonlight.noon`, which the
+  app and its two extensions share, readable from the phone's first unlock on and left
+  out of backups. Not the Keychain: iOS refuses it (`errSecNotAvailable`) to the process
+  that draws a live card, so the card could only say its fixed words. A key that's there
+  but can't be read is never replaced. A phone from before PN3 makes a new one when Noon
+  is next opened there; until it has reached the Mac, alerts and cards show fixed words.
 - **When you're called** (`PhoneAlertQueue`) follows the rules of the Mac's own
   notifications. While you are at the Mac (Noon in front, the Mac used within the
-  last minute) news waits; one whose task you open there is dropped.
+  last minute) news waits; one whose task you open there is dropped. A task that's
+  already open in front counts as seen only once the mouse or keyboard was used after
+  its news came (`SeenOnMac`, PN3): with nobody there, the phone is told.
 - **How** (`PhoneCardPlan.carries`, `PhonePushService.look`): each piece of news goes
   one way, for each phone.
   - By the card: an update, or a start, with `what`. With none on the phone yet the
@@ -550,17 +559,22 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   - What didn't get through is tried again after 2, 10 and 60 s, either way, while
     it's still true, unseen on the Mac and the newest about its task; the card's then
     goes as an alert.
-- **What the card says** (`PhoneCard`, `PhoneCardView`): largest, how many need you
-  (on red), else how many hit an error, else how many work, else that all are done; a bar
-  with a piece for each agent; then up to three tasks by name, who needs you first, then
+- **What the card says** (`PhoneCard`, `PhoneCardView`): on red, the one agent
+  that needs a response (or hit an error) by its title, with "Needs a response" or "Needs
+  approval"; with more, "2 agents need a response"; else how many hit an error, work, or
+  that all are done. Always the Mac's name, whole; then a bar
+  with a piece for each agent, and up to three tasks by name, who needs you first, then
   what ended, then who works. A task that ended stays named until you open it on the
   Mac or it works again, an hour at most. iOS cuts a card taller than 160 points, so with
   larger text it names fewer; its text sizes are iOS's by number, so the off-screen
   renders on a Mac are as tall as on the phone.
 - **The card's life** (`PhoneCardPlan`): the open app starts one, without the
   tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
-  starts one once agents have worked for 20 s, or with the first news (iOS 17.2 or later). It changes at
-  most every 5 s, at once when an agent needs you, and at least every 10 minutes
+  starts one once agents have worked for 20 s, or with the first news (iOS 17.2 or later). It follows
+  what you do on the Mac (PN3): when who needs you changes (one asks, you answer one or open
+  one that finished) it changes at once and urgently, without a sound unless it's news, and is sent
+  once more 30 s later, as Apple tries a silent change once. Anything else changes it at
+  most every 5 s; and it's sent at least every 10 minutes
   (past 20 the phone says "Not updated lately"). It ends 10 minutes after every
   agent is done (or the last news), and a new one replaces it after Apple's limit of 8 hours. Swiped
   away, it doesn't return until the agents were all done and work again.
@@ -608,8 +622,8 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   moment a changed notification token needs to reach the Mac.
 - Two extensions (PN1): `NoonCard` draws the live card, `NoonAlerts` opens an alert
   before it's shown. They link only `NoonPhonePush` (the seal, the card's look, the
-  shared Keychain key), not the link. The app's ID needs Apple's Push Notifications
-  capability, and each extension its own ID (`dev.thenoonlight.noon.card`,
+  shared key), not the link. The app's ID needs Apple's Push Notifications
+  capability, all three the App Group (`iphone.py` stops a release without it), and each extension its own ID (`dev.thenoonlight.noon.card`,
   `.alerts`); automatic signing makes them.
 
 Build and install on a connected iPhone:

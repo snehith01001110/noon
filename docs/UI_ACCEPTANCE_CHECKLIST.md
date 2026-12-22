@@ -370,7 +370,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     two and the Dock icon shows 2;
   - click the first task: its amber dot, its map mark and one count disappear at once;
   - an agent waiting for approval keeps "Needs approval" and its raised hand
-    after it is opened, and stays in the bell's list until answered;
+    after it is opened, and stays in the bell's list until answered: with a number,
+    Return or Esc in its terminal (PN3), at once, also while the approved command runs;
   - with Noon in the background, a finishing agent adds to the Dock badge.
 - [ ] **Resizing is smooth:**
   - drag the divider between the map and the terminal slowly and quickly: no
@@ -1705,10 +1706,14 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   Mac: it fills its pane again, and the phone shows the Mac's screen whole,
   small, with "Use iPhone Size". Type on the phone: its own size again. Leave
   the task on the phone: the Mac's size.
+- [ ] The live card follows what you do on the Mac (PN3): with the phone locked, one agent
+  asks: its title, "Needs a response" and the Mac's name, on red. A second asks: "2 agents
+  need a response" and both titles. Answer one on the Mac: within a few seconds, without a
+  sound, the other's title. Answer that: the red goes, "2 agents working". Approve a long
+  command: the red goes when you approve, not when it ends. A tap opens the task that needs you.
 - [ ] One live card, no second notification (PN2): press Turn On above the tasks and
   allow. Lock the phone and leave Noon on the Mac. An agent asking lights the screen,
-  sounds and shows one large red card: how many need you, and each task with what it
-  wants. An agent finishing and one failing do the same, naming the task. No separate
+  sounds and shows one large red card. An agent finishing and one failing do the same, naming the task. No separate
   notification comes with it. A tap opens the task. In the Dynamic Island it opens
   large, then shows a red mark and how many need you. While you use Noon on the Mac
   nothing sounds, and a reply you opened there never does.

@@ -73,7 +73,7 @@ def asks_in_worktree(agent, root_trusted, program=None):
             (config / '.claude.json').write_text(json.dumps(state))
             env.update(CLAUDE_CONFIG_DIR=str(config), DISABLE_AUTOUPDATER='1')
             text = screen([program or 'claude'], workspace, env).lower()
-            return 'is this a project you created or one you trust' in text or 'trust this folder' in text
+            return 'is this a project you created or one you trust' in text or 'trust this folder' in text or 'trust this repository' in text
         home = root / 'codex-home'
         home.mkdir()
         settings = ('model = "x"\nmodel_provider = "stand-in"\ncheck_for_update_on_startup = false\n'

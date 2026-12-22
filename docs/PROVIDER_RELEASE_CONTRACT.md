@@ -139,7 +139,19 @@ the Codex terminal contract accepts 0.160.0 and later while `--help` still
 lists `--no-daemon` and `[PROMPT]`, with revalidated repository identity, and
 refuses with a reason when an update drops them. Codex structured hooks
 accept the same versions while `features list` reports `hooks stable true`.
-Claude Code has no version gate; its PostToolBatch hook starts at 2.1.289.
+Claude Code has no version gate; its PostToolBatch hook starts at 2.1.289, its
+Interrupt hook at 2.1.335.
+
+**An answered approval (PN3, December 22):** no hook of either agent says that you
+approved: the next is the tool's return, minutes later for a long command. So the key
+that answers the dialog in the task's terminal (on the Mac or the phone) settles the
+approval asked first: Return, 1–9, Esc or Ctrl-C, and Codex's letters `y a p d n`.
+Pastes, arrows, clicks and new lines in a text don't. A question is settled by its own hook, or by
+leaving it. A refusal and an interrupted turn read "ready", from Claude Code's
+Interrupt (before 2.1.335, from its idle notice a minute later) or Codex's.
+Known limit: Noon goes by the key and doesn't read the dialog, so one
+pressed for something else while it's open (a number to move through a dialog's own
+text field, say) clears "Needs approval" early; the dialog stays in the terminal.
 
 **Background subagents (October 16):** for Claude Code, a reply that ends
 while a background subagent still runs keeps the task Working, and "Response
@@ -269,8 +281,11 @@ configuration profile in `/Library/Managed Preferences`). It checks:
   denied the command;
 - that the turn's requests reached the stand-in.
 
-On 2.1.318 all seven checks pass. Print mode leaves out the interactive
-terminal, the folder-trust dialog and the `Notification` hook behind Needs
+And, in its own terminal interface: a skill in the first message, one trust question
+for a repository and its worktrees, and what Noon says when an approval is answered with a
+number, Return, "No" or Esc, and with two asked at once (PN3).
+
+On 2.1.356 all checks pass. They leave out the `Notification` hook behind Needs
 input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
 
 **Messages between agents (MG10).** Noon doesn't carry messages between agents. When
