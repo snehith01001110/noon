@@ -44,6 +44,10 @@ below pass. No readiness percentage or date.
 - **The map keeps colouring after a task is removed** (`85a16a1b`): a removed task's
   activity records leave holes in the sequence, and since October 16 the app stopped
   reading activity at the first one after each launch (0.6.0 too). It reads past them now.
+- **A task open on the phone shows a notice on the Mac (PH25;** `4e0b6b34`…), at the
+  user's request: "Open on <phone>" with "Use on This Mac" in place of the phone's
+  narrow screen in a wide pane; a click or a key (not sent) brings the terminal back.
+  The phone's home screen says "Live", without "through the relay". Not yet seen.
 - **The live card follows your agents (PN3;** `fd2d4c71`…`a4808a0d`): on the
   user's locked iPhone PN2's card said only "Agents are working": iOS refuses the
   Keychain to what draws a live card, so its key is now a file in the App Group
@@ -301,6 +305,7 @@ On `main` since 0.6.0:
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
   file it edits take its colour; Recent activity's clock isn't amber.
+- **A task open on both (PH25):** the row "One task open on both".
 - **The live card (PN3, PN4),** the rest of "The live card follows what you do on the
   Mac" with the phone locked: approving a long command (the red goes when you approve).
   Then the rest of "One live card" (finishing, failing, the Dynamic Island), "The card's
@@ -379,8 +384,8 @@ Published, never checked by hand:
   isn't); after an interrupt, agents still running in the background show with their
   next tool. A refusal in real Codex, and Claude Code before 2.1.335, weren't tried.
 - **One task on both screens:** over a slow link the phone's re-layout can take
-  the size back until the Mac's next key; on the Mac, scrolling a full-screen
-  program without mouse support counts as typing; a 0.1.0 (1) app ignores the
+  the size back until the Mac is used again; on the Mac the agent can't be watched
+  while the phone has it; a 0.1.0 (1) app ignores the
   Mac's size.
 - **Staying reachable:** a `bye` behind busy output on a slow link can be lost;
   an unplugged Mac is noticed within 10 s, and not at all if no phone's socket
