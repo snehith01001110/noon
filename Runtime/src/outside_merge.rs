@@ -134,15 +134,22 @@ fn run(look: &Look) -> Result<Seen> {
     let Some(after) = crate::integration::commit(&git, &reference)? else {
         return Ok((None, News::default()));
     };
-    let landed = match look.seen.get(&reference) {
+    let mut landed = match look.seen.get(&reference) {
         Some(before) if *before != after => landed(&git, look, &reference, before, &after)?,
         _ => News::default(),
     };
+    // (Rows of the checked-out branch need no look at the others.)
+    if look.told.iter().any(|r| r.names_another(&reference)) {
+        match crate::branch_moves::left(&git, &look.told, || branches(&git, &[]), &after) {
+            Ok(left) => landed.moves.here.extend(left),
+            Err(error) => diag!("which branches are gone can't be told: {error:#}"),
+        }
+    }
     Ok((Some((reference, after)), landed))
 }
 
 /// Whether `ancestor` is in `descendant`.
-fn contains(git: &GitReader, descendant: &str, ancestor: &str) -> Result<bool> {
+pub(crate) fn contains(git: &GitReader, descendant: &str, ancestor: &str) -> Result<bool> {
     let (not, _, _) =
         git.status_bytes(&["merge-base", "--is-ancestor", ancestor, descendant], 0)?;
     Ok(!not)

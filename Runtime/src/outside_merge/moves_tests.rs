@@ -175,10 +175,18 @@ fn commits_seen_on_a_side_branch_arent_told_again_on_main() {
     p.start("c", true);
     git(&root, &["merge", "-q", "--ff-only", "side"]);
     assert_eq!(p.moved(), news(1, &["s1.txt"], &["c"]));
-    // Both name main now, which has them, whatever becomes of the side branch.
-    let main = |tasks: &str| ("refs/heads/main".to_owned(), tasks.to_owned(), true);
-    assert_eq!(rows(&p), [main("[\"a\"]"), main("[\"c\"]")]);
+    // The first names the side branch while there is one, then main, which has them.
+    let row = |branch: &str, task: &str| {
+        (
+            format!("refs/heads/{branch}"),
+            format!("[\"{task}\"]"),
+            true,
+        )
+    };
+    assert_eq!(rows(&p), [row("side", "a"), row("main", "c")]);
     git(&root, &["branch", "-q", "-D", "side"]);
+    assert_eq!(p.moved(), None);
+    assert_eq!(rows(&p), [row("main", "a"), row("main", "c")]);
     // Only what is new since is told to both.
     p.commit_in(&root, "s2.txt");
     assert_eq!(p.moved(), news(1, &["s2.txt"], &["a", "c"]));
@@ -215,6 +223,28 @@ fn a_task_begun_during_a_reset_hears_of_the_same_commits() {
     assert_eq!(p.moved(), news(1, &["one.txt"], &["c"]));
     let both = "[\"a\",\"c\"]".to_owned();
     assert_eq!(rows(&p), [("refs/heads/main".to_owned(), both, true)]);
+}
+
+/// Its third pass: another branch that takes main doesn't take main's news.
+#[test]
+fn news_of_main_stays_mains_when_another_branch_takes_it() {
+    let mut p = Project::new();
+    p.start("a", true);
+    let root = p.root.clone();
+    git(&root, &["switch", "-q", "-c", "feature"]);
+    assert_eq!(p.moved(), None);
+    git(&root, &["switch", "-q", "main"]);
+    p.commit_in(&root, "fix.txt");
+    assert!(p.moved().is_some());
+    let main = [("refs/heads/main".to_owned(), "[\"a\"]".to_owned(), true)];
+    git(&root, &["switch", "-q", "feature"]);
+    git(&root, &["merge", "-q", "--ff-only", "main"]);
+    assert_eq!(p.moved(), None);
+    assert_eq!(rows(&p), main);
+    git(&root, &["switch", "-q", "main"]);
+    git(&root, &["branch", "-q", "-D", "feature"]);
+    assert_eq!(p.moved(), None);
+    assert_eq!(rows(&p), main);
 }
 
 /// Review, major 1: a list of files too long to read is cut; the next landing is seen.

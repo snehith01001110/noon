@@ -17,7 +17,8 @@ use crate::review::GitReader;
 use anyhow::Result;
 use base64::Engine;
 use rusqlite::{params, Connection};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The moves kept a project, the newest.
 const KEPT: usize = 64;
@@ -58,12 +59,18 @@ pub struct Told {
     dropped: bool,
 }
 
+impl Told {
+    pub fn names_another(&self, reference: &str) -> bool {
+        !self.dropped && self.target_ref != reference
+    }
+}
+
 /// What a branch's move means for the rows.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Moves {
     pub gained: Vec<Move>,
-    /// Rows whose commits a reset took off the branch, and those whose commits are on it
-    /// now: back, or from another branch.
+    /// Rows whose commits a reset took off the branch, and those that name it from now
+    /// on: back on it, or on it since the branch they came by is gone (`left`).
     pub dropped: Vec<String>,
     pub here: Vec<String>,
 }
@@ -95,18 +102,12 @@ pub fn since(git: &GitReader, moved: &Moved) -> Result<Moves> {
             .map(|r| r.request.clone())
             .collect();
     }
-    // Rows told of commits that are here now are this branch's from here on.
     let here = arrived(git, moved.before, moved.after)?;
-    let rows: Vec<&Told> = moved
-        .told
-        .iter()
-        .filter(|r| here.contains(&r.after))
-        .collect();
-    out.here = rows
-        .iter()
-        .filter(|r| r.dropped || r.target_ref != moved.reference)
-        .map(|r| r.request.clone())
-        .collect();
+    let own = |r: &Told| r.target_ref == moved.reference;
+    let rows = moved.told.iter().filter(|r| here.contains(&r.after));
+    let rows: Vec<&Told> = rows.filter(|r| !r.dropped || own(r)).collect();
+    let back = rows.iter().filter(|r| r.dropped);
+    out.here = back.map(|r| r.request.clone()).collect();
     if !moved.forward {
         return Ok(out);
     }
@@ -117,12 +118,17 @@ pub fn since(git: &GitReader, moved: &Moved) -> Result<Moves> {
         let held = (0..rows.len()).filter(|n| rows[*n].tasks.contains(&task.0));
         groups.entry(held.collect()).or_default().push(task);
     }
+    let mut told: HashMap<usize, HashSet<String>> = HashMap::new();
     for (held, tasks) in groups {
         let mut news = commits.clone();
         let mut request = format!("moved:{}:{}:{}", moved.reference, moved.before, moved.after);
-        for row in held.into_iter().map(|n| rows[n]) {
+        for n in held {
+            let row = rows[n];
             // Its own commits, not all that led to them: those may never have been told.
-            let told = arrived(git, &row.before, &row.after)?;
+            let told = match told.entry(n) {
+                Entry::Occupied(told) => told.into_mut(),
+                Entry::Vacant(new) => new.insert(arrived(git, &row.before, &row.after)?),
+            };
             news.retain(|c| !told.contains(c));
             request.push_str(&format!("+{}", &row.after[..row.after.len().min(12)]));
         }
@@ -139,6 +145,25 @@ pub fn since(git: &GitReader, moved: &Moved) -> Result<Moves> {
         }
     }
     Ok(out)
+}
+
+/// The rows whose branch is gone (`branches`: every one there is) and whose commits
+/// `after`, the checked-out branch's, holds: a side branch merged and deleted.
+pub fn left(
+    git: &GitReader,
+    told: &[Told],
+    branches: impl Fn() -> Result<BTreeMap<String, String>>,
+    after: &str,
+) -> Result<Vec<String>> {
+    let branches = branches()?;
+    let gone = |r: &&Told| !r.dropped && !branches.contains_key(&r.target_ref);
+    let mut left = Vec::new();
+    for row in told.iter().filter(gone) {
+        if crate::outside_merge::contains(git, after, &row.after)? {
+            left.push(row.request.clone());
+        }
+    }
+    Ok(left)
 }
 
 /// The commits of `before..after`, the newest of very many.
