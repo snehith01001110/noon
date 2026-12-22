@@ -114,6 +114,9 @@ class Client:
         """`terminal`: Terminal's variables, for a test that needs a runtime with them."""
         env = {k: v for k, v in (os.environ if env is None else env).items() if k not in TERMINAL_VARIABLES}
         env.update(terminal or {})
+        # Finished workspaces are looked at from a minute after the start (WL3): not in the
+        # middle of another suite's long test. test_auto_free.py sets its own.
+        env.setdefault('ATLAS_TEST_AUTO_FREE_START_MS', '3600000')
         self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.messages = queue.Queue()
         def receive():
