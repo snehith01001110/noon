@@ -52,9 +52,9 @@ class McpTests(facts.AgentFactsTests):
 
     def data_files(self):
         """Every file of the data folder but the runtime's own changing ones."""
-        # branches-seen-v1.json: OG1's memory of each branch, and forecast/, the
-        # merges it tries between tasks: written by the runtime, at its own times.
-        own = ('runtime.log', 'branches-seen-v1.json')
+        # branches-seen-v1.json: OG1's memory of each branch, forecast/ and
+        # forecast.json, the merges it tries between tasks: written by the runtime, at its own times.
+        own = ('runtime.log', 'branches-seen-v1.json', 'forecast.json')
         return sorted(str(path.relative_to(self.directory)) for path in self.directory.rglob('*')
                       if path.is_file() and not path.name.startswith('atlas.sqlite3')
                       and 'forecast' not in path.parts
