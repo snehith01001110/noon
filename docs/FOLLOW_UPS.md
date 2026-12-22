@@ -9,13 +9,7 @@ map tickets.
 
 ## Open follow-ups
 
-- `hostile_python_stays_linear` (its bound is 60 s) took 61 s in a full cargo
-  test beside a build and a Linux container (December 22; 24 s alone): judge
-  it by processor time, not the clock.
-- From the review of the runtime follow-ups (December 22), minors: a runtime
-  ended by SIGTERM still admits a client while it shuts down (it then sees
-  its connection end), as only `shutdown` and the idle exit close the
-  socket's door; a task with six or more copies whose Gits can't be killed (a
+- From the review of the runtime follow-ups (December 22), minors: a task with six or more copies whose Gits can't be killed (a
   dead network mount) waits 500 ms for each as it ends; a FIFO swapped in for
   a worktree's `.git` file between its check and its read can hold the hook.
 - From the review of the title and freeing fixes (December 22), minors: a
@@ -446,18 +440,15 @@ map tickets.
   with a real interactive agent: `/clear` then Stop and Resume (the
   checklist row asks).
 
-- From N8's review: the code graph's indexer has no stall watchdog, so a
-  grammar's scanner that loops inside one lex call (Kotlin's did, at a
-  file ending inside an annotation; fixed by a final newline) would stop
-  every project's bases and deltas; a progress watchdog would bound any
-  grammar. Kotlin's `private` top-level declarations are indexed and can
+- From N8's review (a stuck parse ends its process since December 22; the
+  legacy graph's own parses, in the runtime, aren't watched, and a map whose
+  run was stuck waits for its next one): Kotlin's `private` top-level declarations are indexed and can
   attract likely same-package edges.
 
-- From N10's review: the app refuses a whole activity page holding a record
-  kind it doesn't know (N10's own `outside` was caught in review), so each
-  new runtime kind must land in `ActivityObservation.validate` with it;
-  skipping unknown kinds instead would end that trap. Also: a Read of the
-  main checkout's `.git/…` counts as work outside.
+- From N10's review: a new value of an activity kind the app knows still
+  refuses the whole page (an unknown kind is left out since December 22), so
+  it must land in `ActivityObservation.validate` with it; a Read of the main
+  checkout's `.git/…` counts as work outside.
 
 - From DB1's review: since the runtime's transactions are IMMEDIATE,
   `repository_identity::register` (re-adding a legacy project with no

@@ -119,6 +119,47 @@ fn debug_number(name: &str) -> Option<u64> {
     std::env::var(name).ok()?.parse().ok()
 }
 
+/// Ends this process (the indexer, or a map's worker) when a parse never does,
+/// noting the file's content so that the next one skips it (`stall`).
+pub fn watch_parses(
+    data: &std::path::Path,
+    who: &'static str,
+    ended: impl Fn(bool) + Send + 'static,
+) -> Result<()> {
+    let notes = data.join("stuck-parses-v1");
+    atlas_syntax::stall::watch(notes, base::EXTRACTOR, processor_time, move |stuck| {
+        eprintln!(
+            "{who}: a file of {} bytes never finished parsing; {}",
+            stuck.bytes,
+            if stuck.noted {
+                "skipped from now on"
+            } else {
+                "it couldn't be noted"
+            }
+        );
+        ended(stuck.noted);
+        std::process::exit(76);
+    })?;
+    Ok(())
+}
+
+/// The processor time this process has used, all its threads together.
+fn processor_time() -> Duration {
+    clock(libc::CLOCK_PROCESS_CPUTIME_ID)
+}
+
+pub(crate) fn clock(id: libc::clockid_t) -> Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe { libc::clock_gettime(id, &mut time) };
+    Duration::new(
+        time.tv_sec.max(0) as u64,
+        time.tv_nsec.clamp(0, 999_999_999) as u32,
+    )
+}
+
 pub fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let data = match args.as_slice() {
@@ -149,6 +190,12 @@ pub fn run() -> Result<()> {
             std::thread::sleep(Duration::from_secs(2));
             std::process::exit(0);
         })?;
+    watch_parses(&data, "index", |noted| {
+        if noted {
+            // The next child skips it: not a crash.
+            emit(json!({"event": "recycle", "stuck_parse": true}));
+        }
+    })?;
     emit(json!({"event": "ready", "pid": std::process::id()}));
     Child {
         data,

@@ -585,6 +585,35 @@ class CodegraphJobTests(unittest.TestCase):
         time.sleep(1)
         self.assertEqual(self.indexers(), [])
 
+    @unittest.skipUnless(DEBUG, 'a stuck parse is made only in debug runtimes')
+    def test_a_parse_that_never_ends_costs_its_file_and_not_the_index(self):
+        # A grammar's scanner can loop where no time limit is asked about. Five
+        # such files, more than the crashes the indexer survives.
+        self.restart({'ATLAS_TEST_STUCK_PARSE': 'neverEnds', 'ATLAS_TEST_STUCK_MS': '700'})
+        for i in range(5):
+            (self.repo / f'Stuck{i}.kt').write_text(f'val neverEnds = {i}\n')
+        self.fixture(20)
+        status = self.complete(self.map()['generation'])
+        self.assertGreaterEqual(status['files_total'], 25)
+        self.assertEqual(len(self.stuck()), 5)
+
+    @unittest.skipUnless(DEBUG, 'a stuck parse is made only in debug runtimes')
+    def test_a_parse_that_never_ends_costs_the_map_one_run(self):
+        self.restart({'ATLAS_TEST_STUCK_PARSE': 'neverEnds', 'ATLAS_TEST_STUCK_MS': '700'})
+        (self.repo / 'stuck.py').write_text('neverEnds = 1\n')
+        self.fixture(20)
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: self.job()['state'] == 'failed', message='the run that was stuck')
+        self.assertEqual(len(self.stuck()), 1)
+        self.complete(self.map()['generation'])
+
+    def job(self):
+        return self.client.call('project.architecture.read', {'id': self.project})['job']
+
+    def stuck(self):
+        """The contents noted, past the version line."""
+        return (self.directory / 'stuck-parses-v1').read_text().splitlines()[1:]
+
 
 if __name__ == '__main__':
     unittest.main()

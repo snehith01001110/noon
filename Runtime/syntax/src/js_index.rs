@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
-use tree_sitter::{ParseOptions, Parser};
+use tree_sitter::Parser;
 
 pub const SOURCE_FILE_BYTES: usize = 1024 * 1024;
 const SOURCE_SCAN_BYTES: usize = 32 * 1024 * 1024;
@@ -735,12 +735,7 @@ fn parse_language(
     };
     let css_input = (mode == "css").then(|| crate::web_syntax::css_parser_source(source));
     let parser_source = css_input.as_deref().unwrap_or(source);
-    let mut input = |offset: usize, _: tree_sitter::Point| &parser_source[offset..];
-    let Some(tree) = parser.parse_with_options(
-        &mut input,
-        None,
-        Some(ParseOptions::new().progress_callback(&mut progress)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, parser_source, &mut progress) else {
         result.cacheable = false;
         result.diagnostic("javascript_time_budget");
         return Ok(result);
