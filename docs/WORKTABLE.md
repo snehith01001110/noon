@@ -38,6 +38,9 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **The map keeps colouring after a task is removed** (`85a16a1b`): a removed task's
+  activity records leave holes in the sequence, and since October 16 the app stopped
+  reading activity at the first one after each launch (0.6.0 too). It reads past them now.
 - **The live card follows your agents (PN3;** `fd2d4c71`…`a4808a0d`): on the
   user's locked iPhone PN2's card said only "Agents are working": iOS refuses the
   Keychain to what draws a live card, so its key is now a file in the App Group
@@ -289,6 +292,8 @@ ticket.
 
 On `main` since 0.6.0:
 
+- **The map's colours after a removed task:** press Play, resume the agent, and see a
+  file it edits take its colour; Recent activity's clock isn't amber.
 - **The live card (PN3, PN4),** the rest of "The live card follows what you do on the
   Mac" with the phone locked: one agent working (no number), two asking, approving a
   long command, and what a tap opens. Then the rest of "One live card", "The card's life",
