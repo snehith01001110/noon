@@ -72,7 +72,8 @@ below pass. No readiness percentage or date.
     `test_store_idle.sh`, `test_architecture_map.sh`, the affected Core and
     Terminal tests, `verify.sh static`, a private Debug build
     (`build/FollowUps2/`). Six suite cases timed out at a load of 66 and
-    passed on rerun, on this runtime and the old one.
+    passed on rerun, on this runtime and the old one; after the last merge of
+    `main`, two more timed out in their set-up and passed on rerun.
   - A fresh review of each: no blockers or majors; minors to FOLLOW_UPS.md. Not
     checked: the live app. Opus 5.6 (untagged).
 
