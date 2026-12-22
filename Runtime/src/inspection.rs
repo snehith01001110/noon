@@ -129,6 +129,16 @@ impl Cancellable {
     pub fn cancel(&self) {
         self.0.cancel();
     }
+    /// `cancel`, then waits at most `limit` for the running commands to have
+    /// ended: for a thread nobody joins, whose process may exit right after.
+    pub fn end(&self, limit: std::time::Duration) {
+        self.cancel();
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let _ = self
+            .0
+            .drained
+            .wait_timeout_while(state, limit, |state| state.commands != 0);
+    }
 }
 
 /// Retained metadata operations finish before runtime ownership is released.

@@ -261,7 +261,7 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
                 'cwd': str(workspace)}
         note = json.loads(self.hook(record, endpoint, env, read))['hookSpecificOutput']['additionalContext']
         self.assertTrue(note.startswith('Noon: “'), note)
-        self.assertIn(' changed this file', note)
+        self.assertIn(' changed src/b.js', note)
         self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_2')), '')
         # A file no one else changed, or outside the workspace: nothing.
         self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_3',

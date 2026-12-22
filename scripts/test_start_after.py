@@ -106,6 +106,17 @@ class StartAfterTests(scenario.ParallelScenarioTests):
         two = self.client.call('session.after.create', {'start': start, 'after': a['id']})
         self.assertEqual(one, two)
 
+    def test_a_request_that_could_never_start_is_refused_at_once(self):
+        a = self.start_shell()
+        for wrong, said in (({'args': ['x' * 9000]}, 'invalid command arguments'),
+                            ({'agent_options': ['--model', 'x']}, 'Agent options are for'),
+                            ({'title': 'x' * 2_000_000}, 'task instructions'),
+                            ({'surprise': 1}, 'surprise')):
+            start = {**self.launch_params('After A'), **wrong}
+            with self.assertRaisesRegex(Exception, said):
+                self.client.call('session.after.create', {'start': start, 'after': a['id']})
+        self.assertEqual(self.waiting(), {})
+
     def test_a_waiting_task_survives_a_restart(self):
         a = self.merged_a()
         waiting = self.wait_for(a, 'After A')
@@ -171,13 +182,13 @@ class StartAfterRepairTests(StartAfterTests):
     def test_a_failed_start_now_stays_waiting_with_its_error(self):
         a = self.merged_a()
         start = self.launch_params('After A')
-        start['not_a_field'] = True
+        start['program'] = '/nowhere/agent'
         self.client.call('session.after.create', {'start': start, 'after': a['id']})
         with self.assertRaises(Exception):
             self.client.call('session.after.start', {'id': start['id']})
         record = self.waiting()[start['id']]
         self.assertEqual(record['state'], 'waiting')
-        self.assertIn('not_a_field', record['error'])
+        self.assertIn('installed executable', record['error'])
 
 
 if __name__ == '__main__':

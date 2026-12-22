@@ -19,6 +19,12 @@ const RECENT: usize = 16;
 /// A file read or edited this recently counts as what the task works from.
 pub const LOOKED_MS: i64 = 10 * 60 * 1000;
 
+/// MG2 review: a branch that moved and wasn't read since holds back its landings'
+/// news for at most this long (a runtime that stopped reading mustn't silence it).
+const UNREAD: std::time::Duration = std::time::Duration::from_secs(30);
+/// A landing is found, and which tasks lack it, up to this long before its row's time.
+const RECORDING_MS: i64 = 2_000;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Merged {
     /// The merge's request id: what `told.json` remembers.
@@ -256,6 +262,42 @@ impl Facts {
         Ok(paths)
     }
 
+    /// MG2 review: when this task's branch last moved (Unix ms), if that was within
+    /// `UNREAD` and the runtime hasn't read the branch since
+    /// (`merge_news::updated`): it may hold a landing by now, so the news recorded
+    /// before the move waits for the next call instead of being said and wrong (the
+    /// call that ran `git merge main` is the first to ask). Two small files and a row
+    /// read, no Git; a branch with no loose ref (packed, a reftable) isn't held.
+    fn unread_move(&self) -> Result<Option<i64>> {
+        let Some(session) = self.sessions.iter().find(|s| s.id == self.session) else {
+            return Ok(None);
+        };
+        let loose = || -> Option<(i64, String)> {
+            let own =
+                crate::architecture::watch::own_git_dir(std::path::Path::new(&session.workspace))?;
+            let common = std::fs::read_to_string(own.join("commondir")).ok()?;
+            let path = own
+                .join(common.trim())
+                .join("refs/heads")
+                .join(&session.branch);
+            let moved = std::fs::symlink_metadata(&path).ok()?.modified().ok()?;
+            if moved.elapsed().is_ok_and(|age| age >= UNREAD) {
+                return None;
+            }
+            let at = moved.duration_since(std::time::UNIX_EPOCH).ok()?;
+            Some((at.as_millis() as i64, std::fs::read_to_string(&path).ok()?))
+        };
+        let Some((moved, commit)) = loose() else {
+            return Ok(None);
+        };
+        let read: Option<String> = rusqlite::OptionalExtension::optional(self.db.0.query_row(
+            "SELECT value FROM metadata WHERE key = ?1",
+            [crate::merge_news::branch_read(&self.session)],
+            |r| r.get(0),
+        ))?;
+        Ok((read.as_deref() != Some(commit.trim())).then_some(moved))
+    }
+
     /// The newest `RECENT` completed merges this task was running for (and
     /// hasn't taken since), oldest first. A journal without PA1's columns
     /// (an older runtime's data) has none.
@@ -289,6 +331,9 @@ impl Facts {
                 if live.contains(&self.session) && row.session != self.session {
                     rows.push(row);
                 }
+            }
+            if let Some(moved) = self.unread_move()? {
+                rows.retain(|r| r.at - RECORDING_MS > moved);
             }
             rows.reverse();
             Ok(rows)

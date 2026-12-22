@@ -69,6 +69,9 @@ struct Client {
 pub struct Clients {
     current: Mutex<(Option<Client>, u64)>,
     base: Instant,
+    /// Set, under `current`'s lock, once the runtime is ending: nobody is
+    /// admitted after it.
+    closed: AtomicBool,
     present: AtomicBool,
     gone_at_ms: AtomicU64,
 }
@@ -78,6 +81,7 @@ impl Clients {
         Arc::new(Clients {
             current: Mutex::new((None, 0)),
             base: Instant::now(),
+            closed: AtomicBool::new(false),
             present: AtomicBool::new(false),
             gone_at_ms: AtomicU64::new(0),
         })
@@ -98,6 +102,30 @@ impl Clients {
         }
         let gone = self.gone_at_ms.load(Ordering::SeqCst);
         Some(Duration::from_millis(self.now_ms().saturating_sub(gone)))
+    }
+
+    /// Admits no other client: the runtime is ending. The one connected stays
+    /// for its last replies; one refused sees its connection end and finds no
+    /// runtime (or the next one) when it tries again.
+    pub fn close(&self) {
+        let _current = self.lock();
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    /// `close`, only when no client has been here for `idle`; whether it did.
+    /// One step under the lock, so a client is either admitted before it, and
+    /// keeps the runtime, or refused.
+    pub fn close_idle(&self, idle: Duration) -> bool {
+        // The lock is taken only once it's due: the control loop asks each turn.
+        if self.absent_for().is_none_or(|gone| gone < idle) {
+            return false;
+        }
+        let _current = self.lock();
+        let due = self.absent_for().is_some_and(|gone| gone >= idle);
+        if due {
+            self.closed.store(true, Ordering::SeqCst);
+        }
+        due
     }
 
     /// Writes one response line to the client; a client that can't take it
@@ -124,6 +152,9 @@ impl Clients {
         let control = stream.try_clone().ok()?;
         let (generation, old) = {
             let mut current = self.lock();
+            if self.closed.load(Ordering::SeqCst) {
+                return None;
+            }
             current.1 += 1;
             let generation = current.1;
             let client = Client {
@@ -543,6 +574,12 @@ mod tests {
     fn a_stale_socket_is_replaced_and_a_live_one_refused() {
         let dir = tempfile::tempdir().unwrap();
         drop(UnixListener::bind(dir.path().join(SOCKET)).unwrap());
+        // Another test's fork can hold the dropped listener until its exec.
+        let gone = Instant::now() + Duration::from_secs(10);
+        while UnixStream::connect(dir.path().join(SOCKET)).is_ok() {
+            assert!(Instant::now() < gone, "the dropped listener still answers");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let live = bind(dir.path()).unwrap();
         assert!(bind(dir.path()).is_err());
         drop(live);
@@ -575,6 +612,35 @@ mod tests {
         std::fs::create_dir(&deep).unwrap();
         let error = bind(&deep).unwrap_err().to_string();
         assert!(error.contains("bytes, over this system's"), "{error}");
+    }
+
+    #[test]
+    fn an_ending_runtime_admits_nobody() {
+        // Idle: refused only once nobody has been here for the whole time.
+        let clients = Clients::new();
+        let (first, _first_peer) = UnixStream::pair().unwrap();
+        let one = clients.admit(first).unwrap();
+        assert!(!clients.close_idle(Duration::ZERO), "a client is here");
+        clients.left(one);
+        assert!(!clients.close_idle(Duration::from_secs(60)), "just left");
+        let (second, _second_peer) = UnixStream::pair().unwrap();
+        let two = clients.admit(second).unwrap();
+        clients.left(two);
+        assert!(clients.close_idle(Duration::ZERO));
+        let (late, mut late_peer) = UnixStream::pair().unwrap();
+        assert!(clients.admit(late).is_none());
+        assert_eq!(late_peer.read(&mut [0; 1]).unwrap(), 0, "its end is said");
+        // `shutdown`: the client that asked stays for its reply.
+        let clients = Clients::new();
+        let (asking, mut asking_peer) = UnixStream::pair().unwrap();
+        clients.admit(asking).unwrap();
+        clients.close();
+        let (late, _late_peer) = UnixStream::pair().unwrap();
+        assert!(clients.admit(late).is_none());
+        clients.send(b"stopped\n");
+        let mut line = [0; 8];
+        asking_peer.read_exact(&mut line).unwrap();
+        assert_eq!(&line, b"stopped\n");
     }
 
     #[test]

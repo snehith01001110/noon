@@ -549,7 +549,13 @@ impl Child {
         let opened = match self.stores.remove(&project) {
             Some(store) => Ok(store),
             None => {
-                base::project_dir(&self.data, &project).and_then(|dir| Ok(Store::open(&dir)?.store))
+                base::project_dir(&self.data, &project).and_then(|dir| {
+                    // A folder that lost its code graph waits for the next base:
+                    // opening would make an empty one, read as a whole one.
+                    let path = dir.join(super::store::FILE_NAME);
+                    anyhow::ensure!(path.exists(), "the project has no code graph");
+                    Ok(Store::open(&dir)?.store)
+                })
             }
         };
         let mut store = match opened {

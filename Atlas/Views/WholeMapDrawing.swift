@@ -113,7 +113,7 @@ final class WholeMapLevelMemories {
     /// MZ6 review: a glide's names are found by drawing its end into nothing; what that
     /// pass learns (levels) is put back after, so it never decides the next frame.
     func snapshot() -> [String: [String: WholeMapLevel]] { memories.mapValues(\.levels) }
-    func restore(_ saved: [String: [String: WholeMapLevel]]) { for (project, levels) in saved { memories[project]?.levels = levels } }
+    func restore(_ saved: [String: [String: WholeMapLevel]]) { for (project, memory) in memories { memory.levels = saved[project] ?? [:] } }
     func memory(_ project: String) -> WholeMapLevelMemory {
         if let memory = memories[project] { return memory }
         let memory = WholeMapLevelMemory()

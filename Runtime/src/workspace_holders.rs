@@ -29,24 +29,37 @@ const SYSTEM_READERS: &[&str] = &[
 
 use std::path::{Path, PathBuf};
 
-/// Up to `limit` processes using `folder`, as `(pid, name)`.
-pub fn using(folder: &Path, limit: usize) -> Vec<(u32, String)> {
+/// Whether `name` is one of them. Linux cuts a process's name to 15 bytes.
+fn system_reader(name: &str) -> bool {
+    SYSTEM_READERS.contains(&name)
+        || cfg!(target_os = "linux")
+            && name.len() == 15
+            && SYSTEM_READERS.iter().any(|reader| reader.starts_with(name))
+}
+
+/// Up to `limit` processes using `folder`, as `(pid, name)`. An error when the
+/// folder or the process list can't be read: "nobody" is never a guess.
+pub fn using(folder: &Path, limit: usize) -> anyhow::Result<Vec<(u32, String)>> {
     search(folder, limit, false)
 }
 
 /// As `using`, among this account's processes only (ST10: the Stop record's
 /// search on a shared host skips everyone else's before reading anything).
 pub fn using_own(folder: &Path, limit: usize) -> Vec<(u32, String)> {
-    search(folder, limit, true)
+    search(folder, limit, true).unwrap_or_default()
 }
 
-fn search(folder: &Path, limit: usize, own: bool) -> Vec<(u32, String)> {
-    let Ok(folder) = folder.canonicalize() else {
-        return Vec::new();
-    };
+fn search(folder: &Path, limit: usize, own: bool) -> anyhow::Result<Vec<(u32, String)>> {
+    let folder = folder.canonicalize()?;
     let me = std::process::id();
+    let all = pids();
+    // A list this process isn't in is no list of the processes running.
+    anyhow::ensure!(
+        all.contains(&me),
+        "the running processes couldn't be listed"
+    );
     let mut found = Vec::new();
-    for pid in pids() {
+    for pid in all {
         if pid == me || pid == 0 {
             continue;
         }
@@ -58,7 +71,7 @@ fn search(folder: &Path, limit: usize, own: bool) -> Vec<(u32, String)> {
         let _ = own;
         if paths_of(pid).iter().any(|p| p.starts_with(&folder)) {
             let name = name_of(pid);
-            if SYSTEM_READERS.contains(&name.as_str()) {
+            if system_reader(&name) {
                 continue;
             }
             found.push((pid, name));
@@ -67,7 +80,7 @@ fn search(folder: &Path, limit: usize, own: bool) -> Vec<(u32, String)> {
             }
         }
     }
-    found
+    Ok(found)
 }
 
 #[cfg(target_os = "macos")]
@@ -76,7 +89,8 @@ fn pids() -> Vec<u32> {
     if count <= 0 {
         return Vec::new();
     }
-    let mut buffer = vec![0i32; count as usize + 64];
+    // Room for those started meanwhile: a full buffer would leave some out.
+    let mut buffer = vec![0i32; count as usize * 2 + 64];
     let bytes = (buffer.len() * std::mem::size_of::<i32>()) as i32;
     let read = unsafe { libc::proc_listallpids(buffer.as_mut_ptr().cast(), bytes) };
     buffer.truncate(read.max(0) as usize);
@@ -262,7 +276,7 @@ mod tests {
         let folder = root.path().join("w");
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join("held.txt"), "x").unwrap();
-        assert!(using(&folder, 8).is_empty(), "nobody yet");
+        assert!(using(&folder, 8).unwrap().is_empty(), "nobody yet");
         // Its working folder there.
         let mut inside = Command::new("/bin/sleep")
             .arg("30")
@@ -280,6 +294,7 @@ mod tests {
         let mut seen = Vec::new();
         while std::time::Instant::now() < deadline {
             seen = using(&folder, 8)
+                .unwrap()
                 .into_iter()
                 .map(|(p, _)| p)
                 .collect::<Vec<_>>();
@@ -292,10 +307,15 @@ mod tests {
         assert!(seen.contains(&holder.id()), "{seen:?}");
         // A sibling folder with a shared prefix isn't this one.
         std::fs::create_dir(root.path().join("w2")).unwrap();
-        assert!(using(&root.path().join("w2"), 8).is_empty());
+        assert!(using(&root.path().join("w2"), 8).unwrap().is_empty());
         inside.kill().unwrap();
         holder.kill().unwrap();
         let _ = (inside.wait(), holder.wait());
-        assert!(using(&folder, 8).is_empty());
+        // A folder that can't be read isn't one nobody uses.
+        assert!(using(&root.path().join("gone"), 8).is_err());
+        assert!(system_reader("mds_stores") && !system_reader("node"));
+        #[cfg(target_os = "linux")]
+        assert!(system_reader("tracker-miner-f"));
+        assert!(using(&folder, 8).unwrap().is_empty());
     }
 }
