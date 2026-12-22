@@ -86,6 +86,8 @@ struct SessionInspector: View {
                 EmptyState(icon: "terminal", title: "No task selected", detail: "Choose a task from the list.")
             }
         }.background(AtlasTheme.sidebar)
+            // The store is busy for every request: a later Stop or Remove isn't a resume.
+            .onChange(of: store.busy) { _, busy in if !busy { resumingID = nil } }
             // SP5: one inspector for every task (ContentView keys it by kind, not by task)
             // and one terminal host whose presentation follows `sessionID`; nothing here
             // is rebuilt on a switch. Its per-task state: `terminalColumns` is kept, as it
