@@ -303,7 +303,7 @@ pub unsafe extern "C" fn noon_link_read(
                 read = recv.read(out) => match read {
                     Ok(Some(n)) => Ok(n as isize),
                     Ok(None) => Ok(0),
-                    Err(e) => Err(anyhow!("the link dropped: {e}")),
+                    Err(e) => Err(anyhow::Error::new(e).context("the link dropped")),
                 },
                 _ = stop.changed() => Err(anyhow!("the link was closed")),
             }
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn noon_link_write(
             tokio::select! {
                 written = send.write_all(data) => written
                     .map(|_| len as isize)
-                    .map_err(|e| anyhow!("the link dropped: {e}")),
+                    .map_err(|e| anyhow::Error::new(e).context("the link dropped")),
                 _ = stop.changed() => Err(anyhow!("the link was closed")),
             }
         })
