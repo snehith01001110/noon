@@ -1,8 +1,8 @@
 //! When `crate::upstream_fetch` runs: one project at a time, for projects with a task
 //! not archived; a few seconds after an agent's turn ends (it may just have merged its
-//! pull request), when Changes asks where a task's branch stands (at most once a
-//! minute), and every five minutes otherwise. A failure waits twice as long each time,
-//! up to an hour, and is logged once while it repeats. The user's own fetch, pull,
+//! pull request), and every five minutes otherwise. A failure waits twice as long each
+//! time, up to an hour (a turn's end tries again a minute after it at the earliest),
+//! and is logged once while it repeats. The user's own fetch, pull,
 //! push or switch in the project stops a fetch of Noon's and goes first.
 
 use super::*;
@@ -11,11 +11,11 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 /// Normal pace, longest pause after failures, and the least time between two fetches
-/// after a turn's end and for Changes.
+/// when a turn ends (the second after a failure).
 const EVERY: Duration = Duration::from_secs(300);
 const LONGEST: Duration = Duration::from_secs(3600);
 const AFTER_TURN: Duration = Duration::from_secs(10);
-const FOR_CHANGES: Duration = Duration::from_secs(60);
+const AFTER_FAILURE: Duration = Duration::from_secs(60);
 /// The first one, this long after the runtime starts.
 const START: Duration = Duration::from_secs(15);
 const SCAN: Duration = Duration::from_secs(1);
@@ -53,25 +53,35 @@ pub(super) struct Upstream {
     scanned: Option<Instant>,
     projects: HashMap<String, Watched>,
     running: Option<Running>,
+    /// Tasks whose workspace pushed since the runtime started.
+    pushed: BTreeSet<String>,
     /// Held while a fetch of Noon's runs: the user's operation waits for it to stop.
     gate: Arc<Mutex<()>>,
 }
 
 impl Upstream {
-    fn sooner(&mut self, project: &str, gap: Duration) {
-        // Unknown projects are due already; a failing one keeps its pause.
+    pub(super) fn turn_ended(&mut self, project: &str) {
+        // An unknown project is due already.
         if let Some(watched) = self.projects.get_mut(project) {
-            if watched.failures == 0 {
-                let at = watched.last.map_or_else(Instant::now, |l| l + pace(gap));
-                watched.next = Some(watched.next.map_or(at, |n| n.min(at)));
-            }
+            let gap = if watched.failures == 0 {
+                AFTER_TURN
+            } else {
+                AFTER_FAILURE
+            };
+            let at = watched
+                .last
+                .map_or_else(Instant::now, |last| last + pace(gap));
+            watched.next = Some(watched.next.map_or(at, |next| next.min(at)));
         }
     }
-    pub(super) fn turn_ended(&mut self, project: &str) {
-        self.sooner(project, AFTER_TURN);
-    }
-    pub(super) fn changes_shown(&mut self, project: &str) {
-        self.sooner(project, FOR_CHANGES);
+    /// A task's own Git finished in its workspace (Trace2): a push is remembered.
+    pub(super) fn observed(&mut self, session: &str, observation: &crate::git_activity::Metadata) {
+        if observation.source == "git_trace2"
+            && observation.kind == "git_operation"
+            && observation.value == "push:finished"
+        {
+            self.pushed.insert(session.to_owned());
+        }
     }
     /// The user's operation starts in `project`: a fetch of Noon's there stops, and
     /// the operation takes what this returns before it runs Git.
@@ -153,6 +163,9 @@ impl Server {
         self.upstream
             .projects
             .retain(|id, _| projects.contains(id.as_str()));
+        self.upstream
+            .pushed
+            .retain(|id| sessions.iter().any(|s| s.id == *id && !s.archived));
         let now = Instant::now();
         // The one waiting longest first.
         let due = projects
@@ -186,7 +199,10 @@ impl Server {
             branches: sessions
                 .iter()
                 .filter(|s| s.project_id == project && !s.archived)
-                .map(|s| s.branch.clone())
+                .map(|s| {
+                    let pushed = s.push_target.is_some() || self.upstream.pushed.contains(&s.id);
+                    (s.branch.clone(), pushed)
+                })
                 .collect(),
             cancel: Arc::clone(&cancel),
         };

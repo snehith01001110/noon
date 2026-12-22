@@ -190,7 +190,6 @@ impl Server {
             [&session.project_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        self.upstream.changes_shown(&session.project_id);
         let id = request.id.clone();
         self.queue_inspection(id, move || {
             crate::branch_status::read(Path::new(&root), Path::new(&common), &session)

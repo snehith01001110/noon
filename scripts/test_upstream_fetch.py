@@ -15,7 +15,7 @@ import test_repository as repository
 
 class UpstreamFetchTests(unittest.TestCase):
     for _name in ('setUp', 'tearDown', 'git', 'configure', 'ogit', 'bare', 'collaborator_pushes', 'task',
-                  'operate', 'wait', 'run_operation', 'status', 'locks', 'assertNoProcess'):
+                  'operate', 'wait', 'hook', 'run_operation', 'status', 'locks', 'assertNoProcess'):
         locals()[_name] = repository.RepositoryTests.__dict__.get(_name) or getattr(repository.RepositoryTests, _name)
     del _name
 
@@ -80,6 +80,54 @@ class UpstreamFetchTests(unittest.TestCase):
         self.collaborator_pushes()
         time.sleep(1.5)
         self.assertEqual(self.tracking(), merged)
+
+    def test_a_branch_deleted_right_after_its_merge_is_still_awaited(self):
+        """Push, merge and delete in one turn, before Noon first looks: the push seen
+        in the workspace (Trace2) is all that says the task was pushed."""
+        other = self.other
+        self.configure(other)
+        session, _ = self.task(
+            'echo work > work.txt && git add -A && git commit -qm Work && git config noon.autoFetch false'
+            ' && git push -q origin HEAD:refs/heads/feature/work'
+            f' && git -C "{other}" pull -q --no-rebase --no-ff --no-edit origin feature/work'
+            f' && git -C "{other}" push -q origin HEAD:main'
+            ' && git push -q origin --delete feature/work')
+        self.assertEqual(session['exit_code'], 0, session)
+        merged = self.bare('rev-parse', 'main')
+        self.assertNotIn('feature/work', self.git('branch', '-r'))
+        self.assertNotEqual(self.tracking(), merged)
+        self.git('config', '--unset', 'noon.autoFetch')
+        self.until(lambda: self.tracking() == merged, 'origin/main never moved')
+
+    def test_a_squash_merge_ends_the_wait(self):
+        fetches = self.upload_pack('exec git-upload-pack "$@"')
+        self.pushed_task()
+        self.ogit('fetch', '-q', 'origin')
+        self.ogit('merge', '-q', '--squash', 'origin/feature/work')
+        self.ogit('commit', '-qm', 'Work (#1)')
+        self.ogit('push', '-q', 'origin', 'HEAD:main')
+        merged = self.ogit('rev-parse', 'HEAD')
+        self.until(lambda: self.tracking() == merged, 'origin/main never moved')
+        time.sleep(1)
+        before = fetches()
+        time.sleep(1.5)
+        self.assertEqual(fetches(), before)
+
+    def test_only_the_tracking_ref_moves_and_no_hook_runs(self):
+        self.pushed_task()
+        self.git('config', 'noon.autoFetch', 'never')
+        self.git('branch', 'mirror')
+        mirror = self.git('rev-parse', 'mirror')
+        self.git('config', '--add', 'remote.origin.fetch', '+refs/heads/main:refs/heads/mirror')
+        self.hook('reference-transaction', f'echo ran >> "{self.root}/hook-ran"')
+        merged = self.merge_on_github()
+        time.sleep(1)
+        self.assertNotEqual(self.tracking(), merged)
+        (self.root / 'hook-ran').unlink(missing_ok=True)
+        self.git('config', '--unset', 'noon.autoFetch')
+        self.until(lambda: self.tracking() == merged, 'origin/main never moved')
+        self.assertEqual(self.git('rev-parse', 'mirror'), mirror)
+        self.assertFalse((self.root / 'hook-ran').exists())
 
     def test_nothing_is_fetched_without_a_pushed_task_or_when_turned_off(self):
         fetches = self.upload_pack('exec git-upload-pack "$@"')

@@ -5,8 +5,8 @@
 //! branch, so `session.changes`' `target_upstream` (OG8) can say "In origin/main".
 //!
 //! Only the remote-tracking ref moves: no branch, no file, no tag, no `FETCH_HEAD`
-//! and no other ref (`--no-tags --no-write-fetch-head`, one branch named, nothing
-//! pruned), as the user's Git with the Repository pane's sign-in rules (never a
+//! and no other ref (`--refmap=` and one refspec: the remote's configured ones, which
+//! could name a local branch, don't apply), and no hook runs, as the user's Git with the Repository pane's sign-in rules (never a
 //! prompt). `git config noon.autoFetch false` turns it off, for a repository or, with
 //! `--global`, for all. Runs on a worker, never on the control loop.
 
@@ -25,8 +25,10 @@ const NETWORK: Duration = Duration::from_secs(60);
 pub struct Job {
     pub root: PathBuf,
     pub common: PathBuf,
-    /// The branches of the project's tasks (`atlas/<id>`).
-    pub branches: Vec<String>,
+    /// The branches of the project's tasks (`atlas/<id>`), and whether each is known
+    /// to have been pushed (by Noon, or a `git push` seen in its workspace). Known
+    /// because the remote's branch, and its ref here, may be gone right after the merge.
+    pub branches: Vec<(String, bool)>,
     /// Set when the user's own operation starts in the project, and at shutdown.
     pub cancel: Arc<AtomicBool>,
 }
@@ -40,17 +42,19 @@ pub enum Outcome {
     Cancelled,
 }
 
-/// The branch to fetch: its remote and its name there (`refs/heads/main`).
+/// The branch to fetch: its remote, its name there (`refs/heads/main`) and its
+/// remote-tracking ref.
 #[derive(Debug, PartialEq)]
 struct Upstream {
     remote: String,
     branch: String,
+    tracking: String,
 }
 
 pub fn run(job: &Job) -> Result<Outcome> {
     let reader = GitReader::until(&job.root, Instant::now() + READ)?;
     review::verify_identity(&reader, &job.common)?;
-    let Some(upstream) = awaited(&reader, &job.branches)? else {
+    let Some(upstream) = awaited(&reader, job)? else {
         return Ok(Outcome::Nothing);
     };
     if job.cancel.load(Ordering::SeqCst) {
@@ -61,6 +65,8 @@ pub fn run(job: &Job) -> Result<Outcome> {
         && config(&reader, &["core.sshCommand"])?.is_none();
     let mut command = crate::git_panel::network_git(&reader.root, batch_ssh);
     command.args([
+        "-c",
+        "core.hooksPath=/dev/null",
         "fetch",
         "--quiet",
         "--no-tags",
@@ -68,9 +74,10 @@ pub fn run(job: &Job) -> Result<Outcome> {
         "--no-recurse-submodules",
         "--no-write-fetch-head",
         "--no-auto-maintenance",
+        "--refmap=",
         "--",
         &upstream.remote,
-        &upstream.branch,
+        &format!("+{}:{}", upstream.branch, upstream.tracking),
     ]);
     let ran = git_ops::execute(command, NETWORK, &job.cancel, git_ops::STOP)?;
     if ran.success() {
@@ -91,9 +98,10 @@ fn config(reader: &GitReader, key: &[&str]) -> Result<Option<String>> {
 }
 
 /// The upstream of the project's checked-out branch, when a task waits for it: one
-/// with commits in neither the branch nor its upstream, some of them in another
-/// branch of that remote (pushed, by Noon or by the agent, under any name).
-fn awaited(reader: &GitReader, tasks: &[String]) -> Result<Option<Upstream>> {
+/// with commits in neither the branch nor its upstream, pushed (known, or some of them
+/// are in another branch of that remote, under any name), whose changes a squash or
+/// rebase merge hasn't already brought there.
+fn awaited(reader: &GitReader, job: &Job) -> Result<Option<Upstream>> {
     let (detached, head, _) = reader.status_bytes(&["symbolic-ref", "--quiet", "HEAD"], 4096)?;
     let Ok(head) = String::from_utf8(head) else {
         return Ok(None);
@@ -125,9 +133,10 @@ fn awaited(reader: &GitReader, tasks: &[String]) -> Result<Option<Upstream>> {
         || remote.is_empty()
         || remote == "."
         || crate::integration::commit(reader, tracking)?.is_none()
-        || matches!(
-            config(reader, &["--type=bool", "noon.autoFetch"]),
-            Ok(Some(value)) if value == "false"
+        // Off, or set to something that isn't a Boolean.
+        || !matches!(
+            config(reader, &["--type=bool", "noon.autoFetch"]).ok().map(|v| v.is_none_or(|v| v == "true")),
+            Some(true)
         )
     {
         return Ok(None);
@@ -140,16 +149,24 @@ fn awaited(reader: &GitReader, tasks: &[String]) -> Result<Option<Upstream>> {
     };
     let (not_head, not_tracking) = (format!("^{head}"), format!("^{tracking}"));
     let remotes = format!("--remotes={remote}");
-    for task in tasks {
+    for (task, pushed) in &job.branches {
+        // The user's own operation may be waiting for this to stop.
+        if job.cancel.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
         let tip = format!("refs/heads/{task}");
         if crate::integration::commit(reader, &tip)?.is_none() {
             continue;
         }
         let own = count(&[&tip, &not_head, &not_tracking])?;
-        if own > 0 && count(&[&tip, &not_head, "--not", &remotes])? < own {
+        if own > 0
+            && (*pushed || count(&[&tip, &not_head, "--not", &remotes])? < own)
+            && crate::branch_status::contained(reader, &tip, tracking)? != Some(true)
+        {
             return Ok(Some(Upstream {
                 remote: remote.to_owned(),
                 branch: branch.to_owned(),
+                tracking: tracking.to_owned(),
             }));
         }
     }

@@ -2333,6 +2333,7 @@ impl Server {
                     self.busy.wrote(id, Instant::now());
                 }
                 self.took_branch(&session, &observation);
+                self.upstream.observed(&session.id, &observation);
                 self.live.observe(
                     id,
                     &observation.source,
