@@ -880,15 +880,15 @@ class RuntimeTests(unittest.TestCase):
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
-    def test_worktree_limit_points_to_workspace_cleanup(self):
-        # iso-code counts every other worktree of the repository, not only Atlas's.
-        for index in range(20):
+    def test_the_projects_other_worktrees_never_refuse_a_task(self):
+        # WL1: iso-code's limit of 20 counted every worktree of the repository, the
+        # user's own included, and refused the task ("Too many task workspaces").
+        for index in range(21):
             self.git('worktree', 'add', '-q', '-b', f'extra-{index}', str(self.root/f'extra-{index}'))
-        session,_=self.launch()
-        failed=self.wait_state(session['id'],{'failed'})
-        self.assertTrue(failed['error'].startswith('Too many task workspaces. This project already has 20 worktrees'), failed['error'])
-        self.assertIn('Workspace Cleanup', failed['error'])
-        self.assertNotIn('atlas-runtime:', failed['error'])
+        session,_=self.launch('true')
+        ended=self.wait_state(session['id'],{'exited','failed'})
+        self.assertEqual((ended['state'], ended.get('error')), ('exited', None), ended)
+        self.assertTrue(Path(session['workspace']).is_dir())
     def test_existing_workspace_path_is_never_removed(self):
         identity=str(uuid.uuid4())
         target=self.directory/'workspaces'/identity

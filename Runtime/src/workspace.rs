@@ -94,9 +94,6 @@ pub fn identify(path: &str) -> Result<(PathBuf, PathBuf)> {
         .context("project needs an initial Git commit")?;
     Ok((root, common))
 }
-/// Starts the message for a project at iso-code's worktree limit (see `create`).
-pub const WORKSPACE_LIMIT: &str = "Too many task workspaces.";
-
 // Runs in a separate, timed process. Killing this worker never removes a checkout.
 pub fn create() -> Result<()> {
     let frame = crate::protocol::read_frame(&mut BufReader::new(std::io::stdin()))?
@@ -156,13 +153,9 @@ pub fn create() -> Result<()> {
         bail!("Noon owner intent contradicts frozen repository/session identity");
     }
     identity.validate()?;
-    let (handle, _) = iso_code::Manager::create_owned(owner).map_err(|error| match error {
-        // The app recognizes this wording and offers Workspace Cleanup.
-        iso_code::WorktreeError::RateLimitExceeded { current, max } => anyhow::anyhow!(
-            "{WORKSPACE_LIMIT} This project already has {current} worktrees, and a project can have at most {max}. Free finished task workspaces in Workspace Cleanup, or remove other Git worktrees of this project, then start the task again."
-        ),
-        other => other.into(),
-    })?;
+    // WL1: iso-code counts no worktree against an owner's workspaces (the limit
+    // of 20 counted the user's own worktrees too); Noon frees its own.
+    let (handle, _) = iso_code::Manager::create_owned(owner)?;
     identity.validate()?;
     let worktree = crate::repository_identity::Worktree::capture(
         &identity,
