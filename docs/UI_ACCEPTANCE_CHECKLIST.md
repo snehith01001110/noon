@@ -316,7 +316,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 - [ ] **Resume after Noon closes:** with a Claude Code task and a Codex task
   running, quit Noon (or stop it in Xcode) and open it again:
-  - each task shows "… stopped when Noon closed" with **Resume**;
+  - each task's terminal is dimmed under a card, "… isn't running", that says it
+    stopped when Noon closed, with a large **Resume Agent**; clicking, scrolling
+    or selecting beside the card does nothing to the terminal;
+  - its Changes tab keeps a bar with **Resume** above the changes, still usable;
+  - a click reads "Resuming…", then the card goes; a running task has no card,
+    also when switching between a running and an ended one;
   - Resume brings back the agent's conversation under a "Resumed" line, the
     cursor is in the terminal, typing works and the agent redraws when the
     panel is resized;
