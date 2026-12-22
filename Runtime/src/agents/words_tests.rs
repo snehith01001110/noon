@@ -49,7 +49,8 @@ fn a_long_path_keeps_its_end_and_the_note_its_bound() {
     };
     let path = format!("{}Protocol.swift", "Sources/".repeat(40));
     let behind = Some("some changes aren't indexed yet");
-    let note = |name: &str| text::note(&path, &[touch(name)], true, true, 0, behind).unwrap();
+    let note =
+        |name: &str| text::note(&path, false, &[touch(name)], true, true, 0, behind).unwrap();
     // The path gives way first, then the name.
     let name = format!("“{}”", "n".repeat(20));
     let short = note(&name);

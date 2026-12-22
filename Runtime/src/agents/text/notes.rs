@@ -56,11 +56,13 @@ pub struct Touch {
     pub at: i64,
 }
 
-/// The note on a contested file: who changed or touched it and when, and
-/// whether a merge is predicted to conflict in it. The first form that fits
+/// The note on a contested file (`named`: one a command names, MG6): who changed or
+/// touched it and when, and whether a merge is predicted to conflict in it. The first
+/// form that fits
 /// `NOTE_CHARS`: the file's path shorter, then the task by its provider only.
 pub fn note(
     path: &str,
+    named: bool,
     touches: &[Touch],
     conflict: bool,
     tools: bool,
@@ -86,6 +88,7 @@ pub fn note(
         };
         text = note_of(
             &short_path(path, limit),
+            named,
             &task,
             touches,
             conflict,
@@ -101,8 +104,10 @@ pub fn note(
 }
 
 /// One form of `note`, its first task named as `task` is.
+#[allow(clippy::too_many_arguments)]
 fn note_of(
     path: &str,
+    named: bool,
     task: &TaskRef,
     touches: &[Touch],
     conflict: bool,
@@ -110,11 +115,17 @@ fn note_of(
     now: i64,
     behind: Option<&str>,
 ) -> String {
+    // MG6: a command that names the file may only read it.
+    let (lead, path) = if named {
+        (format!("your command names {path}, which "), String::new())
+    } else {
+        (String::new(), format!(" {path}"))
+    };
     let mut text = match touches {
         [_, second, ..] => {
             let newest = touches.iter().map(|t| t.at).max().unwrap_or(second.at);
             format!(
-                "Noon: {} and {} changed {path}, the latest {}",
+                "Noon: {lead}{} and {} changed{path}, the latest {}",
                 task.name,
                 second.task.name,
                 ago(now, newest)
@@ -122,7 +133,7 @@ fn note_of(
         }
         _ => {
             let (verb, at) = touches.first().map_or(("", now), |t| (&t.verb, t.at));
-            format!("Noon: {} {verb} {path} {}", who(task), ago(now, at))
+            format!("Noon: {lead}{} {verb}{path} {}", who(task), ago(now, at))
         }
     };
     if let Some(behind) = behind {

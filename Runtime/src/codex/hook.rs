@@ -108,7 +108,13 @@ pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
                     let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
                     crate::agents::hooks::in_copies(&projects.1, cwd, &paths).or_else(|| {
                         let input = &value["tool_input"];
-                        crate::agents::hooks::shell_copy_moment(input, cwd, &projects.1)
+                        crate::agents::hooks::shell_copy_moment(input, cwd, &projects.1).or_else(
+                            || {
+                                // MG6: otherwise the files its text names.
+                                let workspace = Path::new(&workspace);
+                                crate::agents::hooks::shell_command(&value, workspace)
+                            },
+                        )
                     })
                 })
             })

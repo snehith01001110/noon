@@ -248,6 +248,7 @@ pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
             workspace: args[4].clone(),
         })
     })
+    .or_else(|| crate::agents::hooks::shell_command(&value, Path::new(&args[4])))
     .or_else(|| crate::agents::hooks::finished_tool(event));
     Ok(moment.and_then(|moment| tell(&args[2], &args[3], agent, event, moment)))
 }

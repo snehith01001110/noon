@@ -1024,7 +1024,7 @@ and what it says when a map is partial.
   agent starts, which other tasks run (the name each goes by in Noon, its agent kind,
   where it changed files); at a prompt, what
   changed since; and when it reads or is about to edit a file another task
-  changed, a one-line note saying who and when, and whether a merge is
+  changed, or runs a script that names one, a one-line note saying who and when, and whether a merge is
   predicted to conflict there. Agents never message each other. Each note shows in the task's activity.
   Agents can also ask Noon (three read-only tools: who works where, one
   file's story, where a name lives). To start tasks without those tools,

@@ -991,6 +991,7 @@ fn a_note_names_who_changed_the_file_and_when() {
     assert_eq!(
         text::note(
             "src/a.ts",
+            false,
             std::slice::from_ref(&a),
             false,
             false,
@@ -1001,7 +1002,7 @@ fn a_note_names_who_changed_the_file_and_when() {
         "Noon: “Rename the parser” (Codex) modified src/a.ts 2 min ago."
     );
     assert_eq!(
-        text::note("src/a.ts", std::slice::from_ref(&a), true, true, now, None).unwrap(),
+        text::note("src/a.ts", false, std::slice::from_ref(&a), true, true, now, None).unwrap(),
         "Noon: “Rename the parser” (Codex) modified src/a.ts 2 min ago; a merge is predicted to conflict in it. noon_file has the details."
     );
     let b = text::Touch {
@@ -1010,7 +1011,7 @@ fn a_note_names_who_changed_the_file_and_when() {
         at: now - 2_000,
     };
     assert_eq!(
-        text::note("src/a.ts", &[a.clone(), b], false, false, now, None).unwrap(),
+        text::note("src/a.ts", false, &[a.clone(), b], false, false, now, None).unwrap(),
         "Noon: “Rename the parser” and “z” changed src/a.ts, the latest just now."
     );
     let long = text::Touch {
@@ -1020,6 +1021,7 @@ fn a_note_names_who_changed_the_file_and_when() {
     };
     let note = text::note(
         &"deep/".repeat(60),
+        false,
         &[long],
         true,
         true,
@@ -1029,7 +1031,10 @@ fn a_note_names_who_changed_the_file_and_when() {
     .unwrap();
     assert!(note.chars().count() <= text::NOTE_CHARS, "{note}");
     assert_eq!(text::ago(now, now - 7_200_000), "2 h ago");
-    assert_eq!(text::note("src/a.ts", &[], false, false, now, None), None);
+    assert_eq!(
+        text::note("src/a.ts", false, &[], false, false, now, None),
+        None
+    );
 }
 
 #[test]
@@ -1081,14 +1086,14 @@ fn hook_moments_come_from_each_agent_s_payload() {
     );
     assert_eq!(claude("PreToolUse", "Bash", json!({"command": "ls"})), None);
     // AF1: shell edits are edits; files outside the workspace aren't named.
-    assert_eq!(
+    assert!(matches!(
         claude(
             "PreToolUse",
             "Bash",
             json!({"command": "sed -i '' 's/a/b/' src/a.ts && cat > notes.md <<'EOF'\nx > y\nEOF\necho x > /etc/x"})
         ),
-        Some(Moment::Edit(vec!["src/a.ts".into(), "notes.md".into()]))
-    );
+        Some(Moment::Command { writes, .. }) if writes == ["src/a.ts", "notes.md"]
+    ));
     assert_eq!(
         claude(
             "PreToolUse",
@@ -1124,14 +1129,14 @@ fn hook_moments_come_from_each_agent_s_payload() {
         ),
         None
     );
-    assert_eq!(
+    assert!(matches!(
         hooks::codex_moment(
             &json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": w,
                 "tool_input": {"command": "perl -pi -e 's/a/b/' src/a.ts"}}),
             &workspace
         ),
-        Some(Moment::Edit(vec!["src/a.ts".into()]))
-    );
+        Some(Moment::Command { writes, .. }) if writes == ["src/a.ts"]
+    ));
     assert_eq!(
         hooks::codex_moment(&json!({"hook_event_name": "SessionStart"}), &workspace),
         Some(Moment::Start)

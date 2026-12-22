@@ -1405,7 +1405,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **What agents are told and can ask (AC2–AC4):** two tasks change
   one file in Play: in the second agent's terminal, Noon's brief at its
   start and a note when it reads the file the first changed ("Noon: “<its name>” (Codex)
-  … modified this file just now"); asked "which other tasks work here?", an
+  … modified <the file> just now"); asked "which other tasks work here?", an
   agent calls `noon_status` with no permission dialog and names the other
   task. Noon → Settings… → General → "Let agents see other tasks" off: a new
   task has no noon tools and still gets the notes. The agent's card and the
