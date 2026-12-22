@@ -143,7 +143,7 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
             return update(token, card, registration, urgent: true, call, now)
         }
         // Until it got through (`succeeded`), again after each failure.
-        if longIdle { return request(.end, to: token, card, registration, urgent: false) }
+        if longIdle { return request(.end, to: token, card, registration, urgent: true) }
         let since = sentAt.map { now.timeIntervalSince($0) } ?? .infinity
         guard let sent else { return update(token, card, registration, urgent: true, nil, now) }
         let needsYou = card.waiting > sent.waiting, done = card.isIdle && !sent.isIdle
@@ -157,7 +157,7 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         guard let token = registration.card, let ended, let endedAt, now.timeIntervalSince(ended) < Self.life,
               now.timeIntervalSince(endedAt) >= Self.refresh else { return nil }
         self.endedAt = now
-        return request(.end, to: token, card, registration, urgent: false)
+        return request(.end, to: token, card, registration, urgent: true)
     }
 
     private mutating func update(_ token: String, _ card: PhoneCard, _ registration: PhonePushRegistration, urgent: Bool, _ call: String?,
