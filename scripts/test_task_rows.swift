@@ -76,6 +76,13 @@ private func task(_ id: String, state: SessionState, agentState: String?, create
     let told = "Noon told this agent about other agents’ work 3 times recently."
     try check(row.help.contains(told) && row.accessibilityLabel.contains(told) && !row.meta(showsProject: true).contains("told"),
               "Noon's notes in the help and VoiceOver only")
+    // MG10: a message between two agents, on the row and said in words.
+    var messaged = row
+    messaged.say(AgentMessageLines(task: "a", messages: [AgentMessages(from: "a", to: "b", count: 1, at: 5)]) { _ in "Parser" })
+    try check(messaged.messages.latest == "Messaged “Parser”" && messaged.help.hasSuffix("\nIts agent messaged “Parser”.")
+              && messaged.accessibilityLabel.hasSuffix("Its agent messaged “Parser”."), "a message is said: \(messaged.help)")
+    messaged = row; messaged.say(AgentMessageLines())
+    try check(messaged == row, "no message, no change")
     try check(TaskRowGit(files: 0).isEmpty && TaskRowGit(nil).isEmpty, "no Git work, no badge")
     // Review: a new, unstaged file has no line counts; then no totals are shown or said.
     var partial = TaskRowGit(files: 2, added: 5, removed: 1)

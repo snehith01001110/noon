@@ -411,6 +411,22 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
     .padding(10).frame(width: 320, height: 420, alignment: .topLeading).background(AtlasTheme.sidebar))
 }
 
+/// MG10: two agents' rows, one messaged by the other, and one that wasn't.
+@MainActor private func messageRows(_ store: AtlasStore) -> AnyView {
+    let now = Int64(PulseClock.shared.relativeNow.timeIntervalSince1970 * 1000)
+    let messages = [AgentMessages(from: taskWorking, to: taskInput, count: 2, at: now)]
+    func row(_ id: String) -> some View {
+        var content = store.taskRowContent(id) ?? TaskRowContent(id: id)
+        content.selected = false
+        content.say(AgentMessageLines(task: id, messages: messages) { store.taskRowContent($0)?.title })
+        return AgentTaskRow(model: TaskRowModel(content), showsProject: false, actions: TaskRowActions()).frame(width: 300)
+    }
+    return AnyView(VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+        row(taskWorking); row(taskInput); row(taskFinished)
+    }
+    .padding(10).frame(width: 320, height: 420, alignment: .topLeading).background(AtlasTheme.sidebar))
+}
+
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
@@ -576,6 +592,8 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
         // OG8: a task merged on GitHub, its project's main not pulled.
         Screen(name: "agents-upstream", summary: "Agents rows: merged on GitHub (In origin/main), and with uncommitted files",
                size: CGSize(width: 320, height: 420), prepare: { _ in }, view: upstreamRows),
+        Screen(name: "agents-messages", summary: "Agents rows: one task's agent messaged another's",
+               size: CGSize(width: 320, height: 420), prepare: { _ in }, view: messageRows),
         // The user's request (November 20): Subtle, Bold and Loud, at the pulse's moment as above.
         Screen(name: "attention-levels", summary: "Agent attention: Subtle, Bold and Loud",
                size: CGSize(width: 1240, height: 760), prepare: { _ in

@@ -273,6 +273,12 @@ On 2.1.318 all seven checks pass. Print mode leaves out the interactive
 terminal, the folder-trust dialog and the `Notification` hook behind Needs
 input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
 
+**Messages between agents (MG10).** Noon doesn't carry messages between agents. When
+Claude Code hands one to an agent, Noon's prompt hook reads the opening tag of that
+prompt (which process sent it) and records which of its tasks messaged which, and when;
+the text is never kept, shown or sent anywhere. That is the one thing Noon looks for in
+a prompt.
+
 **What Noon tells agents, and when (AC2, the agents' coordination sprint).**
 Through the hooks it already has (no definition changed, so no new trust
 prompt), Noon's hook command prints one line of

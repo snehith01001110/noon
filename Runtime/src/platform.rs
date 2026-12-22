@@ -79,10 +79,22 @@ fn scan_parents(parent: i32) -> Vec<i32> {
         .collect()
 }
 
+/// A live process's parent.
+#[cfg(target_os = "macos")]
+pub fn parent_of(pid: i32) -> Option<i32> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let read = unsafe {
+        let info = &mut info as *mut _ as *mut libc::c_void;
+        libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, info, size)
+    };
+    (pid > 0 && read == size).then_some(info.pbi_ppid as i32)
+}
+
 /// The parent field of `/proc/<pid>/stat`, read after the command's closing
 /// parenthesis (a command name can hold spaces and parentheses).
 #[cfg(not(target_os = "macos"))]
-fn parent_of(pid: i32) -> Option<i32> {
+pub fn parent_of(pid: i32) -> Option<i32> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let rest = &stat[stat.rfind(')')? + 1..];
     rest.split_whitespace().nth(1)?.parse().ok()

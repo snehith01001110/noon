@@ -109,6 +109,7 @@ mod auto_free;
 mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
 mod landed;
+mod messages;
 // When a project's upstream is fetched for its pushed tasks.
 mod upstream;
 // GP3's operations, and PL12's push of a task's branch.
@@ -2138,25 +2139,8 @@ impl Server {
             }
             return Ok(());
         }
-        // PL22: the supervisor's count of commands, and what a Stop couldn't end.
-        match &event {
-            Event::Commands { count } => {
-                if *count == 0 {
-                    self.stop_commands.remove(id);
-                } else {
-                    self.stop_commands.insert(id.to_owned(), *count);
-                }
-                return Ok(());
-            }
-            Event::LeftAfterStop { names } => {
-                diag!("Stop left running for {id}: {}", names.join(", "));
-                self.left_after_stop.insert(id.to_owned(), names.clone());
-                return Ok(());
-            }
-            Event::Exited { .. } => {
-                self.stop_commands.remove(id);
-            }
-            _ => {}
+        if self.beside_the_record(id, &event) {
+            return Ok(());
         }
         // Output before an exit or state change is readable before it, and
         // (TP1) an exit's output is stored before the exit is.

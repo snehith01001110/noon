@@ -242,6 +242,47 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout
 
+    def test_a_message_between_agents_is_recorded_for_both_tasks(self):
+        """MG10: Claude Code hands an agent another session's message as a prompt whose
+        tag names the sender's process; Noon records which task's terminal that process
+        runs in, and never the text."""
+        a, b = self.start_shell(), self.start_shell()
+        record, endpoint, env = self.stand_in_claude()
+        pids = {}
+        for task in (a, b):
+            # The agent itself, or anything it started in its terminal.
+            pid_file = self.root / f"pid-{task['id']}"
+            self.client.call('session.input', {'id': task['id'], 'data': base64.b64encode(
+                f'sh -c \'echo $$ > "{pid_file}"; exec sleep 300\' &\n'.encode()).decode()})
+            self.until(lambda: pid_file.exists() and pid_file.read_text().strip(), 'the process', 10)
+            pids[task['id']] = int(pid_file.read_text())
+        def message(source):
+            self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'cwd': record['workspace'],
+                                              'prompt': f'<cross-session-message from="uds:/tmp/cc-socks/{source}.sock" '
+                                                        'from-name="x" from-mode="auto">\nthe-secret-words\n</cross-session-message>'})
+        def messages():
+            return [(m['from'], m['to'], m['count']) for m in self.client.call('snapshot')['messages']]
+        self.assertEqual(messages(), [])
+        # Not a task's process, and no process at all: no record.
+        message(os.getpid())
+        message(999999)
+        message(pids[a['id']])
+        self.until(lambda: messages() == [(a['id'], record['id'], 1)], "A's message", 10)
+        message(pids[b['id']])
+        message(pids[a['id']])
+        self.until(lambda: messages() == [(a['id'], record['id'], 2), (b['id'], record['id'], 1)], 'both senders', 10)
+        # A subagent's hook, and a prompt that only quotes the tag, are none.
+        self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'agent_id': 'x', 'cwd': record['workspace'],
+                                          'prompt': f'<cross-session-message from="uds:/s/{pids[a["id"]]}.sock">'})
+        self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'cwd': record['workspace'],
+                                          'prompt': f'see <cross-session-message from="uds:/s/{pids[a["id"]]}.sock">'})
+        time.sleep(1)
+        self.assertEqual([m[2] for m in messages()], [2, 1])
+        self.client.close()
+        for path in self.directory.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(b'the-secret-words', path.read_bytes(), path)
+
     def test_hooks_tell_the_agent_and_the_journal_records_it(self):
         a, b, c = self.three_tasks()
         record, endpoint, env = self.stand_in_claude()

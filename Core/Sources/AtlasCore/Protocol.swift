@@ -562,6 +562,9 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     public let leftAfterStop: [String: [String]]?
     /// PA5: tasks waiting for another to be merged. `nil` from runtimes before it.
     public let waiting: [WaitingTask]?
+    /// MG10: which tasks' agents messaged each other, the newest first. `nil` from
+    /// runtimes before it.
+    public let messages: [AgentMessages]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -590,9 +593,10 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         commands = (try? container.decodeIfPresent([String: Int].self, forKey: .commands)) ?? nil
         leftAfterStop = (try? container.decodeIfPresent([String: [String]].self, forKey: .leftAfterStop)) ?? nil
         waiting = try container.decodeIfPresent([Lenient<WaitingTask>].self, forKey: .waiting)?.compactMap(\.value)
+        messages = (try? container.decodeIfPresent([Lenient<AgentMessages>].self, forKey: .messages))??.compactMap(\.value)
     }
     enum CodingKeys: String, CodingKey {
-        case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting, setup, commands, waiting
+        case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting, setup, commands, waiting, messages
         case leftAfterStop = "left_after_stop"
         case lastTouches = "last_touches", loginEnvironmentReady = "login_environment_ready"
     }

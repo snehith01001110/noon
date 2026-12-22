@@ -992,7 +992,8 @@ and what it says when a map is partial.
   runs and asks), the output of its terminal, which Noon stores, and the
   title it gives its conversation, which it sets on Noon's terminal (as any
   terminal app shows on its tab) and Noon shows on the task's row. Nothing
-  else of its prompts or conversation is read.
+  else of its prompts or conversation is read, but for whether a prompt is another
+  Claude Code session's message, and which session sent it.
 - **Noon for iPhone:** a paired phone reads your task list and the terminals
   you open on it, and types to their agents. The Mac (while a phone is
   paired and Noon is open) and the phone (while the app is open, connected
@@ -1026,7 +1027,10 @@ and what it says when a map is partial.
   of what you asked it, its agent kind, where it changed files); at a prompt, what
   changed since; and when it reads or is about to edit a file another task
   changed, or runs a script that names one, a one-line note saying who and when, and whether a merge is
-  predicted to conflict there. Agents never message each other. Each note shows in the task's activity.
+  predicted to conflict there. Each note shows in the task's activity.
+  Noon doesn't carry messages between agents. When one Claude Code task messages
+  another with Claude Code's own tool, both rows in the Agents list say so for ten
+  minutes; Noon keeps who, to whom and when, never the text.
   Don't put a password or key on the first line of a task's instructions: up to 120
   characters of that line reach the project's other agents (those of its "Also works
   in" projects too), and their providers.

@@ -119,6 +119,8 @@ struct TaskRowContent: Equatable {
     var told = 0
     /// N10: when it last worked in another checkout of its repository (Unix ms).
     var outsideAt: Int64?
+    /// MG10: the newest message between its agent and another task's.
+    var messages = AgentMessageLines()
     /// XP5: where its agent is when not in its own workspace, and whether that warns.
     var whereabouts: String?
     var whereaboutsWarns = false
@@ -187,6 +189,15 @@ struct TaskRowContent: Equatable {
         content.accessibilityLabel = ([spoken.joined(separator: ", ")] + statusHelp + coordination).joined(separator: ", ")
         content.projectID = session.projectID; content.workspace = session.workspace; content.branch = session.branch
         return content
+    }
+
+    /// MG10: its agent messaged another task's, or was messaged: on the row while
+    /// recent, and in the help and to VoiceOver.
+    mutating func say(_ messages: AgentMessageLines) {
+        guard !messages.all.isEmpty else { return }
+        self.messages = messages
+        help += "\n" + messages.all.joined(separator: "\n")
+        accessibilityLabel += ", " + messages.all.joined(separator: " ")
     }
 
     /// New attention (unseen) because the agent stopped for you: it finished its turn

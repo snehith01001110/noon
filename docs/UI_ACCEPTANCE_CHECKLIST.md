@@ -1406,6 +1406,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Resume the task: the cleared conversation continues (not the one before
   `/clear`), and its next read moves the token. The same in a Codex task
   with `/clear`.
+- [ ] **Agents messaging each other (MG10):** ask one Claude Code task to message
+  another by its name: the first row reads "Messaged “…”", the other "“…” messaged
+  it", for ten minutes; pointing at a row says how many times. The text shows nowhere
+  in Noon but the terminals.
 - [ ] **What agents are told and can ask (AC2–AC4):** two tasks change
   one file in Play: in the second agent's terminal, Noon's brief at its
   start and a note when it reads the file the first changed ("Noon: “<its name>” (Codex)

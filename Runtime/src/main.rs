@@ -70,6 +70,7 @@ mod login_env;
 mod merge;
 mod merge_name;
 mod merge_news;
+mod messages;
 mod output_ring;
 mod outside;
 mod outside_merge;

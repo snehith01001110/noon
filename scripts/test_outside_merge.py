@@ -32,6 +32,7 @@ import tempfile
 import time
 import unittest
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 import parallel_fixture as fixture
@@ -486,6 +487,9 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.git('commit', '--quiet', '-m', 'mine')
         self.until(lambda: any(c['id'] in live for _, live in self.moves()), 'the move recorded', 10)
         self.client.close()
+        # MG10: and another.
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as conn, conn:
+            conn.execute('INSERT INTO agent_messages(sender, recipient, at) VALUES(?, ?, 5)', (a['id'], c['id']))
         current, runtime.BINARY = runtime.BINARY, old
         try:
             client = runtime.Client(self.directory)
@@ -500,6 +504,8 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertIn({'session_id': a['id'], 'target_ref': 'refs/heads/main'}, snapshot['integrated'])
         self.client = runtime.Client(self.directory)
         self.assertEqual(len(self.moves()), 1)
+        self.assertEqual(self.client.call('snapshot')['messages'],
+                         [{'from': a['id'], 'to': c['id'], 'count': 1, 'at': 5}])
 
 
 class NothingMovedTests(scenario.ParallelScenarioTests):
