@@ -87,15 +87,15 @@ extension PhoneCard {
 }
 
 /// How many need a response, else how many work, as large as a score. A mark in its place
-/// when it's one agent, whose title is beside it, or when they're done.
+/// when it's one agent, or when they're done.
 public struct PhoneCardNumber: View {
     let card: PhoneCard?
     let size: CGFloat
     public init(card: PhoneCard?, size: CGFloat = 44) { self.card = card; self.size = size }
     public var body: some View {
         Group {
-            if let count = card?.count, card?.alone == nil {
-                Text("\(count)").font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
+            if let number = card?.number {
+                Text("\(number)").font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
             } else {
                 PhoneCardMark(card: card).font(.system(size: size * 0.66, weight: .semibold))
             }
@@ -106,8 +106,8 @@ public struct PhoneCardNumber: View {
     }
 }
 
-/// "agents need a response", or the title of the one that does and what it needs; under it,
-/// always, the Mac they're on.
+/// "agents need a response", or the title of the one that does and what it needs, or of the
+/// one that works; under it, always, the Mac they're on.
 public struct PhoneCardHeadline: View {
     let card: PhoneCard?
     let stale: Bool
@@ -115,9 +115,10 @@ public struct PhoneCardHeadline: View {
     public init(card: PhoneCard?, stale: Bool, size: CGFloat = 20) { self.card = card; self.stale = stale; self.size = size }
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let card, let one = card.alone {
+            // One at work without its title is "Agent working" and no more.
+            if let card, let one = card.alone, one.title != nil || card.calls {
                 Text(one.title ?? "An agent").cardFont(size, .bold).foregroundStyle(Theme.foreground).lineLimit(2)
-                Text(one.status).cardFont(16, .semibold).foregroundStyle(card.color).lineLimit(1)
+                Text(card.calls ? one.status : card.headline).cardFont(16, .semibold).foregroundStyle(card.color).lineLimit(1)
             } else {
                 // Nil: iOS lets it be read only once the phone was unlocked after a restart.
                 Text(card?.headline ?? "Open Noon to see your agents").cardFont(size, .bold).foregroundStyle(Theme.foreground)
@@ -171,7 +172,7 @@ public struct PhoneCardTasks: View {
         }
     }
 
-    private var rows: [PhoneCard.Row] { Array(card.rows.dropFirst(card.alone == nil ? 0 : 1).prefix(most)) }
+    private var rows: [PhoneCard.Row] { Array(card.rows.filter { $0.task != card.alone?.task }.prefix(most)) }
 
     /// Who needs you first, then who works, then who is done; twelve at most.
     private var pieces: [Color] {
@@ -217,23 +218,23 @@ public struct PhoneCardMark: View {
     }
 }
 
-/// The number in the small Dynamic Island: who needs you, else who works.
+/// The number in the small Dynamic Island, from two: who needs you, else who works.
 public struct PhoneCardCount: View {
     let card: PhoneCard?
     public init(card: PhoneCard?) { self.card = card }
     public var body: some View {
-        if let card, let count = card.count {
-            Text("\(count)").font(.system(.body, design: .rounded).weight(.bold)).monospacedDigit().foregroundStyle(card.color)
+        if let card, let number = card.number {
+            Text("\(number)").font(.system(.body, design: .rounded).weight(.bold)).monospacedDigit().foregroundStyle(card.color)
                 .accessibilityLabel(card.summary)
         }
     }
 }
 
-/// When iOS has room for one circle only: how many need you, else the symbol.
+/// When iOS has room for one circle only: how many need you, from two, else the symbol.
 public struct PhoneCardDot: View {
     let card: PhoneCard?
     public init(card: PhoneCard?) { self.card = card }
-    public var body: some View { if card?.calls == true { PhoneCardCount(card: card) } else { PhoneCardMark(card: card) } }
+    public var body: some View { if card?.calls == true, card?.number != nil { PhoneCardCount(card: card) } else { PhoneCardMark(card: card) } }
 }
 
 /// `noon://task/<id>`: opens a task's terminal in the app.

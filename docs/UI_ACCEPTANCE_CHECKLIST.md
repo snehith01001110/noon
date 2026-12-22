@@ -1732,6 +1732,8 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   small, with "Use iPhone Size". Type on the phone: its own size again. Leave
   the task on the phone: the Mac's size.
 - [ ] The live card follows what you do on the Mac (PN3): with the phone locked, one agent
+  works: its title, "Agent working" and the Mac's name, no number (one working and one
+  finished: the same, the finished one below). It
   asks: its title, "Needs a response" and the Mac's name, on red. A second asks: "2 agents
   need a response" and both titles. Answer one on the Mac: within a few seconds, without a
   sound, the other's title. Answer that: the red goes, "2 agents working". Approve a long
@@ -1740,7 +1742,7 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   allow. Lock the phone and leave Noon on the Mac. An agent asking lights the screen,
   sounds and shows one large red card. An agent finishing and one failing do the same, naming the task. No separate
   notification comes with it. A tap opens the task. In the Dynamic Island it opens
-  large, then shows a red mark and how many need you. While you use Noon on the Mac
+  large, then shows a red mark, and from two how many need you. While you use Noon on the Mac
   nothing sounds, and a reply you opened there never does.
 - [ ] The card's life (PN1): with the app closed, it appears about 20 seconds after an
   agent starts, or at once when one needs you; it says "All agents are done", and goes

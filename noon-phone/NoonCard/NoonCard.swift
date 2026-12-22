@@ -19,7 +19,7 @@ struct NoonCard: Widget {
             PhoneCardView(card: card, stale: context.isStale)
                 .activityBackgroundTint(PhoneCardView.background(card).opacity(0.9))
                 .activitySystemActionForegroundColor(Theme.accent)
-                .widgetURL(card?.rows.first.map { PhoneTaskLink.url($0.task) })
+                .widgetURL(card?.tapped.map(PhoneTaskLink.url))
                 .environment(\.colorScheme, .dark)
         } dynamicIsland: { context in
             let card = context.state.card
@@ -27,8 +27,8 @@ struct NoonCard: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { PhoneCardNumber(card: card, size: 42).padding(.leading, 6) }
                 DynamicIslandExpandedRegion(.trailing) {
-                    // With one agent alone the mark is on the left.
-                    if card?.alone == nil, card?.count != nil { PhoneCardMark(card: card).font(.title2).padding(.trailing, 6).padding(.top, 8) }
+                    // Without a number the mark is on the left.
+                    if card?.number != nil { PhoneCardMark(card: card).font(.title2).padding(.trailing, 6).padding(.top, 8) }
                 }
                 DynamicIslandExpandedRegion(.center) {
                     PhoneCardHeadline(card: card, stale: context.isStale).frame(maxWidth: .infinity, alignment: .leading)
@@ -43,7 +43,7 @@ struct NoonCard: Widget {
             } minimal: {
                 PhoneCardDot(card: card)
             }
-            .widgetURL(card?.rows.first.map { PhoneTaskLink.url($0.task) })
+            .widgetURL(card?.tapped.map(PhoneTaskLink.url))
             .keylineTint(PhoneCardView.keyline(card))
         }
     }

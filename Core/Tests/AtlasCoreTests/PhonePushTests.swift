@@ -167,14 +167,14 @@ final class PhoneCardPlanTests: XCTestCase {
             let request = try XCTUnwrap(request)
             XCTAssertEqual([request.kind.rawValue, "\(request.urgent)", request.what ?? "quiet"], ["update", "true", "quiet"])
             let card = try XCTUnwrap(PhonePushSeal.open(PhoneCard.self, from: request.sealed, key: key, for: .card))
-            return [card.count.map(String.init) ?? "", card.headline, card.alone?.title ?? ""] + card.rows.map { "\($0.title ?? "") \($0.status)" }
+            return [card.number.map(String.init) ?? "", card.headline, card.alone?.title ?? ""] + card.rows.map { "\($0.title ?? "") \($0.status)" }
         }
         let a = task("a", "Docs", working: false, waiting: true), b = task("b", "Login", working: false, waiting: true)
         XCTAssertNotNil(plan.next(card(a, b), registration: shown, appOpen: false, call: "needs_you", now: at(1)))
         // One answered: the other alone, as soon as the server takes another.
         XCTAssertNil(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(2)))
         XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), b), registration: shown, appOpen: false, now: at(6))),
-                       ["1", "agent needs a response", "Login", "Login Needs a response", "Docs Working"])
+                       ["", "Agent needs a response", "Login", "Login Needs a response", "Docs Working"])
         // Then that one: nobody needs you.
         XCTAssertEqual(try says(plan.next(card(task("a", "Docs"), task("b", "Login")), registration: shown, appOpen: false, now: at(12))),
                        ["2", "agents working", "", "Docs Working", "Login Working"])
