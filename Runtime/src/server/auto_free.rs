@@ -426,7 +426,12 @@ fn look(
     // dev server, an editor). The user's own cleanup asks them to close those.
     let admit = |fresh: &Value| {
         auto_free::judge_ignored(fresh, &workspace, &brought).or_else(|| {
-            let using = crate::workspace_holders::using(&workspace, 4);
+            let using = match crate::workspace_holders::using(&workspace, 4) {
+                Ok(using) => using,
+                Err(error) => {
+                    return Some(format!("which programs use it is unknown: {error:#}"));
+                }
+            };
             (!using.is_empty()).then(|| {
                 let names: Vec<String> = using
                     .iter()

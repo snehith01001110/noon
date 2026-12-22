@@ -9,23 +9,27 @@ map tickets.
 
 ## Open follow-ups
 
+- `hostile_python_stays_linear` (its bound is 60 s) took 61 s in a full cargo
+  test beside a build and a Linux container (December 22; 24 s alone): judge
+  it by processor time, not the clock.
+- From the review of the runtime follow-ups (December 22), minors: a runtime
+  ended by SIGTERM still admits a client while it shuts down (it then sees
+  its connection end), as only `shutdown` and the idle exit close the
+  socket's door; a task with six or more copies whose Gits can't be killed (a
+  dead network mount) waits 500 ms for each as it ends; a FIFO swapped in for
+  a worktree's `.git` file between its check and its read can hold the hook.
+- From the review of the title and freeing fixes (December 22), minors: a
+  process whose folder and files can't be read (another account's) is still
+  skipped without a word when a workspace is freed automatically; hidden text
+  can still ride in a title's U+FE00–FE0E, Mongolian selectors, unassigned
+  invisible code points or the six tags allowed after each black flag; the
+  length limit can cut a flag's tags.
 - **PH15's review minors** (December 21): the phone's automatic `resize`, as the
   "Sized for your other screen" bar goes, can still take the size on a slow link
   (send once the bar is gone, or mark it as not taking); `terminal.yours` is
   stale if the Mac took the size while the phone was disconnected.
 - **PN1, to check on a real iPhone** (December 22): the notification settings after
   iOS started the app before the phone's first unlock (`readSettings`).
-- From the login shell ticket (December 22): a supervisor doesn't wait for
-  its workspace watcher's Git when its task ends (`workspace_watch.rs`,
-  "Never joined"), so a Git blocked reading its config (a FIFO, a dead
-  network folder) outlives it for good; an ordinary one ends by itself in
-  moments. The `atlas-g07-real` fixture leaves one each run and now ends it.
-  Remedy: run the watcher's Git in an `inspection::Cancellable` cancelled in
-  `Watcher::drop`, as the status sampler's is.
-- From the login shell fix's review (December 22): `run` starts the login
-  shell before it installs its SIGTERM and SIGINT handlers, so a signal in
-  that moment (`private_tmp::sweep`) ends the runtime without ending the
-  shell, which then ends by itself after its profile. Install them first.
 - `test_files_write`'s `test_refused_while_a_merge_runs` failed once beside a
   build (December 22; 5 of 5 after): its last save was refused.
 - `test_integration`'s
@@ -41,27 +45,12 @@ map tickets.
   agent's shell, loading the program from a slow disk) isn't bounded: with
   over 0.5 s there the agent still shows its timeout; raising the hooks'
   own 2 s is the remedy, and for Codex it changes the trusted definition.
-- `git_ops`' `stopping_escalates_from_interrupt_to_terminate_to_kill`
-  failed once in the full cargo test beside a build (the script hadn't set
-  its INT trap 300 ms after it started; 5 of 5 alone, and the full set
-  passed after): wait for its "ready" before the limit counts.
-- From the SSH control test's review (December 21): no test makes SIGKILL
-  the thing that stops a command (one that ignores SIGTERM), and the
-  defence against inherited descriptors has none.
-- From the test_store_hosts fixture fix's review (December 21): with its
-  terminals now polling (an empty page instead of a failed first poll),
-  the check that input sent while a host is disconnected reports an error
-  (`test_store_hosts.swift:231`) can be satisfied by the disconnected
-  host's terminal poll instead; it can't fail falsely, but it proves less.
-  Dispose of that terminal before the check, or check the error's text.
 - From RC23's regression runs (December 19–21):
   - `test_workspace_cleanup_preview`'s
     `test_shutdown_cancels_two_owned_preview_git_groups_and_retains_histories`:
     once, with six suites at once, the restarted runtime's preview didn't
     answer in 33 s and its shutdown took over 8 s (3 s alone, 5 of 5; the
     runtime unchanged since 0.5.1). Look at it before the next release.
-  - `render_screens.sh`'s 10 s bar for a draw counts time asleep: a lid
-    closed mid-run reads as 266 s draws.
   - The app tier's rules (`test_store_idle.sh`'s forwarding rule) run only
     in the full regression, so PH8's forward reached a candidate: a ticket
     that changes `Atlas/Models` should run `test_store_idle.sh`.
@@ -130,10 +119,7 @@ map tickets.
   out Changes' footprint line and footer, so its 60 pt floor is a little
   optimistic.
 
-- From PA5's reviews (November 20): `session.after.create` doesn't check
-  the stored start against `session.start`'s own checks (fields, the title's
-  size, options), so a bad request fails only when it would start (it then
-  stays waiting with the error); a waiting task due at startup can delay
+- From PA5's reviews (November 20): a waiting task due at startup can delay
   the runtime's first reply by up to 5 s while the login environment loads;
   no notification says a waiting task started (NT1 has no category for it).
 
@@ -225,16 +211,9 @@ map tickets.
   tie a background process to its call (readable on Linux, restricted on macOS);
   environment-scoped hooks on remote executors, for SSH hosts later.
 
-- From SK1's repair review (agent.skills, November 18): a SHA-256 repository
-  ~~can still lose all its project skills~~ (fixed November 19: 88 bytes per
-  object); any failing `rev-parse HEAD` reads as unborn, so a
-  project whose `.git` is gone or unreadable shows no project skills with
-  `truncated: false` (needs Git's exit code, 1 vs 128, which
-  `GitReader::bytes` doesn't return); a file swapped for a FIFO between the
-  stat and the open can still block; `committed()` starts `git config` after
-  the deadline passed (killed at once); `plugins()` reads its JSON without
-  checking the deadline. (`test_js_graph.py`'s evidence-budget case, 9–10 s
-  of a 12 s wait, now waits 40 s: fixed November 19.)
+- From SK1's repair review (agent.skills): a project that is a subfolder of
+  a repository, with no `.git` of its own, reads as complete when its
+  repository can't be read (from the review of December 22).
 
 - From AL1's review (agents' files on the map, November 17): the 120-line cap
   is per whole map, so several projects shown each draw 120; a file another
@@ -257,9 +236,7 @@ map tickets.
   - PL13: a reconnect that reuses the same client object (or an address reused
     by ObjectIdentifier) doesn't re-send the unsaved list (the runtime then frees
     nothing: the safe side); a helper kept alive by running tasks keeps its old
-    setting until the app reconnects; a process scan that fails reports nobody
-    using the workspace; on Linux `comm` is cut to 15 characters, so
-    `tracker-miner-fs-3` isn't matched by name (it keeps the workspace).
+    setting until the app reconnects.
   - PL16: check_user_text's skip rules (`log.`, `print(`) can hide a visible
     line (one, mapped by AtlasIssue, found); its self-test has no sample for the
     name rule.
@@ -278,11 +255,7 @@ map tickets.
   - A timing test, LaunchTransportTests' aLaunchFailingAfterItsTimeoutIsReported,
     failed once under load and passed on rerun.
 - From PL6's review (November 16): each stored title adds an `events`
-  row (at most one every 2 s while titles change). From the November 23
-  review: tag characters and supplementary variation selectors stay
-  anywhere in a title (invisible text a model reads, quoted to other
-  agents; keep tags only inside a flag sequence if it matters); the soft
-  hyphen, U+FFF9–FFFB, U+1D173–1D17A and U+2800 aren't dropped.
+  row (at most one every 2 s while titles change).
 - From PL5's repair (November 23): Claude Code's options are refused by a
   list of the ones known to leave Noon's session or workspace; an
   allow-list would also hold against flags later releases add. The user's
@@ -313,9 +286,6 @@ map tickets.
 - From XP9's review (November 13): while a copy's Changes is shown, its
   task's own Changes polls at the background pace.
 
-- From the SSH picker fix's review (November 13): on Add Project over
-  SSH, `setup.notice` (set when a chosen subfolder resolves to its
-  repository) isn't shown anywhere in the picker's sheet (as before).
 - From XP5's review (November 13): a token whose agent moves into a
   project the map doesn't show parks beside the task's own project's
   block, not beside the block it was last on (so if the task's own project
@@ -344,11 +314,6 @@ map tickets.
   2 s deadline); while the login shell is still read, an agent whose
   `#!/usr/bin/env node` needs the profile's PATH briefly reads "needs node"
   instead of "still looking" (the recheck corrects it).
-- From SP5's review (November 10): in `TerminalHostView.bind`, `detach`
-  runs `onIdle` (`trimStopped`) before the new presentation is attached, so
-  in a rare case (two or more ended terminals over the limit at once) the
-  new one could be evicted and the host stay blank until the next update
-  (only a replay, no bytes lost); attach first or trim after the install.
 - From SP4b's review (November 10): `AtlasStore.anyChange` is a computed
   merged publisher, so each canvas body pass may resubscribe (store it
   once); `check_store_observers.py` can't see a store aliased under another
@@ -360,9 +325,7 @@ map tickets.
   tasks; the rows' refresh also runs while the Tasks tab is hidden.
   `measure_load.py` still models every task's Changes at 3 s (a worst case
   since the off-screen 15 s interval).
-- From SP3's review (November 10): the live-resize notifications aren't
-  filtered to the main window, so resizing Settings holds the map until
-  that resize ends; while the documents pane shrinks, the held map's
+- From SP3's review (November 10): while the documents pane shrinks, the held map's
   clipped edge may still take clicks over the divider for up to 120 ms
   after the drag (`allowsHitTesting(false)` while holding, or a
   `contentShape` on the outer frame).
@@ -383,18 +346,11 @@ map tickets.
   staging the user does within 21 minutes of a setup's start, after Noon
   was killed during its add and before its next start, is put back to the
   pre-setup index by the sweep (only the staging, never file content).
-- From SH7's review (November 9): a `session.output` with `wait_ms` is
-  validated (version, id) only when answered, so a bad one's error comes
-  up to 5 s late; an error storing output while a reply waits is hidden
-  (`unwrap_or(false)`), not logged.
 - From SH0's Linux run (November 9): the suites in scripts/linux/skips.txt
   ran as root; run the Linux tier as a normal user so the cleanup and
   lock suites that interrupt with read-only folders prove Linux too, and
   look at test_workspace_cleanup_preview's Git LFS fixture collision.
-- From SH0–SH2's review (November 9): a listening runtime's idle exit can
-  drop a `session.start` from a client admitted in the same moment, and its
-  accept thread keeps admitting during shutdown (close the listener first);
-  requests already read from a displaced client still run after the new one
+- From SH0–SH2's review (November 9): requests already read from a displaced client still run after the new one
   takes over; `platform::git()` on Linux searches the runtime's PATH, not
   the login PATH SH0 named (a Git only in `~/.local`, linuxbrew or nix reads
   `git_missing`); a listening runtime's log rotates only at start; Linux
@@ -497,16 +453,11 @@ map tickets.
   grammar. Kotlin's `private` top-level declarations are indexed and can
   attract likely same-package edges.
 
-- From N9's review: a limit raised by hand in `scripts/file_sizes.txt`
-  passes the gate; comparing it with `main`'s copy would enforce "never
-  raise".
-
 - From N10's review: the app refuses a whole activity page holding a record
   kind it doesn't know (N10's own `outside` was caught in review), so each
   new runtime kind must land in `ActivityObservation.validate` with it;
   skipping unknown kinds instead would end that trap. Also: a Read of the
-  main checkout's `.git/…` counts as work outside; a FIFO planted as a
-  worktree's `commondir` could hold the hook until Claude's 2 s timeout.
+  main checkout's `.git/…` counts as work outside.
 
 - From DB1's review: since the runtime's transactions are IMMEDIATE,
   `repository_identity::register` (re-adding a legacy project with no
@@ -522,8 +473,6 @@ map tickets.
   array-valued `extends` remains unsupported. A config without a stored
   parse can be read twice on its first scan.
 
-- From AC5's repair review: `noonLine` shows U+200D (a format character) as
-  a space, so an emoji sequence in a task title shows as separate pictures.
 - From AC4's review: an older runtime refuses `agent_tools: false`
   (`deny_unknown_fields`, no capability; only when the app and runtime
   differ); flipping the switch while a slow launch is pending makes its
@@ -605,10 +554,6 @@ map tickets.
 - From MS5's review: an import that would be ambiguous between a strict module
   and a dropped lenient one resolves into the strict one (likely); Go
   reports it ambiguous. A `go.work`'s own `replace` lines aren't applied.
-- From SK2c's first realistic soak (`build/Soak/sk2c-realistic/`): one
-  `session.changes` failed with "Git inspection failed: " and no message
-  (not seen in the rerun or earlier runs). Say the exit code or signal in
-  that error (`review.rs` `execute`), so a repeat can be traced.
 - From SK2c's review: a path removed and written again sits twice in the
   watcher's order queue, so it can leave `written` early (its removal is
   then Git status's); a bulk delete sends up to 4,096 removals into the
@@ -655,9 +600,7 @@ map tickets.
     large file slowed past 2 s by throttling stays empty;
   - `overlay::apply` has no per-delta budget for symbols: after the
     schema 4 migration, a task's first relist makes every changed file in
-    one delta (10,000 files about 30 s);
-  - `make_symbols` opens the store with `Store::open`, which creates a
-    database if the folder lost it after `base_done`.
+    one delta (10,000 files about 30 s).
 - From LM10b's review (follow-up): when a task both adds and modifies
   same-named definitions in one file (a new `Z.__init__` plus edits to
   `A`'s), the second pass can pair the wrong ones (the changes don't carry
@@ -771,8 +714,6 @@ map tickets.
 `SO_RCVBUF` so a loaded Mac drops no reads; `verify.sh` puts Homebrew's
 Git (2.56 on the runner) first on PATH, so only code naming
 `/usr/bin/git` is tested on 2.39 there.
-- The `go_record_budget` note's text still names the project graph's 50,000
-  limit (LM3c).
 - Full screen beside the camera (`46f36e00`, review minors): during a
   display change the View menu can briefly read Enter Full Screen while
   Noon's full screen is on (choosing it still exits); the window can be
@@ -780,15 +721,6 @@ Git (2.56 on the runner) first on PATH, so only code naming
   SwiftUI saves the window's state before quit runs (or after a crash),
   the next launch opens it the size of the display; fn-F and the green
   button's hover menu may use macOS's own full screen (unconfirmed).
-- TP0 (November 20): `listen::tests::a_stale_socket_is_replaced_and_a_live_one_refused`
-  failed in `cargo test` ("another Noon runtime answers on …/control.sock"
-  right after the stale listener was dropped) twice in about ten runs
-  (TP0, TP4's repair), passing on rerun; not investigated. Once more on
-  November 20 (one unnamed failure in three full `cargo test` runs), and on
-  November 23 (passed alone three times and in the rerun). Likely another
-  test's fork holding the dropped listener's descriptor until its exec, so
-  the stale socket still answers; the runtime binds once at startup, so
-  only the test is exposed.
 - TP3 (November 20): `review::tests::a_commits_filter_attributes_read_the_same_without_check_attr_source`
   timed out once ("Git inspection timed out") during `verify.sh fast`'s
   parallel `cargo test` and passed in four reruns; not investigated.
@@ -844,11 +776,6 @@ changes) and ED1's editing follow-ups (in Git history:
   out before its summary) is placed by the skyline once, a jump; honour
   `anchor.rows` before `placement`'s no-weights guard. None of the three
   measured maps uses rows (they fill 59–75 % of the pane).
-- From MZ6's review (minor): a glide's names are found by drawing its end into
-  nothing, and the levels that pass learns are put back afterwards; but a
-  project with no level memory before the glide keeps the end's levels, so
-  its first frame can start at the end's level near a threshold. Restore by
-  removing what wasn't there (`WholeMapLevelMemories.restore`).
 - From MZ7's review (minor): pointing at a frame in a system that shows its
   frames also lights that system's lines to blocks, including ones standing
   only for its other frames (the system is lit as the frame's container).

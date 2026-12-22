@@ -177,6 +177,11 @@ import Foundation
             completed = true; onAdded?()
         } catch { if current(epoch) { self.error = error.localizedDescription } }
     }
+    /// The subfolder notice, shown by the main window: this sheet is gone by then.
+    func passNotice() {
+        guard let notice = setup.notice else { return }
+        setup.notice = nil; store.projectSetup.notice = notice
+    }
     func cancel() {
         guard !setup.isRunning else { return }
         setup.dismiss()

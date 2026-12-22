@@ -27,6 +27,8 @@ pub const SOURCE: &str = "workspace_watch";
 /// Paths pending at the end of this window form one batch: a file saved every
 /// 50 ms yields one edit per window.
 const DEBOUNCE: Duration = Duration::from_millis(250);
+/// How long dropping a watcher waits for its Git, killed, to be gone.
+const GIT_END: Duration = Duration::from_millis(500);
 /// Edits per rolling second per session; beyond it a batch's rest is dropped.
 const RATE_LIMIT: usize = 16;
 /// Bounds: unclassified paths waiting, cached answers, learned directories, the
@@ -159,6 +161,8 @@ impl Shared {
 pub struct Watcher {
     shared: Arc<Shared>,
     native: Option<RecommendedWatcher>,
+    /// The worker's Git, ended with the watcher.
+    git: crate::inspection::Cancellable,
     events: mpsc::Receiver<Metadata>,
     pressure: Arc<AtomicBool>,
     initial: VecDeque<Metadata>,
@@ -254,14 +258,17 @@ impl Watcher {
             written: Default::default(),
             written_order: VecDeque::new(),
         };
-        // Never joined: the worker may be inside `git check-ignore` when the
-        // session stops, and stopping must not wait for it.
+        // Never joined: stopping must not wait for the worker's own reads. Its
+        // `git check-ignore` is ended by `drop`.
+        let git = crate::inspection::Cancellable::default();
+        let scope = git.clone();
         let _ = std::thread::Builder::new()
             .name("atlas-workspace-watch".into())
-            .spawn(move || worker.run());
+            .spawn(move || scope.run(|| worker.run()));
         Watcher {
             shared,
             native: None,
+            git,
             events,
             pressure,
             initial: [metadata("observer_state", "available", None)].into(),
@@ -300,6 +307,9 @@ impl Drop for Watcher {
     fn drop(&mut self) {
         self.shared.lock().stopped = true;
         self.shared.wake.notify_all();
+        // A Git blocked on its config (a FIFO, a dead network folder) would
+        // outlive the supervisor; one killed is gone in milliseconds.
+        self.git.end(GIT_END);
         // FSEvents teardown can take a moment: off the supervisor's loop.
         if let Some(native) = self.native.take() {
             let _ = std::thread::Builder::new()

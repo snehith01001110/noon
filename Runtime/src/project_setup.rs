@@ -731,6 +731,7 @@ mod tests {
         let home = homes.first().unwrap();
         assert_eq!(refusal(home), Some("home"));
         assert_eq!(refusal(Path::new("/")), Some("volume_root"));
+        #[cfg(target_os = "macos")]
         assert_eq!(
             refusal(&Path::new("/Applications").canonicalize().unwrap()),
             Some("system_folder")

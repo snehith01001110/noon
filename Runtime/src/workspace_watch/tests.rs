@@ -500,3 +500,40 @@ fn the_vocabulary_is_closed() {
             && !valid("search", "write")
     );
 }
+
+#[test]
+fn a_dropped_watcher_ends_a_git_blocked_on_its_config() {
+    use std::os::unix::fs::OpenOptionsExt;
+    let (_dir, root) = repository();
+    let watcher = Watcher::detached(&root, &root.join(".git"));
+    let config = root.join(".git/config");
+    std::fs::remove_file(&config).unwrap();
+    let name = std::ffi::CString::new(config.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    // A FIFO opens for writing without waiting only while someone reads it.
+    let reader = || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&config)
+    };
+    std::fs::write(root.join("a.txt"), "x").unwrap();
+    observe(&watcher.shared, &root, event(write(), &root, &["a.txt"]));
+    let end = Instant::now() + Duration::from_secs(20);
+    // Held open, so the Git reading it stays blocked.
+    let held = loop {
+        match reader() {
+            Ok(held) => break held,
+            Err(_) => assert!(Instant::now() < end, "no Git read the config"),
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    drop(watcher);
+    let left = reader();
+    assert_eq!(
+        left.err().and_then(|e| e.raw_os_error()),
+        Some(libc::ENXIO),
+        "Git still reads the config"
+    );
+    drop(held);
+}

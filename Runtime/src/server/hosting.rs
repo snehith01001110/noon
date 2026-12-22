@@ -45,11 +45,14 @@ impl Server {
     /// A listening runtime with no client for its idle time and nothing
     /// running exits.
     pub(super) fn idle_exit_due(&self, clients: Option<&crate::listen::Clients>) -> bool {
-        clients.is_some_and(|clients| {
-            clients
-                .absent_for()
-                .is_some_and(|gone| gone >= crate::listen::idle_exit())
-                && self.busy_work() == 0
-        })
+        // `close_idle` last: it admits nobody after it, so no request arrives
+        // that the exit would drop.
+        let due = clients.is_some_and(|clients| {
+            self.busy_work() == 0 && clients.close_idle(crate::listen::idle_exit())
+        });
+        if due {
+            diag!("no client and nothing running; exiting");
+        }
+        due
     }
 }

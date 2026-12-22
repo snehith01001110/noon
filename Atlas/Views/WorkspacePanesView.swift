@@ -14,6 +14,8 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
     let hasSelection: Bool
     let setNavigatorWidth: (Double) -> Void
     let setDetailWidth: (Double) -> Void
+    /// Tells this window's resizes from another's (Settings, Help).
+    @State private var window = PaneWindow()
     private let navigator: Navigator
     private let documents: Documents
     private let inspector: Inspector
@@ -54,11 +56,30 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
             .onChange(of: geometry.size.width, initial: true) { _, width in layout.noteWidth(width) }
         }
         .environment(layout)
+        .background(PaneWindowReader(window: window))
         // Focus Map, Focus Details and Restore lay out in one pass, never animated (SP3).
         .transaction(value: state.focusMode) { $0.animation = nil }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willStartLiveResizeNotification)) { _ in layout.beginWindowResize() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification)) { _ in layout.endWindowResize() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willStartLiveResizeNotification)) { if window.isSource(of: $0) { layout.beginWindowResize() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification)) { if window.isSource(of: $0) { layout.endWindowResize() } }
     }
+}
+
+/// The window the panes are in, read through a view of it. (Not observed.)
+private final class PaneWindow {
+    weak var view: NSView?
+    func isSource(of notification: Notification) -> Bool {
+        guard let window = view?.window else { return false }
+        return notification.object as? NSWindow === window
+    }
+}
+private struct PaneWindowReader: NSViewRepresentable {
+    let window: PaneWindow
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        window.view = view
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) { window.view = view }
 }
 
 /// A pane's divider: drag, Left/Right arrows (40 points), double-click for the default

@@ -347,6 +347,10 @@ fn an_unborn_head_or_a_plain_folder_isnt_a_cut_list_but_a_failed_read_is() {
             .unwrap()
             .truncated
     );
+    // A `.git` Git can't read is no plain folder: its skills are unknown.
+    let unreadable = root.path().join("unreadable");
+    fs::create_dir_all(unreadable.join(".git")).unwrap();
+    assert!(claude(&unreadable, None, later()).unwrap().truncated);
     // A repository Git can't read: a commit whose objects are gone.
     let broken = root.path().join("broken");
     fs::create_dir_all(&broken).unwrap();

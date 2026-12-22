@@ -5,6 +5,7 @@
 //! `.git` above it, its common Git folder, the project registered with that
 //! common folder. Nothing is recorded for a path in no imported project.
 use serde::{Deserialize, Serialize};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 /// Which checkout of a project holds a file.
@@ -57,9 +58,13 @@ fn find_checkout(path: &Path) -> Option<(PathBuf, PathBuf)> {
             } else if metadata.is_file() && metadata.len() < 4096 {
                 let text = std::fs::read_to_string(&git).ok()?;
                 let gitdir = here.join(text.strip_prefix("gitdir:")?.trim());
-                match std::fs::read_to_string(gitdir.join("commondir")) {
-                    Ok(relative) => gitdir.join(relative.trim()),
-                    Err(_) => gitdir,
+                // Never waits, as a FIFO there would hold the agent's hook.
+                let mut relative = String::new();
+                match crate::skills::open_regular(&gitdir.join("commondir"))
+                    .map(|file| file.take(4096).read_to_string(&mut relative))
+                {
+                    Some(Ok(_)) => gitdir.join(relative.trim()),
+                    _ => gitdir,
                 }
                 .canonicalize()
                 .ok()?
@@ -457,6 +462,22 @@ mod tests {
             .output()
             .unwrap();
         assert!(out.status.success(), "{:?}", out);
+    }
+
+    #[test]
+    fn a_fifo_for_a_worktrees_commondir_is_never_waited_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (tree, admin) = (root.join("tree"), root.join("admin"));
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+        let made = Command::new("mkfifo").arg(admin.join("commondir")).status();
+        assert!(made.unwrap().success());
+        let (found, seen) = std::sync::mpsc::channel();
+        std::thread::spawn(move || found.send(checkout_of(&tree)));
+        let seen = seen.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(seen.expect("waited on the FIFO").unwrap().1, admin);
     }
 
     fn repository(dir: &Path) {

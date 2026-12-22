@@ -53,6 +53,30 @@ below pass. No readiness percentage or date.
       added). Not checked: a real iPhone.
       Opus 5.6 (untagged).
 
+- **Follow-ups cleared, four batches** (the user's word, December 22;
+  `02896f5f`, `0cb2145e`, `ead9c763`, `b3e8c6c1`): items no other running
+  task held; the rest stay in FOLLOW_UPS.md.
+  - Runtime: a task's watcher ends its Git with the task; signals are handled
+    before the login shell starts; an ending host runtime admits no other
+    client; skills and a worktree's `commondir` never wait on a FIFO, and an
+    unreadable `.git` marks the skills cut; automatic freeing keeps a
+    workspace when the running processes can't be listed; titles drop hidden
+    text; a waiting task's bad request is refused when it's made.
+  - App: switching to an ended terminal can't evict it; resizing Settings no
+    longer holds the map; Add Project over SSH passes on the "Project added"
+    notice; an emoji's joiner stays in agents' notes.
+  - Tools: `check_file_sizes.py` refuses a limit raised by hand; six tests
+    prove more or no longer fail by chance.
+  - Checks exit 0: cargo test (macOS; Linux in the container), clippy, fmt, 19
+    affected runtime suites, `test_panes.sh`, `test_store_hosts.sh`,
+    `test_store_idle.sh`, `test_architecture_map.sh`, the affected Core and
+    Terminal tests, `verify.sh static`, a private Debug build
+    (`build/FollowUps2/`). Six suite cases timed out at a load of 66 and
+    passed on rerun, on this runtime and the old one; after the last merge of
+    `main`, two more timed out in their set-up and passed on rerun.
+  - A fresh review of each: no blockers or majors; minors to FOLLOW_UPS.md. Not
+    checked: the live app. Opus 5.6 (untagged).
+
 - **The managed agents sprint is under way**
   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
   user's word, December 22). Opus 5.6, high (the user's statement). On `main`:
@@ -1084,6 +1108,9 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **A subfolder added over SSH, acceptance:** from Play, Add Project over SSH
+  and choose a folder inside a repository: "Project added" should name the
+  repository once the sheet closes (only a live window can show it).
 - **Scrolling and hiding the keyboard on the iPhone, acceptance:** build the
   phone app again (PHONE.md) and go through the checklist's "Scrolling" and
   "Hiding the keyboard" rows. Above all a Claude Code task that has run for
