@@ -191,10 +191,15 @@ fn reading_a_change_leaves_the_tasks_index_alone() {
     git(&f.root, &["config", "filter.a=b.clean", &clean]);
     std::fs::write(f.root.join(".git/info/attributes"), "same.ts filter=a=b\n").unwrap();
     let index = PathBuf::from(git(&f.task, &["rev-parse", "--absolute-git-dir"])).join("index");
-    // Written again as they were: only their times differ.
-    std::thread::sleep(Duration::from_millis(20));
-    f.write("src/a.ts", "one\ntwo\nthree\n");
-    f.write("same.ts", "same\n");
+    // Written again as they were: only their times differ (Git's index keeps seconds).
+    for file in ["src/a.ts", "same.ts"] {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(f.task.join(file))
+            .unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+    }
     let before = std::fs::read(&index).unwrap();
     assert_eq!(f.change("src/a.ts").unwrap(), Change::None);
     assert!(
