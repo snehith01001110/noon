@@ -71,6 +71,8 @@ enum Message {
     Repository(String, Option<Response>),
     /// PL13: a look at a finished workspace (and maybe its freeing) ended.
     AutoFree(Box<auto_free::Looked>),
+    /// WL4: a removed task's workspaces are deleted (or not).
+    Discarded(Box<discard::Discarded>),
     /// OG1: a look at a project's branch, and what landed in it, ended.
     Landed(Box<crate::outside_merge::Found>),
     /// Noon's own fetch of a project's upstream branch ended.
@@ -105,6 +107,7 @@ pub(crate) mod start_timing;
 mod task_setups;
 // PL13: freeing merged workspaces without a click.
 mod auto_free;
+mod discard;
 // ED0 and OG3: a task's watcher told what Noon writes.
 mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
@@ -252,6 +255,7 @@ struct Server {
     searches: files::Searches,
     terminals: terminals::Terminals,
     auto_free: auto_free::AutoFree,
+    discards: discard::Discards,
     landed: landed::Landed,
     upstream: upstream::Upstream,
     machine_load: crate::machine_load::Watch,
@@ -566,8 +570,7 @@ impl Server {
                     if !crate::workspace_cleanup_journal::cleanup_unfinished(&self.db.0, id)
                         .unwrap_or(true)
                     {
-                        let _ =
-                            crate::workspace_cleanup_journal::forget_repository(&repository, None);
+                        let _ = crate::workspace_discard::forget_repository(&repository, None);
                     }
                 }
                 Ok(json!({}))
@@ -770,34 +773,7 @@ impl Server {
                 self.refuse_copy(id)?;
                 self.output_page(id, request.params["after"].as_i64().unwrap_or(0).max(0))
             }
-            "session.archive" => {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Archive {
-                    id: String,
-                    archived: bool,
-                }
-                let params: Archive = serde_json::from_value(request.params.clone())?;
-                if self.reconciling.values().any(|id| *id == params.id) {
-                    bail!(
-                        "Workspace operation in progress; change chat visibility after it finishes"
-                    );
-                }
-                self.copies_idle(&params.id)?;
-                let mut session = self.db.session(&params.id)?;
-                if params.archived
-                    && (matches!(session.state.as_str(), "preparing" | "running" | "stopping")
-                        || self.runners.contains_key(&params.id))
-                {
-                    bail!("Stop the session before removing it. Its workspace and history will be retained.");
-                }
-                session.archived = params.archived;
-                if params.archived {
-                    session.attention = false;
-                }
-                self.db.save_session(&session)?;
-                Ok(json!({}))
-            }
+            "session.archive" => self.archive(&request.params),
             "atlas.erase" => {
                 // CL6: the last step before the app deletes its data folder.
                 // Every task must be stopped and its workspace cleaned up (or
@@ -861,7 +837,7 @@ impl Server {
                 for id in projects {
                     if let Ok(repository) = crate::repository_identity::load_record(&self.db.0, &id)
                     {
-                        match crate::workspace_cleanup_journal::forget_repository(&repository, None)
+                        match crate::workspace_discard::forget_repository(&repository, None)
                         {
                             Ok(true) => {}
                             Ok(false) if !repository.common().join("atlas-iso").exists() => {}
@@ -1400,6 +1376,9 @@ impl Server {
         if request.method == "tools.check" {
             return self.tools_check(&request.id);
         }
+        if request.method == "session.discard" {
+            return self.discard(request);
+        }
         if request.method == "agent.skills" {
             return self.agent_skills(request);
         }
@@ -1416,6 +1395,9 @@ impl Server {
             let params = request.params.clone();
             return self
                 .queue_inspection(request.id.clone(), move || crate::host::folders(&params));
+        }
+        if request.method == "session.discard.preview" {
+            return self.discard_preview(request);
         }
         if request.method == "session.workspace.cleanup.commit" {
             #[derive(Deserialize)]
@@ -2480,14 +2462,6 @@ impl Server {
             });
         }
     }
-    /// A task whose workspace a cleanup removed: the code graph forgets it.
-    fn forget_live_if_removed(&mut self, id: &str) {
-        if crate::workspace_cleanup_journal::fully_removed(&self.db.0, id).unwrap_or(false) {
-            if let Some(project) = self.live.drop_session(id) {
-                self.codegraph.drop_session(&project, id);
-            }
-        }
-    }
     /// Whether `generation` is the supervisor this task runs now. An ended
     /// one can still be exiting (see `reap`) after the task was resumed.
     fn current(&self, id: &str, generation: u64) -> bool {
@@ -2528,6 +2502,7 @@ impl Server {
         for job in self.inspections.values() {
             job.cancel();
         }
+        self.note_quit();
         self.interrupt_copies()?;
         // TP3's review: each `stopping` record follows the hook records before it.
         self.write_journal();
@@ -2815,6 +2790,7 @@ pub fn run() -> Result<()> {
         searches: Default::default(),
         terminals,
         auto_free: Default::default(),
+        discards: Default::default(),
         landed: Default::default(),
         upstream: Default::default(),
         machine_load: Default::default(),
@@ -2923,6 +2899,7 @@ pub fn run() -> Result<()> {
                     diag!("recording a task's push failed: {error:#}");
                 }
             }
+            Ok(Message::Discarded(done)) => server.discard_done(*done),
             Ok(Message::AutoFree(looked)) => {
                 if let Err(error) = server.auto_free_done(*looked) {
                     diag!("recording a workspace's look failed: {error:#}");

@@ -27,7 +27,7 @@ class AutoFreeTests(unittest.TestCase):
     def restart(self, offset_days=0, report=True):
         self.client.close()
         env = dict(os.environ, ATLAS_TEST_AUTO_FREE_START_MS='0', ATLAS_TEST_AUTO_FREE_EVERY_MS='100', ATLAS_TEST_AUTO_FREE_RELOOK_MS='0',
-                   ATLAS_TEST_NOW_OFFSET_MS=str(offset_days * DAY_MS))
+                   ATLAS_TEST_NOW_OFFSET_MS=str(int(offset_days * DAY_MS)))
         self.client = runtime.Client(self.directory, env=env)
         self.client.call('hello')
         if report:  # the app says which workspaces hold unsaved files (none)
@@ -61,20 +61,50 @@ class AutoFreeTests(unittest.TestCase):
             time.sleep(.1)
         self.fail(f'not looked at: {self.status()}')
 
-    def test_off_until_chosen_and_the_days_count_from_when_it_was_merged(self):
+    def test_merged_work_goes_at_once_with_its_ignored_files(self):
+        # WL3, the default. Ignored files go: a fixture repository, an unknown folder.
+        (self.repo / '.git/info/exclude').write_text('build/\n*.sqlite\n')
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
+        fixture = p / 'build/fixtures/repo'; fixture.mkdir(parents=True); subprocess.run(['/usr/bin/git', 'init', '-q', str(fixture)], check=True)
+        (p / 'dev.sqlite').write_text('data')
+        kept = self.ended('true')  # no commits: the user may come back to it
+        self.restart()
+        self.assertTrue(self.status()['at_once']); self.assertIsNone(self.status()['days'])
+        self.assertTrue(self.gone(p), self.status())
+        self.looked([kept['id']]); self.assertTrue(Path(kept['workspace']).exists())
+        until = time.monotonic() + 20
+        while time.monotonic() < until and not self.status()['freed']:
+            time.sleep(.1)
+        self.assertNotIn(s['branch'], self.git('branch', '--list', 'atlas/*'))
+        self.assertEqual(self.state(s['id'])['state'], 'exited')  # its record stays in the list
+
+    def test_a_projects_leftover_submodule_folder_keeps_nothing(self):
+        s = self.merged(self.ended('true')); (self.repo / '.git/modules/lib').mkdir(parents=True)
+        self.restart(); self.assertTrue(self.gone(Path(s['workspace'])), self.status())
+
+    def test_a_task_ended_by_quitting_can_be_resumed_for_a_day(self):
+        s, _ = self.launch('sleep 600'); self.wait_state(s['id'], {'running'}); s = self.state(s['id'])
+        self.merged(s); p = Path(s['workspace'])
+        self.restart(); time.sleep(2)  # the runtime quits with its agent running
+        self.assertIn(self.state(s['id'])['state'], ('stopped', 'interrupted')); self.assertTrue(p.exists())
+        self.restart(offset_days=1.1)
+        self.assertTrue(self.gone(p), self.status())
+
+    def test_days_wait_and_count_from_when_it_was_merged(self):
         self.assertIn('auto_free_v1', self.client.call('hello')['capabilities'])
         # What Noon recognises: a dependency folder and Finder's file.
         (self.repo / '.git/info/exclude').write_text('node_modules/\n')
         s = self.merged(self.ended('true')); p = Path(s['workspace'])
         (p / 'node_modules/pkg').mkdir(parents=True); (p / 'node_modules/pkg/index.js').write_text('x' * 5000)
         (p / '.DS_Store').write_bytes(b'finder')
+        self.client.call('workspace.auto_free.set', {'days': 0})
         self.restart()
         status = self.looked([s['id']])
-        self.assertIsNone(status['days'])
+        self.assertEqual((status['days'], status['at_once']), (0, False))
         self.assertEqual((status['can_free'], status['freed']), (1, []))
         self.assertGreater(status['finished_bytes'], 0)
         time.sleep(1)
-        self.assertTrue(p.exists(), 'never freed before the user chooses')
+        self.assertTrue(p.exists(), 'never means never')
         # Chosen: 3 days; merged (first seen) just now, so not yet.
         self.client.call('workspace.auto_free.set', {'days': 3})
         time.sleep(1.5)
@@ -105,8 +135,6 @@ class AutoFreeTests(unittest.TestCase):
         (self.repo / '.git/info/exclude').write_text('*.sqlite\nnode_modules/\n')
         tasks = {}
         # Each has merged work, and one thing that keeps it.
-        # An ignored file Noon doesn't recognise.
-        s = self.merged(self.ended('true')); (Path(s['workspace']) / 'dev.sqlite').write_text('data'); tasks['unknown'] = s
         # Uncommitted, untracked, an unmerged commit.
         s = self.merged(self.ended('true')); (Path(s['workspace']) / 'README.md').write_text('changed\n'); tasks['uncommitted'] = s
         s = self.merged(self.ended('true')); (Path(s['workspace']) / 'new.txt').write_text('new\n'); tasks['untracked'] = s
@@ -145,7 +173,7 @@ class AutoFreeTests(unittest.TestCase):
         self.assertFalse(Path(tasks['control']['workspace']).exists(), f'the control is freed: {self.status()}')
         # Each one's verdict in this runtime (a look is about a second: it hashes; a
         # freeing refused by the cleanup's own safeguards is tried again).
-        expect = {'unknown': 'dev.sqlite', 'no_commits': 'no commits', 'in_use': 'in use by sleep',
+        expect = {'no_commits': 'no commits', 'in_use': 'in use by sleep',
                   'uncommitted': '', 'untracked': '', 'unmerged': ''}
         def kept_now():
             return {k['session_id']: k['reason'] for k in self.status()['kept']}

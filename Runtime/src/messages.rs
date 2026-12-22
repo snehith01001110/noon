@@ -55,6 +55,15 @@ pub fn record(conn: &Connection, sender: &str, recipient: &str, at: i64) -> Resu
     Ok(())
 }
 
+/// A deleted task's messages, sent and received.
+pub fn forget(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM agent_messages WHERE sender=?1 OR recipient=?1",
+        [id],
+    )?;
+    Ok(())
+}
+
 /// The snapshot's `messages`: each pair's count and newest time, the newest pair first.
 pub fn listed(conn: &Connection) -> Result<Value> {
     let mut statement = conn.prepare_cached(

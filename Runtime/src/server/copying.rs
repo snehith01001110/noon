@@ -350,11 +350,7 @@ impl Server {
     /// up), in one transaction, or nothing goes and the first project that
     /// blocks is named. A copy can be deleted alone under the same guards.
     pub(super) fn delete_task(&mut self, id: &str) -> Result<Value> {
-        let session = self.db.session(id)?;
-        let mut ids = vec![id.to_owned()];
-        if !crate::copies::is_copy(&session) {
-            ids.extend(crate::copies::of(&self.db.0, id)?.into_iter().map(|c| c.id));
-        }
+        let ids = self.with_copies(id)?;
         for (index, each) in ids.iter().enumerate() {
             let whose = || {
                 if index == 0 {
@@ -383,19 +379,39 @@ impl Server {
                 );
             }
         }
+        self.drop_records(&ids)?;
+        Ok(json!({}))
+    }
+
+    /// A task and its copies; a copy alone.
+    pub(super) fn with_copies(&self, id: &str) -> Result<Vec<String>> {
+        let session = self.db.session(id)?;
+        let mut ids = vec![id.to_owned()];
+        if !crate::copies::is_copy(&session) {
+            ids.extend(crate::copies::of(&self.db.0, id)?.into_iter().map(|c| c.id));
+        }
+        Ok(ids)
+    }
+
+    /// The records of tasks whose workspaces are gone, and what Noon's data
+    /// folder keeps for each.
+    pub(super) fn drop_records(&mut self, ids: &[String]) -> Result<()> {
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         self.db.delete_sessions(&refs)?;
-        for each in &ids {
+        self.auto_free_forget(ids)?;
+        for each in ids {
             // TP1: its output in memory goes with it.
             self.rings.forget(each);
         }
-        for each in &ids {
+        for each in ids {
             crate::conversation::forget(&self.dir, each);
+            let _ = std::fs::remove_file(self.dir.join("stop-marks").join(each));
+            let _ = std::fs::remove_file(self.dir.join("task-setup").join(format!("{each}.json")));
             if let Some(project) = self.live.drop_session(each) {
                 self.codegraph.drop_session(&project, each);
             }
         }
-        Ok(json!({}))
+        Ok(())
     }
 
     /// `session.stop` of a task preparing its copies: the copy's worker is

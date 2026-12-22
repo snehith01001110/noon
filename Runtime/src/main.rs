@@ -76,6 +76,7 @@ mod output_ring;
 mod outside;
 mod outside_merge;
 mod stop_tree;
+mod workspace_discard;
 mod workspace_holders;
 // XP6: a task's copies of other projects.
 mod copies;

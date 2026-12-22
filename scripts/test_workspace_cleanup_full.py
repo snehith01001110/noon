@@ -71,6 +71,14 @@ class FullCleanupTests(unittest.TestCase):
         self.assertIn(b'FULL_CLEANUP_HISTORY',self.output(s['id']))
         self.git('fsck','--no-progress')
 
+    def test_tracked_links_go_and_what_they_name_stays(self):
+        outside=self.root/'outside';outside.mkdir();(outside/'keep').write_text('keep')
+        os.symlink(outside,self.repo/'folder');os.symlink(outside/'keep',self.repo/'file')
+        self.git('add','folder','file');self.git('commit','-qm','links')
+        s=self.ended();_,r=self.request_for(s);answer=self.call_commit(r)
+        self.assertEqual(answer['kind'],'removed',answer);self.assertFalse(Path(s['workspace']).exists())
+        self.assertEqual((outside/'keep').read_text(),'keep');self.assertTrue((self.repo/'folder').is_symlink())
+
     def test_branch_checked_out_elsewhere_is_kept_and_the_rest_removed(self):
         s=self.ended();a,r=self.request_for(s)
         other=self.root/'other';self.git('worktree','add','-q','--force',str(other),s['branch'])

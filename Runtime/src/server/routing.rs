@@ -4,6 +4,8 @@ pub(super) fn is_inspection(method: &str) -> bool {
         method,
         "session.changes"
             | "session.workspace.inspect"
+            | "session.discard"
+            | "session.discard.preview"
             | "session.workspace.cleanup.preview"
             | "session.workspace.cleanup.commit"
             | "session.workspace.cleanup.finish"

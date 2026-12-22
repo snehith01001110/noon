@@ -285,7 +285,22 @@ struct WorkspaceCleanupView: View {
                             }
                         }
                         Spacer(minLength: AtlasTheme.Space.zero)
-                        action(item).buttonStyle(.atlasSecondary).controlSize(.small)
+                        VStack(alignment: .trailing, spacing: AtlasTheme.Space.s) {
+                            action(item)
+                            // WL4: no row is stuck here: what can't be freed can be deleted, after
+                            // saying what it holds.
+                            if item.section == .kept {
+                                Button("Delete Task…", role: .destructive) {
+                                    // A copy in another project goes with its task, which the question names.
+                                    let task = connection.sessions.first { $0.id == session.copyOf } ?? session
+                                    let copies = connection.sessions.filter { $0.copyOf == task.id }.map(\.id)
+                                    store.removeSession(task) { ([task.id] + copies).forEach(model.forget) }
+                                }
+                                    .disabled(model.working || !connection.ready || store.busy)
+                                    .help("Deletes the task, its workspace and its branch, after saying which work would be lost")
+                            }
+                        }
+                        .buttonStyle(.atlasSecondary).controlSize(.small)
                     }
                     stateDetail(item)
                     details(item, session: session)

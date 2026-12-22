@@ -148,22 +148,33 @@ class CleanupPreviewTests(unittest.TestCase):
         s=self.ended();p=Path(s['workspace']);empty=p/'empty/inner';empty.mkdir(parents=True);self.assertEqual(self.preview(s)['kind'],'ready')
         nested=p/'nested';nested.mkdir();subprocess.run(['/usr/bin/git','init','-q',str(nested)],check=True)
         self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertTrue((nested/'.git').is_dir())
-        # Inside an ignored folder a repository still refuses, except in a
-        # package-manager cache (SwiftPM checkouts, Xcode's SourcePackages, node_modules).
+        # WL2: in an ignored folder, repositories of their own are ignored content
+        # (a clone, a package manager's checkout, a test's fixture).
         shutil.rmtree(nested);(self.repo/'.git/info/exclude').write_text('vendor/\n.build/\nbuild/\n')
-        clone=p/'vendor/lib';clone.mkdir(parents=True);subprocess.run(['/usr/bin/git','init','-q',str(clone)],check=True)
-        a=self.preview(s);self.assertEqual(a['reason'],'disposable_uncertain',a);self.assertIn('vendor',a['message'])
-        shutil.rmtree(p/'vendor');checkout=p/'.build/checkouts/pkg';checkout.mkdir(parents=True)
-        subprocess.run(['/usr/bin/git','init','-q',str(checkout)],check=True);self.assertEqual(self.preview(s)['kind'],'ready')
-        # Xcode clones packages into its build folder's SourcePackages (every
-        # build of an app with a package leaves one); a repository elsewhere in
-        # that build folder still refuses, and is named.
-        xcode=p/'build/DerivedData/SourcePackages/checkouts/pkg';xcode.mkdir(parents=True)
-        subprocess.run(['/usr/bin/git','init','-q',str(xcode)],check=True)
-        a=self.preview(s);self.assertEqual(a['kind'],'ready',a);self.assertIn('build',{e['path'] for e in a['disposable']})
-        fixture=p/'build/fixtures/repo';fixture.mkdir(parents=True);subprocess.run(['/usr/bin/git','init','-q',str(fixture)],check=True)
-        a=self.preview(s);self.assertEqual(a['reason'],'disposable_uncertain',a);self.assertIn('build/fixtures/repo',a['message'])
-        self.assertTrue((xcode/'.git').is_dir());self.assertTrue((fixture/'.git').is_dir())
+        for path in ['vendor/lib','.build/checkouts/pkg','build/fixtures/repo']:
+            clone=p/path;clone.mkdir(parents=True);subprocess.run(['/usr/bin/git','init','-q',str(clone)],check=True)
+        a=self.preview(s);self.assertEqual(a['kind'],'ready',a);self.assertLessEqual({'vendor','.build','build'},{e['path'] for e in a['disposable']})
+        # A worktree of a repository outside the workspace is that repository's.
+        outside=self.root/'outside-repo';subprocess.run(['/usr/bin/git','init','-q',str(outside)],check=True)
+        subprocess.run(['/usr/bin/git','-C',str(outside),'-c','user.name=t','-c','user.email=t@example.invalid','commit','-q','--allow-empty','-m','x'],check=True)
+        tree=p/'build/tree';subprocess.run(['/usr/bin/git','-C',str(outside),'worktree','add','-q',str(tree)],check=True)
+        a=self.preview(s);self.assertEqual(a['reason'],'disposable_uncertain',a);self.assertIn('build/tree',a['message']);self.assertTrue((tree/'.git').is_file())
+
+    def test_tracked_links_are_checked_as_links(self):
+        # WL2: a repository that tracks one symbolic link kept every workspace.
+        outside=self.root/'outside.txt';outside.write_text('keep')
+        os.symlink('README.md',self.repo/'link');os.symlink(outside,self.repo/'far');os.symlink('nowhere',self.repo/'dangling')
+        self.git('add','link','far','dangling');self.git('commit','-qm','links')
+        s=self.ended();p=Path(s['workspace']);a=self.preview(s);self.assertEqual(a['kind'],'ready',a)
+        # Pointed elsewhere, replaced by a file, or a file replaced by a link: work.
+        (p/'link').unlink();os.symlink('other',p/'link');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        (p/'link').unlink();(p/'link').write_text('README.md');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        (p/'link').unlink();os.symlink('README.md',p/'link');self.assertEqual(self.preview(s)['kind'],'ready')
+        text=(p/'README.md').read_text();(p/'README.md').unlink();os.symlink(outside,p/'README.md');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        (p/'README.md').unlink();(p/'README.md').write_text(text)
+        # A link nobody committed is uncommitted work.
+        os.symlink('README.md',p/'new-link');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        self.assertEqual(outside.read_text(),'keep')
 
     def test_new_commits_require_exact_integration_and_original_baseline_stays_unchanged(self):
         s=self.ended();p=Path(s['workspace']);(p/'README.md').write_text('committed result\n');self.wgit(s,'add','README.md');self.wgit(s,'commit','-qm','workspace work')

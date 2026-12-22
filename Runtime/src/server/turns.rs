@@ -36,6 +36,7 @@ pub(super) fn begin(received: &Result<Message, RecvTimeoutError>) -> Option<Stri
         Message::OwnWrite(..) => "file save announced".into(),
         Message::Repository(..) => "repository operation".into(),
         Message::AutoFree(_) => "workspace look finished".into(),
+        Message::Discarded(_) => "removal finished".into(),
         Message::Landed(_) => "branch look finished".into(),
         Message::Upstream(..) => "upstream fetch finished".into(),
         Message::Terminal(_) => "terminal output".into(),

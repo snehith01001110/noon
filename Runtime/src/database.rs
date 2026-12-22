@@ -468,12 +468,17 @@ impl Database {
         }
         crate::presence::forget(tx, id)?;
         crate::outside::forget(tx, id)?;
+        crate::messages::forget(tx, id)?;
         for prefix in [
             "workspace_cleanup",
             "worktree_identity",
             "workspace_adoption",
             "workspace_incomplete",
             "workspace_reconciliation",
+            "workspace_discard",
+            "auto_free_merged",
+            "branch_read",
+            "update_news",
         ] {
             tx.execute(
                 "DELETE FROM metadata WHERE key=?1",

@@ -612,14 +612,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   More** (a disconnected task service, too many workspaces, a folder without
   Git) opens the section that explains it. VoiceOver reads the sections and the
   page.
-- [ ] **Merged workspaces freed by themselves (PL13, pending):** with a merged
-  task, the sidebar's foot shows the finished workspaces' size and "can be
-  freed", and once, the Turn On / Not Now card; Settings → Workspaces offers
-  Never, 1, 3 or 7 days; after the days (or with the clock moved in a test
-  build) the workspace goes and Workspace Cleanup lists it under "Freed
-  automatically"; a workspace with an unknown ignored file, an unsaved file in
-  Noon, uncommitted or unmerged work, or a running agent stays, with the reason
-  in Cleanup.
+- [ ] **Merged workspaces freed by themselves (WL3, pending):** merge a task and
+  let its agent end: within a few minutes its workspace and branch are gone
+  (`git worktree list`, `git branch`), the row stays with its history, and Workspace
+  Cleanup lists it under "Freed automatically". Settings → Workspaces offers As soon
+  as they're merged, 1, 3 or 7 days, and Never. Quit Noon with a merged task's agent
+  running and reopen: it can still be resumed. A workspace with an unsaved file in
+  Noon, uncommitted or unmerged work, or a running agent stays.
 - [ ] **Pull requests (PL12, pending):** on a repository with a GitHub (or GitLab)
   remote: Push Branch… shows the command, commit and `noon/<slug>-<id>` name;
   Push; Open Pull Request opens the compare page in the browser with the branch;
@@ -1526,8 +1525,7 @@ each step should look like.
 - [ ] **Free:** the confirmation names the size, the tasks and build output, and its
   Delete Workspaces button stays disabled until "Editors and terminals using
   these folders are closed" (the checkbox under the message) is ticked, then
-  becomes clickable. Removing a merged task offers Remove Only and Remove and
-  Delete Workspace, the second enabled by the same kind of checkbox. Afterwards the window reports the space
+  becomes clickable. Afterwards the window reports the space
   freed; in the project, `git worktree list` and `git branch` no longer show
   those tasks. Kept ones keep their files. With the window open, merge another
   task and then Free: the workspaces checked before the merge aren't deleted,
@@ -1537,9 +1535,13 @@ each step should look like.
   History of N Cleaned Tasks… (bottom left) removes them after confirmation.
 - [ ] **After a merge:** with the task stopped, the Changes tab's merge result
   shows "Free This Workspace…"; it opens the window on that task.
-- [ ] **Removing a task** whose work is merged: Remove Only keeps the
-  workspace; Remove and Delete Workspace removes it after you confirm that
-  external editors and terminals are closed. Task history stays in either case.
+- [ ] **Removing a task (WL4):** a merged one asks once (Remove); one with commits or
+  uncommitted files says how many and that they're nowhere else, Return cancels and
+  Delete deletes. Afterwards nothing of it is left: no row, folder, branch or worktree.
+  Do it for a running task, one with "Also works in" copies, one whose folder you
+  deleted in Finder, and with a terminal open in its workspace (refused, named).
+- [ ] **A kept row (WL4):** in Workspace Cleanup, Delete Task… beside a kept workspace
+  asks the same way, and the row goes.
 - [ ] **Removing a project** with merged finished tasks offers "Clean Up and
   Remove"; afterwards its `.git` has no `atlas-iso` or `atlas-operation.lock`
   once no workspace is left. While the finished workspaces are checked (and
