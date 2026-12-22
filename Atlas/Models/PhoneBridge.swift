@@ -31,9 +31,10 @@ final class PhoneBridge: ObservableObject {
     var justPaired: PairedPhone? {
         link?.justPaired.map { paired in phones.first { $0.id == paired.id } ?? paired }
     }
-    /// The relays this Mac is reached through, and those that are the user's own.
-    var macRelays: PhoneRelays? { link?.book.relays }
-    var customRelays: PhoneRelays? { link?.book.customRelay == nil ? nil : macRelays }
+    /// The relays this Mac is reached through (before the first pairing, the user's own if
+    /// they chose some), and those that are the user's own.
+    var macRelays: PhoneRelays? { link?.book.relays ?? customRelays }
+    var customRelays: PhoneRelays? { link?.book.customRelays }
     /// Whether the Mac is connected to each, by address; empty while that isn't known.
     var relayStates: [String: Bool] { link?.relayStates ?? [:] }
     var changingRelay: Bool { link?.changingRelay ?? false }

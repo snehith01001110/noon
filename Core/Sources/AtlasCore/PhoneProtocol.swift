@@ -354,8 +354,20 @@ public struct PhoneRelays: Codable, Equatable, Sendable {
     public init(main: String, spare: String? = nil) { self.main = main; self.spare = spare }
     public var all: [String] { [main] + (spare.map { [$0] } ?? []) }
 
-    /// Which relay it is: its address without the token.
-    public static func address(_ relay: String) -> String { String(relay.prefix { $0 != "?" }) }
+    /// Which relay it is: its address without the token, in one spelling (a name in capitals
+    /// or with `:443` is the same relay).
+    public static func address(_ relay: String) -> String {
+        var address = relay.prefix { $0 != "?" }.lowercased()
+        if !address.hasSuffix("/") { address += "/" }
+        for (scheme, port) in [("https://", ":443/"), ("http://", ":80/")] where address.hasPrefix(scheme) && address.hasSuffix(port) {
+            address = address.dropLast(port.count) + "/"
+        }
+        return address
+    }
+    /// The same relay, asked with the same token.
+    static func same(_ one: String, _ other: String) -> Bool {
+        address(one) == address(other) && one.drop { $0 != "?" } == other.drop { $0 != "?" }
+    }
 }
 
 /// PH8: what a version-3 QR code carries (docs/PHONE_ANYWHERE_SPRINT.md, "Pairing,

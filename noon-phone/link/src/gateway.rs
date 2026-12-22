@@ -305,8 +305,24 @@ pub async fn run(options: Options) -> Result<()> {
     std::env::set_current_dir(&options.data)
         .with_context(|| format!("couldn't open {}", options.data.display()))?;
     let mut endpoints = vec![bind(key, &config(options.relays.first().cloned()), true).await?];
-    for relay in options.relays.iter().skip(1) {
-        endpoints.push(bind(key, &config(Some(relay.clone())), true).await?);
+    // Each relay's name and the endpoint that keeps it: one relay named twice has one, and
+    // a spare that can't be kept doesn't stop the others.
+    let mut kept: Vec<&Relay> = options.relays.iter().take(1).collect();
+    let mut names: Vec<(String, Option<usize>)> = Vec::new();
+    let mut failed = Vec::new();
+    for (relay, name) in options.relays.iter().zip(&options.names) {
+        let mut at = kept.iter().position(|other| other.url == relay.url);
+        if at.is_none() {
+            match bind(key, &config(Some(relay.clone())), true).await {
+                Ok(endpoint) => {
+                    at = Some(endpoints.len());
+                    endpoints.push(endpoint);
+                    kept.push(relay);
+                }
+                Err(e) => failed.push(format!("couldn't keep {}: {e:#}", relay.url)),
+            }
+        }
+        names.push((name.clone(), at));
     }
 
     let (events, mut outbox) = mpsc::unbounded_channel::<Event>();
@@ -338,13 +354,9 @@ pub async fn run(options: Options) -> Result<()> {
             }
         }));
     }
-    // The relays' own names, connected or not: what a phone must dial (PH8's
-    // review: an endpoint names its relay only while connected).
-    let names = options
-        .relays
-        .iter()
-        .map(|relay| relay.to_string())
-        .collect();
+    for message in failed {
+        let _ = events.send(Event::Error { message });
+    }
     let watch = tokio::spawn(tell_ready(endpoints.clone(), names, events.clone()));
 
     // The app's commands, until it closes our standard input (it quit, or
@@ -395,10 +407,11 @@ pub async fn run(options: Options) -> Result<()> {
 /// `ready`, once a relay answered or `ONLINE_WAIT` passed, then again whenever a
 /// relay connection or the main endpoint's direct addresses change, so the
 /// app's status and the next QR code follow the network. Phones are let in and
-/// the app's commands followed meanwhile (PH18).
+/// the app's commands followed meanwhile (PH18). `relays`: each one's name, connected or
+/// not (an endpoint names its relay only while connected), and its endpoint.
 async fn tell_ready(
     endpoints: Vec<Endpoint>,
-    relays: Vec<String>,
+    relays: Vec<(String, Option<usize>)>,
     events: mpsc::UnboundedSender<Event>,
 ) {
     let look = || {
@@ -410,14 +423,15 @@ async fn tell_ready(
         addrs.sort();
         let online = relays
             .iter()
-            .zip(&endpoints)
-            .map(|(url, endpoint)| RelayState {
-                url: url.clone(),
-                online: endpoint
-                    .home_relay_status()
-                    .get()
-                    .iter()
-                    .any(|status| status.is_connected()),
+            .map(|(name, endpoint)| RelayState {
+                url: name.clone(),
+                online: endpoint.is_some_and(|at| {
+                    endpoints[at]
+                        .home_relay_status()
+                        .get()
+                        .iter()
+                        .any(|status| status.is_connected())
+                }),
             })
             .collect::<Vec<_>>();
         (online, addrs)
@@ -447,7 +461,7 @@ async fn tell_ready(
     loop {
         let ready = Event::Ready {
             id: endpoints[0].id().to_string(),
-            relay: relays.first().cloned(),
+            relay: relays.first().map(|(name, _)| name.clone()),
             addrs: last.1.clone(),
             online: last.0.iter().any(|relay| relay.online),
             relays: last.0.clone(),
@@ -901,10 +915,6 @@ mod tests {
             "the main one first"
         );
         assert_eq!(relays.len(), 2);
-        assert!(
-            two("https://a.example/?token=x").is_err(),
-            "one relay twice"
-        );
         let o = parse(&[
             "--pick-relay",
             "--relay",

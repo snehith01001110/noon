@@ -29,7 +29,7 @@ struct PhoneSettings: View {
                         Button("Remove") { bridge.remove(phone.id) }
                     } label: {
                         Text(phone.name)
-                        SettingNote(Self.seen(phone, connected: bridge.connectedPhones.contains(phone.id)))
+                        SettingNote(Self.seen(phone, connected: bridge.connectedPhones.contains(phone.id), lost: link.isLost(phone)))
                     }
                 }
                 Button("Pair iPhone…") { bridge.beginPairing(); showingPair = true }
@@ -76,9 +76,10 @@ struct PhoneSettings: View {
         }
     }
 
-    static func seen(_ phone: PairedPhone, connected: Bool) -> String {
-        if phone.needsPairing == true { return "This Mac’s relays changed too often while it was away: pair it again." }
+    static func seen(_ phone: PairedPhone, connected: Bool, lost: Bool) -> String {
+        if phone.needsPairing == true { return "It no longer knows how to find this Mac: pair it again." }
         if connected { return "Connected now" }
+        if lost { return "Connect it once on this Mac’s network: it doesn’t have the relay this Mac uses now." }
         guard let seen = phone.lastSeen else { return "Not connected yet" }
         return "Last connected " + seen.formatted(.relative(presentation: .named))
     }
@@ -89,8 +90,8 @@ struct PhoneSettings: View {
     static func reachability(_ relays: PhoneRelays?, states: [String: Bool]) -> String {
         guard let relays else { return "Relays chosen when you pair" }
         guard !states.isEmpty else { return "Reached through a relay" }
-        return relays.all.contains { states[PhoneRelays.address($0)] == true }
-            ? "Reachable from anywhere" : "Not reachable from other networks"
+        if relays.all.contains(where: { states[PhoneRelays.address($0)] == true }) { return "Reachable from anywhere" }
+        return states.values.contains(true) ? "Reachable through the old relay" : "Not reachable from other networks"
     }
 
     static func relayNote(_ relays: PhoneRelays?, states: [String: Bool], custom: Bool) -> String {
@@ -104,6 +105,7 @@ struct PhoneSettings: View {
         case let (0, spare?): "Through \(main), or \(spare) if that fails."
         case let (1, spare?): "Through \(lost[0] == main ? spare : main): \(lost[0]) can’t be reached."
         default: "\(lost.formatted(.list(type: .and))) can’t be reached."
+            + (states.values.contains(true) ? " Paired iPhones use the old relay until it can." : "")
         }
         return through + whose
     }
@@ -173,7 +175,7 @@ struct PhoneRelaySheet: View {
                 .onSubmit(useRelays)
             if let mistake { Text(mistake).font(.caption).foregroundStyle(.secondary) }
             if bridge.phones.contains(where: \.confirmed) {
-                Text("iPhones connected now switch at once, the others the next time they connect. Keep the old relay running until they have.")
+                Text("Each paired iPhone switches the next time it connects, once this Mac has reached the new relay. Keep the old one running until they all have.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {

@@ -123,11 +123,14 @@ import XCTest
         let link = try openPairing()
         let process = try startProbe(link, ["--pair", "--seconds", "3"])
         _ = try await eventually("the phone connected") { self.host.connected.isEmpty ? nil : true }
-        for relay in hub.relays.values { relay.tellRelays(PhoneRelays(main: "https://relay.example/", spare: "https://spare.example/")) }
+        let new = PhoneRelays(main: "https://relay.example/", spare: "https://spare.example/")
+        // Noon 0.6.0's phone keeps the main one.
+        let older = ProcessInfo.processInfo.environment["NOON_PHONE_OLDER_PROBE"] != nil
+        for relay in hub.relays.values { relay.tellRelays(new) }
         let result = try await finish(process)
         XCTAssertEqual(result.status, 0, result.output)
-        XCTAssertTrue(result.output.contains("relay https://relay.example/ https://spare.example/"), result.output)
-        XCTAssertEqual(host.relaysHeard, [PhoneRelays(main: "https://relay.example/", spare: "https://spare.example/")])
+        XCTAssertTrue(result.output.contains("relay https://relay.example/\(older ? "" : " https://spare.example/")"), result.output)
+        XCTAssertEqual(host.relaysHeard, [older ? PhoneRelays(main: new.main) : new])
     }
 
     // MARK: Helpers

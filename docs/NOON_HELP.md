@@ -597,8 +597,9 @@ or turning on, on either device.
   **Change…** takes your own relay (`deploy/relay/` in Noon's source
   has what you need to run one; add `?token=…` to its address if it asks
   for a token), and a spare if you have one, or goes back to Noon's default.
-  Phones connected at that moment follow at once, the others the next time they
-  connect; keep the old relay running until they have.
+  Each phone follows the next time it connects, once your Mac has reached the new
+  relay; keep the old one running until they all have. Until then your Mac stays
+  connected to it too.
 - **Keeping the Mac reachable:** a sleeping Mac can't answer. **Keep this
   Mac awake while it's plugged in** (on unless you turn it off, in Reaching
   this Mac) stops a Mac on power from sleeping when left alone while an

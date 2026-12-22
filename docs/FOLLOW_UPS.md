@@ -27,6 +27,14 @@ map tickets.
   - Open Noon when you log in, turned off in System Settings, may show as waiting to be
     allowed (`requiresApproval`); not seen on a real Mac.
 
+- From PH23's review (December 22), minors:
+  - `GatewayWatch` is content with any relay reached, so an endpoint stuck on the main one
+    alone isn't started again (phones use the spare meanwhile, 2.5 s later);
+  - Settings and Help don't say that a Mac moved to its owner's relay stays on n0's too
+    while a phone that was away needs it;
+  - a user's relay change waits for Noon's own measurement of the default relays when one
+    is running (15 s at most, once in ten minutes with a relay down).
+
 - `test_mcp.py`'s killed-servers case failed once beside builds (December 22: a file
   came or went in the data folder) and passed 17 times after, alone and under load. It
   now names the files; the next failure says which.
@@ -111,9 +119,8 @@ map tickets.
     event after `PhoneBridge.stop()` could take the assertion again (only
     where Noon keeps running after shutdown, as erasing its data does when
     the runtime didn't stop);
-  - the gateway gives the app's sockets 150 ms to end on quit, so a `bye`
-    queued behind a busy terminal's output can be lost, and its exit can
-    take 0.15 + 1 + 2 s, past `PhoneGateway.stop()`'s 3 s before
+  - the gateway gives the app's sockets up to 1 s to end on quit (PH23), so its
+    exit can take 1 + 2 + 1 s, past `PhoneGateway.stop()`'s 3 s before
     `terminate()`.
 
 - From PH11's review (December 18), the relay kit's minors:
@@ -129,17 +136,9 @@ map tickets.
   - Change… shows the whole address, token included (Settings' row shows
     only the relay's name).
 
-- From PH8's review (December 18), minors in `PhoneLinkController`:
-  - a relay change cancelled by `stop()` during its 3 s wait for
-    `relay_heard` still finishes, so it can serve the phones' sockets again
-    and start a gateway after the bridge stopped (until Noon exits);
-  - `relayAsked` and `relayHeard` are shared, so a cancelled pairing's
-    re-pin could clear a concurrent change's answers (the modal sheets
-    prevent that sequence today);
-  - with no gateway in the app (a Debug build without it), Change… saves
-    the choice while the old relay stays pinned;
-  - Settings → iPhone's footer says "from any network", which an SSH-era
-    phone reaches only with Tailscale (until PH10 removes them).
+- From PH8's review (December 18), a minor in `PhoneLinkController`: with no
+  gateway in the app (a Debug build without it), Change… saves the choice
+  while the old relay stays pinned.
 
 - From GH2 (November 20): Changes no longer has a File preview. Its views
   and setter went on November 23; left: `ChangesPreviewMode` and

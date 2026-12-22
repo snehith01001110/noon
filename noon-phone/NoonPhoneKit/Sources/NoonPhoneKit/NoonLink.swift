@@ -100,17 +100,21 @@ public final class NoonLink: @unchecked Sendable {
         guard let spare = relays?.spare else { return try await main() }
         let other = Self.dial(key, mac, spare, [], relayRoot, timeout, relayOnly)
         let (results, sink) = AsyncStream<Result<(NoonLink, AsyncStream<Event>), Error>>.makeStream()
+        // Cancelled, the stream takes no more: a dial that got through just then is let go of.
+        let offer = { @Sendable (result: Result<(NoonLink, AsyncStream<Event>), Error>) in
+            if case .terminated = sink.yield(result), case let .success((link, _)) = result { link.close() }
+        }
         let mainFailed = AsyncStream<Void>.makeStream()
         let dials = [
             Task {
-                do { sink.yield(.success(try await main())) } catch { mainFailed.continuation.finish(); sink.yield(.failure(error)) }
+                do { offer(.success(try await main())) } catch { mainFailed.continuation.finish(); offer(.failure(error)) }
             },
             Task {
                 // 2.5 s, or less when the main one fails sooner.
                 let head = Task { try? await Task.sleep(for: mainFirst); mainFailed.continuation.finish() }
                 for await _ in mainFailed.stream {}
                 head.cancel()
-                do { try Task.checkCancellation(); sink.yield(.success(try await other())) } catch { sink.yield(.failure(error)) }
+                do { try Task.checkCancellation(); offer(.success(try await other())) } catch { offer(.failure(error)) }
             },
         ]
         // Whichever comes second is let go of, whenever that is.

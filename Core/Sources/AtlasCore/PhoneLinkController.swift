@@ -48,6 +48,11 @@ public final class PhoneLinkController: ObservableObject {
         return relays.all.contains(where: reaches)
     }
     public func reaches(_ relay: String) -> Bool { relayStates[PhoneRelays.address(relay)] == true }
+    /// A phone that knows none of the relays this Mac is connected to: it finds it only on
+    /// its own network, and learns of them there.
+    public func isLost(_ phone: PairedPhone) -> Bool {
+        phone.canConnect && relayReached == true && !book.findsMac(phone.id, states: relayStates)
+    }
     /// Settings → iPhone → Relay is being changed (measuring, telling the phones).
     @Published public private(set) var changingRelay = false
     @Published public var problem: String?
@@ -60,9 +65,10 @@ public final class PhoneLinkController: ObservableObject {
     /// The app's: which phones are connected now.
     public var connectedPhones: () -> Set<String> = { [] }
     /// The app's: tell these connected phones the relays changed. Each answers
-    /// `relay_heard`, which the app passes to `phoneHeardRelays`.
+    /// `relay_heard`, which the app passes to `phoneHeardRelays`. Called once the gateway
+    /// reached the new main relay, so that one mistyped never replaces one that works.
     public var tellRelays: (Set<String>, PhoneRelays) -> Void = { _, _ in }
-    /// How long phones have to confirm new relays before the gateway moves to them.
+    /// How long phones have to confirm a relay's new token before the gateway uses it.
     public static let relayHeardWait: Duration = .seconds(3)
     /// The app's: the phones listed changed (sockets follow), or a phone left the book.
     public var phonesChanged: () -> Void = {}
@@ -144,7 +150,8 @@ public final class PhoneLinkController: ObservableObject {
     /// phone, nor while a code is on screen. `network`: the Mac has one.
     public func look(network: Bool, at now: ContinuousClock.Instant = .now) {
         guard let gateway, running != nil else { return }
-        let works = relayReached == true && !asked
+        // Any relay will do, also one kept for the phones that know no other.
+        let works = relayStates.values.contains(true) && !asked
         asked = true
         gateway.ask()
         let inUse = !connectedPhones().isEmpty || pairing != nil || preparing
@@ -268,8 +275,8 @@ public final class PhoneLinkController: ObservableObject {
     // MARK: The relays
 
     /// Settings → iPhone → Relay: the user's own relays, or nil for Noon's default ones.
-    /// Phones connected now switch at once, the others the next time they connect: until
-    /// then the gateway keeps the relays they know (PH23). The choice is saved with the
+    /// Each phone switches once the gateway reached them and the phone is connected: until
+    /// then the gateway keeps the relays it knows (PH23). The choice is saved with the
     /// relays it leads to, so a failed or interrupted change leaves the old ones in force.
     public func setRelays(custom: PhoneRelays?) {
         problem = unread
@@ -301,6 +308,7 @@ public final class PhoneLinkController: ObservableObject {
         guard !Task.isCancelled else { return }
         book.customRelay = custom?.main
         await useRelays(target)
+        guard !Task.isCancelled else { return }
         updateGateway(force: true)
     }
 
@@ -326,12 +334,30 @@ public final class PhoneLinkController: ObservableObject {
             let new = found.all.filter { url in !working.contains { PhoneRelays.address($0) == PhoneRelays.address(url) } }
             let all = working + new
             await self.useRelays(PhoneRelays(main: all[0], spare: all.dropFirst().first))
-            self.updateGateway(force: true)
+            // Under a phone that connected meanwhile, or a code, `look` does it later.
+            if self.connectedPhones().isEmpty, self.pairing == nil, !self.preparing { self.updateGateway(force: true) }
         }
     }
 
-    /// The app's: the relays a phone has yet to hear of, as it connects.
-    public func relaysToTell(phone: String) -> PhoneRelays? { book.relaysToTell(phone) }
+    /// The app's: the relays to tell a phone of as it connects. Until it answers, the
+    /// gateway stays where it knew the Mac before too.
+    public func relaysToTell(phone: String) -> PhoneRelays? {
+        guard mayTell, let relays = book.relaysToTell(phone) else { return nil }
+        book.sending(to: phone)
+        save()
+        return relays
+    }
+
+    private var mayTell: Bool { book.relay.map(reaches) == true }
+
+    /// Tells the phones connected now of relays they weren't sent yet.
+    private func tellConnected() {
+        let phones = connectedPhones().filter(book.unsent)
+        guard let relays = book.relays, !phones.isEmpty else { return }
+        for phone in phones { book.sending(to: phone) }
+        save()
+        tellRelays(phones, relays)
+    }
 
     /// The app's: a phone answered `relay_heard`.
     public func phoneHeardRelays(phone: String, _ relays: PhoneRelays) {
@@ -343,21 +369,23 @@ public final class PhoneLinkController: ObservableObject {
                                           relayRoot: configuration.relayRoot)
     }
 
-    /// Moves to these relays and saves them. The phones connected now are told, and get a
-    /// moment to say they have them: one on the same network that can't reach the old ones
-    /// has no other way to hear.
+    /// Moves to these relays and saves them; phones are told once the gateway reached the main
+    /// one (`handle`). Not so its new token: a relay takes only one, so once the gateway uses
+    /// it a phone with the old one may find the Mac nowhere. The phones connected now are
+    /// told of it first, and get a moment to say they have it.
     private func useRelays(_ relays: PhoneRelays) async {
         guard relays != book.relays else { save(); return }
-        let connected = connectedPhones().intersection(book.reachablePhones)
+        let newToken = (book.relays?.all ?? []).contains {
+            PhoneRelays.address($0) == PhoneRelays.address(relays.main) && !PhoneRelays.same($0, relays.main)
+        }
         book.move(to: relays)
         save()
         gateway?.setAllowed(book.allowed)
         phonesChanged()
-        guard !connected.isEmpty else { return }
-        tellRelays(connected, relays)
+        guard newToken else { return }
+        tellConnected()
         let deadline = ContinuousClock.now + Self.relayHeardWait
-        while book.phones.contains(where: { connected.contains($0.id) && $0.relays?.main != relays.main }),
-              ContinuousClock.now < deadline, !Task.isCancelled {
+        while !connectedPhones().isDisjoint(with: book.unanswered), ContinuousClock.now < deadline, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
@@ -414,6 +442,7 @@ public final class PhoneLinkController: ObservableObject {
             relayStates = ready.relays
             gatewayError = nil; gatewayProblem = nil
             resumeReadyWaiters(ready)
+            if mayTell { tellConnected() }
         case let .error(message) where running != nil:
             if preparing || pairing != nil { problem = message }
             let words = Self.sentence(message)

@@ -136,10 +136,15 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         // Connected while the user chooses their own relay: told, and it answers.
         link.connectedPhones = { [phoneID] }
         link.setRelays(custom: PhoneRelays(main: tools.relays[1]))
-        _ = try await waitFor("the new relay") { link.book.relay == self.tools.relays[1] && link.relayReached == true ? true : nil }
+        _ = try await waitFor("the new relay") { self.told.isEmpty ? nil : true }
+        XCTAssertEqual(link.relayStates[PhoneRelays.address(tools.relays[1])], true, "told once it was reached")
         XCTAssertEqual(told.map(\.0), [[phoneID]])
         XCTAssertEqual(told.map(\.1.main), [tools.relays[1]])
-        XCTAssertEqual(link.relayStates.count, 1, "the old relay isn't needed")
+        XCTAssertEqual(link.book.gatewayRelays, [tools.relays[1]], "the old relay isn't needed")
+        link.connectedPhones = { [] }
+        link.look(network: true)
+        _ = try await waitFor("the new relay alone") { link.relayStates == [self.tools.relays[1]: true] ? true : nil }
+        link.connectedPhones = { [phoneID] }
         let there = try await dial(tools.relays[1], #"{"type":"moved"}"#)
         XCTAssertEqual(there.lines, [#"LINE {"type":"moved"}"#], there.text)
 
@@ -148,7 +153,7 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         answerRelay = false
         link.setRelays(custom: nil)
         _ = try await waitFor("the default relay") {
-            link.book.relay == self.tools.relays[0] && link.relayStates.values.filter { $0 }.count == 2 ? true : nil
+            self.told.count == 2 && link.relayStates.values.filter { $0 }.count == 2 ? true : nil
         }
         XCTAssertEqual(told.map(\.1.main), [tools.relays[1], tools.relays[0]])
         XCTAssertNil(link.book.customRelay)
@@ -173,6 +178,42 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         let second = try await waitFor("the second code") { link.pairing }
         XCTAssertEqual(second.relay, tools.relays[0])
         XCTAssertEqual(second.addrs, pairing.addrs)
+        link.stop()
+    }
+
+    /// PH23's review: a relay mistyped while a phone is connected must not replace the one
+    /// that works, on the phone or on the Mac; put right, the phone follows.
+    func testAMistypedRelayLosesNoPhone() async throws {
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: Date(), confirmed: true, endpoint: String(repeating: "a", count: 64))
+        let link = controller(book: PhoneLinkBook(phones: [phone], relay: tools.relays[0]))
+        link.connectedPhones = { ["p1"] }
+        link.start()
+        _ = try await waitFor("the relay") { link.relayReached == true ? true : nil }
+        let typo = "https://127.0.0.1:9/"
+        link.setRelays(custom: PhoneRelays(main: typo))
+        _ = try await waitFor("the old relay kept") { link.relayStates == [typo: false, self.tools.relays[0]: true] ? true : nil }
+        XCTAssertEqual(told.count, 0)
+        XCTAssertNil(link.relaysToTell(phone: "p1"), "nor as it connects")
+        XCTAssertEqual(link.relayReached, false)
+        XCTAssertFalse(link.isLost(link.book.phones[0]))
+        link.setRelays(custom: PhoneRelays(main: tools.relays[1]))
+        _ = try await waitFor("the phone told") { self.told.isEmpty ? nil : true }
+        XCTAssertEqual(told.map(\.1.main), [tools.relays[1]])
+        XCTAssertEqual(link.book.gatewayRelays, [tools.relays[1]])
+        link.stop()
+    }
+
+    /// PH23's review: a relay saved in another spelling than iroh's read as unreachable, and
+    /// once tidied the gateway refused to start.
+    func testARelaySpelledAnotherWayWorks() async throws {
+        let odd = tools.relays[0].replacingOccurrences(of: "127.0.0.1", with: "127.1").replacingOccurrences(of: "https", with: "HTTPS")
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: Date(), confirmed: true, endpoint: String(repeating: "a", count: 64))
+        let link = controller(book: PhoneLinkBook(phones: [phone], relay: odd, customRelay: odd))
+        link.start()
+        _ = try await waitFor("the relay") { link.relayReached == true ? true : nil }
+        link.setRelays(custom: PhoneRelays(main: tools.relays[0]))
+        _ = try await waitFor("the tidied relay") { link.relayStates.count == 2 && link.relayStates.values.allSatisfy { $0 } ? true : nil }
+        XCTAssertNil(link.gatewayProblem)
         link.stop()
     }
 

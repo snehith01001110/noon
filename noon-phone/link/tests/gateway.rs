@@ -594,6 +594,8 @@ async fn a_phone_reaches_the_mac_through_either_relay() {
     // PH23: a main relay and a spare; a phone names one of them. Either may die.
     let (mut relays, root) = common::local_relays(2).await.unwrap();
     let urls: Vec<RelayUrl> = relays.iter().map(|(url, _)| url.clone()).collect();
+    // The spare in another spelling: the same relay, said back as it was given.
+    let again = urls[1].to_string().replace("127.0.0.1", "127.1");
     let data = std::env::temp_dir().join(format!("noon-gw-two-{}", rand::random::<u32>()));
     std::fs::create_dir_all(&data).unwrap();
     let root_file = data.join("relay-root.der");
@@ -602,6 +604,7 @@ async fn a_phone_reaches_the_mac_through_either_relay() {
         .args(["--data", data.to_str().unwrap()])
         .args(["--relay", &urls[0].to_string()])
         .args(["--relay", &urls[1].to_string()])
+        .args(["--relay", &again])
         .args(["--relay-root", root_file.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -611,7 +614,8 @@ async fn a_phone_reaches_the_mac_through_either_relay() {
     let mut events = BufReader::new(child.stdout.take().unwrap()).lines();
     let state = |online: [bool; 2]| {
         json!([{"url": urls[0].to_string(), "online": online[0]},
-               {"url": urls[1].to_string(), "online": online[1]}])
+               {"url": urls[1].to_string(), "online": online[1]},
+               {"url": again, "online": online[1]}])
     };
     async fn until(events: &mut Lines<BufReader<ChildStdout>>, relays: &Value) -> Value {
         timeout(Duration::from_secs(60), async {

@@ -1729,6 +1729,9 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   enter `https://<name>/?token=<token>`: the row shows only the name
   and says the Mac is reachable; on cellular the phone connects through it. Change
   back with the phone closed, then open it: it connects without pairing again (PH23).
+- [ ] Change… to a relay that doesn't exist, with the phone connected: Settings reads
+  "Reachable through the old relay" and the phone goes on working, on cellular too. Put
+  the address right: the phone follows (PH23).
 - [ ] Quit Noon on the Mac with the phone connected: within a few seconds
   the phone says "Noon was closed on <Mac> at <time>", and keeps saying it
   while it retries. Reopen Noon: it reconnects.

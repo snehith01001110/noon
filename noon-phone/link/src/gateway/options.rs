@@ -16,6 +16,9 @@ pub struct Options {
     /// home relay an endpoint, so each has an endpoint of its own, all with the Mac's key;
     /// a phone names one of them when it dials.
     pub relays: Vec<Relay>,
+    /// What the app calls each of them, as `ready` says it back: it may spell an address
+    /// otherwise than iroh does.
+    pub names: Vec<String>,
     /// Tests: the only root trusted for the relay's TLS.
     pub relay_root: Option<PathBuf>,
     /// Tests and measurement: everything through the relay.
@@ -28,11 +31,12 @@ pub struct Options {
 impl Options {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
         let mut data = None;
-        let mut relays = Vec::new();
+        let (mut relays, mut names) = (Vec::new(), Vec::new());
         let mut pick = false;
         let mut options = Options {
             data: PathBuf::new(),
             relays: Vec::new(),
+            names: Vec::new(),
             relay_root: None,
             relay_only: false,
             pick_relay: None,
@@ -41,7 +45,11 @@ impl Options {
             let mut value = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
             match arg.as_str() {
                 "--data" => data = Some(PathBuf::from(value("--data")?)),
-                "--relay" => relays.push(value("--relay")?.parse::<Relay>()?),
+                "--relay" => {
+                    let name = value("--relay")?;
+                    relays.push(name.parse::<Relay>()?);
+                    names.push(name);
+                }
                 "--pick-relay" => pick = true,
                 "--relay-root" => options.relay_root = Some(PathBuf::from(value("--relay-root")?)),
                 "--relay-only" => options.relay_only = true,
@@ -52,15 +60,11 @@ impl Options {
             options.pick_relay = Some(relays);
             return Ok(options);
         }
-        for (n, relay) in relays.iter().enumerate() {
-            if relays[..n].iter().any(|other| other.url == relay.url) {
-                bail!("{} is given twice", relay.url);
-            }
-        }
         if relays.len() > MOST_RELAYS {
             bail!("the gateway keeps at most {MOST_RELAYS} relays");
         }
         options.relays = relays;
+        options.names = names;
         options.data = data.ok_or_else(|| anyhow!("--data is required"))?;
         Ok(options)
     }

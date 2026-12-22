@@ -73,6 +73,7 @@ phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
 - **Two relays are two endpoints** (PH23): iroh keeps one home relay per endpoint, so the
   gateway runs one for each relay, all with the Mac's key. A phone therefore dials one
   relay at a time: a dial that named both failed about one time in six when either was down.
+  An endpoint for a spare that can't be opened is left out, with an `error`.
 - **Its key:** `<data>/phone-link.key`, 32 bytes, mode 0600.
   - It's made on the first start, written whole and then linked into
     place, and never replaced.
@@ -198,19 +199,30 @@ own (`https://` and a name, then `?token=<token>` if it wants one: 1–256 lette
 and `-._~`), with a spare if they have one, or Noon's default two. Settings shows only
 their names. [deploy/relay/](../deploy/relay/README.md) has everything to run one.
 
-**Nobody pairs again because a relay changed.** The Mac keeps, for each phone, the relays
-it dials (`PairedPhone.relays`), and the gateway keeps a connection to the main relay, the
-spare, and every relay a phone needs that knows neither (`PhoneLinkBook.gatewayRelays`):
+**A phone isn't lost because a relay changed**, as long as the old one runs until the phone
+has heard. The Mac keeps, for each phone, the relays it may dial (`PairedPhone.dials`:
+those it last said it has, then those it was sent since and hasn't answered), and the
+gateway keeps a connection to the main relay, the spare, and one relay at least of each
+set a phone may dial (`PhoneLinkBook.gatewayRelays`):
 
-- the phones connected at the change are told (`relay`) and answer with what they kept
-  (`relay_heard`); the gateway moves once they have, or after 3 s;
-- every other phone still finds the Mac where it knows it, and is told as it connects;
+- a change starts the gateway on the new relays beside the old ones. Phones are told
+  (`relay`) only once it reached the new main one, connected ones then, the others as they
+  connect: a mistyped address, or a relay not running yet, never replaces one that works.
+  Settings meanwhile reads "Reachable through the old relay";
+- a phone answers with what it kept (`relay_heard`); a lost answer costs nothing, since
+  the Mac then stays where the phone could be;
 - a relay no phone needs any more is let go of once no phone is connected;
 - the gateway keeps four relays at most: a phone away through several changes, for which
   there's no more room, is marked "pair it again".
 
-The old relay must keep running until then. A token is part of its relay's address on the
-phone, not a relay of its own: the gateway connects to one relay with one token.
+**A new token is the exception**, because a relay takes only one: the gateway uses either
+the old one or the new. The phones connected at the change are told first, and have 3 s to
+answer. One that was away still has the old token: it finds the Mac only on its network or
+through the spare, and is told there; Settings says so on its row (`isLost`).
+
+A relay is known by its address without the token, in lower case and without a default port
+(`PhoneRelays.address`). One that is still spelled two ways (`127.1`) is one to the
+gateway, which says each back as it was named.
 
 The choice is saved with the relays it leads to: a change that fails (no default relay
 answers) leaves the old ones in force, and says why. A pairing waits for a change in
@@ -246,7 +258,8 @@ typing. Measured with the relay in use stopped (`testEitherRelayMayGo`): back af
 
 **On the Mac**, Settings → iPhone's "Reaching this Mac" section says
 whether a phone can reach it from anywhere: "Reachable from anywhere" while the
-gateway is connected to a relay, "Not reachable from other networks" when it isn't
+gateway is connected to its main relay or the spare, "Reachable through the old relay" when
+only to one kept for the phones that know no other, "Not reachable from other networks" when it isn't
 to any (a phone on the same network may still connect directly to the addresses in
 its code), with the relays' names below and which of them can't be reached.
 
@@ -347,7 +360,7 @@ that can't be read costs that row, not the list.
 | Mac | `error` | `message`, optional `code` | A refusal, which closes the connection after it, with its `code` (PH17); or, to a phone that sends no `n`, typing that didn't arrive. |
 | Mac | `push_heard` | | PN1: the Mac kept the phone's `push`. A Mac from before PN1 never answers, and the phone says to update it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
-| Mac | `relay` | `url`, optional `spare` | PH8, PH23: the Mac's relays, after `welcome` and on a change, to a phone that dials others. It dials these from now on, and answers `relay_heard`. |
+| Mac | `relay` | `url`, optional `spare` | PH8, PH23: the Mac's relays, after `welcome` and on a change, to a phone that dials others, once the Mac reached the main one. It dials these from now on, and answers `relay_heard`. |
 | Mac | `bye` | `reason` | PH12: the Mac is going away, `sleep` (it's about to sleep) or `quit` (Noon is closing; the connection ends after it). The phone keeps the reason and its time, and shows them once it can't reach the Mac. An unknown reason is ignored. |
 | Mac | `back` | | PH12: the Mac woke with this connection still up; the phone forgets the `bye` before it. |
 
