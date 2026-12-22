@@ -205,6 +205,8 @@ final class PhoneNotifications {
         // One card: a new one, started by the Mac after the old one's eight hours, takes its place.
         let id = activity.id
         cardID = id; cardToken = nil
+        // The swipe was about an earlier one.
+        if swipedAway { swipedAway = false }
         since = [id: since[id] ?? Int(Date().timeIntervalSince1970)]
         for other in Activity<NoonActivityAttributes>.activities where other.id != id {
             Task { await other.end(nil, dismissalPolicy: .immediate) }
