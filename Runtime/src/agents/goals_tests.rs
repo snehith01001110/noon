@@ -133,7 +133,7 @@ fn status_tells_every_goal_it_has_room_for() {
         behind: None,
     };
     let shared = no_shared();
-    let status = |goals: &[usize], full| text::status(&own, &others(goals), &shared, full, 0);
+    let status = |goals: &[usize], full| text::status(&own, &others(goals), &shared, &[], full, 0);
     let few = status(&[120, 120, 120], false);
     assert_eq!(few.matches(", asked “").count(), 3, "{few}");
     assert!(!few.contains("didn't fit"), "{few}");
@@ -145,4 +145,57 @@ fn status_tells_every_goal_it_has_room_for() {
     let left = format!("What {} more were asked didn't fit; ask with", 9 - told);
     assert!(many.contains(&left), "{many}");
     assert_eq!(status(&[120; 9], true).matches(", asked “").count(), 9);
+}
+
+/// Review: a goal takes no other line's room, whatever the lines' lengths.
+#[test]
+fn status_loses_nothing_to_a_goal() {
+    let own = super::facts::Own {
+        files: Default::default(),
+        systems: vec![],
+        as_of: 0,
+        behind: None,
+    };
+    let mut shared = no_shared();
+    shared.merge_order = Some(super::facts::MergePlace {
+        first: true,
+        position: 1,
+        of: 2,
+        conflicts_with: vec![],
+    });
+    let merged = ["Merged into main since your copy was made: “Task z”.".to_owned()];
+    let status = |goals: &[usize]| text::status(&own, &others(goals), &shared, &merged, false, 0);
+    for tasks in 5..9 {
+        let plain = status(&vec![0; tasks]);
+        assert!(plain.contains("Merge order") && plain.contains("“Task z”"));
+        for extra in 1..=120 {
+            let mut goals = vec![100; tasks];
+            goals[0] = extra;
+            let text = status(&goals);
+            assert!(text.chars().count() <= 1_200, "{text}");
+            assert!(!text.contains("more; ask"), "{text}");
+            for kept in ["Merge order", "“Task z”", "- “Task 4”"] {
+                assert!(text.contains(kept), "{kept}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_task_renamed_to_what_another_was_asked_keeps_its_own_old_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store) = small(dir.path(), &[("a.ts", "s", &[])], &[]);
+    let mut record = db.sessions().unwrap();
+    let mut record = record.remove(record.iter().position(|s| s.id == "a").unwrap());
+    record.user_title = Some("Fix the login".into());
+    db.save_session(&record).unwrap();
+    let facts = Facts::open(dir.path(), "p", "me").unwrap();
+    let heard = [("a".to_owned(), "“Login page”".to_owned())].into();
+    let told = "“auth” (Codex), asked “Fix the login”: x. “Fix the login” (Codex): y.";
+    let said = facts.with_earlier(told.into(), 600, &heard, &mut Default::default());
+    assert!(
+        said.ends_with("“Fix the login” (earlier “Login page”) (Codex): y.")
+            && said.contains("login”: x"),
+        "{said}"
+    );
 }

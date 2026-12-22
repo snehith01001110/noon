@@ -1028,7 +1028,8 @@ and what it says when a map is partial.
   changed, or runs a script that names one, a one-line note saying who and when, and whether a merge is
   predicted to conflict there. Agents never message each other. Each note shows in the task's activity.
   Don't put a password or key on the first line of a task's instructions: up to 120
-  characters of that line reach the project's other agents, and their providers.
+  characters of that line reach the project's other agents (those of its "Also works
+  in" projects too), and their providers.
   Agents can also ask Noon (three read-only tools: who works where, one
   file's story and what others changed in it, where a name lives). To start tasks without those tools,
   turn off Noon → Settings… → General → "Let agents see other tasks"; the

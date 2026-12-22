@@ -61,7 +61,9 @@ impl Facts {
             .map(|s| (key_of(s), self.task_ref(s).name))
             .collect();
         for (task, name) in &names {
-            let Some(at) = text.find(name.as_str()) else {
+            // (Another task may have been asked, word for word, what this one is called.)
+            let mut named = text.match_indices(name.as_str()).map(|(at, _)| at);
+            let Some(at) = named.find(|at| !text[..*at].ends_with("asked ")) else {
                 continue;
             };
             let old = heard.get(*task).filter(|old| *old != name);

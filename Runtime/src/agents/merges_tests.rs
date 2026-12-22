@@ -533,7 +533,7 @@ fn a_clean_forecast_is_told_as_text_only() {
         as_of: 0,
         behind: None,
     };
-    let status = text::status(&own, &others, &shared, false, 0);
+    let status = text::status(&own, &others, &shared, &[], false, 0);
     assert!(
         status.contains("forecast into the branch: no text conflicts."),
         "{status}"

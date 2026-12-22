@@ -522,13 +522,14 @@ fn lines_within(lines: Vec<String>, footer: String, limit: usize, more: &str) ->
     let mut out: Vec<String> = Vec::new();
     let mut used = footer.chars().count();
     let total = lines.len();
+    let all = length(&lines, &footer) <= limit;
     for (index, line) in lines.into_iter().enumerate() {
         let size = line.chars().count() + 1;
         let tail = format!("and {} more; {more}.", total - index)
             .chars()
             .count()
             + 1;
-        if used + size + tail > limit && index + 1 < total || used + size > limit {
+        if !all && (used + size + tail > limit && index + 1 < total || used + size > limit) {
             out.push(format!("and {} more; {more}.", total - index));
             break;
         }
@@ -541,6 +542,11 @@ fn lines_within(lines: Vec<String>, footer: String, limit: usize, more: &str) ->
         .map(|line| one(line))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// What `lines` and the footer come to, joined.
+fn length(lines: &[String], footer: &str) -> usize {
+    lines.iter().map(|l| l.chars().count() + 1).sum::<usize>() + footer.chars().count()
 }
 
 fn counts(files: &super::facts::FileCounts) -> String {
@@ -563,12 +569,13 @@ fn counts(files: &super::facts::FileCounts) -> String {
 
 /// `noon_status`: this task's changes, the other tasks (each as the brief's
 /// line), what this task shares with them and their forecasts, its place in
-/// the merge order; `full` adds every shared path, delete/modify warnings and
+/// the merge order, then the merges its copy predates (`merged`) as they fit; `full` adds every shared path, delete/modify warnings and
 /// ended tasks.
 pub fn status(
     own: &Own,
     others: &super::facts::Others,
     shared: &super::facts::Shared,
+    merged: &[String],
     full: bool,
     now: i64,
 ) -> String {
@@ -578,8 +585,10 @@ pub fn status(
         (STATUS_CONCISE, "ask with detail: \"full\"")
     };
     // MG9: what as many tasks were asked as leaves every other line in.
+    let after: usize = merged.iter().map(|l| l.chars().count() + 2).sum();
     let told = |t: &&super::facts::OtherTask| (t.live || full) && t.goal.is_some();
     let goals = others.tasks.iter().filter(told).count();
+    let mut text = None;
     for n in (1..=goals).rev() {
         let (mut lines, footer) = status_with(own, others, shared, full, now, n);
         if n < goals {
@@ -588,13 +597,24 @@ pub fn status(
                 goals - n
             ));
         }
-        let size: usize = lines.iter().map(|l| l.chars().count() + 1).sum();
-        if size + footer.chars().count() <= limit {
-            return lines_within(lines, footer, limit, more);
+        if length(&lines, &footer) + after <= limit {
+            text = Some(lines_within(lines, footer, limit, more));
+            break;
         }
     }
-    let (lines, footer) = status_with(own, others, shared, full, now, 0);
-    lines_within(lines, footer, limit, more)
+    let mut text = text.unwrap_or_else(|| {
+        let (lines, footer) = status_with(own, others, shared, full, now, 0);
+        lines_within(lines, footer, limit, more)
+    });
+    for line in merged {
+        let line = one(line);
+        if text.chars().count() + 2 + line.chars().count() > limit {
+            break;
+        }
+        text.push_str("\n\n");
+        text.push_str(&line);
+    }
+    text
 }
 
 fn status_with(

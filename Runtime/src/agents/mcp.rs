@@ -378,21 +378,9 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             let own = facts.own()?;
             let others = facts.others()?;
             let shared = facts.shared()?;
-            let mut answer = text::status(&own, &others, &shared, full, now);
             // PA1: the merges this task's copy predates, each one line.
-            let limit = if full {
-                text::STATUS_FULL
-            } else {
-                text::STATUS_CONCISE
-            };
-            for line in text::merged_status(&facts.merges(&Default::default())?, now) {
-                let line = text::one(&line);
-                if answer.chars().count() + 2 + line.chars().count() > limit {
-                    break;
-                }
-                answer.push_str("\n\n");
-                answer.push_str(&line);
-            }
+            let merged = text::merged_status(&facts.merges(&Default::default())?, now);
+            let mut answer = text::status(&own, &others, &shared, &merged, full, now);
             // XP10: then each copy's project, briefly (its other tasks), naming
             // at most 8 tasks in all; past that, a count.
             let mut named = others
