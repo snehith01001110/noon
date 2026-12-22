@@ -42,10 +42,19 @@ runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 # Each step's duration, in the log and in build/verify-times.txt (the regression's profile).
 mkdir -p build
 run_times=$(mktemp "${TMPDIR:-/tmp}/atlas-verify-times.XXXXXX")
+# With ATLAS_VERIFY_KEEP_GOING=1 (GitHub's runs) a failed command doesn't stop the app
+# tier: every failure is named at the end, and the exit status is 1.
+failed_steps=()
 step() {
-  local start=${SECONDS}
-  "$@"
-  echo "verify: $(( SECONDS - start )) s  $*" | tee -a build/verify-times.txt "${run_times}" >&2
+  local start=${SECONDS} code=0
+  if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ] && [ "$(type -t "$1")" != function ]; then
+    "$@" || code=$?
+  else
+    "$@"
+  fi
+  if [ "${code}" != 0 ]; then failed_steps+=("$*"); fi
+  echo "verify: $(( SECONDS - start )) s  $([ "${code}" = 0 ] || echo "FAILED (exit ${code}) ")$*" |
+    tee -a build/verify-times.txt "${run_times}" >&2
 }
 echo "verify ${tier} at $(git rev-parse --short HEAD 2>/dev/null) $(date '+%Y-%m-%d %H:%M:%S')" >> build/verify-times.txt
 # A `full` run that passes on a clean checkout is recorded by its tree, with the tools it
@@ -217,6 +226,11 @@ if runs app; then
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_file_search_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_terminal_panel_model.sh
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Terminal
+fi
+
+if [ ${#failed_steps[@]} -gt 0 ]; then
+  printf 'verify: FAILED: %s\n' "${failed_steps[@]}" >&2
+  exit 1
 fi
 
 # Opt-in only: it runs real agents on the user's account.
