@@ -4,7 +4,7 @@ use anyhow::{bail, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, VecDeque},
     fs::{self, OpenOptions},
     io::Read,
     os::fd::AsRawFd,
@@ -28,6 +28,8 @@ const PACKET_LIMIT: usize = 8192;
 // 4 KiB receive buffer can lose a normal command's completion during a short
 // receiver scheduling pause. Reserve a bounded burst allowance per observer.
 const TRACE_RECEIVE_BUFFER: libc::c_int = 64 * 1024;
+/// Finished (or foreign) commands remembered, so a late event of one isn't read as
+/// a new command's; past it the oldest are forgotten (MG3).
 const COMPLETED_LIMIT: usize = 4096;
 // The final self-observation proves Git used this exact ordered environment list.
 // Earlier repository-redirection fields veto attribution; their values are never kept.
@@ -313,11 +315,54 @@ struct TraceReducer {
     binding: Binding,
     prefix: String,
     active: BTreeMap<String, CommandState>,
-    completed: BTreeSet<String>,
-    disabled: bool,
+    completed: Completed,
+    /// MG3: `TRACKING_LIMIT` commands are followed at once and one gap was recorded
+    /// for the ones that aren't, until there is room again.
+    crowded: bool,
+    /// MG3: when a dropped packet was last recorded, at most once a minute.
+    cut_at: Option<Instant>,
     /// OG3: which rewriting commands run, for the workspace watcher.
     writing: Arc<crate::git_writing::GitWriting>,
 }
+/// MG3: the commands done with, the newest `COMPLETED_LIMIT`.
+#[derive(Default)]
+struct Completed {
+    known: std::collections::HashSet<String>,
+    order: VecDeque<String>,
+}
+impl Completed {
+    fn contains(&self, sid: &str) -> bool {
+        self.known.contains(sid)
+    }
+    fn insert(&mut self, sid: String) {
+        if self.known.insert(sid.clone()) {
+            self.order.push_back(sid);
+        }
+        while self.order.len() > COMPLETED_LIMIT {
+            if let Some(old) = self.order.pop_front() {
+                self.known.remove(&old);
+            }
+        }
+    }
+}
+
+/// MG3: the session id of a packet cut at `PACKET_LIMIT`, which isn't whole JSON any
+/// more: Git writes `"event"` and `"sid"` first. `None` unless it is there whole.
+fn sid_of_cut(raw: &[u8]) -> Option<&str> {
+    let head = &raw[..raw.len().min(2048)];
+    let head = match std::str::from_utf8(head) {
+        Ok(head) => head,
+        Err(cut) => std::str::from_utf8(&head[..cut.valid_up_to()]).ok()?,
+    };
+    let rest = head.strip_prefix("{\"event\":\"")?;
+    let (event, rest) = rest.split_once('"')?;
+    if !event.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+        return None;
+    }
+    let (sid, _) = rest.strip_prefix(",\"sid\":\"")?.split_once('"')?;
+    Some(sid)
+}
+
 /// Reads one datagram already queued, without waiting.
 trait QueuedRecv {
     fn recv_from_queue(&self, buf: &mut [u8]) -> std::io::Result<usize>;
@@ -379,8 +424,8 @@ impl TraceReducer {
     /// are still active.
     fn reap(&mut self, dead: &[String]) -> Vec<Metadata> {
         let mut out = Vec::new();
-        for sid in dead.iter().cloned() {
-            let Some(state) = self.active.remove(&sid) else {
+        for sid in dead {
+            let Some(state) = self.active.remove(sid) else {
                 continue;
             };
             if state.started && state.repo == Some(true) && self.binding.check().is_ok() {
@@ -393,32 +438,54 @@ impl TraceReducer {
                     ));
                 }
             }
-            self.writing.ended(&sid);
-            self.completed.insert(sid);
+            self.done(sid);
         }
         out
     }
 
+    /// The command is followed no more, and a late event of it is nobody's.
+    fn done(&mut self, sid: &str) {
+        self.active.remove(sid);
+        self.writing.ended(sid);
+        self.completed.insert(sid.to_owned());
+        // Half free again, so a steady crowd records one gap, not one a command.
+        self.crowded &= self.active.len() > TRACKING_LIMIT / 2;
+    }
+
+    fn owns(&self, sid: &str) -> bool {
+        sid.starts_with(&self.prefix)
+            && sid.len() <= 1024
+            && sid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-.:/".contains(&b))
+    }
+
     fn accept(&mut self, raw: &[u8]) -> Vec<Metadata> {
-        if self.disabled {
-            return vec![];
-        }
         if raw.len() > PACKET_LIMIT {
-            // A discarded packet may contain a repository-redirection veto.
-            self.disabled = true;
-            self.active.clear();
-            self.writing.clear();
+            // A discarded packet may contain a repository-redirection veto: its
+            // command is dropped, or every one in progress when it isn't said whose
+            // it is. The next ones are followed (MG3).
+            let dropped: Vec<String> = match sid_of_cut(raw) {
+                Some(sid) if self.owns(sid) => vec![sid.to_owned()],
+                Some(_) => return vec![],
+                None => self.active.keys().cloned().collect(),
+            };
+            for sid in dropped {
+                self.done(&sid);
+            }
+            if self
+                .cut_at
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+            {
+                return vec![];
+            }
+            self.cut_at = Some(Instant::now());
             return vec![metadata("git_trace2", "observer_gap", "packet_limit", None)];
         }
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(raw) else {
             return vec![];
         };
-        let Some(sid) = v["sid"].as_str().filter(|s| {
-            s.starts_with(&self.prefix)
-                && s.len() <= 1024
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-.:/".contains(&b))
-        }) else {
+        let Some(sid) = v["sid"].as_str().filter(|s| self.owns(s)) else {
             return vec![];
         };
         let Some(event) = v["event"].as_str() else {
@@ -431,10 +498,12 @@ impl TraceReducer {
             if v["evt"].as_str() != Some("4") || self.active.contains_key(sid) {
                 return vec![];
             }
-            if self.active.len() >= TRACKING_LIMIT || self.completed.len() >= COMPLETED_LIMIT {
-                self.disabled = true;
-                self.active.clear();
-                self.writing.clear();
+            if self.active.len() >= TRACKING_LIMIT {
+                // MG3: this command isn't followed (its later events find nothing);
+                // those already followed are, and new ones once there is room.
+                if std::mem::replace(&mut self.crowded, true) {
+                    return vec![];
+                }
                 return vec![metadata(
                     "git_trace2",
                     "observer_gap",
@@ -502,6 +571,14 @@ impl TraceReducer {
             },
             _ => {}
         }
+        // MG3: another repository's command (a test suite's fixtures inherit the trace
+        // target) takes no room: it is never journaled, whatever it does next. One
+        // that started here and then names a second repository (a submodule) holds
+        // the watcher until it ends, as before.
+        if state.repo == Some(false) && !state.started {
+            self.done(sid);
+            return vec![];
+        }
         let mut out = Vec::new();
         if !state.started && state.repo == Some(true) && state.environment_verified {
             if let Some(command) = &state.command {
@@ -529,22 +606,7 @@ impl TraceReducer {
                     ));
                 }
             }
-            self.active.remove(sid);
-            self.writing.ended(sid);
-            self.completed.insert(sid.into());
-            // Several commands may have started below the lifetime bound. Apply
-            // it at completion too, before a concurrent batch can exceed it.
-            if self.completed.len() >= COMPLETED_LIMIT {
-                self.disabled = true;
-                self.active.clear();
-                self.writing.clear();
-                out.push(metadata(
-                    "git_trace2",
-                    "observer_gap",
-                    "tracking_limit",
-                    None,
-                ));
-            }
+            self.done(sid);
         }
         out
     }
@@ -649,8 +711,9 @@ impl Observer {
                     binding,
                     prefix,
                     active: BTreeMap::new(),
-                    completed: BTreeSet::new(),
-                    disabled: false,
+                    completed: Completed::default(),
+                    crowded: false,
+                    cut_at: None,
                     writing: reducer_writing,
                 };
                 let mut buf = [0; PACKET_LIMIT + 1];
@@ -670,7 +733,7 @@ impl Observer {
                         }
                         Err(_) => break,
                     };
-                    let events = if reaped.elapsed() >= REAP_EVERY && !reducer.disabled {
+                    let events = if reaped.elapsed() >= REAP_EVERY {
                         reaped = Instant::now();
                         // OG3 re-review: what a process sent is queued before its send
                         // returns, so once it is gone everything it sent is here. The

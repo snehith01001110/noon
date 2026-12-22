@@ -113,6 +113,30 @@ class WorkspaceWatchTests(unittest.TestCase):
         (workspace/'src/app.js').write_text('after the refused merge\n')
         self.wait_event(session, 'workspace_watch', 'edit', 'write', 'src/app.js', after=before)
 
+    def test_a_merge_after_thousands_of_fixture_commands_isnt_an_edit(self):
+        """MG3: a task that runs a test suite whose fixtures use Git inherits its trace
+        target to them. After 5,000 such commands its own merge is still followed from
+        start to finish, and what Git wrote is no edit."""
+        self.git('switch', '-q', '-c', 'wide')
+        for n in range(40):
+            (self.repo/f'src/wide{n}.js').write_text(f'wide {n}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'wide')
+        self.git('switch', '-q', 'main')
+        fixture = self.root/'fixture'
+        subprocess.run(['git', 'init', '-q', str(fixture)], check=True)
+        session = self.start_shell()
+        before = self.mark(session)
+        for _ in range(20):
+            self.command(session, f"seq 250 | xargs -P 8 -I N git -C '{fixture}' status >/dev/null")
+        self.command(session, 'git merge -q --ff-only wide')
+        self.wait_event(session, 'git_trace2', 'git_operation', 'merge:finished', after=before)
+        time.sleep(2)
+        records = [e for e in self.events(session) if e['seq'] > before]
+        self.assertEqual([e for e in records if e['source'] == 'workspace_watch' and e['kind'] in ('edit', 'observer_gap')], [])
+        self.assertEqual([e['value'] for e in records if e['kind'] == 'git_operation'],
+                         ['merge:started', 'merge:finished'])
+
     def test_saves_become_edits_and_repeated_saves_repeat(self):
         session = self.start_shell()
         workspace = Path(session['workspace'])
