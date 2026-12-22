@@ -3,12 +3,13 @@ import os
 
 /// PL1: what a starting task is waiting for, in the words its row and its terminal use.
 public enum TaskStartText {
-    /// `starting` is the snapshot's (`checkout`, `copies`, `agent`; absent from older
+    /// `starting` is the snapshot's (`room`, `checkout`, `copies`, `agent`; absent from older
     /// runtimes); `queued`, the task waits its turn for the project's lock (behind
     /// another task's checkout, a merge or a cleanup). Nil when nothing is known.
     public static func phrase(starting: String?, queued: Bool, provider: String) -> String? {
         if queued { return "Waiting for another task's workspace" }
         switch starting {
+        case "room": return "Freeing a merged workspace first"
         case "checkout": return "Checking out"
         case "copies": return "Preparing its other projects"
         case "setup": return "Setting up"

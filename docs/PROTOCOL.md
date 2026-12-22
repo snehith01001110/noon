@@ -1316,9 +1316,13 @@ check; a later Atlas recreates both.
 ### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
 
 `workspace.auto_free.get` replies `{days, finished_bytes, finished, can_free, kept:
-[{session_id, reason}], freed: [{session_id, title, project_id, bytes, at}]}`;
+[{session_id, reason}], freed: [{session_id, title, project_id, bytes, at, for_task?}],
+default_days, told}`;
 `days` is null until the user chooses, 0 for never, else 1, 3 or 7, set with
-`workspace.auto_free.set {days}`. `workspace.auto_free.unsaved {sessions}` names the
+`workspace.auto_free.set {days}`. While it is null (MG12b), `default_days` (3) holds from
+a day after `workspace.auto_free.told {}`, which the app sends once it has shown the user
+what Noon does (`told`; kept in `auto_free_told`); before that, nothing is freed. An app
+from before MG12b never sends it. `workspace.auto_free.unsaved {sessions}` names the
 tasks whose workspaces hold a file open and unsaved in the app (replacing the last
 list); the app sends it again on every new connection, and a runtime frees nothing
 until it has heard it once since starting. The app also re-applies the user's setting
@@ -1343,7 +1347,18 @@ count), with nothing omitted; and no process has its working folder or an open f
 in the workspace (`workspace_holders`; the system's indexers and scanners aside).
 Otherwise the commit refuses before any removal, and the workspace is kept with the
 reason. A journal left by an interrupted freeing excludes the workspace from later
-looks (CL8). Freed workspaces are listed for 30 days (`auto_freed`). Debug builds
+looks (CL8). Freed workspaces are listed for 30 days (`auto_freed`).
+
+At the worktree limit (MG12b, `server/auto_free/room.rs`), a task whose workspace can't be
+created waits, while `days` is null, `told` is true and the app has reported its unsaved
+files: its state stays `preparing`, its `starting` reads `room`, and `session.stop` ends
+the wait. The project's ended tasks are looked at one after another, those already found
+free to go first, then the oldest; the first that passes every rule but the days is freed
+through the same commit (`for_task` names the starting task) and the task's workspace is
+created again. One task is served at a time and each once, for at most 60 s from its turn.
+Otherwise (the user chose days or never, nothing may go, a task's copy of another project)
+the start fails as before, its error ending "Ready to be freed: “NAME”, …." when looks
+found such workspaces. Debug builds
 shorten the pace (`ATLAS_TEST_AUTO_FREE_START_MS`, `ATLAS_TEST_AUTO_FREE_EVERY_MS`)
 and move the clock (`ATLAS_TEST_NOW_OFFSET_MS`) for tests.
 

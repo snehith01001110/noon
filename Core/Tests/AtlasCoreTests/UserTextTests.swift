@@ -21,6 +21,9 @@ import Testing
 @Test func aWorkspaceLimitPointsToWorkspaceCleanup() {
     let current = AtlasIssue("Too many task workspaces. This project already has 20 worktrees, and Noon creates at most 20. Free finished task workspaces in Workspace Cleanup, then start the task again.")
     let older = AtlasIssue("atlas-runtime: rate limit exceeded: 20 worktrees, maximum is 20")
+    // MG12b: the ones that can go, by name.
+    let named = AtlasIssue(current.detail + " Ready to be freed: “Login page”, “Fix the build”.")
+    #expect(named.message.hasSuffix("then try again. Ready to be freed: “Login page”, “Fix the build”."))
     for issue in [current, older] {
         #expect(issue.needsWorkspaceCleanup)
         #expect(issue.message.contains("Workspace Cleanup") && !issue.message.contains("rate limit"))

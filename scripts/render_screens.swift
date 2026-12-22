@@ -427,6 +427,20 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
     .padding(10).frame(width: 320, height: 420, alignment: .topLeading).background(AtlasTheme.sidebar))
 }
 
+/// MG12b: the notice before anything is freed unasked; then a workspace freed for a start.
+@MainActor private func workspaceFeet(_ store: AtlasStore) -> AnyView {
+    func status(_ canFree: Int, _ freed: [AutoFreeStatus.Freed]) -> AutoFreeModel {
+        AutoFreeModel(statuses: ["": AutoFreeStatus(days: canFree > 0 ? nil : 3, finishedBytes: 12_400_000_000, finished: 5, canFree: canFree,
+                                                    kept: [], freed: freed, defaultDays: 3, told: false)])
+    }
+    let made = AutoFreeStatus.Freed(sessionID: "a", title: "Rate limits for the public API", projectID: "p", bytes: 5_600_000_000,
+                                    at: Int64(Date().timeIntervalSince1970 * 1000), forTask: "b")
+    return AnyView(VStack(spacing: 24) {
+        FinishedWorkspacesFoot(model: status(3, []))
+        FinishedWorkspacesFoot(model: status(0, [made]))
+    }.environmentObject(store).padding(.vertical, 12).frame(width: 320))
+}
+
 /// MG11: the status bar with this Mac and a host overloaded, and with neither.
 @MainActor private func statusBars(_ store: AtlasStore) -> AnyView {
     let busy = AgentActivityBoard()
@@ -608,6 +622,8 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                size: CGSize(width: 320, height: 420), prepare: { _ in }, view: messageRows),
         Screen(name: "status-load", summary: "The status bar: this Mac and a host overloaded, and neither",
                size: CGSize(width: 760, height: 120), prepare: { _ in }, view: statusBars),
+        Screen(name: "workspace-notice", summary: "The sidebar's foot: what Noon frees until you choose, and what made room for a task",
+               size: CGSize(width: 320, height: 330), prepare: { _ in }, view: workspaceFeet),
         // The user's request (November 20): Subtle, Bold and Loud, at the pulse's moment as above.
         Screen(name: "attention-levels", summary: "Agent attention: Subtle, Bold and Loud",
                size: CGSize(width: 1240, height: 760), prepare: { _ in

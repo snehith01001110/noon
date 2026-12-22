@@ -2,28 +2,40 @@ import AtlasCore
 import SwiftUI
 
 /// PL13: the navigator's foot: "12.4 GB in finished workspaces · 3 can be freed"
-/// (opens Workspace Cleanup), and once, the first time a workspace qualifies, what
-/// freeing by itself would do, with Turn On and Not Now.
+/// (opens Workspace Cleanup). MG12b: until the user chooses, what Noon does by itself,
+/// said before the first workspace can go; and which one made room for a new task.
 struct FinishedWorkspacesFoot: View {
     @EnvironmentObject private var store: AtlasStore
     @ObservedObject var model: AutoFreeModel
-    @AppStorage("noon.autoFree.notNow") private var notNow = false
+    @AppStorage("noon.autoFree.noticeRead") private var read = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-            if !model.chosen && model.canFree > 0 && !notNow {
+            if model.mustTell && !read {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-                    Text("Free merged workspaces automatically?").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
+                    Text(AutoFreeText.notice).font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(AutoFreeText.explanation).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
-                        Button("Not Now") { notNow = true }.controlSize(.small)
+                        Button("Never Free") { model.set(days: 0, connections: store.connections) }.controlSize(.small)
                         Spacer()
-                        Button("Turn On") { model.set(days: 3, connections: store.connections) }.controlSize(.small).buttonStyle(.atlasProminent)
+                        Button("OK") { model.noticeShown(store.connections); read = true }.controlSize(.small).buttonStyle(.atlasProminent)
                     }
                 }
                 .padding(AtlasTheme.Space.m)
                 .background(AtlasTheme.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+                // Shown means in front of the user, not drawn behind another app.
+                .onAppear { if NSApp?.isActive == true { model.noticeShown(store.connections) } }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    model.noticeShown(store.connections)
+                }
+            }
+            if let made = model.madeRoom().first {
+                Label(AutoFreeText.madeRoom(made.title, for: made.forTask.flatMap { store.taskRowContent($0)?.title }),
+                      systemImage: "checkmark.circle")
+                    .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if model.finishedBytes > 0 {
                 Button { store.showWorkspaceCleanup = true } label: {
@@ -45,12 +57,12 @@ struct AutoFreeSettingsSection: View {
 
     var body: some View {
         Section {
-            Picker("Free merged workspaces", selection: Binding(get: { model.days ?? 0 },
+            Picker("Free merged workspaces", selection: Binding(get: { model.daysNow },
                                                                set: { model.set(days: $0, connections: store.connections) })) {
                 ForEach([0, 1, 3, 7], id: \.self) { Text(AutoFreeText.days($0)).tag($0) }
             }
         } footer: {
-            Text("Only when the agent has stopped and nothing is uncommitted or unmerged. Freed workspaces are listed in Workspace Cleanup.")
+            Text("Only when the agent has stopped and nothing is uncommitted or unmerged. Freed workspaces are listed in Workspace Cleanup. Until you choose, starting a task at the limit of 20 workspaces frees the oldest at once.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

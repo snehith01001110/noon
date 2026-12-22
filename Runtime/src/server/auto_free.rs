@@ -9,6 +9,13 @@ use super::*;
 use crate::auto_free::{self, Freed, Seen};
 use std::collections::{HashMap, HashSet};
 
+mod room;
+
+/// MG12b: how long after merging a workspace is freed while the user hasn't chosen,
+/// and how long after they were told so the first one may go.
+const DEFAULT_DAYS: i64 = 3;
+const NOTICE: i64 = auto_free::DAY_MS;
+
 /// The scheduler's state on the control loop.
 pub(super) struct AutoFree {
     started: Instant,
@@ -23,6 +30,8 @@ pub(super) struct AutoFree {
     /// The workspace being looked at or freed, and the reconciliation key a freeing
     /// holds (a look alone holds none, so merges and repository operations go on).
     running: Option<(String, Option<u64>)>,
+    /// MG12b: the tasks waiting for a workspace to be freed at the worktree limit.
+    pub(super) rooms: room::Rooms,
 }
 impl Default for AutoFree {
     fn default() -> Self {
@@ -34,6 +43,7 @@ impl Default for AutoFree {
             unsaved: HashSet::new(),
             unsaved_reported: false,
             running: None,
+            rooms: Default::default(),
         }
     }
 }
@@ -89,7 +99,24 @@ impl Server {
             .and_then(|v| v.parse::<i64>().ok())
     }
 
-    /// `workspace.auto_free.get`, `.set {days}` and `.unsaved {sessions}`.
+    /// When the app first showed the user what Noon does while they haven't chosen.
+    fn auto_free_told(&self) -> Result<Option<i64>> {
+        Ok(metadata(&self.db, "auto_free_told")?.and_then(|v| v.parse::<i64>().ok()))
+    }
+
+    /// The days that hold now: the user's, else the default once they were told a day
+    /// ago. None: nothing is freed.
+    fn days_now(&self, now: i64) -> Result<Option<i64>> {
+        Ok(match self.auto_free_days() {
+            Some(days) => Some(days).filter(|d| *d > 0),
+            None => self
+                .auto_free_told()?
+                .filter(|told| now - told >= NOTICE)
+                .map(|_| DEFAULT_DAYS),
+        })
+    }
+
+    /// `workspace.auto_free.get`, `.set {days}`, `.told` and `.unsaved {sessions}`.
     pub(super) fn auto_free_request(&mut self, request: &Request) -> Result<Value> {
         match request.method.as_str() {
             "workspace.auto_free.set" => {
@@ -111,7 +138,14 @@ impl Server {
                     .collect();
                 self.auto_free.unsaved_reported = true;
             }
-            _ => {}
+            "workspace.auto_free.told" => {
+                if self.auto_free_told()?.is_none() {
+                    let now = auto_free::now().to_string();
+                    set_metadata(&self.db, "auto_free_told", &now)?;
+                }
+            }
+            "workspace.auto_free.get" => {}
+            _ => bail!("unknown method"),
         }
         let now = auto_free::now();
         let freed: Vec<Freed> = self
@@ -134,6 +168,8 @@ impl Server {
             .collect();
         Ok(json!({
             "days": self.auto_free_days(),
+            "default_days": DEFAULT_DAYS,
+            "told": self.auto_free_told()?.is_some(),
             "finished_bytes": seen.iter().filter_map(|(_, s)| s.bytes).sum::<u64>(),
             "finished": seen.len(),
             "can_free": seen.iter().filter(|(_, s)| s.can_free).count(),
@@ -148,8 +184,37 @@ impl Server {
             .unwrap_or_default())
     }
 
-    /// Called on every turn of the control loop; does something at most once a minute.
+    /// Something merges, cleans, writes or operates on a repository.
+    fn busy(&self) -> bool {
+        self.merging
+            || !self.reconciling.is_empty()
+            || !self.git_writes.is_empty()
+            || !self.file_writes.is_empty()
+            || self
+                .repository_operations
+                .values()
+                .any(|o| o.thread.is_some())
+    }
+
+    /// The ended tasks whose workspace is there and was never cleaned.
+    fn finished<'a>(&'a self, sessions: &'a [Session]) -> impl Iterator<Item = &'a Session> {
+        sessions.iter().filter(|s| {
+            matches!(
+                s.state.as_str(),
+                "stopped" | "exited" | "failed" | "interrupted"
+            ) && !s.archived
+                && s.base_commit.is_some()
+                && !self.runners.contains_key(&s.id)
+                && Path::new(&s.workspace).is_dir()
+                && crate::workspace_cleanup_journal::status(&self.db.0, &s.id)
+                    .is_ok_and(|c| c["kind"] == "not_requested")
+        })
+    }
+
+    /// Called on every turn of the control loop; looks at most once a minute, or for a
+    /// task waiting at the worktree limit.
     pub(super) fn auto_free_tick(&mut self) -> Result<()> {
+        self.room_tick()?;
         if self.auto_free.running.is_some()
             || self.auto_free.started.elapsed()
                 < millis("ATLAS_TEST_AUTO_FREE_START_MS", 5 * 60 * 1000)
@@ -165,45 +230,27 @@ impl Server {
         }
         // Never beside anything starting, merging, cleaning, writing or operating.
         let sessions = self.db.sessions()?;
-        if self.merging
-            || !self.reconciling.is_empty()
-            || !self.git_writes.is_empty()
-            || !self.file_writes.is_empty()
-            || self
-                .repository_operations
-                .values()
-                .any(|o| o.thread.is_some())
+        if self.busy()
             || sessions
                 .iter()
                 .any(|s| matches!(s.state.as_str(), "preparing" | "stopping"))
         {
             return Ok(());
         }
-        let days = self.auto_free_days().filter(|d| *d > 0);
+        let days = self.days_now(auto_free::now())?;
         // A workspace looked at lately waits (each look hashes its files), unless its
         // freeing may now be due.
         let relook = millis("ATLAS_TEST_AUTO_FREE_RELOOK_MS", 30 * 60 * 1000).as_millis() as i64;
         let now = auto_free::now();
-        let mut candidates: Vec<&Session> = sessions
-            .iter()
-            .filter(|s| {
-                self.auto_free
-                    .seen
-                    .get(&s.id)
-                    .is_none_or(|seen| now - seen.at >= relook || (days.is_some() && seen.can_free))
-            })
-            .filter(|s| {
-                matches!(
-                    s.state.as_str(),
-                    "stopped" | "exited" | "failed" | "interrupted"
-                ) && !s.archived
-                    && s.base_commit.is_some()
-                    && !self.runners.contains_key(&s.id)
-                    && Path::new(&s.workspace).is_dir()
-                    && crate::workspace_cleanup_journal::status(&self.db.0, &s.id)
-                        .is_ok_and(|c| c["kind"] == "not_requested")
-            })
-            .collect();
+        let mut candidates: Vec<Session> =
+            self.finished(&sessions)
+                .filter(|s| {
+                    self.auto_free.seen.get(&s.id).is_none_or(|seen| {
+                        now - seen.at >= relook || (days.is_some() && seen.can_free)
+                    })
+                })
+                .cloned()
+                .collect();
         self.auto_free.last_look = Some(Instant::now());
         if candidates.is_empty() {
             return Ok(());
@@ -211,6 +258,14 @@ impl Server {
         candidates.sort_by(|a, b| a.id.cmp(&b.id));
         let session = candidates[self.auto_free.cursor % candidates.len()].clone();
         self.auto_free.cursor = self.auto_free.cursor.wrapping_add(1);
+        self.look_into(session, false)
+    }
+
+    /// One look on a worker, which frees the workspace when it may go: its days have
+    /// passed, or (`for_room`) a task needs its place.
+    fn look_into(&mut self, session: Session, for_room: bool) -> Result<()> {
+        let now = auto_free::now();
+        let days = self.days_now(now)?;
         let Ok(files) = self.reconciliation_database.clone() else {
             return Ok(());
         };
@@ -233,8 +288,8 @@ impl Server {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
         };
-        let free = days
-            .is_some_and(|days| auto_free::old_enough(&session, merged_since, days, now))
+        let free = (for_room
+            || days.is_some_and(|days| auto_free::old_enough(&session, merged_since, days, now)))
             && self.auto_free.unsaved_reported
             && !self.auto_free.unsaved.contains(&session.id);
         // Only a freeing holds the workspace (as the user's own cleanup does).
@@ -304,7 +359,13 @@ impl Server {
                 &format!("{since} {head}"),
             )?;
         }
-        if let Some(freed) = looked.freed {
+        if let Some(mut freed) = looked.freed {
+            freed.for_task = self
+                .auto_free
+                .rooms
+                .serving(&freed.project_id)
+                .map(str::to_owned);
+            let for_room = freed.for_task.is_some();
             let now = auto_free::now();
             let mut list: Vec<Freed> = self
                 .freed_list()?
@@ -314,6 +375,9 @@ impl Server {
             list.push(freed);
             set_metadata(&self.db, "auto_freed", &serde_json::to_string(&list)?)?;
             self.auto_free.seen.remove(&id);
+            if for_room {
+                self.room_made()?;
+            }
         } else {
             self.auto_free.seen.insert(id, looked.seen);
         }
@@ -408,6 +472,16 @@ fn look(
             error: None,
         };
     }
+    #[cfg(debug_assertions)]
+    if std::env::var("ATLAS_TEST_AUTO_FREE_HOLD").is_ok_and(|id| id == session.id) {
+        // Tests change the workspace here, between its look and its freeing.
+        let hold = data.join("auto-free-hold");
+        let _ = std::fs::write(&hold, "");
+        let until = Instant::now() + Duration::from_secs(10);
+        while hold.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
     let text = |key: &str| preview[key].as_str().unwrap_or_default().to_owned();
     let request = crate::workspace_cleanup_journal::Request {
         version: 2,
@@ -464,6 +538,7 @@ fn look(
                 project_id: session.project_id.clone(),
                 bytes: seen.bytes,
                 at: auto_free::now(),
+                for_task: None,
             };
             Looked {
                 session,

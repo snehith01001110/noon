@@ -332,9 +332,7 @@ impl Server {
             "snapshot" => self.host_snapshot(),
             "starts.recent" => Ok(self.start_times.recent()),
             m if m.starts_with("session.after.") => self.after_request(request),
-            "workspace.auto_free.get"
-            | "workspace.auto_free.set"
-            | "workspace.auto_free.unsaved" => self.auto_free_request(request),
+            m if m.starts_with("workspace.auto_free.") => self.auto_free_request(request),
             // PL7: the user's own name for a task; empty clears it.
             "session.rename" => {
                 let id = field(&request.params, "id")?;
@@ -696,7 +694,7 @@ impl Server {
                 let id = field(&request.params, "id")?;
                 self.refuse_copy(id)?;
                 if request.method == "session.stop"
-                    && self.cancel_copies(
+                    && self.cancel_waiting(
                         id,
                         "Workspace preparation cancelled; any checkout it made is kept.",
                     )?
@@ -2528,6 +2526,7 @@ impl Server {
         for job in self.inspections.values() {
             job.cancel();
         }
+        self.interrupt_waiting()?;
         self.interrupt_copies()?;
         // TP3's review: each `stopping` record follows the hook records before it.
         self.write_journal();
@@ -2977,13 +2976,10 @@ pub fn run() -> Result<()> {
                             server.preparation_failed(&id, format!("{error:#}"))?;
                         }
                     } else {
-                        server.preparation_failed(
-                            &id,
-                            diagnostic
-                                .err()
-                                .map(|e| format!("{e:#}"))
-                                .unwrap_or_else(|| format!("workspace creation failed: {status}")),
-                        )?;
+                        let error = diagnostic.err().map(|e| format!("{e:#}"));
+                        let error =
+                            error.unwrap_or_else(|| format!("workspace creation failed: {status}"));
+                        server.not_created(&id, identity, error)?;
                     }
                 }
             }

@@ -16,8 +16,8 @@ branch); its changes reach your project's branch only when you merge them.
    edited. A row under **Needs you** is waiting for an answer in its terminal.
 4. **Review and merge:** when a task finishes, open its **Changes**, then
    **Commit and Merge…**. Nothing reaches your branch before that.
-5. **Free the space:** merged workspaces go in Workspace Cleanup, or by
-   themselves once you turn that on.
+5. **Free the space:** merged workspaces go by themselves after 3 days (Settings →
+   Workspaces changes that), or at once in Workspace Cleanup.
 
 A workspace isn't a sandbox: an agent can reach any files your permission
 settings allow, so review its approval requests.
@@ -828,8 +828,9 @@ copy its ID or message.
 
 ## Cleaning up workspaces
 
-**Freed by themselves:** with Settings → Workspaces → "Free merged workspaces"
-on (after 1, 3 or 7 days; Never is the other choice), Noon frees a workspace
+**Freed by themselves:** Settings → Workspaces → "Free merged workspaces" says after
+how many days (1, 3, 7 or Never). Until you choose it is 3, and Noon tells you so in the
+sidebar at least a day before the first one goes. Then Noon frees a workspace
 whose work is merged into your branch without you opening Workspace Cleanup,
 but only when all of these hold: its agent has ended and the merge is that many
 days old, counted again from the start when the task gets new commits or its agent
@@ -842,9 +843,14 @@ build output (`node_modules`, `.venv`, `build` beside a `package.json` and so
 on), `.DS_Store` and Claude's `.claude/settings.local.json`; and no file of it
 is open and unsaved in Noon. Any other ignored file keeps it, and Cleanup says
 which. An editor outside Noon that holds unsaved text without keeping the file open
-can't be seen: save in your editor before the days pass, or keep the setting on
-Never. The first time a workspace qualifies, Noon asks with **Turn On** and **Not
-Now**. The foot of the sidebar shows "12.4 GB in finished workspaces · 3 can be
+can't be seen: save in your editor before the days pass, or choose Never.
+
+**At the limit:** a project can have 20 worktrees. Until you choose a number of days or
+Never, a task you start at the limit first frees the oldest workspace that passes all of
+the above but the days, and the sidebar says which. If you chose, or none can go, the
+task doesn't start, and its error names the ones ready to be freed.
+
+The foot of the sidebar shows "12.4 GB in finished workspaces · 3 can be
 freed" and opens Cleanup, which lists what was freed by itself for 30 days.
 Noon frees at most one workspace a minute, never while anything starts,
 merges or cleans, and never in its first five minutes. A freeing that was

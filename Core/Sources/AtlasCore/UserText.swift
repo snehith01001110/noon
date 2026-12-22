@@ -39,7 +39,10 @@ public struct AtlasIssue: Sendable {
             return "Instructions can be up to 32 KB. Shorten them, or put the details in a file and refer to it."
         }
         if needsWorkspaceCleanup {
+            // MG12b: the runtime names those that can go.
+            let ready = detail.range(of: " Ready to be freed: ").map { String(detail[$0.upperBound...]) }
             return "This project has too many workspaces. Free finished ones in Workspace Cleanup, then try again."
+                + (ready.map { " Ready to be freed: \($0)" } ?? "")
         }
         // The Git reader's deadline: changes, diffs, merge checks, cleanup and the map.
         if detail.contains("Git inspection timed out") {

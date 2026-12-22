@@ -119,6 +119,7 @@ impl Server {
             .keys()
             .filter(|id| self.copies.task_of(id).is_none())
             .count()
+            + self.auto_free.rooms.waiting()
     }
 
     /// A worker finished a workspace: a copy's is proven and saved and the next
