@@ -106,9 +106,49 @@ import XCTest
         link.look(network: true, at: now)
         link.look(network: true, at: now + .seconds(61))
         try await waitUntil("online with a new one") { link.relayReached == true }
-        let told = try String(contentsOf: folder.appendingPathComponent("log"), encoding: .utf8).split(separator: "\n")
+        let told = try String(contentsOf: folder.appendingPathComponent("log"), encoding: .utf8)
+            .split(separator: "\n").filter { $0.contains("allow") }
         XCTAssertEqual(told.count, 2, "each was told which phones to let in")
         XCTAssertEqual(told.first, told.last)
+        link.stop()
+    }
+
+    /// One that says it's online and then hangs is started again; one that answers isn't.
+    func testAGatewayThatStopsAnsweringIsStartedAgain() async throws {
+        let stub = folder.appendingPathComponent("gateway")
+        try """
+        #!/bin/sh
+        dir="\(folder.path)"
+        echo run >> "$dir/runs"
+        echo '{"type":"ready","id":"gw","relay":"https://relay.example/","addrs":[],"online":true}'
+        while IFS= read -r line; do
+          [ -f "$dir/hung" ] && continue
+          case "$line" in *'"status"'*) echo status >> "$dir/answers"; echo '{"type":"alive"}';; esac
+        done
+        """.write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: Date(), confirmed: true, endpoint: String(repeating: "a", count: 64))
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: stub),
+                                       book: PhoneLinkBook(phones: [phone], relay: "https://relay.example/"))
+        func lines(_ name: String) -> Int {
+            (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8))?.split(separator: "\n").count ?? 0
+        }
+        link.start()
+        try await waitUntil("online") { link.relayReached == true }
+        let start = ContinuousClock.now
+        for turn in 0..<12 {
+            link.look(network: true, at: start + .seconds(turn * 10))
+            try await waitUntil("its answer") { !link.waitsForAnAnswer }
+        }
+        XCTAssertEqual(lines("answers"), 12)
+        XCTAssertEqual(lines("runs"), 1)
+        try Data().write(to: folder.appendingPathComponent("hung"))
+        // Asked at 120 s, found silent at 130, and a minute more.
+        for turn in 12..<19 { link.look(network: true, at: start + .seconds(turn * 10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(lines("runs"), 1)
+        link.look(network: true, at: start + .seconds(190))
+        try await waitUntil("a new one") { lines("runs") == 2 }
         link.stop()
     }
 

@@ -12,11 +12,16 @@
 pub mod ffi;
 pub mod gateway;
 
-use std::{fmt, net::SocketAddr, str::FromStr, time::Duration};
+use std::{
+    fmt,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+    str::FromStr,
+    time::Duration,
+};
 
 use anyhow::{anyhow, Context, Result};
 use iroh::{
-    endpoint::{presets, Connection, ConnectionError, RecvStream, SendStream},
+    endpoint::{presets, BindOpts, Builder, Connection, ConnectionError, RecvStream, SendStream},
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
     TransportAddr,
 };
@@ -146,6 +151,34 @@ impl LinkConfig {
 /// takes incoming connections for [`ALPN`] (the Mac); without, it only dials
 /// (the phone).
 pub async fn bind(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result<Endpoint> {
+    if accept && !config.relay_only {
+        // PH21: the same port each time, so the addresses a phone has from its
+        // pairing code stay right when the Mac's end starts again.
+        let port = own_port(&SecretKey::from_bytes(&secret).public());
+        let kept = builder(secret, config, accept)?
+            .bind_addr((Ipv4Addr::UNSPECIFIED, port))?
+            .bind_addr_with_opts(
+                (Ipv6Addr::UNSPECIFIED, port),
+                BindOpts::default().set_is_required(false),
+            )?;
+        if let Ok(endpoint) = kept.bind().await {
+            return Ok(endpoint);
+        }
+        // Someone has it: any other.
+    }
+    builder(secret, config, accept)?
+        .bind()
+        .await
+        .context("couldn't start the network endpoint")
+}
+
+/// The port this key's endpoint listens on, unless it's taken: one of macOS's
+/// dynamic ones.
+pub fn own_port(id: &EndpointId) -> u16 {
+    49152 + u16::from_be_bytes([id.as_bytes()[0], id.as_bytes()[1]]) % 16384
+}
+
+fn builder(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result<Builder> {
     let mut builder =
         Endpoint::builder(presets::Minimal).secret_key(SecretKey::from_bytes(&secret));
     builder = match &config.relay {
@@ -165,17 +198,13 @@ pub async fn bind(secret: [u8; 32], config: &LinkConfig, accept: bool) -> Result
             .map(|der| rustls_pki_types::CertificateDer::from(der.clone()));
         builder = builder.ca_tls_config(CaTlsConfig::custom_roots(roots));
     }
-    builder = if accept {
+    Ok(if accept {
         builder
             .alpns(vec![ALPN.to_vec()])
             .transport_config(mac_transport())
     } else {
         builder.transport_config(phone_transport())
-    };
-    builder
-        .bind()
-        .await
-        .context("couldn't start the network endpoint")
+    })
 }
 
 /// What a phone may hold on the Mac (PH7's review): one stream, the

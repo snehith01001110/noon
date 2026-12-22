@@ -179,6 +179,8 @@ enum Command {
     CancelPairing {
         phone: String,
     },
+    /// PH21: answered at once with `alive`, so the app knows this one still works.
+    Status,
 }
 
 /// To the app.
@@ -198,6 +200,7 @@ enum Event {
     Error {
         message: String,
     },
+    Alive,
 }
 
 /// A phone's first line, when it's pairing.
@@ -457,7 +460,7 @@ pub async fn run(options: Options) -> Result<()> {
         }
         match serde_json::from_str::<Command>(&line) {
             Ok(command) => {
-                if let Err(e) = apply(command, &state) {
+                if let Err(e) = apply(command, &state, &events) {
                     let _ = events.send(Event::Error {
                         message: format!("{e:#}"),
                     });
@@ -487,9 +490,16 @@ pub async fn run(options: Options) -> Result<()> {
     Ok(())
 }
 
-fn apply(command: Command, state: &Mutex<State>) -> Result<()> {
+fn apply(
+    command: Command,
+    state: &Mutex<State>,
+    events: &mpsc::UnboundedSender<Event>,
+) -> Result<()> {
     let mut state = state.lock().unwrap();
     match command {
+        Command::Status => {
+            let _ = events.send(Event::Alive);
+        }
         Command::Allow { phones } => {
             let mut allow = HashMap::new();
             for (endpoint, phone) in phones {

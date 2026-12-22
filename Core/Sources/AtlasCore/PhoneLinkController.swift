@@ -64,6 +64,8 @@ public final class PhoneLinkController: ObservableObject {
     public let configuration: Configuration
     private var gateway: PhoneGateway?
     private var watch = GatewayWatch()
+    /// The gateway was asked whether it still works, and hasn't answered.
+    private var asked = false
     private var ready: PhoneGateway.Ready?
     private var readyWaiters: [CheckedContinuation<PhoneGateway.Ready?, Never>] = []
     private var pairingTask: Task<Void, Never>?
@@ -129,20 +131,24 @@ public final class PhoneLinkController: ObservableObject {
         resumeReadyWaiters(nil)
     }
 
-    /// PH21: called every few seconds; starts the gateway again when it's stuck away from
-    /// its relay (`GatewayWatch`). `network`: the Mac has one.
+    /// PH21: called every 10 s; starts the gateway again when it's stuck: away from its
+    /// relay, or not answering since the last look (`GatewayWatch`). Not under a connected
+    /// phone, nor while a code is on screen. `network`: the Mac has one.
     public func look(network: Bool, at now: ContinuousClock.Instant = .now) {
         guard let gateway else { return }
-        guard watch.shouldRestart(reached: relayReached == true, network: network,
-                                  inUse: !connectedPhones().isEmpty, at: now) else { return }
-        gateway.restart()
+        let works = relayReached == true && !asked
+        asked = true
+        gateway.ask()
+        let inUse = !connectedPhones().isEmpty || pairing != nil || preparing
+        if watch.shouldRestart(reached: works, network: network, inUse: inUse, at: now) { gateway.restart() }
     }
 
     /// The Mac woke up.
     public func woke(at now: ContinuousClock.Instant = .now) { watch.wokeUp(at: now) }
 
-    /// Tests: whether the gateway is running.
+    /// Tests: whether the gateway is running, and whether it owes an answer.
     public var gatewayRunning: Bool { gateway != nil }
+    var waitsForAnAnswer: Bool { asked }
 
     // MARK: Pairing
 
@@ -329,6 +335,7 @@ public final class PhoneLinkController: ObservableObject {
             gateway.setAllowed(book.allowed)
             self.gateway = gateway
             ready = nil; relayReached = nil; gatewayError = nil
+            asked = false; watch.startedNew()
             gateway.start()
         } else if !wanted, let gateway {
             gateway.stop()
@@ -363,8 +370,10 @@ public final class PhoneLinkController: ObservableObject {
             gatewayError = (words, .now)
             // Not started, or on its way out; one that runs only refused a command.
             if ready == nil { gatewayProblem = words }
+        case .alive where source === gateway:
+            asked = false
         case let .exited(status, restarting) where source === gateway:
-            ready = nil; relayReached = nil
+            ready = nil; relayReached = nil; asked = false
             if restarting, status != 0 {
                 let said = gatewayError.flatMap { $0.at.duration(to: .now) < .seconds(5) ? $0.words : nil }
                 gatewayProblem = said ?? "its helper stopped unexpectedly (\(status))."

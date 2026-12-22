@@ -41,17 +41,20 @@ import ServiceManagement
     public func stop() { serve([]) }
 }
 
-/// When to start the gateway again because it can't get back to its relay by itself
-/// though the Mac has a network: after a minute, or 20 s within a minute of waking. While
+/// When to start the gateway again because it doesn't work by itself (away from its relay,
+/// or not answering) though the Mac has a network: after a minute, or 20 s within a minute of waking. While
 /// that doesn't help (the relay itself is down), each wait is twice the last, to 15 min.
 struct GatewayWatch {
     private var since: ContinuousClock.Instant?
     private var woke: ContinuousClock.Instant?
     private var tries = 0
 
+    /// The gateway was started for another reason (another relay).
+    mutating func startedNew() { since = nil }
+
     mutating func wokeUp(at now: ContinuousClock.Instant) { woke = now; since = nil; tries = 0 }
 
-    /// `inUse`: a phone is connected, which a new gateway would cut off.
+    /// `inUse`: a phone is connected or pairing, which a new gateway would cut off.
     mutating func shouldRestart(reached: Bool, network: Bool, inUse: Bool, at now: ContinuousClock.Instant) -> Bool {
         if reached { tries = 0 }
         guard !reached, network, !inUse else { since = nil; return false }

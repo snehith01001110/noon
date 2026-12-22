@@ -83,7 +83,9 @@ phase (`scripts/build-phone-gateway.sh`), and run by Core's `PhoneGateway`.
   repeated, and its phone joins the allowed list. A stop followed by a start
   waits for the old gateway to exit. Pairings expire on a clock that keeps
   counting while the Mac sleeps. A gateway that exits with an error passes
-  its stderr's last line to the app.
+  its stderr's last line to the app. It listens on the same UDP port each time (one
+  its key names, `own_port`; another if that's taken), so the addresses in a phone's
+  pairing code stay right when it starts again (PH21).
 
 From the app, one JSON object a line on its standard input:
 
@@ -92,6 +94,7 @@ From the app, one JSON object a line on its standard input:
 | `allow` | `phones`: endpoint ID → phone ID | The phones let in. Until the first one, a phone is told Noon isn't ready, never that it isn't paired (PH18). It replaces the list, and closes the connections of a phone left out. |
 | `pairing` | `phone`, `secret` (32 bytes, base64), `expires_ms` | The endpoint that first presents `secret` becomes `phone`. It's spent on use and never lasts over 15 minutes. |
 | `cancel_pairing` | `phone` | |
+| `status` | | Answered with `alive` (PH21). |
 
 To the app, on its standard output:
 
@@ -100,6 +103,7 @@ To the app, on its standard output:
 | `ready` | `id`, `relay`, `addrs`, `online` | Bound, and again whenever `online` or `addrs` change. `relay` is the one it was given; `online` says whether it's connected to it (the first `ready` waits up to 15 s for that). |
 | `paired` | `phone`, `endpoint` | A phone presented an open pairing's secret. |
 | `error` | `message` | A command it refused. Nothing changed. |
+| `alive` | | It still works (PH21). |
 
 A phone ID is 1–32 lowercase letters and digits: it names
 `<data>/phone-<id>.sock`. macOS takes at most 103 bytes of socket path, which
@@ -242,8 +246,9 @@ every 10 s while a phone is paired):
   folder, is made again; Settings says what's wrong meanwhile;
 - a gateway away from its relay for a minute while the Mac has a network, or for
   20 s in the minute after waking, is started again (`PhoneGateway.restart`), told the
-  same phones and pairings. If that doesn't help (the relay itself is down), each
-  wait is twice the last, to 15 minutes. Never under a connected phone;
+  same phones and pairings; so is one that no longer answers `status`. If that doesn't
+  help (the relay itself is down), each wait is twice the last, to 15 minutes. Never
+  under a connected phone, nor while a pairing code is on screen;
 - while a phone is connected or waits for notifications, macOS is asked not to slow
   Noon down with its windows out of sight (App Nap), on battery too
   (`userInitiatedAllowingIdleSystemSleep`: the Mac sleeps as it would).
@@ -563,7 +568,7 @@ Or open the project in Xcode, choose your iPhone, and Run.
 - `swift test --package-path Terminal --filter TerminalPhoneSizeTests`: the
   size on the Mac's side.
 - `PhoneUpkeepTests`, `OpenAtLoginTests` (Core, PH21; stand-ins for the gateway and
-  macOS's login items): a socket made again, when a stuck gateway is started again,
+  macOS's login items): a socket made again, when a stuck or silent gateway is started again,
   the login item's states.
 - `TerminalSessionTests` (NoonPhoneKit, PH22; stand-ins for the emulator and the
   Mac): when the Terminal screen opens, whose size it shows, what is sent.

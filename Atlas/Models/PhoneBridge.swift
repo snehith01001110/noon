@@ -252,8 +252,7 @@ final class PhoneBridge: ObservableObject {
             if ticks % 10 == 0 { relay.ping() }
         }
         lookForNotifications()
-        let listening = !connectedPhones.isEmpty || push?.isWanted == true
-        if keepAwake.phoneListening != listening { keepAwake.phoneListening = listening }
+        updateListening()
         // Plugged in or unplugged since the last look.
         if ticks % 10 == 0 {
             // PH21: a socket that failed or is gone, a gateway stuck away from its relay.
@@ -266,6 +265,12 @@ final class PhoneBridge: ObservableObject {
                 objectWillChange.send()
             }
         }
+    }
+
+    /// PH21: at once when a phone connects: macOS slows the tick of an app nobody uses.
+    private func updateListening() {
+        let listening = !connectedPhones.isEmpty || push?.isWanted == true
+        if keepAwake.phoneListening != listening { keepAwake.phoneListening = listening }
     }
 
     /// PN1: what the phones that asked are told while their app is closed.
@@ -320,6 +325,7 @@ extension PhoneBridge: PhoneRelayHost {
         }
         link?.seen(id: phoneID, device: device)
         connectedPhones = Set(relays.values.map(\.phoneID))
+        updateListening()
     }
 
     func phoneHeardRelay(phoneID: String, url: String) { link?.phoneHeardRelay(phone: phoneID, url: url) }

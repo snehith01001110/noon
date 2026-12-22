@@ -23,7 +23,10 @@ public final class PhoneGateway: @unchecked Sendable {
         /// The phone that presented an open pairing's secret, by its endpoint ID.
         case paired(phone: String, endpoint: String)
         case error(String)
-        /// It exited; `restarting` says whether it will be started again.
+        /// PH21: its answer to `ask()`.
+        case alive
+        /// It exited; `restarting` says whether it will be started again. One ended by
+        /// Noon exits with 0, however it went.
         case exited(status: Int32, restarting: Bool)
     }
 
@@ -94,6 +97,9 @@ public final class PhoneGateway: @unchecked Sendable {
     public func restart() {
         queue.async { [self] in if wanted { end() } }
     }
+
+    /// PH21: one that works answers with `alive`.
+    public func ask() { queue.async { [self] in send(["type": "status"]) } }
 
     private func end() {
         guard let process, !stopping else { return }
@@ -277,7 +283,7 @@ public final class PhoneGateway: @unchecked Sendable {
         try? input?.close(); input = nil
         let wasStopping = stopping
         stopping = false
-        let status = ended.terminationStatus
+        let status = wasStopping ? 0 : ended.terminationStatus
         if status != 0, let why = String(data: output.stderr, encoding: .utf8)?
             .split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
             onEvent(.error(String(why)))
@@ -353,6 +359,8 @@ public final class PhoneGateway: @unchecked Sendable {
             return .paired(phone: phone, endpoint: endpoint)
         case "error":
             return .error(object["message"] as? String ?? "")
+        case "alive":
+            return .alive
         default:
             return nil
         }
