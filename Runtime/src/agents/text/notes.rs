@@ -23,11 +23,14 @@ const NOTE_PATH: usize = 80;
 /// PA1: the note on reading or editing a file a merge changed after this
 /// task's copy was made, once per file per merge.
 pub fn merge_note(merged: &Merged, path: &str, now: i64) -> String {
+    let by = match &merged.task {
+        Some(task) => format!("{}, merged", task.name),
+        None => "new commits,".to_owned(),
+    };
     let text = format!(
-        "Noon: {} changed this file after your copy was made ({}, merged {}); your copy has the old version. \
+        "Noon: {} changed this file after your copy was made ({by} {}); your copy has the old version. \
          git diff HEAD...{} -- {path} shows it. It is final: don't redo or undo it.",
         merged.branch,
-        merged.task.name,
         ago(now, merged.at),
         merged.branch
     );

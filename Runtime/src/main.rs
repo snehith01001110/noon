@@ -34,6 +34,7 @@ use atlas_syntax::{
 mod architecture;
 mod auto_free;
 mod background;
+mod branch_moves;
 mod branch_status;
 mod busy;
 mod capabilities;

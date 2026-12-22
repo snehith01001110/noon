@@ -654,7 +654,21 @@ when a row is written), automatic freeing's days (its exception for a task
 with no commits stays Noon's own merges). A move that doesn't contain the
 commit seen (a reset), or whose commit seen no longer exists, the user's
 own commits, a task that only caught up with the branch, and squash or
-rebase landings record nothing. The same rows are what an older runtime reads.
+rebase landings record no such row. The same rows are what an older runtime reads.
+
+**Commits no task landed (MG7).** The same look keeps, in the table
+`branch_moves`, a move that brought commits of no landing: `request_id`
+(`moved:<before>:<after>`), `project_id`, `target_ref`, `expected_target`,
+`result_commit`, `updated_at`, `commits` (how many, merge commits not counted,
+less those of every task's landed tip), `changed_paths` (the files those commits
+changed that differ between the two; past 1,000 commits every file that differs),
+`live_sessions` and `took_sessions`. A running task is listed when its branch
+lacks some of the commits and some of those files differ there. The hooks and
+tools read the rows beside the journal's, and a task that takes the commits is
+taken out as below. A move forward only: a reset or a rewrite deletes the rows
+whose commit it dropped and adds none. The newest 64 a project are kept. The
+table is added when the database opens; an older runtime leaves it alone, and
+no snapshot carries it.
 
 **What a merge changed (PA1, `merge_news_v1`).** When a merge Noon makes
 completes, its thread records in the merge journal's `changed_paths` (a

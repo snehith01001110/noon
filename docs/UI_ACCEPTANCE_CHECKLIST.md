@@ -543,6 +543,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   folder: within a few seconds its row reads "Merged into main", the other
   task's terminal shows "“…” was merged into main. It changed …" at its next
   step, once, and a task set to start after it starts.
+- [ ] **Your own commits on main (MG7, pending):** with a task running, commit
+  something yourself in the project's folder (or pull): at its next step the
+  task's terminal shows "main gained 1 commit", once, naming the files of its
+  own that changed.
 - [ ] **Running now in New Task (PA4, pending):** with tasks running in a
   project, open New Task and choose it: under Project, "Running now" lists up
   to three (name, agent, files changed, where it works; "and N more running");

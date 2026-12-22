@@ -665,7 +665,8 @@ after Merge…, and a task waiting for it starts. Noon looks at the branch
 your project's folder has checked out, and counts a task as merged when its
 own commits arrive there. A squash or a rebase done outside Noon makes new
 commits, so it isn't recognised; neither is a task that only took your
-branch's commits.
+branch's commits. Your own commits there, or ones you pull, are told to running
+tasks too, once: how many, and which of their files changed.
 
 **Behind or in conflict with your branch:** when your branch has commits the
 task's doesn't, Changes offers **Update from 'main'**: Noon merges your branch

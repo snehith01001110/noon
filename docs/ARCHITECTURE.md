@@ -651,7 +651,9 @@ project's ref files once a second (no Git) and looks when they change (and
 failure), one project at a time on a worker (`outside_merge.rs`), never beside Noon's
 own merge; what landed becomes a completed journal row of its own
 (`outside:<task>:<commit>`), so labels, merge news and waiting tasks follow
-as after Noon's merge. Measured by `test_outside_merge.py`: 20 landings,
+as after Noon's merge. Commits that arrived otherwise (MG7: the user's, a
+pull's) are kept in a table of their own (`branch_moves.rs`) for the running
+tasks that lack them. Measured by `test_outside_merge.py`: 20 landings,
 each recorded in 0.6 s (p95 0.64 s, bar 5 s).
 
 ## Files, editing and Git

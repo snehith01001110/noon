@@ -215,7 +215,7 @@ pub fn delta(delta: &Delta) -> Option<String> {
         sentences.push(format!("Noon: {} started.", who(task)));
     }
     for task in &delta.ended {
-        if delta.merged.iter().any(|m| m.task.session == task.session) {
+        if delta.merged.iter().any(|m| m.is(&task.session)) {
             continue;
         }
         sentences.push(format!("Noon: {} ended.", task.name));
@@ -262,16 +262,10 @@ fn group(paths: &[String], one: &str, many: &str, named: &mut usize) -> Option<S
 /// merge or rebase). Within `DELTA_CHARS`: the files' names go first.
 pub fn merged(merged: &Merged) -> String {
     if !merged.touches() {
-        let text = format!(
-            "Noon: {} was merged into {}; nothing you changed or import.",
-            merged.task.name, merged.branch
-        );
+        let text = format!("Noon: {}; nothing you changed or import.", merged.event());
         return text.chars().take(DELTA_CHARS).collect();
     }
-    let head = format!(
-        "Noon: {} was merged into {}.",
-        merged.task.name, merged.branch
-    );
+    let head = format!("Noon: {}.", merged.event());
     let first = merged
         .changed
         .iter()
@@ -360,17 +354,38 @@ pub fn merged_status(merges: &[Merged], now: i64) -> Vec<String> {
             let mut named = MERGED_NAMED;
             let parts: Vec<String> = [
                 group(&m.changed, "you changed", "you changed", &mut named),
-                group(&m.imports, "your changes import", "your changes import", &mut named),
-                group(&m.imported_by, "import your changes", "import your changes", &mut named),
+                group(
+                    &m.imports,
+                    "your changes import",
+                    "your changes import",
+                    &mut named,
+                ),
+                group(
+                    &m.imported_by,
+                    "import your changes",
+                    "import your changes",
+                    &mut named,
+                ),
                 group(&m.looked_at, "you read", "you read", &mut named),
             ]
             .into_iter()
             .flatten()
             .collect();
+            let event = match &m.task {
+                Some(task) => {
+                    format!(
+                        "Merged into {} since your copy was made: {}",
+                        m.branch, task.name
+                    )
+                }
+                None => format!(
+                    "{} gained {} since your copy was made",
+                    m.branch,
+                    m.gained()
+                ),
+            };
             format!(
-                "Merged into {} since your copy was made: {} ({}), {} {}{}; git diff HEAD...{} shows it.",
-                m.branch,
-                m.task.name,
+                "{event} ({}), {} {}{}; git diff HEAD...{} shows it.",
                 ago(now, m.at),
                 m.files,
                 if m.files == 1 { "file" } else { "files" },

@@ -5,15 +5,15 @@ use base64::Engine;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-struct Project {
+pub(super) struct Project {
     _dir: tempfile::TempDir,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     seen: BTreeMap<String, String>,
-    recorded: HashSet<(String, String)>,
+    pub(super) recorded: HashSet<(String, String)>,
     tasks: Vec<Task>,
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -36,7 +36,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 impl Project {
-    fn new() -> Project {
+    pub(super) fn new() -> Project {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap().join("project");
         std::fs::create_dir(&root).unwrap();
@@ -55,12 +55,12 @@ impl Project {
         project
     }
 
-    fn task_dir(&self, name: &str) -> PathBuf {
+    pub(super) fn task_dir(&self, name: &str) -> PathBuf {
         self.root.parent().unwrap().join(name)
     }
 
     /// A task as Noon starts one: a worktree on `atlas/<name>` from main.
-    fn start(&mut self, name: &str, live: bool) {
+    pub(super) fn start(&mut self, name: &str, live: bool) {
         let dir = self.task_dir(name);
         git(
             &self.root,
@@ -82,14 +82,14 @@ impl Project {
         });
     }
 
-    fn commit_in(&self, dir: &Path, file: &str) -> String {
+    pub(super) fn commit_in(&self, dir: &Path, file: &str) -> String {
         std::fs::write(dir.join(file), format!("{file}\n")).unwrap();
         git(dir, &["add", "-A"]);
         git(dir, &["commit", "-qm", file]);
         git(dir, &["rev-parse", "HEAD"])
     }
 
-    fn work(&self, name: &str, file: &str) -> String {
+    pub(super) fn work(&self, name: &str, file: &str) -> String {
         self.commit_in(&self.task_dir(name), file)
     }
 
@@ -107,16 +107,20 @@ impl Project {
 
     /// A look as the runtime makes it: what landed is recorded, the commit seen.
     fn observe(&mut self) -> Vec<Landing> {
+        self.observed().landed
+    }
+
+    pub(super) fn observed(&mut self) -> Found {
         let found = self.look();
         assert_eq!(found.error, None);
-        if let Some((reference, commit)) = found.now {
+        if let Some((reference, commit)) = found.now.clone() {
             self.seen.insert(reference, commit);
         }
         for landing in &found.landed {
             self.recorded
                 .insert((landing.session.clone(), landing.tip.clone()));
         }
-        found.landed
+        found
     }
 
     fn who(&mut self) -> Vec<String> {

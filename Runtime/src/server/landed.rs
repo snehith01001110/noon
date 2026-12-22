@@ -263,12 +263,16 @@ impl Server {
         };
         let at = crate::protocol::now();
         let mut recorded = Vec::new();
-        if !found.landed.is_empty() {
+        if !found.landed.is_empty() || found.moved.is_some() || !found.gone.is_empty() {
             let transaction = self.db.0.unchecked_transaction()?;
             for landing in &found.landed {
                 if record(&transaction, &found.project, landing, at)? {
                     recorded.push(landing);
                 }
+            }
+            crate::branch_moves::forget(&transaction, &found.project, &reference, &found.gone)?;
+            if let Some(moved) = &found.moved {
+                crate::branch_moves::record(&transaction, &found.project, moved, at)?;
             }
             transaction.commit()?;
         }
@@ -394,12 +398,14 @@ impl Server {
         self.bring_up_to_date(session);
     }
 
-    /// MG4: how many completed merges each project's journal holds, and the newest's
-    /// time. One pass for every task (MG4 review: each second, on the control loop).
+    /// MG4: how many completed merges each project's journal holds (MG7: and moves of
+    /// its branch), and the newest's time. One pass for every task (MG4 review: each second, on the control loop).
     fn merges(&self) -> Result<HashMap<String, (i64, i64)>> {
         let mut statement = self.db.0.prepare_cached(
-            "SELECT project_id, count(*), coalesce(max(updated_at), 0) FROM integrations
-             WHERE state='completed' GROUP BY project_id",
+            "SELECT project_id, count(*), coalesce(max(updated_at), 0) FROM
+               (SELECT project_id, updated_at FROM integrations WHERE state='completed'
+                UNION ALL SELECT project_id, updated_at FROM branch_moves)
+             GROUP BY project_id",
         )?;
         let rows = statement.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -466,9 +472,13 @@ impl Server {
             .db
             .0
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM integrations WHERE project_id=?1 AND state='completed'
-                     AND (instr(coalesce(live_sessions, ''), ?2) > 0
-                          OR instr(coalesce(took_sessions, ''), ?2) > 0))",
+                "SELECT EXISTS(SELECT 1 FROM
+                    (SELECT live_sessions, took_sessions FROM integrations
+                       WHERE project_id=?1 AND state='completed'
+                     UNION ALL
+                     SELECT live_sessions, took_sessions FROM branch_moves WHERE project_id=?1)
+                  WHERE instr(coalesce(live_sessions, ''), ?2) > 0
+                     OR instr(coalesce(took_sessions, ''), ?2) > 0)",
                 params![session.project_id, format!("\"{}\"", session.id)],
                 |r| r.get(0),
             )

@@ -12,8 +12,9 @@ tasks (`test_parallel_scenario`'s).
 - OG2: a task that then takes main itself (`git merge main` in its workspace)
   isn't told of the merge it has; one that doesn't is, once. MG4: also when its
   Git isn't traced, and ten idle tasks start no Git.
-- The user's own commit, Noon's own merge (one row, its own) and a reset record
-  nothing more.
+- The user's own commit, Noon's own merge (one row, its own) and a reset add no
+  such row. MG7: a commit, a pull or a branch no task landed is told once as the
+  branch's own move, from a table of its own.
 - A landing made while the runtime was stopped is recorded at the next start.
 - The released runtime (0.4.3, built once from its commit into
   build/upgrade-runtimes/, or `ATLAS_RELEASED_RUNTIME`) reads the rows."""
@@ -24,6 +25,7 @@ os.environ.setdefault('ATLAS_TEST_LANDED_START_MS', '0')
 import json
 import shutil
 import socket
+import sqlite3
 import statistics
 import subprocess
 import tempfile
@@ -346,6 +348,90 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertEqual([e['value'] for e in events if e.get('session_id') == b['record']['id']
                           and e['kind'] == 'git_operation' and e['value'].split(':')[0] in ('merge', 'reset')], [])
 
+    def moves(self):
+        with sqlite3.connect(self.directory / 'atlas.sqlite3', timeout=10) as db:
+            return db.execute('SELECT commits, live_sessions FROM branch_moves ORDER BY rowid').fetchall()
+
+    def test_main_moved_by_anyone_is_told_once(self):
+        """MG7: the user's commit, a pull and another branch's fast-forward are each
+        told once to a running task, as the branch's; a task's landing isn't told a
+        second time as a move; a restart between the move and the news keeps it, and a
+        task that took main isn't told."""
+        b = self.stand_in_b('Works on')
+        a = self.start_shell()
+        self.start(b)
+        fixture.write(b['workspace'], {'shop/catalog.py': fixture.CATALOG.replace(
+            'return [label(i) for i in items]', 'return sorted(label(i) for i in items)')})
+        self.until(lambda: any(f[0] == 'shop/catalog.py' for f in self.files(b['record'])), "B's change listed", 30)
+        self.prompt(b)
+
+        def mine(text, name='shop/catalog.py'):
+            (self.repo / name).write_text(text)
+            self.git('add', '-A')
+            self.git('commit', '--quiet', '-m', text)
+
+        def told(count):
+            self.until(lambda: len(self.moves()) == count, f'move {count} recorded', 10)
+            said = self.prompt(b)
+            self.assertNotIn('gained', self.prompt(b), 'told once')
+            return said
+        mine('# one\n')
+        self.assertRegex(told(1), r'^Noon: main gained 1 commit\. It changed 1 file you changed \(shop/catalog\.py\)\. '
+                                  r'Your copy still has the old versions; git diff HEAD\.\.\.main -- shop/catalog\.py')
+        # A pull, of two commits another clone pushed; the runtime restarts before B hears.
+        origin, other = self.root / 'o.git', self.root / 'o'
+        self.git('init', '--quiet', '--bare', '-b', 'main', str(origin))
+        self.git('push', '--quiet', str(origin), 'main')
+        self.git('clone', '--quiet', str(origin), str(other))
+        for name in ('x.txt', 'y.txt'):
+            (other / name).write_text(name)
+            self.git('-C', str(other), 'add', '-A')
+            self.git('-C', str(other), 'commit', '--quiet', '-m', name)
+        self.git('-C', str(other), 'push', '--quiet', 'origin', 'main')
+        self.git('pull', '--quiet', '--ff-only', str(origin), 'main')
+        self.until(lambda: len(self.moves()) == 2, 'the pull recorded', 10)
+        self.assertRegex(told(2), r'^Noon: main gained 2 commits; nothing you changed or import\.')
+        # Another branch, fast-forwarded.
+        self.git('switch', '--quiet', '-c', 'side')
+        mine('side\n', 'side.txt')
+        self.git('switch', '--quiet', 'main')
+        self.git('merge', '--quiet', '--ff-only', 'side')
+        self.assertRegex(told(3), r'^Noon: main gained 1 commit; ')
+        # A's landing (on top of main) is A's news only.
+        fixture.write(a['workspace'], {'notes/a.txt': 'A\n'})
+        self.commit(a, 'A')
+        subprocess.run(['git', '-C', a['workspace'], '-c', 'user.name=T', '-c', 'user.email=t@example.invalid',
+                        'rebase', '--quiet', 'main'], check=True, capture_output=True)
+        self.land(a)
+        self.landed(a)
+        said = self.prompt(b)
+        self.assertRegex(said, r'“.*” was merged into main')
+        self.assertNotIn('gained', said)
+        self.assertEqual(len(self.moves()), 3)
+        # Taken before it is told: nothing.
+        mine('z\n', 'z.txt')
+        self.until(lambda: len(self.moves()) == 4, 'the last recorded', 10)
+        for args in (['checkout', '--quiet', '.'], ['merge', '--quiet', '--no-edit', 'main']):
+            subprocess.run(['git', '-C', str(b['workspace']), *args], env=b['env'], check=True, capture_output=True)
+        time.sleep(2.5)
+        self.assertNotIn('gained', self.prompt(b), 'B has it')
+
+    def test_a_move_outlives_a_restart(self):
+        """MG7: a move recorded before the runtime ended is kept, once, and still told
+        (what was told is kept beside the task's socket, which ended with it)."""
+        b = self.stand_in_b('Works on')
+        self.start(b)
+        time.sleep(2)
+        (self.repo / 'mine.txt').write_text('mine\n')
+        self.git('add', '-A')
+        self.git('commit', '--quiet', '-m', 'mine')
+        self.until(lambda: self.moves(), 'the move recorded', 10)
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+        time.sleep(3)
+        self.assertEqual(len(self.moves()), 1, 'not recorded again')
+        self.assertRegex(self.prompt(b), r'^Noon: main gained 1 commit; ')
+
     def test_a_waiting_task_starts_when_its_task_lands(self):
         a = self.start_shell()
         self.worked(a, 'notes/a.txt', 'A')
@@ -392,6 +478,13 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.worked(a, 'notes/a.txt', 'A')
         merged = self.land(a)
         self.landed(a)
+        # MG7: a table it doesn't know, with a row.
+        c = self.start_shell()
+        self.git('commit', '--quiet', '--allow-empty', '-m', 'nothing')
+        (self.repo / 'mine.txt').write_text('mine\n')
+        self.git('add', 'mine.txt')
+        self.git('commit', '--quiet', '-m', 'mine')
+        self.until(lambda: any(c['id'] in live for _, live in self.moves()), 'the move recorded', 10)
         self.client.close()
         current, runtime.BINARY = runtime.BINARY, old
         try:
@@ -406,6 +499,7 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertEqual([(r['request_id'], r['state']) for r in rows], [(f"outside:{a['id']}:{merged}", 'completed')])
         self.assertIn({'session_id': a['id'], 'target_ref': 'refs/heads/main'}, snapshot['integrated'])
         self.client = runtime.Client(self.directory)
+        self.assertEqual(len(self.moves()), 1)
 
 
 class NothingMovedTests(scenario.ParallelScenarioTests):
