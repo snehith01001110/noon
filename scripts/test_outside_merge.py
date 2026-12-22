@@ -10,7 +10,8 @@ tasks (`test_parallel_scenario`'s).
   file, in the words Noon's own merge gives, once.
 - A task waiting for it (PA5) starts on the result.
 - OG2: a task that then takes main itself (`git merge main` in its workspace)
-  isn't told of the merge it has; one that doesn't is, once.
+  isn't told of the merge it has; one that doesn't is, once. MG4: also when its
+  Git isn't traced, and ten idle tasks start no Git.
 - The user's own commit, Noon's own merge (one row, its own) and a reset record
   nothing more.
 - A landing made while the runtime was stopped is recorded at the next start.
@@ -20,7 +21,9 @@ import os
 
 # OG1's first look waits 10 s after a runtime starts; these tests look at once.
 os.environ.setdefault('ATLAS_TEST_LANDED_START_MS', '0')
+import json
 import shutil
+import socket
 import statistics
 import subprocess
 import tempfile
@@ -194,6 +197,52 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertRegex(reads('README.md'), r'^Noon: “.*” was merged into main')
         self.assertNotIn('was merged into main', self.prompt(b), 'told once')
 
+    def test_the_news_rides_a_call_that_names_no_file(self):
+        """MG2: a build, a test run or a search carries a landing as a read does, for
+        both agents' hooks; the next prompt doesn't repeat it."""
+        b = self.stand_in_b('Runs the tests')
+        a = self.start_shell()
+        self.start(b)
+
+        def ran(**payload):
+            return self.moment(b, 'run', {
+                'hook_event_name': 'PostToolUse', 'tool_name': 'Bash', 'tool_use_id': f'toolu_{uuid.uuid4().hex[:8]}',
+                'tool_input': {'command': 'make "$TARGET"'}, 'tool_response': {'stdout': ''}, **payload})
+        self.assertEqual(ran(), '')
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        self.commit(a, 'A')
+        self.land(a)
+        self.landed(a)
+        self.finished(a)
+        self.assertEqual(ran(agent_id='a4b15a19b3c2aed5d'), '', "not a subagent's")
+        # Codex's hook, for a task of its own (its `told.json` beside another socket).
+        folder = self.root / 'x'  # a socket's path is short
+        folder.mkdir()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as listener:
+            listener.bind(str(folder / 'events.sock'))
+
+            def codex(event, **payload):
+                env = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+                env.update({k: b['env'][k] for k in ('ATLAS_DATA_DIR', 'ATLAS_PROJECT_ID', 'ATLAS_AGENT_NOTES')})
+                out = subprocess.run([str(runtime.BINARY), 'codex-event', str(folder / 'events.sock'),
+                                      b['record']['id'], str(b['workspace'])],
+                                     input=json.dumps({'session_id': 'thread', 'turn_id': 'turn', 'hook_event_name': event,
+                                                       'cwd': str(b['workspace']), 'tool_name': 'Bash',
+                                                       'tool_use_id': 'call', 'tool_input': {'command': 'make "$TARGET"'},
+                                                       **payload}), capture_output=True, text=True, timeout=10, env=env)
+                self.assertEqual((out.returncode, out.stderr), (0, ''))
+                return json.loads(out.stdout)['hookSpecificOutput'] if out.stdout.strip() else None
+            self.assertIsNone(codex('PreToolUse'), 'before the call')
+            self.assertIsNone(codex('PostToolUse', agent_id='sub'), "not a subagent's")
+            said = codex('PostToolUse', tool_response='done')
+            self.assertEqual(said['hookEventName'], 'PostToolUse')
+            self.assertRegex(said['additionalContext'], r'^Noon: “.*” was merged into main')
+            self.assertIsNone(codex('PostToolUse', tool_response='done'))
+        # A failed command carries it too.
+        self.assertRegex(ran(hook_event_name='PostToolUseFailure', error='exit 2'), r'^Noon: “.*” was merged into main')
+        self.assertEqual(ran(), '')
+        self.assertNotIn('was merged into main', self.prompt(b), 'told once')
+
     @git_activity.requires_pinned_git  # OG2 reads the task's own Git from Trace2
     def test_a_task_that_took_main_itself_isnt_told_again(self):
         """OG2: after A lands, B's agent runs `git merge main` in its workspace (with
@@ -211,6 +260,14 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.finished(a)
         subprocess.run(['git', '-C', str(b['workspace']), 'merge', '--quiet', '--no-edit', 'main'],
                        env=b['env'], check=True, capture_output=True)
+        # MG2 review: the very call that merged main asks first, before the worker has
+        # read the branch; nothing false is said then, nor while it is read.
+        until = time.monotonic() + 2.5
+        while time.monotonic() < until:
+            self.assertEqual(self.moment(b, 'merged', {
+                'hook_event_name': 'PostToolUse', 'tool_name': 'Bash', 'tool_use_id': f'toolu_{uuid.uuid4().hex[:8]}',
+                'tool_input': {'command': 'git merge main && make "$TARGET"'}, 'tool_response': {'stdout': ''}}), '')
+            self.assertEqual(self.read(b, 'shop/cart.py'), '')
 
         def took():
             events = self.client.call('activity.read', {'limit': 128})['events']
@@ -261,6 +318,33 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.until(lambda: finished(c, 'checkout:finished', 2), "C's return seen", 15)
         time.sleep(1.5)
         self.assertRegex(self.prompt(c), r'^Noon: “.*” was merged into main', 'its branch lacks it')
+
+    def test_what_an_untraced_task_took_is_read_from_its_branch(self):
+        """MG4: B's agent unset its trace target (as this repository's suites need), so
+        Trace2 never says that it merged main: its branch does. It isn't told of the
+        landing it has; a reset brings the news back."""
+        b = self.stand_in_b('Takes main unseen')
+        a = self.start_shell()
+        self.start(b)
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        self.commit(a, 'A')
+        self.land(a)
+        self.landed(a)
+        self.finished(a)
+        quiet = {k: v for k, v in b['env'].items() if not k.startswith('GIT_TRACE2')}
+
+        def git_in(*args):
+            subprocess.run(['git', '-C', str(b['workspace']), *args], env=quiet, check=True, capture_output=True)
+        git_in('merge', '--quiet', '--no-edit', 'main')
+        time.sleep(2.5)  # a scan a second, then the worker's merge-base
+        self.assertEqual(self.read(b, 'shop/cart.py'), '', 'nor a note of it')
+        self.assertNotIn('was merged', self.prompt(b), 'B has the merge')
+        git_in('reset', '--quiet', '--hard', 'HEAD@{1}')
+        time.sleep(2.5)
+        self.assertRegex(self.prompt(b), r'^Noon: “.*” was merged into main', 'told once undone')
+        events = self.client.call('activity.read', {'limit': 128})['events']
+        self.assertEqual([e['value'] for e in events if e.get('session_id') == b['record']['id']
+                          and e['kind'] == 'git_operation' and e['value'].split(':')[0] in ('merge', 'reset')], [])
 
     def test_a_waiting_task_starts_when_its_task_lands(self):
         a = self.start_shell()
@@ -322,6 +406,59 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.assertEqual([(r['request_id'], r['state']) for r in rows], [(f"outside:{a['id']}:{merged}", 'completed')])
         self.assertIn({'session_id': a['id'], 'target_ref': 'refs/heads/main'}, snapshot['integrated'])
         self.client = runtime.Client(self.directory)
+
+
+class NothingMovedTests(scenario.ParallelScenarioTests):
+    """MG4: the tasks' branches are compared by their files each second; Git runs only
+    when one moved."""
+    for _name in [n for n in vars(scenario.ParallelScenarioTests) if n.startswith('test_')]:
+        locals()[_name] = None
+    git = OutsideMergeTests.git
+    land = OutsideMergeTests.land
+    rows = OutsideMergeTests.rows
+    landed = OutsideMergeTests.landed
+
+    def setUp(self):
+        # Every Git the runtime starts, a line each (a debug build's own switch).
+        self.logs = Path(tempfile.mkdtemp(prefix='atlas-counted-git-'))
+        self.addCleanup(shutil.rmtree, self.logs, True)
+        wrapper = self.logs / 'git'
+        wrapper.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{self.logs}/log"\nexec /usr/bin/git "$@"\n')
+        wrapper.chmod(0o755)
+        os.environ['ATLAS_TEST_GIT'] = str(wrapper)
+        self.addCleanup(os.environ.pop, 'ATLAS_TEST_GIT', None)
+        super().setUp()
+
+    def test_ten_idle_tasks_start_no_git(self):
+        a = self.start_shell()
+        tasks = [self.start_shell() for _ in range(10)]
+        fixture.write(a['workspace'], fixture.VARIANTS['rename']['files'])
+        self.commit(a, 'A')
+        self.land(a)
+        self.landed(a)
+
+        def asked():
+            """The tasks' branches read, one `rev-parse` a look (`merge_news::updated`)."""
+            return [line.split()[-1].removesuffix('^{commit}')
+                    for line in (self.logs / 'log').read_text().splitlines()
+                    if 'rev-parse --verify refs/heads/atlas/' in line]
+        time.sleep(4)
+        settled = asked()
+        self.assertEqual(sorted(settled), sorted(f"refs/heads/{t['branch']}" for t in tasks),
+                         'each looked at once for the landing')
+        time.sleep(6)
+        self.assertEqual(asked(), settled, 'nothing moved, no Git')
+        one = tasks[3]
+        self.commit_untraced(one)
+        self.until(lambda: len(asked()) > len(settled), "the moved branch's look", 10)
+        time.sleep(3)
+        self.assertEqual(asked()[len(settled):], [f"refs/heads/{one['branch']}"], 'its own only, once')
+
+    def commit_untraced(self, record):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        fixture.write(record['workspace'], {'notes/one.txt': 'one\n'})
+        for args in (['add', '-A'], ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one']):
+            subprocess.run(['git', '-C', record['workspace'], *args], env=env, check=True, capture_output=True)
 
 
 if __name__ == '__main__':

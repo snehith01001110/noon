@@ -300,9 +300,18 @@ moments, and nothing otherwise:
   told only once it is printed, and never crowds out the prompt's other
   news (it waits for the next call). **News at a tool call** (PA2): a merge
   and a forecast turned to conflicts don't wait for the user's prompt; a
-  working agent's next read or edit carries them, ahead of its notes, at
+  working agent's next tool call carries them, ahead of its notes, at
   most once a minute (the forecasts looked at once a minute; a merge costs
-  one indexed read a call), and the prompt doesn't repeat them. No hook
+  one indexed read a call), and the prompt doesn't repeat them. Since MG2 that
+  is any finished call, whether or not it names a file: Claude Code's hook
+  fires for every tool, failed calls included; Codex's (probed on 0.169.0)
+  for shell commands, whatever their exit status, and for other tools that
+  succeed, not for one that fails. The cost of a call that names no file, p95
+  on the setup below: 0.03 ms within a minute of the last news (no database
+  opened), 0.26 ms otherwise, 13 ms at the one call a minute that looks at
+  the forecasts. A landing waits, about two seconds, while the
+  task's branch has just moved and Noon hasn't read it yet: it may have been
+  merged by this very call. No hook
   definition changed (no new trust prompt); Claude Code's `PostToolBatch`
   is where this would move if the definitions change for another reason.
   **Subagents** (MG1): Claude Code's hooks fire for an agent's subagents too.

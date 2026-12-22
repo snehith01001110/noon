@@ -11,6 +11,11 @@
 //! relabelled: the records are absent, so older runtimes and apps read the journal as
 //! before; the change list and the map's overlay still follow from the relist a
 //! finished Git command already asks for.
+//!
+//! What the reader can't follow fails towards the agent (MG3): a command beyond its
+//! limits, or one whose packet it had to drop, holds nothing, so what it writes is
+//! journaled as edits. An edit too many is a smaller fault than an agent's own work
+//! going unseen, and it ends with that command: the reader never stops for good.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -82,15 +87,6 @@ impl GitWriting {
         }
     }
 
-    /// The reader stopped tracking (its limits): nothing counts as running.
-    pub fn clear(&self) {
-        let mut inner = self.lock();
-        if !inner.running.is_empty() {
-            inner.running.clear();
-            inner.ended = Some(Instant::now());
-        }
-    }
-
     /// Noon's own Git in the workspace: its writes aren't the agent's until `until`
     /// (the write's deadline when it starts, its settle when it ends).
     pub fn hold_until(&self, until: Instant) {
@@ -136,7 +132,7 @@ mod tests {
         w.began("d", "rebase");
         assert!(w.writing(Instant::now()));
         assert!(!w.writing(Instant::now() + LONGEST + settle()));
-        w.clear();
+        w.ended("d");
         assert!(!w.writing(Instant::now() + settle() + Duration::from_millis(1)));
         // Noon's own write holds it until its deadline, which the end shortens.
         let now = Instant::now() + LONGEST;

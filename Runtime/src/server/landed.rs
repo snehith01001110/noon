@@ -40,8 +40,13 @@ fn start_delay() -> Duration {
     Duration::from_millis(START)
 }
 
+/// A file's identity: a branch move writes its file anew.
+type Stamp = Option<(u64, u64, i64, i64)>;
 /// The checkout's HEAD and the identities of the files a branch move rewrites.
-type Refs = (Vec<u8>, Vec<Option<(u64, u64, i64, i64)>>);
+type Refs = (Vec<u8>, Vec<Stamp>);
+/// MG4: the merges the project's journal holds (how many, the newest's time) and the
+/// identities of the files that say where a task's own branch is.
+type Taken = ((i64, i64), [Stamp; 3]);
 
 #[derive(Default)]
 pub(super) struct Landed {
@@ -54,6 +59,8 @@ pub(super) struct Landed {
     /// OG2: tasks whose news is being brought up to date on a worker (true: once
     /// more after it, a later Git command having finished meanwhile).
     updating: std::sync::Arc<std::sync::Mutex<HashMap<String, bool>>>,
+    /// MG4: what each running task's news was last brought up to date with.
+    taken: HashMap<String, Taken>,
     /// The first tick: the first look waits `start_delay()` from it.
     born: Option<Instant>,
 }
@@ -70,6 +77,12 @@ struct Watched {
     reftable: bool,
 }
 
+fn stamp(path: &Path) -> Stamp {
+    std::fs::symlink_metadata(path)
+        .ok()
+        .map(|m| (m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
+}
+
 fn refs_of(root: &Path, common: &Path) -> Refs {
     let head = crate::architecture::watch::own_git_dir(root)
         .unwrap_or_else(|| common.to_path_buf())
@@ -78,18 +91,13 @@ fn refs_of(root: &Path, common: &Path) -> Refs {
     if let Ok(file) = std::fs::File::open(&head) {
         let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, 4096), &mut text);
     }
-    let stat = |path: &Path| {
-        std::fs::symlink_metadata(path)
-            .ok()
-            .map(|m| (m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
-    };
     let mut files = vec![
-        stat(&head),
-        stat(&common.join("packed-refs")),
-        stat(&common.join("reftable/tables.list")),
+        stamp(&head),
+        stamp(&common.join("packed-refs")),
+        stamp(&common.join("reftable/tables.list")),
     ];
     if let Some(name) = text.strip_prefix(b"ref: ") {
-        files.push(stat(
+        files.push(stamp(
             &common.join(std::ffi::OsStr::from_bytes(name.trim_ascii())),
         ));
     }
@@ -110,6 +118,9 @@ impl Server {
         }
         self.landed.last_scan = Some(Instant::now());
         let sessions = self.db.sessions()?;
+        if let Err(error) = self.tasks_took(&sessions) {
+            diag!("looking at the tasks' branches: {error:#}");
+        }
         let mut projects: BTreeSet<String> = sessions
             .iter()
             .filter(|s| !s.archived)
@@ -359,8 +370,7 @@ impl Server {
     /// project's branch into its branch finished in its workspace (Trace2). The merges
     /// it now has are taken out of its news (`merge_news::updated`, as after Noon's
     /// "Update from …"), on a worker since that runs Git; one at a time a task, a
-    /// second request meanwhile run once more after it. Nothing runs for a task no
-    /// merge would tell.
+    /// second request meanwhile run once more after it.
     pub(super) fn took_branch(
         &mut self,
         session: &crate::database::Session,
@@ -375,6 +385,83 @@ impl Server {
         if !TAKES.contains(&command) {
             return;
         }
+        // The scan needn't look at this move again.
+        let taken = self.merges().map(|merges| self.taken(session, &merges));
+        match taken {
+            Ok(Some(taken)) => drop(self.landed.taken.insert(session.id.clone(), taken)),
+            _ => drop(self.landed.taken.remove(&session.id)),
+        }
+        self.bring_up_to_date(session);
+    }
+
+    /// MG4: how many completed merges each project's journal holds, and the newest's
+    /// time. One pass for every task (MG4 review: each second, on the control loop).
+    fn merges(&self) -> Result<HashMap<String, (i64, i64)>> {
+        let mut statement = self.db.0.prepare_cached(
+            "SELECT project_id, count(*), coalesce(max(updated_at), 0) FROM integrations
+             WHERE state='completed' GROUP BY project_id",
+        )?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// MG4: where a task's branch is, from files, and what its project's journal holds.
+    /// None before the project's first look.
+    fn taken(
+        &self,
+        session: &crate::database::Session,
+        merges: &HashMap<String, (i64, i64)>,
+    ) -> Option<Taken> {
+        let (_, common) = self
+            .landed
+            .projects
+            .get(&session.project_id)?
+            .places
+            .as_ref()?;
+        let branch = common.join("refs/heads").join(&session.branch);
+        Some((
+            merges.get(&session.project_id).copied().unwrap_or_default(),
+            [
+                stamp(&branch),
+                stamp(&common.join("packed-refs")),
+                stamp(&common.join("reftable/tables.list")),
+            ],
+        ))
+    }
+
+    /// MG4 (MANAGED_AGENTS_SPRINT.md): a running task whose branch moved, or whose
+    /// project's journal gained a merge, since the last scan. Trace2 tells of most
+    /// moves sooner (`took_branch`), but not when the agent unset its trace target,
+    /// the user has their own, Git is older than 2.54, or the branch took the work
+    /// just before its landing was recorded. Files compared, no Git, until one moved.
+    fn tasks_took(&mut self, sessions: &[crate::database::Session]) -> Result<()> {
+        let running: Vec<_> = sessions
+            .iter()
+            .filter(|s| !s.archived && crate::agents::facts::is_live(s) && !s.branch.is_empty())
+            .collect();
+        self.landed
+            .taken
+            .retain(|id, _| running.iter().any(|s| s.id == *id));
+        if running.is_empty() {
+            return Ok(());
+        }
+        let merges = self.merges()?;
+        for session in running {
+            let Some(taken) = self.taken(session, &merges) else {
+                continue;
+            };
+            if self.landed.taken.get(&session.id) == Some(&taken) {
+                continue;
+            }
+            self.landed.taken.insert(session.id.clone(), taken);
+            self.bring_up_to_date(session);
+        }
+        Ok(())
+    }
+
+    /// The merges the task's branch has are taken out of its news and those it lost
+    /// put back, on a worker. Nothing runs for a task no merge names.
+    fn bring_up_to_date(&mut self, session: &crate::database::Session) {
         let told: bool = self
             .db
             .0

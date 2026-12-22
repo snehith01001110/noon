@@ -88,6 +88,22 @@ below pass. No readiness percentage or date.
     `test_agent_facts.py`, `test_parallel_scenario.py`, `verify.sh static`, a
     private Debug build (`build/MG1/`). One fresh review: no blockers or
     majors. Not checked: a real Claude Code subagent.
+  - **MG2–MG4, news on time and true** (`0d1a5101`…`3f83e7b9`; landed
+    together, MG2's repair needs MG4's scan): a landing reaches the agent at
+    its next finished tool call, whatever the tool (0.26 ms at p95). Git
+    tracing outlives a test suite's thousands of Git fixtures. What a task took
+    is read from its branch, traced or not, and a landing's news waits about
+    two seconds while the branch has just moved. Checks exit 0: cargo test (806;
+    `git_ops`' signal test fails beside other work and passes alone, 3 of 3),
+    clippy, fmt, `test_outside_merge.py`'s nine affected cases (the new ones
+    fail on the old build), `test_workspace_watch.py`, `test_git_activity.py`,
+    `test_codex_activity.py`, two cases of `test_agent_facts.py`,
+    `test_parallel_scenario.py` (one case timed out under load and passed
+    alone), `verify.sh static`, a private Debug build (`build/MG2/`,
+    `build/MG4/`). Two fresh reviews: two majors (an agent that had just
+    merged `main` told that its copy was old; an idle test that checked
+    nothing), repaired and confirmed. Not checked: a real agent, Linux, a
+    reftable repository.
 
 - **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
   request and answers, December 21: "both", through their server; `708b7897`,
@@ -1614,10 +1630,10 @@ In the order that unblocks the most:
   project's folder has checked out; a task's own work is read from its
   branch's newest 64 reflog entries (with no reflog, ancestry alone).
 
-- **Telling a task what it took (OG2, November 21):** read from Trace2, so
-  with your own Trace2 target set (Noon doesn't trace then) a task that
-  takes `main` itself is still told of the merge it has; a task told of a
-  merge before it took it isn't told again after undoing it (told once).
+- **Telling a task what it took (OG2; MG4, December 22):** a task told of a
+  merge before it took it isn't told again after undoing it (told once). A
+  branch with no loose ref (packed, a reftable) isn't held back while it is
+  read, so the call that merged `main` there can still be told its copy is old.
 - **Questions as sheets (OG5, November 21):** with no window to attach to,
   or a stack of sheets deeper than eight, a question is still a modal
   dialog (`runModal()`), which holds the window while it's open; the front
@@ -1628,12 +1644,11 @@ In the order that unblocks the most:
   changes nothing).
 - **Git older than 2.54 (OG2, OG3; RC19's Linux tier):** Noon reads Trace2
   from Git 2.54 on, so on a host with older Git (Debian 12: 2.39) what Git
-  writes in a task's workspace still counts as the agent's edits, and a
-  task that takes `main` itself is still told of the merge.
+  writes in a task's workspace still counts as the agent's edits.
 - **What Git writes (OG3, November 21):** not seen as Git's (so still an
   edit): Git under your own Trace2 target, a command whose start event is
-  over the trace socket's 2 KiB limit (a very long command line), a session
-  past the reader's own limits (4,096 commands), Git in a task's copy of
+  over the trace socket's 2 KiB limit (a very long command line), a command
+  started while 256 others run, Git in a task's copy of
   another project, and another program writing during the command and its
   500 ms settle. A lost end of Noon's own hold silences the watcher up to
   310 s (needs a stalled supervisor).

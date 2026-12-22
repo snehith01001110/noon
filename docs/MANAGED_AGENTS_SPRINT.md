@@ -20,6 +20,7 @@ Nothing waits for the user: they answered MG9, MG10 and MG12 (below).
 | Ticket | State |
 | --- | --- |
 | MG1 | On `main` (December 22) |
+| MG2, MG3, MG4 | On `main` (December 22), landed together |
 
 ## What was seen
 
@@ -195,9 +196,10 @@ merges aren't journaled as edits, and what it took is known.
 - **OG3's hold must fail safe.** `self.writing.clear()` runs when tracing
   stops. Decide what the watcher does while tracing is blind, and say so in
   `git_writing.rs`.
-- **Not settled:** each of the two merges also recorded a `tracking_limit` gap
-  from `workspace_watch`. That is the watcher's own limit
-  (`MAX_PENDING`, 1024 paths). Check it under the same test.
+- **Settled:** the `tracking_limit` gap `workspace_watch` recorded beside each
+  of the two merges was its cap of 16 edits a second, set off by the merge's
+  files being journaled as edits (reproduced on the build before MG3), not
+  `MAX_PENDING`. With the merge followed there is no gap.
 - **Checks:** `git_activity/tests.rs`: 10,000 commands in other repositories,
   then a merge in the workspace, is seen from start to finish; a late event
   for a forgotten command journals nothing; 300 at once recover. End to end:
