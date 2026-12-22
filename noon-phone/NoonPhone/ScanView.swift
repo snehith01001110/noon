@@ -133,15 +133,21 @@ private struct CameraPreview: UIViewRepresentable {
         private func watch() {
             let center = NotificationCenter.default
             observers = [
-                center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] _ in
-                    self?.trouble(Self.unavailable)
+                center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] note in
+                    let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init)
+                    // Most iPads give no camera to an app that shares the screen.
+                    self?.trouble(reason == .videoDeviceNotAvailableWithMultipleForegroundApps
+                                  ? "Make Noon full screen to use the camera." : Self.unavailable)
                 },
                 center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { [weak self] _ in
                     self?.trouble(nil)
                 },
                 center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main) { [weak self] _ in
-                    guard let self, !self.done else { return }
-                    self.queue.asyncAfter(deadline: .now() + 1) { [session = self.session] in if !session.isRunning { session.startRunning() } }
+                    // Not once the sheet closed.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                        guard let self, !self.done else { return }
+                        self.queue.async { [session = self.session] in if !session.isRunning { session.startRunning() } }
+                    }
                 },
             ]
         }

@@ -412,8 +412,9 @@ public struct PhoneLinkPairing: Codable, Equatable, Sendable {
     }
 
     private static func json(_ url: URL) -> [String: Any]? {
-        let isApp = url.scheme == scheme && url.host == "pair"
-        let isWeb = url.scheme == "https" && url.host == webHost && [webPath, webPath + "/"].contains(url.path(percentEncoded: false))
+        let to = (url.scheme?.lowercased(), url.host?.lowercased())
+        let isApp = to == (scheme, "pair")
+        let isWeb = to == ("https", webHost) && [webPath, webPath + "/"].contains(url.path(percentEncoded: false))
         guard isApp || isWeb, let fragment = url.fragment, !fragment.isEmpty else { return nil }
         var base64 = fragment.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while base64.count % 4 != 0 { base64.append("=") }

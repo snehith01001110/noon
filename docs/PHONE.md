@@ -207,8 +207,8 @@ a version 2 code says it's from an older Noon on the Mac. It keeps the
 pairing (`SavedPairing`: the code, the relay it dials now, whether the
 secret was spent) and its own key (32 bytes, made once and kept across
 pairings) in its Keychain, on that device only. It presents the secret
-until the Mac accepts it, then its key alone. A link that would replace a
-pairing asks first, and **the phone stays paired with its Mac until the new
+until the Mac accepts it, then its key alone. A code that comes as a link (the
+system camera, a message) asks first: anyone can send one. And **the phone stays paired with its Mac until the new
 one accepts** (PH17): turned away, it goes back to it and says why; while the
 new one can't be reached, "Go Back to <Mac>" does. The first Mac's
 notifications stop meanwhile (it can only be told as the phone leaves), and
@@ -516,7 +516,8 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   - `noon-phone-probe`: a command-line phone for checks
     (`noon-phone-probe <link> --key <file> [--pair] [--open <id> --input <text>]`).
 - `noon-phone/NoonPhone.xcodeproj`: the app, `dev.thenoonlight.noon`, signed
-  automatically with the team. It has three screens: Pair, Tasks and Terminal.
+  automatically with the team. It has three screens: Pair (its scanner is `ScanView`),
+  Tasks and Terminal, whose rules are NoonPhoneKit's `TerminalSession`.
   The Terminal screen uses SwiftTerm's iOS view from `Terminal/vendor/SwiftTerm`,
   in a subclass (`PhoneTerminalView`):
   - A finger scrolls. An agent that draws the whole screen (the alternate screen

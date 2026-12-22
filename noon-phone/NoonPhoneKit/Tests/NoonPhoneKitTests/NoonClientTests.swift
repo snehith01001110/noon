@@ -410,7 +410,7 @@ import XCTest
         XCTAssertEqual(PairingCode(text: "https://example.com"), .problem(PairingCode.notNoon))
         // PH22: the web form of the same code, only from Noon's own site and with its `#`.
         let code = link().url.fragment!
-        for good in ["https://thenoonlight.com/pair#\(code)", "https://thenoonlight.com/pair/#\(code)"] {
+        for good in ["https://thenoonlight.com/pair#\(code)", "https://thenoonlight.com/pair/#\(code)", "HTTPS://TheNoonlight.com/pair#\(code)"] {
             XCTAssertEqual(PairingCode(text: good), .code(link()))
         }
         for bad in ["http://thenoonlight.com/pair#\(code)", "https://thenoonlight.com.example/pair#\(code)",
