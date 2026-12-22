@@ -2640,7 +2640,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
             didDrag: false,
             clickCount: event.clickCount,
             pressWasSemanticEligible: false)
-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonPress() {
+        // Atlas: a press on a link is the terminal's, so the program never gets part of the click.
+        let pressed = calculateMouseHit(with: event).grid
+        updateHoverLink(at: pressed, commandOverride: commandActive || event.modifierFlags.contains(.command))
+        pressedAt = event.locationInWindow
+        pressedLink = linkForClick(at: pressed, hasCommandModifier: event.modifierFlags.contains(.command)) != nil
+        if !pressedLink && allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonPress() {
             sharedMouseEvent(with: event)
             return
         }
@@ -2678,10 +2683,14 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     }
     
     var didSelectionDrag: Bool = false
+    /// Atlas: the button went down on a link that a click opens.
+    private var pressedLink = false
+    private var pressedAt = CGPoint.zero
     
     open override func mouseUp(with event: NSEvent) {
         defer {
             didSelectionDrag = false
+            pressedLink = false
             pointerPressSnapshot.pressWasSemanticEligible = false
         }
         stopSelectionAutoScrollTimer()
@@ -2689,11 +2698,11 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         lastSelectionDragPoint = nil
         let hit = calculateMouseHit(with: event).grid
         updateHoverLink(at: hit, commandOverride: commandActive || event.modifierFlags.contains(.command))
-        if let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
+        if pressedLink && !didSelectionDrag, let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
             terminalDelegate?.requestOpenLink(source: self, link: result.link, params: result.params)
             return
         }
-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonRelease() {
+        if !pressedLink && allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonRelease() {
             sharedMouseEvent(with: event)
             return
         }
@@ -2745,10 +2754,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     }
     
     open override func mouseDragged(with event: NSEvent) {
+        // Atlas: a hand that moves a little still clicks the link.
+        if pressedLink && !didSelectionDrag
+            && hypot(event.locationInWindow.x - pressedAt.x, event.locationInWindow.y - pressedAt.y) < 4 { return }
         let displayBuffer = terminal.displayBuffer
         let mouseHit = calculateMouseHit(with: event)
         let hit = mouseHit.grid
-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) {
+        if !pressedLink && allowMouseReporting && !shiftBypassesMouseReporting(for: event) {
             if terminal.mouseMode.sendButtonTracking() {
                 let flags = encodeMouseEvent(with: event)
                 let screenRow = max (0, min (displayBuffer.rows - 1, hit.row - displayBuffer.yDisp))

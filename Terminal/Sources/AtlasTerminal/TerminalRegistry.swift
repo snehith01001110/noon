@@ -11,6 +11,8 @@ public final class TerminalRegistry {
     private var visits: UInt64 = 0
     private let stoppedCacheLimit: Int
     public var onError: @MainActor (String) -> Void = { _ in }
+    /// TL3: a link that isn't a web address was clicked.
+    public var onOpenLink: @MainActor (TerminalLink) -> Void = { _ in }
     /// The terminals' text size; every presentation, existing and new, uses it.
     public var fontSize: CGFloat = 13 {
         didSet { font.size = fontSize }
@@ -149,6 +151,7 @@ public final class TerminalRegistry {
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
         if font != CodeFont() { value.setFont(font) }
+        value.onOpenLink = { [weak self] in self?.onOpenLink($0) }
         value.onSize = { [weak self] in self?.sizeEvent($0, sessionID) }
         value.phoneSize = phoneSizeForViews(sessionID)
         entries[key] = Entry(presentation: value, lastVisit: visits, generation: generation)

@@ -283,6 +283,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     private(set) var shuttingDown = false
     /// Set by Remove All Atlas Data: nothing is written back on the way out.
     private var erasing = false
+    var terminalLinkClicks = 0 // TL3
     let projectsKey = "atlas.projects.v1"
     let draftsKey = "atlas.drafts.v1"
 
@@ -292,6 +293,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         inspections.isPresented = { NSApp?.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } ?? false }
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
         attachTerminalPanel()
+        attachTerminalLinks()
         // After any write, Changes reads the workspace again; Merge follows through its check.
         workspaceCommits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
         // A save in a task's workspace shows in its Changes at once (ED1).

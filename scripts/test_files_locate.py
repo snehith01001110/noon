@@ -67,6 +67,7 @@ class LocateTests(unittest.TestCase):
         self.assertEqual(self.client.call('files.read', dict(root=found['root'], id=found['id']))['content'], 'draft\n')
         self.assertEqual(self.found(project, './README.md')['id'], ident('README.md'))
         self.assertEqual(self.found(project, 'build')['kind'], 'dir')
+        self.assertEqual(self.found(project, 'build/')['id'], self.found(project, 'build')['id'])
         self.assertIsNone(self.found(project, 'no/such.rs', '/no/such.rs'))
         # Outside every project: the computer's own root, by `~` or absolute.
         plan = self.home / '.claude/plans/plan.md'

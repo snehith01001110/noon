@@ -170,6 +170,7 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         store.fileLookup.setRoot(.project(localID))
         try await wait { store.fileLookup.result?.rootPath == "/fixture/local" }
         store.fileLookup.close()
+        try await terminalLinks(store: store, root: root, localID: localID, remoteID: remoteID)
         let priorLocal = try String(contentsOf: root.appendingPathComponent("local-calls"), encoding: .utf8).components(separatedBy: "project.architecture.refresh").count
         let priorRemote = try String(contentsOf: root.appendingPathComponent("remote-calls"), encoding: .utf8).components(separatedBy: "project.architecture.refresh").count
         for project in store.projects where !project.isDemo { store.refreshProjectMap(project.id.uuidString.lowercased()) }

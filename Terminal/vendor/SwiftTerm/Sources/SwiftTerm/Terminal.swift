@@ -7363,7 +7363,10 @@ open class Terminal {
         let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
         let dottedPathLookahead = #"(?=[\w\-.~:\/?#@!$&*+;=%]*\.)"#
         let nonDottedPathLookahead = #"(?![\w\-.~:\/?#@!$&*+;=%]*\.)"#
-        let dottedPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]*[\/.])*"#
+        // Atlas: a path goes on over a space with the whole next word (upstream's ended at that
+        // word's last "/" or ".", losing "rs:42"), and not once it has an extension, so two
+        // files side by side stay two links.
+        let dottedPathSpaceSegments = #"(?:(?<!:)(?<!\.\w{1,10}(?:[:#]L?\d{1,9}){0,2}) (?!\w+:\/\/)(?=[\w\-.~:\/?#@!$&*+;=%]*[\/.])[\w\-.~:\/?#@!$&*+;=%]+)*"#
         let anyPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]+)*"#
 
         // The body used to be `(?:IPV6|CHARS+SUFFIX?)+`: a `+` nested directly inside a `+`, so a

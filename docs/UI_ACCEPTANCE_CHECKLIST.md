@@ -326,6 +326,19 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     cursor is in the terminal, typing works and the agent redraws when the
     panel is resized;
   - Task actions → Resume Agent does the same for a stopped task.
+- [ ] **⌘-click a file an agent names (TL3):** in a Claude Code and a Codex task, hold
+  ⌘ over a path the agent printed, and click:
+  - a file of the task's, with a line (`src/a.ts:42`): its tab opens at that line;
+  - a full path in the project's own folder, also under an ignored `build/`; one in
+    `~/.claude`, which says "Outside your projects. Read-only." and can't be typed in;
+  - a path with a space in it, and one the agent broke over two lines: ⌘ underlines
+    all of it, and it opens;
+  - a path that doesn't exist: a note at the terminal's foot says "No file at …" and
+    goes after five seconds; a folder shows in the Explorer;
+  - a click without ⌘ still goes to the agent or selects text; a web address still
+    opens the browser;
+  - in the terminal panel after `cd` to a subfolder, a path relative to it opens; on
+    an SSH host, the host's file does.
 - [ ] **Several agents at once:** run three or four Claude Code and Codex
   tasks on different projects. While they all stream output, type in each
   terminal: keystrokes appear at once, and the rest of the app stays smooth.

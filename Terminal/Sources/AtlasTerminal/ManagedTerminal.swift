@@ -84,6 +84,7 @@ public final class TerminalHostView: NSView {
     private let latestButton = NSButton()
     private let phoneNotice = TerminalPhoneNotice()
     private let startingNotice = TerminalStartingNotice()
+    let note = TerminalNote()
     var onColumns: ((Int) -> Void)?
     private var reportedColumns: Int?
 
@@ -91,6 +92,8 @@ public final class TerminalHostView: NSView {
     var startingText: String? {
         didSet { if startingText != oldValue { updateStartingNotice() } }
     }
+    /// TL3: why a clicked link opened nothing, for a few seconds.
+    func say(_ text: String) { note.show(text) }
     var showsStartingNotice: Bool { !startingNotice.isHidden }
 
     public override init(frame: NSRect) {
@@ -158,6 +161,7 @@ public final class TerminalHostView: NSView {
         // Above the emulator.
         addSubview(startingNotice)
         addSubview(latestButton)
+        addSubview(note)
         addSubview(sizeBadge)
         // Over all of it.
         addSubview(phoneNotice)
@@ -186,6 +190,7 @@ public final class TerminalHostView: NSView {
         value.terminalView.removeFromSuperview()
         value.terminalView.isHidden = false
         phoneNotice.removeFromSuperview()
+        note.hide(); note.removeFromSuperview()
         latestButton.removeFromSuperview(); sizeBadge.removeFromSuperview(); startingNotice.removeFromSuperview()
         presentation = nil
         showFocus(false)
@@ -340,6 +345,7 @@ public final class TerminalHostView: NSView {
 
     private func layoutAccessories() {
         phoneNotice.frame = bounds
+        note.place(in: bounds)
         let notice = startingNotice.fittingSize
         let noticeWidth = min(notice.width, max(0, bounds.width - 32))
         startingNotice.frame = NSRect(x: (bounds.width - noticeWidth) / 2, y: (bounds.height - notice.height) / 2,

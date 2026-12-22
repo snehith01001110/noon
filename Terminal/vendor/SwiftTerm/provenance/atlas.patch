@@ -221,7 +221,65 @@
          var colValue = min (max (0, col), terminal.cols-1)
          let bufferRow = row + displayBuffer.yDisp
          let maxRow = max (0, displayBuffer.lines.count - 1)
-@@ -2899,6 +2964,16 @@
+@@ -2575,7 +2640,12 @@
+             didDrag: false,
+             clickCount: event.clickCount,
+             pressWasSemanticEligible: false)
+-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonPress() {
++        // Atlas: a press on a link is the terminal's, so the program never gets part of the click.
++        let pressed = calculateMouseHit(with: event).grid
++        updateHoverLink(at: pressed, commandOverride: commandActive || event.modifierFlags.contains(.command))
++        pressedAt = event.locationInWindow
++        pressedLink = linkForClick(at: pressed, hasCommandModifier: event.modifierFlags.contains(.command)) != nil
++        if !pressedLink && allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonPress() {
+             sharedMouseEvent(with: event)
+             return
+         }
+@@ -2613,10 +2683,14 @@
+     }
+     
+     var didSelectionDrag: Bool = false
++    /// Atlas: the button went down on a link that a click opens.
++    private var pressedLink = false
++    private var pressedAt = CGPoint.zero
+     
+     open override func mouseUp(with event: NSEvent) {
+         defer {
+             didSelectionDrag = false
++            pressedLink = false
+             pointerPressSnapshot.pressWasSemanticEligible = false
+         }
+         stopSelectionAutoScrollTimer()
+@@ -2624,11 +2698,11 @@
+         lastSelectionDragPoint = nil
+         let hit = calculateMouseHit(with: event).grid
+         updateHoverLink(at: hit, commandOverride: commandActive || event.modifierFlags.contains(.command))
+-        if let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
++        if pressedLink && !didSelectionDrag, let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
+             terminalDelegate?.requestOpenLink(source: self, link: result.link, params: result.params)
+             return
+         }
+-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonRelease() {
++        if !pressedLink && allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonRelease() {
+             sharedMouseEvent(with: event)
+             return
+         }
+@@ -2680,10 +2754,13 @@
+     }
+     
+     open override func mouseDragged(with event: NSEvent) {
++        // Atlas: a hand that moves a little still clicks the link.
++        if pressedLink && !didSelectionDrag
++            && hypot(event.locationInWindow.x - pressedAt.x, event.locationInWindow.y - pressedAt.y) < 4 { return }
+         let displayBuffer = terminal.displayBuffer
+         let mouseHit = calculateMouseHit(with: event)
+         let hit = mouseHit.grid
+-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) {
++        if !pressedLink && allowMouseReporting && !shiftBypassesMouseReporting(for: event) {
+             if terminal.mouseMode.sendButtonTracking() {
+                 let flags = encodeMouseEvent(with: event)
+                 let screenRow = max (0, min (displayBuffer.rows - 1, hit.row - displayBuffer.yDisp))
+@@ -2899,6 +2976,16 @@
          // jumped a full page on fast flicks — the cause of the visible line
          // "skipping" during fast scrolls. `scrollSensitivity` scales the delta.
          let scaledDelta = event.scrollingDeltaY * scrollSensitivity
@@ -238,7 +296,7 @@
          let lines: Int
          if event.hasPreciseScrollingDeltas {
              scrollAccumulator += scaledDelta
-@@ -2917,7 +2992,7 @@
+@@ -2917,7 +3004,7 @@
          let scrollingUp = lines > 0
          let magnitude = abs(lines)
  
@@ -364,3 +422,17 @@
          rightViews.append (keyboardButton)
  
          // calculate aditional space we can give to keys we want to be bigger (all top level except function keys)
+--- a/Sources/SwiftTerm/Terminal.swift
++++ b/Sources/SwiftTerm/Terminal.swift
+@@ -7363,7 +7363,10 @@
+         let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
+         let dottedPathLookahead = #"(?=[\w\-.~:\/?#@!$&*+;=%]*\.)"#
+         let nonDottedPathLookahead = #"(?![\w\-.~:\/?#@!$&*+;=%]*\.)"#
+-        let dottedPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]*[\/.])*"#
++        // Atlas: a path goes on over a space with the whole next word (upstream's ended at that
++        // word's last "/" or ".", losing "rs:42"), and not once it has an extension, so two
++        // files side by side stay two links.
++        let dottedPathSpaceSegments = #"(?:(?<!:)(?<!\.\w{1,10}(?:[:#]L?\d{1,9}){0,2}) (?!\w+:\/\/)(?=[\w\-.~:\/?#@!$&*+;=%]*[\/.])[\w\-.~:\/?#@!$&*+;=%]+)*"#
+         let anyPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]+)*"#
+ 
+         // The body used to be `(?:IPV6|CHARS+SUFFIX?)+`: a `+` nested directly inside a `+`, so a
