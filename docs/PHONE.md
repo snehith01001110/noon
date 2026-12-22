@@ -580,7 +580,7 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   one or open one that finished; from PN5 also another agent that begins or stops) it changes
   urgently, at once or 5 s after the last change, without a sound, and is sent
   again 30 s, 2 and 5 minutes later, as Apple tries a silent change once and doesn't say whether
-  the phone got it. Anything else (a new title) changes it at
+  the phone got it; so is the Mac's first word on a card, and the first one after a push that failed. Anything else (a new title) changes it at
   most every 5 s; and it's sent at least every 10 minutes
   (past 20 the phone says "Not updated lately"). A phone that connects gets it again at once
   (PN5), whatever it missed. Each push of a card is a line in the Mac's `Logs/runtime.log`: whether

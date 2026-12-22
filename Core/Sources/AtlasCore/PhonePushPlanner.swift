@@ -168,7 +168,12 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         // Until it got through (`succeeded`), again after each failure.
         if longIdle { return request(.end, to: token, card, registration, urgent: true) }
         let since = sentAt.map { now.timeIntervalSince($0) } ?? .infinity
-        guard let sent else { return update(token, card, registration, urgent: true, nil, now) }
+        // The first word, or one after a push that failed: what the phone shows isn't known,
+        // so it's sent again as a change is.
+        guard let sent else {
+            repeats = Self.again.map(now.addingTimeInterval)
+            return update(token, card, registration, urgent: true, nil, now)
+        }
         guard since >= Self.gap else { return nil }
         // Someone else needs you, ended or works: answered or opened on the Mac, or another
         // agent began, say. Urgent, as Apple may drop the others for a phone asleep.

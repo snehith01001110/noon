@@ -181,7 +181,7 @@ final class PhoneCardPlanTests: XCTestCase {
     func testAnotherAgentAtWorkShowsAtOnceAndAgain() throws {
         var plan = PhoneCardPlan()
         plan.registered(card: cardToken, before: nil, now: at(0))
-        XCTAssertEqual(sends(&plan, card(task()), 0...419).map(\.at), [0])
+        XCTAssertEqual(sends(&plan, card(task()), 0...419).map(\.at), [0, 30, 120, 300], "the Mac's first word too")
         let two = card(task(), task("b", "Docs"))
         let sent = sends(&plan, two, 420...2000)
         XCTAssertEqual(sent.map(\.at), [420, 450, 540, 720, 1320, 1920])
@@ -210,14 +210,35 @@ final class PhoneCardPlanTests: XCTestCase {
         XCTAssertEqual(sends(&plan, card(task()), 100...450).map(\.at), [100, 130, 220, 400])
     }
 
+    /// PN5: what a push that failed was to say, or what changed meanwhile, is sent again as
+    /// often once one gets through, however long that took.
+    func testAfterAPushThatFailedTheCardIsSentAgainAsOften() {
+        for outage in [1, 20] {
+            var plan = PhoneCardPlan()
+            plan.registered(card: cardToken, before: nil, now: at(0))
+            _ = sends(&plan, card(task()), 0...899)
+            XCTAssertEqual(sends(&plan, card(task()), 900...900).map(\.at), [900], "the ten minutes' one")
+            plan.failed(.update, now: at(900))
+            let two = card(task(), task("b", "Docs"))
+            for n in 1..<outage {
+                let at30 = 900 + 30 * n
+                XCTAssertEqual(sends(&plan, two, (at30 - 29)...at30).map(\.at), [at30])
+                plan.failed(.update, now: at(TimeInterval(at30)))
+            }
+            let through = 900 + 30 * outage
+            XCTAssertEqual(sends(&plan, two, (through - 29)...(through + 500)).map(\.at), [0, 30, 120, 300].map { through + $0 })
+        }
+    }
+
     /// PN5: a phone that connects can be reached now: whatever it missed, it gets.
     func testAPhoneThatConnectsGetsTheCardAgain() {
         var plan = PhoneCardPlan()
         plan.registered(card: cardToken, before: nil, now: at(0))
         _ = sends(&plan, card(task()), 0...0)
-        plan.reached(now: at(100))
-        let sent = sends(&plan, card(task()), 100...600)
-        XCTAssertEqual(sent.map(\.at), [100])
+        _ = sends(&plan, card(task()), 1...399)
+        plan.reached(now: at(400))
+        let sent = sends(&plan, card(task()), 400...600)
+        XCTAssertEqual(sent.map(\.at), [400])
         XCTAssertEqual(sent.first?.request.urgent, true)
         // Again and again on a bad network: never closer than any two.
         var times: [Int] = []
@@ -509,6 +530,19 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
     }
 }
 
+/// Answers each push only when told to.
+private final class SlowSender: PhonePushSending, @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: CheckedContinuation<PhonePushOutcome, Never>?
+    private var asked = 0
+    var waiting: Bool { lock.withLock { held != nil } }
+    var count: Int { lock.withLock { asked } }
+    func send(_ request: PhonePushRequest) async -> PhonePushOutcome {
+        await withCheckedContinuation { answer in lock.withLock { asked += 1; held = answer } }
+    }
+    func answer() { lock.withLock { let answer = held; held = nil; return answer }?.resume(returning: .sent) }
+}
+
 @MainActor final class PhonePushServiceTests: XCTestCase {
     private var folder: URL!
     override func setUp() async throws {
@@ -565,6 +599,26 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         XCTAssertEqual(sender.sent.count, 2)
         XCTAssertEqual(lines, ["iPhone card update, urgent: 1 working, 0 waiting, 0 finished, 0 failed: sent",
                                "iPhone card update, urgent: 1 working, 0 waiting, 0 finished, 0 failed: refused (BadPath)"])
+    }
+
+    /// PN5: it connected while a push was on its way, which may have missed it.
+    func testAPhoneThatConnectsDuringAPushGetsTheCardAfterIt() async throws {
+        let sender = SlowSender()
+        let service = PhonePushService(folder: folder, sender: sender)
+        service.register("p1", .init(key: key, sandbox: false, card: cardToken), now: at(0))
+        var now = look([session()], [task()])
+        service.look(now, now: at(0))
+        try await until { sender.waiting }
+        now.connected = ["p1"]
+        service.look(now, now: at(2))
+        sender.answer()
+        try await until { !sender.waiting }
+        try await Task.sleep(for: .milliseconds(20))
+        service.look(now, now: at(4))
+        XCTAssertEqual(sender.count, 1, "five seconds apart")
+        service.look(now, now: at(6))
+        try await until { sender.count == 2 }
+        sender.answer()
     }
 
     /// PN3: an updated phone app makes a new key; the card it shows was sealed with the old.
@@ -804,7 +858,8 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
             if answers { service.register("p1", .init(key: key, sandbox: false, alert: alertToken, start: startToken, card: cardToken), now: at(4)) }
             now.connected = []
             for second in [5, 29, 31, 32, 40] { service.look(now, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
-            XCTAssertEqual(kinds(sender), ["start needs_you", answers ? "update" : "alert needs_you"])
+            // The card's first word, and that again after 30 s: neither calls the user a second time.
+            XCTAssertEqual(kinds(sender), ["start needs_you"] + (answers ? ["update", "update"] : ["alert needs_you"]))
         }
     }
 

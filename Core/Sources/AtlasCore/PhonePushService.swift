@@ -172,6 +172,8 @@ public struct PhonePushClient: PhonePushSending {
             if !open { settled[id] = nil } else if settled[id] == nil {
                 settled[id] = now.addingTimeInterval(Self.settling)
                 phone.plan.reached(now: now)
+                // Kept while a push is on its way too: that one may have missed it.
+                phones[id] = phone
             }
             // Each piece of news goes one way: by the card, or as an ordinary alert.
             let carries = phone.plan.carries(phone.registration, appOpen: open && settled[id].map { now >= $0 } ?? false, now: now)
