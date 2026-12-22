@@ -4,6 +4,27 @@ import SwiftUI
 // drawn off screen with made-up tasks (NoonPhoneKitTests, PhoneCardTests). It's all the
 // user gets when an agent needs them, so who needs them is what it says largest.
 
+/// iOS's own text sizes by number, so that a card drawn off screen on a Mac, whose text
+/// styles are smaller, is as tall as on the phone. They grow with the phone's text size.
+private struct CardFont: ViewModifier {
+    let size: CGFloat
+    let weight: Font.Weight
+    @ScaledMetric(relativeTo: .body) private var larger: CGFloat = 1
+    @Environment(\.phoneCardTextScale) private var drawn
+    func body(content: Content) -> some View { content.font(.system(size: size * larger * drawn, weight: weight)) }
+}
+extension View {
+    fileprivate func cardFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View { modifier(CardFont(size: size, weight: weight)) }
+}
+private struct PhoneCardTextScale: EnvironmentKey { static let defaultValue: CGFloat = 1 }
+extension EnvironmentValues {
+    /// Larger text in an off-screen render: a Mac has no text size to set.
+    var phoneCardTextScale: CGFloat {
+        get { self[PhoneCardTextScale.self] }
+        set { self[PhoneCardTextScale.self] = newValue }
+    }
+}
+
 /// The Lock Screen's card. iOS cuts one taller than 160 points, so with larger text it
 /// shows fewer tasks.
 public struct PhoneCardView: View {
@@ -14,28 +35,31 @@ public struct PhoneCardView: View {
     /// False where it's only drawn (an off-screen render can't draw a link).
     let links: Bool
 
-    let height: CGFloat
+    static let height: CGFloat = 160
 
-    public init(card: PhoneCard?, stale: Bool, links: Bool = true, height: CGFloat = 160) {
-        self.card = card; self.stale = stale; self.links = links; self.height = height
-    }
+    public init(card: PhoneCard?, stale: Bool, links: Bool = true) { self.card = card; self.stale = stale; self.links = links }
 
     public var body: some View {
-        ViewThatFits(in: .vertical) {
-            ForEach([3, 2, 1, 0], id: \.self) { rows in content(rows) }
-        }
-        .padding(.horizontal, 18).padding(.vertical, 13)
-        .frame(maxWidth: .infinity, maxHeight: height, alignment: .leading)
+        fitted
+        .frame(maxWidth: .infinity, maxHeight: Self.height, alignment: .leading)
         .opacity(stale ? 0.7 : 1)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
+    /// As tall as it is: the tests measure this, as `body` hides what's too tall.
+    var fitted: some View {
+        ViewThatFits(in: .vertical) {
+            ForEach([3, 2, 1, 0], id: \.self) { rows in content(rows) }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
     private func content(_ rows: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 // With little else to say, larger still.
-                PhoneCardNumber(card: card, size: brief ? 58 : 46)
-                PhoneCardHeadline(card: card, stale: stale, font: brief ? .title2 : .title3)
+                PhoneCardNumber(card: card, size: brief ? 58 : 44)
+                PhoneCardHeadline(card: card, stale: stale, size: brief ? 24 : 20)
                 Spacer(minLength: 0)
             }
             if let card, rows > 0, !card.rows.isEmpty { PhoneCardTasks(card: card, most: rows, links: links) }
@@ -66,7 +90,7 @@ extension PhoneCard {
 public struct PhoneCardNumber: View {
     let card: PhoneCard?
     let size: CGFloat
-    public init(card: PhoneCard?, size: CGFloat = 46) { self.card = card; self.size = size }
+    public init(card: PhoneCard?, size: CGFloat = 44) { self.card = card; self.size = size }
     public var body: some View {
         Group {
             if let count = card?.count {
@@ -86,13 +110,13 @@ public struct PhoneCardNumber: View {
 public struct PhoneCardHeadline: View {
     let card: PhoneCard?
     let stale: Bool
-    let font: Font
-    public init(card: PhoneCard?, stale: Bool, font: Font = .title3) { self.card = card; self.stale = stale; self.font = font }
+    let size: CGFloat
+    public init(card: PhoneCard?, stale: Bool, size: CGFloat = 20) { self.card = card; self.stale = stale; self.size = size }
     public var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(card?.headline ?? "Agents are working").font(font.weight(.bold)).foregroundStyle(Theme.foreground)
+            Text(card?.headline ?? "Agents are working").cardFont(size, .bold).foregroundStyle(Theme.foreground)
                 .lineLimit(1).minimumScaleFactor(0.7)
-            Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Text(detail).cardFont(13).foregroundStyle(.secondary).lineLimit(1)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -111,14 +135,14 @@ public struct PhoneCardTasks: View {
     public init(card: PhoneCard, most: Int = 2, links: Bool = true) { self.card = card; self.most = most; self.links = links }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             if pieces.count > 1 {
                 HStack(spacing: 4) {
                     ForEach(Array(pieces.enumerated()), id: \.offset) { Capsule().fill($0.element).frame(height: 5) }
                 }
                 .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(card.rows.prefix(most), id: \.task) { row in
                     if links { Link(destination: PhoneTaskLink.url(row.task)) { line(row) } } else { line(row) }
                 }
@@ -142,13 +166,12 @@ public struct PhoneCardTasks: View {
         default: ("circle.fill", Theme.accent)
         }
         return HStack(spacing: 8) {
-            Image(systemName: symbol).imageScale(symbol == "circle.fill" ? .small : .medium).font(.caption).foregroundStyle(color)
+            Image(systemName: symbol).imageScale(symbol == "circle.fill" ? .small : .medium).cardFont(12).foregroundStyle(color)
                 .frame(width: 18).accessibilityHidden(true)
-            Text(row.title ?? "An agent").fontWeight(.semibold).foregroundStyle(Theme.foreground).lineLimit(1).privacySensitive()
+            Text(row.title ?? "An agent").cardFont(15, .semibold).foregroundStyle(Theme.foreground).lineLimit(1).privacySensitive()
             Spacer(minLength: 8)
-            Text(row.status).foregroundStyle(row.waiting || row.over != nil ? color : .secondary).lineLimit(1).layoutPriority(1)
+            Text(row.status).cardFont(15).foregroundStyle(row.waiting || row.over != nil ? color : .secondary).lineLimit(1).layoutPriority(1)
         }
-        .font(.subheadline)
     }
 }
 

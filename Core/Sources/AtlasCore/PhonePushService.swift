@@ -107,6 +107,10 @@ public struct PhonePushClient: PhonePushSending {
         var unanswered = false
     }
     private var calls: [String: [Call]] = [:]
+    /// iOS starts the closed app for a moment to give the Mac a card's token. A phone that
+    /// connected, or gave one, less than this ago doesn't count as open yet.
+    static let settling: TimeInterval = 5
+    private var settled: [String: Date] = [:]
     /// The alert on its way for each phone and task: a newer one takes its place, so an old
     /// one tried again never lands on top.
     private var underway: [String: (id: UUID, task: Task<Void, Never>)] = [:]
@@ -135,6 +139,7 @@ public struct PhonePushClient: PhonePushSending {
             phone.plan.registered(card: registration.card, before: before, since: registration.since, now: now)
             phones[phoneID] = phone
             if !phone.plan.pending { calls[phoneID]?.removeAll(where: \.unanswered) }
+            if registration.card != before { settled[phoneID] = now.addingTimeInterval(Self.settling) }
         }
         if phones.isEmpty { problem = nil }
         save()
@@ -159,19 +164,23 @@ public struct PhonePushClient: PhonePushSending {
         for id in Array(phones.keys) {
             guard var phone = phones[id] else { continue }
             let open = look.connected.contains(id)
+            if !open { settled[id] = nil } else if settled[id] == nil { settled[id] = now.addingTimeInterval(Self.settling) }
             // Each piece of news goes one way: by the card, or as an ordinary alert.
-            let carries = phone.plan.carries(phone.registration, appOpen: open, now: now)
+            let carries = phone.plan.carries(phone.registration, appOpen: open && settled[id].map { now >= $0 } ?? false, now: now)
             let due = news(for: id, events, wanted: phone.registration.alert != nil, now: now)
-            let apart = due.filter { ($0.refused || !carries) && busy[id]?.contains($0.id) != true }
+            // The user is back at the Mac: what's still to be told waits again.
+            let apart = look.present ? [] : due.filter { ($0.refused || !carries) && busy[id]?.contains($0.id) != true }
             for call in apart { alert(call.event, to: id, phone.registration, task: tasks[call.event.sessionID], titles: look.titles) }
             let ring = due.filter { call in !apart.contains { $0.id == call.id } }
             calls[id] = ring.isEmpty ? nil : ring
             guard busy[id] == nil else { continue }
-            let loudest = ring.max { $0.event.kind.weight < $1.event.kind.weight }
+            let telling = look.present || !carries ? [] : ring.filter { !$0.unanswered && !$0.refused }
+            if telling.contains(where: { $0.tries == 0 }) { phone.plan.hurry() }
+            let loudest = telling.max { $0.event.kind.weight < $1.event.kind.weight }
             let request = phone.plan.next(card, registration: phone.registration, appOpen: open, call: loudest?.event.kind.what, now: now)
             phones[id] = phone
             guard let request else { continue }
-            let told = request.what == nil ? [] : Set(ring.map(\.id))
+            let told = request.what == nil ? [] : Set(telling.map(\.id))
             busy[id] = told
             Task {
                 let outcome = await sender.send(request)
@@ -228,7 +237,7 @@ public struct PhonePushClient: PhonePushSending {
             problem = nil
             // Unless the phone shows another card by now.
             if let card = phones[id]?.registration.card, card != request.to { break }
-            phones[id]?.plan.succeeded(request.kind)
+            phones[id]?.plan.succeeded(request.kind, now: now)
         case .gone:
             // That token only; the phone gives new ones when its app next connects.
             guard var phone = phones[id] else { return }
@@ -255,7 +264,7 @@ public struct PhonePushClient: PhonePushSending {
     /// returns; refused, or failed as often as an alert is tried, it goes as an alert.
     private func settle(_ told: Set<UUID>, phone id: String, _ outcome: PhonePushOutcome, started: Bool) -> TimeInterval {
         guard !told.isEmpty, var calls = calls[id] else { return PhoneCardPlan.retry }
-        var pause = PhoneCardPlan.retry
+        var pause: TimeInterval?
         let unanswered = started && phones[id]?.plan.pending == true
         if outcome == .sent, !unanswered { calls.removeAll { told.contains($0.id) } }
         for n in calls.indices where told.contains(calls[n].id) {
@@ -263,14 +272,15 @@ public struct PhonePushClient: PhonePushSending {
                 calls[n].unanswered = true
             } else if outcome == .later, calls[n].tries < retries.count {
                 let next = retries[calls[n].tries].components
-                pause = min(pause, TimeInterval(next.seconds) + TimeInterval(next.attoseconds) / 1e18)
+                let seconds = TimeInterval(next.seconds) + TimeInterval(next.attoseconds) / 1e18
+                pause = min(pause ?? seconds, seconds)
                 calls[n].tries += 1
             } else if outcome != .gone {
                 calls[n].refused = true
             }
         }
         self.calls[id] = calls.isEmpty ? nil : calls
-        return pause
+        return pause ?? PhoneCardPlan.retry
     }
 
     /// The keys and tokens, readable by this account only.

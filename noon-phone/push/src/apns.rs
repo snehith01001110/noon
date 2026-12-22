@@ -206,7 +206,12 @@ impl Apns {
                 .header("apns-priority", if push.urgent { "10" } else { "5" })
                 .header(
                     "apns-expiration",
-                    (unix_now() + push.keep_seconds()).to_string(),
+                    // 0: tried once, never stored.
+                    match push.keep_seconds() {
+                        0 => 0,
+                        keep => unix_now() + keep,
+                    }
+                    .to_string(),
                 );
             request = if live {
                 request.header(

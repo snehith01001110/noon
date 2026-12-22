@@ -1,4 +1,4 @@
-import NoonPhonePush
+@testable import NoonPhonePush
 import SwiftUI
 import XCTest
 
@@ -29,15 +29,20 @@ final class PhoneCardTests: XCTestCase {
         XCTAssertEqual(words(0, 0, 2), ["", "All agents are done", "2 finished"])
     }
 
-    /// With larger text, or less room, it names fewer agents rather than being cut.
+    /// Three agents by name at iOS's usual text size; with larger text it names fewer
+    /// rather than being cut.
     @MainActor func testItFitsTheRoomItHas() throws {
         let rows = ["a", "b", "c"].map { PhoneCard.Row(task: $0, title: $0, status: "Needs input", waiting: true) }
-        let card = PhoneCard(mac: "Studio", working: 0, waiting: 3, rows: rows)
-        let heights = try [160, 130, 100, 80].map { room in
-            let view = PhoneCardView(card: card, stale: false, links: false, height: CGFloat(room)).frame(width: 370, height: CGFloat(room))
-            return try XCTUnwrap(ImageRenderer(content: view).cgImage).height
+        func height(_ named: Int, _ text: CGFloat) throws -> Int {
+            let card = PhoneCard(mac: "Studio", working: 0, waiting: 3, rows: Array(rows.prefix(named)))
+            let renderer = ImageRenderer(content: PhoneCardView(card: card, stale: false, links: false).fitted.environment(\.phoneCardTextScale, text))
+            renderer.proposedSize = ProposedViewSize(width: 370, height: PhoneCardView.height)
+            return try XCTUnwrap(renderer.cgImage).height
         }
-        XCTAssertEqual(heights, [160, 130, 100, 80])
+        XCTAssertGreaterThan(try height(3, 1), try height(2, 1), "the third is named")
+        // iOS's largest ordinary size is about 1.35 times its usual one.
+        for text in [1, 1.12, 1.24, 1.35] { XCTAssertLessThanOrEqual(try height(3, text), 160, "text \(text)") }
+        XCTAssertEqual(try height(3, 1.35), try height(2, 1.35), "the third isn't")
     }
 
     /// Draws the Lock Screen's card off screen with made-up tasks, into NOON_CARD_RENDERS:
@@ -71,9 +76,6 @@ final class PhoneCardTests: XCTestCase {
                 .background(PhoneCardView.background(card)).environment(\.colorScheme, .dark))
             renderer.scale = 2
             let image = try XCTUnwrap(renderer.cgImage, name)
-            // iOS cuts a card taller than 160 points.
-            XCTAssertLessThanOrEqual(image.height, 320, name)
-            if name == "needs-many" { XCTAssertGreaterThan(image.height, 280, "large, as long as there's something to say") }
             guard let folder else { continue }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])

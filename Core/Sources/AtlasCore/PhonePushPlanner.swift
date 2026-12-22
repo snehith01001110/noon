@@ -75,6 +75,10 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     private var sent: PhoneCard?
     private var sentAt: Date?
     private var notBefore: Date?
+    /// When the last card was ended. Apple doesn't keep an end for a phone that's off, so
+    /// it's sent again now and then until Apple says that the card is gone.
+    private var ended: Date?
+    private var endedAt: Date?
 
     public init() {}
     /// What outlives a quit; the rest starts again.
@@ -90,7 +94,7 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
             let said = since.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? now
             let from = said <= now && now.timeIntervalSince(said) < Self.life ? said : now
             began = pending ? min(began ?? from, from) : from
-            started = true; pending = false
+            started = true; pending = false; ended = nil
         } else if !pending {
             // At its 8 hours iOS ended it, and working agents get a new one.
             if let began, now.timeIntervalSince(began) >= Self.life - Self.slack { started = false }
@@ -124,8 +128,9 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
             // The open app starts its own card, and tells the Mac its token.
             let worked = workingSince.map { now.timeIntervalSince($0) >= Self.startAfter } ?? false
             guard !appOpen, !started, let start = registration.start, call != nil || worked,
-                  let request = request(.start, to: start, card, registration, urgent: true, call) else { return nil }
-            started = true; pending = true; began = now
+                  let request = request(.start, to: start, card, registration, urgent: true, call)
+            else { return endAgain(card, registration, now) }
+            started = true; pending = true; began = now; ended = nil
             if card.isIdle { idleSince = now }
             return request
         }
@@ -143,6 +148,13 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
             return update(token, card, registration, urgent: needsYou || done, nil, now)
         }
         return nil
+    }
+
+    private mutating func endAgain(_ card: PhoneCard, _ registration: PhonePushRegistration, _ now: Date) -> PhonePushRequest? {
+        guard let token = registration.card, let ended, let endedAt, now.timeIntervalSince(ended) < Self.life,
+              now.timeIntervalSince(endedAt) >= Self.refresh else { return nil }
+        self.endedAt = now
+        return request(.end, to: token, card, registration, urgent: false)
     }
 
     private mutating func update(_ token: String, _ card: PhoneCard, _ registration: PhonePushRegistration, urgent: Bool, _ call: String?,
@@ -165,9 +177,14 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
         if kind == .start, pending { none() }
     }
 
-    mutating func succeeded(_ kind: PhonePushRequest.Kind) {
-        if kind == .end { none() }
+    mutating func succeeded(_ kind: PhonePushRequest.Kind, now: Date = Date()) {
+        guard kind == .end, began != nil else { return }
+        none()
+        ended = now; endedAt = now
     }
+
+    /// News that hasn't been tried yet doesn't wait for a silent change that failed.
+    mutating func hurry() { notBefore = nil }
 }
 
 /// News waiting to be told on the phones, by their card or an alert. While the user is at

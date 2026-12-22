@@ -164,6 +164,17 @@ final class PhoneCardPlanTests: XCTestCase {
         XCTAssertEqual(plan.next(card(), registration: shown, appOpen: false, now: at(642))?.kind, .end)
         plan.succeeded(.end)
         XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(643)), "once")
+        // Apple keeps no end for a phone that's off: again now and then, until it's gone.
+        plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        plan.succeeded(.end, now: at(700))
+        XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(1299)))
+        XCTAssertEqual(plan.next(card(), registration: shown, appOpen: false, now: at(1300))?.kind, .end)
+        plan.succeeded(.end, now: at(1300))
+        XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(1301)))
+        XCTAssertNil(plan.next(card(), registration: wanted, appOpen: false, now: at(1950)), "Apple said it's gone")
+        XCTAssertEqual(plan.next(card(task(waiting: true)), registration: shown, appOpen: false, call: "needs_you", now: at(1951))?.kind, .start)
+        XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(3000)), "never the new one's")
         // Work resuming while an end is still failing keeps the one card.
         plan = PhoneCardPlan()
         plan.registered(card: cardToken, before: nil, now: at(0))
@@ -515,8 +526,52 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         let service = try await withCard(sender)
         var open = look([session(agent: "input")], [task(working: false, waiting: true)])
         open.connected = ["p1"]
-        for second in 1..<4 { service.look(open, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
+        var before = look([session()], [task()])
+        before.connected = ["p1"]
+        service.look(before, now: at(1))
+        for second in 6..<9 { service.look(open, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(kinds(sender).sorted(), ["alert needs_you", "update", "update"])
+    }
+
+    /// A silent start, then news before the phone's word: iOS starts the app to say it, and
+    /// the Mac looks while it's still connected.
+    func testNewsWhileTheAppReportsItsCardIsTheCards() async throws {
+        let sender = StandInSender()
+        let service = try await withCard(sender, card: nil)
+        service.look(look([session()], [task()]), now: at(20))
+        try await until { sender.sent.count == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+        var asks = look([session(agent: "input")], [task(working: false, waiting: true)])
+        service.look(asks, now: at(22))
+        asks.connected = ["p1"]
+        service.look(asks, now: at(23))
+        service.register("p1", .init(key: key, sandbox: false, alert: alertToken, start: startToken, card: cardToken), now: at(29))
+        for second in 29..<33 { service.look(asks, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(kinds(sender), ["start", "update needs_you"])
+    }
+
+    func testNewsStillToBeToldWaitsWhileYoureBackAtTheMac() async throws {
+        let sender = StandInSender()
+        let service = try await withCard(sender, card: nil)
+        var asks = look([session(agent: "input")], [task(working: false, waiting: true)])
+        service.look(asks, now: at(1))
+        try await until { sender.sent.count == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+        asks.present = true
+        for second in [31, 40] { service.look(asks, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(kinds(sender), ["start needs_you"])
+        asks.present = false
+        service.look(asks, now: at(50))
+        try await until { sender.sent.count == 2 }
+        XCTAssertEqual(kinds(sender), ["start needs_you", "alert needs_you"])
+    }
+
+    func testNewsDoesntWaitForASilentChangeThatFailed() async throws {
+        let sender = StandInSender([.later])
+        let service = try await withCard(sender)
+        service.look(look([session(agent: "input")], [task(working: false, waiting: true)]), now: Date())
+        try await until { sender.sent.count == 2 }
+        XCTAssertEqual(kinds(sender), ["update", "update needs_you"])
     }
 
     func testWithAlertsOffTheCardIsSilent() async throws {

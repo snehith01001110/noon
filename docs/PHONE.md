@@ -536,6 +536,12 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
     by iOS; the card swiped away; Noon open on the phone (iOS shows no card over its
     own app; the card changes silently); a card the server or Apple refused. Those
     about one task replace each other.
+  - Apple keeps one push for an app on a phone that's off, mostly the latest. So what
+    calls you is kept 4 hours, and the card's silent changes and its end aren't kept
+    (`keep_seconds`): the Mac sends the state again within 10 minutes, and the end every
+    10 until Apple says that the card is gone.
+  - A phone connected for less than 5 s doesn't count as open: iOS starts the closed app
+    for a moment to give the Mac a card's token.
   - A card just started counts once the phone says that it's there; after 30 s without
     a word (Noon was force-quit there, or iOS refused the card) the news goes as an
     alert too, so that none is lost.
@@ -548,7 +554,8 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   with a piece for each agent; then up to three tasks by name, who needs you first, then
   what ended, then who works. A task that ended stays named until you open it on the
   Mac or it works again, an hour at most. iOS cuts a card taller than 160 points, so with
-  larger text it names fewer.
+  larger text it names fewer; its text sizes are iOS's by number, so the off-screen
+  renders on a Mac are as tall as on the phone.
 - **The card's life** (`PhoneCardPlan`): the open app starts one, without the
   tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
   starts one once agents have worked for 20 s, or with the first news (iOS 17.2 or later). It changes at

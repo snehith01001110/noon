@@ -1715,7 +1715,7 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 - [ ] The card's life (PN1): with the app closed, it appears about 20 seconds after an
   agent starts, or at once when one needs you; it says "All agents are done", and goes
   about 10 minutes later. Its rows open their tasks.
-- [ ] Without a card (PN2): swipe it away, or turn Live card off in Notifications: an
+- [ ] Without a card (PN2): swipe it away with Noon closed, or turn Live card off in Notifications: an
   agent that needs you gives one ordinary notification naming the task, and a tap opens
   it. The swiped card doesn't return for that work. With Alerts off and Live card on, the
   card changes without a sound.

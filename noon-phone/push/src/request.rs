@@ -80,13 +80,16 @@ impl Push {
         self.stale.unwrap_or(1200).clamp(300, 4 * 3600)
     }
 
-    /// How long Apple keeps it for an iPhone that's off: an alert 4 hours, a
-    /// card's state only while it's still true.
+    /// How long Apple keeps it for an iPhone that's off. Apple keeps one push for an
+    /// app, mostly the latest: so what calls the user stays 4 hours, and a card's
+    /// silent change isn't kept at all, or it would take the call's place. The Mac
+    /// sends the card's state again, and its end.
     pub fn keep_seconds(&self) -> u64 {
-        if self.kind == Kind::Alert {
-            4 * 3600
-        } else {
-            self.stale_seconds()
+        match self.kind {
+            _ if self.what.is_some() => 4 * 3600,
+            Kind::Alert => 4 * 3600,
+            Kind::Start => self.stale_seconds(),
+            Kind::Update | Kind::End => 0,
         }
     }
 }
@@ -110,6 +113,25 @@ mod tests {
         for line in lines.lines() {
             Push::parse(line.as_bytes()).unwrap_or_else(|e| panic!("{e}: {line}"));
         }
+    }
+
+    #[test]
+    fn what_calls_the_user_is_kept_and_never_replaced_by_a_silent_change() {
+        let keep = |kind: &str, what: serde_json::Value| {
+            Push::parse(&body(|v| {
+                v["kind"] = kind.into();
+                v["what"] = what.clone();
+            }))
+            .unwrap()
+            .keep_seconds()
+        };
+        for kind in ["alert", "start", "update"] {
+            assert_eq!(keep(kind, "needs_you".into()), 4 * 3600);
+        }
+        for kind in ["update", "end"] {
+            assert_eq!(keep(kind, serde_json::Value::Null), 0);
+        }
+        assert_eq!(keep("start", serde_json::Value::Null), 1200);
     }
 
     #[test]
