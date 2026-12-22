@@ -202,8 +202,8 @@ their names. [deploy/relay/](../deploy/relay/README.md) has everything to run on
 **A phone isn't lost because a relay changed**, as long as the old one runs until the phone
 has heard. The Mac keeps, for each phone, the relays it may dial (`PairedPhone.dials`:
 those it last said it has, then those it was sent since and hasn't answered), and the
-gateway keeps a connection to the main relay, the spare, and one relay at least of each
-set a phone may dial (`PhoneLinkBook.gatewayRelays`):
+gateway keeps a connection to the main relay, the spare, and all of those
+(`PhoneLinkBook.gatewayRelays`):
 
 - a change starts the gateway on the new relays beside the old ones. Phones are told
   (`relay`) only once it reached the new main one, connected ones then, the others as they
@@ -212,8 +212,8 @@ set a phone may dial (`PhoneLinkBook.gatewayRelays`):
 - a phone answers with what it kept (`relay_heard`); a lost answer costs nothing, since
   the Mac then stays where the phone could be;
 - a relay no phone needs any more is let go of once no phone is connected;
-- the gateway keeps four relays at most: a phone away through several changes, for which
-  there's no more room, is marked "pair it again".
+- the gateway keeps four relays at most, one for each phone before two for any: a phone away
+  through several changes, for which there's no more room, is marked "pair it again".
 
 **A new token is the exception**, because a relay takes only one: the gateway uses either
 the old one or the new. The phones connected at the change are told first, and have 3 s to

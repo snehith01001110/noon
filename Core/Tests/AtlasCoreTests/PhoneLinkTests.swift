@@ -130,7 +130,7 @@ final class PhoneLinkBookTests: XCTestCase {
         book.sending(to: "p2")
         XCTAssertEqual(book.gatewayRelays, next.all + ["https://r1.example/"], "until it answers")
         XCTAssertTrue(book.heard(next, by: "p2"))
-        XCTAssertEqual(book.gatewayRelays, next.all, "p1 has the spare")
+        XCTAssertEqual(book.gatewayRelays, next.all + ["https://r1.example/"], "p1 has the spare, but that may be the one that's down")
 
         // Noon 0.6.0's phone keeps the main one, and is told again next time.
         book.sending(to: "p1")
@@ -448,14 +448,23 @@ final class PhoneLinkControllerTests: XCTestCase {
         link.stop()
     }
 
+    func testANewTokenIsToldBeforeTheGatewayUsesIt() async throws {
+        try await changeToken([], used: ["old,", "new,"])
+    }
+
+    /// PH23's review: also after the relay's name was mistyped with it.
+    func testANewTokenIsToldFirstAfterAMistypedNameToo() async throws {
+        try await changeToken(["https://mien.example/?token=new"], used: ["old,", "new,old", "new,"])
+    }
+
     /// deploy/relay/README.md: a relay's new token reaches the connected phones before the
     /// gateway uses it, because the relay takes only one of the two.
-    func testANewTokenIsToldBeforeTheGatewayUsesIt() async throws {
+    private func changeToken(_ mistyped: [String], used: [String]) async throws {
         let log = folder.appendingPathComponent("runs")
         let gateway = folder.appendingPathComponent("gateway")
         try """
         #!/bin/sh
-        echo "$NOON_RELAY_TOKEN" >> "\(log.path)"
+        echo "$NOON_RELAY_TOKEN,$NOON_RELAY_TOKEN_2" >> "\(log.path)"
         echo '{"type":"ready","id":"gw","relay":"https://mine.example/","addrs":[],"online":true,"relays":[{"url":"https://mine.example/","online":true}]}'
         exec cat > /dev/null
         """.write(to: gateway, atomically: true, encoding: .utf8)
@@ -473,9 +482,15 @@ final class PhoneLinkControllerTests: XCTestCase {
         }
         link.start()
         try await waitUntil("the gateway runs") { link.relayReached == true }
+        for relay in mistyped {
+            let before = runs().count
+            link.setRelays(custom: PhoneRelays(main: relay))
+            try await waitUntil("it's tried") { runs().count > before && !link.relayStates.isEmpty }
+            XCTAssertEqual(told, [], "it isn't reached")
+        }
         link.setRelays(custom: new)
-        try await waitUntil("the new token is used") { runs() == ["old", "new"] }
-        XCTAssertEqual(told, [["old"]], "told once, while the old one was in use")
+        try await waitUntil("the new token is used") { runs() == used }
+        XCTAssertEqual(told, [Array(used.dropLast())], "told once, while the old one was in use")
         XCTAssertEqual(link.book.phones[0].dials, [new])
         link.stop()
     }

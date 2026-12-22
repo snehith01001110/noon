@@ -49,9 +49,9 @@ public final class PhoneLinkController: ObservableObject {
     }
     public func reaches(_ relay: String) -> Bool { relayStates[PhoneRelays.address(relay)] == true }
     /// A phone that knows none of the relays this Mac is connected to: it finds it only on
-    /// its own network, and learns of them there.
+    /// its own network, and is told there of the main one, once that is reached.
     public func isLost(_ phone: PairedPhone) -> Bool {
-        phone.canConnect && relayReached == true && !book.findsMac(phone.id, states: relayStates)
+        phone.canConnect && mayTell && !book.findsMac(phone.id, states: relayStates)
     }
     /// Settings → iPhone → Relay is being changed (measuring, telling the phones).
     @Published public private(set) var changingRelay = false
@@ -375,7 +375,7 @@ public final class PhoneLinkController: ObservableObject {
     /// told of it first, and get a moment to say they have it.
     private func useRelays(_ relays: PhoneRelays) async {
         guard relays != book.relays else { save(); return }
-        let newToken = (book.relays?.all ?? []).contains {
+        let newToken = book.gatewayRelays.contains {
             PhoneRelays.address($0) == PhoneRelays.address(relays.main) && !PhoneRelays.same($0, relays.main)
         }
         book.move(to: relays)

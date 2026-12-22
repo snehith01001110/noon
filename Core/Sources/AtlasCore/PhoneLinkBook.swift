@@ -54,14 +54,15 @@ public struct PhoneLinkBook: Equatable, Sendable {
     /// The most relays the gateway keeps (`MOST_RELAYS` in noon-phone/link/src/gateway.rs).
     static let mostRelays = 4
 
-    /// What the gateway keeps: the main relay, the spare, and those that phones which
-    /// haven't heard of them yet still dial.
+    /// What the gateway keeps: the main relay, the spare, and all those that phones which
+    /// haven't heard of them yet may still dial. Not only one of a phone's two: that one may
+    /// be the one that's down.
     public var gatewayRelays: [String] {
         guard var kept = relays?.all else { return [] }
-        let others = phones.filter(\.canConnect).flatMap(dialled).filter { !reached($0, through: kept) }
-        // One of each, then the rest while there's room.
+        let others = phones.filter(\.canConnect).flatMap(dialled)
+        // One for each phone, then the rest while there's room.
         for relays in others where !reached(relays, through: kept) { kept.append(relays.main) }
-        for relays in others { for spare in relays.all.dropFirst() where !reached(PhoneRelays(main: spare), through: kept) { kept.append(spare) } }
+        for relay in others.flatMap(\.all) where !reached(PhoneRelays(main: relay), through: kept) { kept.append(relay) }
         return Array(kept.prefix(Self.mostRelays))
     }
 

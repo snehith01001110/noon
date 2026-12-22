@@ -33,7 +33,11 @@ map tickets.
   - Settings and Help don't say that a Mac moved to its owner's relay stays on n0's too
     while a phone that was away needs it;
   - a user's relay change waits for Noon's own measurement of the default relays when one
-    is running (15 s at most, once in ten minutes with a relay down).
+    is running (15 s at most, once in ten minutes with a relay down);
+  - with several relay changes whose answers were all lost, a phone can still be stranded
+    without Settings saying so (11 of the review's 4,000 random runs);
+  - the slow-network echo tests pass when one run in three is fast, so a fault that slows
+    only some runs could get through (the times are printed).
 
 - `test_mcp.py`'s killed-servers case failed once beside builds (December 22: a file
   came or went in the data folder) and passed 17 times after, alone and under load. It
