@@ -439,6 +439,11 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
     .padding(.vertical, 24).frame(width: 760, height: 120).background(AtlasTheme.background))
 }
 
+@MainActor private func prepareResume(_ store: AtlasStore) {
+    store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
+    store.workspace.setDetailTab(.terminal, sessionID: taskFinished)
+}
+
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
@@ -469,6 +474,7 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
             store.workspace.showTasks(); store.workspace.select(.session(taskWorking))
             store.workspace.setDetailTab(.terminal, sessionID: taskWorking)
         }, view: window),
+        Screen(name: "task-resume", summary: "An ended task's Terminal under Resume Agent", prepare: prepareResume, view: window),
         Screen(name: "task-changes", summary: "A finished task's Changes with a diff", prepare: { store in
             store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
             store.workspace.setDetailTab(.changes, sessionID: taskFinished)

@@ -315,7 +315,9 @@ up, and does nothing until you click **Set Up and Add**:
   stopped. For Claude Code and Codex, task actions → **Resume
   Agent** starts the agent again in that workspace with its conversation (for
   Codex, its newest conversation there). A task that can be resumed, such
-  as one that stopped when Noon closed, also shows **Resume**.
+  as one that stopped when Noon closed, shows a large **Resume Agent** over its
+  terminal, which can't be used until you click it; its Changes tab stays
+  usable, with **Resume** in a bar above.
 - **What Noon shows about an agent:**
   - **Trust, once per project:** each task's workspace is a Git worktree of
     your project, and Claude Code and Codex trust a worktree when they trust

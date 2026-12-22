@@ -31,6 +31,8 @@ struct SessionInspector: View {
     /// boxes and status lines wrap.
     static let agentColumns = 80
     @State private var terminalColumns: Int?
+    /// The task whose Resume was clicked; it reads "Resuming…" while the store works on it.
+    @State private var resumingID: String?
 
     /// XP9: which project's changes show: the task's own, or one of its copies'.
     private func changesSwitcher(_ session: SessionRecord) -> some View {
@@ -62,6 +64,13 @@ struct SessionInspector: View {
                             generation: session.resumes ?? 0, onColumns: { terminalColumns = $0 })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(AtlasTheme.Space.m).background(AtlasTheme.background)
+                            .allowsHitTesting(!session.canResume).accessibilityHidden(session.canResume)
+                            .overlay {
+                                if session.canResume {
+                                    ResumeAgentOverlay(provider: session.provider, reason: resumeText(session), resuming: isResuming,
+                                                       enabled: canResumeNow) { resume(session) }
+                                }
+                            }
                     } else { ProgressView(store.connectionMessage(forSession: sessionID)).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 } else {
                     // Rebuilt per task (SP5's decision): its confirmations (Discard…, Merge…)
@@ -77,6 +86,8 @@ struct SessionInspector: View {
                 EmptyState(icon: "terminal", title: "No task selected", detail: "Choose a task from the list.")
             }
         }.background(AtlasTheme.sidebar)
+            // The store is busy for every request: a later Stop or Remove isn't a resume.
+            .onChange(of: store.busy) { _, busy in if !busy { resumingID = nil } }
             // SP5: one inspector for every task (ContentView keys it by kind, not by task)
             // and one terminal host whose presentation follows `sessionID`; nothing here
             // is rebuilt on a switch. Its per-task state: `terminalColumns` is kept, as it
@@ -174,10 +185,11 @@ struct SessionInspector: View {
                           text: "\(session.provider) needs your \(session.agentState == "approval" ? "approval" : "answer") in the terminal.",
                           action: tab == .terminal ? nil : ("Show Terminal", { store.focusTerminal(sessionID: sessionID) }))
         }
-        if session.canResume {
+        // Over the terminal it is ResumeAgentOverlay; Changes stays readable under a bar.
+        if session.canResume, tab != .terminal {
             SessionBanner(symbol: "arrow.clockwise.circle", color: AtlasTheme.amber,
                           text: resumeText(session),
-                          action: ("Resume", { store.resumeSession(session) }))
+                          action: (isResuming ? "Resuming…" : "Resume", { resume(session) }), enabled: canResumeNow)
         }
         // The resume banner already says Atlas closed; other errors still show.
         if let error = session.error, AtlasIssue(error).needsWorkspaceCleanup {
@@ -193,7 +205,16 @@ struct SessionInspector: View {
         }
     }
 
-    /// Why the agent isn't running, and that Resume continues its conversation.
+    private var isResuming: Bool { store.busy && resumingID == sessionID }
+    /// The store runs one request at a time, and needs the task's computer.
+    private var canResumeNow: Bool { !store.busy && store.connection(forSession: sessionID)?.ready == true }
+    private func resume(_ session: SessionRecord) {
+        guard canResumeNow else { return }
+        resumingID = session.id
+        store.resumeSession(session)
+    }
+
+    /// Why the agent isn't running.
     private func resumeText(_ session: SessionRecord) -> String {
         let why = switch session.state {
         case .interrupted: "\(session.provider) stopped when Noon closed."
@@ -279,12 +300,13 @@ private struct SessionBanner: View {
     let color: Color
     let text: String
     let action: (String, () -> Void)?
+    var enabled = true
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
             Image(systemName: symbol).foregroundStyle(color)
             Text(text).foregroundStyle(color == AtlasTheme.muted ? AtlasTheme.text : color).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            if let action { Button(action.0, action: action.1).controlSize(.small) }
+            if let action { Button(action.0, action: action.1).controlSize(.small).disabled(!enabled) }
         }
         .font(.system(size: AtlasTheme.TextSize.small))
         .padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.m)

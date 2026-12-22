@@ -38,6 +38,9 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **An ended agent's terminal says so** (`01a74e23`): a large Resume Agent card over the
+  dimmed terminal instead of a thin bar, which stays on Changes. The user's choice: the
+  old output can't be scrolled or copied with the pointer until it is resumed.
 - **The map keeps colouring after a task is removed** (`85a16a1b`): a removed task's
   activity records leave holes in the sequence, and since October 16 the app stopped
   reading activity at the first one after each launch (0.6.0 too). It reads past them now.
@@ -295,6 +298,7 @@ ticket.
 
 On `main` since 0.6.0:
 
+- **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
   file it edits take its colour; Recent activity's clock isn't amber.
 - **The live card (PN3, PN4),** the rest of "The live card follows what you do on the
