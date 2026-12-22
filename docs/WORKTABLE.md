@@ -162,12 +162,13 @@ below pass. No readiness percentage or date.
     `test_parallel_scenario.py`, the released runtime on the same data,
     `test_task_rows.sh`, `test_panes.sh`, the affected Core tests, a private
     Debug build, renders (`build/Stage1/`, `build/Land7/`, `build/Land7b/`).
-    MG12b on top: @@CHECKS@@
-    `test_mcp.py`'s killed-servers case failed once beside builds and passed
-    17 times after (FOLLOW_UPS.md).
+    MG12b on top: all 88 runtime suites, cargo test, Core (733; four time limits
+    ran out beside builds and passed alone), the Workspace Cleanup, store and
+    task row harnesses, a private Debug build (`build/Stage3/`, `build/MG12m/`).
+    @@LINUX@@
   - One fresh review each: every major repaired and confirmed; minors to
-    FOLLOW_UPS.md. Not checked: a real agent, Linux, a session of five tasks
-    on this build.
+    FOLLOW_UPS.md. Not checked: a real agent, a session of five tasks on this
+    build.
 
 - **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
   request and answers, December 21: "both", through their server; `708b7897`,
@@ -1082,11 +1083,12 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   it compares the session with December 21's (MG13). The checklist's rows: "Your
   own commits on main (MG7)", "Agents messaging each other (MG10)", "An
   overloaded Mac (MG11)", and Workspace Cleanup's (MG12b: the card that says
-  merged workspaces go after 3 days, **Never Free** and **OK**). Decisions taken for you (say if any should change):
-  days you chose by hand hold at the worktree limit too (the start then fails,
-  naming what can go); the first freeing comes a day after the card at the
-  earliest, except at the limit; landings are looked for at every tool call, forecasts once a minute; a
-  rewritten `main` is told to nobody.
+  merged workspaces go after 3 days, **Never Free** and **OK**). Decisions taken for
+  you (say if any should change): days you chose by hand hold at the worktree
+  limit too (the start then fails, naming what can go); the first freeing comes a
+  day after the card at the earliest, except at the limit; landings are looked
+  for at every tool call, forecasts once a minute; a rewritten `main` is told to
+  nobody.
 - **Side-panel dividers, acceptance:** from Play, drag and click both: no
   amber during or after. With Keyboard navigation on, Tab to one: amber, and
   Left/Right resize (clicking it first no longer does). The terminal panel's
