@@ -10,6 +10,7 @@ test_workspace_watch.py
 test_last_touch.py
 test_terminal_busy.py
 test_files.py
+test_files_locate.py
 test_repository_identity.py
 test_operation_lock.py
 test_workspace_ownership.py

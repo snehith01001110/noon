@@ -110,4 +110,6 @@ pub const ALL: &[&str] = &[
     crate::search::CAPABILITY,
     // T1: `terminal.*` (the user's own terminals).
     crate::shells::CAPABILITY,
+    // TL1: `files.locate`, and `files.read` of the `computer` root.
+    crate::locate::CAPABILITY,
 ];

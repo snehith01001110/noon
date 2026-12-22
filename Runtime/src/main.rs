@@ -66,6 +66,7 @@ mod host_remove;
 mod inspection;
 mod integration;
 mod lfs;
+mod locate;
 mod login_env;
 mod machine_load;
 mod merge;

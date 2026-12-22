@@ -19,6 +19,9 @@ use std::{
 /// Searches at once: the newest, and an older one still stopping.
 const SEARCHES: usize = 2;
 
+/// The refusal of a `computer` root by every request but `files.read` (TL1).
+pub(super) const READ_ONLY_ROOT: &str = "Files outside your projects can only be read";
+
 /// The running searches' inspection keys and stop flags.
 #[derive(Default)]
 pub(super) struct Searches(Vec<(u64, Arc<AtomicBool>)>);
@@ -75,11 +78,74 @@ impl Server {
             let limit = p.limit.unwrap_or(crate::files::FIND_LIMIT);
             let root = self.ready_root(p.root)?;
             self.queue_inspection(id, move || crate::files::find(root, &p.query, limit))
+        } else if request.method == "files.locate" {
+            let query = self.locate_query(request)?;
+            self.queue_inspection(id, move || crate::locate::locate(query))
         } else {
             let p: FilesRead = serde_json::from_value(request.params.clone())?;
+            if matches!(p.root, FilesRoot::Computer) {
+                return self.queue_inspection(id, move || crate::locate::read(&p.id, p.highlight));
+            }
             let root = self.ready_root(p.root)?;
             self.queue_inspection(id, move || crate::files::read(root, &p.id, p.highlight))
         }
+    }
+    /// TL1: `files.locate`: where the text was printed gives the folders a
+    /// relative guess is tried in; the places are every task's workspace (the
+    /// asking task's first) and every project shown in Noon.
+    fn locate_query(&self, request: &Request) -> Result<crate::locate::Query> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "snake_case")]
+        enum Base {
+            Session(String),
+            Project(String),
+            Terminal(String),
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Locate {
+            base: Base,
+            candidates: Vec<String>,
+        }
+        let p: Locate = serde_json::from_value(request.params.clone())?;
+        let candidates = crate::locate::decode(&p.candidates)?;
+        let mut sessions = self.db.sessions()?;
+        let bases = match &p.base {
+            Base::Session(id) => {
+                sessions.sort_by_key(|session| session.id != *id);
+                vec![PathBuf::from(self.db.session(id)?.workspace)]
+            }
+            Base::Project(id) => {
+                self.db.require_visible_project(id)?;
+                let path: String =
+                    self.db
+                        .0
+                        .query_row("SELECT path FROM projects WHERE id=?1", [id], |r| r.get(0))?;
+                vec![PathBuf::from(path)]
+            }
+            Base::Terminal(id) => self.terminals.shells.folders(id)?,
+        };
+        let mut places: Vec<crate::locate::Place> = sessions
+            .into_iter()
+            // A task still preparing has no files to show yet.
+            .filter(|session| session.state != "preparing" && !session.workspace.is_empty())
+            .map(|session| crate::locate::Place {
+                root: json!({ "session": session.id }),
+                folder: PathBuf::from(session.workspace),
+            })
+            .collect();
+        for (id, path) in self.db.visible_projects()? {
+            places.push(crate::locate::Place {
+                root: json!({ "project": id }),
+                folder: PathBuf::from(path),
+            });
+        }
+        Ok(crate::locate::Query {
+            candidates,
+            bases,
+            places,
+            home: crate::locate::home(),
+        })
     }
     /// The root a `files.*` request names, from the database. Nothing on
     /// disk is read here.
@@ -109,6 +175,7 @@ impl Server {
                     common: PathBuf::from(common),
                 })
             }
+            FilesRoot::Computer => bail!(READ_ONLY_ROOT),
         }
     }
     /// A root that can be read now: a task still preparing has no files yet.

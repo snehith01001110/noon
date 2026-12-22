@@ -580,6 +580,13 @@ impl Database {
         Ok(())
     }
 
+    /// TL1: the projects shown in Noon: id and folder, in the order added.
+    pub fn visible_projects(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.0.prepare("SELECT id,path FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id) ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn snapshot(&self) -> Result<Value> {
         let sessions = self.sessions()?;
         // A draft a task started from can't start another (`session.start`) and
