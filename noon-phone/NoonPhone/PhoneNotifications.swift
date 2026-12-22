@@ -11,9 +11,9 @@ import UserNotifications
 @MainActor @Observable
 final class PhoneNotifications {
     /// Alerts when an agent finishes, needs you or hits an error.
-    var alerts: Bool { didSet { settings.set(alerts, forKey: "noon.push.alerts"); if alerts { askForToken() }; changed() } }
+    var alerts: Bool { didSet { settings.set(alerts, forKey: "noon.push.alerts"); if alerts { askForToken() } else { turnedOff = true }; changed() } }
     /// The live card while agents work.
-    var card: Bool { didSet { settings.set(card, forKey: "noon.push.card"); if !card { endCards() }; changed() } }
+    var card: Bool { didSet { settings.set(card, forKey: "noon.push.card"); if !card { turnedOff = true; endCards() }; changed() } }
     /// The task list's offer was answered.
     private(set) var offered: Bool { didSet { settings.set(offered, forKey: "noon.push.offered") } }
     /// Nil until the system says.
@@ -32,9 +32,12 @@ final class PhoneNotifications {
     @ObservationIgnored private var cardID: String?
     @ObservationIgnored private var cardToken: String?
     @ObservationIgnored private var followed: Set<String> = []
-    @ObservationIgnored private var shown: PhoneCard?
+    /// When each card was first seen (seconds since 1970), by its ID.
+    @ObservationIgnored private var since: [String: Int] { didSet { settings.set(since, forKey: "noon.push.cards") } }
     /// The user swiped the card away: no new one until the agents were all done.
-    @ObservationIgnored private var swipedAway = false
+    @ObservationIgnored private var swipedAway: Bool { didSet { settings.set(swipedAway, forKey: "noon.push.swipedAway") } }
+    /// Switched off since the app started: the Mac must hear that too.
+    @ObservationIgnored private var turnedOff = false
     @ObservationIgnored private var active = false
 
     init(client: NoonClient) {
@@ -44,13 +47,32 @@ final class PhoneNotifications {
         offered = settings.bool(forKey: "noon.push.offered")
         alertToken = settings.string(forKey: "noon.push.alertToken")
         startToken = settings.string(forKey: "noon.push.startToken")
+        since = settings.dictionary(forKey: "noon.push.cards") as? [String: Int] ?? [:]
+        swipedAway = settings.bool(forKey: "noon.push.swipedAway")
+    }
+
+    /// Settings, like the pairing, can't be read before the phone's first unlock.
+    private func readSettings() {
+        guard !offered, settings.bool(forKey: "noon.push.offered") else { return }
+        offered = true
+        alertToken = alertToken ?? settings.string(forKey: "noon.push.alertToken")
+        startToken = startToken ?? settings.string(forKey: "noon.push.startToken")
+        alerts = settings.bool(forKey: "noon.push.alerts")
+        card = settings.bool(forKey: "noon.push.card")
     }
 
     /// At every launch, the ones in the background included (iOS starts the app so when
     /// the Mac started a card).
     func begin() {
-        client.onPairingReplaced = { [weak self] in self?.pairingReplaced() }
-        for activity in Activity<NoonActivityAttributes>.activities { follow(activity) }
+        client.onPairingEnded = { [weak self] in self?.pairingEnded() }
+        client.onPaired = { [weak self] in self?.changed() }
+        // One card: the newest stays. One not seen before is newer than any that was.
+        let cards = Activity<NoonActivityAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
+        since = since.filter { id, _ in cards.contains { $0.id == id } }
+        if let newest = cards.max(by: { since[$0.id] ?? .max < since[$1.id] ?? .max }) {
+            followed.formUnion(cards.map(\.id)); followed.remove(newest.id)
+            follow(newest)
+        }
         Task { for await activity in Activity<NoonActivityAttributes>.activityUpdates { follow(activity) } }
         Task {
             for await allowed in ActivityAuthorizationInfo().activityEnablementUpdates { cardsAllowed = allowed; changed() }
@@ -70,6 +92,7 @@ final class PhoneNotifications {
     func setActive(_ active: Bool) {
         self.active = active
         if active {
+            readSettings()
             Task { await readPermission() }
         } else {
             // Something the Mac hasn't heard yet.
@@ -121,7 +144,8 @@ final class PhoneNotifications {
         }
         let cards = card && cardsAllowed
         return PhonePushRegistration(key: key, sandbox: sandbox, alert: alerts && permission != .denied ? alertToken : nil,
-                                     start: cards ? startToken : nil, card: cards ? cardToken : nil)
+                                     start: cards ? startToken : nil, card: cards ? cardToken : nil,
+                                     since: cards && cardToken != nil ? cardID.flatMap { since[$0] } : nil)
     }
 
     private func changed() {
@@ -131,8 +155,8 @@ final class PhoneNotifications {
 
     /// Gives the Mac what it hasn't heard, while iOS lets the app run in the background.
     private func deliver() {
-        guard alerts || card else { return }
         let app = UIApplication.shared
+        guard alerts || card || turnedOff, app.applicationState == .background else { return }
         let work = Task { await client.deliverPush() }
         let id = app.beginBackgroundTask(withName: "Noon notifications") { work.cancel() }
         Task { await work.value; app.endBackgroundTask(id) }
@@ -153,21 +177,18 @@ final class PhoneNotifications {
 
     // MARK: The live card
 
-    /// While the app is open it starts and changes its own card; closed, the Mac does.
+    /// While the app is open it starts the card; from its first token on, the Mac writes
+    /// it. It begins without the tasks' names: whether they may show is the Mac's setting.
     func tasksChanged() {
-        guard active, card, cardsAllowed, client.hasHeardFromMac, let key = PhonePushKey.make() else { return }
-        let now = PhoneCard(mac: client.macName ?? "Mac", tasks: client.tasks)
-        if now.isIdle { swipedAway = false }
-        guard now != shown, let state = NoonActivityAttributes.ContentState(now, key: key) else { return }
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(20 * 60))
-        if let activity = Activity<NoonActivityAttributes>.activities.first(where: { $0.id == cardID }) {
-            shown = now
-            Task { await activity.update(content) }
-        } else if !now.isIdle, !swipedAway,
-                  let started = try? Activity.request(attributes: NoonActivityAttributes(), content: content, pushType: .token) {
-            shown = now
-            follow(started)
-        }
+        guard active, card, cardsAllowed, client.hasHeardFromMac else { return }
+        let now = PhoneCard(mac: client.macName ?? "Mac", tasks: client.tasks, titles: false)
+        if now.isIdle { swipedAway = false; return }
+        guard cardID == nil, !swipedAway, let key = PhonePushKey.make(),
+              let state = NoonActivityAttributes.ContentState(now, key: key),
+              let started = try? Activity.request(attributes: NoonActivityAttributes(),
+                                                  content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(20 * 60)),
+                                                  pushType: .token) else { return }
+        follow(started)
     }
 
     private func follow(_ activity: Activity<NoonActivityAttributes>) {
@@ -176,6 +197,7 @@ final class PhoneNotifications {
         // One card: a new one, started by the Mac after the old one's eight hours, takes its place.
         let id = activity.id
         cardID = id; cardToken = nil
+        since = [id: since[id] ?? Int(Date().timeIntervalSince1970)]
         for other in Activity<NoonActivityAttributes>.activities where other.id != id {
             Task { await other.end(nil, dismissalPolicy: .immediate) }
         }
@@ -186,7 +208,7 @@ final class PhoneNotifications {
             for await state in activity.activityStateUpdates where state == .ended || state == .dismissed {
                 guard cardID == id else { break }
                 if state == .dismissed { swipedAway = true }
-                cardID = nil; cardToken = nil; shown = nil
+                cardID = nil; cardToken = nil
                 changed()
             }
         }
@@ -199,20 +221,18 @@ final class PhoneNotifications {
     }
 
     private func endCards() {
-        cardID = nil; cardToken = nil; shown = nil
+        cardID = nil; cardToken = nil
         for activity in Activity<NoonActivityAttributes>.activities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
     }
 
-    /// Another Mac, or none: the old one's card goes, and a new key makes sure nothing it
-    /// still sends can be read here.
-    private func pairingReplaced() {
+    /// The old Mac's card goes, and a new key makes sure nothing it still sends can be read
+    /// here. `onPaired` says when there's another.
+    private func pairingEnded() {
         endCards()
         PhonePushKey.reset()
         swipedAway = false
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-        // After the client has taken the new pairing.
-        Task { changed() }
     }
 }

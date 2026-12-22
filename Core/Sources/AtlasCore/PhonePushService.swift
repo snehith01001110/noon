@@ -94,6 +94,9 @@ public struct PhonePushClient: PhonePushSending {
     private var queue = PhoneAlertQueue()
     /// Phones with a card push on its way: one at a time each, so they arrive in order.
     private var busy: Set<String> = []
+    /// The alert on its way for each phone and task: a newer one takes its place, so an old
+    /// one tried again never lands on top.
+    private var underway: [String: (id: UUID, task: Task<Void, Never>)] = [:]
     private let folder: URL
     private let sender: any PhonePushSending
     private let retries: [Duration]
@@ -114,14 +117,16 @@ public struct PhonePushClient: PhonePushSending {
             var phone = phones[phoneID] ?? Phone(registration: registration)
             let before = phones[phoneID]?.registration.card
             phone.registration = registration
-            phone.plan.registered(card: registration.card, before: before, now: now)
+            phone.plan.registered(card: registration.card, before: before, since: registration.since, now: now)
             phones[phoneID] = phone
         }
+        if phones.isEmpty { problem = nil }
         save()
     }
 
     /// Only these phones are still paired.
     public func keep(_ paired: Set<String>) {
+        defer { if phones.isEmpty { problem = nil } }
         guard phones.keys.contains(where: { !paired.contains($0) }) else { return }
         phones = phones.filter { paired.contains($0.key) }
         save()
@@ -165,28 +170,38 @@ public struct PhonePushClient: PhonePushSending {
             guard let token = wanted.alert, let sealed = PhonePushSeal.seal(alert, key: wanted.key, for: .alert) else { continue }
             let request = PhonePushRequest(to: token, sandbox: wanted.sandbox, kind: .alert, what: what, sealed: sealed,
                                            collapse: PhonePushSeal.collapse(task: event.sessionID, key: wanted.key), urgent: true)
-            Task {
+            let place = "\(id) \(event.sessionID)", mine = UUID(), before = underway[place]?.task
+            before?.cancel()
+            underway[place] = (mine, Task {
+                defer { if underway[place]?.id == mine { underway[place] = nil } }
+                await before?.value
                 var outcome = await sender.send(request)
                 for pause in retries where outcome == .later {
+                    if !Task.isCancelled { finished(request, phone: id, outcome) }
                     try? await Task.sleep(for: pause)
-                    // Turned off, or the phone removed, meanwhile.
-                    guard phones[id]?.registration.alert == token else { return }
+                    // Meanwhile: newer news, turned off, the phone removed, or seen on the Mac.
+                    guard !Task.isCancelled, phones[id]?.registration.alert == token, queue.stands(event) else { return }
                     outcome = await sender.send(request)
                 }
-                finished(request, phone: id, outcome)
-            }
+                if !Task.isCancelled || outcome != .later { finished(request, phone: id, outcome) }
+            })
         }
     }
 
     private func finished(_ request: PhonePushRequest, phone id: String, _ outcome: PhonePushOutcome) {
         let now = Date()
         switch outcome {
-        case .sent: problem = nil
+        case .sent:
+            problem = nil
+            phones[id]?.plan.succeeded(request.kind)
         case .gone:
             // That token only; the phone gives new ones when its app next connects.
             guard var phone = phones[id] else { return }
             if phone.registration.alert == request.to { phone.registration.alert = nil }
-            if phone.registration.start == request.to { phone.registration.start = nil }
+            if phone.registration.start == request.to {
+                phone.registration.start = nil
+                phone.plan.failed(.start, now: now)
+            }
             if phone.registration.card == request.to {
                 phone.registration.card = nil
                 phone.plan.registered(card: nil, before: request.to, now: now)

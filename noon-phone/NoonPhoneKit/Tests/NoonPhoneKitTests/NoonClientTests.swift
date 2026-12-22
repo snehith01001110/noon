@@ -121,11 +121,17 @@ import XCTest
         try await eventually { self.mac.opened.count == 2 }
 
         // Unpairing asks for silence first, and the app is told to make a new key.
-        var replaced = 0
-        client.onPairingReplaced = { replaced += 1 }
+        var ended = 0
+        client.onPairingEnded = { ended += 1 }
         client.unpair()
-        XCTAssertEqual(replaced, 1)
+        XCTAssertEqual(ended, 1)
         try await eventually { self.mac.pushes.last?.isEmpty == true }
+        // Paired again, the Mac hears them again, under the new key.
+        let again = PhonePushRegistration(key: Data(repeating: 2, count: 32), sandbox: true, alert: wanted.alert)
+        client.onPaired = { client.setPush(again) }
+        client.pair(try openPairing())
+        XCTAssertEqual(ended, 1)
+        try await eventually { self.mac.pushes.last == again }
     }
 
     /// PN1: coming to the front during a delivery, the phone has its terminal again.
@@ -336,6 +342,30 @@ import XCTest
     private func link(_ id: String = "kit123") -> PhoneLinkPairing {
         PhoneLinkPairing(id: id, mac: "Stand-in", endpoint: String(repeating: "a", count: 64), relay: "https://relay.example/",
                          addrs: [], secret: Data(count: 32))
+    }
+
+    /// PN1: iOS can start the app before the phone's first unlock, when the Keychain
+    /// can't be read; opened later, the same process has its pairing.
+    func testAPairingUnreadableAtFirstIsReadWhenTheAppOpens() {
+        final class Locked: PairingStore, @unchecked Sendable {
+            let inside = MemoryPairingStore()
+            var locked = true
+            func load() -> SavedPairing? { locked ? nil : inside.load() }
+            func save(_ pairing: SavedPairing) { inside.save(pairing) }
+            func clear() { inside.clear() }
+            func phoneKey() -> Data { inside.phoneKey() }
+        }
+        let store = Locked()
+        store.inside.save(SavedPairing(link: link()))
+        let client = NoonClient(store: store, networkAvailable: { false })
+        var paired = 0
+        client.onPaired = { paired += 1 }
+        XCTAssertEqual(client.status, .unpaired)
+        store.locked = false
+        client.setActive(true)
+        XCTAssertEqual(client.pairing?.link, link())
+        XCTAssertEqual(paired, 1)
+        client.setActive(false)
     }
 
     func testPairingAndUnpairingKeepTheStoreInStep() {

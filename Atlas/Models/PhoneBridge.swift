@@ -197,7 +197,6 @@ final class PhoneBridge: ObservableObject {
 
     private func phonesChanged() {
         push?.keep(Set(phones.map(\.id)))
-        if phones.isEmpty { pushProblem = nil }
         updateServer()
         updateKeepAwake()
         // A phone that must pair again, or one removed, has no business connected.

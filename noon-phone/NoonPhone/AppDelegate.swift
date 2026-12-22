@@ -33,14 +33,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         notifications.noToken(error)
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+    // With completion handlers, not async: UIKit wants them called on the main thread, and
+    // an async method's end wherever it likes.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         let task = notification.request.content.userInfo["task"] as? String
-        // The task on screen says it itself.
-        return await MainActor.run { task != nil && navigation.path.last == task } ? [] : [.banner, .list, .sound]
+        DispatchQueue.main.async {
+            // The task on screen says it itself.
+            let onScreen = MainActor.assumeIsolated { task != nil && self.navigation.path.last == task }
+            done(onScreen ? [] : [.banner, .list, .sound])
+        }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let task = response.notification.request.content.userInfo["task"] as? String else { return }
-        await MainActor.run { navigation.open(task) }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler done: @escaping () -> Void) {
+        let task = response.notification.request.content.userInfo["task"] as? String
+        DispatchQueue.main.async {
+            if let task { MainActor.assumeIsolated { self.navigation.open(task) } }
+            done()
+        }
     }
 }

@@ -35,8 +35,13 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     /// After a push that didn't get through.
     static let retry: TimeInterval = 30
 
-    /// The card on the phone began, as far as the Mac knows.
+    /// A card gone this close to its 8 hours was ended by iOS, not swiped away.
+    static let slack: TimeInterval = 10 * 60
+
+    /// The card on the phone began; or, while `pending`, the Mac started one.
     private(set) var began: Date?
+    /// Started from here, and the phone hasn't given its token yet.
+    private var pending = false
     /// A card already started for the agents' work now: one the user swiped away
     /// doesn't come back until the agents were all done and begin again.
     private(set) var started = false
@@ -48,36 +53,44 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
 
     public init() {}
     /// What outlives a quit; the rest starts again.
-    private enum CodingKeys: String, CodingKey { case began, started }
+    private enum CodingKeys: String, CodingKey { case began, started, pending }
 
-    /// The phone said which card it shows (nil: none).
-    mutating func registered(card: String?, before: String?, now: Date) {
+    /// The phone said which card it shows (nil: none) and since when; or Apple said that the
+    /// one it showed is gone.
+    mutating func registered(card: String?, before: String?, since: Int? = nil, now: Date) {
         guard card != before else { return }
         sent = nil; notBefore = nil
-        if card != nil { began = now; started = true } else { began = nil }
+        if card != nil {
+            let from = since.map { min(now, Date(timeIntervalSince1970: TimeInterval($0))) } ?? now
+            began = pending ? min(began ?? from, from) : from
+            started = true; pending = false
+        } else if !pending {
+            // At its 8 hours iOS ended it, and working agents get a new one.
+            if let began, now.timeIntervalSince(began) >= Self.life - Self.slack { started = false }
+            began = nil
+        }
     }
+
+    private mutating func none() { began = nil; started = false; pending = false; sent = nil }
 
     /// What to send now, if anything, as the last thing sent.
     mutating func next(_ card: PhoneCard, registration: PhonePushRegistration, appOpen: Bool, now: Date) -> PhonePushRequest? {
         workingSince = card.working > 0 ? workingSince ?? now : nil
         idleSince = card.isIdle ? idleSince ?? now : nil
         let longIdle = idleSince.map { now.timeIntervalSince($0) >= Self.endAfter } ?? false
-        if let began, now.timeIntervalSince(began) >= Self.life { self.began = nil; sent = nil; started = false }
+        if let began, now.timeIntervalSince(began) >= Self.life { none() }
         if let notBefore, now < notBefore { return nil }
-        guard let token = registration.card, began != nil else {
-            if longIdle { started = false }
+        guard let token = registration.card, began != nil, !pending else {
+            if longIdle { none() }
             // The open app starts its own card, and tells the Mac its token.
             guard !appOpen, !started, let start = registration.start, let workingSince,
                   now.timeIntervalSince(workingSince) >= Self.startAfter,
                   let request = request(.start, to: start, card, registration, urgent: true) else { return nil }
-            started = true
+            started = true; pending = true; began = now
             return request
         }
-        if longIdle {
-            guard let request = request(.end, to: token, card, registration, urgent: false) else { return nil }
-            began = nil; started = false; sent = nil
-            return request
-        }
+        // Until it got through (`succeeded`), again after each failure.
+        if longIdle { return request(.end, to: token, card, registration, urgent: false) }
         let since = sentAt.map { now.timeIntervalSince($0) } ?? .infinity
         guard let sent else { return update(token, card, registration, urgent: true, now) }
         let needsYou = card.waiting > sent.waiting, done = card.isIdle && !sent.isIdle
@@ -103,7 +116,11 @@ public struct PhoneCardPlan: Codable, Equatable, Sendable {
     mutating func failed(_ kind: PhonePushRequest.Kind, now: Date) {
         notBefore = now.addingTimeInterval(Self.retry)
         sent = nil
-        if kind == .start { started = false }
+        if kind == .start { none() }
+    }
+
+    mutating func succeeded(_ kind: PhonePushRequest.Kind) {
+        if kind == .end { none() }
     }
 }
 
@@ -122,8 +139,16 @@ public struct PhoneAlertQueue: Sendable {
     /// connected) is no news, unless it only just began.
     private var known: Set<String> = []
     private(set) var waiting: [Item] = []
+    /// Tasks still calling for the user on the Mac, at the last look.
+    private var calling: Set<String> = []
 
     public init() {}
+
+    /// Whether an alert is still true and unseen: one that didn't get through at first
+    /// isn't sent again after that.
+    func stands(_ event: AgentNotificationLedger.Event) -> Bool {
+        ledger.current[event.sessionID] == event.kind && calling.contains(event.sessionID)
+    }
 
     /// `present`: the user is at the Mac with Noon in front. `unseen`: whether the task
     /// still calls for them there. Returns the alerts to send now.
@@ -138,7 +163,7 @@ public struct PhoneAlertQueue: Sendable {
         }
         // Opening a task on the Mac clears its call: that one was seen. One reported just
         // now gets until the next look for that.
-        let calling = Set(sessions.filter(unseen).map(\.id))
+        calling = Set(sessions.filter(unseen).map(\.id))
         waiting.removeAll { !calling.contains($0.event.sessionID) }
         waiting += events.map { Item(event: $0, at: now) }
         guard !present else { return [] }

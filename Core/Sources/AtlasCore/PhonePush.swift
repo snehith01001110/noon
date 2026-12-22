@@ -21,9 +21,11 @@ public struct PhonePushRegistration: Codable, Equatable, Sendable {
     public var start: String?
     /// The live card on the phone now.
     public var card: String?
+    /// When that card began (seconds since 1970): iOS ends one after 8 hours.
+    public var since: Int?
 
-    public init(key: Data, sandbox: Bool, alert: String? = nil, start: String? = nil, card: String? = nil) {
-        self.key = key; self.sandbox = sandbox; self.alert = alert; self.start = start; self.card = card
+    public init(key: Data, sandbox: Bool, alert: String? = nil, start: String? = nil, card: String? = nil, since: Int? = nil) {
+        self.key = key; self.sandbox = sandbox; self.alert = alert; self.start = start; self.card = card; self.since = since
     }
 
     /// Nothing to send: the phone turned both off.

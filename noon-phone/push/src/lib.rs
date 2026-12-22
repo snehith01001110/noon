@@ -3,8 +3,9 @@
 //! Apple takes pushes only from whoever holds the app's key, so the Macs send
 //! theirs here. This server can't read them: what a notification says is
 //! encrypted by the Mac for that iPhone, and the words Apple sees are fixed
-//! (`apns::payload`). It keeps nothing: no accounts, no tokens, no log of who
-//! sent what. docs/PHONE.md has the protocol; deploy/push/ runs it.
+//! (`apns::payload`). It stores nothing and logs no one: no accounts, no tokens.
+//! Its limits hold a sender's address and an iPhone's token in memory for some
+//! minutes (`limits`). docs/PHONE.md has the protocol; deploy/push/ runs it.
 
 pub mod apns;
 pub mod limits;
@@ -32,7 +33,7 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::{
     apns::{Apns, Outcome},
-    limits::{sender, Limiter, COST_OF_GONE, PER_PHONE, PER_SENDER},
+    limits::{sender, Connections, Limiter, COST_OF_GONE, LOOK, PER_PHONE, PER_SENDER},
     request::{Push, MAX_BODY},
 };
 
@@ -170,6 +171,15 @@ pub async fn serve(server: Arc<Server>, listener: TcpListener, certificate: Path
             }
         }
     });
+    let forgetful = server.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(LOOK).await;
+            forgetful.senders.forget();
+            forgetful.phones.forget();
+        }
+    });
+    let connections = Connections::default();
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
     loop {
         let slot = slots.clone().acquire_owned().await?;
@@ -181,9 +191,12 @@ pub async fn serve(server: Arc<Server>, listener: TcpListener, certificate: Path
                 continue;
             }
         };
+        let Some(place) = connections.enter(sender(from.ip())) else {
+            continue;
+        };
         let (server, config) = (server.clone(), current.read().unwrap().clone());
         tokio::spawn(async move {
-            let _slot = slot;
+            let _held = (slot, place);
             let Ok(Ok(stream)) = timeout(PATIENCE, TlsAcceptor::from(config).accept(stream)).await
             else {
                 return;

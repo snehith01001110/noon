@@ -257,7 +257,7 @@ login shell's greeting, for example).
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
 | phone | `close` | `id` | Leaves the terminal, and gives up its size. |
 | phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
-| phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
+| phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card`, `since` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
 | phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
@@ -330,14 +330,18 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   the Keychain on that device, and gives it to the Mac over their own link; the
   Mac seals each alert and card with it (ChaCha20-Poly1305, `PhonePushSeal`), and
   the phone's extensions open them. The server and Apple see the phone's token, a
-  kind (alert or card; finished, needs you or error), the size and the time, and
-  the server the Mac's IP address. It keeps and logs none of it. An alert that
+  kind (alert or card; finished, needs you or error), the size, the time and a code
+  that's the same for alerts about one task (`PhonePushSeal.collapse`), and the
+  server the Mac's IP address. The server stores and logs none of it; its limits hold
+  the address and the token in memory for some minutes (`limits.rs`). An alert that
   can't be opened shows fixed words ("An agent finished").
 - **Alerts** (`PhoneAlertQueue`) follow the rules and words of the Mac's own
   notifications. While you are at the Mac (Noon in front, the Mac used within the
   last minute) they wait; one whose task you open there is dropped. Those about
-  one task replace each other. A failed one is tried again after 2, 10 and 60 s.
-- **The card** (`PhoneCardPlan`): the open app starts its own; closed, the Mac
+  one task replace each other. A failed one is tried again after 2, 10 and 60 s
+  while it's still true, unseen on the Mac and the newest about its task.
+- **The card** (`PhoneCardPlan`): the open app starts one, without the
+  tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
   starts one once agents have worked for 20 s (iOS 17.2 or later). It changes at
   most every 5 s, at once when an agent needs you, and at least every 10 minutes
   (past 20 the phone says "Not updated lately"). It ends 10 minutes after every

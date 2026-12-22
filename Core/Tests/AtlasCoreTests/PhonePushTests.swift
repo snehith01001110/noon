@@ -53,7 +53,7 @@ final class PhonePushFormatTests: XCTestCase {
     }
 
     func testThePhonesMessageIsAdditiveAndChecked() {
-        let wanted = PhonePushRegistration(key: key, sandbox: true, alert: alertToken, start: nil, card: cardToken)
+        let wanted = PhonePushRegistration(key: key, sandbox: true, alert: alertToken, start: nil, card: cardToken, since: 1_800_000_000)
         let line = PhoneMessage.push(wanted).encoded().dropLast()
         XCTAssertEqual(PhoneMessage.decode(Data(line)), .push(wanted))
         XCTAssertEqual(PhoneMessage.decode(Data(PhoneMessage.pushHeard.encoded().dropLast())), .pushHeard)
@@ -142,7 +142,50 @@ final class PhoneCardPlanTests: XCTestCase {
         XCTAssertEqual(done?.urgent, true)
         XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(609)))
         XCTAssertEqual(plan.next(card(), registration: shown, appOpen: false, now: at(610))?.kind, .end)
-        XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(611)), "once")
+        // It didn't get through (the Mac had just woken): again, until it does.
+        plan.failed(.end, now: at(611))
+        XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(620)))
+        XCTAssertEqual(plan.next(card(), registration: shown, appOpen: false, now: at(642))?.kind, .end)
+        plan.succeeded(.end)
+        XCTAssertNil(plan.next(card(), registration: shown, appOpen: false, now: at(643)), "once")
+        // Work resuming while an end is still failing keeps the one card.
+        plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        XCTAssertNotNil(plan.next(card(), registration: shown, appOpen: false, now: at(0)))
+        XCTAssertEqual(plan.next(card(), registration: shown, appOpen: false, now: at(600))?.kind, .end)
+        plan.failed(.end, now: at(600))
+        XCTAssertEqual(plan.next(card(task()), registration: shown, appOpen: false, now: at(700))?.kind, .update)
+    }
+
+    func testACardGoneAtEightHoursIsReplacedAndASwipedOneIsNot() {
+        // iOS ended it; Apple says so just before the Mac's own count (its token came late).
+        for (gone, replaced) in [(8 * 3600 - 5.0, true), (3600, false)] {
+            var plan = PhoneCardPlan()
+            _ = plan.next(card(task()), registration: wanted, appOpen: false, now: at(0))
+            XCTAssertEqual(plan.next(card(task()), registration: wanted, appOpen: false, now: at(20))?.kind, .start)
+            plan.registered(card: cardToken, before: nil, since: Int(at(7200).timeIntervalSince1970), now: at(7200))
+            XCTAssertEqual(plan.began, at(20), "the Mac started it, whenever the phone said so")
+            _ = plan.next(card(task()), registration: shown, appOpen: false, now: at(7200))
+            plan.registered(card: nil, before: cardToken, now: at(gone))
+            let next = plan.next(card(task()), registration: wanted, appOpen: false, now: at(gone + 1))
+            XCTAssertEqual(next?.kind, replaced ? .start : nil)
+        }
+        // A new token for the same card doesn't make it younger.
+        var plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, since: Int(at(0).timeIntervalSince1970), now: at(5))
+        plan.registered(card: startToken, before: cardToken, since: Int(at(0).timeIntervalSince1970), now: at(9000))
+        XCTAssertEqual(plan.began, at(0))
+    }
+
+    func testTheOldCardsTokenIsNotUsedForItsReplacement() {
+        var plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        XCTAssertEqual(plan.next(card(task()), registration: shown, appOpen: false, now: at(8 * 3600)), nil)
+        XCTAssertEqual(plan.next(card(task()), registration: shown, appOpen: false, now: at(8 * 3600 + 20))?.kind, .start)
+        XCTAssertNil(plan.next(card(task()), registration: shown, appOpen: false, now: at(8 * 3600 + 60)))
+        var new = shown; new.card = startToken
+        plan.registered(card: new.card, before: cardToken, now: at(8 * 3600 + 61))
+        XCTAssertEqual(plan.next(card(task()), registration: new, appOpen: false, now: at(8 * 3600 + 62))?.to, startToken)
     }
 
     func testAfterEightHoursAWorkingAgentGetsANewCard() {
@@ -301,6 +344,35 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         service.look(look([session(agent: "review")], []), now: at(3))
         try await until { service.wants("p1")?.alert == nil }
         XCTAssertEqual(service.wants("p1")?.start, startToken, "only the dead one")
+    }
+
+    /// "Needs approval" fails; the user answers on the Mac and the agent finishes. The old
+    /// one, tried again, must not replace the news.
+    func testAnOldAlertTriedAgainNeverReplacesANewerOne() async throws {
+        let sender = StandInSender([.later])
+        let service = PhonePushService(folder: folder, sender: sender, retries: [.milliseconds(300)])
+        service.register("p1", .init(key: key, sandbox: false, alert: alertToken))
+        service.look(look([session()], []), now: at(0))
+        service.look(look([session(agent: "approval")], []), now: at(1))
+        try await until { sender.sent.count == 1 }
+        service.look(look([session(agent: "review")], []), now: at(2))
+        try await until { sender.sent.count == 2 }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(sender.sent.map(\.what), ["needs_you", "finished"])
+    }
+
+    func testAnAlertNoLongerTrueOrSeenOnTheMacIsntTriedAgain() async throws {
+        for after in [session(), session(agent: "input", attention: false)] {
+            let sender = StandInSender([.later])
+            let service = PhonePushService(folder: folder, sender: sender, retries: [.milliseconds(200)])
+            service.register("p1", .init(key: key, sandbox: false, alert: alertToken))
+            service.look(look([session()], []), now: at(0))
+            service.look(look([session(agent: "input")], []), now: at(1))
+            try await until { sender.sent.count == 1 }
+            service.look(look([after], []), now: at(2))
+            try await Task.sleep(for: .milliseconds(400))
+            XCTAssertEqual(sender.sent.count, 1)
+        }
     }
 
     func testItOutlivesAQuitAndARemovedPhoneIsForgotten() throws {

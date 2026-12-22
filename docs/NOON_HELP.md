@@ -1009,10 +1009,12 @@ and what it says when a map is partial.
 - **Notifications on your iPhone** (off until you turn them on there): Noon
   sends them to Noon's server at `relay.thenoonlight.com`, which hands them to
   Apple, since only the app's maker can. Your Mac encrypts the task's name and
-  what happened with a key only your iPhone has. The server sees your Mac's
-  IP address, the iPhone's address at Apple, when, and which kind it is (an
-  agent finished, needs you, or hit an error; or a change of the live card).
-  It keeps none of that.
+  what happened with a key only your Mac and your iPhone have. The server sees
+  your Mac's IP address, the iPhone's address at Apple, when, which kind it is
+  (an agent finished, needs you, or hit an error; or a change of the live card)
+  and which alerts are about the same task, not which task. It stores and logs
+  none of that; to limit how much anyone sends, it holds the two addresses in
+  memory for a few minutes.
 - **What agents send:** Noon starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings

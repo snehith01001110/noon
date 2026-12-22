@@ -61,8 +61,10 @@ public final class NoonClient {
     public private(set) var pushUnanswered = false
     /// How long the Mac may take to answer (shorter in tests).
     var pushPatience: Duration = .seconds(8)
-    /// Another Mac's pairing, or none, took this one's place.
-    public var onPairingReplaced: () -> Void = {}
+    /// This pairing is over (unpaired, or another code scanned).
+    public var onPairingEnded: () -> Void = {}
+    /// There's a pairing now: a code was scanned, or the Keychain could be read at last.
+    public var onPaired: () -> Void = {}
     private var refusal: String?
     /// PH12: what the Mac last said before going away, and when.
     private var bye: (reason: PhoneByeReason, at: Date)?
@@ -109,6 +111,7 @@ public final class NoonClient {
         macName = link.mac
         tasks = []; hasHeardFromMac = false; failures = 0; bye = nil
         status = .offline("")
+        onPaired()
         if wanted { connect() }
     }
 
@@ -129,7 +132,7 @@ public final class NoonClient {
             Task { try? await Task.sleep(for: .seconds(1)); link.close() }
         }
         push = nil; heard = nil; pushUnanswered = false
-        onPairingReplaced()
+        onPairingEnded()
     }
 
     /// The app is on screen (true) or not: connect, or let go of the link.
@@ -137,6 +140,11 @@ public final class NoonClient {
         let was = self.active
         self.active = active
         if active {
+            // Started by iOS before the phone's first unlock, the app couldn't read its pairing.
+            if pairing == nil, let saved = store.load() {
+                pairing = saved; macName = saved.link.mac; status = .offline("")
+                onPaired()
+            }
             // A link made in the background has no terminal open.
             if !was, delivering { disconnect() }
             failures = 0; connect()
