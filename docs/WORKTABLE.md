@@ -33,6 +33,26 @@ below pass. No readiness percentage or date.
 
 ## State (December 22, 2026)
 
+- **The phone reliability sprint is under way**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
+  word, December 22: "execute this sprint"). On `main`:
+  - **PH17, a pairing is never lost** (`a6d38b7d`, repairs `e78c01e5`,
+    `b732ded1`): the Mac never saves over a list of phones it couldn't read
+    (it says so, tries again, and sets a damaged file aside); the phone tells
+    "no pairing" from "can't read it now", changes its Keychain in place, and
+    keeps the Mac it has until a new one accepts; a long home folder name
+    pairs; why a phone is turned away travels as a code (0.6.0's words are
+    still understood).
+    - Checks exit 0: Core `--filter Phone` (102, 11 skipped),
+      `test_phone_link.sh`, `--interruptions`, noon-link's cargo test, clippy
+      and fmt, `verify.sh static`, a private Debug build, the iPhone simulator
+      build (`build/PH17/`).
+    - One fresh review: one major (a phone pairing again with the Mac that
+      removed it was told it was still paired), repaired and confirmed, with
+      its minors; the merge with PN1 was looked at too (one sentence
+      added). Not checked: a real iPhone.
+      Opus 5.6 (untagged).
+
 - **The managed agents sprint is under way**
   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
   user's word, December 22). Opus 5.6, high (the user's statement). On `main`:
@@ -947,9 +967,9 @@ launching it).
    Then **the phone reliability sprint**
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
-   findings, the main ones reproduced; `build/PhoneReview/`) and the plan.
-   Nothing built. PH16 starts once PH15 (the terminal's size, another task)
-   and `phone/testflight` are on `main`.
+   findings, the main ones reproduced; `build/PhoneReview/`), then "execute
+   this sprint" (December 22). PH17 is done; PH16 and PH18 are being built
+   together, then PH19–PH24 in order.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -1058,10 +1078,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
   slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
-- **The phone reliability sprint, the plan's go-ahead**
-  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): whether to
-  start, and before PH23 the default relay for everyone (recommended: Noon's
-  own, with n0's as the spare). Recommended: Stage 1 before outside testers.
+- **The phone reliability sprint, one answer before PH23**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): the default
+  relay for everyone (recommended: Noon's own, with n0's as the spare). Best
+  before outside testers: Stage 1 (PH16–PH18) in both apps.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,
