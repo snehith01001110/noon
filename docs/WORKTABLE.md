@@ -236,7 +236,9 @@ below pass. No readiness percentage or date.
     on WL's code: cargo test (864 + 78), clippy, static, `test_auto_free.py`,
     `test_outside_merge.py`, `test_task_remove.py`, the cleanup finish and commit
     suites, a private Debug build (`build/MG12c/`).
-    @@HOSTED@@
+    On GitHub: the Rust tests and the three runtime jobs (run 51070317916), Linux
+    (51087205963, after races in `test_outside_merge.py` were repaired); the fast and app
+    jobs failed on three phone tests from `main` (FOLLOW_UPS.md).
   - One fresh review each: every major repaired and confirmed; minors to
     FOLLOW_UPS.md. Not checked: a real agent, a session of five tasks on this
     build.
