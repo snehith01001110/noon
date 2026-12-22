@@ -7,20 +7,28 @@ import SwiftUI
 
 @main
 struct NoonPhoneApp: App {
-    @State private var client = NoonClient()
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var offered: PhoneLinkPairing?
     @State private var problem: String?
     @Environment(\.scenePhase) private var scenePhase
+
+    private var client: NoonClient { delegate.client }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(client)
+                .environment(delegate.navigation)
+                .environment(delegate.notifications)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 // The system camera opens the Mac's QR code here. A link can come from
                 // anywhere, so one that would replace this phone's pairing asks first.
                 .onOpenURL { url in
+                    if let task = PhoneTaskLink.task(url) {
+                        if client.pairing != nil { delegate.navigation.open(task) }
+                        return
+                    }
                     switch PairingCode(url: url) {
                     case let .code(link): if client.pairing == nil { client.pair(link) } else { offered = link }
                     case let .problem(words): problem = words
@@ -44,8 +52,8 @@ struct NoonPhoneApp: App {
             // Inactive is a glance away (Notification Centre, a system question): the
             // connection stays. It's let go only in the background.
             switch phase {
-            case .active: client.setActive(true)
-            case .background: client.setActive(false)
+            case .active: client.setActive(true); delegate.notifications.setActive(true)
+            case .background: client.setActive(false); delegate.notifications.setActive(false)
             default: break
             }
         }
@@ -63,21 +71,19 @@ extension NoonPhoneApp {
 
 struct RootView: View {
     @Environment(NoonClient.self) private var client
+    @Environment(PhoneNavigation.self) private var navigation
+    @Environment(PhoneNotifications.self) private var notifications
 
     var body: some View {
-        if client.pairing == nil {
-            PairView()
-        } else {
-            NavigationStack { TasksView() }
+        @Bindable var navigation = navigation
+        Group {
+            if client.pairing == nil {
+                PairView()
+            } else {
+                NavigationStack(path: $navigation.path) { TasksView() }
+            }
         }
+        .onChange(of: client.tasks) { notifications.tasksChanged() }
+        .onChange(of: client.pairing?.link.endpoint) { navigation.path = [] }
     }
-}
-
-/// Noon's colours (docs/BRAND.md): the terminal's background and text, and its gold.
-enum Theme {
-    static let background = Color(red: 0x0f / 255, green: 0x0e / 255, blue: 0x0c / 255)
-    static let foreground = Color(red: 0xd4 / 255, green: 0xbe / 255, blue: 0x98 / 255)
-    static let accent = Color(red: 0xd8 / 255, green: 0xa6 / 255, blue: 0x57 / 255)
-    static let waiting = Color(red: 0xea / 255, green: 0x69 / 255, blue: 0x62 / 255)
-    static let working = Color(red: 0xa9 / 255, green: 0xb6 / 255, blue: 0x65 / 255)
 }

@@ -89,6 +89,70 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PN1: the Mac hears what the phone wants on every connection, on a change, and from the
+    /// background, where the phone connects only for that and opens no terminal.
+    func testTheMacHearsWhichNotificationsThePhoneWants() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        var wanted = PhonePushRegistration(key: Data(repeating: 1, count: 32), sandbox: true, alert: String(repeating: "ab", count: 32))
+        client.setPush(wanted)
+        client.pair(try openPairing())
+        client.setPush(wanted)
+        client.setActive(true)
+        try await eventually { self.mac.pushes == [wanted] }
+        wanted.start = String(repeating: "cd", count: 80)
+        client.setPush(wanted); client.setPush(wanted)
+        try await eventually { self.mac.pushes.count == 2 && self.mac.pushes.last == wanted }
+        XCTAssertFalse(client.pushUnanswered)
+
+        let screen = Screen()
+        client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+        try await eventually { self.mac.opened.count == 1 }
+        client.setActive(false)
+        await client.deliverPush()
+        XCTAssertEqual(mac.hellos, 1, "nothing new: no connection")
+        wanted.card = String(repeating: "ef", count: 80)
+        client.setPush(wanted)
+        await client.deliverPush()
+        XCTAssertEqual(mac.pushes.last, wanted)
+        XCTAssertEqual(mac.hellos, 2)
+        XCTAssertEqual(mac.opened.count, 1, "the terminal stays the Mac's")
+        XCTAssertNotEqual(client.status, .connected)
+        client.setActive(true)
+        try await eventually { self.mac.opened.count == 2 }
+
+        // Unpairing asks for silence first, and the app is told to make a new key.
+        var replaced = 0
+        client.onPairingReplaced = { replaced += 1 }
+        client.unpair()
+        XCTAssertEqual(replaced, 1)
+        try await eventually { self.mac.pushes.last?.isEmpty == true }
+    }
+
+    /// PN1: coming to the front during a delivery, the phone has its terminal again.
+    func testOpeningTheAppDuringADeliveryOpensItsTerminal() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually { client.status == .connected }
+        let screen = Screen()
+        client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+        try await eventually { self.mac.opened.count == 1 }
+        client.setActive(false)
+        mac.answersPush = false
+        client.setPush(PhonePushRegistration(key: Data(repeating: 1, count: 32), sandbox: true, alert: String(repeating: "ab", count: 32)))
+        let delivery = Task { await client.deliverPush() }
+        try await eventually { self.mac.pushes.count == 1 }
+        client.pushPatience = .milliseconds(100)
+        client.setActive(true)
+        try await eventually { self.mac.opened.count == 2 }
+        try await eventually { client.pushUnanswered }
+        mac.answersPush = true
+        client.reconnect()
+        try await eventually { !client.pushUnanswered && client.status == .connected }
+        await delivery.value
+        XCTAssertEqual(client.status, .connected)
+    }
+
     func testFollowsTheMacToANewRelay() async throws {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store, relayRoot: root)
@@ -402,6 +466,15 @@ final class StandInMac: @unchecked Sendable {
     var opened: [(id: String, cols: Int, take: Bool)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
     var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
+    private var pushesStore: [PhonePushRegistration] = []
+    /// PN1: what each `push` asked for.
+    var pushes: [PhonePushRegistration] { lock.withLock { pushesStore } }
+    private var answersPushStore = true
+    /// False: a Noon from before notifications.
+    var answersPush: Bool {
+        get { lock.withLock { answersPushStore } }
+        set { lock.withLock { answersPushStore = newValue } }
+    }
     private var hellosStore = 0
     /// How many connections said hello: one per connection the phone made.
     var hellos: Int { lock.withLock { hellosStore } }
@@ -463,6 +536,9 @@ final class StandInMac: @unchecked Sendable {
             lock.withLock { resizedStore.append("\(cols)x\(rows)") }
         case let .close(id):
             lock.withLock { closedStore.append(id) }
+        case let .push(wanted):
+            let answers = lock.withLock { () -> Bool in pushesStore.append(wanted); return answersPushStore }
+            if answers { connection.send(PhoneMessage.pushHeard.encoded()) }
         case let .relayHeard(url):
             lock.withLock { relaysHeardStore.append(url) }
         default: break

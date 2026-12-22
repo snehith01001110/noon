@@ -610,6 +610,15 @@ or turning on, on either device.
 - **A phone paired over SSH by an earlier Noon** is forgotten, and the line
   that Noon added for it to `~/.ssh/authorized_keys` is removed when Noon
   starts (nothing else in the file changes). Pair it again.
+- **Notifications:** in Noon for iPhone, press **Turn On** above the tasks, or
+  use its … menu → **Notifications**. **Alerts** tell you when an agent
+  finishes, needs you or hits an error, while the app is closed; while you're
+  using Noon on the Mac they wait, and one you've seen there isn't sent. The
+  **Live card** shows what your agents are doing on the Lock Screen and in the
+  Dynamic Island while they work. Tap either to open the task. Noon must be
+  open on the Mac and the Mac awake; a card that says "Not updated lately"
+  hasn't heard from it for 20 minutes. "Show task titles in notifications"
+  (Settings → Notifications on the Mac) decides whether they name the task.
 - **Size:** with a task open on both, its terminal has the size of the
   device you used last, and the other one shows that screen whole, scaled to
   fit. Type on either one, or press **Use This Mac's Size** or **Use iPhone
@@ -990,6 +999,13 @@ and what it says when a map is partial.
   open a port for it (UPnP, NAT-PMP or PCP), so the two connect directly more often;
   anything but your paired phone (or one pairing with your code) is
   refused there.
+- **Notifications on your iPhone** (off until you turn them on there): Noon
+  sends them to Noon's server at `relay.thenoonlight.com`, which hands them to
+  Apple, since only the app's maker can. Your Mac encrypts the task's name and
+  what happened with a key only your iPhone has. The server sees your Mac's
+  IP address, the iPhone's address at Apple, when, and which kind it is (an
+  agent finished, needs you, or hit an error; or a change of the live card).
+  It keeps none of that.
 - **What agents send:** Noon starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings
@@ -1064,7 +1080,8 @@ the zip attached. If Noon or its background service quit unexpectedly, the next
 time you open Noon it offers to send the crash report the same way (**Show
 Report**, **Send…**, **Don't Send**), your home folder written `~`. **Help →
 Report an Issue** opens the public issue tracker with your versions filled in.
-Noon has no analytics and sends nothing by itself.
+Noon has no analytics, and sends nothing by itself except the notifications you
+turned on in Noon for iPhone.
 
 Or email [snehithn5@gmail.com](mailto:snehithn5@gmail.com) yourself. Include:
 - your Noon, macOS and agent versions;

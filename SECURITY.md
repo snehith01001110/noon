@@ -35,7 +35,8 @@ and installed copies update through Noon → Check for Updates….
 - the update feed and its signature checks;
 - Noon for iPhone: its pairing, the phone gateway (`noon-phone-gateway`)
   and its key, the phone socket, the removal of the `authorized_keys` lines
-  older versions wrote, and the iPhone app ([docs/PHONE.md](docs/PHONE.md)).
+  older versions wrote, the server its notifications go
+  through (`noon-phone/push`), and the iPhone app ([docs/PHONE.md](docs/PHONE.md)).
 
 Out of scope:
 

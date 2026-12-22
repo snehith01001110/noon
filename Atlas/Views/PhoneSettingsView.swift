@@ -36,6 +36,7 @@ struct PhoneSettings: View {
             } footer: {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     SettingNote("A paired iPhone sees your tasks and their terminals, and can type to their agents, from any network. It reaches this Mac directly when it can, and through the relay below when it can’t. The relay passes encrypted traffic it can’t read.")
+                    SettingNote("Notifications are turned on in Noon for iPhone. They go through Noon’s server and Apple, encrypted so that only your iPhone can read them.")
                     // Not on the App Store or TestFlight yet (docs/PHONE.md).
                     Link("Noon for iPhone isn’t on the App Store yet: build it from Noon’s source.",
                          destination: URL(string: "https://github.com/snehith01001110/noon/blob/main/docs/PHONE.md")!)
@@ -58,6 +59,9 @@ struct PhoneSettings: View {
             }
             if let problem = bridge.problem, !showingPair, !showingRelay {
                 Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+            }
+            if let problem = bridge.pushProblem {
+                Section { Label(problem, systemImage: "bell.slash").foregroundStyle(.secondary) }
             }
         }
         .sheet(isPresented: $showingPair, onDismiss: { bridge.cancelPairing(); bridge.dismissPaired() }) {

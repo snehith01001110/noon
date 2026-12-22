@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""PL23: Noon opens a network connection only to send what the user chose to send.
+"""PL23: Noon opens a network connection only to send what the user chose to send, or to
+notify an iPhone that asked for it (PN1).
 
 Fails when a Swift or Rust source outside the allowed files uses a network API
 (URLSession, URLRequest, NWConnection, the Network framework, sockets to a host, an
-HTTP client crate). Allowed: Core's Feedback.swift (the post a user's Send makes).
+HTTP client crate). Allowed: Core's Feedback.swift (the post a user's Send makes) and
+PhonePushService.swift (a paired iPhone's notifications, encrypted for it).
 Updates are Sparkle's own (a framework, not these sources); SSH is the user's `ssh`
 command; the runtime's sockets are Unix-domain only."""
 import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ALLOWED = {'Core/Sources/AtlasCore/Feedback.swift'}
+ALLOWED = {'Core/Sources/AtlasCore/Feedback.swift', 'Core/Sources/AtlasCore/PhonePushService.swift'}
 SWIFT = re.compile(r'\b(URLSession|URLRequest|NWConnection|NWListener|NWEndpoint|NSURLConnection|CFStreamCreatePairWithSocketToHost|SCNetworkReachability)\b|^\s*import\s+Network\b', re.M)
 RUST = re.compile(r'\b(TcpStream|TcpListener|UdpSocket|reqwest|ureq|hyper|isahc|curl::)\b')
 hits = []
@@ -28,4 +30,4 @@ if hits:
     print("A network connection outside what the user sends (PL23):")
     print('\n'.join(hits))
     sys.exit(1)
-print('check_network: only Feedback.swift opens a connection')
+print('check_network: only Feedback.swift and PhonePushService.swift open a connection')

@@ -315,6 +315,10 @@ sleeps and as Noon quits (a closing connection keeps itself until written,
 the gateway waits up to 1 s for it), and `back` when it wakes with the link
 up, so the phone can tell that from the relay or the Mac being out of
 reach.
+PN1: a phone that wants notifications says so over its link (`push`).
+`PhonePushService` then looks at the tasks once a second (from `PhoneBridge`'s
+tick) and sends alerts and the live card's changes, sealed with the phone's
+key, to Noon's push server (`noon-phone/push`), which hands them to Apple.
 [PHONE.md](PHONE.md) has the pairing, the protocol and the checks.
 
 ## Workspaces

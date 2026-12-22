@@ -1,0 +1,11 @@
+# Install: /etc/systemd/system/noon-push-certificate.timer
+[Unit]
+Description=Look daily for the relay's renewed certificate
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

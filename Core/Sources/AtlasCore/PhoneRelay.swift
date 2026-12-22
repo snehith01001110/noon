@@ -42,6 +42,8 @@ public protocol PhoneTerminalLink: Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int)
     /// The phone confirmed it took the Mac's new relay.
     func phoneHeardRelay(phoneID: String, url: String)
+    /// PN1: the notifications the phone wants from now on.
+    func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration)
     /// PH15: the phone on `connection` opened the task or uses it, at its own size
     /// (`TerminalSizeBook.phoneUses`). The app then calls `sizeChanged` on every relay.
     func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool)
@@ -111,6 +113,9 @@ public protocol PhoneTerminalLink: Sendable {
         case let .close(id): closeTerminal(id)
         case let .relayHeard(url):
             host.phoneHeardRelay(phoneID: phoneID, url: url)
+        case let .push(registration):
+            host.phoneWantsPush(phoneID: phoneID, registration)
+            send(PhoneMessage.pushHeard.encoded())
         default: break
         }
     }
