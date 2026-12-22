@@ -448,14 +448,14 @@ public protocol PhoneTerminalLink: Sendable {
             // Told with each place from the skipped part on, until the agent was asked.
             let owed = startedAgain || skipped?.skipped == true || redraws[id]?.isOwed == true
             if page.more || skipped != nil { strained[id] = .now }
-            for (bytes, end) in pieces {
+            for (index, (bytes, end)) in pieces.enumerated() {
                 if flow, !window.hasRoom { strained[id] = .now }
                 guard await room(flow) else { return }
                 // It took too long: leave the rest, and go to the newest.
                 if skipped == nil, flow, isFarBehind(id) { broken = true; break }
                 let encoded = bytes.count * 4 / 3
                 send(PhoneMessage.output(id: id, data: bytes, n: flow ? window.send(encoded) : nil, end: flow ? .init(seq: end.seq, plus: end.plus, redraw: owed) : nil,
-                                         fresh: fresh).encoded())
+                                         fresh: fresh, more: page.more || index + 1 < pieces.count).encoded())
                 fresh = false
                 position = end
             }

@@ -82,7 +82,7 @@ import NoonPhoneKit
         case let .output(data):
             screen = Data((screen + data).suffix(64 << 10))
             if let wrong = lines.add(data) { say(["wrong line": wrong]) }
-        case .size: break
+        case .size, .opening, .caughtUp: break
         }
     }
 

@@ -38,6 +38,18 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **A task opens on the iPhone in one step (PH26;** `13e9a11e`…`d4465f16`), at the
+  user's report that it scrolled and resized before it settled. It opened at a
+  placeholder size, bars changed the size, and the history played on screen (from the
+  code; not reproduced on a phone). It opens at one settled size now, under a cover (the
+  last picture, for a task seen before) until the history is through: PHONE.md, "Opening a
+  task in one step". Needs both apps built again. Not yet seen.
+- **The live card shows another agent at once (PN5;** `a8034543`…`84790385`): with two
+  at work the user's card named one for minutes. A change in who works went as a push Apple
+  may drop for a phone asleep, and wasn't repeated for ten minutes (inferred from the code
+  and the times; reproduced in a test). It's urgent now, is sent again after 30 s, 2 and 5
+  minutes, and once more when the phone connects; `runtime.log` has a line for each push of a
+  card. Only the Mac app changed. Not yet seen on the iPhone.
 - **An ended agent's terminal says so** (`01a74e23`): a large Resume Agent card over the
   dimmed terminal instead of a thin bar, which stays on Changes. The user's choice: the
   old output can't be scrolled or copied with the pointer until it is resumed.
@@ -83,9 +95,6 @@ below pass. No readiness percentage or date.
   reliability sprint (PH16–PH24): versions needn't
   match, a pairing is never lost, slow and changing networks, two relays, an
   hour-long soak. Scrolling and hiding the keyboard are fixed (`b412309f`).
-- **The managed agents sprint (MG1–MG13):** what Noon tells agents
-  is heard and true; commits made around Noon, another task's diff and prompt,
-  and agents' messages are told; an overloaded computer is said.
 - **Also:** a pull request merged on GitHub shows by itself (`a9f97716`); six
   batches of follow-ups (`02896f5f`…`f10f0010`); side-panel dividers stay plain
   under the mouse (`2dd47a1b`); an early-exiting runtime leaves no login shell
@@ -314,7 +323,12 @@ On `main` since 0.6.0:
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
   file it edits take its colour; Recent activity's clock isn't amber.
+- **Opening a task on the iPhone (PH26):** press Play, build the iPhone app again, then the
+  row "Opening a task on the iPhone".
 - **A task open on both (PH25):** the row "One task open on both".
+- **A second agent on the live card (PN5):** press Play, lock the phone, start a second
+  agent: "2 agents working" within seconds of it working. If not, `runtime.log`'s "iPhone card"
+  lines say what was sent.
 - **The live card (PN3, PN4),** the rest of "The live card follows what you do on the
   Mac" with the phone locked: approving a long command (the red goes when you approve).
   Then the rest of "One live card" (finishing, failing, the Dynamic Island), "The card's
@@ -381,7 +395,9 @@ Published, never checked by hand:
   agent scrolls itself, a drag scrolls only the phone's lines (not measured); a
   Mac on 0.6.0 or older sends a flick to a far host line by line.
 - **Notifications:** none while the Mac sleeps or Noon is closed (a card says "Not
-  updated lately" after 20 minutes); Apple keeps one push for a phone that's off,
+  updated lately" after 20 minutes); a phone without a network catches up with the card's next
+  push, 10 minutes at most, or when Noon is opened there, and Apple never says what the
+  phone shows (PN5); Apple keeps one push for a phone that's off,
   and news answered meanwhile can still sound; quitting Noon within 30 s of
   starting a card that never comes loses its backup alert; before iOS 17.2 a card
   starts only from the open app; unpaired with the Mac out of reach, fixed-word
@@ -392,6 +408,9 @@ Published, never checked by hand:
   can clear the wait early (Claude Code's is put back when its hooks show it, Codex's
   isn't); after an interrupt, agents still running in the background show with their
   next tool. A refusal in real Codex, and Claude Code before 2.1.335, weren't tried.
+- **Opening a task (PH26):** on a network too slow for the history, it still scrolls by after
+  5 s; with a Mac from before PH26, after 1.2 s; taps wait until the cover goes; "Use iPhone
+  Size" within 0.15 s of the Mac's own change is lost, and its button comes back.
 - **One task on both screens:** over a slow link the phone's re-layout can take
   the size back until the Mac is used again; on the Mac the agent can't be watched
   while the phone has it; a 0.1.0 (1) app ignores the

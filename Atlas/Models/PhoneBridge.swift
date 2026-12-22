@@ -124,6 +124,7 @@ final class PhoneBridge: ObservableObject {
         }
         push = PhonePushService(folder: dataDirectory)
         push?.onProblem = { [weak self] in self?.pushProblem = $0 }
+        push?.onCard = { [weak self] in self?.store?.local.client?.noteDiagnostic($0) }
         // PH15: whose size a task's terminal has changed; the phones that have it open hear it.
         store?.terminalRegistry.onSizeChanged = { [weak self] id in self?.relays.values.forEach { $0.sizeChanged(id) } }
         // `phonesChanged` serves the phones' sockets, and drops the notifications of phones

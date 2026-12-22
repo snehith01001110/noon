@@ -1,7 +1,8 @@
 #!/bin/bash
-# The iPhone app's terminal view (noon-phone/NoonPhone/PhoneTerminalView.swift) in an iOS
-# simulator process: what a finger's scrolling sends a full-screen agent, that a flick's
-# place is kept, and the key bar's Hide Keyboard (scripts/phone-terminal/main.swift).
+# The iPhone app's terminal view and its stage (PhoneTerminalView.swift, TerminalStage.swift
+# in noon-phone/NoonPhone) in an iOS simulator process: what a finger's scrolling sends a
+# full-screen agent, that a flick's place is kept, the key bar's Hide Keyboard, and when the
+# stage has a size and covers the terminal (scripts/phone-terminal/main.swift).
 # No app is launched and nothing is drawn; a simulator it boots has no window and is shut
 # down again. NOON_PROBE_SIMULATOR picks one.
 set -euo pipefail
@@ -16,8 +17,9 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 mkdir -p "${package}/Sources/NoonPhoneKit" "${package}/Sources/phone-terminal"
-ln -sf "${root}/noon-phone/NoonPhoneKit/Sources/NoonPhoneKit/WheelScroll.swift" "${package}/Sources/NoonPhoneKit/"
-ln -sf "${root}/noon-phone/NoonPhone/PhoneTerminalView.swift" "${root}/scripts/phone-terminal/main.swift" "${package}/Sources/phone-terminal/"
+kit="${root}/noon-phone/NoonPhoneKit/Sources/NoonPhoneKit"
+ln -sf "${kit}/WheelScroll.swift" "${kit}/TerminalFit.swift" "${package}/Sources/NoonPhoneKit/"
+ln -sf "${root}/noon-phone/NoonPhone/PhoneTerminalView.swift" "${root}/noon-phone/NoonPhone/TerminalStage.swift" "${root}/scripts/phone-terminal/main.swift" "${package}/Sources/phone-terminal/"
 cat > "${package}/Package.swift" <<'SWIFT'
 // swift-tools-version: 5.9
 import PackageDescription
