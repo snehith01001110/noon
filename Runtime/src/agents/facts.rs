@@ -21,8 +21,12 @@ use std::time::Duration;
 
 mod depends;
 mod merges;
+mod names;
 pub use depends::Depends;
 pub use merges::{Arrived, Merged};
+#[cfg(test)]
+pub use names::short_title;
+pub use names::{earlier_once, plain};
 
 /// Other tasks listed at most (the rest are counted).
 pub const MAX_OTHERS: usize = 8;
@@ -262,9 +266,8 @@ pub struct Known {
     pub shared: BTreeMap<String, BTreeSet<String>>,
     #[serde(default)]
     pub forecast: BTreeMap<String, String>,
-    /// PA3: the dependencies known (`other|theirs|mine|direction`): a file
-    /// another task changed that this task's changes import, or that imports
-    /// them.
+    /// PA3: the dependencies known (`other|theirs`, MG5): a file another task
+    /// changed that this task's changes import, or that imports them.
     #[serde(default)]
     pub depends: BTreeSet<String>,
 }
@@ -322,34 +325,14 @@ pub struct Facts {
     now: i64,
     /// How long a read waits for a writer (the runtime, the indexer).
     wait: Duration,
+    /// MG5: the name each task was last told to this agent by (`names`).
+    heard: BTreeMap<String, String>,
 }
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
-}
-
-/// A task's first line, at most `TITLE_CHARS` characters ("…" when cut).
-/// PA8: a name can be the title an agent gave its conversation and is told to
-/// other agents inside “…”, so it can't hold a line break, a control or
-/// direction character, or the quotation marks Noon wraps it in.
-pub fn short_title(title: &str) -> String {
-    let first = title
-        .split(super::text::is_line_break)
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("");
-    let line: String = super::text::clean(first)
-        .chars()
-        .map(|c| if matches!(c, '“' | '”') { '"' } else { c })
-        .collect();
-    let line = line.as_str();
-    if line.chars().count() <= TITLE_CHARS {
-        return line.to_owned();
-    }
-    let cut: String = line.chars().take(TITLE_CHARS - 1).collect();
-    format!("{}…", cut.trim_end())
 }
 
 /// The task's state as an agent is told it.
@@ -471,6 +454,7 @@ impl Facts {
             sessions,
             now: now_ms(),
             wait,
+            heard: BTreeMap::new(),
         })
     }
 
@@ -486,38 +470,6 @@ impl Facts {
 
     fn session(&self, id: &str) -> Option<&Session> {
         self.sessions.iter().find(|s| s.id == id)
-    }
-
-    /// A task as told: its name (or when it started) and provider.
-    pub fn task_ref(&self, session: &Session) -> TaskRef {
-        // XP10: another task's copy goes by its task's name.
-        let task = session.copy_of.as_deref().and_then(|id| self.session(id));
-        let title = short_title(&crate::merge_name::task_name(session, task));
-        let name = if title.is_empty() {
-            format!(
-                "the {} task started at {}",
-                session.provider,
-                clock(session.created_at)
-            )
-        } else {
-            format!("“{title}”")
-        };
-        TaskRef {
-            session: session.id.clone(),
-            name,
-            provider: session.provider.clone(),
-        }
-    }
-
-    fn task_ref_of(&self, id: &str) -> TaskRef {
-        match self.session(id) {
-            Some(session) => self.task_ref(session),
-            None => TaskRef {
-                session: id.to_owned(),
-                name: "a removed task".into(),
-                provider: String::new(),
-            },
-        }
     }
 
     /// The other tasks still running.

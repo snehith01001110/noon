@@ -82,6 +82,23 @@ pub fn ago(now: i64, at: i64) -> String {
     }
 }
 
+/// MG5: a path in at most `limit` characters, cut from the left at a folder where
+/// one fits: "…/AtlasCore/Protocol.swift".
+pub fn short_path(path: &str, limit: usize) -> String {
+    let length = path.chars().count();
+    if length <= limit {
+        return path.to_owned();
+    }
+    let tail: String = path.chars().skip(length + 1 - limit).collect();
+    match tail.find('/') {
+        Some(at) if at + 1 < tail.len() => format!("…{}", &tail[at..]),
+        _ => format!("…{tail}"),
+    }
+}
+
+/// The file a note is about, at most this long.
+const NOTE_PATH: usize = 80;
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -171,13 +188,16 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
         sentence.push('.');
         sentences.push(sentence);
     }
+    if live.len() > BRIEF_TASKS {
+        sentences.push(format!("And {} more.", live.len() - BRIEF_TASKS));
+    }
     for with in shared.with.iter().filter(|w| w.paths.count > 0) {
-        let paths: Vec<&str> = with.paths.top.iter().take(2).map(String::as_str).collect();
+        let paths: Vec<String> = with.paths.top.iter().take(2).cloned().collect();
         sentences.push(format!(
             "You share {} with {}: {}{}.",
             plural(with.paths.count, "file", "files"),
             with.task.name,
-            paths.join(", "),
+            and_more(&paths, with.paths.count),
             if with.forecast.result == "conflicts" {
                 " (forecast: conflicts)"
             } else {
@@ -329,6 +349,14 @@ pub fn merged(merged: &Merged) -> String {
     text.chars().take(DELTA_CHARS - 1).collect::<String>() + "…"
 }
 
+/// MG5: "a, b, c and 2 more": some of `total`.
+fn and_more(shown: &[String], total: usize) -> String {
+    match total.saturating_sub(shown.len()) {
+        0 => shown.join(", "),
+        more => format!("{} and {more} more", shown.join(", ")),
+    }
+}
+
 /// "a, b and c".
 fn and_list(parts: &[String]) -> String {
     match parts {
@@ -353,9 +381,11 @@ pub fn merge_note(merged: &Merged, path: &str, now: i64) -> String {
         return text;
     }
     let text = format!(
-        "Noon: {} changed this file after your copy was made; your copy has the old version. \
+        "Noon: {} changed {} after your copy was made; your copy has the old version. \
          git diff HEAD...{} shows it. It is final: don't redo or undo it.",
-        merged.branch, merged.branch
+        merged.branch,
+        short_path(path, NOTE_PATH),
+        merged.branch
     );
     if text.chars().count() <= NOTE_CHARS {
         return text;
@@ -425,20 +455,24 @@ pub fn arrived(arrived: &Arrived) -> String {
 /// changes and another task's: a clean merge of text isn't a working one
 /// (most clean merges that break, break on a name, signature or data shape).
 pub fn depends(depends: &Depends) -> String {
-    let verb = if depends.likely {
-        "may import"
-    } else {
-        "imports"
+    let verb = match (depends.likely, depends.direction, depends.more) {
+        (true, ..) => "may import",
+        (false, "imports", more) if more > 0 => "import",
+        _ => "imports",
+    };
+    let mine = match depends.more {
+        0 => format!("your {}", depends.mine),
+        more => format!("your {} and {more} more of yours", depends.mine),
     };
     if depends.direction == "imports" {
         format!(
-            "Noon: {} changed {}, which your {} {verb}; check it before you rely on it (noon_file {}).",
-            depends.with.name, depends.theirs, depends.mine, depends.theirs
+            "Noon: {} changed {}, which {mine} {verb}; check it before you rely on it (noon_file {}).",
+            depends.with.name, depends.theirs, depends.theirs
         )
     } else {
         format!(
-            "Noon: {} changed {}, which {verb} your {}; your change may affect it (noon_file {}).",
-            depends.with.name, depends.theirs, depends.mine, depends.theirs
+            "Noon: {} changed {}, which {verb} {mine}; your change may affect it (noon_file {}).",
+            depends.with.name, depends.theirs, depends.theirs
         )
     }
 }
@@ -470,35 +504,75 @@ pub struct Touch {
 }
 
 /// The note on a contested file: who changed or touched it and when, and
-/// whether a merge is predicted to conflict in it.
+/// whether a merge is predicted to conflict in it. The first form that fits
+/// `NOTE_CHARS`: the file's path shorter, then the task without its earlier name,
+/// then only its provider.
 pub fn note(
+    path: &str,
     touches: &[Touch],
     conflict: bool,
     tools: bool,
     now: i64,
     behind: Option<&str>,
 ) -> Option<String> {
-    let first = touches.first()?;
-    let mut text = if touches.len() == 1 {
-        format!(
-            "Noon: {} {} this file {}",
-            who(&first.task),
-            first.verb,
-            ago(now, first.at)
-        )
+    let first = &touches.first()?.task;
+    let provider = if first.provider.is_empty() {
+        "another task".into()
     } else {
-        let names: Vec<&str> = touches
-            .iter()
-            .take(2)
-            .map(|t| t.task.name.as_str())
-            .collect();
-        let newest = touches.iter().map(|t| t.at).max().unwrap_or(first.at);
-        format!(
-            "Noon: {} and {} changed this file, the latest {}",
-            names[0],
-            names[1],
-            ago(now, newest)
-        )
+        format!("another {} task", first.provider)
+    };
+    let mut text = String::new();
+    for (name, limit) in [
+        (first.name.as_str(), NOTE_PATH),
+        (&first.name, NOTE_PATH / 2),
+        (super::facts::plain(&first.name), NOTE_PATH / 2),
+        (&provider, NOTE_PATH),
+        (&provider, NOTE_PATH / 2),
+    ] {
+        let task = TaskRef {
+            name: name.to_owned(),
+            ..first.clone()
+        };
+        text = note_of(
+            &short_path(path, limit),
+            &task,
+            touches,
+            conflict,
+            tools,
+            now,
+            behind,
+        );
+        if text.chars().count() <= NOTE_CHARS {
+            return Some(text);
+        }
+    }
+    Some(text.chars().take(NOTE_CHARS - 1).collect::<String>() + "…")
+}
+
+/// One form of `note`, its first task named as `task` is.
+fn note_of(
+    path: &str,
+    task: &TaskRef,
+    touches: &[Touch],
+    conflict: bool,
+    tools: bool,
+    now: i64,
+    behind: Option<&str>,
+) -> String {
+    let mut text = match touches {
+        [_, second, ..] => {
+            let newest = touches.iter().map(|t| t.at).max().unwrap_or(second.at);
+            format!(
+                "Noon: {} and {} changed {path}, the latest {}",
+                task.name,
+                second.task.name,
+                ago(now, newest)
+            )
+        }
+        _ => {
+            let (verb, at) = touches.first().map_or(("", now), |t| (&t.verb, t.at));
+            format!("Noon: {} {verb} {path} {}", who(task), ago(now, at))
+        }
     };
     if let Some(behind) = behind {
         text.push_str(&format!(" ({behind})"));
@@ -510,24 +584,7 @@ pub fn note(
     if tools {
         text.push_str(" noon_file has the details.");
     }
-    if text.chars().count() > NOTE_CHARS {
-        // The name is what can be long: say the provider's task instead.
-        let shorter = TaskRef {
-            name: if first.task.provider.is_empty() {
-                "another task".into()
-            } else {
-                format!("another {} task", first.task.provider)
-            },
-            ..first.task.clone()
-        };
-        let mut touches = touches.to_vec();
-        touches[0].task = shorter;
-        if touches[0].task != first.task {
-            return note(&touches, conflict, tools, now, behind);
-        }
-        text = text.chars().take(NOTE_CHARS - 1).collect::<String>() + "…";
-    }
-    Some(text)
+    text
 }
 
 // AC3: the MCP tools' replies.
@@ -769,7 +826,7 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
             line.push_str(&format!(
                 " {} still running: {}; this can change at any moment.",
                 plural(facts.working.len(), "other task is", "other tasks are"),
-                shown.join(", ")
+                and_more(&shown, facts.working.len())
             ));
         }
         lines.push(line);
@@ -911,21 +968,22 @@ pub fn copies(copies: &[crate::place::CopySpec]) -> Option<String> {
 /// XP10: the one note when the agent edits a project's own folder (from the
 /// place XP4 records): with a copy of that project, where the copy is; `own`
 /// when that copy is the task's own workspace.
-pub fn original_folder(project: &str, copy: Option<&str>, own: bool) -> String {
+pub fn original_folder(path: &str, project: &str, copy: Option<&str>, own: bool) -> String {
+    let file = short_path(path, NOTE_PATH);
     match copy {
-        Some(path) if path.chars().count() + project.chars().count() <= 400 => format!(
-            "Noon: this file is in {project}'s original folder. Your copy is at {path}; changes here aren't reviewed or merged with this task."
+        Some(copy) if copy.chars().count() + project.chars().count() <= 320 => format!(
+            "Noon: {file} is in {project}'s original folder. Your copy is at {copy}; changes here aren't reviewed or merged with this task."
         ),
         // A path too long for the 600 characters: where the agent started, or
         // the environment that names the task's copies.
         Some(_) if own => format!(
-            "Noon: this file is in {project}'s original folder. Your copy is the workspace you started in; changes here aren't reviewed or merged with this task."
+            "Noon: {file} is in {project}'s original folder. Your copy is the workspace you started in; changes here aren't reviewed or merged with this task."
         ),
         Some(_) => format!(
-            "Noon: this file is in {project}'s original folder. Your copy's path is in the ATLAS_TASK_COPIES environment variable; changes here aren't reviewed or merged with this task."
+            "Noon: {file} is in {project}'s original folder. Your copy's path is in the ATLAS_TASK_COPIES environment variable; changes here aren't reviewed or merged with this task."
         ),
         None => format!(
-            "Noon: this file is in {project}, which this task has no copy of; the change lands in its folder directly."
+            "Noon: {file} is in {project}, which this task has no copy of; the change lands in its folder directly."
         ),
     }
 }

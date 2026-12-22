@@ -497,6 +497,7 @@ fn a_dependency_names_both_files_and_how_sure() {
         with: task("a", "Rename the helper"),
         theirs: "shop/text.py".into(),
         mine: "shop/receipt.py".into(),
+        more: 0,
         direction,
         likely,
     };

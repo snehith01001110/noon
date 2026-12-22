@@ -7,7 +7,7 @@ use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-fn session(
+pub(super) fn session(
     id: &str,
     project: &str,
     provider: &str,
@@ -906,8 +906,8 @@ fn the_brief_names_the_live_tasks_what_is_shared_and_how_to_ask() {
         "Noon: 4 other tasks run on this project (Noon's index is being rebuilt). \
          “Rename the parser” (Codex): 3 files in Runtime. \
          “Review the map” (Claude Code): no changes listed yet, still working. \
-         “Fix tests” (Codex): 1 file. \
-         You share 3 files with “Rename the parser”: src/a.ts, src/b.ts (forecast: conflicts). \
+         “Fix tests” (Codex): 1 file. And 1 more. \
+         You share 3 files with “Rename the parser”: src/a.ts, src/b.ts and 1 more (forecast: conflicts). \
          Ask noon_status, noon_file or noon_find before editing files others changed."
     );
     assert!(brief.chars().count() <= text::BRIEF_CHARS);
@@ -989,12 +989,20 @@ fn a_note_names_who_changed_the_file_and_when() {
         at: now - 120_000,
     };
     assert_eq!(
-        text::note(std::slice::from_ref(&a), false, false, now, None).unwrap(),
-        "Noon: “Rename the parser” (Codex) modified this file 2 min ago."
+        text::note(
+            "src/a.ts",
+            std::slice::from_ref(&a),
+            false,
+            false,
+            now,
+            None
+        )
+        .unwrap(),
+        "Noon: “Rename the parser” (Codex) modified src/a.ts 2 min ago."
     );
     assert_eq!(
-        text::note(std::slice::from_ref(&a), true, true, now, None).unwrap(),
-        "Noon: “Rename the parser” (Codex) modified this file 2 min ago; a merge is predicted to conflict in it. noon_file has the details."
+        text::note("src/a.ts", std::slice::from_ref(&a), true, true, now, None).unwrap(),
+        "Noon: “Rename the parser” (Codex) modified src/a.ts 2 min ago; a merge is predicted to conflict in it. noon_file has the details."
     );
     let b = text::Touch {
         task: task("b", "Agent 3", "Claude Code", "z"),
@@ -1002,8 +1010,8 @@ fn a_note_names_who_changed_the_file_and_when() {
         at: now - 2_000,
     };
     assert_eq!(
-        text::note(&[a.clone(), b], false, false, now, None).unwrap(),
-        "Noon: “Rename the parser” and “z” changed this file, the latest just now."
+        text::note("src/a.ts", &[a.clone(), b], false, false, now, None).unwrap(),
+        "Noon: “Rename the parser” and “z” changed src/a.ts, the latest just now."
     );
     let long = text::Touch {
         task: task("a", &"N".repeat(100), "Codex", &"T".repeat(60)),
@@ -1011,6 +1019,7 @@ fn a_note_names_who_changed_the_file_and_when() {
         at: now,
     };
     let note = text::note(
+        &"deep/".repeat(60),
         &[long],
         true,
         true,
@@ -1020,7 +1029,7 @@ fn a_note_names_who_changed_the_file_and_when() {
     .unwrap();
     assert!(note.chars().count() <= text::NOTE_CHARS, "{note}");
     assert_eq!(text::ago(now, now - 7_200_000), "2 h ago");
-    assert_eq!(text::note(&[], false, false, now, None), None);
+    assert_eq!(text::note("src/a.ts", &[], false, false, now, None), None);
 }
 
 #[test]
@@ -1213,7 +1222,7 @@ fn a_note_repeats_after_ten_minutes_or_when_its_fact_changes() {
     assert!(
         first.advice[0]
             .text
-            .starts_with("Noon: “Task a” (Codex) modified this file "),
+            .starts_with("Noon: “Task a” (Codex) modified src/a.ts "),
         "{}",
         first.advice[0].text
     );
@@ -1231,7 +1240,7 @@ fn a_note_repeats_after_ten_minutes_or_when_its_fact_changes() {
     assert!(
         changed.advice[0]
             .text
-            .starts_with("Noon: “Task a” and “Task b” changed this file"),
+            .starts_with("Noon: “Task a” and “Task b” changed src/a.ts"),
         "{}",
         changed.advice[0].text
     );
@@ -1294,7 +1303,7 @@ fn a_journal_edit_the_change_list_lacks_gets_a_note() {
     assert!(
         reply.advice[0]
             .text
-            .starts_with("Noon: “Task b” (Codex) edited this file "),
+            .starts_with("Noon: “Task b” (Codex) edited src/b.ts "),
         "{}",
         reply.advice[0].text
     );

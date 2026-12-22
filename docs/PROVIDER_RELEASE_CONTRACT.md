@@ -279,8 +279,8 @@ prompt), Noon's hook command prints one line of
 `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}` at four
 moments, and nothing otherwise:
 - **Session start** (startup, resume, compaction): a brief, when another
-  task of the project runs: up to three of them (name, provider, the first
-  line of their instruction, how many files in which system, last edit),
+  task of the project runs: up to three of them (name, provider, how many files in
+  which system, last edit; "And 2 more." for the rest),
   the files this task shares with them and their merge forecast. At most
   600 characters.
 - **A prompt:** what changed since the agent was last told (a task started
@@ -326,7 +326,8 @@ moments, and nothing otherwise:
   said as final. **A dependency** (PA3): the first time another task changes
   a file this task's changes import, or that imports them (one import deep,
   each task's own edges; a likely edge said as "may import"), the prompt
-  names both files once (two a prompt) and points at `noon_file`; a clean
+  says so once for each task and changed file (two a prompt), naming one of
+  the agent's own files "and 2 more of yours" (MG5), and points at `noon_file`; a clean
   forecast is told as "no text conflicts" everywhere.
   Measured (release, 10 tasks × 5,000 files, a 2,000-file merge, the
   forecasts looked at every call): read 8.6 ms, edit 1.1 ms, prompt 6.4 ms,
@@ -343,7 +344,8 @@ moments, and nothing otherwise:
   activity journal in the last 60 seconds that the list hasn't caught up
   with), touched in the last 5 seconds, or is predicted to conflict with
   this task on. A note repeats for a file after 10 minutes, or at once when
-  what it says changed. At most 240 characters. A task with no listed
+  what it says changed. It names the file (MG5), a long path by its end
+  ("…/AtlasCore/Protocol.swift"), and is at most 240 characters. A task with no listed
   changes is said to be still working, with the file it last touched
   (the brief, `noon_file`), so "no changes" never reads as an all-clear.
   A task's name (which can be the title its agent gave the conversation)
@@ -353,7 +355,10 @@ moments, and nothing otherwise:
   every text Noon prints to an agent, the tools' replies included, a line
   break or hidden character that a path, a system's or a project's name
   holds becomes a space; an ordinary path is told exactly, spaces
-  included (PA8).
+  included (PA8). **A task's one name** is the user's name for it, else the
+  title its agent gave the conversation, else its instruction's first line.
+  When it changes after an agent heard the old one (`told.json` keeps the
+  name last used), the next mention reads “new” (earlier “old”), once (MG5).
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook

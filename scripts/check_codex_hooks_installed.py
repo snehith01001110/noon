@@ -138,8 +138,8 @@ def told_by_noon(client, project, session, codex, check):
           "the task's first request carries Noon's brief", json.dumps(first)[:400])
     after = [b for b in StandInModel.bodies
              if any(i.get('type') == 'function_call_output' for i in b.get('input') or [] if isinstance(i, dict))]
-    notes = [t for t in noon_texts(after[0]) if 'this file' in t] if after else []
-    check(any('modified this file' in t for t in notes),
+    notes = [t for t in noon_texts(after[0]) if ' README.md ' in t and 'modified' in t] if after else []
+    check(any('modified README.md' in t for t in notes),
           'the request after its command read README.md carries the note', json.dumps(notes)[:400])
     print('  told:', json.dumps(first + notes)[:600])
     advice = [e for e in client.call('activity.read', {'limit': 128})['events']

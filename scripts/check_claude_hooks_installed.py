@@ -204,8 +204,8 @@ def told_with_another(tests, wrapper, check):
         return any(c.get('type') == 'tool_result' for m in body.get('messages') or [] if isinstance(m.get('content'), list)
                    for c in m['content'] if isinstance(c, dict))
     after = [b for b in turn if has_read(b)]
-    notes = [t for t in noon_texts(after[0]) if 'this file' in t] if after else []
-    check(any('Noon: ' in t and 'modified this file' in t for t in notes),
+    notes = [t for t in noon_texts(after[0]) if ' README.md ' in t and 'modified' in t] if after else []
+    check(any('Noon: ' in t and 'modified README.md' in t for t in notes),
           'the request after its Read of README.md carries the note', json.dumps(notes)[:400])
     print('  told:', json.dumps(first + notes)[:600])
     tests.client.call('session.stop', {'id': other['id']})
