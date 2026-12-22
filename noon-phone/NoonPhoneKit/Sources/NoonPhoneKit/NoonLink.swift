@@ -122,9 +122,11 @@ public final class NoonLink: @unchecked Sendable {
                         return
                     }
                     // PH12: the relay itself out of reach, or the Mac not there.
-                    let onRelay = relay == nil || dial.givenUp ? 1 : noon_link_relay_connected(endpoint, 2000)
+                    let relayAnswers = relay == nil || (0..<20).contains { _ in
+                        dial.givenUp || noon_link_relay_connected(endpoint, 100) != 0
+                    }
                     noon_link_free(endpoint)
-                    if onRelay == 0, let relay {
+                    if !relayAnswers, let relay {
                         continuation.resume(throwing: NoonLinkError.relayUnreachable(relayHost(relay)))
                     } else {
                         continuation.resume(throwing: NoonLinkError.unreachable(why))

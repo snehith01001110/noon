@@ -60,9 +60,10 @@ public final class NoonClient {
     private var connecting: Task<Void, Never>?
     private var consumer: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
-    /// PH20: a network change settling, and the Mac asked whether the link still works.
+    /// PH20: a network change settling, and the Mac asked whether the link still works:
+    /// anything it says answers, and by `due` the link is given up.
     private var settling: Task<Void, Never>?
-    private var asking: Task<Void, Never>?
+    private var question: (due: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var retry: Task<Void, Never>?
     private var failures = 0
     /// The Mac's words on this connection, and why it ended it, if it said.
@@ -185,7 +186,7 @@ public final class NoonClient {
         disconnect()
         self.pairing = pairing
         macName = pairing.mac
-        tasks = []; hasHeardFromMac = false; failures = 0; turnedAwayCount = 0; bye = nil
+        tasks = []; hasHeardFromMac = false; failures = 0; turnedAwayCount = 0; bye = nil; features = []
         status = .offline("")
         save()
         onPaired()
@@ -321,7 +322,8 @@ public final class NoonClient {
     private func redial() {
         disconnectDial()
         failures = 0
-        connect(retrying: true)
+        // What the Mac said before going away stays on screen; "no internet" is over.
+        connect(retrying: bye != nil)
     }
 
     private func disconnectDial() {
@@ -330,22 +332,27 @@ public final class NoonClient {
         connecting?.cancel(); connecting = nil
     }
 
-    /// Dials again unless the Mac is heard from soon. One question at a time.
+    /// Dials again unless the Mac is heard from by then. One question at a time: the one
+    /// due first.
     private func askTheMac(within limit: Duration) {
-        guard asking == nil, let link else { return }
-        let asked = ContinuousClock.now, generation = generation
+        guard let link else { return }
         // Noon 0.6.0 answers nothing, but pings every 10 s.
-        let limit = features.contains(.pong) ? limit : .seconds(11)
+        let due = ContinuousClock.now + (features.contains(.pong) ? limit : .seconds(15))
+        if let question, question.due <= due { return }
+        answered()
         link.send(PhoneMessage.ping.encoded())
-        asking = Task { [weak self] in
-            try? await Task.sleep(for: limit)
+        let generation = generation
+        question = (due, Task { [weak self] in
+            try? await Task.sleep(until: due, clock: .continuous)
             guard !Task.isCancelled, let self, generation == self.generation else { return }
-            self.asking = nil
-            guard self.lastHeard < asked, self.link != nil else { return }
+            self.question = nil
+            guard self.link != nil else { return }
             self.disconnect()
             self.redial()
-        }
+        })
     }
+
+    private func answered() { question?.task.cancel(); question = nil }
 
     public func reconnect() {
         disconnect()
@@ -399,7 +406,7 @@ public final class NoonClient {
         consumer?.cancel(); consumer = nil
         watchdog?.cancel(); watchdog = nil
         retry?.cancel(); retry = nil
-        asking?.cancel(); asking = nil
+        answered()
         link?.close(); link = nil
         linkGone()
         if status != .unpaired { status = .offline("") }
@@ -452,7 +459,7 @@ public final class NoonClient {
         link?.close(); link = nil
         consumer = nil
         watchdog?.cancel(); watchdog = nil
-        asking?.cancel(); asking = nil
+        answered()
         linkGone()
         let mac = macName ?? "the Mac"
         if turnedAway(refusal ?? Self.refusal(in: error), welcomed: wasWelcomed) { return }
@@ -550,6 +557,7 @@ public final class NoonClient {
 
     private func received(_ bytes: Data) {
         lastHeard = .now
+        answered()
         let messages: [Data]
         do { messages = try lines.append(bytes) }
         catch { link?.close(); return }
@@ -744,9 +752,10 @@ public final class NoonClient {
         guard terminal?.id == id, welcomed, canType else { return false }
         // An older Mac never answers, so its phone never claims to know.
         let n = features.contains(.typed) ? typing.next(typing: !TerminalInput.isScrolling(bytes)) : nil
-        send(.input(id: id, data: bytes, n: n))
-        // Typed into a link that's been quiet: find out now, not after 25 s.
+        // Typed into a link that's been quiet: find out now, not after 25 s. Asked first, so
+        // the answer doesn't wait for a long paste to go up.
         if lastHeard.duration(to: .now) > .seconds(3) { askTheMac(within: .seconds(5)) }
+        send(.input(id: id, data: bytes, n: n))
         return true
     }
 

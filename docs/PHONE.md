@@ -413,7 +413,7 @@ nothing is skipped and a key shows after 0.13–0.43 s. A task's 1 MB history co
   not when the next try is due, and gives up a dial begun before the change
   (`noon_link_cancel`).
 - **Typing into a link that has been quiet for 3 s** asks too, with 5 s to answer.
-- Noon 0.6.0 doesn't answer, but pings every 10 s: it gets 11 s.
+- Noon 0.6.0 doesn't answer, but pings every 10 s: it gets 15 s.
 - With no word from iOS and nothing typed, the 25 s of silence still decide.
 
 Measured through a relay with 60 ms there and back (`NoonClientReturnTests`, 20
