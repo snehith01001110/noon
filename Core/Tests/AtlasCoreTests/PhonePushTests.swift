@@ -204,7 +204,8 @@ final class PhoneCardPlanTests: XCTestCase {
         let named = sends(&plan, card(task(), task("b", "Docs"), task("c", "Billing")), 26...52)
         XCTAssertEqual(named.map(\.at), [26, 51])
         XCTAssertEqual(named.map(\.request.urgent), [false, true])
-        XCTAssertEqual(PhonePushSeal.open(PhoneCard.self, from: named[1].request.sealed, key: key, for: .card)?.rows.last?.title, "Billing")
+        let last = try XCTUnwrap(named.last).request.sealed
+        XCTAssertEqual(PhonePushSeal.open(PhoneCard.self, from: last, key: key, for: .card)?.rows.last?.title, "Billing")
         // A newer change begins them anew.
         XCTAssertEqual(sends(&plan, card(task()), 100...450).map(\.at), [100, 130, 220, 400])
     }
