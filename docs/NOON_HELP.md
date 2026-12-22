@@ -550,6 +550,10 @@ without hooks can report process exits, but not response completion or input.
 
 ## Terminals
 
+- **Load 47 on 18 cores** at the right end of the status bar: this Mac (or the named
+  host) has had a load of more than twice its cores for a minute, so builds take
+  longer and tests with time limits may fail. Noon only says so, to you and to agents
+  that ask `noon_status`; it pauses nothing.
 - **View → Terminal (⌃`)**, or **Terminal** in the status bar at the window's
   bottom, shows the terminal panel under the map and your files, as VS
   Code's. **View → New Terminal (⌃⇧`)**, or the panel's **+**, opens your
@@ -665,7 +669,8 @@ after Merge…, and a task waiting for it starts. Noon looks at the branch
 your project's folder has checked out, and counts a task as merged when its
 own commits arrive there. A squash or a rebase done outside Noon makes new
 commits, so it isn't recognised; neither is a task that only took your
-branch's commits.
+branch's commits. Your own commits there, or ones you pull, are told to running
+tasks too, once: how many, and which of their files changed.
 
 **Behind or in conflict with your branch:** when your branch has commits the
 task's doesn't, Changes offers **Update from 'main'**: Noon merges your branch
@@ -991,7 +996,8 @@ and what it says when a map is partial.
   runs and asks), the output of its terminal, which Noon stores, and the
   title it gives its conversation, which it sets on Noon's terminal (as any
   terminal app shows on its tab) and Noon shows on the task's row. Nothing
-  else of its prompts or conversation is read.
+  else of its prompts or conversation is read, but for whether a prompt is another
+  Claude Code session's message, and which session sent it.
 - **Noon for iPhone:** a paired phone reads your task list and the terminals
   you open on it, and types to their agents. The Mac (while a phone is
   paired and Noon is open) and the phone (while the app is open, connected
@@ -1021,13 +1027,20 @@ and what it says when a map is partial.
   and policies. Review their approval requests before granting access.
 - **What Noon tells your agents:** when several tasks work on one project,
   Noon tells each agent about the others, from what it observes: when the
-  agent starts, which other tasks run (the name each goes by in Noon, its agent kind,
-  where it changed files); at a prompt, what
+  agent starts, which other tasks run (the name each goes by in Noon, the first line
+  of what you asked it, its agent kind, where it changed files); at a prompt, what
   changed since; and when it reads or is about to edit a file another task
   changed, or runs a script that names one, a one-line note saying who and when, and whether a merge is
-  predicted to conflict there. Agents never message each other. Each note shows in the task's activity.
+  predicted to conflict there. Each note shows in the task's activity.
+  Noon doesn't carry messages between agents. When one Claude Code task messages
+  another with Claude Code's own tool, both rows in the Agents list say so for ten
+  minutes, and their tooltips after that; Noon records who, to whom and when, not the
+  text (an agent's terminal may show it, and Noon keeps terminal output).
+  Don't put a password or key on the first line of a task's instructions: up to 120
+  characters of that line reach the project's other agents (those of its "Also works
+  in" projects too), and their providers.
   Agents can also ask Noon (three read-only tools: who works where, one
-  file's story, where a name lives). To start tasks without those tools,
+  file's story and what others changed in it, where a name lives). To start tasks without those tools,
   turn off Noon → Settings… → General → "Let agents see other tasks"; the
   notes are given either way. What Noon told an agent, and what it asked,
   shows on its card on the map and in the task's Coordination popover

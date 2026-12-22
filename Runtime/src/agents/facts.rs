@@ -22,10 +22,12 @@ use std::time::Duration;
 mod depends;
 mod merges;
 mod names;
+mod patches;
 pub use depends::Depends;
 pub use merges::{Arrived, Merged};
 #[cfg(test)]
 pub use names::short_title;
+pub use patches::Patch;
 
 /// Other tasks listed at most (the rest are counted).
 pub const MAX_OTHERS: usize = 8;
@@ -87,6 +89,9 @@ pub struct LastTouch {
 pub struct OtherTask {
     #[serde(flatten)]
     pub task: TaskRef,
+    /// MG9: what its user asked, when its name doesn't say it (`Facts::goal`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
     /// `working`, `waiting for input`, `in review` or `ended`.
     pub state: &'static str,
     pub files: FileCounts,
@@ -649,6 +654,7 @@ impl Facts {
             });
             tasks.push(OtherTask {
                 task: self.task_ref(session),
+                goal: self.goal(session),
                 state: state_of(session),
                 files: FileCounts {
                     added: overlay.added,

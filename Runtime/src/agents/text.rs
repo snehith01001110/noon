@@ -3,7 +3,9 @@
 //! `agents::tests`.
 
 mod notes;
+mod patches;
 pub use notes::*;
+pub use patches::patches;
 
 use super::facts::{Arrived, Delta, Depends, Merged, Others, Shared, TaskRef};
 
@@ -27,13 +29,13 @@ pub fn is_line_break(c: char) -> bool {
 }
 
 /// PA8: characters that are invisible or reorder what an agent reads: controls
-/// (C0, C1), zero-width and direction marks, embeddings and isolates.
+/// (C0, C1), zero-width and direction marks, embeddings and isolates, and the tag
+/// characters and selectors that would spell out text nobody sees.
 fn hidden(c: char) -> bool {
     // A tab is kept: it can't start a line or hide text (a path may hold one).
-    (c.is_control() && c != '\t')
-        || matches!(c,
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            | '\u{061C}' | '\u{FEFF}')
+    c != '\t'
+        && (crate::agent_title::invisible(c)
+            || matches!(c, '\u{AD}' | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}'))
 }
 
 /// PA8: a name as told: hidden characters become spaces and runs of
@@ -118,8 +120,37 @@ fn fit(sentences: impl IntoIterator<Item = String>, limit: usize) -> String {
 
 /// The brief: the other live tasks (three at most), what this task shares
 /// with them, and, when Noon's tools are declared, how to ask. `None` when
-/// no other task runs.
+/// no other task runs. MG9: what each was asked is told of as many of them as
+/// leaves every other sentence in.
 pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<String> {
+    let goals = others.tasks.iter().filter(|t| t.live);
+    let goals = goals.take(BRIEF_TASKS).filter(|t| t.goal.is_some()).count();
+    (1..=goals)
+        .rev()
+        .filter_map(|goals| brief_with(others, shared, tools, now, goals))
+        .map(|sentences| sentences.join(" "))
+        .find(|brief| brief.chars().count() <= BRIEF_CHARS)
+        .or_else(|| Some(fit(brief_with(others, shared, tools, now, 0)?, BRIEF_CHARS)))
+}
+
+/// `who`, and what it was asked while `goals` lasts.
+fn who_asked(task: &super::facts::OtherTask, goals: &mut usize) -> String {
+    match &task.goal {
+        Some(goal) if *goals > 0 => {
+            *goals -= 1;
+            format!("{}, asked {goal}", who(&task.task))
+        }
+        _ => who(&task.task),
+    }
+}
+
+fn brief_with(
+    others: &Others,
+    shared: &Shared,
+    tools: bool,
+    now: i64,
+    mut goals: usize,
+) -> Option<Vec<String>> {
     let live: Vec<_> = others.tasks.iter().filter(|t| t.live).collect();
     if live.is_empty() {
         return None;
@@ -136,32 +167,27 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
     )];
     for task in live.iter().take(BRIEF_TASKS) {
         let files = task.files.added + task.files.modified + task.files.deleted;
+        let named = who_asked(task, &mut goals);
         let mut sentence = if files == 0 {
             // AF1: "no changes" isn't an all-clear: say it still works, and where.
             match &task.last_touch {
                 Some(touch) => format!(
-                    "{}: no changes listed yet, still {} (last {} {} {})",
-                    who(&task.task),
+                    "{named}: no changes listed yet, still {} (last {} {} {})",
                     task.state,
                     did(&touch.kind),
                     touch.path,
                     ago(now, touch.at)
                 ),
-                None => format!(
-                    "{}: no changes listed yet, still {}",
-                    who(&task.task),
-                    task.state
-                ),
+                None => format!("{named}: no changes listed yet, still {}", task.state),
             }
         } else {
             match task.systems.first() {
                 Some(system) => format!(
-                    "{}: {} in {}",
-                    who(&task.task),
+                    "{named}: {} in {}",
                     plural(files, "file", "files"),
                     system.name
                 ),
-                None => format!("{}: {}", who(&task.task), plural(files, "file", "files")),
+                None => format!("{named}: {}", plural(files, "file", "files")),
             }
         };
         if let Some(touch) = task
@@ -196,7 +222,7 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
             "Ask noon_status, noon_file or noon_find before editing files others changed.".into(),
         );
     }
-    Some(fit(sentences, BRIEF_CHARS))
+    Some(sentences)
 }
 
 /// One sentence per change since the agent was last told; `None` when
@@ -215,7 +241,7 @@ pub fn delta(delta: &Delta) -> Option<String> {
         sentences.push(format!("Noon: {} started.", who(task)));
     }
     for task in &delta.ended {
-        if delta.merged.iter().any(|m| m.task.session == task.session) {
+        if delta.merged.iter().any(|m| m.is(&task.session)) {
             continue;
         }
         sentences.push(format!("Noon: {} ended.", task.name));
@@ -262,16 +288,10 @@ fn group(paths: &[String], one: &str, many: &str, named: &mut usize) -> Option<S
 /// merge or rebase). Within `DELTA_CHARS`: the files' names go first.
 pub fn merged(merged: &Merged) -> String {
     if !merged.touches() {
-        let text = format!(
-            "Noon: {} was merged into {}; nothing you changed or import.",
-            merged.task.name, merged.branch
-        );
+        let text = format!("Noon: {}; nothing you changed or import.", merged.event());
         return text.chars().take(DELTA_CHARS).collect();
     }
-    let head = format!(
-        "Noon: {} was merged into {}.",
-        merged.task.name, merged.branch
-    );
+    let head = format!("Noon: {}.", merged.event());
     let first = merged
         .changed
         .iter()
@@ -360,17 +380,38 @@ pub fn merged_status(merges: &[Merged], now: i64) -> Vec<String> {
             let mut named = MERGED_NAMED;
             let parts: Vec<String> = [
                 group(&m.changed, "you changed", "you changed", &mut named),
-                group(&m.imports, "your changes import", "your changes import", &mut named),
-                group(&m.imported_by, "import your changes", "import your changes", &mut named),
+                group(
+                    &m.imports,
+                    "your changes import",
+                    "your changes import",
+                    &mut named,
+                ),
+                group(
+                    &m.imported_by,
+                    "import your changes",
+                    "import your changes",
+                    &mut named,
+                ),
                 group(&m.looked_at, "you read", "you read", &mut named),
             ]
             .into_iter()
             .flatten()
             .collect();
+            let event = match &m.task {
+                Some(task) => {
+                    format!(
+                        "Merged into {} since your copy was made: {}",
+                        m.branch, task.name
+                    )
+                }
+                None => format!(
+                    "{} gained {} since your copy was made",
+                    m.branch,
+                    m.gained()
+                ),
+            };
             format!(
-                "Merged into {} since your copy was made: {} ({}), {} {}{}; git diff HEAD...{} shows it.",
-                m.branch,
-                m.task.name,
+                "{event} ({}), {} {}{}; git diff HEAD...{} shows it.",
                 ago(now, m.at),
                 m.files,
                 if m.files == 1 { "file" } else { "files" },
@@ -481,13 +522,14 @@ fn lines_within(lines: Vec<String>, footer: String, limit: usize, more: &str) ->
     let mut out: Vec<String> = Vec::new();
     let mut used = footer.chars().count();
     let total = lines.len();
+    let all = length(&lines, &footer) <= limit;
     for (index, line) in lines.into_iter().enumerate() {
         let size = line.chars().count() + 1;
         let tail = format!("and {} more; {more}.", total - index)
             .chars()
             .count()
             + 1;
-        if used + size + tail > limit && index + 1 < total || used + size > limit {
+        if !all && (used + size + tail > limit && index + 1 < total || used + size > limit) {
             out.push(format!("and {} more; {more}.", total - index));
             break;
         }
@@ -500,6 +542,11 @@ fn lines_within(lines: Vec<String>, footer: String, limit: usize, more: &str) ->
         .map(|line| one(line))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// What `lines` and the footer come to, joined.
+fn length(lines: &[String], footer: &str) -> usize {
+    lines.iter().map(|l| l.chars().count() + 1).sum::<usize>() + footer.chars().count()
 }
 
 fn counts(files: &super::facts::FileCounts) -> String {
@@ -522,15 +569,66 @@ fn counts(files: &super::facts::FileCounts) -> String {
 
 /// `noon_status`: this task's changes, the other tasks (each as the brief's
 /// line), what this task shares with them and their forecasts, its place in
-/// the merge order; `full` adds every shared path, delete/modify warnings and
+/// the merge order, then the computer's load (always told) and the merges its copy predates (`after`) as they fit; `full` adds every shared path, delete/modify warnings and
 /// ended tasks.
 pub fn status(
     own: &Own,
     others: &super::facts::Others,
     shared: &super::facts::Shared,
+    load: Option<&str>,
+    after: &[String],
     full: bool,
     now: i64,
 ) -> String {
+    let (limit, more) = if full {
+        (STATUS_FULL, "the rest was cut")
+    } else {
+        (STATUS_CONCISE, "ask with detail: \"full\"")
+    };
+    // MG11: the load's line keeps its place whatever else is cut.
+    let whole = limit;
+    let limit = limit - load.map_or(0, |l| l.chars().count() + 2);
+    // MG9: what as many tasks were asked as leaves every other line in.
+    let room: usize = after.iter().map(|l| l.chars().count() + 2).sum();
+    let told = |t: &&super::facts::OtherTask| (t.live || full) && t.goal.is_some();
+    let goals = others.tasks.iter().filter(told).count();
+    let mut text = None;
+    for n in (1..=goals).rev() {
+        let (mut lines, footer) = status_with(own, others, shared, full, now, n);
+        if n < goals {
+            lines.push(format!(
+                "What {} more were asked didn't fit; {more}.",
+                goals - n
+            ));
+        }
+        if length(&lines, &footer) + room <= limit {
+            text = Some(lines_within(lines, footer, limit, more));
+            break;
+        }
+    }
+    let mut text = text.unwrap_or_else(|| {
+        let (lines, footer) = status_with(own, others, shared, full, now, 0);
+        lines_within(lines, footer, limit, more)
+    });
+    for line in load.into_iter().chain(after.iter().map(String::as_str)) {
+        let line = one(line);
+        if text.chars().count() + 2 + line.chars().count() > whole {
+            break;
+        }
+        text.push_str("\n\n");
+        text.push_str(&line);
+    }
+    text
+}
+
+fn status_with(
+    own: &Own,
+    others: &Others,
+    shared: &Shared,
+    full: bool,
+    now: i64,
+    mut goals: usize,
+) -> (Vec<String>, String) {
     let mut lines = Vec::new();
     let mut mine = format!("Your task: {}", counts(&own.files));
     if !own.systems.is_empty() {
@@ -559,7 +657,7 @@ pub fn status(
     for task in others.tasks.iter().filter(|t| t.live || full) {
         let mut line = format!(
             "- {} [{}]: {}",
-            who(&task.task),
+            who_asked(task, &mut goals),
             task.state,
             counts(&task.files)
         );
@@ -630,12 +728,7 @@ pub fn status(
         .as_deref()
         .or(others.behind.as_deref())
         .or(shared.behind.as_deref());
-    let footer = footer(now, as_of, behind);
-    if full {
-        lines_within(lines, footer, STATUS_FULL, "the rest was cut")
-    } else {
-        lines_within(lines, footer, STATUS_CONCISE, "ask with detail: \"full\"")
-    }
+    (lines, footer(now, as_of, behind))
 }
 
 /// A touch's kind as a past verb.

@@ -784,6 +784,7 @@ fn run_owned() -> Result<()> {
                             })?;
                         }
                     }
+                    crate::provider::Update::Message(from) => emit(Event::Message { from })?,
                     // N11: Resume continues the conversation the task moved to.
                     crate::provider::Update::Conversation(id) => {
                         if let Some(data) = spec["data_dir"].as_str() {

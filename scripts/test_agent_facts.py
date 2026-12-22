@@ -242,6 +242,78 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout
 
+    def test_a_message_between_agents_is_recorded_for_both_tasks(self):
+        """MG10: Claude Code hands an agent another session's message as a prompt whose
+        tag names the sender's process; Noon records which task's terminal that process
+        runs in, and never the text."""
+        a, b = self.start_shell(), self.start_shell()
+        record, endpoint, env = self.stand_in_claude()
+        pids = {}
+        for task in (a, b):
+            # The agent itself, or anything it started in its terminal.
+            pid_file = self.root / f"pid-{task['id']}"
+            self.client.call('session.input', {'id': task['id'], 'data': base64.b64encode(
+                f'sh -c \'echo $$ > "{pid_file}"; exec sleep 300\' &\n'.encode()).decode()})
+            self.until(lambda: pid_file.exists() and pid_file.read_text().strip(), 'the process', 10)
+            pids[task['id']] = int(pid_file.read_text())
+        def message(source):
+            self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'cwd': record['workspace'],
+                                              'prompt': f'<cross-session-message from="uds:/tmp/cc-socks/{source}.sock" '
+                                                        'from-name="x" from-mode="auto">\nthe-secret-words\n</cross-session-message>'})
+        def messages():
+            return [(m['from'], m['to'], m['count']) for m in self.client.call('snapshot')['messages']]
+        self.assertEqual(messages(), [])
+        # Not a task's process, and no process at all: no record.
+        message(os.getpid())
+        message(999999)
+        message(pids[a['id']])
+        self.until(lambda: messages() == [(a['id'], record['id'], 1)], "A's message", 10)
+        message(pids[b['id']])
+        message(pids[a['id']])
+        self.until(lambda: messages() == [(a['id'], record['id'], 2), (b['id'], record['id'], 1)], 'both senders', 10)
+        # A subagent's hook, and a prompt that only quotes the tag, are none.
+        self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'agent_id': 'x', 'cwd': record['workspace'],
+                                          'prompt': f'<cross-session-message from="uds:/s/{pids[a["id"]]}.sock">'})
+        self.hook(record, endpoint, env, {'hook_event_name': 'UserPromptSubmit', 'cwd': record['workspace'],
+                                          'prompt': f'see <cross-session-message from="uds:/s/{pids[a["id"]]}.sock">'})
+        time.sleep(1)
+        self.assertEqual([m[2] for m in messages()], [2, 1])
+        self.client.close()
+        for path in self.directory.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(b'the-secret-words', path.read_bytes(), path)
+
+    def test_an_overloaded_computer_is_said_while_a_task_runs(self):
+        """MG11: read only while a task runs, shown once it holds, in the snapshot and
+        in noon_status (its own look)."""
+        self.client.close()
+        load = self.root / 'load'
+        load.write_text('99 18')
+        os.environ['ATLAS_TEST_LOAD_FILE'] = str(load)
+        self.addCleanup(os.environ.pop, 'ATLAS_TEST_LOAD_FILE')
+        self.client = runtime.Client(self.directory)
+        def shown():
+            return self.client.call('snapshot')['machine_load']
+        time.sleep(1)
+        self.assertIsNone(shown(), 'no task runs')
+        task = self.start_shell()
+        self.until(lambda: shown() == {'load': 99.0, 'cores': 18}, 'the load', 10)
+        def status():
+            asked = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                                'params': {'name': 'noon_status', 'arguments': {}}}) + '\n'
+            out = subprocess.run([str(runtime.BINARY), 'mcp', '--data-dir', str(self.directory), '--project',
+                                  self.project, '--session', task['id']], input=asked, capture_output=True,
+                                 text=True, timeout=30)
+            return json.loads(out.stdout)['result']['content'][0]['text']
+        self.assertIn('This computer is overloaded: load 99 on 18 cores; tests with time limits may fail.', status())
+        load.write_text('20 18')
+        self.until(lambda: shown() is None, 'the load gone', 10)
+        self.assertNotIn('overloaded', status())
+        load.write_text('99 18')
+        self.until(lambda: shown(), 'the load again', 10)
+        self.client.call('session.stop', {'id': task['id']})
+        self.until(lambda: shown() is None, 'no task runs', 20)
+
     def test_hooks_tell_the_agent_and_the_journal_records_it(self):
         a, b, c = self.three_tasks()
         record, endpoint, env = self.stand_in_claude()
@@ -320,6 +392,10 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         (`events`) ends the hook in time, silently; what wasn't said is said by
         the next hook, and the work left behind never reports an event late."""
         a, b, c = self.three_tasks()
+        # A forecast that settles between two hooks would be news to the second.
+        self.until(lambda: (self.coordination().get('forecast') or {}).get('stale') is False and
+                   all((p.get('forecast') or {}).get('result') not in (None, 'pending')
+                       for p in self.coordination()['pairs']), 'the forecasts', 90)
         workspace = str(Path(a['workspace']).resolve())
         payload = {'hook_event_name': 'UserPromptSubmit', 'cwd': workspace, 'prompt': 'go', 'turn_id': 'turn'}
         base = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}

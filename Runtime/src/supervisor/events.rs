@@ -32,6 +32,10 @@ pub enum Event {
         field: String,
         value: String,
     },
+    /// MG10: another session's message reached the agent, from this process.
+    Message {
+        from: u32,
+    },
     /// PL22: the commands the agent started in sessions of their own, still running
     /// (Stop Task… says it ends them too).
     Commands {

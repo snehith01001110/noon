@@ -194,9 +194,11 @@ struct TerminalPanelView: View {
     }
 }
 
-/// The window's status bar: its Terminal button shows or hides the panel.
+/// The window's status bar: its Terminal button shows or hides the panel; at its end,
+/// each computer with more work than it can do (MG11).
 struct TerminalStatusBar: View {
     @ObservedObject var panel: TerminalPanelModel
+    let board: AgentActivityBoard
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.m) {
@@ -213,6 +215,7 @@ struct TerminalStatusBar: View {
             .help(panel.visible ? "Hide the terminal panel (⌃`)" : "Show the terminal panel (⌃`)")
             .accessibilityLabel("Terminal").accessibilityValue(panel.visible ? "shown" : "hidden")
             Spacer(minLength: 0)
+            ForEach(board.loads) { MachineLoadLabel(computer: $0) }
         }
         .padding(.horizontal, AtlasTheme.Space.xs).frame(height: 24)
         .background(AtlasTheme.sidebar)

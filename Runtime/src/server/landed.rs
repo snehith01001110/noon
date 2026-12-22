@@ -195,6 +195,7 @@ impl Server {
             seen: seen(&self.dir).remove(project).unwrap_or_default(),
             tasks,
             recorded,
+            told: crate::branch_moves::told(&self.db.0, project)?,
         };
         let watched = self.landed.projects.entry(project.to_owned()).or_default();
         // Read before the look: a move during it is looked at again.
@@ -263,12 +264,17 @@ impl Server {
         };
         let at = crate::protocol::now();
         let mut recorded = Vec::new();
-        if !found.landed.is_empty() {
+        let moves = &found.moves;
+        if !found.landed.is_empty() || *moves != Default::default() {
             let transaction = self.db.0.unchecked_transaction()?;
             for landing in &found.landed {
                 if record(&transaction, &found.project, landing, at)? {
                     recorded.push(landing);
                 }
+            }
+            crate::branch_moves::settle(&transaction, &found.project, &reference, moves)?;
+            for moved in &moves.gained {
+                crate::branch_moves::record(&transaction, &found.project, moved, at)?;
             }
             transaction.commit()?;
         }
@@ -394,12 +400,14 @@ impl Server {
         self.bring_up_to_date(session);
     }
 
-    /// MG4: how many completed merges each project's journal holds, and the newest's
-    /// time. One pass for every task (MG4 review: each second, on the control loop).
+    /// MG4: how many completed merges each project's journal holds (MG7: and moves of
+    /// its branch), and the newest's time. One pass for every task (MG4 review: each second, on the control loop).
     fn merges(&self) -> Result<HashMap<String, (i64, i64)>> {
         let mut statement = self.db.0.prepare_cached(
-            "SELECT project_id, count(*), coalesce(max(updated_at), 0) FROM integrations
-             WHERE state='completed' GROUP BY project_id",
+            "SELECT project_id, count(*), coalesce(max(updated_at), 0) FROM
+               (SELECT project_id, updated_at FROM integrations WHERE state='completed'
+                UNION ALL SELECT project_id, updated_at FROM branch_moves WHERE NOT dropped)
+             GROUP BY project_id",
         )?;
         let rows = statement.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -466,9 +474,14 @@ impl Server {
             .db
             .0
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM integrations WHERE project_id=?1 AND state='completed'
-                     AND (instr(coalesce(live_sessions, ''), ?2) > 0
-                          OR instr(coalesce(took_sessions, ''), ?2) > 0))",
+                "SELECT EXISTS(SELECT 1 FROM
+                    (SELECT live_sessions, took_sessions FROM integrations
+                       WHERE project_id=?1 AND state='completed'
+                     UNION ALL
+                     SELECT live_sessions, took_sessions FROM branch_moves
+                       WHERE project_id=?1 AND NOT dropped)
+                  WHERE instr(coalesce(live_sessions, ''), ?2) > 0
+                     OR instr(coalesce(took_sessions, ''), ?2) > 0)",
                 params![session.project_id, format!("\"{}\"", session.id)],
                 |r| r.get(0),
             )

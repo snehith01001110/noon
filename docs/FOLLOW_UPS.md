@@ -9,6 +9,25 @@ map tickets.
 
 ## Open follow-ups
 
+- `test_mcp.py`'s killed-servers case failed once beside builds (December 22: a file
+  came or went in the data folder) and passed 17 times after, alone and under load. It
+  now names the files; the next failure says which.
+- From MG10's review (December 22), a minor: a prompt the user types that begins with
+  Claude Code's own message tag and a running task's process id is recorded as a message.
+- From MG8's review (December 22), older than it: Changes' own `git diff` refreshes the
+  index of the workspace it reads (`diff.autoRefreshIndex`; `GIT_OPTIONAL_LOCKS` doesn't
+  stop it), so it can meet the agent's Git at `index.lock`, and leave the lock when it is
+  stopped at its deadline. Off, Git lists files written again as they were, so they must
+  be left out by hand (`review/single.rs` does). And a filter named with an `=`
+  (`filter.a=b.clean`) isn't disabled by `GitReader`'s `-c`: use `--config-env`.
+- Minors of MG8's patches: a change of line endings alone shows no difference between its
+  lines; on a disk that ignores case, a path spelled otherwise reads as a new file.
+- From MG7's review (December 22), minors of what a branch's own commits tell: a
+  `git pull --rebase` over local commits is a rewrite, so what it pulled isn't told;
+  a reset that takes back only the last commits of a longer move leaves the rest of
+  that move untold until the reset is undone; a task holding part of a move is told
+  its copy has old versions of all its files; the 17th and later landings of one look
+  are told as the branch's commits.
 - From the slow Git retry's review (December 22), minors: `review.rs` writes the
   timeout's words itself instead of using `review_retry::TIMED_OUT` (it is at
   its size limit), so rewording them would turn the retry off unseen; tasks'

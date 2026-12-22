@@ -5,6 +5,9 @@
 //! Bounded: the newest `RECENT` merges are read, merges already told are
 //! skipped before anything is decoded, and a note checks one path by its
 //! encoded name.
+//!
+//! MG7: a move of the branch that no task's landing made (`branch_moves`) is read
+//! beside the merges, and the moves an agent hasn't heard of are one piece of news.
 
 use super::{Facts, TaskRef};
 use anyhow::Result;
@@ -29,8 +32,12 @@ const RECORDING_MS: i64 = 2_000;
 pub struct Merged {
     /// The merge's request id: what `told.json` remembers.
     pub request: String,
-    /// The task that was merged.
-    pub task: TaskRef,
+    /// MG7: the ids of the earlier moves told with this one.
+    pub earlier: Vec<String>,
+    /// The task that was merged; none for commits no task landed.
+    pub task: Option<TaskRef>,
+    /// MG7: how many commits the branch gained by no task's landing.
+    pub commits: usize,
     /// The branch it was merged into (`main`).
     pub branch: String,
     pub at: i64,
@@ -48,6 +55,34 @@ pub struct Merged {
 }
 
 impl Merged {
+    /// Whether it is this task's merge.
+    pub fn is(&self, session: &str) -> bool {
+        self.task.as_ref().is_some_and(|t| t.session == session)
+    }
+
+    /// Everything it tells of.
+    pub fn requests(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.request).chain(&self.earlier)
+    }
+
+    /// What happened: "“X” was merged into main", "main gained 8 commits" (MG7).
+    pub fn event(&self) -> String {
+        match &self.task {
+            Some(task) => format!("{} was merged into {}", task.name, self.branch),
+            None => format!("{} gained {}", self.branch, self.gained()),
+        }
+    }
+
+    /// "8 commits".
+    pub fn gained(&self) -> String {
+        let what = if self.commits == 1 {
+            "commit"
+        } else {
+            "commits"
+        };
+        format!("{} {what}", self.commits)
+    }
+
     /// Whether the merge touched any of this task's work.
     pub fn touches(&self) -> bool {
         !(self.changed.is_empty()
@@ -74,13 +109,35 @@ pub struct Arrived {
 /// At most this many of the arrived files are kept for the text.
 const ARRIVED_NAMED: usize = 3;
 
-/// One merge journal row this task was running for.
+/// One merge journal row, or moves of the branch, this task was running for.
 struct Row {
     request: String,
-    session: String,
+    earlier: Vec<String>,
+    /// The task merged; none for a move.
+    session: Option<String>,
+    commits: usize,
     target: String,
     at: i64,
-    paths: String,
+    /// The JSON lists of what each changed (`merge_news`).
+    paths: Vec<String>,
+}
+
+/// `rows`, oldest first, with a branch's moves as one in the newest's place (MG7).
+fn joined(rows: Vec<Row>) -> Vec<Row> {
+    let mut out: Vec<Row> = Vec::new();
+    for mut row in rows.into_iter().rev() {
+        let moves = |r: &&mut Row| r.session.is_none() && r.target == row.target;
+        match out.iter_mut().find(moves) {
+            Some(all) if row.session.is_none() => {
+                all.earlier.push(row.request);
+                all.commits += row.commits;
+                all.paths.append(&mut row.paths);
+            }
+            _ => out.push(row),
+        }
+    }
+    out.reverse();
+    out
 }
 
 impl Facts {
@@ -88,11 +145,9 @@ impl Facts {
     /// first, at most `MAX_MERGES` (the newest), with what each touched of
     /// this task's work.
     pub fn merges(&self, told: &BTreeSet<String>) -> Result<Vec<Merged>> {
-        let rows: Vec<Row> = self
-            .merge_rows()?
-            .into_iter()
-            .filter(|r| !told.contains(&r.request))
-            .collect();
+        let mut rows = self.merge_rows()?;
+        rows.retain(|r| !told.contains(&r.request));
+        let rows = joined(rows);
         let skip = rows.len().saturating_sub(MAX_MERGES);
         let rows: Vec<Row> = rows.into_iter().skip(skip).collect();
         if rows.is_empty() {
@@ -102,19 +157,21 @@ impl Facts {
         let looked = self.looked_at()?;
         let mut out = Vec::new();
         for row in rows {
-            let pairs: Vec<(String, String)> = serde_json::from_str(&row.paths).unwrap_or_default();
+            let pairs = row.paths.iter().flat_map(|paths| {
+                serde_json::from_str::<Vec<(String, String)>>(paths).unwrap_or_default()
+            });
             let mut raw = BTreeSet::new();
             let mut files = 0;
-            for (status, path) in &pairs {
+            for (status, path) in pairs {
                 if status == "more" {
                     files += path.parse::<usize>().unwrap_or(0);
                     continue;
                 }
-                files += 1;
                 if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(path) {
                     raw.insert(bytes);
                 }
             }
+            files += raw.len();
             let touched = match &store {
                 Some(store) => crate::codegraph::merge_touch::touched(store, &self.session, &raw)?,
                 None => Default::default(),
@@ -159,10 +216,10 @@ impl Facts {
         );
         let none = crate::codegraph::merge_touch::Touched::default();
         let lossy = |_: &[Vec<u8>]| Vec::new();
-        Ok(self
-            .merge_rows()?
+        let mut rows = self.merge_rows()?;
+        rows.retain(|r| r.paths.iter().any(|paths| paths.contains(&needle)));
+        Ok(joined(rows)
             .iter()
-            .filter(|r| r.paths.contains(&needle))
             .map(|r| self.merged_of(r, 0, &none, &[], &lossy))
             .collect())
     }
@@ -177,7 +234,9 @@ impl Facts {
     ) -> Merged {
         Merged {
             request: row.request.clone(),
-            task: self.task_ref_of(&row.session),
+            earlier: row.earlier.clone(),
+            task: row.session.as_ref().map(|id| self.task_ref_of(id)),
+            commits: row.commits,
             branch: row
                 .target
                 .strip_prefix("refs/heads/")
@@ -299,47 +358,70 @@ impl Facts {
     }
 
     /// The newest `RECENT` completed merges this task was running for (and
-    /// hasn't taken since), oldest first. A journal without PA1's columns
-    /// (an older runtime's data) has none.
+    /// hasn't taken since) and the moves it was (MG7), oldest first. A journal
+    /// without PA1's columns or MG7's table (an older runtime's data) has none.
     fn merge_rows(&self) -> Result<Vec<Row>> {
+        let mut rows = self.rows_of(&format!(
+            "SELECT request_id, target_ref, updated_at, changed_paths, live_sessions, session_id, 0
+             FROM integrations
+             WHERE project_id = ?1 AND state = 'completed' AND live_sessions IS NOT NULL
+               AND changed_paths IS NOT NULL AND instr(live_sessions, ?2) > 0
+             ORDER BY updated_at DESC LIMIT {RECENT}"
+        ))?;
+        rows.extend(self.rows_of(
+            "SELECT request_id, target_ref, updated_at, changed_paths, live_sessions, NULL, commits
+             FROM branch_moves
+             WHERE project_id = ?1 AND NOT dropped AND instr(live_sessions, ?2) > 0
+             ORDER BY updated_at DESC, rowid DESC",
+        )?);
+        rows.reverse();
+        // Both lists were newest first; a landing and a move seen at once stay in order.
+        rows.sort_by_key(|r| r.at);
+        if !rows.is_empty() {
+            if let Some(moved) = self.unread_move()? {
+                rows.retain(|r| r.at - RECORDING_MS > moved);
+            }
+        }
+        Ok(rows)
+    }
+
+    fn rows_of(&self, sql: &str) -> Result<Vec<Row>> {
         let read = || -> Result<Vec<Row>> {
-            let mut statement = self.db.0.prepare_cached(
-                "SELECT request_id, session_id, target_ref, updated_at, changed_paths, live_sessions
-                 FROM integrations
-                 WHERE project_id = ?1 AND state = 'completed' AND live_sessions IS NOT NULL
-                   AND changed_paths IS NOT NULL AND instr(live_sessions, ?2) > 0
-                 ORDER BY updated_at DESC LIMIT ?3",
-            )?;
+            let mut statement = self.db.0.prepare_cached(sql)?;
             let mut rows = Vec::new();
             for row in statement.query_map(
-                rusqlite::params![self.project, format!("\"{}\"", self.session), RECENT as i64],
+                rusqlite::params![self.project, format!("\"{}\"", self.session)],
                 |r| {
                     Ok((
                         Row {
                             request: r.get(0)?,
-                            session: r.get(1)?,
-                            target: r.get(2)?,
-                            at: r.get(3)?,
-                            paths: r.get(4)?,
+                            earlier: Vec::new(),
+                            target: r.get(1)?,
+                            at: r.get(2)?,
+                            paths: vec![r.get(3)?],
+                            session: r.get(5)?,
+                            commits: r.get::<_, i64>(6)? as usize,
                         },
-                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(4)?,
                     ))
                 },
             )? {
                 let (row, live) = row?;
                 let live: Vec<String> = serde_json::from_str(&live).unwrap_or_default();
-                if live.contains(&self.session) && row.session != self.session {
+                if live.contains(&self.session) && row.session.as_ref() != Some(&self.session) {
                     rows.push(row);
                 }
             }
-            if let Some(moved) = self.unread_move()? {
-                rows.retain(|r| r.at - RECORDING_MS > moved);
-            }
-            rows.reverse();
             Ok(rows)
         };
         match read() {
-            Err(error) if format!("{error:#}").contains("no such column") => Ok(Vec::new()),
+            Err(error)
+                if ["no such column", "no such table"]
+                    .iter()
+                    .any(|known| format!("{error:#}").contains(known)) =>
+            {
+                Ok(Vec::new())
+            }
             other => other,
         }
     }

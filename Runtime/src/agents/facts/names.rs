@@ -12,11 +12,18 @@ fn key_of(session: &Session) -> &str {
     session.copy_of.as_deref().unwrap_or(&session.id)
 }
 
+/// MG9: how much of an instruction's first line other agents are told.
+const GOAL_CHARS: usize = 120;
+
 /// A task's first line, at most `TITLE_CHARS` characters ("…" when cut).
 /// PA8: a name can be the title an agent gave its conversation and is told to
 /// other agents inside “…”, so it can't hold a line break, a control or
 /// direction character, or the quotation marks Noon wraps it in.
 pub fn short_title(title: &str) -> String {
+    first_line(title, TITLE_CHARS)
+}
+
+fn first_line(title: &str, limit: usize) -> String {
     let first = title
         .split(text::is_line_break)
         .map(str::trim)
@@ -27,10 +34,10 @@ pub fn short_title(title: &str) -> String {
         .map(|c| if matches!(c, '“' | '”') { '"' } else { c })
         .collect();
     let line = line.as_str();
-    if line.chars().count() <= TITLE_CHARS {
+    if line.chars().count() <= limit {
         return line.to_owned();
     }
-    let cut: String = line.chars().take(TITLE_CHARS - 1).collect();
+    let cut: String = line.chars().take(limit - 1).collect();
     format!("{}…", cut.trim_end())
 }
 
@@ -54,7 +61,9 @@ impl Facts {
             .map(|s| (key_of(s), self.task_ref(s).name))
             .collect();
         for (task, name) in &names {
-            let Some(at) = text.find(name.as_str()) else {
+            // (Another task may have been asked, word for word, what this one is called.)
+            let mut named = text.match_indices(name.as_str()).map(|(at, _)| at);
+            let Some(at) = named.find(|at| !text[..*at].ends_with("asked ")) else {
                 continue;
             };
             let old = heard.get(*task).filter(|old| *old != name);
@@ -70,6 +79,18 @@ impl Facts {
             now_heard.insert((*task).to_owned(), name.clone());
         }
         text
+    }
+
+    /// MG9: the first line of what the task's user asked when starting it, in quotes
+    /// as a name is; `None` without one, and when the task's name is that line.
+    pub fn goal(&self, session: &Session) -> Option<String> {
+        let task = session
+            .copy_of
+            .as_deref()
+            .and_then(|id| self.session(id).or_else(|| self.parents.get(id)));
+        let asked = first_line(&task.unwrap_or(session).title, GOAL_CHARS);
+        let name = short_title(&crate::merge_name::task_name(session, task));
+        (!asked.is_empty() && asked != name).then(|| format!("“{asked}”"))
     }
 
     /// A task as told: its name (or when it started) and provider.
