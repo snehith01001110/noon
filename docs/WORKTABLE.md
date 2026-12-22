@@ -105,6 +105,19 @@ below pass. No readiness percentage or date.
     merged `main` told that its copy was old; an idle test that checked
     nothing), repaired and confirmed. Not checked: a real agent, Linux, a
     reftable repository.
+  - **MG5, said once, by name** (`57a765b9`, `791b2023`): a note names its
+    file, a dependency is told once for each task and changed file, a renamed
+    task is said to be the same one once, where there is room, and lists that
+    are cut say how much is left. Checks exit 0: cargo test, clippy, fmt, two
+    cases of `test_agent_facts.py`, five of `test_parallel_scenario.py`, two of
+    `test_task_copies.py`, `test_mcp.py`, `verify.sh static`, a private Debug
+    build (`build/MG5/`); the installed Codex and Claude Code give
+    their models the new note (`check_codex_hooks_installed.py`, all passed on
+    a rerun after one wait ran out under load;
+    `check_claude_hooks_installed.py`, all but its folder-trust check, PL4:
+    FOLLOW_UPS.md). One fresh review: two majors (a rename could cut a
+    forecast for good; a task and its copy read as renamed at every note),
+    repaired and confirmed. Not checked: a real agent.
 
 - **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
   request and answers, December 21: "both", through their server; `708b7897`,

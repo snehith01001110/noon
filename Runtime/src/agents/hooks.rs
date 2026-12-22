@@ -146,6 +146,22 @@ pub struct Told {
     pub urgent_at: i64,
     #[serde(default)]
     pub forecasts_at: i64,
+    /// MG5: the name each task was last told by, so a renamed one is said to be the
+    /// same task, once.
+    #[serde(default)]
+    pub names: BTreeMap<String, Noted>,
+}
+
+/// Each key's newer entry kept in `mine`.
+fn newer(mine: &mut BTreeMap<String, Noted>, other: BTreeMap<String, Noted>) {
+    for (key, noted) in other {
+        match mine.get(&key) {
+            Some(own) if own.at >= noted.at => {}
+            _ => {
+                mine.insert(key, noted);
+            }
+        }
+    }
 }
 
 impl Told {
@@ -161,14 +177,8 @@ impl Told {
         self.merge_told.extend(other.merge_told);
         self.urgent_at = self.urgent_at.max(other.urgent_at);
         self.forecasts_at = self.forecasts_at.max(other.forecasts_at);
-        for (path, noted) in other.notes {
-            match self.notes.get(&path) {
-                Some(mine) if mine.at >= noted.at => {}
-                _ => {
-                    self.notes.insert(path, noted);
-                }
-            }
-        }
+        newer(&mut self.notes, other.notes);
+        newer(&mut self.names, other.names);
     }
 }
 
@@ -275,6 +285,8 @@ pub fn answer(
         .max(Duration::from_millis(10));
     let facts = Facts::open_waiting(&context.data, &context.project, &context.session, left)?;
     late(started)?;
+    // The tasks of a copy's project, when one of its files is noted.
+    let mut theirs = None;
     let mut advice = Vec::new();
     // PA2, MG2: at any tool call urgent news comes first.
     if !subagent && !matches!(moment, Moment::Start | Moment::Prompt) {
@@ -355,7 +367,22 @@ pub fn answer(
             }
             let printed = text::delta(&delta);
             mark_told(&mut told, &delta, printed.as_deref());
-            if let Some(text) = text::delta(&delta) {
+            // MG5 review: a forecast cut by the text's bound isn't known yet.
+            for task in &delta.conflicts {
+                let said = printed
+                    .as_ref()
+                    .is_some_and(|p| p.contains(&text::turned(task)));
+                if !said {
+                    match before.known.forecast.get(&task.session) {
+                        Some(old) => told
+                            .known
+                            .forecast
+                            .insert(task.session.clone(), old.clone()),
+                        None => told.known.forecast.remove(&task.session),
+                    };
+                }
+            }
+            if let Some(text) = printed {
                 advice.push(Advice {
                     kind: "delta",
                     path: None,
@@ -391,11 +418,15 @@ pub fn answer(
             let left = DEADLINE
                 .saturating_sub(started.elapsed())
                 .max(Duration::from_millis(10));
-            let theirs =
-                Facts::open_waiting(&context.data, &copy.project_id, &copy.session_id, left)?;
+            let theirs = theirs.insert(Facts::open_waiting(
+                &context.data,
+                &copy.project_id,
+                &copy.session_id,
+                left,
+            )?);
             let prefix = format!("{}:", copy.session_id);
             notes(
-                &theirs,
+                theirs,
                 &paths,
                 &prefix,
                 context,
@@ -433,8 +464,8 @@ pub fn answer(
                 );
                 advice.push(Advice {
                     kind: "note",
+                    text: text::original_folder(&path, &name, copy, own),
                     path: Some(path),
-                    text: text::original_folder(&name, copy, own),
                 });
             }
         }
@@ -458,8 +489,30 @@ pub fn answer(
         return Ok(None);
     }
     // PA8: each text is one line, whatever a path or a name in it held.
+    let heard: BTreeMap<String, String> = before
+        .names
+        .into_iter()
+        .map(|(task, n)| (task, n.fact))
+        .collect();
+    let mut now_heard = BTreeMap::new();
     for a in &mut advice {
         a.text = text::one(&a.text);
+        // MG5: a subagent is told the names as they are; what it hears isn't kept.
+        if subagent {
+            continue;
+        }
+        let limit = match a.kind {
+            "brief" => text::BRIEF_CHARS,
+            "delta" => text::DELTA_CHARS,
+            _ => text::NOTE_CHARS,
+        };
+        for facts in std::iter::once(&facts).chain(&theirs) {
+            let text = std::mem::take(&mut a.text);
+            a.text = facts.with_earlier(text, limit, &heard, &mut now_heard);
+        }
+    }
+    for (task, fact) in now_heard {
+        told.names.insert(task, Noted { at: now, fact });
     }
     let context_text = advice
         .iter()
@@ -774,6 +827,7 @@ fn notes(
             continue;
         }
         if let Some(text) = text::note(
+            path,
             &touches,
             conflict,
             context.tools,

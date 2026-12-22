@@ -392,7 +392,7 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
     def check_together(self, result):
         # Briefed before A changed anything: "no changes listed yet".
         self.assertIn('no changes listed yet', self.told(result, 'start'))
-        self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        self.assertIn('modified ' + fixture.HELPER, self.told(result, f'read {fixture.HELPER}'))
         # PA1: B's next prompt says A was merged, that B's changes import the
         # merged helper, and how to see the change; A isn't also "ended".
         prompt = self.told(result, 'prompt')
@@ -404,7 +404,7 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
     def check_staggered(self, result):
         self.assertRegex(self.told(result, 'start'), r'1 other task runs')
         self.assertNotIn('no changes listed yet', self.told(result, 'start'))
-        self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        self.assertIn('modified ' + fixture.HELPER, self.told(result, f'read {fixture.HELPER}'))
         # PA1: B's next prompt says A was merged, that B's changes import the
         # merged helper, and how to see the change; A isn't also "ended".
         prompt = self.told(result, 'prompt')
@@ -414,7 +414,7 @@ class ParallelScenarioTests(agent_facts.AgentFactsTests):
         self.assertTrue(result['score']['interference'], result['score'])
 
     def check_merge_during(self, result):
-        self.assertIn('modified this file', self.told(result, f'read {fixture.HELPER}'))
+        self.assertIn('modified ' + fixture.HELPER, self.told(result, f'read {fixture.HELPER}'))
         # PA2: the merge reaches B at its first tool call after it (the edit),
         # naming the helper B read before; the prompt doesn't repeat it.
         self.assertRegex(self.told(result, 'edit shop/receipt.py'),

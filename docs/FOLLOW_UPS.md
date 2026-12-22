@@ -9,7 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
-- From the review of the runtime follow-ups (December 22), minors: a task with six or more copies whose Gits can't be killed (a
+- `check_claude_hooks_installed.py`'s folder-trust check (PL4) fails with the
+  installed Claude Code (December 22): it no longer asks about an untrusted
+  folder in the probe, so whether trusting the project's folder covers a task's
+  workspace isn't shown. Look at the probe first (`agent_trust_probe.py`).
+- From MG5's review (December 22), older than it: newly shared paths cut from a
+  prompt by its 400 characters count as told.
+- From the review of the runtime follow-ups (December 22), minors: a task
+  with six or more copies whose Gits can't be killed (a
   dead network mount) waits 500 ms for each as it ends; a FIFO swapped in for
   a worktree's `.git` file between its check and its read can hold the hook.
 - From the review of the title and freeing fixes (December 22), minors: a
@@ -445,7 +452,9 @@ map tickets.
   map one failed run and the wait before the next, and while the file exists
   that project's map is analysed again at each reconcile, never "unchanged"
   (give noted content a note of its own, not `*_time_budget`); a release that
-  fixes a grammar must raise `base::EXTRACTOR` for the file to be read again.
+  fixes a grammar must raise `base::EXTRACTOR` for the file to be read again;
+  the indexer and a map's worker noting files at the same moment can lose one
+  (it costs one more stall).
 - From N8's review: Kotlin's `private` top-level declarations are indexed and can
   attract likely same-package edges.
 
