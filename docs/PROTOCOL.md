@@ -682,7 +682,8 @@ then on this one, or after a reset was undone): a task that an earlier row told 
 it is listed only for what that row didn't hold, in a row of its own (`+<commit>`
 after the id); the same move again adds the tasks its row doesn't name. A row whose
 branch is gone names the checked-out one once that has its commits (a side branch
-merged and deleted; within a minute). A move forward only: a reset or a rewrite adds no
+merged and deleted), at the project's next look: deleting a branch starts none by
+itself. A move forward only: a reset or a rewrite adds no
 row and marks those whose last commit it took off the branch `dropped` (not read, not
 told) until a look finds that commit arriving again. The hooks and tools read the rows beside the
 journal's, and a task that takes the commits is taken out as below. The newest 64 a
