@@ -64,7 +64,7 @@ step() {
   echo "verify: $(( SECONDS - start )) s  $([ "${code}" = 0 ] || echo "FAILED (exit ${code}) ")$*" |
     tee -a build/verify-times.txt "${run_times}" >&2
 }
-# A check of speed, or of what a real display shows.
+# A check of speed, of what a real display shows, or of the app's Linux helpers (zig).
 mac_step() {
   if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then say "left to the release Mac: $*"; else step "$@"; fi
 }
@@ -209,7 +209,7 @@ if runs app; then
   rm -rf "${screens_out}"
   # The store against fixture hosts (SSH, copies, names), linked to the same private
   # Debug build render_screens just made current: run here so it keeps linking.
-  step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
+  mac_step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
   mac_step bash scripts/measure_terminal_path.sh --enforce > /dev/null

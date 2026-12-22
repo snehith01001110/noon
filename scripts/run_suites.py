@@ -14,9 +14,10 @@ Usage: scripts/run_suites.py [--jobs N] [--logs DIR] [--only NAME,...] [--part I
 Each suite's output goes to DIR/<name>.log (default build/suites/); a failed
 suite's log is printed whole. Every suite runs even after a failure; the exit
 status is 1 when any failed. `--part 2/4` runs the second of four parts, which
-together are every suite once (GitHub's runners take one each). `--again` runs each
-suite that failed once more, by itself, and says which passed only then: for GitHub's
-three-core runners, never the release Mac's regression. Durations are kept in build/suite-times.json and
+together are every suite once (GitHub's runners take one each). `--again` runs what
+failed once more, by itself (a unittest suite's failed tests, any other suite whole), and
+says what passed only then: for GitHub's three-core runners, never the release Mac's
+regression. Durations are kept in build/suite-times.json and
 the slowest suites start first next time.
 """
 import argparse
@@ -65,7 +66,7 @@ def read_suites(path):
         shards = int(options.get('shards', 1))
         lonely = [t for t in options.get('alone', '').split(',') if t]
         if shards <= 1 and not lonely:
-            suites.append({'name': name, 'command': command, 'alone': alone})
+            suites.append({'name': name, 'command': command, 'base': command, 'alone': alone})
             continue
         tests = test_names(script)
         missing = set(lonely) - set(tests)
@@ -79,10 +80,24 @@ def read_suites(path):
         for index in range(shards):
             chosen = rest[index::shards]
             if chosen:
-                suites.append({'name': f'{name}-{index + 1}of{shards}', 'command': run_of(chosen), 'alone': alone})
+                suites.append({'name': f'{name}-{index + 1}of{shards}', 'command': run_of(chosen), 'base': command, 'alone': alone})
         if lonely:
-            suites.append({'name': f'{name}-alone', 'command': run_of(lonely), 'alone': True})
+            suites.append({'name': f'{name}-alone', 'command': run_of(lonely), 'base': command, 'alone': True})
     return suites
+
+
+def failed_tests(suite, text):
+    """The unittest tests that failed, when they account for the whole failure: else
+    (a crash, a class that couldn't be set up, not a unittest) nothing."""
+    end = re.findall(r'^Ran \d+ tests? in [^\n]*\n+FAILED \(([^)]*)\)\s*$', text, re.M)
+    if len(end) != 1 or not suite['base'].endswith('.py') or not text.rstrip().endswith(f'FAILED ({end[0]})'):
+        return []
+    counts = dict(part.split('=') for part in end[0].split(', '))
+    headers = re.findall(r'^(?:FAIL|ERROR): (.*)$', text, re.M)
+    names = [re.match(r'(test_\w+) \(', header) for header in headers]
+    if not all(names) or len(headers) != int(counts.get('failures', 0)) + int(counts.get('errors', 0)):
+        return []
+    return sorted({name[1] for name in names})
 
 
 def default_jobs():
@@ -224,13 +239,17 @@ def main():
         if args.again:
             first = [r['name'] for r in runner.results if r['code'] != 0]
             for suite in [s for s in suites if s['name'] in first]:
-                (logs / f'{suite["name"]}.log').replace(logs / f'{suite["name"]}.first.log')
+                kept = logs / f'{suite["name"]}.first.log'
+                (logs / f'{suite["name"]}.log').replace(kept)
+                tests = failed_tests(suite, kept.read_text(errors='replace'))
+                if tests:
+                    suite = {**suite, 'command': suite['base'] + ''.join(f" -k '*.{t}'" for t in tests)}
                 failure = next(r for r in runner.results if r['name'] == suite['name'])
                 runner.results.remove(failure)
-                print(f'run_suites: {suite["name"]} once more, by itself', flush=True)
+                print(f'run_suites: {suite["name"]} once more, by itself{": " + ", ".join(tests) if tests else ""}', flush=True)
                 runner.run(suite)
                 if any(r['name'] == suite['name'] and r['code'] == 0 for r in runner.results):
-                    only_alone.append(suite['name'])
+                    only_alone.append(suite['name'] + (f' ({", ".join(tests)})' if tests else ''))
     except KeyboardInterrupt:
         runner.stop()
         print('run_suites: interrupted', flush=True)

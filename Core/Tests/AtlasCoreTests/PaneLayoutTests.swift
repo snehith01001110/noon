@@ -61,7 +61,12 @@ import Testing
 }
 
 @MainActor @Test func paneLayoutResizingSettlesOnceAfterRest() async throws {
-    let layout = PaneLayout(settleDelay: .milliseconds(40))
+    // The rest is far longer than a step may take on a busy machine; its end is waited for.
+    let layout = PaneLayout(settleDelay: .milliseconds(500))
+    func rested() async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while layout.isResizing, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    }
     #expect(!layout.isResizing)
     for step in 1...10 {
         layout.drag(.detail, translation: Double(step), shown: 440, reversed: true)
@@ -69,31 +74,31 @@ import Testing
     }
     #expect(layout.isResizing)
     // Held while the drag lasts, however long it rests mid-drag.
-    try await Task.sleep(for: .milliseconds(80))
+    try await Task.sleep(for: .milliseconds(700))
     #expect(layout.isResizing && layout.settles == 0)
     layout.endDrag(.detail) { _ in }
     #expect(layout.isResizing)
-    try await Task.sleep(for: .milliseconds(150))
+    try await rested()
     #expect(!layout.isResizing && layout.settles == 1)
 
     // A live window resize holds until it ends, then settles once.
     layout.beginWindowResize()
-    try await Task.sleep(for: .milliseconds(80))
+    try await Task.sleep(for: .milliseconds(700))
     #expect(layout.isResizing)
     layout.endWindowResize()
     try await Task.sleep(for: .milliseconds(10))
     #expect(layout.isResizing)
-    try await Task.sleep(for: .milliseconds(150))
+    try await rested()
     #expect(!layout.isResizing && layout.settles == 2)
 
     // Resizes outside a live resize (full screen) restart the rest each time.
     for _ in 0..<5 { layout.noteResize(); try await Task.sleep(for: .milliseconds(10)) }
     #expect(layout.isResizing)
-    try await Task.sleep(for: .milliseconds(150))
+    try await rested()
     #expect(!layout.isResizing && layout.settles == 3)
     // Ending a drag that never moved settles nothing new.
     layout.endDrag(.navigator) { _ in Issue.record("nothing to save") }
-    try await Task.sleep(for: .milliseconds(100))
+    try await Task.sleep(for: .milliseconds(700))
     #expect(layout.settles == 3)
 }
 
