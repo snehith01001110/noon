@@ -378,9 +378,17 @@ fn inventory(path: &Path, deadline: Instant, disposable: &BTreeSet<PathBuf>) -> 
     Ok(result)
 }
 
-fn operations(git_dir: &Path) -> Result<()> {
+pub(crate) fn operations(git_dir: &Path) -> Result<()> {
+    // Submodules' own repositories live here and would go with the registration.
+    if fs::symlink_metadata(git_dir.join("modules")).is_ok() {
+        return Err(refuse(
+            "index_uncertain",
+            "Submodules were set up in this workspace; retained",
+        ));
+    }
     for name in [
         "MERGE_HEAD",
+        "MERGE_AUTOSTASH",
         "CHERRY_PICK_HEAD",
         "REVERT_HEAD",
         "rebase-apply",

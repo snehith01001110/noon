@@ -83,6 +83,7 @@ impl Server {
     /// What deleting the task and its copies would lose. Reads only.
     pub(super) fn discard_preview(&mut self, request: &Request) -> Result<()> {
         let id = field(&request.params, "id")?.to_owned();
+        self.auto_free_yield();
         self.refuse_copy(&id)?;
         let ids = self.with_copies(&id)?;
         self.discardable(&ids)?;
@@ -144,6 +145,15 @@ impl Server {
             return Err(error);
         }
         Ok(())
+    }
+
+    /// The user confirmed removing this task and that hasn't finished.
+    pub(super) fn discard_pending(&self, id: &str) -> Result<bool> {
+        Ok(self.db.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM metadata WHERE key=?1)",
+            [format!("{INTENT}{id}")],
+            |r| r.get(0),
+        )?)
     }
 
     fn forget_intent(&self, id: &str) {
@@ -246,6 +256,10 @@ impl Server {
             self.reconciling.remove(&key);
         }
         self.discards.emptied = false;
+        // The user's removal is over: the background goes on.
+        if let Reason::Asked(_) = reason {
+            self.auto_free_resume();
+        }
         let answer = match result {
             Ok(notes) => self
                 .drop_records(&ids)
@@ -258,6 +272,9 @@ impl Server {
                         .retry
                         .insert(id.clone(), Instant::now() + RETRY);
                     diag!("removing task {id}: its record stays for now: {error:#}");
+                    if let Reason::Swept = reason {
+                        self.auto_free_kept(&id, "Its record couldn't be deleted");
+                    }
                 }),
             Err(failure) => self.discard_failed(&id, &ids, &reason, failure),
         };

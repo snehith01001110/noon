@@ -12,6 +12,8 @@ use std::collections::{HashMap, HashSet};
 /// The scheduler's state on the control loop.
 pub(super) struct AutoFree {
     started: Instant,
+    /// The user is removing a task: looks and sweeps let them go first.
+    pub(super) asked: Option<Instant>,
     last_look: Option<Instant>,
     cursor: usize,
     /// What the last look at each finished workspace found.
@@ -31,6 +33,7 @@ impl Default for AutoFree {
         Self {
             started: Instant::now(),
             last_look: None,
+            asked: None,
             cursor: 0,
             seen: HashMap::new(),
             unsaved: HashSet::new(),
@@ -97,9 +100,13 @@ impl Server {
     /// they can be resumed for a day.
     pub(super) fn note_quit(&self) {
         let now = auto_free::now();
-        let mut noted = self.quit_ended();
+        let before = self.quit_ended();
+        let mut noted = before.clone();
         noted.retain(|_, at| now - *at < auto_free::DAY_MS);
         noted.extend(self.runners.keys().map(|id| (id.clone(), now)));
+        if noted == before {
+            return;
+        }
         let noted = serde_json::to_string(&noted).unwrap_or_default();
         if let Err(error) = set_metadata(&self.db, "quit_ended", &noted) {
             diag!("noting the tasks this quit ends: {error:#}");
@@ -111,6 +118,12 @@ impl Server {
             .flatten()
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default()
+    }
+    pub(super) fn auto_free_yield(&mut self) {
+        self.auto_free.asked = Some(Instant::now());
+    }
+    pub(super) fn auto_free_resume(&mut self) {
+        self.auto_free.asked = None;
     }
     /// A swept task that stays, and why (looked at again later).
     pub(super) fn auto_free_kept(&mut self, id: &str, why: &str) {
@@ -219,6 +232,10 @@ impl Server {
     /// or every few seconds while there is something to free.
     pub(super) fn auto_free_tick(&mut self) -> Result<()> {
         if self.auto_free.running.is_some()
+            || self
+                .auto_free
+                .asked
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
             || self.auto_free.started.elapsed() < millis("ATLAS_TEST_AUTO_FREE_START_MS", 60 * 1000)
         {
             return Ok(());
@@ -279,7 +296,11 @@ impl Server {
                     .copy_of
                     .as_ref()
                     .is_some_and(|task| self.db.session(task).is_ok());
-                if stale && !with_task && self.discards.idle() {
+                // Its copies' folders go first, each with the cleanup's own proof.
+                let copies = crate::copies::of(&self.db.0, &s.id)?
+                    .iter()
+                    .any(|copy| std::fs::symlink_metadata(&copy.workspace).is_ok());
+                if stale && !with_task && !copies && self.discards.idle() {
                     candidates.push((s, None, true));
                 }
                 continue;
@@ -308,9 +329,21 @@ impl Server {
                 .and_then(|(at, head)| Some((at.parse::<i64>().ok()?, head.to_owned())))
                 .map_or((None, None), |(at, head)| (Some(at), Some(head)));
             let merged_since = merged_at.max(seen_since);
+            // A copy ends, and can be resumed, with its task.
+            let task = s
+                .copy_of
+                .as_ref()
+                .and_then(|task| self.db.session(task).ok());
+            let judged = task.as_ref().unwrap_or(&s);
             // What the user removed goes whatever the setting, if it holds nothing.
             let free = (s.archived
-                || auto_free::due(&s, merged_since, when, quit.get(&s.id).copied(), now))
+                || auto_free::due(
+                    judged,
+                    merged_since,
+                    when,
+                    quit.get(&judged.id).copied(),
+                    now,
+                ))
                 && self.auto_free.unsaved_reported
                 && !self.auto_free.unsaved.contains(&s.id);
             let seen_at = seen.map_or(i64::MIN, |seen| seen.at);

@@ -730,11 +730,29 @@ fn outside_worktree(dir: &File, workspace: &Path, folder: &Path) -> Result<bool>
     if named.len() > LINK_LIMIT {
         return Ok(true);
     }
-    let named = Path::new(OsStr::from_bytes(named));
+    let resolved = resolve(&workspace.join(folder), Path::new(OsStr::from_bytes(named)));
+    Ok(!resolved.starts_with(workspace) && !own_submodule(&resolved, workspace))
+}
+
+/// A submodule of the workspace itself: its repository is in the workspace's own
+/// registration (`…/worktrees/<task>/modules/…`; the task's id names no other).
+/// The cleanup's proof refuses these before it gets here.
+fn own_submodule(resolved: &Path, workspace: &Path) -> bool {
+    let Some(task) = workspace.file_name().map(OsStr::as_bytes) else {
+        return false;
+    };
+    let parts: Vec<&[u8]> = resolved.iter().map(OsStr::as_bytes).collect();
+    parts
+        .windows(3)
+        .any(|w| w[0] == b"worktrees" && w[1].starts_with(task) && w[2] == b"modules")
+}
+
+/// `named` as written from `base`, without following a link.
+pub(crate) fn resolve(base: &Path, named: &Path) -> PathBuf {
     let mut resolved = if named.is_absolute() {
         PathBuf::new()
     } else {
-        workspace.join(folder)
+        base.to_owned()
     };
     for component in named.components() {
         match component {
@@ -746,7 +764,7 @@ fn outside_worktree(dir: &File, workspace: &Path, folder: &Path) -> Result<bool>
             Component::Normal(leaf) => resolved.push(leaf),
         }
     }
-    Ok(!resolved.starts_with(workspace))
+    resolved
 }
 
 /// Space and entries under a folder, read without following links or leaving

@@ -36,6 +36,7 @@ use std::{
 /// The metadata key of a confirmed removal that hasn't finished.
 pub const INTENT: &str = "workspace_discard:";
 const STATUS_LIMIT: usize = 16 * 1024 * 1024;
+const INDEX_LIMIT: usize = 64 * 1024 * 1024;
 
 /// What deleting one workspace would lose. A count is None when it can't be
 /// read (a broken checkout, a repository that is gone).
@@ -48,8 +49,10 @@ pub struct Loss {
     pub untracked: Option<u64>,
     /// The branch's commit, when it has one.
     tip: Option<String>,
-    /// `<branch commit>:<digest of all of the above and which files>`,
-    /// compared before deleting.
+    /// The branch couldn't be read: whether it is there isn't known.
+    unread: bool,
+    /// `<branch commit>:<commits>:<digest of HEAD and which files>`, "?" for
+    /// what couldn't be read; compared before deleting (`confirmed`).
     pub state: String,
 }
 impl Loss {
@@ -90,13 +93,62 @@ fn trash(data: &Path) -> PathBuf {
 fn present(repository: Option<&Repository>) -> Option<&Repository> {
     repository.filter(|r| r.validate_directories().is_ok())
 }
-fn commit(reader: &GitReader, name: &str) -> Option<String> {
+fn commit(reader: &GitReader, name: &str) -> Result<Option<String>> {
     let name = format!("{name}^{{commit}}");
-    let (missing, bytes, _) = reader
-        .status_bytes(&["rev-parse", "--verify", "--quiet", &name], 4096)
-        .ok()?;
-    let oid = String::from_utf8(bytes).ok()?.trim().to_owned();
-    (!missing && !oid.is_empty()).then_some(oid)
+    let (missing, bytes, _) =
+        reader.status_bytes(&["rev-parse", "--verify", "--quiet", &name], 4096)?;
+    let oid = String::from_utf8(bytes)?.trim().to_owned();
+    Ok((!missing && !oid.is_empty()).then_some(oid))
+}
+
+/// The folders in the repository's `.git/worktrees` that name this workspace
+/// (Git writes the path relative to the folder with `worktree.useRelativePaths`).
+fn registrations(repository: &Repository, workspace: &Path) -> Result<Vec<PathBuf>> {
+    let worktrees = repository.common().join("worktrees");
+    let listed = match fs::read_dir(&worktrees) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        other => other?,
+    };
+    let pointer = workspace.join(".git");
+    let mut found = Vec::new();
+    for item in listed {
+        let folder = item?.path();
+        let Ok(named) = fs::read(folder.join("gitdir")) else {
+            continue;
+        };
+        let named = named.strip_suffix(b"\n").unwrap_or(&named);
+        let named = files::resolve(
+            &folder,
+            Path::new(<std::ffi::OsStr as OsStrExt>::from_bytes(named)),
+        );
+        if named == pointer {
+            found.push(folder);
+        }
+    }
+    Ok(found)
+}
+
+/// Work that neither `git status` nor the branch shows: an operation under way
+/// (it may hold an autostash), or submodules, whose repositories live in the
+/// registration and go with it.
+fn hidden_work(registration: &Path) -> bool {
+    crate::workspace_cleanup_preview::operations(registration).is_err()
+}
+
+/// Files Git was told not to look at (`--assume-unchanged`, `--skip-worktree`)
+/// that are there, so an edit of one doesn't show in its status. A sparse
+/// checkout's absent files hide nothing.
+fn hidden_files(checkout: &GitReader, path: &Path) -> Result<bool> {
+    let (_, bytes, truncated) = checkout.status_bytes(&["ls-files", "-v", "-z"], INDEX_LIMIT)?;
+    Ok(truncated
+        || bytes.split(|b| *b == 0).any(|record| {
+            record.len() > 2
+                && (record[0] == b'S' || record[0].is_ascii_lowercase())
+                && fs::symlink_metadata(
+                    path.join(<std::ffi::OsStr as OsStrExt>::from_bytes(&record[2..])),
+                )
+                .is_ok()
+        }))
 }
 
 /// Read-only: what this workspace holds that nothing else does.
@@ -111,16 +163,32 @@ pub fn look(
     let repository = present(repository);
     let reference = format!("refs/heads/{}", session.branch);
     let root = repository.and_then(|r| GitReader::original_objects_until(r.root(), deadline).ok());
-    let tip = root.as_ref().and_then(|r| commit(r, &reference));
+    let branch = root.as_ref().map(|r| commit(r, &reference));
+    let unread = !matches!(branch, Some(Ok(_)));
+    let tip = branch.and_then(Result::ok).flatten();
     let checkout = repository.filter(|_| folder).and_then(|r| {
         let reader = GitReader::until(&path, deadline).ok()?.whole_deadline();
         verify_identity(&reader, r.common()).ok()?;
         Some(reader)
     });
-    let head = checkout.as_ref().and_then(|c| commit(c, "HEAD"));
+    let registered = repository.map(|r| registrations(r, &path));
+    let hidden = match &registered {
+        Some(Ok(found)) => found.iter().any(|r| hidden_work(r)),
+        _ => true,
+    };
+    let head = match (&checkout, &registered) {
+        (Some(checkout), _) => commit(checkout, "HEAD").ok().flatten(),
+        // The folder is gone: a detached HEAD is still in the registration.
+        (None, Some(Ok(found))) if !folder => found.iter().find_map(|r| {
+            let head = fs::read_to_string(r.join("HEAD")).ok()?;
+            let head = head.trim();
+            (!head.starts_with("ref:")).then(|| head.to_owned())
+        }),
+        _ => None,
+    };
     let commits = root.as_ref().and_then(|root| {
         // A folder whose own HEAD can't be read may hold commits no branch does.
-        if folder && head.is_none() {
+        if unread || hidden || folder && head.is_none() {
             return None;
         }
         let tips: Vec<&str> = [tip.as_deref(), head.as_deref()]
@@ -130,17 +198,26 @@ pub fn look(
         if tips.is_empty() {
             return Some(0);
         }
-        // `--single-worktree`: `--all` otherwise counts this very checkout's
-        // HEAD as another place holding its commits.
-        let exclude = format!("--exclude={reference}");
-        let mut args = vec!["rev-list", "--count", "--single-worktree"];
+        // Not `--all`: a commit only a stash still reaches is lost with the
+        // branch, and this checkout's own HEAD keeps nothing.
+        let exclude = format!("--exclude={}", session.branch);
+        let mut args = vec!["rev-list", "--count"];
         args.extend(&tips);
-        args.extend(["--not", exclude.as_str(), "--all"]);
+        args.extend([
+            "--not",
+            exclude.as_str(),
+            "--branches",
+            "--remotes",
+            "--tags",
+        ]);
         let bytes = root.bytes(&args).ok()?;
         String::from_utf8(bytes).ok()?.trim().parse().ok()
     });
     let status = if folder {
-        checkout.as_ref().and_then(|checkout| {
+        checkout.as_ref().filter(|_| !hidden).and_then(|checkout| {
+            if hidden_files(checkout, &path).ok()? {
+                return None;
+            }
             let (_, bytes, truncated) = checkout
                 .status_bytes(
                     &[
@@ -149,6 +226,7 @@ pub fn look(
                         "-z",
                         "--untracked-files=all",
                         "--no-renames",
+                        "--ignore-submodules=none",
                     ],
                     STATUS_LIMIT,
                 )
@@ -172,28 +250,56 @@ pub fn look(
         }
         (changed, untracked)
     });
-    let mut hash = Sha256::new();
-    for part in [
-        folder.to_string().as_bytes(),
-        tip.as_deref().unwrap_or("-").as_bytes(),
-        head.as_deref().unwrap_or("-").as_bytes(),
-        status.as_deref().unwrap_or(b"unknown"),
-    ] {
-        hash.update((part.len() as u64).to_le_bytes());
-        hash.update(part);
-    }
+    let digest = status.as_deref().map(|status| {
+        let mut hash = Sha256::new();
+        for part in [
+            folder.to_string().as_bytes(),
+            head.as_deref().unwrap_or("-").as_bytes(),
+            status,
+        ] {
+            hash.update((part.len() as u64).to_le_bytes());
+            hash.update(part);
+        }
+        format!("{:x}", hash.finalize())
+    });
+    let state = [
+        tip.clone().unwrap_or_else(|| "-".into()),
+        commits.map_or("?".into(), |n| n.to_string()),
+        digest.unwrap_or_else(|| "?".into()),
+    ]
+    .join(":");
     Ok(Loss {
         folder,
         commits,
         changed: counts.map(|c| c.0),
         untracked: counts.map(|c| c.1),
-        state: format!("{}:{:x}", tip.as_deref().unwrap_or("-"), hash.finalize()),
+        state,
+        unread,
         tip,
     })
 }
 
+/// Whether what the user confirmed covers what is there now: the same branch
+/// commit, no more commits to lose, and the same files. Something they were told
+/// couldn't be read ("?") was confirmed as unknown. A folder that is gone (an
+/// interrupted removal took it) has no files left to compare.
+fn confirmed(expected: &str, loss: &Loss) -> bool {
+    let part = |state: &str, n: usize| state.split(':').nth(n).unwrap_or("").to_owned();
+    let asked: Option<u64> = part(expected, 1).parse().ok();
+    part(expected, 0) == part(&loss.state, 0)
+        && (part(expected, 1) == "?"
+            || loss
+                .commits
+                .zip(asked)
+                .is_some_and(|(now, asked)| now <= asked))
+        && (!loss.folder
+            || part(expected, 2) == "?"
+            || part(expected, 2) == part(&loss.state, 2) && part(expected, 2) != "")
+}
+
 /// Everything that can refuse, before anything changes. `expected` is the state
-/// the user confirmed; None deletes only what loses nothing.
+/// the user confirmed; None (the sweep) deletes only what has no folder left and
+/// loses nothing: a folder goes through Workspace Cleanup's proof.
 fn admit(
     session: &Session,
     repository: Option<&Repository>,
@@ -204,11 +310,8 @@ fn admit(
     let path = own_path(session, data)?;
     let loss = look(session, repository, data, deadline)?;
     match expected {
-        _ if loss.nothing() => {}
-        Some(expected) if expected == loss.state => {}
-        // The folder is gone (an interrupted removal took it): only the branch
-        // is left to lose, and it is where it was when the user confirmed.
-        Some(expected) if !loss.folder && expected.split(':').next() == loss.state.split(':').next() => {}
+        None if !loss.folder && loss.nothing() => {}
+        Some(expected) if loss.nothing() || confirmed(expected, &loss) => {}
         Some(_) => bail!("This task's work changed since you were asked; nothing was deleted. Remove it again to see what it holds now."),
         None => bail!("{KEPT}"),
     }
@@ -301,7 +404,10 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         *begun = true;
     }
     let (Some(repository), Some(lock)) = (repository, lock) else {
-        return Ok(None);
+        return Ok(Some(format!(
+            "The project's folder couldn't be found. If it comes back, its repository still has the branch {} and a worktree record of this task.",
+            session.branch
+        )));
     };
     lock.validate_held()?;
     *begun |= forget_registration(repository, &path, deadline)?;
@@ -324,7 +430,11 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         }
         Err(error) => diag!("removing task {}: ISO entry kept: {error}", session.id),
     }
-    let kept = forget_branch(repository, &session.branch, loss.tip.as_deref(), deadline)?;
+    let kept = if loss.unread {
+        Some("Noon couldn't read it".to_owned())
+    } else {
+        forget_branch(repository, &session.branch, loss.tip.as_deref(), deadline)?
+    };
     if *retiring {
         let _ = forget_repository(repository, Some(&lock));
     }
@@ -339,23 +449,11 @@ fn forget_registration(
     deadline: Instant,
 ) -> Result<bool> {
     let worktrees = repository.common().join("worktrees");
-    let listed = match fs::read_dir(&worktrees) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        other => other?,
-    };
-    let pointer = workspace.join(".git");
     let mut removed = false;
-    for item in listed {
-        let item = item?;
-        let Ok(named) = fs::read(item.path().join("gitdir")) else {
-            continue;
-        };
-        if named.strip_suffix(b"\n").unwrap_or(&named) != pointer.as_os_str().as_bytes() {
-            continue;
-        }
+    for folder in registrations(repository, workspace)? {
         removed |= files::remove_folder(
             &DirectoryIdentity::capture(&worktrees)?,
-            &item.file_name(),
+            folder.file_name().context("An unnamed registration")?,
             deadline,
         )?;
     }

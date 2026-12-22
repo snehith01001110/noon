@@ -3,7 +3,7 @@
 settings, record. Confirmed with what it would lose, finished after an interruption, and
 swept when it holds nothing. Disposable repositories with private data."""
 from contextlib import closing
-import json, os, sqlite3, subprocess, time, unittest
+import json, os, sqlite3, subprocess, time, unittest, uuid
 from pathlib import Path
 import test_runtime as runtime
 import test_auto_free as auto
@@ -38,6 +38,7 @@ class TaskRemoveTests(unittest.TestCase):
             answer = self.client.messages.get(timeout=30); self.assertEqual(answer['id'], number)
             if answer.get('error', {}).get('code') != 'busy' or time.monotonic() > until:
                 self.last = answer
+                self.assertTrue('result' in answer or method == 'session.discard', answer)
                 return answer.get('result')
             time.sleep(.05)
 
@@ -119,6 +120,51 @@ class TaskRemoveTests(unittest.TestCase):
         # Commits made off the branch are counted too.
         self.wgit(s, 'checkout', '-q', '--detach'); self.wgit(s, 'commit', '-q', '--allow-empty', '-m', 'detached')
         self.assertEqual(self.look(s)['commits'], 4)
+
+    def test_work_that_git_status_does_not_show_is_never_called_nothing(self):
+        """The review's cases: hidden edits, an operation under way, a stash, submodules."""
+        s = self.ended('true'); p = Path(s['workspace'])
+        for hide, show in (('--assume-unchanged', '--no-assume-unchanged'), ('--skip-worktree', '--no-skip-worktree')):
+            self.wgit(s, 'update-index', hide, 'README.md'); (p / 'README.md').write_text('hidden edit\n')
+            self.assertIsNone(self.look(s)['changed_files'], hide)
+            self.wgit(s, 'update-index', show, 'README.md'); self.assertEqual(self.look(s)['changed_files'], 1)
+            self.wgit(s, 'checkout', '-q', '--', 'README.md')
+        own = self.repo / '.git/worktrees' / s['id']
+        (own / 'rebase-merge').mkdir(); (own / 'rebase-merge/autostash').write_text('x')
+        loss = self.look(s); self.assertIsNone(loss['changed_files']); self.assertIsNone(loss['commits'])
+        (own / 'rebase-merge/autostash').unlink(); (own / 'rebase-merge').rmdir()
+        # A commit only the branch and a stash reach is lost with the branch.
+        self.wgit(s, 'commit', '-q', '--allow-empty', '-m', 'only here'); (p / 'README.md').write_text('stashed\n'); self.wgit(s, 'stash')
+        self.assertEqual(self.look(s)['commits'], 1)
+        # A submodule's repository is in the task's registration: unknown, and removable.
+        library = self.root / 'library'; subprocess.run(['/usr/bin/git', 'init', '-q', str(library)], check=True)
+        subprocess.run(['/usr/bin/git', '-C', str(library), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
+        self.wgit(s, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', str(library), 'lib')
+        self.wgit(s, 'commit', '-qm', 'submodule')
+        loss = self.look(s); self.assertIsNone(loss['commits']); self.assertIsNone(loss['changed_files'])
+        self.discard(s); self.assert_no_trace(s)
+
+    def test_commits_whose_other_branch_goes_during_the_question_are_kept(self):
+        s = self.ended('true'); self.work(s); self.git('update-ref', 'refs/remotes/origin/pushed', s['branch'])
+        states = {s['id']: self.look(s)['state']}
+        self.git('update-ref', '-d', 'refs/remotes/origin/pushed')
+        self.assertIn('changed since', self.discard(s, states, error=True)); self.assertTrue(Path(s['workspace']).exists())
+        # Fewer than they were told is no surprise.
+        states = {s['id']: self.look(s)['state']}; self.git('update-ref', 'refs/remotes/origin/pushed', s['branch'])
+        self.discard(s, states); self.git('update-ref', '-d', 'refs/remotes/origin/pushed'); self.assert_no_trace(s)
+
+    def test_relative_registrations_go_too(self):
+        s = self.ended('true'); pointer = self.repo / '.git/worktrees' / s['id'] / 'gitdir'
+        pointer.write_text(os.path.relpath(Path(s['workspace']) / '.git', pointer.parent) + '\n')
+        self.discard(s); self.assert_no_trace(s)
+
+    def test_a_missing_project_is_said(self):
+        s = self.ended('true'); away = self.repo.with_name('away'); self.repo.rename(away)
+        try:
+            self.assertIsNone(self.look(s)['commits']); notes = self.discard(s)['notes']
+            self.assertIn("couldn't be found", notes[0]); self.assertFalse(Path(s['workspace']).exists())
+        finally:
+            away.rename(self.repo)
 
     def test_work_added_after_the_question_is_never_deleted(self):
         s = self.ended('true'); p = Path(s['workspace']); states = {s['id']: self.look(s)['state']}
@@ -211,6 +257,33 @@ class TaskRemoveTests(unittest.TestCase):
         # Both can be deleted once the user says so.
         for s in (dirty, held):
             self.discard(s); self.assert_no_trace(s)
+
+    def pair(self, script):
+        """A task and its copy in a second project."""
+        other = self.root / 'other'; other.mkdir()
+        run = lambda where, *args: subprocess.check_output(['/usr/bin/git', '-C', str(where), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args]).decode()
+        run(other, 'init', '-q', '-b', 'main'); run(other, 'commit', '-q', '--allow-empty', '-m', 'x')
+        project = self.client.call('project.add', {'path': str(other)})['id']; ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        self.client.call('session.start', dict(id=ids[0], project_id=self.project, title='Both', provider='Shell', program='/bin/sh',
+                                               args=['-c', script], also=[{'id': ids[1], 'project_id': project}]), timeout=60)
+        return other, run, ids
+
+    def test_a_copy_waits_with_its_task_after_a_quit(self):
+        other, run, (task, copy) = self.pair('sleep 600'); self.wait_state(task, {'running'})
+        s = self.state(copy); run(s['workspace'], 'commit', '-q', '--allow-empty', '-m', 'work'); run(other, 'merge', '-q', '--no-edit', s['branch'])
+        self.restart(); time.sleep(2)
+        self.assertTrue(Path(s['workspace']).exists()); self.assertTrue(Path(self.state(task)['workspace']).exists())
+
+    def test_a_removed_tasks_copy_with_work_stays_until_it_is_deleted_with_it(self):
+        other, run, (task, copy) = self.pair('true'); self.wait_state(task, {'exited'})
+        both = self.state(task), self.state(copy); held = Path(both[1]['workspace']); (held / 'new.txt').write_text('new')
+        subprocess.run(['/bin/rm', '-rf', both[0]['workspace']], check=True)
+        self.client.call('session.archive', {'id': task, 'archived': True}); self.restart(); time.sleep(2)
+        self.assertEqual((held / 'new.txt').read_text(), 'new')
+        found = self.ask('session.discard.preview', {'id': task})['workspaces']
+        self.assertEqual([(w['session_id'], w['untracked_files']) for w in found], [(task, 0), (copy, 1)])
+        self.discard(both[0]); self.assert_no_trace(both[0]); self.assertFalse(held.exists())
+        self.assertNotIn(copy, run(other, 'for-each-ref') + run(other, 'worktree', 'list')); self.assertEqual(self.rows(both[1]), [])
 
 
 if __name__ == '__main__':

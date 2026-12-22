@@ -64,7 +64,11 @@ import Foundation
             let choice = choice
             Task {
                 guard var status = try? await client.autoFreeStatus() else { return }
-                if !choice.matches(status), let applied = try? await client.setAutoFree(choice, on: status) { status = applied }
+                if !choice.matches(status) {
+                    // Until it has the setting it isn't told what is unsaved, so it frees nothing.
+                    guard let applied = try? await client.setAutoFree(choice, on: status) else { return }
+                    status = applied
+                }
                 if statuses[key] != status { statuses[key] = status }
                 sendUnsaved(connection)
             }

@@ -16,8 +16,8 @@ branch); its changes reach your project's branch only when you merge them.
    edited. A row under **Needs you** is waiting for an answer in its terminal.
 4. **Review and merge:** when a task finishes, open its **Changes**, then
    **Commit and Merge…**. Nothing reaches your branch before that.
-5. **Free the space:** merged workspaces go in Workspace Cleanup, or by
-   themselves once you turn that on.
+5. **Nothing to tidy up:** a merged task's workspace is deleted by itself once
+   its agent has stopped.
 
 A workspace isn't a sandbox: an agent can reach any files your permission
 settings allow, so review its approval requests.
@@ -84,8 +84,8 @@ agent installs or creates what it needs there, unless the project's setup
 brings them along (below). Commit what the agent should start from before you
 start the task. Making the checkout runs your Git filters (Git LFS fetches its
 files) but never your repository's Git hooks; only Merge runs those. Each
-workspace takes disk space until it is freed: in Workspace Cleanup, when you
-remove a merged task, or by itself once you turn that on (below, "Cleaning up
+workspace takes disk space until it is freed: by itself once the task is merged
+and its agent has stopped, or when you remove the task (below, "Cleaning up
 workspaces").
 
 **Setup for new tasks:** in a project's details (select the project), the
@@ -812,40 +812,37 @@ copy its ID or message.
 
 ## Removing tasks and projects
 
-- **Removing a task** hides it; its history is kept. You can't reopen it in
-  Noon, so Noon asks first unless the task has been merged from Noon. When
-  its work is merged, Noon offers **Remove and Delete Workspace** besides
-  **Remove Only**: deleting works like Workspace Cleanup (below). Otherwise
-  its workspace stays on disk until you free it there.
-- **Removing a project** (once its tasks are inactive) doesn't delete its
-  source. Noon offers to clean up its finished, merged tasks' workspaces
-  too (**Clean Up and Remove**), or **Remove Only**.
+- **Removing a task deletes it:** its workspace, its branch, its Git
+  registration and its history in Noon. If it holds work that is nowhere else,
+  Noon first says how much ("3 commits and 2 uncommitted files") and asks; to
+  keep that work, cancel, then merge or push it. Commits on another branch or
+  pushed to a remote don't count as lost. There is no undo. A running task is
+  stopped first. A program working in the workspace, or a worktree of another
+  repository inside it, stops the removal and is named.
+- **Removing a project** (once its tasks are inactive) doesn't change its
+  source. Its finished tasks' workspaces that hold no work of their own are
+  deleted; the others stay in Workspace Cleanup until you delete them there.
+- On a computer whose Noon helper is from an older version, removing a task
+  hides it, as before, until the helper updates.
 
 ## Cleaning up workspaces
 
-**Freed by themselves:** with Settings → Workspaces → "Free merged workspaces"
-on (after 1, 3 or 7 days; Never is the other choice), Noon frees a workspace
-whose work is merged into your branch without you opening Workspace Cleanup,
-but only when all of these hold: its agent has ended and the merge is that many
-days old, counted again from the start when the task gets new commits or its agent
-runs again (Noon never stops an agent to free its workspace); the task made commits
-(one that changed nothing is yours to free); everything Workspace Cleanup itself
-proves; no program is working in it or holding one of its files open (a terminal, a
-dev server, an editor); the only files Git ignores in it are what the project's
-setup brought along (unchanged since), folders Noon knows as dependencies or
-build output (`node_modules`, `.venv`, `build` beside a `package.json` and so
-on), `.DS_Store` and Claude's `.claude/settings.local.json`; and no file of it
-is open and unsaved in Noon. Any other ignored file keeps it, and Cleanup says
-which. An editor outside Noon that holds unsaved text without keeping the file open
-can't be seen: save in your editor before the days pass, or keep the setting on
-Never. The first time a workspace qualifies, Noon asks with **Turn On** and **Not
-Now**. The foot of the sidebar shows "12.4 GB in finished workspaces · 3 can be
-freed" and opens Cleanup, which lists what was freed by itself for 30 days.
-Noon frees at most one workspace a minute, never while anything starts,
-merges or cleans, and never in its first five minutes. A freeing that was
-interrupted needs your attention in Cleanup and is never tried again by
-itself. Work merged only on your remote (a pull request merged, squashed or
-rebased, and not yet in your local branch) isn't freed by itself yet.
+**Freed by themselves:** as soon as a task's work is merged into your branch and
+its agent has ended, Noon deletes its workspace and branch, with the files Git
+ignores in it (build output, dependencies, logs). The task stays in the list with
+its history; it can't be resumed. Settings → Workspaces → "Free merged workspaces"
+can wait 1, 3 or 7 days instead, or never do it. Some things always keep a
+workspace: uncommitted, untracked or unmerged work; a program working in it or
+holding one of its files open; a file of it unsaved in Noon; and a task that made
+no commits, which is yours to remove. When quitting Noon is what ended the agent,
+the workspace waits a day, so you can resume the task. An editor outside Noon that
+holds unsaved text without keeping the file open can't be seen: save in your
+editor. The foot of the sidebar shows "12.4 GB in finished workspaces · 3 can be
+freed" and opens Cleanup, which lists what was freed by itself for 30 days. Noon
+does this a few minutes after it opens at the latest, never while anything starts,
+merges or cleans. A freeing that was interrupted needs your attention in Cleanup
+and is never tried again by itself. Work merged only on your remote (not yet in
+your local branch) isn't freed until you pull.
 
 File → Workspace Cleanup… shows how much space finished tasks' workspaces
 take and frees it with one button. It checks each finished workspace against
@@ -860,14 +857,15 @@ tab offers **Free This Workspace…**, which opens the same window on that task.
   ignores**, such as build output, `node_modules` and local settings like
   `.env.local` (the largest are listed with their sizes first), Finder's
   `.DS_Store` files, Claude Code's `.claude/settings.local.json`, empty
-  folders, and Git repositories that package managers cloned inside
-  `node_modules`, `.build` or Xcode's `SourcePackages`. Then it removes the
+  folders, and Git repositories inside ignored folders (a package manager's
+  clones, a test's fixtures). Then it removes the
   task's Git registration and, when its work is merged and nothing else has
   it checked out, its `atlas/…` branch. **There is no recovery copy.** Move
   any ignored file you want to keep out of the workspace first.
 - **What keeps a workspace:** uncommitted, staged or untracked (not ignored)
-  files, unmerged commits, tracked symbolic links, and another Git
-  repository inside any other ignored folder. The reason is shown.
+  files, unmerged commits, and, inside an ignored folder, a worktree of
+  another repository. The reason is shown. **Delete Task…** beside a kept one
+  deletes it anyway, after saying which work would be lost.
 - **Before you confirm:** close any editors or terminals using those
   workspaces; the confirmation asks you to tick that they are closed.
 - **What stays:** your source repositories, other branches and the task
@@ -885,11 +883,8 @@ tab offers **Free This Workspace…**, which opens the same window on that task.
   Interrupted Cleanup…**: Noon puts back the deleted files of its last commit
   (files Git ignores don't come back) so you can clean it up again, or, if
   its folder is already gone, removes its Git registration and merged branch.
-- **A project has room for 20 workspaces.** Finished tasks keep theirs until
-  you free them, and other Git worktrees of the project count too. When a new
-  task can't start for this reason, its panel says so and offers **Open
-  Workspace Cleanup**: free finished workspaces there, then start the task
-  again.
+- **There is no limit on workspaces** beyond your free disk space; other Git
+  worktrees of the project don't count against Noon's tasks.
 
 ## The systems map
 

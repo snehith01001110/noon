@@ -1261,37 +1261,41 @@ check; a later Atlas recreates both.
 
 ### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
 
-`workspace.auto_free.get` replies `{days, finished_bytes, finished, can_free, kept:
-[{session_id, reason}], freed: [{session_id, title, project_id, bytes, at}]}`;
-`days` is null until the user chooses, 0 for never, else 1, 3 or 7, set with
-`workspace.auto_free.set {days}`. `workspace.auto_free.unsaved {sessions}` names the
-tasks whose workspaces hold a file open and unsaved in the app (replacing the last
-list); the app sends it again on every new connection, and a runtime frees nothing
-until it has heard it once since starting. The app also re-applies the user's setting
-whenever it asks a computer's status, so a computer away when it changed hears it on
-return. The runtime looks at one finished workspace a minute (never in its first five
-minutes, nor while a task prepares or stops, a merge, cleanup, Git write, save or
-repository operation runs; a workspace looked at in the last 30 minutes waits unless
-its freeing may be due), with this section's version 2 preview; a look holds no
-reconciliation key, so merges and repository operations go on beside it, and only a
-freeing holds one, as the user's own cleanup does. The looks give the standing total.
-The days count from the latest of: the task's last completed Noon merge, the look
-that first found it merged at its current commit (`auto_free_merged:<id>` holds
-"<ms> <commit>"; new commits start the count again), and its agent's end. A task
-that made no commits and that Noon didn't merge is kept. With `days` set and past,
-its agent ended and the task not unsaved in the app, it commits a version 2 request
-(external writers taken as closed) with an admission rule applied to the commit's
-own fresh preview: every disposable entry is `litter`, a folder the folder-setup
-list names (`project_setup::known_folder`), or a file the project's setup brought
-along and unchanged since (PL3's record: size, inode, change time; a brought folder
-whose walk is cut short at 20,000 entries or meets an unreadable folder doesn't
-count), with nothing omitted; and no process has its working folder or an open file
-in the workspace (`workspace_holders`; the system's indexers and scanners aside).
-Otherwise the commit refuses before any removal, and the workspace is kept with the
-reason. A journal left by an interrupted freeing excludes the workspace from later
-looks (CL8). Freed workspaces are listed for 30 days (`auto_freed`). Debug builds
-shorten the pace (`ATLAS_TEST_AUTO_FREE_START_MS`, `ATLAS_TEST_AUTO_FREE_EVERY_MS`)
-and move the clock (`ATLAS_TEST_NOW_OFFSET_MS`) for tests.
+`workspace.auto_free.get` replies `{at_once, days, finished_bytes, finished, can_free,
+kept: [{session_id, reason}], freed: [{session_id, title, project_id, bytes, at}]}`.
+`at_once: true` (the default, WL3) frees merged work as soon as its agent has ended;
+otherwise `days` is 0 for never, or 1, 3 or 7. Set with `workspace.auto_free.set
+{at_once: true}` or `{days}`; a runtime without `at_once` in its reply takes only
+`days`. `workspace.auto_free.unsaved {sessions}` names the tasks whose workspaces hold a
+file open and unsaved in the app (replacing the last list); the app sends it again on
+every new connection, and a runtime frees nothing until it has heard it once since
+starting. The app also re-applies the user's setting whenever it asks a computer's
+status, so a computer away when it changed hears it on return.
+
+The runtime looks at one finished workspace a minute, or every 3 s while there is
+something to free (never in its first minute, nor while a task prepares or stops, a
+merge, cleanup, Git write, save or repository operation runs). A workspace looked at in
+the last 30 minutes waits, unless it ended or merged since or its freeing is due. A look
+is this section's version 2 preview and holds no reconciliation key; only a freeing holds
+one, as the user's own cleanup does. The looks give the standing total. Days count from
+the latest of the task's last completed Noon merge, the look that first found it merged
+at its current commit (`auto_free_merged:<id>` holds "<ms> <commit>") and its agent's
+end. A task whose agent ended because Noon quit (`quit_ended`, written at shutdown) or
+was `interrupted` waits a day whatever the setting. A task that made no commits and that
+Noon didn't merge is kept. A freeing commits a version 2 request (external writers taken
+as closed) with one rule on the commit's own admission: no process has its working folder
+or an open file in the workspace (`workspace_holders`; the system's indexers and scanners
+aside). Otherwise nothing is removed and the reason is kept. A journal left by an
+interrupted freeing excludes the workspace from later looks (CL8). Freed workspaces are
+listed for 30 days (`auto_freed`).
+
+**Removed tasks (WL5).** An archived task (a removed project's, or one an older app
+removed) is freed the same way whatever the setting, with or without commits of its own,
+and its record is deleted with it. One whose folder is already gone, or was never
+created, is removed as `session.discard` does when nothing would be lost; one that holds
+work stays, for Workspace Cleanup. Debug builds shorten the pace
+(`ATLAS_TEST_AUTO_FREE_START_MS`, `ATLAS_TEST_AUTO_FREE_EVERY_MS`,
+`ATLAS_TEST_AUTO_FREE_RELOOK_MS`) and move the clock (`ATLAS_TEST_NOW_OFFSET_MS`).
 
 ### Finishing an interrupted cleanup (CL8)
 
@@ -1338,6 +1342,26 @@ record, events, output, activity, merge history, per-task metadata and the
 draft it was started from (unless another task uses it) for good, only after a full-trace cleanup completed (`RemovedAll`) and with no
 runner, merge or workspace operation in progress. A removed project whose last
 task it was leaves the database too.
+
+### Removing a task (WL4, `session_discard_v1`)
+
+`session.discard.preview {id}` reads what deleting an ended task would lose: `{id,
+workspaces: [{session_id, project_id, folder, commits, changed_files, untracked_files,
+state}]}`, the task's workspace first, then its copies'. `commits` counts those on no
+other branch, remote branch or tag; a count is null when it can't be read. Neither
+Finder's nor Claude's own files count.
+
+`session.discard {id, confirmed: true, states: {<session_id>: <state>}}` deletes each
+workspace's folder, its registration in `.git/worktrees`, its ISO entry
+(`forget_owned`), its `atlas/<id>` branch with the branch's `[branch]` settings, and then
+the records, and replies `{id, removed: true, notes}` (a branch checked out elsewhere is
+kept and noted). It refuses, with nothing deleted, when the task runs, a state differs
+from the one given, a process uses the workspace, or an ignored folder holds a worktree
+of a repository outside it; `busy` means ask again. The confirmation is recorded first
+(`workspace_discard:<id>`). Under the project's operation lock the folder is renamed to
+`<data>/removing/<id>` before anything else, and its files are deleted there without the
+lock. An interrupted removal is finished at the next start, and every ten minutes; if its
+folder is still in place and its state has changed, the confirmation is dropped instead.
 
 `atlas.erase {}` (capability `atlas_erase_v1`) is the runtime step of Remove
 All Atlas Data. With anything running it errors. `{check:true}` only returns

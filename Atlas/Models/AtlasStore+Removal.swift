@@ -26,7 +26,10 @@ extension AtlasStore {
             }
             guard await AlertSheet.ask(alert) == .alertFirstButtonReturn else { return false }
         }
-        if let unsaved = workspace.workbench.cleanupRefusal(sessionID: session.id) { throw RuntimeFailure(unsaved) }
+        // Also its copies in other projects, and what was typed while the question was open.
+        for held in loss.workspaces {
+            if let unsaved = workspace.workbench.cleanupRefusal(sessionID: held.sessionID) { throw RuntimeFailure(unsaved) }
+        }
         let notes = try await client.removeTask(sessionID: session.id, confirmed: loss)
         if selectedLiveSessionID == session.id { workspace.select(.none) }
         if !notes.isEmpty { runtimeError = notes.joined(separator: " ") }
