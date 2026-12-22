@@ -7,9 +7,10 @@
 //! that doesn't return. So the hook's work runs in a forked child, and this
 //! process, which reads no file, waits for it, prints its answer and exits.
 //!
-//! Past the limit the child is killed, so it can never report an event late,
-//! after the ones that followed it. What it hadn't said stays untold, for a
-//! later hook to say.
+//! Past the limit the child is killed, so it doesn't report an event late,
+//! after the ones that followed it. (An agent that stops the hook itself stops
+//! its whole process group: Claude Code 2.1.354, Codex 0.160.0 to 0.169.0.)
+//! What it hadn't said stays untold, for a later hook to say.
 use crate::agents::hooks::{self, Context, Reply, Told};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -20,8 +21,9 @@ use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// The longest the whole hook waits for its work. The agents' own limit is 2 s
-/// from the process's start; printing the answer and keeping what it told
+/// The longest the whole hook waits for its work, from `run`. The agents' own
+/// limit is 2 s and counts the shell and the loading of this program too, which
+/// nothing here can bound; printing the answer and keeping what it told
 /// (`told.json`'s lock, the advice packets) can take 300 ms of the rest.
 const TOTAL: Duration = Duration::from_millis(1_500);
 /// The longest an answer is kept: a told list is at most 256 KiB.
