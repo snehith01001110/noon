@@ -38,6 +38,14 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **The live card follows your agents (PN3;** `fd2d4c71`…`a4808a0d`): on the
+  user's locked iPhone PN2's card said only "Agents are working": iOS refuses the
+  Keychain to what draws a live card, so its key is now a file in the App Group
+  `group.dev.thenoonlight.noon`. It names the agent that needs a response, or how
+  many do, and the Mac; and changes within seconds of an answer on the Mac. An
+  approval counts as answered at the key that answers it, and an interrupted turn
+  reads Ready, on the Mac too (provider contract, "An answered approval"). The
+  app is on the user's iPhone; not yet seen there.
 - **One live card on the iPhone does everything (PN2;** `94d2d48e`…`bdfab839`):
   it sounds and opens large when an agent needs you, finishes or fails; an
   ordinary alert only where the card can't tell it (PHONE.md, "Notifications").
@@ -103,7 +111,7 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
    (their answers, December 22): the Mac app 0.7.0 (build 12) first, then the
    iPhone app 0.1.0 (build 2) on TestFlight, internal testers only.
    1. Publish the privacy text (`build/NextRelease/privacy-page-draft.md` of the
-      main checkout; read it again after PN2) and check it live. Declare
+      main checkout; update it for PN3's key file) and check it live. Declare
       **Device ID** (App Functionality, not linked, not tracking) in
       `PrivacyInfo.xcprivacy` and TESTFLIGHT.md.
    2. Version, build and release notes on `main`; notes claim only what the user
@@ -277,8 +285,10 @@ ticket.
 
 On `main` since 0.6.0:
 
-- **The live card (PN2):** "One live card", with the phone locked. Then "The card's
-  life", "Without a card", "Notifications after unpairing".
+- **The live card (PN3):** open Noon once on the iPhone (it makes its new key) and
+  press Play; then "The live card follows what you do on the Mac" with the phone
+  locked. Then "One live card", "The card's life",
+  "Without a card", "Notifications after unpairing".
 - **The iPhone app:** build it again (PHONE.md) and go through "Noon for iPhone";
   above all "Scrolling" (also a task that has run for hours), "Hiding the
   keyboard" and the PH18–PH24 rows. You say the card before PN2, one task on both
@@ -347,6 +357,10 @@ Published, never checked by hand:
   starts only from the open app; unpaired with the Mac out of reach, fixed-word
   alerts come until the Mac removes the phone; another bundle ID needs its own
   push server.
+- **An answered approval (PN3)** is told by the key: one pressed for something else
+  can clear the wait early (Claude Code's is put back when its hooks show it, Codex's
+  isn't); after an interrupt, agents still running in the background show with their
+  next tool. A refusal in real Codex, and Claude Code before 2.1.335, weren't tried.
 - **One task on both screens:** over a slow link the phone's re-layout can take
   the size back until the Mac's next key; on the Mac, scrolling a full-screen
   program without mouse support counts as typing; a 0.1.0 (1) app ignores the
