@@ -1754,6 +1754,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   Turn it off in System Settings: Noon's Settings show it off.
 - [ ] Noon out of sight (PH21): on battery, with a phone connected, hide Noon behind a
   full-screen app for ten minutes: the phone stays connected and its list current.
+- [ ] Copy Connection Details (PH24), after losing and finding the network once: from
+  the task list's menu, and unpaired from the pairing screen, it reads "Copied"; pasted
+  into Notes it lists what happened with times, and no task's or Mac's name and nothing
+  you typed. Force-quit Noon and open it: the earlier events are still there.
 - [ ] Remove the phone in Settings: it's disconnected and can't connect again
   until it pairs again.
 - [ ] SSH leftovers: with a `noon-iphone:` line in `~/.ssh/authorized_keys`

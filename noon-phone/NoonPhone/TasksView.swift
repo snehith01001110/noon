@@ -45,6 +45,7 @@ struct TasksView: View {
                 Menu {
                     Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
                     Button("Notifications", systemImage: "bell") { showingNotifications = true }
+                    CopyConnectionDetails()
                     Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
                     Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
                     if let goBack {
@@ -87,6 +88,25 @@ struct TasksView: View {
         case let .needsPairing(reason): reason
         default: "Noon needs to be open on the Mac, and the Mac awake."
         }
+    }
+}
+
+/// PH24: what happened to the connection, on the clipboard, for a report. It goes nowhere
+/// by itself.
+struct CopyConnectionDetails: View {
+    @Environment(NoonClient.self) private var client
+    @State private var copied = false
+    var body: some View {
+        Button(copied ? "Copied" : "Copy Connection Details", systemImage: copied ? "checkmark" : "doc.on.doc") {
+            let app = Bundle.main.infoDictionary ?? [:]
+            UIPasteboard.general.string = client.connectionDetails(about: [
+                "App: \(app["CFBundleShortVersionString"] as? String ?? "?") (\(app["CFBundleVersion"] as? String ?? "?"))",
+                "\(UIDevice.current.model), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
+            ])
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            copied = true
+        }
+        .task(id: copied) { try? await Task.sleep(for: .seconds(2)); copied = false }
     }
 }
 

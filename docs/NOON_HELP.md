@@ -605,6 +605,10 @@ or turning on, on either device.
   this Mac) stops a Mac on power from sleeping when left alone while an
   iPhone is paired. The display still sleeps, and closing the lid or
   choosing Sleep still sleeps the Mac. On battery it sleeps as usual.
+- **To report a connection problem:** in Noon for iPhone, open the task list's
+  menu and choose **Copy Connection Details** (it's on the pairing screen too),
+  then paste it into your report. It lists the last connection events with
+  their times, and nothing from your terminals, no names and no addresses.
 - **When the phone can't connect, it says why:** the iPhone has no
   internet; the Mac went to sleep, or Noon was closed there, and when (the
   Mac says so before it goes); the relay can't be reached; or the Mac isn't
