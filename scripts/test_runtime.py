@@ -36,10 +36,13 @@ UPGRADE_PLATFORM = f'{platform.system().lower()}-{platform.machine()}'
 def pre_context_runtime(variable='ATLAS_PRE_CONTEXT_RUNTIME'):
     """The runtime `variable` names if set; else the runtime of PRE_CONTEXT_COMMIT,
     built once per platform into build/upgrade-runtimes/ (offline when the crates
-    are already fetched; its iso-code is vendored). None in a clone without that commit."""
+    are already fetched; its iso-code is vendored). None in a clone without that
+    commit, and on Linux, which it predates (SH0): it doesn't compile there."""
     given = os.environ.get(variable)
     if given:
         return Path(given)
+    if platform.system() != 'Darwin':
+        return None
     cache = ROOT / 'build' / 'upgrade-runtimes' / f'pre-sm12-{PRE_CONTEXT_COMMIT[:7]}-{UPGRADE_PLATFORM}'
     binary = cache / 'atlas-runtime'
     if binary.exists():

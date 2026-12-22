@@ -250,7 +250,8 @@ Test notes:
   into `build/upgrade-runtimes/` (one per platform, so macOS and the Linux
   container can share a checkout), or named by `ATLAS_PRE_CONTEXT_RUNTIME`
   (`ATLAS_PRE_SM13_RUNTIME` for the determinism case). A clone without that
-  commit (a shallow one) skips them.
+  commit (a shallow one) skips them, and so does Linux, which that commit
+  predates.
 - ISO's own tests run separately in the ISO repository when changing that
   dependency; `verify.sh` covers Atlas's integration. Four inherited ISO stress
   tests are opt-in.
