@@ -907,21 +907,27 @@ launching it).
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
    beside it; ST3–ST7 and ST11 are kept or cut by ST1's numbers. ST0 is
    the user's (Waiting on the user).
-3. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
+3. **The managed agents sprint**
+   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
+   user's request, December 22; [Opus 5.5 or 5.6, high+]): what a review of
+   five agents running at once found, so that Noon manages them better by
+   itself. Nothing built. MG1 is next: an agent's subagents take the news
+   meant for it. MG9, MG10 and MG12's default wait for the user.
+4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
    if wanted (news when `main` moves without a task landing, the journal's
    mix).
-4. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
+5. **PA9 and PA10, the paid measurements** (PARALLEL_SPRINT.md), at the
    user's word (Waiting on the user): build the paid driver first (free),
    one paid run to measure the cost, then the runs.
-5. **The terminal sprint's full regression** (runtime, app and Linux
+6. **The terminal sprint's full regression** (runtime, app and Linux
    tiers) runs with the next release candidate. TP8 waits for a Release
    performance report (the user's); TP2, TP6, TP7 are now the SSH typing
    sprint's ST7 and ST3.
-6. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
+7. **Later blog posts** only at the user's word (BLOG_SPRINT.md, "Later
    posts"); each is a copy of `tools/post-template.html`.
-7. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+8. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 App files sit at their size limits (N9; `scripts/file_sizes.txt` has each
 one's): split before adding (a new Swift file under `Atlas/Models` or
@@ -995,6 +1001,13 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **The managed agents sprint, three answers**
+  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md); the rest can start
+  without them): may a task be told the first line of another's instruction
+  (MG9)? May Noon record and show that agents messaged each other, never the
+  text (MG10)? May it free merged, clean workspaces after 3 days, and at the
+  20-worktree limit, without being set to (MG12)? Recommended: yes to each;
+  the last two change decisions that hold.
 - **Scrolling and hiding the keyboard on the iPhone, acceptance:** build the
   phone app again (PHONE.md) and go through the checklist's "Scrolling" and
   "Hiding the keyboard" rows. Above all a Claude Code task that has run for
