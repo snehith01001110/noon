@@ -9,9 +9,6 @@ map tickets.
 
 ## Open follow-ups
 
-- `test_mcp.py`'s killed-servers case failed once beside builds (December 22: a file
-  came or went in the data folder) and passed 17 times after, alone and under load. It
-  now names the files; the next failure says which.
 - From MG12b's review (December 22), minors: when an automatic freeing is refused
   between its record and its first removal (Git moved just then, the database busy), the
   cleanup stays "requested" and its task can't resume until the cleanup is retried; only

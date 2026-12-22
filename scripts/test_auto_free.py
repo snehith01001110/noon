@@ -169,6 +169,7 @@ class AutoFreeTests(unittest.TestCase):
         self.assertEqual([f['session_id'] for f in self.status()['freed']], [tasks['control']['id']])
         self.client.call('session.stop', {'id': running['id']})
 
+    @unittest.skipIf(os.geteuid() == 0, 'root deletes inside a read-only folder')
     def test_an_interrupted_freeing_needs_attention_and_is_never_retried(self):
         s = self.ended('true'); p = Path(s['workspace'])
         (p / 'locked').mkdir(); (p / 'locked/two.txt').write_text('x')
