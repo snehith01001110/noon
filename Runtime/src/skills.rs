@@ -176,7 +176,7 @@ fn claude(project: &Path, config: Option<&Path>, deadline: Instant) -> Result<Fo
     }
     committed(&mut found, project, Agent::Claude)?;
     if let Some(config) = config {
-        for (plugin, path) in plugins(config) {
+        for (plugin, path) in plugins(config, deadline) {
             let prefix = format!("{plugin}:");
             folder(
                 &mut found,
@@ -245,14 +245,14 @@ fn codex(
 }
 
 /// Claude Code's enabled plugins installed for the user: `(name, folder)`.
-fn plugins(config: &Path) -> Vec<(String, PathBuf)> {
+fn plugins(config: &Path, deadline: Instant) -> Vec<(String, PathBuf)> {
     let read = |path: PathBuf| -> Option<Value> {
         let mut text = String::new();
-        if !regular(&path) {
+        // Past the deadline the list is cut (`room`), not read on.
+        if Instant::now() >= deadline {
             return None;
         }
-        fs::File::open(path)
-            .ok()?
+        open_regular(&path)?
             .take(1024 * 1024)
             .read_to_string(&mut text)
             .ok()?;
@@ -324,12 +324,7 @@ fn folder(
             _ => continue,
         };
         let mut head = Vec::new();
-        // A regular file only, checked before opening: opening a FIFO (or a device)
-        // waits for a writer, which would hold the lane past every deadline.
-        if !regular(&file) {
-            continue;
-        }
-        let Ok(handle) = fs::File::open(&file) else {
+        let Some(handle) = open_regular(&file) else {
             continue;
         };
         if handle.take(HEAD as u64).read_to_end(&mut head).is_err() {
@@ -342,9 +337,20 @@ fn folder(
     Ok(())
 }
 
-/// Whether `path` is a regular file (links followed), without opening it.
-fn regular(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.is_file())
+/// `path` opened when it's a regular file (links followed). Looked at before
+/// opening, as opening a device can act on it; and opened without waiting, as a
+/// FIFO put in its place meanwhile would hold the lane past every deadline.
+pub(crate) fn open_regular(path: &Path) -> Option<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if !fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    file.metadata().is_ok_and(|m| m.is_file()).then_some(file)
 }
 
 /// The project's skill files at HEAD (none when HEAD is unborn). A Git read that
@@ -357,6 +363,10 @@ fn committed(found: &mut Found, project: &Path, agent: Agent) -> Result<()> {
         ],
         Agent::Codex => &[(".agents/skills", Shape::Folder)],
     };
+    if Instant::now() >= found.deadline {
+        found.truncated = true;
+        return Ok(());
+    }
     let Ok(reader) = crate::review::GitReader::until(project, found.deadline) else {
         // A project folder Git couldn't read in time (a missing one has no skills).
         found.truncated |= project.exists();
@@ -365,13 +375,14 @@ fn committed(found: &mut Found, project: &Path, agent: Agent) -> Result<()> {
     let mut args = vec!["ls-tree", "-r", "-z", "--full-tree", "-l", "HEAD", "--"];
     args.extend(roots.iter().map(|(root, _)| *root));
     let Ok(listing) = reader.bytes(&args) else {
-        // An unborn HEAD (no commit yet) holds no skills; anything else cut the list.
-        let unborn = Instant::now() < found.deadline
-            && reader
-                .bytes(&["rev-parse", "-q", "--verify", "HEAD"])
-                .is_err()
-            && Instant::now() < found.deadline;
-        found.truncated |= !unborn;
+        // An unborn HEAD (no commit yet: Git's quiet exit 1) and a folder with
+        // no repository hold no skills; anything else cut the list.
+        let unborn = reader
+            .status_bytes(&["rev-parse", "-q", "--verify", "HEAD"], 256)
+            .is_ok_and(|(unborn, _, _)| unborn);
+        let none = fs::symlink_metadata(project.join(".git"))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        found.truncated |= !(unborn || none);
         return Ok(());
     };
     // `<mode> blob <oid> <size>\t<path>`; links and submodules are skipped.

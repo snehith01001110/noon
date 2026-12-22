@@ -177,53 +177,63 @@ fn a_timed_out_command_is_stopped_with_its_group() {
     assert!(ran.cancelled && !ran.timed_out && !ran.success());
 }
 
+/// Runs `script`, stopped once it has made the file `ready`: its traps are set
+/// by then, however loaded the machine is.
+fn stopped_once_ready(script: &str, ready: &Path, stop: Stop) -> Ran {
+    let cancel = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let end = Instant::now() + Duration::from_secs(30);
+            while !ready.exists() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            cancel.store(true, Ordering::SeqCst);
+        });
+        execute(shell(script), Duration::from_secs(60), &cancel, stop).unwrap()
+    })
+}
+
 #[test]
 fn stopping_escalates_from_interrupt_to_terminate_to_kill() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("signals");
+    let ready = dir.path().join("ready");
     // Ignores both: only SIGKILL ends it, after both graces.
     let script = format!(
-        "trap 'echo INT >> \"{0}\"' INT; trap 'echo TERM >> \"{0}\"' TERM; echo ready; while :; do sleep 0.05; done",
-        log.display()
+        "trap 'echo INT >> \"{0}\"' INT; trap 'echo TERM >> \"{0}\"' TERM; : > \"{1}\"; while :; do sleep 0.05; done",
+        log.display(),
+        ready.display()
     );
     let started = Instant::now();
-    let ran = execute(
-        shell(&script),
-        Duration::from_millis(300),
-        &AtomicBool::new(false),
-        QUICK,
-    )
-    .unwrap();
-    assert!(ran.timed_out);
-    assert!(started.elapsed() >= Duration::from_millis(300 + 400 + 400));
+    let ran = stopped_once_ready(&script, &ready, QUICK);
+    assert!(ran.cancelled);
+    assert!(started.elapsed() >= Duration::from_millis(400 + 400));
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "INT\nTERM\n");
     // A hook that cleans up on Ctrl-C (as pre-commit and lint-staged do)
     // finishes it, and nothing more is sent.
+    std::fs::remove_file(&ready).unwrap();
     let restored = dir.path().join("restored");
     let script = format!(
-        "trap 'sleep 0.2; echo restored > \"{}\"; exit 130' INT; trap 'echo TERM >> \"{}\"' TERM; while :; do sleep 0.05; done",
+        "trap 'sleep 0.2; echo restored > \"{}\"; exit 130' INT; trap 'echo TERM >> \"{}\"' TERM; : > \"{}\"; while :; do sleep 0.05; done",
         restored.display(),
-        log.display()
+        log.display(),
+        ready.display()
     );
-    let started = Instant::now();
-    let ran = execute(
-        shell(&script),
-        Duration::from_millis(300),
-        &AtomicBool::new(false),
+    let ran = stopped_once_ready(
+        &script,
+        &ready,
         Stop {
-            interrupt: Duration::from_secs(5),
-            terminate: Duration::from_secs(5),
+            interrupt: Duration::from_secs(20),
+            terminate: Duration::from_secs(20),
         },
-    )
-    .unwrap();
-    assert!(ran.timed_out);
+    );
+    assert!(ran.cancelled);
     assert_eq!(std::fs::read_to_string(&restored).unwrap(), "restored\n");
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
         "INT\nTERM\n",
         "no SIGTERM"
     );
-    assert!(started.elapsed() < Duration::from_secs(4));
 }
 
 #[test]

@@ -118,35 +118,45 @@ impl Server {
     /// `session.output` with `wait_ms` while the task runs and has nothing
     /// after the cursor: held, and true. Otherwise false, and the caller
     /// answers it now (with the output, an error, or the ended task's page).
-    pub(super) fn wait_for_output(&mut self, request: &Request) -> Result<bool> {
+    pub(super) fn wait_for_output(&mut self, request: &Request) -> bool {
         let wait = request.params["wait_ms"].as_u64().unwrap_or(0);
-        if request.method != "session.output" || wait == 0 {
-            return Ok(false);
+        // One of another version is refused now, not when its wait ends.
+        if request.method != "session.output"
+            || wait == 0
+            || request.version != crate::protocol::VERSION
+        {
+            return false;
         }
         let Some(id) = request.params["id"].as_str() else {
-            return Ok(false);
+            return false;
         };
         if self.output_waiters.len() >= WAITERS_LIMIT
             || self.runners.get(id).is_none_or(|runner| runner.preparing)
         {
-            return Ok(false);
+            return false;
         }
         // Stored output only: pending bytes are stored by their batch (or at
         // once by `awaited`), which then answers this reply.
         let after = request.params["after"].as_i64().unwrap_or(0).max(0);
-        let page = self.output_page(id, after)?;
+        let page = match self.output_page(id, after) {
+            Ok(page) => page,
+            Err(error) => {
+                diag!("reading {id}'s output for a waiting reply failed: {error:#}");
+                return false;
+            }
+        };
         if page["chunks"]
             .as_array()
             .is_some_and(|chunks| !chunks.is_empty())
         {
-            return Ok(false);
+            return false;
         }
         self.output_waiters.push(Waiter {
             request: request.clone(),
             id: id.to_string(),
             until: Instant::now() + Duration::from_millis(wait).min(WAIT_LIMIT),
         });
-        Ok(true)
+        true
     }
 
     /// TP3: the loop's connection without an fsync at commit until the guard
