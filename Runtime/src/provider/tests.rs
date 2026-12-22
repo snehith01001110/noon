@@ -47,12 +47,7 @@ fn a_new_conversation_resets_the_observer_and_resume_continues_it() {
     );
     assert!(activity_for(&event("SessionStart", "")).is_none());
 
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     observer.reduce(tool_event("PreToolUse", "Bash", Some("a"), ""));
     observer.reduce(tool_event("PermissionRequest", "Bash", Some("a"), ""));
@@ -135,12 +130,7 @@ fn a_new_conversation_resets_the_observer_and_resume_continues_it() {
     crate::conversation::save_conversation(data.path(), "fixture", "new-conversation").unwrap();
     assert!(crate::conversation::save_conversation(data.path(), "fixture", "a b").is_err());
     assert!(crate::conversation::conversation_path(data.path(), "../x").is_none());
-    let mut resumed = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut resumed = fixture();
     assert_eq!(
         resumed.resume_args().last().map(String::as_str),
         Some("fixture")
@@ -167,12 +157,7 @@ fn moved_copy(event: &HookEvent) -> HookEvent {
 #[test]
 fn shell_reads_reach_the_observer_as_files_without_changing_state() {
     use base64::Engine;
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     let endpoint = observer
         .directory
@@ -248,12 +233,7 @@ fn shell_reads_reach_the_observer_as_files_without_changing_state() {
 
 #[test]
 fn failed_root_turn_needs_attention_until_new_prompt_without_stopping_terminal() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     observer.reduce(tool_event(
         "StopFailure",
@@ -361,12 +341,7 @@ fn observation_success_is_distinct_from_attempt_failure_and_directory_search() {
 
 #[test]
 fn packets_duplicate_by_actor_call_stage_and_have_bounded_tracking() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     let packet = tool_event("PreToolUse", "Read", Some("call"), "");
     assert!(!observer.duplicate(&packet));
     assert!(observer.duplicate(&packet));
@@ -397,12 +372,7 @@ fn packets_duplicate_by_actor_call_stage_and_have_bounded_tracking() {
 
 #[test]
 fn private_socket_rejects_foreign_oversized_and_malformed_packets_without_control_failure() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     let sender = UnixDatagram::unbound().unwrap();
     sender
         .connect(observer.directory.path().join("events.sock"))
@@ -431,12 +401,7 @@ fn private_socket_rejects_foreign_oversized_and_malformed_packets_without_contro
 
 #[test]
 fn pending_request_pressure_cannot_clear_or_downgrade_an_approval() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     for i in 0..TRACKING_LIMIT + 20 {
         observer.reduce(tool_event(
             "PermissionRequest",
@@ -486,12 +451,7 @@ fn event(name: &str, key: &str) -> HookEvent {
 }
 #[test]
 fn concurrent_tools_do_not_clear_an_outstanding_permission() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(event("UserPromptSubmit", ""));
     observer.reduce(event("PermissionRequest", "a"));
     observer.reduce(event("PostToolUse", "b"));
@@ -505,6 +465,11 @@ fn concurrent_tools_do_not_clear_an_outstanding_permission() {
     observer.reduce(event("UserPromptSubmit", ""));
     observer.reduce(child);
     assert_eq!(observer.state, "working");
+}
+
+fn fixture() -> ClaudeObserver {
+    let hooks = crate::provider::waiting::NewerHooks::ALL;
+    ClaudeObserver::new("fixture", Path::new("/fixture"), hooks).unwrap()
 }
 
 pub(super) fn tool_event(name: &str, tool: &str, id: Option<&str>, actor: &str) -> HookEvent {
@@ -577,12 +542,7 @@ fn a_reply_that_leaves_commands_running_is_not_finished_until_claude_wakes() {
         .unwrap()
         .contains("commands"));
 
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     observer.reduce(tool_event("PreToolUse", "Bash", Some("tests"), ""));
     observer.reduce(tool_event("PermissionRequest", "Bash", Some("other"), ""));
@@ -666,12 +626,7 @@ fn background_count_is_only_valid_on_a_root_stop_and_optional_on_the_wire() {
 
 #[test]
 fn a_turn_that_ends_with_background_agents_keeps_working_until_they_finish() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     observer.reduce(tool_event("PreToolUse", "Agent", Some("spawn"), ""));
     observer.reduce(tool_event("PostToolUse", "Agent", Some("spawn"), ""));
@@ -701,12 +656,7 @@ fn a_turn_that_ends_with_background_agents_keeps_working_until_they_finish() {
 
 #[test]
 fn a_background_agents_request_survives_the_root_stop_and_the_wake_prompt() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     observer.reduce(tool_event("PreToolUse", "Bash", Some("root-call"), ""));
     observer.reduce(tool_event("PreToolUse", "Bash", Some("b1"), "bg1"));
@@ -744,12 +694,7 @@ fn a_background_agents_request_survives_the_root_stop_and_the_wake_prompt() {
 
 #[test]
 fn without_background_agents_a_prompt_still_clears_every_request() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     observer.reduce(tool_event("PreToolUse", "Bash", Some("c"), "child"));
     observer.reduce(tool_event("PermissionRequest", "Bash", Some("c"), "child"));
@@ -776,12 +721,7 @@ fn without_background_agents_a_prompt_still_clears_every_request() {
 
 #[test]
 fn denied_read_batch_completion_unmasks_the_next_question() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
     observer.reduce(tool_event("PreToolUse", "Read", Some("denied"), ""));
     observer.reduce(tool_event("PermissionRequest", "Read", None, ""));
@@ -812,12 +752,7 @@ fn denied_read_batch_completion_unmasks_the_next_question() {
 
 #[test]
 fn batch_completion_preserves_concurrent_actor_tool_and_candidate_attention() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     for (id, actor) in [("one", ""), ("two", ""), ("one", "child")] {
         observer.reduce(tool_event("PreToolUse", "Read", Some(id), actor));
         observer.reduce(tool_event("PermissionRequest", "Read", None, actor));
@@ -858,12 +793,7 @@ fn batch_completion_preserves_concurrent_actor_tool_and_candidate_attention() {
 
 #[test]
 fn batch_completion_does_not_guess_uncorrelated_or_overflowed_attention() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("PermissionRequest", "Read", None, ""));
     observer.reduce(tool_event("PreToolUse", "Read", Some("later"), ""));
     observer.reduce(tool_event("PostToolBatch", "Read", Some("later"), ""));
@@ -973,12 +903,7 @@ fn batch_registration_starts_at_the_inspected_cli_contract() {
 
 #[test]
 fn question_is_input_even_when_a_permission_notification_arrives() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event(
         "PreToolUse",
         "AskUserQuestion",
@@ -998,12 +923,7 @@ fn question_is_input_even_when_a_permission_notification_arrives() {
 
 #[test]
 fn question_permission_without_call_id_clears_after_answer() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event(
         "PreToolUse",
         "AskUserQuestion",
@@ -1023,12 +943,7 @@ fn question_permission_without_call_id_clears_after_answer() {
 
 #[test]
 fn permission_without_call_id_tracks_candidates_and_actor() {
-    let mut observer = ClaudeObserver::new(
-        "fixture",
-        Path::new("/fixture"),
-        crate::provider::waiting::NewerHooks::ALL,
-    )
-    .unwrap();
+    let mut observer = fixture();
     observer.reduce(tool_event("PreToolUse", "Bash", Some("one"), ""));
     observer.reduce(tool_event("PreToolUse", "Bash", Some("two"), ""));
     observer.reduce(tool_event("PermissionRequest", "Bash", None, ""));
