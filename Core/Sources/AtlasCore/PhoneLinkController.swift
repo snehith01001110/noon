@@ -63,6 +63,7 @@ public final class PhoneLinkController: ObservableObject {
 
     public let configuration: Configuration
     private var gateway: PhoneGateway?
+    private var watch = GatewayWatch()
     private var ready: PhoneGateway.Ready?
     private var readyWaiters: [CheckedContinuation<PhoneGateway.Ready?, Never>] = []
     private var pairingTask: Task<Void, Never>?
@@ -127,6 +128,18 @@ public final class PhoneLinkController: ObservableObject {
         gateway?.stop(); gateway = nil; ready = nil; relayReached = nil; gatewayProblem = nil
         resumeReadyWaiters(nil)
     }
+
+    /// PH21: called every few seconds; starts the gateway again when it's stuck away from
+    /// its relay (`GatewayWatch`). `network`: the Mac has one.
+    public func look(network: Bool, at now: ContinuousClock.Instant = .now) {
+        guard let gateway else { return }
+        guard watch.shouldRestart(reached: relayReached == true, network: network,
+                                  inUse: !connectedPhones().isEmpty, at: now) else { return }
+        gateway.restart()
+    }
+
+    /// The Mac woke up.
+    public func woke(at now: ContinuousClock.Instant = .now) { watch.wokeUp(at: now) }
 
     /// Tests: whether the gateway is running.
     public var gatewayRunning: Bool { gateway != nil }

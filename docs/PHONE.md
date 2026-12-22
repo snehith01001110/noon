@@ -231,6 +231,24 @@ every 10 s, so a Mac left alone stays reachable. The display still sleeps;
 closing the lid or choosing Sleep still sleeps the Mac. On battery the
 assertion is given back, and the setting's note says it waits for power.
 
+**Noon looks after its side by itself** (PH21, `PhoneUpkeep.swift`; looked at
+every 10 s while a phone is paired):
+
+- a phone's socket that couldn't be made, or whose file is gone from the data
+  folder, is made again; Settings says what's wrong meanwhile;
+- a gateway away from its relay for a minute while the Mac has a network, or for
+  20 s in the minute after waking, is started again (`PhoneGateway.restart`), told the
+  same phones and pairings. If that doesn't help (the relay itself is down), each
+  wait is twice the last, to 15 minutes. Never under a connected phone;
+- while a phone is connected or waits for notifications, macOS is asked not to slow
+  Noon down with its windows out of sight (App Nap), on battery too
+  (`userInitiatedAllowingIdleSystemSleep`: the Mac sleeps as it would).
+
+**Open Noon when you log in** (off until chosen; offered after pairing and in
+"Reaching this Mac"): a macOS login item (`SMAppService.mainApp`), so Noon is back
+after a restart or a macOS update. macOS keeps the choice: Noon reads it again each
+time it shows it, and says when System Settings must allow it first.
+
 **Before the Mac goes away**, Noon tells each connected phone why: `bye`
 with `sleep` when macOS announces sleep, `quit` when Noon closes (the
 connection then closes once the line is written, or after 2 s). The gateway
@@ -539,6 +557,9 @@ Or open the project in Xcode, choose your iPhone, and Run.
   the socket and the relay.
 - `swift test --package-path Terminal --filter TerminalPhoneSizeTests`: the
   size on the Mac's side.
+- `PhoneUpkeepTests`, `OpenAtLoginTests` (Core, PH21; stand-ins for the gateway and
+  macOS's login items): a socket made again, when a stuck gateway is started again,
+  the login item's states.
 - `scripts/test_phone_terminal.sh` (in `verify.sh app`, under a minute): the
   Terminal screen's view in an iOS simulator process, no app launched: what
   scrolling sends an agent, a flick's place kept, Hide Keyboard.

@@ -14,6 +14,10 @@ public protocol SystemPower: AnyObject {
     /// Holds an assertion against idle system sleep; nil if macOS refused it.
     func preventIdleSleep(reason: String) -> UInt32?
     func allowIdleSleep(_ assertion: UInt32)
+    /// PH21: keeps macOS from slowing Noon down while its windows are out of sight (App
+    /// Nap), until `endBusy`. The Mac still sleeps as it would.
+    func beginBusy(reason: String) -> NSObjectProtocol
+    func endBusy(_ activity: NSObjectProtocol)
 }
 
 /// macOS's power management (IOKit).
@@ -34,6 +38,12 @@ public final class MacSystemPower: SystemPower {
     }
 
     public func allowIdleSleep(_ assertion: UInt32) { IOPMAssertionRelease(assertion) }
+
+    public func beginBusy(reason: String) -> NSObjectProtocol {
+        ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: reason)
+    }
+
+    public func endBusy(_ activity: NSObjectProtocol) { ProcessInfo.processInfo.endActivity(activity) }
 }
 
 @MainActor public final class PhoneKeepAwake {
@@ -42,10 +52,20 @@ public final class MacSystemPower: SystemPower {
 
     private let power: SystemPower
     private var assertion: UInt32?
+    private var activity: NSObjectProtocol?
+    static let busyReason = "An iPhone is following your tasks in Noon."
     /// The setting: on unless the user turned it off.
     public var wanted: Bool { didSet { update() } }
     /// A phone is paired (one that can connect).
     public var phonePaired = false { didSet { update() } }
+
+    /// PH21: a phone is connected or waits for notifications, on battery too.
+    public var phoneListening = false {
+        didSet {
+            if phoneListening, activity == nil { activity = power.beginBusy(reason: Self.busyReason) }
+            else if !phoneListening, let held = activity { power.endBusy(held); activity = nil }
+        }
+    }
 
     public init(power: SystemPower = MacSystemPower(), wanted: Bool) {
         self.power = power; self.wanted = wanted
@@ -77,6 +97,7 @@ public final class MacSystemPower: SystemPower {
 
     /// Noon is quitting: give the assertion back (macOS also drops it with the process).
     public func stop() {
+        phoneListening = false
         if let held = assertion { power.allowIdleSleep(held); assertion = nil }
     }
 }

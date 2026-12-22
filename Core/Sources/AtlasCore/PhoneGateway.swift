@@ -44,7 +44,7 @@ public final class PhoneGateway: @unchecked Sendable {
     private var stopping = false
     private var failures = 0
     private var startedAt = Date.distantPast
-    private var restart: DispatchWorkItem?
+    private var retry: DispatchWorkItem?
     /// Nil until the app has said: the gateway then turns nobody away for good (PH18).
     private var allowed: [String: String]?
     /// Open pairings. A pairing is forgotten when it's used (`paired`), cancelled
@@ -84,12 +84,23 @@ public final class PhoneGateway: @unchecked Sendable {
     public func stop() {
         queue.async { [self] in
             wanted = false
-            restart?.cancel(); restart = nil
-            guard let process else { return }
-            stopping = true
-            try? input?.close(); input = nil
-            queue.asyncAfter(deadline: .now() + 3) { if process.isRunning { process.terminate() } }
+            retry?.cancel(); retry = nil
+            end()
         }
+    }
+
+    /// PH21: ends it as `stop()` does and starts it again, told the same phones and
+    /// pairings. One waiting to be tried again is left to that.
+    public func restart() {
+        queue.async { [self] in if wanted { end() } }
+    }
+
+    private func end() {
+        guard let process, !stopping else { return }
+        stopping = true
+        try? input?.close(); input = nil
+        // SIGKILL: one stuck enough to need this may not heed less, and it has nothing to save.
+        queue.asyncAfter(deadline: .now() + 3) { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
     }
 
     /// The phones let in, endpoint ID → phone ID. Replaces the list; a phone left
@@ -291,7 +302,7 @@ public final class PhoneGateway: @unchecked Sendable {
             guard let self, self.wanted, self.process == nil else { return }
             self.launch()
         }
-        restart = item
+        retry = item
         queue.asyncAfter(deadline: .now() + Self.backoff(afterFailures: failures), execute: item)
     }
 

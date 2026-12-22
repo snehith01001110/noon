@@ -22,6 +22,7 @@ public final class PhoneSocketServer: @unchecked Sendable {
     private let queue: DispatchQueue
     private var descriptor: Int32 = -1
     private var source: DispatchSourceRead?
+    private var inode: ino_t = 0
     /// Connection IDs are unique across every server in the process (one per phone).
     private static let idLock = NSLock()
     nonisolated(unsafe) private static var lastID = 0
@@ -52,6 +53,7 @@ public final class PhoneSocketServer: @unchecked Sendable {
                 }
             } catch { close(fd); throw error }
             chmod(path, 0o600)
+            inode = fileInode ?? 0
             guard listen(fd, 8) == 0 else { let error = Self.failure("listen on the phone socket"); close(fd); unlink(path); throw error }
             Self.setNonBlocking(fd)
             descriptor = fd
@@ -63,12 +65,21 @@ public final class PhoneSocketServer: @unchecked Sendable {
         }
     }
 
+    /// PH21: accepting, with a socket still where the gateway looks for it. Another one
+    /// there is another Noon's on this folder: two never take it from each other in turns.
+    public var isServed: Bool { queue.sync { descriptor >= 0 && fileInode != nil } }
+
+    private var fileInode: ino_t? {
+        var status = stat()
+        return lstat(path, &status) == 0 ? status.st_ino : nil
+    }
+
     /// Stops accepting and removes the socket; open connections stay until they close.
     public func stop() {
         queue.sync {
             guard descriptor >= 0 else { return }
             source?.cancel(); source = nil; descriptor = -1
-            unlink(path)
+            if fileInode == inode { unlink(path) }
         }
     }
 

@@ -3,7 +3,7 @@
 Written on December 21, 2026, at the user's request: review the iPhone app,
 then plan how to make it "incredibly bulletproof", working for all users, and
 simple. The user's word to build it came on December 22; done so far: PH16,
-PH17 and PH18 (Stage 1), PH19 and PH20. [PHONE.md](PHONE.md) says how the app works today.
+PH17 and PH18 (Stage 1), and PH19, PH20 and PH21 (Stage 2). [PHONE.md](PHONE.md) says how the app works today.
 
 ## Verdict
 

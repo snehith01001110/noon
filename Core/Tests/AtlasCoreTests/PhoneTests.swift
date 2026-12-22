@@ -880,6 +880,9 @@ private final class FakePower: SystemPower {
         return next
     }
     func allowIdleSleep(_ assertion: UInt32) { held.removeAll { $0 == assertion } }
+    var busy = 0
+    func beginBusy(reason: String) -> NSObjectProtocol { busy += 1; return NSObject() }
+    func endBusy(_ activity: NSObjectProtocol) { busy -= 1 }
 }
 
 @MainActor final class PhoneKeepAwakeTests: XCTestCase {
@@ -922,6 +925,22 @@ private final class FakePower: SystemPower {
         XCTAssertTrue(awake.holding)
         awake.stop()
         XCTAssertTrue(power.held.isEmpty)
+    }
+
+    /// PH21: not slowed down while a phone follows, on battery too, and only then.
+    func testBusyWhileAPhoneListens() {
+        let power = FakePower()
+        power.onPower = false
+        let awake = PhoneKeepAwake(power: power, wanted: false)
+        awake.phoneListening = true
+        awake.phoneListening = true
+        XCTAssertEqual(power.busy, 1)
+        XCTAssertTrue(power.held.isEmpty, "the Mac sleeps as it would")
+        awake.phoneListening = false
+        XCTAssertEqual(power.busy, 0)
+        awake.phoneListening = true
+        awake.stop()
+        XCTAssertEqual(power.busy, 0)
     }
 
     func testOnUnlessTurnedOff() {

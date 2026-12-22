@@ -508,7 +508,7 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, tab: .workspaces)) }),
         // PH3, PH8: Settings → iPhone with made-up phones and relay, the relay sheet, and
         // the pairing sheet's states (its code made-up: no key or secret is real).
-        Screen(name: "settings-iphone", summary: "Settings, iPhone", size: CGSize(width: 520, height: 460),
+        Screen(name: "settings-iphone", summary: "Settings, iPhone", size: CGSize(width: 520, height: 620),
                prepare: { store in
                    store.phoneBridge.showForRender(pairing: nil, paired: nil, phones: [
                        PairedPhone(id: "demo00000001", name: "iPhone Air", pairedAt: Date(), lastSeen: Date().addingTimeInterval(-3_600),
@@ -547,7 +547,7 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                                                    paired: nil)
                },
                view: { store in AnyView(PhonePairSheet(bridge: store.phoneBridge) {}) }),
-        Screen(name: "iphone-paired", summary: "Pair iPhone, paired", size: CGSize(width: 340, height: 260),
+        Screen(name: "iphone-paired", summary: "Pair iPhone, paired", size: CGSize(width: 340, height: 320),
                prepare: { store in
                    store.phoneBridge.showForRender(pairing: nil, paired: PairedPhone(id: "demo00000003", name: "iPhone Air", pairedAt: Date(),
                                                                                      lastSeen: Date(), confirmed: true,
