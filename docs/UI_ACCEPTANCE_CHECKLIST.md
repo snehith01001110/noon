@@ -620,6 +620,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the host (merge, squash or rebase) and a fetch, the row says "Its changes are
   in origin/main"; a remote branch with other commits refuses the push with the
   reason; a host Noon doesn't know offers Copy Branch Name.
+- [ ] **Merged on GitHub, seen by itself (pending):** have a task's agent push,
+  open and merge a pull request (`gh pr merge --merge`) and press nothing: soon
+  after its turn ends (at most five minutes) its row reads "In origin/main" and
+  Changes offers Pull main…, with no Merge… button; after the pull it reads
+  "Merged into main". Nothing asks for a password or a key's approval.
 - [ ] **Update and Ask Agent to Resolve (PL11, pending):** a task behind
   `main` with no conflict: Update from 'main' makes one merge commit and Changes
   shows the branch even; with uncommitted files or the agent working it is off
