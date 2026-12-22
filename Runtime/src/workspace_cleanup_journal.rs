@@ -1078,16 +1078,15 @@ pub fn commit(
         files,
         request,
         external_writers_closed,
-        &|_| None,
-        &|| true,
+        &Consent {
+            admit: &|_| None,
+            wanted: &|| true,
+        },
     )
 }
 
-/// `commit`, with `admit` judging the fresh admission proof (its preview) before
-/// anything is recorded or removed: a sentence keeps the workspace (PL13's
-/// automatic freeing adds its rules here, so nothing it didn't see is deleted).
-/// `wanted` is asked last, right before the first removal is recorded (MG12b): a
-/// freeing called off keeps the workspace.
+/// `commit`, with the caller's own say ([`Consent`]) on the fresh proof and right
+/// before the first removal.
 pub fn commit_with(
     expected: Session,
     repository: Repository,
@@ -1095,8 +1094,7 @@ pub fn commit_with(
     files: DatabaseFiles,
     request: Request,
     external_writers_closed: bool,
-    admit: &dyn Fn(&serde_json::Value) -> Option<String>,
-    wanted: &dyn Fn() -> bool,
+    consent: &Consent,
 ) -> Result<serde_json::Value> {
     use serde_json::json;
     if !external_writers_closed {
@@ -1168,7 +1166,7 @@ pub fn commit_with(
     {
         bail!("Workspace HEAD or target changed since confirmation; refresh before cleanup");
     }
-    if let Some(kept) = admit(&preview) {
+    if let Some(kept) = (consent.admit)(&preview) {
         bail!("Kept: {kept}");
     }
     let crate::workspace_cleanup_preview::CleanupAdmission {
@@ -1242,7 +1240,10 @@ pub fn commit_with(
                 if text(&conn, &key)?.as_deref() != Some(&raw) {
                     bail!("Cleanup intent changed; retained");
                 }
-                if !wanted() {
+                if !(consent.wanted)() {
+                    if previous.is_none() {
+                        record::withdraw(data, &files, &key, &raw, deadline)?;
+                    }
                     bail!("Kept: its freeing was called off");
                 }
                 let deleting = Phase::Deleting {
@@ -2103,59 +2104,7 @@ fn transition(
     Ok(next)
 }
 
-/// Whether a full-trace cleanup removed this task's workspace and its Git
-/// bookkeeping (CL5): only then may its record be deleted for good.
-pub fn fully_removed(conn: &Connection, session_id: &str) -> Result<bool> {
-    let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
-        return Ok(false);
-    };
-    let journal: Journal = serde_json::from_str(&raw)
-        .context("Cleanup record unreadable; preserve workspace and record")?;
-    journal.validate_shape()?;
-    Ok(journal.request.session_id == session_id
-        && matches!(
-            journal.phase,
-            Phase::Completed {
-                outcome: CompletedOutcome::RemovedAll { .. }
-            }
-        ))
-}
-
-/// Historical status only; neither missing paths nor a stored phase authorize
-/// deletion or automatic recovery. Corrupt/new records are never overwritten.
-pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> {
-    use serde_json::json;
-    uuid::Uuid::parse_str(session_id)?;
-    let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
-        return Ok(json!({"kind":"not_requested"}));
-    };
-    let journal: Journal = serde_json::from_str(&raw)
-        .context("Cleanup record unreadable; preserve workspace and record")?;
-    journal.validate_shape()?;
-    if journal.request.session_id != session_id {
-        bail!("Cleanup history identity contradicts session");
-    }
-    // CL8: an interrupted deletion can be finished on the user's confirmation.
-    let finishable = matches!(
-        journal.phase,
-        Phase::Deleting { .. } | Phase::Uncertain { .. } | Phase::Readmitting { .. }
-    );
-    let (kind,message)=match journal.phase {
-        Phase::Requested=>("requested","No deletion has started. Explicitly retry the original confirmation after refreshing.".to_owned()),
-        Phase::Deleting{..}=>("needs_attention","Cleanup was interrupted while deleting this workspace's files, or is still deleting them. The remaining files are kept and Noon won't retry by itself.".to_owned()),
-        Phase::Readmitting{..}=>("needs_attention","Finishing an interrupted cleanup didn't complete. The workspace's files are kept; finish it again.".to_owned()),
-        Phase::Forgetting{..}=>("finishing","Workspace files were removed, but removing its Git registration and branch didn't finish. Clean up again to finish.".to_owned()),
-        Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:None,..}}=>("removed","Workspace removed, with its branch and Git registration. Task history is kept.".to_owned()),
-        Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:Some(reason),..}}=>("removed",format!("Workspace and its Git registration removed. Its branch was kept: {reason}.")),
-        Phase::Uncertain{reason}=>("needs_attention",reason),
-        // An R1 (version 1) cleanup kept the Git registration, ISO entry and
-        // branch: the task isn't fully cleaned up, so it can't be deleted.
-        Phase::Completed{outcome:CompletedOutcome::Removed}=>("files_removed","Workspace files were removed by an earlier version of Noon; its Git registration and branch remain.".to_owned()),
-        Phase::Completed{outcome:CompletedOutcome::Retained{reason}}=>("retained",reason),
-    };
-    Ok(
-        json!({"version":1,"session_id":session_id,"kind":kind,"message":message,"workspace":journal.request.workspace,"request":journal.request,"cleanup_authorized":false,"finishable":finishable}),
-    )
-}
+mod record;
+pub use record::{fully_removed, status, Consent};
 #[cfg(test)]
 mod tests;

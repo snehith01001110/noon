@@ -354,6 +354,17 @@ class AutoFreeTests(unittest.TestCase):
             self.client.call('workspace.auto_free.unsaved', {'sessions': []})
         self.assertEqual(self.status()['freed'], [])
 
+    def test_a_freeing_called_off_at_the_last_moment_leaves_the_task_free_to_go_on(self):
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
+        self.quiet(ATLAS_TEST_AUTO_FREE_HOLD_LAST=s['id']); self.client.call('workspace.auto_free.told'); self.fill()
+        started, _ = self.launch('true'); hold = self.held(s)
+        self.client.call('session.stop', {'id': started['id']}); hold.unlink(); time.sleep(2)
+        self.assertTrue(p.exists())
+        status = lambda: self.client.call('session.workspace.cleanup.status', {'id': s['id']})['kind']
+        self.assertEqual(status(), 'not_requested', 'no cleanup is left pending')
+        after, _ = self.launch('true'); self.held(s).unlink(); self.wait_state(after['id'], {'exited'})
+        self.assertFalse(p.exists(), 'and it can still be freed later')
+
     def test_above_the_limit_nothing_is_freed_for_a_start_that_would_still_fail(self):
         tasks = [self.merged(self.ended('true')) for _ in range(2)]
         self.quiet(); self.client.call('workspace.auto_free.told'); self.fill()

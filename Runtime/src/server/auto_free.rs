@@ -492,15 +492,7 @@ fn look(
         };
     };
     #[cfg(debug_assertions)]
-    if std::env::var("ATLAS_TEST_AUTO_FREE_HOLD").is_ok_and(|id| id == session.id) {
-        // Tests change the workspace here, between its look and its freeing.
-        let hold = data.join("auto-free-hold");
-        let _ = std::fs::write(&hold, "");
-        let until = Instant::now() + Duration::from_secs(10);
-        while hold.exists() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
+    hold_for_test("ATLAS_TEST_AUTO_FREE_HOLD", &session.id, data);
     let text = |key: &str| preview[key].as_str().unwrap_or_default().to_owned();
     let request = crate::workspace_cleanup_journal::Request {
         version: 2,
@@ -544,8 +536,14 @@ fn look(
         files,
         request,
         true,
-        &admit,
-        &|| !called_off.load(Ordering::SeqCst),
+        &crate::workspace_cleanup_journal::Consent {
+            admit: &admit,
+            wanted: &|| {
+                #[cfg(debug_assertions)]
+                hold_for_test("ATLAS_TEST_AUTO_FREE_HOLD_LAST", &session.id, data);
+                !called_off.load(Ordering::SeqCst)
+            },
+        },
     ) {
         Ok(result) if matches!(result["kind"].as_str(), Some("removed" | "completed")) => {
             let freed = Freed {
@@ -595,6 +593,20 @@ fn look(
                 freed: None,
                 error: None,
             }
+        }
+    }
+}
+
+/// Tests change something here: between a workspace's look and its freeing, or right
+/// before its first removal.
+#[cfg(debug_assertions)]
+fn hold_for_test(variable: &str, id: &str, data: &Path) {
+    if std::env::var(variable).is_ok_and(|held| held == id) {
+        let hold = data.join("auto-free-hold");
+        let _ = std::fs::write(&hold, "");
+        let until = Instant::now() + Duration::from_secs(10);
+        while hold.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }
