@@ -309,7 +309,9 @@ moments, and nothing otherwise:
   succeed, not for one that fails. The cost of a call that names no file, p95
   on the setup below: 0.03 ms within a minute of the last news (no database
   opened), 0.26 ms otherwise, 13 ms at the one call a minute that looks at
-  the forecasts. No hook
+  the forecasts. A landing waits, about two seconds, while the
+  task's branch has just moved and Noon hasn't read it yet: it may have been
+  merged by this very call. No hook
   definition changed (no new trust prompt); Claude Code's `PostToolBatch`
   is where this would move if the definitions change for another reason.
   **Subagents** (MG1): Claude Code's hooks fire for an agent's subagents too.

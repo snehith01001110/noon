@@ -21,7 +21,9 @@ import os
 
 # OG1's first look waits 10 s after a runtime starts; these tests look at once.
 os.environ.setdefault('ATLAS_TEST_LANDED_START_MS', '0')
+import json
 import shutil
+import socket
 import statistics
 import subprocess
 import tempfile
@@ -213,6 +215,29 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.landed(a)
         self.finished(a)
         self.assertEqual(ran(agent_id='a4b15a19b3c2aed5d'), '', "not a subagent's")
+        # Codex's hook, for a task of its own (its `told.json` beside another socket).
+        folder = self.root / 'x'  # a socket's path is short
+        folder.mkdir()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as listener:
+            listener.bind(str(folder / 'events.sock'))
+
+            def codex(event, **payload):
+                env = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+                env.update({k: b['env'][k] for k in ('ATLAS_DATA_DIR', 'ATLAS_PROJECT_ID', 'ATLAS_AGENT_NOTES')})
+                out = subprocess.run([str(runtime.BINARY), 'codex-event', str(folder / 'events.sock'),
+                                      b['record']['id'], str(b['workspace'])],
+                                     input=json.dumps({'session_id': 'thread', 'turn_id': 'turn', 'hook_event_name': event,
+                                                       'cwd': str(b['workspace']), 'tool_name': 'Bash',
+                                                       'tool_use_id': 'call', 'tool_input': {'command': 'make "$TARGET"'},
+                                                       **payload}), capture_output=True, text=True, timeout=10, env=env)
+                self.assertEqual((out.returncode, out.stderr), (0, ''))
+                return json.loads(out.stdout)['hookSpecificOutput'] if out.stdout.strip() else None
+            self.assertIsNone(codex('PreToolUse'), 'before the call')
+            self.assertIsNone(codex('PostToolUse', agent_id='sub'), "not a subagent's")
+            said = codex('PostToolUse', tool_response='done')
+            self.assertEqual(said['hookEventName'], 'PostToolUse')
+            self.assertRegex(said['additionalContext'], r'^Noon: “.*” was merged into main')
+            self.assertIsNone(codex('PostToolUse', tool_response='done'))
         # A failed command carries it too.
         self.assertRegex(ran(hook_event_name='PostToolUseFailure', error='exit 2'), r'^Noon: “.*” was merged into main')
         self.assertEqual(ran(), '')
@@ -235,6 +260,14 @@ class OutsideMergeTests(scenario.ParallelScenarioTests):
         self.finished(a)
         subprocess.run(['git', '-C', str(b['workspace']), 'merge', '--quiet', '--no-edit', 'main'],
                        env=b['env'], check=True, capture_output=True)
+        # MG2 review: the very call that merged main asks first, before the worker has
+        # read the branch; nothing false is said then, nor while it is read.
+        until = time.monotonic() + 2.5
+        while time.monotonic() < until:
+            self.assertEqual(self.moment(b, 'merged', {
+                'hook_event_name': 'PostToolUse', 'tool_name': 'Bash', 'tool_use_id': f'toolu_{uuid.uuid4().hex[:8]}',
+                'tool_input': {'command': 'git merge main && make "$TARGET"'}, 'tool_response': {'stdout': ''}}), '')
+            self.assertEqual(self.read(b, 'shop/cart.py'), '')
 
         def took():
             events = self.client.call('activity.read', {'limit': 128})['events']
