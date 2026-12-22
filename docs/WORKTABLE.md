@@ -89,9 +89,31 @@ below pass. No readiness percentage or date.
   (`build/Divider/`). One fresh review: no blockers or majors. Sonnet 5.6
   (untagged).
 
-- **The phone reliability sprint is under way**
+- **The phone reliability sprint is done, PH16–PH24**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
-  word, December 22: "execute this sprint"). On `main`:
+  word, December 22: "execute this sprint"). Acceptance is the user's:
+  - **PH24, the proof** (`bd5deb3d`; the app's fix `80abe7de`; repairs `edb53b97`,
+    `65022113`, `8f049c18`, `c43576ba`, `0699900c`): ten phones, each the app's own client, for an hour on bad
+    networks while relays, the gateway and Noon fail in turn (`test_phone_link.sh
+    --soak`; 150 s in `verify.sh app`, the hour with each release's tests on GitHub);
+    and Copy Connection Details on the phone. Rules: PHONE.md, "Checks".
+    - What it found, in the app: the notice that typing may be lost vanished with the
+      next key that arrived, often within a second (it stays 5 s now); on GitHub's
+      Macs a removed phone never heard why, so it would have dialled for ever (the
+      gateway says it on the phone's stream now; seen only there, and passing there since).
+    - The hour, exit 0: here 172 troubles, 41,579 keys; on GitHub 176 and 38,422, then
+      174 and 38,052; no key lost without a word, everyone back within 21 s, steady
+      memory. All seven jobs of GitHub's run 51122052927 passed (on `8f049c18`; ten
+      minutes here on `c43576ba`).
+    - Checks exit 0 on the merged tree: Core `--filter Phone`, `test_phone_link.sh`,
+      `--interruptions`, `test_phone_versions.sh`, `test_relay_kit.sh`,
+      `build_phone_app.sh`, noon-link's cargo test, clippy and fmt, `verify.sh
+      static`, a private Debug build (`build/PH24/`).
+    - One fresh review: five majors (the soak's phones went around their bad networks;
+      dead typing, wrong screens and a leak passed; leaving the screen wasn't logged),
+      then two in the last repair (a stranger that takes nothing in could stay for ever,
+      in any number; a test that no longer caught a redraw asked for too soon), all
+      repaired and confirmed. Not checked: a real iPhone. Opus 5.6 (untagged).
   - **PH23, two relays, so that one may fail** (`20d4d9b2`, repairs `fdfc79c0`,
     `0c3fc771`, `b94def86`): the Mac stays connected to a main relay and a spare,
     the code names both, and the phone tries the second when the first doesn't
@@ -239,7 +261,7 @@ below pass. No readiness percentage or date.
     On GitHub each job but the app's passed in one of two runs (51070317916: the three
     runtime jobs; 51087205963: the fast job, Linux, runtime 2 and 3). Races in
     `test_outside_merge.py` and the cleanup preview suite are repaired, the latter not run
-    there since; the app job fails on two phone tests from `main` (FOLLOW_UPS.md).
+    there since; the app job's two phone tests are repaired with PH24.
   - One fresh review each: every major repaired and confirmed; minors to
     FOLLOW_UPS.md. Not checked: a real agent, a session of five tasks on this
     build.
@@ -414,48 +436,6 @@ below pass. No readiness percentage or date.
     phones, Podman steps that failed or fell back to an open relay, the
     kit check under LibreSSL, limits iroh-relay ignores), repaired and
     confirmed; minors to FOLLOW_UPS.md. Opus 5.5 (untagged).
-
-- **Noon for iPhone from anywhere: PH10 passed** (December 18; `259ca654`,
-  repairs `c278d563`, `41cc6777`): the Mac's SSH side is gone
-  (PhoneAuthorizedKeys, SSH-era phones in PhoneBridge and the book, `rekey`
-  and `rekeyed`, version 2 codes); Settings → iPhone no longer mentions SSH.
-  At start Noon removes the `noon-iphone:` lines an older build wrote in
-  `~/.ssh/authorized_keys` for its own data folder (`PhoneSSHCleanup`: a
-  line must have Noon's form, tag and that folder's socket; every other
-  line kept byte for byte, written to a file beside it and renamed, a link
-  stays a link; nothing written when nothing matches).
-  - Checks exit 0: swift test `--filter Phone` (58, 8 skipped; 5 new
-    cleanup tests), `scripts/test_phone_link.sh`, `verify.sh static`, a
-    private Debug build, renders `settings-iphone`, `iphone-relay`
-    (`build/PH10/`).
-  - One fresh review: one major (Help's privacy text called the relay a
-    fallback; both ends stay connected to it, so it sees both IP addresses,
-    device keys and connection times), repaired and confirmed, with its two
-    wording points; SECURITY.md's scope names the gateway. Opus 5.5
-    (untagged).
-
-- **Noon for iPhone from anywhere: PH9 passed** (December 18; `df4b4269`,
-  repair `c1acc5b0`): the iPhone app reaches the Mac over iroh from any
-  network, with nothing else installed on either device. It scans a version 3
-  code, presents the secret until the Mac accepts it, then dials with its own
-  key (Keychain, this device only), directly or through the Mac's relay;
-  follows a relay change (kept before it's answered); shows the Mac's words
-  when turned away (new `noon_link_close_reason`) or "Can't reach <Mac>". A
-  version 2 code says it's from an older Noon. The phone's SSH is gone
-  (SSHLink, swift-nio-ssh, `test_phone_ssh.sh`); the Mac's since PH10.
-  **Build the app after `scripts/build-noon-link-xcframework.sh`**
-  (the framework isn't in Git). The gateway now lets a phone it allows in
-  with its spent code (cut off before it kept "paired"). Release app 15 MB.
-  - Checks exit 0: `scripts/test_phone_link.sh` (Mac pairing 3, probe 5 and
-    kit 8 through the real gateway and two local relays); cargo test (16
-    gateway, 5 FFI), clippy (also portmapper), fmt; swift test `--filter
-    Phone` (60, 8 skipped); the iPhone simulator, device and Release builds;
-    `verify.sh static`; notices; a private Debug build; by hand through n0's
-    public relay, the probe paired then came back with its key
-    (`build/PH9/`).
-  - One fresh review: one major (ARCHITECTURE.md described the SSH path),
-    repaired and confirmed; a route read racing close() guarded.
-  - Not checked: a real iPhone. Opus 5.5 (untagged).
 
 - **Published: Noon 0.6.0 / build 11 / RC26** (December 21, frozen
   `a18ac579`; the user's word: "ok new release please", 0.6.0 build 11,
@@ -970,9 +950,8 @@ launching it).
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
    findings, the main ones reproduced; `build/PhoneReview/`), then "execute
-   this sprint" (December 22). PH16–PH23 are done; PH24 (the proof: ten
-   phones, an hour on a bad network; Copy Connection Details) is built, in its
-   checks and review.
+   this sprint" (December 22). Done, PH16–PH24; what's left is the user's
+   (Waiting on the user).
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -1105,8 +1084,8 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
     (TestFlight or the App Store), a page at thenoonlight.com/pair and your yes to
     push it; until then the Mac shows `noon://` codes.
   - **Acceptance** from Play and a phone app built from `main`: the checklist's
-    PH18–PH23 rows under "Noon for iPhone". Best before outside testers: these in
-    both apps.
+    PH18–PH24 rows under "Noon for iPhone". Best before outside testers: a release
+    of both apps with this sprint.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,

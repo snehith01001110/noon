@@ -34,12 +34,9 @@ map tickets.
   - Open Noon when you log in, turned off in System Settings, may show as waiting to be
     allowed (`requiresApproval`); not seen on a real Mac.
 
-- Phone tests that fail on GitHub's slower machines (runs 51070317916 and 51087205963,
-  December 22): Core's `testOneLongAnswerComesWhole` never passed (3,565 to 3,776 of 6,250
-  lines drawn in its fixed 3 s); `testEverySkipIsRedrawnInTheEnd` (the last redraw not yet
-  asked for) and `testARemovedPhoneCantGetIn` (the probe lost the Mac's words, "connection
-  lost") failed in one run and passed in the other. The first two wait a fixed time
-  instead of for the result.
+- From PH24's review (December 22), a minor: with all 64 places for refused phones taken
+  (`Strangers.refused`), one more gets the reason only in the connection's closing words,
+  which can be lost; it dials again and hears it then.
 - From the review of calling a freeing off (December 22), minors: when an automatic
   freeing fails between recording its request and its first removal (Git moved just then,
   the database busy), called off or not, the request stays, and its task can't resume

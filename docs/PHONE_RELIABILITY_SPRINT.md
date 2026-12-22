@@ -2,8 +2,9 @@
 
 Written on December 21, 2026, at the user's request: review the iPhone app,
 then plan how to make it "incredibly bulletproof", working for all users, and
-simple. The user's word to build it came on December 22; done so far: PH16,
-PH17 and PH18 (Stage 1), and PH19, PH20 and PH21 (Stage 2). [PHONE.md](PHONE.md) says how the app works today.
+simple. The user's word to build it came on December 22, and PH16–PH24 were done that day;
+what's left is the user's ("Waiting on the user"). [PHONE.md](PHONE.md) says how the app
+works today; the verdict and findings below are from before.
 
 ## Verdict
 
@@ -197,9 +198,11 @@ change PH16's files, weren't on `main` yet.
   - The user's hands-on rows on a real iPhone.
   - **Built** (`PhoneSoakTests`, `ConnectionLog`; PHONE.md, "Checks" and "When
     someone reports a problem"); the hour runs on GitHub's runners with each
-    release's tests. The hands-on is the user's. It found one fault in the app: the
+    release's tests. The hands-on is the user's. It found two faults: the
     notice that typing may be lost went away with the next key that arrived, often
-    within a second. It now stays 5 s at least.
+    within a second (it now stays 5 s at least); and on GitHub's Macs a removed phone
+    never heard why, as the reason was only in the connection's closing words (it now
+    comes on the phone's stream).
 
 ## Left out, to keep it simple
 
