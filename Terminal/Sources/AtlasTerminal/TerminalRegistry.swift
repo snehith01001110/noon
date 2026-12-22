@@ -41,6 +41,7 @@ public final class TerminalRegistry {
     /// its own size again.
     public func phoneLeft(sessionID: String, connection: Int) {
         changeSize(sessionID) { $0.phoneLeft(sessionID, connection: connection) }
+        if !sizes.isOpen(connection: connection) { phoneNames[connection] = nil }
     }
 
     /// The size the task's terminal has while a phone has it open, and whose (nil: this

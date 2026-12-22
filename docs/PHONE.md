@@ -287,7 +287,7 @@ cut off.
   the task sends no size of its own, its emulator takes the phone's grid, and
   a strip over it says "Sized for <phone>" with "Use This Mac's Size".
 - **The Mac takes it back** when you type or paste in its terminal, open the
-  task there, or press that button. The phone is told (`size`), draws the
+  task there (its row, the map, a notification), or press that button. The phone is told (`size`), draws the
   Mac's grid scaled to fit, and offers "Use iPhone Size".
 - **The mouse moving or scrolling** over a program that watches it isn't
   typing, on either device (`TerminalInput.isReport`).

@@ -59,6 +59,9 @@ public struct TerminalSizeBook: Sendable {
         phones[task] = list
     }
 
+    /// Whether a phone's connection has any task open.
+    public func isOpen(connection: Int) -> Bool { phones.values.contains { $0.contains { $0.connection == connection } } }
+
     /// How many phones have the task open.
     public func phoneCount(_ task: String) -> Int { phones[task]?.count ?? 0 }
 
@@ -89,6 +92,10 @@ public enum TerminalInput {
         switch head[2] {
         case UInt8(ascii: "<"), UInt8(ascii: "M"): return true
         case UInt8(ascii: "I"), UInt8(ascii: "O"): return bytes.count == 3
+        case UInt8(ascii: "0")...UInt8(ascii: "9"):
+            // urxvt's mouse report: three numbers and an M.
+            let numbers = bytes.dropFirst(2).prefix { $0 == 0x3b || (0x30...0x39).contains($0) }
+            return bytes.dropFirst(2 + numbers.count).first == UInt8(ascii: "M") && numbers.filter { $0 == 0x3b }.count == 2
         default: return false
         }
     }

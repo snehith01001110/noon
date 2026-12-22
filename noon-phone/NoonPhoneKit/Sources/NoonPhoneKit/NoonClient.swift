@@ -328,9 +328,11 @@ public final class NoonClient {
         if welcomed { send(.open(id: id, cols: columns, rows: rows)) }
     }
 
-    /// This phone's size for the open terminal; it takes the terminal's size (PH15).
-    public func resizeTerminal(_ id: String, columns: Int, rows: Int) {
-        guard terminal?.id == id else { return }
+    /// This phone's size for the open terminal; it takes the terminal's size (PH15). Given
+    /// back a size the Mac already knows, the screen's own layout says nothing (it could
+    /// take the size from someone typing on the Mac); `asked`: the user wants it now.
+    public func resizeTerminal(_ id: String, columns: Int, rows: Int, asked: Bool = false) {
+        guard let open = terminal, open.id == id, asked || open.columns != columns || open.rows != rows else { return }
         terminal?.columns = columns; terminal?.rows = rows; terminal?.yours = true
         if welcomed { send(.resize(id: id, cols: columns, rows: rows)) }
     }

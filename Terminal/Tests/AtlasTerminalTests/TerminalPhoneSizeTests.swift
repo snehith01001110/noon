@@ -64,6 +64,7 @@ struct TerminalPhoneSizeTests {
         host.layoutSubtreeIfNeeded()
         // The mouse over a program that watches it isn't typing.
         value.send(source: value.terminalView, data: Array("\u{1b}[<35;10;4M".utf8)[...])
+        value.send(source: value.terminalView, data: Array("\u{1b}[35;10;4M".utf8)[...])
         #expect(value.phoneSize != nil)
         value.send(source: value.terminalView, data: Array("y".utf8)[...])
         #expect(value.phoneSize == nil)
@@ -90,8 +91,39 @@ struct TerminalPhoneSizeTests {
         registry.phoneLeft(sessionID: "a", connection: 2)
         #expect(value.phoneSize?.grid == phone)
         // Opening the task here again takes the size.
-        host.bind(value); host.requestFocus(7); host.layoutSubtreeIfNeeded()
-        #expect(value.phoneSize == nil)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        #expect(value.phoneSize == nil && grid(value) == mac)
+        try await eventually { transport.sizes.last.map { $0 == (mac.columns, mac.rows) } ?? false }
+        // So does asking for the task on screen (a notification, Show Terminal), with only
+        // the window's own layout passes (the review's stuck view).
+        registry.phoneUses(sessionID: "a", connection: 1, name: "iPhone", grid: phone)
+        try await eventually { host.phoneScale < 1 }
+        let sent = transport.sizes.count
+        host.requestFocus(7)
+        try await eventually { transport.sizes.count > sent }
+        #expect(value.phoneSize == nil && grid(value) == mac && host.phoneScale == 1 && !host.showsPhoneNotice)
+    }
+
+    @Test func aSizeThatChangedWhileTheWindowWasHiddenShowsWhenItsBack() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 1 }
+        let mac = grid(value), phone = TerminalGrid(columns: 50, rows: 40)
+        window.orderOut(nil)
+        registry.phoneUses(sessionID: "a", connection: 1, name: "iPhone", grid: phone)
+        try await Task.sleep(for: .milliseconds(100))
+        window.orderFront(nil)
+        try await eventually { host.phoneScale < 1 }
+        #expect(host.bounds.insetBy(dx: -1, dy: -1).contains(host.phoneStageFrame) && host.showsPhoneNotice)
+        window.orderOut(nil)
+        registry.phoneLeft(sessionID: "a", connection: 1)
+        try await Task.sleep(for: .milliseconds(100))
+        window.orderFront(nil)
+        try await eventually { host.phoneScale == 1 && value.terminalView.frame == host.bounds }
+        #expect(grid(value) == mac && !host.showsPhoneNotice)
     }
 
     @Test func aTerminalMadeWhileAPhoneHasTheTaskStartsAtThePhonesSize() async throws {
@@ -105,9 +137,11 @@ struct TerminalPhoneSizeTests {
         // The user's font changes meanwhile: the grid stays the phone's.
         let (window, host) = visibleHost(); defer { window.close() }
         host.bind(value); host.layoutSubtreeIfNeeded()
+        // Shown here by the user, this Mac has it; the phone types on.
+        #expect(grid(value) != phone)
+        registry.phoneUses(sessionID: "a", connection: 1, name: "iPhone", grid: phone)
         registry.fontSize = 17
         host.layoutSubtreeIfNeeded()
         #expect(grid(value) == phone)
-        #expect(transport.sizes.isEmpty)
     }
 }

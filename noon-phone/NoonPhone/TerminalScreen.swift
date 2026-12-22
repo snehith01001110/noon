@@ -194,7 +194,7 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
         setForeign(nil)
         stage.layoutIfNeeded()
         let terminal = view.getTerminal()
-        client.resizeTerminal(taskID, columns: terminal.cols, rows: terminal.rows)
+        client.resizeTerminal(taskID, columns: terminal.cols, rows: terminal.rows, asked: true)
     }
 
     private func setForeign(_ grid: (columns: Int, rows: Int)?) {

@@ -61,6 +61,10 @@ public final class TerminalHostView: NSView {
     private(set) var presentation: TerminalPresentation?
     private var pendingFocus: UInt64?
     private var consumedFocus: UInt64?
+    /// PH15: the terminal was just put on screen here, by the user choosing its task; a
+    /// phone's size gives way at the next layout.
+    private var openedHere = false
+    private var windowShown: NSKeyValueObservation?
 
     /// While the host is resized continuously (a divider drag, a live window resize), the
     /// emulator keeps its grid, pinned to the bottom left and clipped, and the PTY keeps
@@ -162,6 +166,7 @@ public final class TerminalHostView: NSView {
         // and reports its columns even when they equal the previous terminal's.
         lastSizeChange = 0
         reportedColumns = nil
+        openedHere = true
         needsLayout = true
         updateLatestButton()
         updatePhoneNotice()
@@ -195,6 +200,21 @@ public final class TerminalHostView: NSView {
         needsLayout = true
     }
 
+    /// Nothing is laid out while the window isn't on screen (`isVisibleHost`); a phone may
+    /// have taken or left the size meanwhile, so it is once the window is back.
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+        windowShown = window?.observe(\.isVisible) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.needsLayout = true }
+        }
+    }
+
+    public override func viewDidUnhide() {
+        super.viewDidUnhide()
+        needsLayout = true
+    }
+
     var isVisibleHost: Bool { window?.isVisible == true && !isHiddenOrHasHiddenAncestor && bounds.width > 0 && bounds.height > 0 }
 
     public override func layout() {
@@ -202,9 +222,15 @@ public final class TerminalHostView: NSView {
         layoutAccessories()
         guard isVisibleHost, let presentation else { return }
         presentation.applyRequestedFont()
+        // The user opened the task here: this Mac is the device in use. Before the size is
+        // chosen: AppKit drops a `needsLayout` set during layout (PH15's review).
+        if presentation.phoneSize != nil {
+            focusIfAsked(presentation)
+            if openedHere { presentation.useThisMac() }
+        }
+        openedHere = false
         if presentation.phoneSize != nil {
             layoutPhoneSize(presentation)
-            focusIfAsked(presentation)
             return
         }
         if stage.frame != bounds || stage.bounds != bounds { stage.frame = bounds; stage.bounds = bounds }
@@ -226,7 +252,6 @@ public final class TerminalHostView: NSView {
     private func focusIfAsked(_ presentation: TerminalPresentation) {
         if let request = pendingFocus, window?.makeFirstResponder(presentation.terminalView) == true {
             consumedFocus = request; pendingFocus = nil
-            // The user opened the task here: this Mac is the device in use.
             presentation.useThisMac()
         }
     }
@@ -326,11 +351,6 @@ public final class TerminalHostView: NSView {
         super.viewDidEndLiveResize()
         // The window stopped resizing: settle now rather than after the delay.
         lastSizeChange = 0
-        needsLayout = true
-    }
-
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
         needsLayout = true
     }
 
