@@ -6,8 +6,10 @@
 source "$(dirname "$0")/common.sh"
 ARGS=(--rc "$RC" --source "$SOURCE" --out "$OUT" --app "$APP")
 "$SCRIPTS/build.sh" "${ARGS[@]}" || exit 1
-"$SCRIPTS/inspect.sh" "${ARGS[@]}" > /dev/null
-"$SCRIPTS/package.sh" "${ARGS[@]}" > /dev/null
-"$SCRIPTS/upgrade.sh" "${ARGS[@]}" > /dev/null
-"$SCRIPTS/embedded-checks.sh" "${ARGS[@]}" > /dev/null
+# Every report is written even when an earlier one failed; the exit status is 1 then.
+failed=()
+for step in inspect package upgrade embedded-checks; do
+  "$SCRIPTS/$step.sh" "${ARGS[@]}" > /dev/null || failed+=("$step")
+done
 cat "$OUT/inspect.txt" "$OUT/package.txt" "$OUT/upgrade-probe.log" "$OUT/embedded.txt"
+[ ${#failed[@]} -eq 0 ] || { echo "candidate: FAILED: ${failed[*]}" >&2; exit 1; }

@@ -21,7 +21,7 @@ import Foundation
         var starting: [String: String] = [:], setupFailures: [String: TaskSetupFailure] = [:]
         var stopCommands: [String: Int] = [:], leftAfterStop: [String: [String]] = [:]
         var integrations: [IntegrationAttempt] = [], integrated: [RuntimeSnapshot.IntegratedTarget] = []
-        var waiting: [WaitingTask] = []
+        var waiting: [WaitingTask] = [], messages: [AgentMessages] = [], loads: [ComputerLoad] = []
         for connection in connections {
             guard let snapshot = connection.snapshot else { continue }
             for record in snapshot.projects {
@@ -47,6 +47,10 @@ import Foundation
             outside.merge((snapshot.outside ?? [:]).filter { entry in connection.sessions.contains { $0.id == entry.key } }) { _, next in next }
             integrations += snapshot.integrations; integrated += snapshot.integrated ?? []
             waiting += snapshot.waiting ?? []
+            messages += snapshot.messages ?? [] // both tasks run on one computer
+            if connection.ready, let load = snapshot.machineLoad { // a lost host's says nothing
+                loads.append(ComputerLoad(host: connection.endpoint.hostID.map { hostAliases[$0] ?? $0 }, load: load))
+            }
         }
         let started = Set(sessions.map(\.id)); launchIDs = launchIDs.filter { !started.contains($0.value.1) }
         if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
@@ -97,6 +101,8 @@ import Foundation
         // PL1: a started task's row is listed.
         for session in sessions { PerformanceLog.shared.taskRowShown(session.id) }
         if outside != agentBoard.outside { agentBoard.outside = outside }
+        if messages != agentBoard.messages { agentBoard.messages = messages }
+        if loads != agentBoard.loads { agentBoard.loads = loads }
         absorb(integrations, integrated: integrated)
         syncConnections(); updateDockBadge(); acknowledgeViewed()
     }

@@ -350,8 +350,8 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
         service.register("p1", .init(key: key, sandbox: false, alert: alertToken, start: startToken))
         service.look(look([session()], []), now: at(0))
         service.look(look([session(agent: "review")], []), now: at(1))
-        try await until { service.problem != nil }
-        XCTAssertEqual(sender.sent.count, 2, "tried again once, as asked here")
+        // The problem is said at the first failure, before the second try.
+        try await until { service.problem != nil && sender.sent.count == 2 }
         service.look(look([session(agent: "input")], []), now: at(2))
         try await until { sender.sent.count == 3 && service.problem == nil }
         service.look(look([session(agent: "review")], []), now: at(3))

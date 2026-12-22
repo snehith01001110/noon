@@ -29,10 +29,14 @@
 //! A move that doesn't contain the last commit seen (a reset, a rewrite), or whose
 //! last commit seen no longer exists, records nothing. A squash or a rebase done outside Noon isn't recognised (the task's own
 //! commit isn't in the branch). No Git runs on the control loop.
+//!
+//! MG7: a move that brings commits no landing does (the user's own, a pull, another
+//! branch's, a squash) is news of its own to the running tasks (`branch_moves`).
 
+use crate::branch_moves::{Moved, Moves, Told};
 use crate::review::GitReader;
 use anyhow::{Context, Result};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
 /// A look's deadline: every Git command it runs together.
@@ -62,6 +66,8 @@ pub struct Look {
     /// (task, source commit) of every completed row the journal holds for the
     /// project: a landing already recorded isn't recorded again.
     pub recorded: HashSet<(String, String)>,
+    /// MG7: the moves already recorded.
+    pub told: Vec<Told>,
 }
 
 #[derive(Debug, Default)]
@@ -71,6 +77,8 @@ pub struct Found {
     /// (what was seen stays).
     pub now: Option<(String, String)>,
     pub landed: Vec<Landing>,
+    /// MG7: the commits that arrived otherwise, and what a reset took off the branch.
+    pub moves: Moves,
     pub error: Option<String>,
 }
 
@@ -93,10 +101,11 @@ pub struct Landing {
 pub fn look(look: Look) -> Found {
     let project = look.project.clone();
     match run(&look) {
-        Ok((now, landed)) => Found {
+        Ok((now, news)) => Found {
             project,
             now,
-            landed,
+            landed: news.landed,
+            moves: news.moves,
             error: None,
         },
         Err(error) => Found {
@@ -107,28 +116,40 @@ pub fn look(look: Look) -> Found {
     }
 }
 
-type Seen = (Option<(String, String)>, Vec<Landing>);
+#[derive(Default)]
+struct News {
+    landed: Vec<Landing>,
+    moves: Moves,
+}
+type Seen = (Option<(String, String)>, News);
 
 fn run(look: &Look) -> Result<Seen> {
     let deadline = Instant::now() + DEADLINE;
     look.repository.validate_until(deadline)?;
     let git = GitReader::until(look.repository.root(), deadline)?;
     let Some(reference) = crate::integration::symbolic_head(&git)? else {
-        return Ok((None, Vec::new()));
+        return Ok((None, News::default()));
     };
     let reference = String::from_utf8(reference).context("the checked-out branch's name")?;
     let Some(after) = crate::integration::commit(&git, &reference)? else {
-        return Ok((None, Vec::new()));
+        return Ok((None, News::default()));
     };
-    let landed = match look.seen.get(&reference) {
+    let mut landed = match look.seen.get(&reference) {
         Some(before) if *before != after => landed(&git, look, &reference, before, &after)?,
-        _ => Vec::new(),
+        _ => News::default(),
     };
+    // (Rows of the checked-out branch need no look at the others.)
+    if look.told.iter().any(|r| r.names_another(&reference)) {
+        match crate::branch_moves::left(&git, &look.told, || branches(&git, &[]), &after) {
+            Ok(left) => landed.moves.here.extend(left),
+            Err(error) => diag!("which branches are gone can't be told: {error:#}"),
+        }
+    }
     Ok((Some((reference, after)), landed))
 }
 
 /// Whether `ancestor` is in `descendant`.
-fn contains(git: &GitReader, descendant: &str, ancestor: &str) -> Result<bool> {
+pub(crate) fn contains(git: &GitReader, descendant: &str, ancestor: &str) -> Result<bool> {
     let (not, _, _) =
         git.status_bytes(&["merge-base", "--is-ancestor", ancestor, descendant], 0)?;
     Ok(!not)
@@ -186,7 +207,7 @@ fn landed(
     reference: &str,
     before: &str,
     after: &str,
-) -> Result<Vec<Landing>> {
+) -> Result<News> {
     // A commit seen once and gone since (a re-clone, gc after a rewrite): as a reset.
     let (missing, _, _) = git.status_bytes(
         &[
@@ -197,10 +218,90 @@ fn landed(
         ],
         4096,
     )?;
-    if missing || !contains(git, after, before)? {
-        // A reset or a rewrite: nothing landed by moving forward.
-        return Ok(Vec::new());
+    if missing {
+        return Ok(News::default());
     }
+    let mut moved = Moved {
+        reference,
+        before,
+        after,
+        forward: contains(git, after, before)?,
+        known: BTreeSet::new(),
+        behind: &[],
+        told: &look.told,
+    };
+    if !moved.forward {
+        // A reset or a rewrite: nothing landed by moving forward.
+        return Ok(News {
+            moves: moves(git, &moved),
+            ..Default::default()
+        });
+    }
+    let landings = who(git, look, reference, before, after)?;
+    // The other running tasks that don't have `after` yet.
+    let tips = branches(git, &[])?;
+    let mut behind = Vec::new();
+    for task in look.tasks.iter().filter(|t| t.live) {
+        let Some(tip) = tips.get(&format!("refs/heads/{}", task.branch)) else {
+            continue;
+        };
+        if !contains(git, tip, after)? {
+            behind.push((task.id.clone(), tip.clone()));
+        }
+    }
+    let mut out = Vec::new();
+    for (session, tip) in &landings {
+        let from = git.text(&["merge-base", before, tip])?;
+        let args = [
+            "diff-tree",
+            "-r",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            from.trim(),
+            tip,
+        ];
+        let (raw, _) = crate::branch_moves::files(git, &args, None)?;
+        out.push(Landing {
+            live: behind
+                .iter()
+                .filter(|(id, _)| id != session)
+                .map(|(id, _)| id.clone())
+                .collect(),
+            session: session.clone(),
+            target_ref: reference.to_owned(),
+            tip: tip.clone(),
+            before: before.to_owned(),
+            after: after.to_owned(),
+            paths: crate::merge_news::parse(&raw),
+        });
+    }
+    let tips = landings.iter().chain(&look.recorded);
+    moved.known = tips.map(|(_, tip)| tip.as_str()).collect();
+    moved.behind = &behind;
+    Ok(News {
+        landed: out,
+        moves: moves(git, &moved),
+    })
+}
+
+/// The move's own news. A failure (Git past its time limit in a huge repository) costs
+/// only that: the landings stand, and the look isn't repeated for ever.
+fn moves(git: &GitReader, moved: &Moved) -> Moves {
+    crate::branch_moves::since(git, moved).unwrap_or_else(|error| {
+        diag!("what {} gained can't be told: {error:#}", moved.reference);
+        Moves::default()
+    })
+}
+
+/// The tasks that landed in the move, each with its tip.
+fn who(
+    git: &GitReader,
+    look: &Look,
+    reference: &str,
+    before: &str,
+    after: &str,
+) -> Result<Vec<(String, String)>> {
     let tasks: BTreeMap<String, &Task> = look
         .tasks
         .iter()
@@ -245,47 +346,7 @@ fn landed(
             break;
         }
     }
-    if landings.is_empty() {
-        return Ok(Vec::new());
-    }
-    // The other running tasks that don't have `after` yet.
-    let tips = branches(git, &[])?;
-    let mut behind = Vec::new();
-    for task in look.tasks.iter().filter(|t| t.live) {
-        let Some(tip) = tips.get(&format!("refs/heads/{}", task.branch)) else {
-            continue;
-        };
-        if !contains(git, tip, after)? {
-            behind.push(task.id.clone());
-        }
-    }
-    let mut out = Vec::new();
-    for (session, tip) in landings {
-        let from = git.text(&["merge-base", before, &tip])?;
-        let raw = git.bytes(&[
-            "diff-tree",
-            "-r",
-            "--no-renames",
-            "--name-status",
-            "-z",
-            from.trim(),
-            &tip,
-        ])?;
-        out.push(Landing {
-            live: behind
-                .iter()
-                .filter(|id| **id != session)
-                .cloned()
-                .collect(),
-            session,
-            target_ref: reference.to_owned(),
-            tip,
-            before: before.to_owned(),
-            after: after.to_owned(),
-            paths: crate::merge_news::parse(&raw),
-        });
-    }
-    Ok(out)
+    Ok(landings)
 }
 
 /// How many of a task branch's newest reflog entries are read for its own commits.
@@ -321,5 +382,7 @@ pub(crate) fn made_some(git: &GitReader, branch: &str, tip: &str, before: &str) 
     Ok(false)
 }
 
+#[cfg(test)]
+mod moves_tests;
 #[cfg(test)]
 mod tests;

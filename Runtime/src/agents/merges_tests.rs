@@ -16,7 +16,9 @@ fn merged(changed: &[&str], imports: &[&str], imported_by: &[&str]) -> Merged {
     let owned = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Merged {
         request: "r1".into(),
-        task: task("a", "Rename the helper"),
+        earlier: vec![],
+        task: Some(task("a", "Rename the helper")),
+        commits: 0,
         branch: "main".into(),
         at: 0,
         files: 4,
@@ -59,7 +61,7 @@ fn merge_texts_keep_their_bounds() {
     let many: Vec<String> = (0..10).map(|i| format!("{long}{i}")).collect();
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
     let mut m = merged(&many, &many, &many);
-    m.task.name = format!("“{}”", "n".repeat(60));
+    m.task.as_mut().unwrap().name = format!("“{}”", "n".repeat(60));
     let said = text::merged(&m);
     assert!(said.chars().count() <= text::DELTA_CHARS, "{said}");
     // Not dropped by the delta's fit, however long the names and paths.
@@ -531,7 +533,7 @@ fn a_clean_forecast_is_told_as_text_only() {
         as_of: 0,
         behind: None,
     };
-    let status = text::status(&own, &others, &shared, false, 0);
+    let status = text::status(&own, &others, &shared, None, &[], false, 0);
     assert!(
         status.contains("forecast into the branch: no text conflicts."),
         "{status}"
@@ -597,4 +599,74 @@ fn dependencies_are_told_two_a_prompt_and_none_is_lost() {
     }
     all = at(Moment::Prompt, "UserPromptSubmit", 3_000);
     assert!(!all.contains("which your src/x"), "told once: {all}");
+}
+
+/// MG7: commits no task landed are told as the branch's, several moves as one, once;
+/// a file they changed is noted once, whichever of them changed it.
+#[test]
+fn moves_of_the_branch_are_told_as_one_and_once() {
+    use base64::Engine;
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store, context) = super::tests::noted(dir.path());
+    let now = 1_000_000_000;
+    let start = std::time::Instant::now;
+    let ask = |moment: Moment, at: i64| {
+        said(told_answer("PostToolUse", moment, &context, start(), now + at).unwrap())
+    };
+    let moved = |n: usize, commits: usize, paths: &[&str], live: &str| {
+        let encode = |p: &&str| {
+            let path = base64::engine::general_purpose::STANDARD.encode(p);
+            ("modified".to_owned(), path)
+        };
+        let moved = crate::branch_moves::Move {
+            request: format!("moved:{n}"),
+            target_ref: "refs/heads/main".into(),
+            before: format!("{n}"),
+            after: format!("{}", n + 1),
+            commits,
+            paths: paths.iter().map(encode).collect(),
+            live: vec![live.into()],
+        };
+        crate::branch_moves::record(&db.0, "p", &moved, n as i64).unwrap();
+        crate::branch_moves::record(&db.0, "p", &moved, n as i64).unwrap();
+    };
+    told_answer("SessionStart", Moment::Start, &context, start(), now).unwrap();
+    moved(1, 7, &["src/b.ts", "src/c.ts"], "me");
+    moved(2, 1, &["src/b.ts"], "me");
+    moved(3, 5, &["src/z.ts"], "another");
+    let first = ask(Moment::Tool, 100_000);
+    assert!(
+        first.starts_with("Noon: main gained 8 commits; nothing you changed or import."),
+        "{first}"
+    );
+    assert_eq!(ask(Moment::Tool, 200_000), "");
+    let note = ask(Moment::Read(vec!["src/b.ts".into()]), 300_000);
+    assert!(
+        note.contains("main changed this file after your copy was made (new commits, "),
+        "{note}"
+    );
+    assert_eq!(ask(Moment::Read(vec!["src/b.ts".into()]), 301_000), "");
+    // A later move is news of its own.
+    moved(4, 1, &["src/d.ts"], "me");
+    let later = ask(Moment::Tool, 400_000);
+    assert!(later.starts_with("Noon: main gained 1 commit; "), "{later}");
+    // One the branch lost is forgotten, untold.
+    moved(5, 1, &["src/e.ts"], "me");
+    let settle = |dropped: &[&str], here: &[&str]| {
+        let owned = |rows: &[&str]| rows.iter().map(|r| r.to_string()).collect();
+        let moves = crate::branch_moves::Moves {
+            gained: Vec::new(),
+            dropped: owned(dropped),
+            here: owned(here),
+        };
+        crate::branch_moves::settle(&db.0, "p", "refs/heads/main", &moves).unwrap();
+    };
+    settle(&["moved:5"], &[]);
+    assert_eq!(ask(Moment::Tool, 500_000), "");
+    settle(&[], &["moved:5"]);
+    let back = ask(Moment::Tool, 550_000);
+    assert!(back.starts_with("Noon: main gained 1 commit; "), "{back}");
+    // A database an older runtime made has no such table.
+    db.0.execute_batch("DROP TABLE branch_moves").unwrap();
+    assert_eq!(ask(Moment::Tool, 600_000), "");
 }

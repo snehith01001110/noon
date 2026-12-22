@@ -112,6 +112,8 @@ mod discard;
 mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
 mod landed;
+mod messages;
+mod ticks;
 // When a project's upstream is fetched for its pushed tasks.
 mod upstream;
 // GP3's operations, and PL12's push of a task's branch.
@@ -256,6 +258,7 @@ struct Server {
     discards: discard::Discards,
     landed: landed::Landed,
     upstream: upstream::Upstream,
+    machine_load: crate::machine_load::Watch,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -2120,25 +2123,8 @@ impl Server {
             }
             return Ok(());
         }
-        // PL22: the supervisor's count of commands, and what a Stop couldn't end.
-        match &event {
-            Event::Commands { count } => {
-                if *count == 0 {
-                    self.stop_commands.remove(id);
-                } else {
-                    self.stop_commands.insert(id.to_owned(), *count);
-                }
-                return Ok(());
-            }
-            Event::LeftAfterStop { names } => {
-                diag!("Stop left running for {id}: {}", names.join(", "));
-                self.left_after_stop.insert(id.to_owned(), names.clone());
-                return Ok(());
-            }
-            Event::Exited { .. } => {
-                self.stop_commands.remove(id);
-            }
-            _ => {}
+        if self.beside_the_record(id, &event) {
+            return Ok(());
         }
         // Output before an exit or state change is readable before it, and
         // (TP1) an exit's output is stored before the exit is.
@@ -2807,6 +2793,7 @@ pub fn run() -> Result<()> {
         discards: Default::default(),
         landed: Default::default(),
         upstream: Default::default(),
+        machine_load: Default::default(),
     };
     server.restore()?;
     timer.lap("restore_ms");
@@ -3011,18 +2998,7 @@ pub fn run() -> Result<()> {
         server.codegraph.tick(server.architecture.is_busy());
         server.dispatch_live();
         server.settle_setups();
-        if let Err(error) = server.discard_tick() {
-            diag!("finishing removed tasks failed: {error:#}");
-        }
-        if let Err(error) = server.auto_free_tick() {
-            diag!("looking at finished workspaces failed: {error:#}");
-        }
-        if let Err(error) = server.landed_tick() {
-            diag!("looking at the projects' branches failed: {error:#}");
-        }
-        if let Err(error) = server.upstream_tick() {
-            diag!("looking for upstreams to fetch failed: {error:#}");
-        }
+        server.ticks();
         server.time_out_preparations()?;
         server.terminal_waits_due();
         crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());

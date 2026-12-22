@@ -357,7 +357,7 @@ pub fn answer(
             // merged task isn't also said to have ended).
             let mut rest = delta.clone();
             rest.ended
-                .retain(|t| !delta.merged.iter().any(|m| m.task.session == t.session));
+                .retain(|t| !delta.merged.iter().any(|m| m.is(&t.session)));
             rest.merged.clear();
             rest.arrived = None;
             let others = text::delta(&rest);
@@ -719,7 +719,7 @@ fn mark_merges(told: &mut Told, merged: &[super::facts::Merged], printed: Option
     };
     for m in merged {
         if printed.contains(&text::merged(m)) {
-            told.merge_told.insert(m.request.clone());
+            told.merge_told.extend(m.requests().cloned());
         }
     }
 }
@@ -766,13 +766,15 @@ fn notes(
             None
         };
         if let Some(merged) = merged {
-            let key = format!("{}:{path}", merged.request);
-            if caller.is_empty() {
-                told.merge_told.insert(key);
-            } else {
-                let fact = String::new();
-                told.notes
-                    .insert(format!("{caller}{key}"), Noted { at: now, fact });
+            for request in merged.requests() {
+                let key = format!("{request}:{path}");
+                if caller.is_empty() {
+                    told.merge_told.insert(key);
+                } else {
+                    let fact = String::new();
+                    told.notes
+                        .insert(format!("{caller}{key}"), Noted { at: now, fact });
+                }
             }
             advice.push(Advice {
                 kind: "note",

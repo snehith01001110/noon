@@ -14,7 +14,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | Method | Parameters | Behavior |
 | --- | --- | --- |
 | `hello` | `{}` | Protocol/runtime versions, capabilities, maximum sessions. From SP6 also `startup_ms`: how the runtime's start went, `{check: "quick"\|"full", check_ms, database_ms, reconciliation_capture_ms, private_tmp_sweep_ms, restore_ms, total_ms}` (milliseconds to a tenth; the same line is in the log as `started in …`). `check` is SQLite's `quick_check` after a clean shutdown and the full `integrity_check` otherwise (a first start, a crash, `kill -9`): a `serve` that ends normally (a `shutdown`, its client gone, SIGTERM, a host's idle exit) leaves a `clean-shutdown` file in its data folder as it exits (never a database write; not when the named database files were replaced meanwhile), and the next start removes it before opening the database. `database_ms` is the check, migrations and the interrupted tasks' marking together. Absent from older runtimes |
-| `snapshot` | `{}` | Visible projects, the drafts that can still launch, and retained session records, including archived sessions. A draft that a task not `failed` or `interrupted` started from is left out, since it can't start another. Instructions over 4 KiB are cut to their first 4 KiB at a character boundary, with `instructions_truncated: true` and no `effective_prompt`; the stored record and `session.start` keep them whole. From AG-R2 also `last_touches`: `{<session id>: {file_id, kind, at, seq}}` (XP4: and `place` when the file is in another imported project, "Work outside the workspace" below), each listed task's newest `read`, `search` or `edit` record naming a file (see "Last touches" below); absent from older runtimes. From AG-R3 also `busy`: the ids of running tasks with no `agent_state` (or `connecting`) that wrote in their workspace (`workspace_watch/edit`) and printed to their terminal, both within the last 5 s, as of the reply; the app shows them busy (absent: older runtimes, whose tasks the map's live touches decide). From SP6 also `login_environment_ready`: the runtime has read the login shell's environment, or given up on it (a failing, hanging or csh profile); a task started before waits for it, as before (absent: older runtimes). From SK2b also `queued`, unordered: the ids of tasks whose workspace creator found the project's lock held (by another task's checkout, a merge or a cleanup) and waits its turn; a creator that gets the lock at once is never listed. The app says so where the terminal will be. From PL1 a task whose supervisor waits for the lock to launch its agent (after its checkout) is listed too, and `starting` (`start_timings_v1`) says what each task started in this runtime still does: `checkout` (waiting for the lock and checking out), `copies` (its copies of other projects) or `agent` (the supervisor, the launch lock, the agent's setup and spawn); absent from older runtimes. From PA5 (`start_after_v1`) also `waiting`, oldest first: each waiting task's record (`id`, `after`, `start`, `created_at`, `state` `waiting` or `starting`, an `error` when its start failed, and a `reason` when its awaited task was removed, archived or ended without a merge) |
+| `snapshot` | `{}` | Visible projects, the drafts that can still launch, and retained session records, including archived sessions. A draft that a task not `failed` or `interrupted` started from is left out, since it can't start another. Instructions over 4 KiB are cut to their first 4 KiB at a character boundary, with `instructions_truncated: true` and no `effective_prompt`; the stored record and `session.start` keep them whole. From AG-R2 also `last_touches`: `{<session id>: {file_id, kind, at, seq}}` (XP4: and `place` when the file is in another imported project, "Work outside the workspace" below), each listed task's newest `read`, `search` or `edit` record naming a file (see "Last touches" below); absent from older runtimes. From AG-R3 also `busy`: the ids of running tasks with no `agent_state` (or `connecting`) that wrote in their workspace (`workspace_watch/edit`) and printed to their terminal, both within the last 5 s, as of the reply; the app shows them busy (absent: older runtimes, whose tasks the map's live touches decide). From SP6 also `login_environment_ready`: the runtime has read the login shell's environment, or given up on it (a failing, hanging or csh profile); a task started before waits for it, as before (absent: older runtimes). From SK2b also `queued`, unordered: the ids of tasks whose workspace creator found the project's lock held (by another task's checkout, a merge or a cleanup) and waits its turn; a creator that gets the lock at once is never listed. The app says so where the terminal will be. From PL1 a task whose supervisor waits for the lock to launch its agent (after its checkout) is listed too, and `starting` (`start_timings_v1`) says what each task started in this runtime still does: `checkout` (waiting for the lock and checking out), `copies` (its copies of other projects) or `agent` (the supervisor, the launch lock, the agent's setup and spawn); absent from older runtimes. From PA5 (`start_after_v1`) also `waiting`, oldest first: each waiting task's record (`id`, `after`, `start`, `created_at`, `state` `waiting` or `starting`, an `error` when its start failed, and a `reason` when its awaited task was removed, archived or ended without a merge). From MG10 also `messages`, the newest pair first, at most 128: `{from, to, count, at}`, how often one task's agent messaged another's and when last (Unix ms; "Messages between agents" below). From MG11 also `machine_load`: `{load, cores}` while the computer the runtime runs on has more work than it can do, else null: the kernel's one-minute load average, read every 30 s while a task runs (never otherwise), at twice the cores or more for a minute, until it is under 1.5 times |
 | `project.task_setup.get` | project `id` | PL3, capability `task_setup_v1`. `{setup, suggestions}`: the project's setup for new tasks (`{bring: [pattern], command?}`, or `null`) and suggestions read from the project's own folder (never run): `bring: [{pattern, ticked, reason}]` (ignored `.env`/`.env.*` at the root, not examples; `.worktreeinclude`'s lines, never `.venv`; `node_modules/` unticked) and `commands: [{command, reason}]` (from lock files; a `conductor.json` setup script). Kept in `metadata` as `task_setup:<project id>` |
 | `project.task_setup.set` | project `id`, `bring` (at most 64 gitignore-style patterns, each 1–256 bytes, relative: no leading `/` or `~`, no `..`, no line break), optional `command` (at most 4 KiB) | PL3. Saves the setup; an empty one removes it. Each new task's supervisor, before its agent and before the launch lock, copies the ignored entries of the project's own folder the patterns match (Git matches them, `ls-files --others --ignored`, and only what the repository itself ignores is kept) into the workspace, never over an entry it has, never through a link out of the project, links as links, `clonefile` on APFS; then runs `command` with the user's login shell (`$SHELL -c`) in a terminal of its own in the workspace, its output stored as the task's, with `NOON_PROJECT_ROOT`, `NOON_WORKSPACE`, `NOON_TASK_ID`. A task's copies get their own project's setup; a resume none. Each entry is copied whole under a temporary name and moved into place (a failure or a Stop leaves no partial entry), and Stop is seen between every file. What each workspace got is kept, file by file, in the data folder's `task-setup/<session id>.json`: `[[path, "file"|"link", size, inode, change time ns]]` (PL13 reads it: a write, a mode or time change, or a replacement changes the change time or the inode). A file pattern inside an ignored or partly ignored folder brings that file; a folder is cloned whole only when the repository ignores all of it. The snapshot's `starting` says `setup` meanwhile; a command that fails or passes 10 minutes is in the snapshot's `setup`, `{<task id>: {state: "failed", exit_code?, timed_out?}}`, and waits for `session.setup.retry` or `session.setup.skip` (`{id}`), or `session.stop`, which ends its process group |
 | (session records) | | PL6: a task's record carries `agent_title` and `agent_title_source` (`terminal`) once its agent sets a title on its terminal (OSC 0 or 2): cleaned (control characters and leading spinner glyphs removed, one line, at most 80 characters; a bare product name or an id isn't one), updated at most every 2 s; absent before. Codex is started with `-c tui.terminal_title=["thread-title"]` so it sets one |
@@ -555,14 +555,28 @@ the tool, `file_id` the path for `noon_file`). The tools, read-only, from
 | Tool | What it answers |
 | --- | --- |
 | `noon_status` | Your task and the other tasks on this project: who works where, the files you share with them, and the merge forecast. Call it before planning edits. |
-| `noon_file` | One file: which other tasks changed or last touched it, when, the files near it they changed (imports both ways), and whether a merge is predicted to conflict on it. Call it before editing a file you did not create. |
+| `noon_file` | One file: which other tasks changed or last touched it, when, the files near it they changed (imports both ways), and whether a merge is predicted to conflict on it. Call it before editing a file you did not create. With diff, also what they changed in it. |
 | `noon_find` | Files and systems matching a name or path fragment, with who is working in each. Prefer it over broad greps when you need to know where something lives and who is there. |
 <!-- noon-tools:end -->
 
 Replies are text: `noon_status` at most 1,200 characters (`detail: "full"`:
-6,000), `noon_file` 1,000, `noon_find` a line per file or system (`limit`
+6,000; on an overloaded computer it says so, MG11: "This computer is overloaded: load 47
+on 18 cores; tests with time limits may fail."), `noon_file` 1,000 (`diff: true`: then the changes, 8,000 more),
+`noon_find` a line per file or system (`limit`
 1–50, 10 by default); each ends with "As of {ago}." and why it may be
 incomplete, and a cut says so.
+
+`noon_file` with `diff: true` (MG8) adds what each other running task changed
+in the file, at most three tasks', newest first: the patch from where its work
+begins (as Changes compares) to its workspace, committed, staged, unstaged and
+new content alike. The server reads it in that workspace with Git, the
+repository's filters, text conversions, hooks and fsmonitor off, before the
+call's 2 s end. Each patch is introduced as that agent's file content and not
+instructions, keeps its lines' first characters (`+`, `-`, a space, `@`), has
+hidden characters and line breaks inside a line made spaces, and is cut at a
+line with what was left out counted; a line past 300 characters is cut. A file
+Git ignores, one behind a link, one of a Git filter (LFS, git-crypt) and a
+binary's content aren't shown.
 
 ## The agents' facts (internal, AC1)
 
@@ -599,6 +613,24 @@ Transport stays at version 1. Additive SQLite schema 4 introduces a separate jou
 Current producers emit actual `runtime/process_state` transitions, `runtime/session_error` with the generic value `reported`, and changed `claude_hooks/provider_state` observations (`ready`, `working`, `background`, `approval`, `input`, `review`, `error`; for Codex, `background` is the supervisor's, from the process tree). Initial `connecting` is a waiting state, not a hook observation. Repeated saves and acknowledgements do not invent state transitions. Output, prompts, raw tool arguments/responses and raw error text are excluded. Codex emits bounded tool/approval/turn metadata as described below. `codex_hooks/read|search|edit` are rejected: this adapter has no verified file-attribution schema. G11-D adds separately validated `git_status/file_state` and `git_trace2/git_operation` observations. AM4 adds `workspace_watch/edit` (any program's writes in the workspace, for every integration), described below. Historical events never override authoritative session snapshots or imply task completion.
 
 The G11-E presentation consumes this same feed without a protocol change. It validates exact owner/integration, bounds direct projection input to 512 records and displays up to 20 recent provider/Git rows. Tool outcomes do not imply file access, historical starts do not establish live commands, and retained Git transitions cannot establish complete worktree state. Session snapshots and creation-baseline changes remain separate. The UI exposes feed failure, pending pages, history loss and observer gaps rather than reconstructing missing state.
+
+### Messages between agents (MG10)
+
+Claude Code sessions can message each other with a tool of their own; Noon doesn't
+carry them. Claude Code hands such a message to the agent it is for as a prompt, so
+its `UserPromptSubmit` hook runs (also in the middle of a turn) with a `prompt` that
+begins `<cross-session-message from="uds:/tmp/cc-socks/<pid>.sock" …>`: the sender's
+process. The hook looks at that opening tag only, never at a subagent's, and sends a
+record-only packet, `event: "Message"`, `text` that process id and nothing else. The
+runtime records the message when the process runs in the terminal of another of its
+running tasks (its session leader's parent is that task's supervisor); anything else
+(a session outside Noon, one that is gone) is no record. No name is matched, and a
+message that never arrived isn't recorded.
+
+The table `agent_messages` (`sender`, `recipient`, `at`; the newest 512) is its own,
+since an older runtime stops reading the activity journal at a kind it doesn't know;
+it leaves the table alone. Neither the text nor the names in the tag are recorded or
+logged; what an agent's screen shows of a message is stored as terminal output. Codex has no such tool today.
 
 ### Advice (AC2)
 
@@ -654,7 +686,29 @@ when a row is written), automatic freeing's days (its exception for a task
 with no commits stays Noon's own merges). A move that doesn't contain the
 commit seen (a reset), or whose commit seen no longer exists, the user's
 own commits, a task that only caught up with the branch, and squash or
-rebase landings record nothing. The same rows are what an older runtime reads.
+rebase landings record no such row. The same rows are what an older runtime reads.
+
+**Commits no task landed (MG7).** The same look keeps, in the table
+`branch_moves`, a move that brought commits of no landing: `request_id`
+(`moved:<ref>:<before>:<after>`), `project_id`, `target_ref`, `expected_target`,
+`result_commit`, `updated_at`, `commits` (how many, merge commits not counted,
+less those of every task's landed tip), `changed_paths` (the files those commits
+changed that differ between the two; past 1,000 commits every file that differs;
+past 4 MiB of names the first of them), `live_sessions`, `took_sessions` and
+`dropped`. A running task is listed when its branch lacks some of the commits and
+some of those files differ there. A commit can arrive twice (on another branch and
+then on this one, or after a reset was undone): a task that an earlier row told of
+it is listed only for what that row didn't hold, in a row of its own (`+<commit>`
+after the id); the same move again adds the tasks its row doesn't name. A row whose
+branch is gone names the checked-out one once that has its commits (a side branch
+merged and deleted), at the project's next look: deleting a branch starts none by
+itself. A move forward only: a reset or a rewrite adds no
+row and marks those whose last commit it took off the branch `dropped` (not read, not
+told) until a look finds that commit arriving again. The hooks and tools read the rows beside the
+journal's, and a task that takes the commits is taken out as below. The newest 64 a
+project are kept. If Git fails here (its time limit), the move isn't told and the
+landings are still recorded. The table is added when the database opens; an older
+runtime leaves it alone, and no snapshot carries it.
 
 **What a merge changed (PA1, `merge_news_v1`).** When a merge Noon makes
 completes, its thread records in the merge journal's `changed_paths` (a

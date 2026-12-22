@@ -1,26 +1,97 @@
-name: Runtime tier
-# The runtime tier (`scripts/verify.sh runtime`: the Python suites against a
-# debug runtime) on GitHub's runner, started by hand: it takes about an hour. The
-# runner has Homebrew's Git 2.56 first on PATH (verify.sh puts it there) and
-# `/usr/bin/git` 2.39.5, the Git of macOS 14.
+name: Release checks
+# The release's tests on GitHub's hosted runners (started by hand, or by
+# release.yml): the fast tier, the runtime tier in parts, the app tier and the Linux tier,
+# side by side. The `xcode-27` image has macOS 27 and the release Mac's Xcode.
 on:
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: runtime-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow != 'Release' }}
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  RUST: 1.94.1
 jobs:
-  runtime:
-    runs-on: macos-15
-    timeout-minutes: 120
-    steps:
+  fast:
+    name: Rust and static checks
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps: &mac
       - uses: actions/checkout@v4
         with:
-          # P0.17's upgrade tests build an older runtime from history.
+          # The upgrade tests build older runtimes from history.
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@1.94.1
-      - name: Show the Git, Python and Rust the tier runs with
-        run: git --version; /usr/bin/git --version; python3 --version; rustc --version
-      - name: Runtime tier
-        run: ./scripts/verify.sh runtime
+      - name: The tools
+        run: |
+          rustup toolchain install "$RUST" --profile minimal -c clippy -c rustfmt -t aarch64-apple-ios,aarch64-apple-ios-sim
+          rustup default "$RUST"
+          # GitHub's image makes bash the login shell; a Mac's is zsh, which the
+          # login-environment tests write their profiles for.
+          sudo chsh -s /bin/zsh "$USER"
+          /usr/bin/git --version; git --version; python3 --version; rustc --version; xcodebuild -version; sw_vers; sysctl -n hw.ncpu hw.memsize
+      - name: Fetch the locked crates
+        run: |
+          cargo fetch --locked --manifest-path Runtime/Cargo.toml
+          cargo fetch --locked --manifest-path noon-phone/link/Cargo.toml
+      - name: ${{ github.job }}
+        env:
+          PART: ${{ matrix.part }}
+          ATLAS_VERIFY_KEEP_GOING: 1
+        run: |
+          case "$GITHUB_JOB" in
+            fast) scripts/verify.sh fast ;;
+            runtime)
+              cargo build --locked --manifest-path Runtime/Cargo.toml
+              export ATLAS_TEST_TMPDIR="$PWD/build/test-fixtures"; mkdir -p "$ATLAS_TEST_TMPDIR"
+              echo "left to the release Mac: measure_load (it measures speed)" >> "$GITHUB_STEP_SUMMARY"
+              python3 scripts/run_suites.py --jobs 2 --again --without measure_load --part "$PART" ;;
+            app)
+              # SwiftTerm's shaders; the runner's Xcode comes without it.
+              xcodebuild -downloadComponent MetalToolchain
+              scripts/verify.sh app ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ github.job }}-${{ strategy.job-index }}
+          path: |
+            build/suites
+            build/verify-times.txt
+            build/suite-times.json
+          if-no-files-found: ignore
+  runtime:
+    name: Runtime suites ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps: *mac
+  app:
+    name: App and Swift packages
+    runs-on: xcode-27
+    timeout-minutes: 100
+    steps: *mac
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Linux tier in Debian 12
+        run: |
+          docker build -q -t noon-linux -f scripts/linux/Dockerfile scripts/linux
+          docker run --rm -v "$PWD:/work" -w /work -e CARGO_TARGET_DIR=/work/build/Linux/target \
+            -e CARGO_PROFILE_DEV_OPT_LEVEL=1 -e CARGO_PROFILE_TEST_OPT_LEVEL=1 noon-linux \
+            bash -c 'mkdir -p /Applications; exec scripts/linux/run.sh'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-linux
+          path: |
+            build/Linux/*.log
+            build/Linux/suite-times.json
+          if-no-files-found: ignore

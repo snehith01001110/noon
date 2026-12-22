@@ -140,6 +140,25 @@ pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
         copy: None,
     };
     let mut packets = vec![packet];
+    // MG10: a prompt that is another session's message: which process sent it.
+    let message = value["prompt"].as_str().filter(|_| agent.is_empty());
+    if let Some(from) = message.and_then(crate::messages::sender) {
+        packets.push(HookEvent {
+            session_id: args[3].clone(),
+            event: "Message".into(),
+            tool: String::new(),
+            actor: String::new(),
+            call_id: None,
+            successful: false,
+            file_id: None,
+            background: 0,
+            commands: 0,
+            text: Some(from.to_string()),
+            conversation: None,
+            place: None,
+            copy: None,
+        });
+    }
     if let Some(place) = place {
         packets.push(elsewhere(kind, Some(place)));
     } else if let Some(kind) = outside {

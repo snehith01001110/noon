@@ -179,6 +179,19 @@ struct TaskRowPlaceLine: View {
     }
 }
 
+/// MG10: the newest message between its agent and another task's, for ten minutes, on
+/// the same tick.
+struct TaskRowMessageLine: View {
+    let row: TaskRowContent
+    var body: some View {
+        if let line = row.messages.recent(now: Int64(PulseClock.shared.relativeNow.timeIntervalSince1970 * 1000)) {
+            Label(line, systemImage: "bubble.left")
+                .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// A row's footer: the agent (and project) on the left, its Git work on the right. A
 /// narrow sidebar drops the file count first, then puts the Git work on its own line,
 /// so the agent's name is never cut.
@@ -271,6 +284,7 @@ struct AgentTaskRow: View {
                         .padding(.top, AtlasTheme.Space.m)
                     // UI5, SP7: on the window's one 30 s tick, so it ends on time.
                     TaskRowPlaceLine(row: row).padding(.top, AtlasTheme.Space.xs)
+                    TaskRowMessageLine(row: row).padding(.top, AtlasTheme.Space.xs)
                     // CO4: where its changes meet another agent's, the most serious first.
                     if let coordination = row.coordination {
                         Label(coordination, systemImage: row.coordinationWarns ? "exclamationmark.triangle.fill" : "arrow.triangle.merge")

@@ -49,6 +49,8 @@ class CleanupPreviewTests(unittest.TestCase):
     def protected(self):
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
             records={t:db.execute('SELECT * FROM '+t+' ORDER BY 1').fetchall() for t in ['sessions','metadata','events','drafts','projects','integrations','output']}
+        # A landing the runtime noticed by itself (OG1), at its own time: no preview writes one.
+        records['integrations']=[r for r in records['integrations'] if not str(r[0]).startswith('outside:')]
         files={}
         for root in [self.repo,self.directory/'workspaces']:
             for p in root.rglob('*'):
@@ -270,6 +272,9 @@ class CleanupPreviewTests(unittest.TestCase):
         # names while that content is in the repository's Git LFS storage.
         content=b'model weights\n'*4096;oid=hashlib.sha256(content).hexdigest()
         pointer=('version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n'%(oid,len(content))).encode()
+        # Where Git LFS is installed, its own filter would try to download the object.
+        for key,value in [('clean','cat'),('smudge','cat'),('process',''),('required','false')]:
+            self.git('config','filter.lfs.'+key,value)
         (self.repo/'.gitattributes').write_text('*.bin filter=lfs diff=lfs merge=lfs -text\n');(self.repo/'model.bin').write_bytes(pointer)
         (self.repo/'plain.bin').write_bytes(b'not a pointer\n');self.git('add','.gitattributes','model.bin','plain.bin');self.git('commit','-qm','lfs')
         s=self.ended();p=Path(s['workspace']);marker=self.root/'lfs-ran'

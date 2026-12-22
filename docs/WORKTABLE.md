@@ -37,6 +37,23 @@ below pass. No readiness percentage or date.
 
 ## State (December 22, 2026)
 
+- **Both apps release from one GitHub page** (the user's request, December
+  21–22; `a83da333`…, `0c633d3c`…): one command starts a release, its page shows
+  the stages (tests on GitHub, build and checks on the Mac, the user's Approve,
+  then publishing), a failure stops it and `resume` goes on from there. Mac:
+  `scripts/release/pipeline.py`; iPhone: `scripts/release/iphone.py` (it uploads
+  the approved archive to TestFlight; the project is at build 2). Keys stay on
+  the Mac. Rules: RELEASE_PACKAGING.md. `gh workflow run runtime.yml --ref
+  <branch>` runs the release's tests on any branch.
+  - Checks exit 0: `test_release_pipeline.py` (23), `test_phone_versions.sh`,
+    `test_mcp.py`, `test_js_graph.py`, `test_workspace_watch.py`'s Git cases,
+    Core `--filter Phone`, `verify.sh static`. On GitHub (run 51028214942) four
+    of six jobs passed; Linux and the app job each failed one new test from
+    `main`, repaired since and not yet run there again.
+  - Fresh reviews: every major repaired and confirmed. Not checked: a rehearsal,
+    a signed iPhone archive with the notification extensions, a real release
+    through either. Opus 5.6 (untagged).
+
 - **The side-panel dividers stay plain under the mouse** (the user's report,
   December 22; `2dd47a1b`): a drag lit them amber and a click left them lit.
   Now only keyboard focus does. Checks exit 0: `test_panes.sh`, Core
@@ -116,58 +133,35 @@ below pass. No readiness percentage or date.
     weren't guarded), repaired and confirmed; minors to FOLLOW_UPS.md. Not
     checked: the live app, the fifth and sixth batches on Linux. Opus 5.6 (untagged).
 
-- **The managed agents sprint is under way**
+- **The managed agents sprint: MG1–MG11 and MG13's script are on `main`**
   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
-  user's word, December 22). Opus 5.6, high (the user's statement). On `main`:
-  - **MG1, news reaches the main agent** (`9456d815`, `36c753ad`): Claude
-    Code's hooks fire for subagents too, and a reviewer's read could take a
-    landing its task then never heard. A subagent now gets only the notes on
-    its own files. Checks exit 0: cargo test (`git_ops`' signal test failed
-    once under load and passes alone), clippy, fmt, two cases of
-    `test_outside_merge.py` (the new one fails without the change) and of
-    `test_agent_facts.py`, `test_parallel_scenario.py`, `verify.sh static`, a
-    private Debug build (`build/MG1/`). One fresh review: no blockers or
-    majors. Not checked: a real Claude Code subagent.
-  - **MG2–MG4, news on time and true** (`0d1a5101`…`3f83e7b9`; landed
-    together, MG2's repair needs MG4's scan): a landing reaches the agent at
-    its next finished tool call, whatever the tool (0.26 ms at p95). Git
-    tracing outlives a test suite's thousands of Git fixtures. What a task took
-    is read from its branch, traced or not, and a landing's news waits about
-    two seconds while the branch has just moved. Checks exit 0: cargo test (806;
-    `git_ops`' signal test fails beside other work and passes alone, 3 of 3),
-    clippy, fmt, `test_outside_merge.py`'s nine affected cases (the new ones
-    fail on the old build), `test_workspace_watch.py`, `test_git_activity.py`,
-    `test_codex_activity.py`, two cases of `test_agent_facts.py`,
-    `test_parallel_scenario.py` (one case timed out under load and passed
-    alone), `verify.sh static`, a private Debug build (`build/MG2/`,
-    `build/MG4/`). Two fresh reviews: two majors (an agent that had just
-    merged `main` told that its copy was old; an idle test that checked
-    nothing), repaired and confirmed. Not checked: a real agent, Linux, a
-    reftable repository.
-  - **MG5, said once, by name** (`57a765b9`, `791b2023`): a note names its
-    file, a dependency is told once for each task and changed file, a renamed
-    task is said to be the same one once, where there is room, and lists that
-    are cut say how much is left. Checks exit 0: cargo test, clippy, fmt, two
-    cases of `test_agent_facts.py`, five of `test_parallel_scenario.py`, two of
-    `test_task_copies.py`, `test_mcp.py`, `verify.sh static`, a private Debug
-    build (`build/MG5/`); the installed Codex and Claude Code give
-    their models the new note (`check_codex_hooks_installed.py`, all passed on
-    a rerun after one wait ran out under load;
-    `check_claude_hooks_installed.py`, all but its folder-trust check, PL4:
-    FOLLOW_UPS.md). One fresh review: two majors (a rename could cut a
-    forecast for good; a task and its copy read as renamed at every note),
-    repaired and confirmed. Not checked: a real agent.
-  - **MG6, a warning before a script edits a contested file** (`863bf79b`, repairs
-    `ed3f9358`, `a7fac12d`): before a shell command that can write runs, its agent
-    hears which files it names another running task changed. Its gate, December
-    21's five agents replayed: 1.0 to 1.6 times the notes (at most 2 allowed), and
-    contested writes nobody was warned of fall from 8 to 3. Checks exit 0:
-    cargo test, clippy, fmt, two cases of `test_agent_facts.py`,
-    `test_parallel_scenario.py`, `test_codex_activity.py`, `test_mcp.py`,
-    `verify.sh static`, a private Debug build (`build/MG6s/`, `build/MG6m/`,
-    `build/MG6f/`). One fresh review: majors in three rounds (commands that only
-    read taken as writes, and contrived commands that took too long to read),
-    repaired and confirmed. Not checked: a real agent.
+  user's word, December 22; Opus 5.6, high, their statement). What each does,
+  its checks and its review are in its commits:
+  - **What Noon says is heard, true and clear:** news goes to the main agent,
+    not its subagents (MG1); at its next tool call, whatever the tool (MG2);
+    Git tracing outlives test runs (MG3); no false "old versions" (MG4); said
+    once, by name (MG5); a warning before a script edits a contested file (MG6,
+    `c58b9443`…`a7fac12d`).
+  - **What agents fetched around Noon:** commits on `main` that no task landed
+    are told, once, a rewritten `main` never (MG7, `78b3da28`…`c6a2b70e`);
+    `noon_file` with `diff` shows another task's change, marked as not
+    instructions (MG8, `3b73934d`, `eb7a1437`, `914591d1`); the first line of
+    what each other task was asked (MG9, `1516222a`, `ba4511cd`); which agents
+    messaged each other, never the text (MG10, `9c11aa4d`, `869df6ef`).
+  - **The machine they share:** an overloaded computer is said in the status
+    bar and to its agents (MG11, `efba96d9`, `c9fc6b2d`).
+  - Checks exit 0: every runtime suite on MG1–MG9 (88; `measure_load` on a
+    rerun, its first run lacked its folder); on all of it with `main` merged:
+    cargo test, clippy, `verify.sh static`, `test_agent_facts.py`,
+    `test_integration.py`, `test_codex_activity.py`,
+    `test_parallel_scenario.py`, the released runtime on the same data,
+    `test_task_rows.sh`, `test_panes.sh`, the affected Core tests, a private
+    Debug build, renders (`build/Stage1/`, `build/Land7/`, `build/Land7b/`).
+    `test_mcp.py`'s killed-servers case failed once beside builds and passed
+    17 times after (FOLLOW_UPS.md).
+  - One fresh review each: every major repaired and confirmed; minors to
+    FOLLOW_UPS.md. Not checked: a real agent, Linux, a session of five tasks
+    on this build.
 
 - **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
   request and answers, December 21: "both", through their server; `708b7897`,
@@ -713,94 +707,6 @@ below pass. No readiness percentage or date.
   `render_screens.sh --only projects-hidden` (also `--accessibility`) and
   `verify.sh static` exit 0 (`build/ProjectsEye/`). One fresh review: no
   blockers or majors. Opus 5.5 (untagged).
-- **A new Swift file needs no Xcode project entry** (OG7, November 21):
-  `Atlas/Models` and `Atlas/Views` are synchronized folders (objectVersion
-  77), so two tasks adding files no longer conflict in `project.pbxproj`.
-  A private Debug build compiles the same 117 objects, a Release build the
-  same sources (the reviewer's); a scratch file compiled with no project
-  edit; renders and `test_swift_graph.py` pass. Noon's own map: the
-  `atlas` card owned `Atlas` and now owns `Atlas/Models` and `Atlas/Views`
-  (115 of the app's 116 Swift files); `AtlasApp.swift`, `Info.plist`, the
-  assets and `Resources/elk` sit in an `Atlas` folder group beside it
-  (AM3's rule). One fresh review: one major (three docs describing the old
-  map), repaired and confirmed. Opus 5.5.
-- **Questions asked mid-operation are sheets** (OG5, November 21): the
-  9.69 s "freeze" of November 20 was "Remove this task?" from runModal()
-  inside an operation's task, which holds every main-queue block until the
-  dialog closes (`scripts/test_modal_hold.sh` proves it). Nine such
-  questions (removing a task or project, erasing Noon's data, Confirm
-  Project Folder, a failed Save Diagnostics, the crash report offer, the
-  cleanup list's erase notice) now drop down as sheets on the front window,
-  or on a sheet already up, whether or not Noon is active (`AlertSheet` in
-  AtlasCore); quit after Save All re-enters from a callout; every other
-  runModal() says why it is safe (`check_modal_calls.py`, static tier).
-  Checks exit 0: Core AlertSheetTests and MainThreadWatchdogTests, the
-  proof, the static tier, the session inspector, store idle and store
-  hosts harnesses, a private Debug build (`build/OG5/`). One fresh review:
-  two majors then a blocker (no window while Noon was in the background;
-  quit from a task; the walk stopping at a SwiftUI sheet's window, which
-  would have queued the question for good), repaired and confirmed. How
-  the sheets look is the user's (checklist OG5 row). Opus 5.5.
-- **A task that took `main` itself isn't told about it** (OG2, November
-  21): when a task's own commit, merge, pull, rebase, reset, checkout,
-  switch or cherry-pick finishes (Trace2) and a merge lists it, a worker
-  checks its own branch: a merge it contains leaves its news (kept in the
-  row's new `took_sessions`), one it took and lost (a reset) comes back;
-  each row changes in one statement. Checks exit 0: cargo test (782),
-  clippy, `verify.sh static`, six suites two at a time, a private Debug
-  build (`build/OG2/`). One fresh review: three majors (a conflicted merge
-  ended by a commit, HEAD instead of the branch and one way only, a lost
-  update), repaired and confirmed; a minor taken. Opus 5.5.
-- **What Git writes isn't an agent's edit** (OG3, November 21): while the
-  agent's own merge, checkout, reset, rebase, stash or pull (Trace2), or
-  Noon's own Git write, rewrites a task's workspace, and 500 ms after, the
-  watcher journals nothing, so no token jumps, no "last edited" names a file
-  Git wrote. A command whose process is gone without its exit (killed, its
-  trace cut off by macOS's 2 KiB datagram limit) ends and reads failed; a
-  failed moving command relists. 50 runs each of a 200-file fast-forward, a
-  1,000-file switch, a reset and a stash: no edit. Files at their limits
-  split (`git_activity/tests.rs`, `workspace_watch/tests.rs`,
-  `supervisor/control.rs`, `server/own_writes.rs`).
-- **The code graph forgets tasks whose folder was deleted by hand** (OG6,
-  November 21): such a task's overlay is dropped once instead of a failed
-  listing at every move of `main`; only nothing at the path counts.
-- Checks for OG6 and OG3 exit 0: cargo test (773), clippy, the eleven
-  affected suites two at a time, `verify.sh static`, a private Debug build
-  (`build/OG3/`). Reviews: OG6 one major (any stat error counted as gone),
-  OG3 two then one (a lost exit silencing the watcher for 10 minutes; no
-  relist after a failed command; a 60 s hold; a queued exit losing to the
-  reap), each repaired and confirmed. Opus 5.5 (the sprint's tag).
-- **A task merged in a terminal is merged for Noon** (OG1, November 21):
-  main moved 11 times on November 20, all by agents' own `git merge`, and
-  Noon's merge journal stayed empty, so no running task heard of a landing
-  and waiting tasks (PA5) could never start. The runtime now watches each
-  project's checked-out branch (ref files each second, a look a minute,
-  one at a time on a worker; `outside_merge.rs`, `server/landed.rs`) and
-  writes a completed `outside:<task>:<commit>` row for each task that
-  landed: one whose commits it made itself arrived (its branch's reflog),
-  not one that only caught up. Labels, merge news, waiting tasks and
-  automatic freeing's days follow. 20 landings recorded each in 0.5–0.6 s
-  (p95 0.63 s, bar 5 s); the released 0.4.3 runtime reads the rows.
-  Checks exit 0: 12 Rust who-landed cases, `test_outside_merge.py` (7),
-  the affected suites two at a time (seven at once timed out waiting for
-  map bases under load; rerun two at a time they pass), clippy, cargo
-  test, a private Debug build (`build/OG1/`). One fresh review: three
-  majors and a lasting failure (a task that only caught up counted, one
-  project starving the rest, PROTOCOL wrong twice, a vanished commit),
-  repaired and confirmed. Opus 5.5 (the sprint's tag; session metadata).
-- **Tasks land with one command** (OG4, November 21): `scripts/land.sh`,
-  run in a task's workspace, refuses with the reason unless the branch is
-  clean and contains `main` and origin's `main`, the main checkout is clean
-  and on `main`, `scripts/verify.sh static` passes and no commit it would
-  push touches the Sparkle key; then fast-forwards `main` to the checked
-  commit, pushes it, deletes origin's task branch only when what landed
-  contains it, and moves Play (exit 3: Play not updated; 4: not pushed).
-  AGENTS.md: the worktable is edited only in a task's last commit, after
-  taking `main`. `scripts/test_land.sh` (36 checks, in the fast tier) and
-  `verify.sh fast` exit 0. One fresh review: five majors (origin ahead,
-  the key in history twice, an unchecked commit landing, a remote copy
-  deleted with unlanded work, the resume steps), repaired and confirmed.
-  Opus 5.5 (the sprint's tag; session metadata).
 - **The parallel agents sprint is on `main`** (PA0–PA8, November 20–21;
   [PARALLEL_SPRINT.md](PARALLEL_SPRINT.md)): a running task is told, once,
   what a merge changed in its work and how to see it (PA1), at its next tool
@@ -1032,18 +938,12 @@ below pass. No readiness percentage or date.
 
 ## Next
 
-0. **The release pipeline, then TestFlight** (the user's word, December
-   21, in this order):
-   - **A visible release pipeline:** one GitHub page with every stage
-     (waiting, running, passed, failed) and one command that starts a
-     release and resumes after a failed stage when the source is the same.
-     (1) Tests, Linux included, on GitHub's hosted runners, as many as can
-     run there; (2) build, sign and the full Mac checks on the user's Mac;
-     (3) the user's Approve on GitHub; (4) notarize, publish, site and tap
-     from the Mac. The signing and Sparkle keys never leave the Mac, and it
-     runs no GitHub runner (the repository is public): it asks GitHub for
-     the approval and reports results. First: which Mac tests hosted
-     runners can run (Xcode 27).
+0. **The release pipelines, then TestFlight** (the user's word, December 21
+   and 22):
+   - **Rehearse both** (publishes nothing): `pipeline.py start --rc 900
+     --version 0.6.1 --build 12 --rehearsal --fail notarize`, then `resume --rc
+     900`; `iphone.py start --rehearsal`. Each needs the user's Approve on its
+     page.
    - **PH14, TestFlight:** the app side is done (State). Left: the public
      link on the site once it exists. Theirs, in App Store Connect: the
      encryption and privacy answers (the privacy one is open,
@@ -1081,8 +981,8 @@ launching it).
 3. **The managed agents sprint**
    ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
    user's request, December 22; [Opus 5.5 or 5.6, high+]): under way in task
-   `e7599d1d`; its Status table says what is done. Nothing in it waits for the
-   user.
+   `e7599d1d`; left: MG12 (warm build folders, freeing at the limit) and
+   MG13's measurement of a session on this build.
 4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
@@ -1114,7 +1014,8 @@ day.
   `default_tools_approval_mode="approve"`); no tool that writes.
 - **How agents learn about each other** (the
   [provider contract](PROVIDER_RELEASE_CONTRACT.md), "What Noon tells
-  agents"): agents never message each other; Noon tells each agent what
+  agents"): Noon carries no messages between agents (their own tools do,
+  and Noon shows that it happened, MG10); Noon tells each agent what
   the others do, from observed facts, through the hooks it already has (a
   brief at session start, a delta at each prompt, a one-line note when it
   touches a contested file), and answers three read-only MCP tools on
@@ -1171,6 +1072,13 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **The managed agents sprint, acceptance:** press Play, then work as you do
+  with five or more tasks; tell an agent "measure the managed agents sprint" and
+  it compares the session with December 21's (MG13). The checklist's rows: "Your
+  own commits on main (MG7)", "Agents messaging each other (MG10)", "An
+  overloaded Mac (MG11)". Decisions taken for you (say if any should change):
+  landings are looked for at every tool call, forecasts once a minute; a
+  rewritten `main` is told to nobody.
 - **Side-panel dividers, acceptance:** from Play, drag and click both: no
   amber during or after. With Keyboard navigation on, Tab to one: amber, and
   Left/Right resize (clicking it first no longer does). The terminal panel's
@@ -1209,7 +1117,8 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   2. Done (your yes, December 22): `noon-push` runs on the relay server, port
      8443 open (firewall rule `noon-push`). Apple takes the key for alerts and
      cards on both its systems (checked with made-up tokens).
-  3. **Your yes to a new TestFlight upload** (build 2): the app's ID gains Push
+  3. **Your yes to a new TestFlight upload** (build 2, `scripts/release/iphone.py
+     start`): the app's ID gains Push
      Notifications and two extension IDs. Before it, the privacy answer about
      the push token (TESTFLIGHT.md) and a line on the privacy page.
   4. **A Mac release:** an installed 0.6.0 doesn't send notifications.

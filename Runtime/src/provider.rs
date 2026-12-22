@@ -77,6 +77,8 @@ pub enum Update {
         kind: String,
         value: String,
     },
+    /// MG10: another session's message reached the agent, from this process.
+    Message(u32),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -345,6 +347,7 @@ impl ClaudeObserver {
                             || event.event == "Choice"
                             || event.event == "advice"
                             || event.event == "asked"
+                            || event.event == "Message"
                             || event.event == "Outside";
                         if event.session_id != self.id
                             || !valid_packet(&event)
@@ -354,6 +357,11 @@ impl ClaudeObserver {
                         }
                         if let Some(activity) = activity_for(&event) {
                             updates.push(Update::Activity(activity));
+                        }
+                        if event.event == "Message" {
+                            let from = event.text.as_deref().and_then(|t| t.parse().ok());
+                            updates.extend(from.map(Update::Message));
+                            continue;
                         }
                         // N11: the conversation the task moved to, kept for Resume
                         // once Claude Code has it (`conversation::Followed`).
@@ -723,6 +731,21 @@ fn valid_packet(event: &HookEvent) -> bool {
             .text
             .as_deref()
             .is_some_and(|text| crate::agent_choice::valid_text(&event.tool, text))
+            && event.actor.is_empty()
+            && event.call_id.is_none()
+            && event.file_id.is_none()
+            && !event.successful
+            && event.background == 0
+            && event.commands == 0
+            && event.conversation.is_none()
+            && event.place.is_none()
+            && event.copy.is_none();
+    }
+    if event.event == "Message" {
+        // MG10: the process that sent it, and nothing else of it.
+        let from = event.text.as_deref().map(str::parse::<u32>);
+        return matches!(from, Some(Ok(_)))
+            && event.tool.is_empty()
             && event.actor.is_empty()
             && event.call_id.is_none()
             && event.file_id.is_none()

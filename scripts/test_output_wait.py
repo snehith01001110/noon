@@ -22,6 +22,7 @@ BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas
 
 
 class Runtime:
+    unread = b''  # the start of a reply whose end hasn't come
     def __init__(self, data):
         self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(data)],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -43,11 +44,14 @@ class Runtime:
                 raise TimeoutError(identity)
             ready, _, _ = select.select([self.process.stdout], [], [], remaining)
             if ready:
-                line = self.process.stdout.readline()
-                if not line:
+                # Past Python's buffer: a second reply read with the first would hide from select.
+                data = os.read(self.process.stdout.fileno(), 1 << 16)
+                if not data:
                     raise EOFError
-                message = json.loads(line)
-                self.replies[message['id']] = message
+                *lines, self.unread = (self.unread + data).split(b'\n')
+                for line in lines:
+                    message = json.loads(line)
+                    self.replies[message['id']] = message
         message = self.replies.pop(identity)
         if 'error' in message:
             raise AssertionError(message['error'])

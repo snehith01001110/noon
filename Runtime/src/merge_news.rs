@@ -177,18 +177,25 @@ pub fn updated(
         let conn = Connection::open(database)?;
         conn.busy_timeout(Duration::from_secs(5))?;
         let quoted = format!("\"{}\"", session.id);
-        let rows: Vec<(String, String, bool)> = conn
-            .prepare(
+        // MG7: a move of the branch is news as a merge is.
+        let mut rows: Vec<(&str, String, String, bool)> = Vec::new();
+        for (table, only) in [
+            ("integrations", "state='completed' AND"),
+            ("branch_moves", ""),
+        ] {
+            let mut statement = conn.prepare(&format!(
                 "SELECT request_id, result_commit, instr(coalesce(live_sessions, ''), ?2) > 0
-                 FROM integrations
-                 WHERE project_id=?1 AND state='completed' AND result_commit IS NOT NULL
+                 FROM {table}
+                 WHERE project_id=?1 AND {only} result_commit IS NOT NULL
                    AND (instr(coalesce(live_sessions, ''), ?2) > 0
-                        OR instr(coalesce(took_sessions, ''), ?2) > 0)",
-            )?
-            .query_map(params![session.project_id, quoted], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+                        OR instr(coalesce(took_sessions, ''), ?2) > 0)"
+            ))?;
+            for row in statement.query_map(params![session.project_id, quoted], |r| {
+                Ok((table, r.get(0)?, r.get(1)?, r.get(2)?))
+            })? {
+                rows.push(row?);
+            }
+        }
         // One commit for every row, and the one said to be read below.
         let branch = reader.text(&[
             "rev-parse",
@@ -196,7 +203,7 @@ pub fn updated(
             &format!("refs/heads/{}^{{commit}}", session.branch),
         ])?;
         let branch = branch.trim();
-        for (request, commit, live) in rows {
+        for (table, request, commit, live) in rows {
             // `merge-base --is-ancestor`: 0 contained, 1 not; anything else (a
             // deadline, an unknown commit) leaves the row as it is (OG2 review).
             let contained = match reader.run_with(
@@ -216,15 +223,15 @@ pub fn updated(
             };
             conn.execute(
                 &format!(
-                    "UPDATE integrations SET
+                    "UPDATE {table} SET
                        {from}=(SELECT json_group_array(value)
-                               FROM json_each(coalesce(integrations.{from}, '[]')) WHERE value<>?2),
+                               FROM json_each(coalesce({table}.{from}, '[]')) WHERE value<>?2),
                        {to}=(SELECT json_group_array(value) FROM (
-                               SELECT value FROM json_each(coalesce(integrations.{to}, '[]')) WHERE value<>?2
+                               SELECT value FROM json_each(coalesce({table}.{to}, '[]')) WHERE value<>?2
                                UNION ALL SELECT ?2))
-                     WHERE request_id=?1"
+                     WHERE request_id=?1 AND project_id=?3"
                 ),
-                params![request, session.id],
+                params![request, session.id, session.project_id],
             )?;
         }
         // MG2 review: until this says so, the hooks hold the news of a branch that has

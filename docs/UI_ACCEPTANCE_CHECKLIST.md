@@ -546,6 +546,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   folder: within a few seconds its row reads "Merged into main", the other
   task's terminal shows "“…” was merged into main. It changed …" at its next
   step, once, and a task set to start after it starts.
+- [ ] **Your own commits on main (MG7, pending):** with a task running, commit
+  something yourself in the project's folder (or pull): at its next step the
+  task's terminal shows "main gained 1 commit", once, naming the files of its
+  own that changed.
 - [ ] **Running now in New Task (PA4, pending):** with tasks running in a
   project, open New Task and choose it: under Project, "Running now" lists up
   to three (name, agent, files changed, where it works; "and N more running");
@@ -797,6 +801,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Clear (the ⊗) empties the list; Collapse all folds every file.
   - On an SSH host the search runs there; with an older host helper the tab
     says Search needs a newer Noon there.
+- [ ] **An overloaded Mac (MG11):** with a task running and several builds at once
+  (load over twice the cores for a minute), the status bar's right end says "Load … on
+  … cores", and it goes a while after the builds end.
 - [ ] **The terminal panel (T1):** visual and hands-on check pending.
   - The status bar along the window's bottom says Terminal; clicking it (or
     View → Terminal, ⌃`) shows the panel under the map and files, and again
@@ -1404,12 +1411,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Resume the task: the cleared conversation continues (not the one before
   `/clear`), and its next read moves the token. The same in a Codex task
   with `/clear`.
+- [ ] **Agents messaging each other (MG10):** ask one Claude Code task to message
+  another by its name: the first row reads "Messaged “…”", the other "“…” messaged
+  it", for ten minutes; pointing at a row says how many times. The text shows nowhere
+  in Noon but the terminals.
 - [ ] **What agents are told and can ask (AC2–AC4):** two tasks change
   one file in Play: in the second agent's terminal, Noon's brief at its
   start and a note when it reads the file the first changed ("Noon: “<its name>” (Codex)
   … modified <the file> just now"); asked "which other tasks work here?", an
   agent calls `noon_status` with no permission dialog and names the other
-  task. Noon → Settings… → General → "Let agents see other tasks" off: a new
+  task (a renamed one also by what you asked it, MG9); asked what the other task
+  changed in the file, it calls `noon_file` with `diff` and shows it, uncommitted
+  edits included (MG8). Noon → Settings… → General → "Let agents see other tasks" off: a new
   task has no noon tools and still gets the notes. The agent's card and the
   task's Coordination popover list "Recently, Noon and the agent" (the
   newest five: "Told the agent: …", "Asked Noon about session.rs"), and the

@@ -120,7 +120,7 @@ fn decoration(c: char) -> bool {
 /// Mongolian vowel separator, the Hangul fillers, the combining grapheme joiner,
 /// the Khmer inherent vowels, the interlinear and musical marks, the braille
 /// blank, the byte-order mark). `shown` takes out what leaves no gap.
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

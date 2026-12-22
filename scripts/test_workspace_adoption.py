@@ -20,6 +20,10 @@ import test_workspace_inspection as inspection
 import test_workspace_ownership as ownership
 import test_inspection_shutdown as shutdown
 
+# The look at each project's branch 10 s after the runtime starts (OG1) runs Git
+# too: kept out, or a slow machine finds it in hold_git beside the held command.
+os.environ.setdefault('ATLAS_TEST_LANDED_START_MS', '600000')
+
 
 class WorkspaceAdoptionTests(unittest.TestCase):
     setUp = runtime.RuntimeTests.setUp
@@ -431,6 +435,7 @@ class WorkspaceAdoptionTests(unittest.TestCase):
         if not any(r['id']=='held-reconcile' for r in self.pending):
             reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'held-reconcile');self.pending.append(reply)
 
+    @runtime.left_to_the_mac("seven timed steps inside Git's own 5 s limit")
     def test_held_adoption_reserves_only_target_and_keeps_live_input_stop_responsive(self):
         ended=self.ended();self.unbind(ended)
         live,_=self.launch('while IFS= read -r line; do printf "RECOVERY_REPLY=%s\\n" "$line"; done');live=self.wait_state(live['id'],{'running'})

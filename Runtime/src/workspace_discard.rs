@@ -302,7 +302,7 @@ fn confirmed(expected: &str, loss: &Loss) -> bool {
                 .is_some_and(|(now, asked)| now <= asked))
         && (!loss.folder
             || part(expected, 2) == "?"
-            || part(expected, 2) == part(&loss.state, 2) && part(expected, 2) != "")
+            || part(expected, 2) == part(&loss.state, 2) && !part(expected, 2).is_empty())
 }
 
 /// Everything that can refuse, before anything changes. `expected` is the state
