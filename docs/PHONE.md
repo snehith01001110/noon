@@ -280,8 +280,8 @@ time it shows it, and says when System Settings must allow it first.
 **Before the Mac goes away**, Noon tells each connected phone why: `bye`
 with `sleep` when macOS announces sleep, `quit` when Noon closes (the
 connection then closes once the line is written, or after 2 s). The gateway
-waits 150 ms for the app's sockets to end, then up to 1 s for phones to
-read what they carried (above), so a `bye` queued behind a busy terminal's
+waits up to 1 s for the app's sockets to end and the phones to read what
+they carried (above), so a `bye` queued behind a busy terminal's
 output on a slow link can be lost; the phone then says the Mac isn't
 answering. When the Mac wakes with a phone's link still up (a short sleep),
 it sends `back`, and the phone forgets the `bye`.
