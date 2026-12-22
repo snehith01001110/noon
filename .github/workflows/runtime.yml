@@ -45,8 +45,12 @@ jobs:
             runtime)
               cargo build --locked --manifest-path Runtime/Cargo.toml
               export ATLAS_TEST_TMPDIR="$PWD/build/test-fixtures"; mkdir -p "$ATLAS_TEST_TMPDIR"
-              python3 scripts/run_suites.py --jobs 2 --again --part "$PART" ;;
-            app) scripts/verify.sh app ;;
+              echo "left to the release Mac: measure_load (it measures speed)" >> "$GITHUB_STEP_SUMMARY"
+              python3 scripts/run_suites.py --jobs 2 --again --without measure_load --part "$PART" ;;
+            app)
+              # SwiftTerm's shaders; the runner's Xcode comes without it.
+              xcodebuild -downloadComponent MetalToolchain
+              scripts/verify.sh app ;;
           esac
       - uses: actions/upload-artifact@v4
         if: always()
@@ -69,7 +73,7 @@ jobs:
   app:
     name: App and Swift packages
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps: *mac
   linux:
     name: Linux

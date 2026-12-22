@@ -9,7 +9,7 @@ load and runs by itself after the others, as it always did. A long unittest
 suite can be split into shards, and its latency tests taken out to run alone
 (read_suites).
 
-Usage: scripts/run_suites.py [--jobs N] [--logs DIR] [--only NAME,...] [--part I/N] [--again] [FILE]
+Usage: scripts/run_suites.py [--jobs N] [--logs DIR] [--only NAME,...] [--part I/N] [--again] [--without NAME,...] [FILE]
 
 Each suite's output goes to DIR/<name>.log (default build/suites/); a failed
 suite's log is printed whole. Every suite runs even after a failure; the exit
@@ -164,6 +164,7 @@ def main():
     parser.add_argument('--jobs', type=int, default=int(os.environ.get('ATLAS_SUITE_JOBS') or default_jobs()))
     parser.add_argument('--logs', default=str(ROOT / 'build' / 'suites'))
     parser.add_argument('--only', help='comma-separated suite names')
+    parser.add_argument('--without', help='comma-separated suite names left out')
     parser.add_argument('--part', help='I/N: one of N parts that together run every suite once')
     parser.add_argument('--again', action='store_true', help='run each failed suite once more, by itself')
     parser.add_argument('--times', default=str(TIMES), help='durations kept between runs')
@@ -176,6 +177,11 @@ def main():
         if unknown:
             parser.error(f'no suite named {", ".join(sorted(unknown))}')
         suites = [s for s in suites if s['name'] in wanted]
+    if args.without:
+        left_out = set(args.without.split(','))
+        if left_out - {s['name'] for s in suites}:
+            parser.error(f'no suite named {", ".join(sorted(left_out - {s["name"] for s in suites}))}')
+        suites = [s for s in suites if s['name'] not in left_out]
     if args.part:
         suites = part_of(suites, args.part)
     logs = Path(args.logs)

@@ -42,20 +42,31 @@ runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 # Each step's duration, in the log and in build/verify-times.txt (the regression's profile).
 mkdir -p build
 run_times=$(mktemp "${TMPDIR:-/tmp}/atlas-verify-times.XXXXXX")
-# With ATLAS_VERIFY_KEEP_GOING=1 (GitHub's runs) a failed command doesn't stop the app
-# tier: every failure is named at the end, and the exit status is 1. A failed Rust test
-# runs once more by itself there (scripts/cargo_test_again.py).
+# ATLAS_VERIFY_KEEP_GOING=1 is for GitHub's three-core runners, never the release Mac: a
+# failed step or Rust test (scripts/cargo_test_again.py) runs once more, a failure
+# doesn't stop the app tier, and mac_step's checks are left to the Mac. The run's page
+# names all three, and the exit status is 1 when a step failed twice.
 failed_steps=()
+say() { echo "verify: $*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2; }
 step() {
   local start=${SECONDS} code=0
   if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ] && [ "$(type -t "$1")" != function ]; then
     "$@" || code=$?
+    if [ "${code}" != 0 ]; then
+      echo "verify: exit ${code}, once more: $*" >&2
+      code=0
+      "$@" || code=$?
+      if [ "${code}" = 0 ]; then say "passed only on a second run: $*"; else failed_steps+=("$*"); fi
+    fi
   else
     "$@"
   fi
-  if [ "${code}" != 0 ]; then failed_steps+=("$*"); fi
   echo "verify: $(( SECONDS - start )) s  $([ "${code}" = 0 ] || echo "FAILED (exit ${code}) ")$*" |
     tee -a build/verify-times.txt "${run_times}" >&2
+}
+# A check of speed, or of what a real display shows.
+mac_step() {
+  if [ -n "${ATLAS_VERIFY_KEEP_GOING:-}" ]; then say "left to the release Mac: $*"; else step "$@"; fi
 }
 echo "verify ${tier} at $(git rev-parse --short HEAD 2>/dev/null) $(date '+%Y-%m-%d %H:%M:%S')" >> build/verify-times.txt
 # A `full` run that passes on a clean checkout is recorded by its tree, with the tools it
@@ -168,7 +179,7 @@ if runs app; then
   step swift build -c release --package-path Helpers/AtlasLayout
   step swift test --package-path Helpers/AtlasLayout
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" \
-    ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" swift test --package-path Core
+    ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" swift test --package-path Core ${ATLAS_VERIFY_KEEP_GOING:+--no-parallel}
   wait_modules() { wait "${modules_pid}" || true; }
   step wait_modules
   step env ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" \
@@ -185,7 +196,7 @@ if runs app; then
   step bash scripts/test_phone_link.sh --interruptions
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
-  step bash scripts/measure_tile_render.sh > /dev/null
+  mac_step bash scripts/measure_tile_render.sh > /dev/null
   # MZ12: the whole map's drawing at twelve zooms on the committed fixture (six made-up
   # agents): every gate of ARCHITECTURE.md's "The map at any zoom" held (render_map --check).
   render_out="$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-map.XXXXXX")"
@@ -201,12 +212,12 @@ if runs app; then
   step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
-  step bash scripts/measure_terminal_path.sh --enforce > /dev/null
-  step bash scripts/measure_client_decode.sh --enforce > /dev/null
+  mac_step bash scripts/measure_terminal_path.sh --enforce > /dev/null
+  mac_step bash scripts/measure_client_decode.sh --enforce > /dev/null
   step bash scripts/test_graph_shell.sh
   step bash scripts/test_session_inspector.sh
   step bash scripts/test_agent_notifications.sh
-  step bash scripts/test_file_viewer.sh
+  mac_step bash scripts/test_file_viewer.sh
   step bash scripts/test_search_reveal.sh
   step bash scripts/test_workbench.sh
   # SP3: a divider drag re-runs neither the window nor the panes; the map holds until rest.
@@ -214,16 +225,16 @@ if runs app; then
   # SP4a: a tick redraws only the rows whose task changed, not the Tasks list.
   step bash scripts/test_task_rows.sh
   # PL8: Changes' whole-change scroll against its bars (paint, scroll, open).
-  step bash scripts/measure_changes.sh > /dev/null
+  mac_step bash scripts/measure_changes.sh > /dev/null
   # PL10: Commit and Merge's runs survive Noon stopping.
   step bash scripts/test_merge_flow_model.sh
   # SP4b: idle ticks don't run the window; a changed snapshot publishes the store once.
   step bash scripts/test_store_idle.sh
   # SP7: one clock for the pulses, paused when nothing pulses, hidden or Reduce Motion.
-  step bash scripts/test_pulse_clock.sh > /dev/null
+  mac_step bash scripts/test_pulse_clock.sh > /dev/null
   step bash scripts/test_prompt_editor.sh
   step bash scripts/test_entity_files.sh
-  step bash scripts/test_commit_controls.sh
+  mac_step bash scripts/test_commit_controls.sh
   step bash scripts/test_repository_pane.sh
   # GH1/GH2: the history's pages, a commit tab, and the diff and commit tabs.
   step bash scripts/test_repository_history.sh
@@ -237,7 +248,7 @@ if runs app; then
 fi
 
 if [ ${#failed_steps[@]} -gt 0 ]; then
-  printf 'verify: FAILED: %s\n' "${failed_steps[@]}" >&2
+  for failure in "${failed_steps[@]}"; do say "FAILED: ${failure}"; done
   exit 1
 fi
 

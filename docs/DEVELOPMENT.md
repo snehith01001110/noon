@@ -231,7 +231,8 @@ merging; GitHub's `xcode-27` runners have both, and the Release checks workflow
 tier there, Linux included, side by side. Those runners have three cores, so it
 runs two suites at a time and a failed suite or Rust test once
 more by itself (`run_suites.py --again`, `cargo_test_again.py`), naming it on the
-run's page. Alone, each tier builds the
+run's page. Checks of speed and of what a display shows (`mac_step` in `verify.sh`,
+`measure_load`) are left to the release Mac. Alone, each tier builds the
 debug runtime first. During development, run the suites the change
 affects:
 
