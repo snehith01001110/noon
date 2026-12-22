@@ -833,6 +833,12 @@ launching it).
    the user's: the hands-on, Noon's own relay as the default (0.6.0 ships
    n0's public relays, the user's choice for now), PH14 (TestFlight, App
    Store) only at their word.
+   Then **the phone reliability sprint**
+   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
+   the user's request, December 21): the review of the iPhone app (21
+   findings, the main ones reproduced; `build/PhoneReview/`) and the plan.
+   Nothing built. PH16 starts once PH15 (the terminal's size, another task)
+   and `phone/testflight` are on `main`.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -930,6 +936,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
   slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
+- **The phone reliability sprint, the plan's go-ahead**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): whether to
+  start, and before PH23 the default relay for everyone (recommended: Noon's
+  own, with n0's as the spare). Recommended: Stage 1 before outside testers.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,
