@@ -13,7 +13,6 @@ asked):
 The 10 x 5,000 store's timing is Rust's
 (`agents::tests::bench_noon_status_on_ten_tasks_of_five_thousand_files`)."""
 import base64
-import hashlib
 import json
 import os
 import signal
@@ -50,15 +49,15 @@ class McpTests(facts.AgentFactsTests):
                                    'params': {'name': name, 'arguments': arguments}})
         return reply['result']
 
-    def data_digest(self):
+    def data_files(self):
         """Every file of the data folder but the runtime's own changing ones."""
-        digest = hashlib.sha256()
+        files = []
         for path in sorted(self.directory.rglob('*')):
             # branches-seen-v1.json: OG1's memory of each branch, written by the runtime.
             if (path.is_file() and not path.name.startswith('atlas.sqlite3') and 'runtime.log' not in path.name
                     and 'branches-seen-v1.json' not in path.name):
-                digest.update(str(path.relative_to(self.directory)).encode())
-        return digest.hexdigest()
+                files.append(str(path.relative_to(self.directory)))
+        return files
 
     def test_the_protocol_and_each_tool_over_stdio(self):
         a, b, c = self.three_tasks()
@@ -123,7 +122,7 @@ class McpTests(facts.AgentFactsTests):
 
     def test_killed_servers_leave_no_process_and_no_file(self):
         a, b, c = self.three_tasks()
-        before = self.data_digest()
+        before = self.data_files()
         pids = []
         for n in range(50):
             process = self.server(a)
@@ -140,7 +139,7 @@ class McpTests(facts.AgentFactsTests):
         listed = subprocess.run(['/bin/ps', '-A', '-o', 'pid=,command='], capture_output=True, text=True).stdout
         left = [line for line in listed.splitlines() if ' mcp --data-dir ' in line and str(self.directory) in line]
         self.assertEqual(left, [])
-        self.assertEqual(self.data_digest(), before, 'a file appeared in the data folder')
+        self.assertEqual(self.data_files(), before, 'a file appeared in the data folder')
 
 
 if __name__ == '__main__':

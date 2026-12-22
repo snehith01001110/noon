@@ -26,6 +26,9 @@ jobs:
         run: |
           rustup toolchain install "$RUST" --profile minimal -c clippy -c rustfmt -t aarch64-apple-ios,aarch64-apple-ios-sim
           rustup default "$RUST"
+          # GitHub's image makes bash the login shell; a Mac's is zsh, which the
+          # login-environment tests write their profiles for.
+          sudo chsh -s /bin/zsh "$USER"
           /usr/bin/git --version; git --version; python3 --version; rustc --version; xcodebuild -version; sw_vers; sysctl -n hw.ncpu hw.memsize
       - name: Fetch the locked crates
         run: |
