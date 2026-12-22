@@ -33,6 +33,27 @@ below pass. No readiness percentage or date.
 
 ## State (December 21, 2026)
 
+- **A pull request merged on GitHub shows by itself** (the user's report and
+  word, December 21: a merged task still listed changes and offered Merge…;
+  `a9f97716`, repairs `fbcb3939`): while a pushed task isn't in its project's
+  upstream, the runtime fetches that one remote-tracking branch after an
+  agent's turn ends and every five minutes (longer after failures), never
+  prompting, giving way to the user's own operation; `git config
+  noon.autoFetch false` turns it off. Changes drops Merge… for work already
+  there. This replaces OG8's "no fetch".
+  - Checks exit 0: `test_upstream_fetch.py` (8, new, in the runtime tier),
+    `test_repository.py`, `test_branch_push.py`, `test_outside_merge.py`,
+    `test_git_activity.py`, `test_workspace_commit.py`,
+    `test_inspection_shutdown.py`, cargo test, clippy, fmt, Core
+    ProtocolTests, `test_task_rows.sh`, `verify.sh static`, a private Debug
+    build (`build/UpstreamFetch/`). `git_ops`'
+    `stopping_escalates_from_interrupt_to_terminate_to_kill` failed in three
+    full runs on a loaded Mac and passes otherwise.
+  - One fresh review: two majors (a branch deleted right after its merge was
+    missed; a fetch a minute, without end after a squash), repaired and
+    confirmed; its minors taken. Not checked: a real GitHub remote, an SSH
+    key that asks for approval. Opus 5.6 (untagged).
+
 - **A task open on the Mac and the iPhone fits both screens: PH15 passed**
   (the user's report, December 21; `8f0d1313`, repairs `bc025366`): the Mac's
   terminal looked cut off while the phone had the task open. Now the device
@@ -1036,12 +1057,13 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   host catch up when shown; no typing prediction; no second SSH
   connection; a hosted test server optional and yours to make).
 
-- **Merged on GitHub (OG8), acceptance:** from Play, with a task whose
-  pull request was merged on GitHub and the project's `main` not pulled
-  (Fetch in the Repository pane first): its row reads "In origin/main",
-  its tooltip says how far `main` is behind; Changes offers Pull main…;
-  after the pull the row reads "Merged into main". The label "In
-  origin/main" is yours to change.
+- **Merged on GitHub, acceptance:** from Play, have a task's agent push, open
+  and merge a pull request and press nothing: its row reads "In origin/main"
+  soon after its turn ends, Changes offers Pull main… and no Merge…, and
+  after the pull it reads "Merged into main". Decisions taken for you (say if
+  any should change): on by default with no switch in Settings (only `git
+  config noon.autoFetch false`; an SSH key that asks for approval at each use
+  would ask); Noon never pulls by itself; the label "In origin/main".
 
 - **No menu bar icon, acceptance:** from Play, no Noon icon in the menu
   bar; close the window and click the Dock icon (it comes back), minimize
@@ -1436,8 +1458,11 @@ In the order that unblocks the most:
   reserved" in About and in Help's Terms (0.6.0 says Apache-2.0). Commits
   before `42c0d20e` carry the old LICENSE file.
 - **Merged on GitHub (OG8, November 23):** read from the remote-tracking
-  ref as last fetched (Noon never fetches for it), so a merge on GitHub
-  shows after a Fetch or Pull, yours or the Repository pane's; only a
+  ref, which Noon fetches while a pushed task waits (at most five minutes
+  apart, longer after failures). Missed until your own Fetch: a remote branch
+  deleted right after its merge, when Noon didn't see the push (Git before
+  2.54, your own Trace2 target, a runtime restarted in between). With a
+  custom merge driver a squash-merged task is fetched for until archived. Only a
   merge commit or fast-forward is recognised, not a squash or rebase on
   GitHub (its commits are new); only the upstream of the branch the
   project's folder has checked out; a task's own work is read from its
