@@ -243,7 +243,8 @@ public final class NoonClient {
         let leaving = closeTerminalOnMac()
         setActive(false)
         if let leaving { try? await Task.sleep(for: .milliseconds(300)); leaving.close() }
-        return true
+        // Back on screen during that moment: it's on a new link already.
+        return !active
     }
 
     /// PH19: a phone put away gives the terminal's size back at once; the Mac keeps a lost

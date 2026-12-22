@@ -398,8 +398,8 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     /// The Mac's own size, while it shows the task (nil: it doesn't).
     var macGrid: TerminalGrid?
     var onSize: (String) -> Void = { _ in }
-    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
-        sizes.phoneUses(sessionID, connection: connection, grid: grid, take: take, macShows: macGrid != nil)
+    func phoneUsesSize(_ sessionID: String, phoneID: String, connection: Int, grid: TerminalGrid, take: Bool) {
+        sizes.phoneUses(sessionID, connection: connection, phone: phoneID, grid: grid, take: take, macShows: macGrid != nil)
         onSize(sessionID)
     }
     func phoneLeavesSize(_ sessionID: String, connection: Int, lost: Bool) { sizes.phoneLeft(sessionID, connection: connection); onSize(sessionID) }

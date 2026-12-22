@@ -32,14 +32,22 @@ public final class TerminalRegistry {
     /// PH15: a phone opened the task's terminal, typed in it or changed size: the PTY takes
     /// its size, and the view here draws that grid until this Mac is used again. `take`
     /// false: it only came back, and watches when this Mac shows the task.
-    public func phoneUses(sessionID: String, connection: Int, name: String, grid: TerminalGrid, take: Bool = true) {
+    public func phoneUses(sessionID: String, connection: Int, phone: String, name: String, grid: TerminalGrid, take: Bool = true) {
         phoneNames[connection] = name
-        changeSize(sessionID) { $0.phoneUses(sessionID, connection: connection, grid: grid, take: take, macShows: shows(sessionID)) }
+        changeSize(sessionID) { $0.phoneUses(sessionID, connection: connection, phone: phone, grid: grid, take: take, macShows: shows(sessionID)) }
     }
 
     /// PH15: a phone left the task's terminal; once none has it open, its view here sends
-    /// its own size again.
-    public func phoneLeft(sessionID: String, connection: Int) {
+    /// its own size again. PH19: `after`, for one whose link dropped and is likely back in
+    /// moments, on a connection that takes this one's place.
+    public func phoneLeft(sessionID: String, connection: Int, after: Duration? = nil) {
+        if let after {
+            Task { [weak self] in
+                try? await Task.sleep(for: after)
+                self?.phoneLeft(sessionID: sessionID, connection: connection)
+            }
+            return
+        }
         changeSize(sessionID) { $0.phoneLeft(sessionID, connection: connection) }
         if !sizes.isOpen(connection: connection) { phoneNames[connection] = nil }
     }

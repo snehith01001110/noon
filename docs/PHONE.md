@@ -343,29 +343,38 @@ answer is the delay the user feels. So the Mac sends no more than the phone keep
 up with (`PhoneOutput.swift` has the rules, `PhoneRelay` runs them):
 
 - **The phone confirms what it drew** (`got`). The Mac keeps what isn't confirmed,
-  wherever it waits, to under half a second's worth: 16 KiB to 512 KiB,
-  growing while a full window is confirmed within 0.2 s and shrinking past
-  0.45 s. The phone reads no more than 256 KiB ahead of what it draws.
-- **Far behind, it goes to the newest output:** past 20 s; past 3 s once something
+  wherever it waits, to what the way there and back holds and under half a second
+  more: 16 KiB to 512 KiB, growing while a full window waits under 0.1 s and
+  shrinking past 0.3 s. The way's own time isn't waiting: a satellite's 0.6 s, or
+  another continent's, is measured with a small message sent alone, again every
+  10 s of steady output. The phone reads no more than 256 KiB ahead of what it draws.
+- **Far behind, it goes to the newest output:** past 20 s (a slow computer's own
+  time isn't counted); past 3 s once something
   is typed; and at once at each key where the output is known to outrun the
   phone. The rest is left out: the phone's own scrollback has a gap there, the
   Mac's and the task's history don't. The modes the missing part set (the
-  alternate screen, the mouse) are kept, and the agent is asked to draw its screen
-  again, at most every 30 s. Colours and characters start plain.
+  alternate screen, the mouse) are kept, each as it was last. Colours and
+  characters start plain. The agent is asked to draw its screen again (a row less,
+  and back) while the terminal has the phone's size: once the phone keeps up, or
+  after 3 s, at most every 30 s. What it prints for that may be skipped too; it
+  isn't asked again for that.
 - **Back after a lost link,** the phone asks for what came after its screen's end
   (`open`'s `seq` and `plus`), and nothing is cleared. The runtime keeps a task's
-  newest 1 MiB; past that the phone gets what's left, on a clean screen.
+  newest 1 MiB; past that the phone gets what's left, on a clean screen, and
+  the agent is asked to draw again.
 - **Lost isn't left:** a phone whose link dropped keeps its size for 30 s, so the
-  agent doesn't redraw twice for a tunnel. Leaving the app says `close` first, and
-  the Mac has its size back at once.
+  agent doesn't redraw twice for a tunnel; back on a new connection, that one takes
+  the old one's place. Leaving the app says `close` first, and the Mac has its size
+  back at once. A phone from before PH19 says nothing, so it counts as gone.
 - **A phone from before PH19** is only held to what its connection takes: up to
   about a megabyte waits before a key's answer.
 
 Measured at 1 Mbit/s with 100 ms there and back, through a relay
 (`PhoneSlowNetworkTests`): with an agent printing 2 MB a second, sixteen times what
-the network takes, a key shows after 0.4–0.65 s (the first after 1.4 s), on one
-connection, the gateway and the phone at a steady memory; with 60 KB a second,
-nothing is skipped and a key shows after 0.13–0.43 s.
+the network takes, as plain lines or as frames drawn one by one, a key shows after
+0.3–0.85 s, half of them within 0.55 s (the first after 1.6 s), on one connection, the gateway and the phone at a steady memory; with 60 KB a second,
+nothing is skipped and a key shows after 0.13–0.43 s. A task's 1 MB history comes whole with 0.6 s there and back
+(`PhoneDelayTests`, a network within the test).
 
 ## The terminal's size
 

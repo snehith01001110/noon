@@ -5,7 +5,8 @@ import XCTest
 
 /// A terminal as the runtime keeps one: pages of at most 256 KiB, the newest 1 MiB kept.
 /// It prints numbered lines of 64 bytes without end, `rate` bytes a second, and what's
-/// typed at once; with `redraws`, again after every 4 KiB, as an agent draws its prompt.
+/// typed at once; with `redraws`, again after every 4 KiB, as an agent draws its prompt; with
+/// `frames`, each line as an agent draws one (a synchronized update, the cursor hidden).
 final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
     private let lock = NSLock()
     private let rate: Double
@@ -14,10 +15,11 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
     private var kept = 0, seq: Int64 = 0, dropped: Int64 = 0, lines = 0, printed = 0.0
     private(set) var resizes: [(Int, Int)] = []
 
-    private let redraws: Bool
+    private let redraws: Bool, frames: Bool
     private var typed = Data()
 
-    init(rate: Double, redraws: Bool = false) { self.rate = rate; self.redraws = redraws }
+    init(rate: Double, redraws: Bool = false, frames: Bool = false) { self.rate = rate; self.redraws = redraws; self.frames = frames }
+    static func frame(_ n: Int) -> String { "\u{1b}[?2026h\u{1b}[?25lline \(n)".padding(toLength: 48, withPad: ".", startingAt: 0) + "\r\n\u{1b}[?25h\u{1b}[?2026l" }
     static func line(_ n: Int) -> String { "line \(n)".padding(toLength: 62, withPad: ".", startingAt: 0) + "\r\n" }
 
     private func add(_ bytes: Data) {
@@ -30,7 +32,7 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         while printed + 4096 <= due {
             // What nobody can read any more isn't made.
             if due - printed > 2_000_000 { lines += 64; printed += 4096; seq += 1; continue }
-            add(Data((0..<64).map { Self.line(lines + $0) }.joined().utf8) + (redraws ? typed : Data()))
+            add(Data((0..<64).map { frames ? Self.frame(lines + $0) : Self.line(lines + $0) }.joined().utf8) + (redraws ? typed : Data()))
             lines += 64; printed += 4096
         }
     }
@@ -166,30 +168,31 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         let flood = FloodLink(rate: 3_000_000)
         let relay = relay(flood)
         say(relay, .open(id: "task-a", cols: 40, rows: 20))
-        await draw(relay, bytesAMillisecond: 100, for: .seconds(3))
+        await draw(relay, bytesAMillisecond: 100, for: .seconds(5))
         XCTAssertTrue(phone.text.contains(String(decoding: PhoneOutput.CatchUp.settle, as: UTF8.self)), "it skipped")
-        XCTAssertLessThan(phone.bytes, 700_000)
-        let last = phone.text.components(separatedBy: "line ").last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
-        XCTAssertGreaterThan(last, 3_000_000 * 3 / 64 / 2, "near the newest line")
-        await eventually { flood.sizes == [20, 19, 20] }
+        XCTAssertLessThan(phone.bytes, 1_100_000)
+        let last = phone.text.components(separatedBy: "line ").dropLast().last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+        XCTAssertGreaterThan(last, 3_000_000 * 5 / 64 * 2 / 3, "near the newest line")
+        XCTAssertEqual(flood.sizes, [20, 19, 20])
         relay.stop()
     }
 
     /// Skipped again right after: the agent is still asked to draw it all once more, when
     /// that's due.
     func testEverySkipIsRedrawnInTheEnd() async {
-        PhoneRelay.farBehind = .milliseconds(300); PhoneRelay.redrawAgain = .seconds(3)
-        defer { PhoneRelay.farBehind = .seconds(20); PhoneRelay.redrawAgain = .seconds(30) }
+        PhoneRelay.farBehind = .milliseconds(300); PhoneRelay.redrawAgain = .seconds(6); PhoneRelay.answered = .zero
+        defer { PhoneRelay.farBehind = .seconds(20); PhoneRelay.redrawAgain = .seconds(30); PhoneRelay.answered = .seconds(3) }
         let link = FloodLink(rate: 0), relay = relay(link)
         say(relay, .open(id: "task-a", cols: 40, rows: 20))
         let settle = String(decoding: PhoneOutput.CatchUp.settle, as: UTF8.self)
         for skips in 1...2 {
             link.burst(400_000)
-            await draw(relay, bytesAMillisecond: 100, for: .seconds(1))
+            await draw(relay, bytesAMillisecond: 100, for: .milliseconds(3500))
             XCTAssertEqual(phone.text.components(separatedBy: settle).count - 1, skips)
+            XCTAssertEqual(link.sizes, [20, 19, 20])
         }
-        XCTAssertEqual(link.sizes, [20, 19, 20])
-        await eventually { link.sizes == [20, 19, 20, 19, 20] }
+        await draw(relay, bytesAMillisecond: 100, for: .seconds(2))
+        XCTAssertEqual(link.sizes, [20, 19, 20, 19, 20])
         relay.stop()
     }
 
@@ -340,6 +343,17 @@ final class FloodLink: PhoneTerminalLink, @unchecked Sendable {
         XCTAssertGreaterThan(echoes.count, Int(seconds * 0.95) - 4)
         // Until the first few keys, it could be one long answer, which comes whole.
         XCTAssertLessThan(echoes.first ?? 9999, 4000)
+        XCTAssertLessThan(echoes.dropFirst(3).max() ?? 9999, 1100)
+    }
+
+    /// The same from an agent drawing frames: what was left out set the same few modes
+    /// thousands of times.
+    func testEndlessFramesOnASlowNetwork() async throws {
+        let lines = try await flood(FloodLink(rate: 2_000_000, redraws: true, frames: true), seconds: 20)
+        let echoes = lines.filter { $0.hasPrefix("echo ") }.compactMap { Int($0.split(separator: " ")[2]) }
+        print("PH19 frames' echoes: \(echoes) \(lines.filter { $0.hasPrefix("total") })")
+        XCTAssertEqual(hub.accepted, 1)
+        XCTAssertGreaterThan(echoes.count, 15)
         XCTAssertLessThan(echoes.dropFirst(3).max() ?? 9999, 1100)
     }
 

@@ -46,7 +46,7 @@ public protocol PhoneTerminalLink: Sendable {
     func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration)
     /// PH15: the phone on `connection` opened the task or uses it, at its own size
     /// (`TerminalSizeBook.phoneUses`). The app then calls `sizeChanged` on every relay.
-    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool)
+    func phoneUsesSize(_ sessionID: String, phoneID: String, connection: Int, grid: TerminalGrid, take: Bool)
     /// The phone left the task. `lost`: its link dropped, so it's likely back in moments
     /// (`PhoneRelay.sizeKept`): giving the size back meanwhile would have the agent redraw
     /// everything twice (PH19).
@@ -72,8 +72,18 @@ public protocol PhoneTerminalLink: Sendable {
     /// when, because something was typed; when the agent was last asked to redraw.
     private var behindSince: [String: ContinuousClock.Instant] = [:]
     private var hurried: [String: (until: ContinuousClock.Instant, limit: Duration)] = [:]
-    private var redrawn: [String: ContinuousClock.Instant] = [:]
-    private var toRedraw: Set<String> = []
+    /// PH19: a terminal whose agent is to draw its screen again after output was skipped.
+    private struct Redraw {
+        /// Since when it's needed; nil while it isn't.
+        var needed: ContinuousClock.Instant?
+        var last: ContinuousClock.Instant?
+        /// The last one was asked while the phone kept up, so what it falls behind with
+        /// next is the agent's answer: skipping in that asks for no other.
+        var answering = false
+    }
+    private var redraws: [String: Redraw] = [:]
+    /// When each terminal last had more than the phone took at once.
+    private var strained: [String: ContinuousClock.Instant] = [:]
     private var greeted = false
     /// What the phone's app can do beyond version 2 (PH16).
     private var features: Set<PhoneFeature> = []
@@ -109,6 +119,12 @@ public protocol PhoneTerminalLink: Sendable {
     static let outruns: Duration = .seconds(1)
     static let atOnce: Duration = .milliseconds(250)
     static var redrawAgain: Duration = .seconds(30)  // shorter in tests
+    /// The agent is asked once the phone has kept up for `calm` (a spinner is no strain),
+    /// or after `redrawWait` of more than it takes.
+    static let calm: Duration = .seconds(1)
+    static let redrawWait: Duration = .seconds(3)
+    /// An agent has begun its answer to a redraw by then.
+    static var answered: Duration = .seconds(3)  // shorter in tests
 
     public init(connectionID: Int, phoneID: String, host: any PhoneRelayHost, send: @escaping @Sendable (Data) -> Void,
                 close: @escaping @Sendable () -> Void, drained: @escaping @Sendable () async -> Void = {}) {
@@ -192,7 +208,8 @@ public protocol PhoneTerminalLink: Sendable {
     public func stop(lost: Bool = false) {
         guard !stopped else { return }
         stopped = true
-        for id in terminals.keys { closeTerminal(id, lost: lost) }
+        // A phone from before PH19 leaves without a word: it's gone, not lost.
+        for id in terminals.keys { closeTerminal(id, lost: lost && features.contains(.flow)) }
         inputTask?.cancel()
         waitingInput = []
     }
@@ -226,7 +243,7 @@ public protocol PhoneTerminalLink: Sendable {
 
     private func use(_ id: String, grid: TerminalGrid, take: Bool = true) {
         grids[id] = grid
-        host?.phoneUsesSize(id, connection: connectionID, grid: grid, take: take)
+        host?.phoneUsesSize(id, phoneID: phoneID, connection: connectionID, grid: grid, take: take)
         sizeChanged(id)
     }
 
@@ -257,18 +274,33 @@ public protocol PhoneTerminalLink: Sendable {
     }
 
     private func leaveSize(_ id: String, lost: Bool = false) {
-        toldSizes[id] = nil; resizes[id] = nil; wanted[id] = nil; toRedraw.remove(id)
+        toldSizes[id] = nil; resizes[id] = nil; wanted[id] = nil
         if grids.removeValue(forKey: id) != nil { host?.phoneLeavesSize(id, connection: connectionID, lost: lost) }
     }
 
-    /// PH19: output was skipped, so what the agent drew may not all be on the phone. A
-    /// row less and back has it draw everything again. Seldom, but in the end always: an
-    /// agent that prints its whole conversation for that would put a slow phone behind again.
+    /// PH19: output was skipped, so what the agent drew may not all be on the phone. An
+    /// agent that prints its whole conversation when asked to draw again would put a slow
+    /// phone behind again, and again: its answer's end is the newest screen, and enough.
+    private func outputSkipped(_ id: String) {
+        var redraw = redraws[id] ?? Redraw()
+        if !redraw.answering { redraw.needed = redraw.needed ?? .now }
+        else if redraw.last.map({ $0.duration(to: .now) > Self.answered }) ?? true { redraw.answering = false }
+        redraws[id] = redraw
+    }
+
+    /// A row less and back has the agent draw everything again. Seldom, but in the end
+    /// always, while the terminal has this phone's size.
     private func redrawIfDue(_ id: String) {
-        guard toRedraw.contains(id), let told = toldSizes[id], told.yours, told.grid.rows > 1, let link = host?.phoneLink(for: id),
-              redrawn[id].map({ $0.duration(to: .now) > Self.redrawAgain }) ?? true else { return }
-        redrawn[id] = .now
-        toRedraw.remove(id)
+        guard var redraw = redraws[id] else { return }
+        let keepsUp = strained[id].map { $0.duration(to: .now) > Self.calm } ?? true
+        if redraw.answering, keepsUp, redraw.last.map({ $0.duration(to: .now) > Self.answered }) ?? true {
+            redraw.answering = false
+            redraws[id] = redraw
+        }
+        guard let needed = redraw.needed, keepsUp || needed.duration(to: .now) > Self.redrawWait,
+              redraw.last.map({ $0.duration(to: .now) > Self.redrawAgain }) ?? true,
+              let told = toldSizes[id], told.yours, told.grid.rows > 1, let link = host?.phoneLink(for: id) else { return }
+        redraws[id] = Redraw(needed: nil, last: .now, answering: keepsUp)
         let previous = resizes[id], grid = told.grid
         resizes[id] = Task { [weak self] in
             await previous?.value
@@ -331,16 +363,20 @@ public protocol PhoneTerminalLink: Sendable {
             // Asked for each time: a computer that came back has a new one.
             let link = host?.phoneLink(for: id)
             var page: PhoneOutputPage
-            var skipped: Data?
+            var skipped: PhoneOutput.CatchUp?
+            // A look's own time isn't the phone's doing: a slow computer cuts nothing.
+            let level = window.hasRoom
             do {
                 guard let link else { throw RuntimeFailure(Self.computerAway) }
                 // The first look answers at once, so the phone knows its terminal is live.
                 page = try await link.output(after: position.seq, wait: active && opened)
+                if level, let since = behindSince[id] { behindSince[id] = since + asked.duration(to: .now) }
                 let tooMuch = behindLimit(id) == Self.atOnce && page.chunks.reduce(0) { $0 + $1.bytes.count } > window.limit / 4
                 if flow, opened, page.truncated || tooMuch || isFarBehind(id) { (page, skipped) = try await catchUp(link, from: position) }
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError), let host else { return }
                 failures += 1
+                behindSince[id] = nil  // nothing to read isn't the phone's doing either
                 if !RuntimeClient.isAwaitingReply(error) { refused += 1 }
                 // One late answer says nothing yet.
                 if refused > 0 || failures > 1 {
@@ -368,19 +404,25 @@ public protocol PhoneTerminalLink: Sendable {
                 send(PhoneMessage.interrupted(id: id, message: nil).encoded())
             }
             // What the phone asked to go on from is gone: from the start of what's left.
-            var fresh = false
+            var fresh = false, startedAgain = false
             if page.truncated, skipped == nil {
                 fresh = !opened && start != nil
+                startedAgain = fresh
                 position = .init(seq: max(position.seq, (page.firstAvailable ?? position.seq + 1) - 1))
             }
-            var pieces = PhoneOutput.pieces(page.chunks, after: position, size: flow ? window.piece : PhoneProtocol.pieceBytes)
-            if let skipped { pieces = [(skipped, page.chunks.last.map { .init(seq: $0.seq) } ?? position)] }
+            var pieces = PhoneOutput.pieces(page.chunks, after: position, first: flow ? window.next : nil,
+                                            size: flow ? window.piece : PhoneProtocol.pieceBytes)
+            if let skipped {
+                pieces = [(skipped.start, position), (skipped.end, page.chunks.last.map { .init(seq: $0.seq) } ?? position)].filter { !$0.0.isEmpty }
+            }
             // Even nothing new is said once: the terminal is live.
             if flow, !opened, pieces.isEmpty { pieces = [(Data(), position)] }
             opened = true
             if behindSince[id] == nil, !pieces.isEmpty { behindSince[id] = .now }
             var broken = false
+            if page.more || skipped != nil { strained[id] = .now }
             for (bytes, end) in pieces {
+                if flow, !window.hasRoom { strained[id] = .now }
                 guard await room(flow) else { return }
                 // It took too long: leave the rest, and go to the newest.
                 if skipped == nil, flow, isFarBehind(id) { broken = true; break }
@@ -391,7 +433,7 @@ public protocol PhoneTerminalLink: Sendable {
             }
             if broken { continue }
             if !page.more { behindSince[id] = nil }
-            if skipped != nil { toRedraw.insert(id) }
+            if startedAgain || skipped?.skipped == true { outputSkipped(id) }
             redrawIfDue(id)
             // Asked again: it may have been resumed during the look.
             if !active && !page.more && host?.phoneTaskIsActive(id) != true {
@@ -419,7 +461,7 @@ public protocol PhoneTerminalLink: Sendable {
 
     /// Reads on to the newest output and keeps its end: a quarter of a second of this
     /// link, at least a screenful.
-    private func catchUp(_ link: any PhoneTerminalLink, from start: PhoneOutputPosition) async throws -> (PhoneOutputPage, Data) {
+    private func catchUp(_ link: any PhoneTerminalLink, from start: PhoneOutputPosition) async throws -> (PhoneOutputPage, PhoneOutput.CatchUp) {
         var position = start
         var skipping = PhoneOutput.CatchUp(keep: max(8 << 10, window.limit / 4))
         // The runtime keeps 1 MiB, a page holds 256 chunks: tiny ones take many pages, and
@@ -436,7 +478,7 @@ public protocol PhoneTerminalLink: Sendable {
             }
             if !page.more || look == 40 {
                 let last = PhoneOutputPage.Chunk(seq: position.seq, bytes: Data())
-                return (PhoneOutputPage(chunks: [last], firstAvailable: page.firstAvailable, truncated: false, more: page.more), skipping.bytes)
+                return (PhoneOutputPage(chunks: [last], firstAvailable: page.firstAvailable, truncated: false, more: page.more), skipping)
             }
         }
         throw CancellationError()

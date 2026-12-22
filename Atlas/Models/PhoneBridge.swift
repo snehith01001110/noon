@@ -326,18 +326,13 @@ extension PhoneBridge: PhoneRelayHost {
 
     func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) { push?.register(phoneID, registration) }
 
-    func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool) {
-        let phone = relays[connection].flatMap { relay in phones.first { $0.id == relay.phoneID } }
-        store?.terminalRegistry.phoneUses(sessionID: sessionID, connection: connection, name: phone?.name ?? "iPhone",
-                                          grid: grid, take: take)
+    func phoneUsesSize(_ sessionID: String, phoneID: String, connection: Int, grid: TerminalGrid, take: Bool) {
+        let phone = phones.first { $0.id == phoneID }
+        store?.terminalRegistry.phoneUses(sessionID: sessionID, connection: connection, phone: phoneID,
+                                          name: phone?.name ?? "iPhone", grid: grid, take: take)
     }
     func phoneLeavesSize(_ sessionID: String, connection: Int, lost: Bool) {
-        guard lost else { store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection); return }
-        // Likely back in moments, on a connection of its own that takes over the size.
-        Task { [weak self] in
-            try? await Task.sleep(for: PhoneRelay.sizeKept)
-            self?.store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection)
-        }
+        store?.terminalRegistry.phoneLeft(sessionID: sessionID, connection: connection, after: lost ? PhoneRelay.sizeKept : nil)
     }
     func phoneSize(_ sessionID: String) -> (grid: TerminalGrid, connection: Int?)? {
         store?.terminalRegistry.phoneSize(sessionID: sessionID)
