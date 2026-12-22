@@ -6,6 +6,7 @@ import VisionKit
 struct PairView: View {
     @Environment(NoonClient.self) private var client
     @State private var scanning = false
+    @State private var showingLicenses = false
     @State private var problem: String?
 
     var body: some View {
@@ -37,6 +38,7 @@ struct PairView: View {
                 if let problem { Text(problem).font(.footnote).foregroundStyle(Theme.waiting).multilineTextAlignment(.center) }
                 Text("Your iPhone reaches the Mac from any network while Noon is open there and the Mac is awake. Nothing else to install.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("Licenses") { showingLicenses = true }.font(.footnote)
             }
         }
         .padding(24)
@@ -47,6 +49,11 @@ struct PairView: View {
                 accept(text)
             }
             .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showingLicenses) {
+            NavigationStack {
+                LicensesView().toolbar { Button("Done") { showingLicenses = false } }
+            }
         }
     }
 

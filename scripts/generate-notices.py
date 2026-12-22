@@ -14,7 +14,9 @@
   COPYRIGHT and provenance are retained in scripts/third-party/musl.
 
 Identical license texts are printed once, listing every component that uses
-them. `--check` exits 1 when the committed file is out of date.
+them. The iPhone app's own list (its noon-link for iOS, and SwiftTerm) is
+noon-phone/NoonPhone/Licenses.json, which its Licenses screen reads.
+`--check` exits 1 when a committed file is out of date.
 
     scripts/generate-notices.py [--check]
 """
@@ -27,6 +29,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / 'THIRD_PARTY_NOTICES.md'
+PHONE_OUTPUT = ROOT / 'noon-phone/NoonPhone/Licenses.json'
 RUST_TARGETS = ('aarch64-apple-darwin', 'x86_64-unknown-linux-musl',
                 'aarch64-unknown-linux-musl')
 # Each Rust graph the app ships: its manifest folder, its targets, its features.
@@ -34,6 +37,7 @@ RUST_GRAPHS = (
     ('Runtime', RUST_TARGETS, ()),
     ('noon-phone/link', ('aarch64-apple-darwin',), ('--features', 'portmapper')),
 )
+PHONE_GRAPHS = (('noon-phone/link', ('aarch64-apple-ios',), ()),)
 LICENSE_PREFIXES = ('license', 'licence', 'copying', 'notice', 'unlicense')
 # License files below a crate's top level that apply to code compiled into the
 # runtime, and those that do not (checked, so a new one is never missed).
@@ -70,9 +74,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
 
-def rust_components():
+def rust_components(graphs=RUST_GRAPHS):
     packages, shipped = {}, set()
-    for folder, target, features in ((f, t, x) for f, targets, x in RUST_GRAPHS for t in targets):
+    for folder, target, features in ((f, t, x) for f, targets, x in graphs for t in targets):
         metadata = json.loads(subprocess.check_output(
             ['cargo', 'metadata', '--format-version', '1', '--locked', '--offline',
              '--filter-platform', target, *features], cwd=ROOT / folder))
@@ -186,17 +190,35 @@ def render():
     return '\n'.join(lines) + '\n'
 
 
+def render_phone():
+    """The iPhone app's components, each with the indexes of its texts."""
+    swiftterm = [c for c in swift_components() if c['name'] == 'SwiftTerm']
+    texts, components = [], []
+    for c in sorted(swiftterm + rust_components(PHONE_GRAPHS), key=lambda c: (c['name'].lower(), c['version'])):
+        own = [f.read_text(encoding='utf-8', errors='replace').strip() for f in c['files']]
+        if not own:
+            if not re.search(r'\bMIT\b(?!-)', c['license']):
+                sys.exit(f"{c['name']} {c['version']} ({c['license']}) has no license file and does not offer MIT")
+            own = [f"MIT License\n\nCopyright (c) {c['authors']}\n\n{MIT}"]
+        texts += [t for t in dict.fromkeys(own) if t not in texts]
+        components.append({'name': c['name'], 'version': c['version'].split(' (')[0], 'license': c['license'],
+                           'texts': [texts.index(t) for t in dict.fromkeys(own)]})
+    return json.dumps({'components': components, 'texts': texts}, indent=1, ensure_ascii=False) + '\n'
+
+
 def main():
-    content = render()
-    if '--check' in sys.argv:
-        current = OUTPUT.read_text() if OUTPUT.exists() else ''
-        if current != content:
-            print('THIRD_PARTY_NOTICES.md is out of date; run scripts/generate-notices.py', file=sys.stderr)
-            sys.exit(1)
-        print('THIRD_PARTY_NOTICES.md is current')
-        return
-    OUTPUT.write_text(content)
-    print(f'wrote {OUTPUT.relative_to(ROOT)}')
+    stale = []
+    for output, content in ((OUTPUT, render()), (PHONE_OUTPUT, render_phone())):
+        name = output.relative_to(ROOT)
+        if '--check' not in sys.argv:
+            output.write_text(content)
+            print(f'wrote {name}')
+        elif not output.exists() or output.read_text() != content:
+            stale.append(name)
+            print(f'{name} is out of date; run scripts/generate-notices.py', file=sys.stderr)
+        else:
+            print(f'{name} is current')
+    sys.exit(1 if stale else 0)
 
 
 if __name__ == '__main__':
