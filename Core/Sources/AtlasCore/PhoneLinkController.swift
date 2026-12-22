@@ -70,6 +70,7 @@ public final class PhoneLinkController: ObservableObject {
     /// PH17: why the saved list of phones can't be read now. Until it can, nothing is
     /// saved (that would forget every phone), and nothing is paired or changed.
     private var unread: String?
+    public var listUnread: Bool { unread != nil }
     private var readTask: Task<Void, Never>?
 
     public init(configuration: Configuration, book: PhoneLinkBook) {

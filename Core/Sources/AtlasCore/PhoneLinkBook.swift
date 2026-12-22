@@ -141,8 +141,10 @@ public struct PhoneLinkBook: Equatable, Sendable {
     /// it could bring back a phone the user removed.)
     public static func read(from folder: URL, now: Date = Date()) throws -> (book: PhoneLinkBook, damage: String?) {
         var book = PhoneLinkBook()
-        var damaged = false
-        if let data = try contents(phonesFile, in: folder) {
+        var damaged = false, lostRelay = false
+        // Both read before either is set aside: a retry copies nothing twice.
+        let phones = try contents(phonesFile, in: folder), link = try contents(linkFile, in: folder)
+        if let data = phones {
             let rows = try? JSONDecoder().decode([Row].self, from: data)
             if rows == nil || rows!.contains(where: { $0.phone == nil }) {
                 try setAside(phonesFile, in: folder, now: now)
@@ -150,12 +152,12 @@ public struct PhoneLinkBook: Equatable, Sendable {
             }
             book.phones = (rows ?? []).compactMap(\.phone).filter { !$0.confirmed || $0.endpoint != nil }
         }
-        if let data = try contents(linkFile, in: folder) {
+        if let data = link {
             if let link = try? JSONDecoder().decode(LinkFile.self, from: data) {
                 book.relay = link.relay; book.customRelay = link.customRelay
             } else {
                 try setAside(linkFile, in: folder, now: now)
-                damaged = true
+                damaged = true; lostRelay = true
             }
         }
         // The relay is gone (its file damaged or deleted): the phones dial one this Mac no
@@ -166,7 +168,8 @@ public struct PhoneLinkBook: Equatable, Sendable {
                 damaged = true
             }
         }
-        return (book, damaged ? "Noon’s list of paired iPhones was damaged. An iPhone that can’t connect needs to be paired again." : nil)
+        let words = "Noon’s list of paired iPhones was damaged. An iPhone that can’t connect needs to be paired again."
+        return (book, damaged ? words + (lostRelay ? " If you use your own relay, enter it again." : "") : nil)
     }
 
     /// One row of the list; nil when it can't be read, so the others still can.

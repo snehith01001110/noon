@@ -7,7 +7,7 @@ import XCTest
 /// dictionary that fails when told to.
 @MainActor final class PairingKeptTests: XCTestCase {
     private func link(_ mac: String = "First Mac", id: String = "kit123") -> PhoneLinkPairing {
-        PhoneLinkPairing(id: id, mac: mac, endpoint: String(repeating: "a", count: 64), relay: "https://relay.example/",
+        PhoneLinkPairing(id: id, mac: mac, endpoint: String(repeating: String(mac.lowercased().first!), count: 64), relay: "https://relay.example/",
                          addrs: [], secret: Data(count: 32))
     }
 
@@ -88,6 +88,7 @@ import XCTest
         client.pair(link("Second Mac", id: "kit456"))
         XCTAssertEqual(client.macName, "Second Mac")
         XCTAssertEqual(client.previous, paired())
+        XCTAssertEqual(client.otherMac, paired())
         XCTAssertTrue(client.isPaired)
         XCTAssertEqual(store.load(), paired(), "closed now, the app is still paired with its Mac")
         // Another code while that one is tried: the paired Mac is still the one to go back to.

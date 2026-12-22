@@ -27,7 +27,7 @@ struct TasksView: View {
                 } description: {
                     Text(emptyDetail)
                 } actions: {
-                    if let previous = client.previous { Button("Go Back to \(previous.mac)") { client.goBack() } }
+                    if let other = client.otherMac { Button("Go Back to \(other.mac)") { client.goBack() } }
                 }
             }
         }
@@ -41,8 +41,8 @@ struct TasksView: View {
                     Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
                     Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
                     Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
-                    if let previous = client.previous {
-                        Button("Go Back to \(previous.mac)", systemImage: "arrow.uturn.backward") { client.goBack() }
+                    if let other = client.otherMac {
+                        Button("Go Back to \(other.mac)", systemImage: "arrow.uturn.backward") { client.goBack() }
                     } else {
                         Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
                     }

@@ -199,13 +199,25 @@ final class PhoneLinkBookTests: XCTestCase {
         XCTAssertEqual(try setAside(folder).count, 1)
     }
 
+    /// PH17's review: a retry doesn't copy the damaged file aside again each time.
+    func testNothingIsSetAsideUntilBothFilesAreRead() throws {
+        let folder = try savedFolder()
+        try Data("[".utf8).write(to: folder.appendingPathComponent(PhoneLinkBook.phonesFile))
+        chmod(folder.appendingPathComponent(PhoneLinkBook.linkFile).path, 0)
+        for second in 0..<3 { XCTAssertThrowsError(try PhoneLinkBook.read(from: folder, now: now + Double(second))) }
+        XCTAssertEqual(try setAside(folder), [])
+        chmod(folder.appendingPathComponent(PhoneLinkBook.linkFile).path, 0o600)
+        XCTAssertNotNil(try PhoneLinkBook.read(from: folder).damage)
+        XCTAssertEqual(try setAside(folder).count, 1)
+    }
+
     func testPhonesWhoseRelayIsLostMustPairAgain() throws {
         for damage in ["{", nil] {
             let folder = try savedFolder(), file = folder.appendingPathComponent(PhoneLinkBook.linkFile)
             if let damage { try Data(damage.utf8).write(to: file) } else { try FileManager.default.removeItem(at: file) }
             let read = try PhoneLinkBook.read(from: folder)
             XCTAssertEqual(read.book.phones.map(\.needsPairing), [true, true])
-            XCTAssertNotNil(read.damage)
+            XCTAssertEqual(read.damage?.contains("your own relay"), damage != nil)
             XCTAssertTrue(read.book.mayPickRelay, "the next pairing picks a relay")
             // Saved as it was read, it isn't damaged any more.
             try read.book.save(to: folder)
@@ -319,6 +331,7 @@ final class PhoneLinkControllerTests: XCTestCase {
         link.loadAndStart()
         XCTAssertTrue(link.problem?.contains("can’t read its list") == true, link.problem ?? "nil")
         XCTAssertFalse(link.gatewayRunning)
+        XCTAssertTrue(link.listUnread)
         // Nothing done meanwhile writes over it.
         link.beginPairing(macName: "Test Mac"); link.setRelay(custom: nil); link.seen(id: "p1", device: "x"); link.remove("p1")
         XCTAssertFalse(link.preparing); XCTAssertFalse(link.changingRelay)

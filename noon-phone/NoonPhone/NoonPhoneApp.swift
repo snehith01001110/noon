@@ -60,7 +60,8 @@ struct NoonPhoneApp: App {
 extension NoonPhoneApp {
     static func replaceMessage(current: SavedPairing?, offered: PhoneLinkPairing?) -> String {
         guard let offered else { return "" }
-        let now = current.map { "This phone is paired with \($0.mac) now, and stays so until \(offered.mac) accepts the code. " } ?? ""
+        let other = current.flatMap { $0.link.endpoint == offered.endpoint ? nil : $0.mac }
+        let now = other.map { "This phone is paired with \($0) now, and stays so until \(offered.mac) accepts the code. " } ?? ""
         return now + "Only continue if you just chose Pair iPhone in Noon’s Settings on that Mac. "
             + "Anything you type in its tasks goes to \(offered.mac)."
     }

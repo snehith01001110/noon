@@ -31,6 +31,11 @@ public final class NoonClient {
     /// PH17: the Mac this phone was paired with when it read the code it's trying now. It
     /// stays the one kept until the new Mac accepts, and is gone back to if it doesn't.
     public private(set) var previous: SavedPairing?
+    /// The other Mac to go back to. Pairing again with the same Mac is no way back: that
+    /// Mac may have forgotten this phone, which is why it's pairing again.
+    public var otherMac: SavedPairing? {
+        previous.flatMap { $0.link.endpoint == pairing?.link.endpoint ? nil : $0 }
+    }
     /// Something to tell the user once (an alert): why a code didn't pair, say.
     public var notice: String?
     public private(set) var macName: String?
@@ -284,8 +289,9 @@ public final class NoonClient {
     /// The Mac whose code this phone was trying won't have it: back to the one it's paired
     /// with (PH17). True when that was the case.
     private func turnedAway(_ refusal: (words: String, why: PhoneRefusal?)?) -> Bool {
-        guard let refusal, refusal.why?.needsPairing == true, let previous else { return false }
-        notice = "This iPhone couldn’t pair with \(macName ?? "the Mac"). \(refusal.words) It’s still paired with \(previous.mac)."
+        guard let refusal, refusal.why?.needsPairing == true, previous != nil else { return false }
+        notice = "This iPhone couldn’t pair with \(macName ?? "the Mac"). \(refusal.words)"
+            + (otherMac.map { " It’s still paired with \($0.mac)." } ?? "")
         goBack()
         return true
     }
