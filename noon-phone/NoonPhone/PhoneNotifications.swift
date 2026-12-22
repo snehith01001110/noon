@@ -10,7 +10,8 @@ import UserNotifications
 
 @MainActor @Observable
 final class PhoneNotifications {
-    /// Alerts when an agent finishes, needs you or hits an error.
+    /// When an agent finishes, needs you or hits an error, the phone calls you: by the live
+    /// card, or an ordinary notification when there's none.
     var alerts: Bool { didSet { settings.set(alerts, forKey: "noon.push.alerts"); if alerts { askForToken() } else { turnedOff = true }; changed() } }
     /// The live card while agents work.
     var card: Bool { didSet { settings.set(card, forKey: "noon.push.card"); if !card { turnedOff = true; endCards() }; changed() } }

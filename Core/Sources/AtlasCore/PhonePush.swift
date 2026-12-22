@@ -2,11 +2,12 @@ import CryptoKit
 import Foundation
 
 // PN1: notifications for Noon for iPhone (docs/PHONE.md, "Notifications"). What the Mac
-// tells a phone whose app is closed: an alert when an agent finishes, needs you or hits an
-// error, and the live card's contents. The phone makes a key and gives it to the Mac over
-// their own link; everything a notification says is sealed with it, so Noon's push server
-// and Apple carry what they can't read. Foundation and CryptoKit only: the iPhone app and
-// its two extensions compile this same file (noon-phone/NoonPhoneKit links to it).
+// tells a phone whose app is closed: the live card's contents, and that an agent finished,
+// needs you or hit an error (by the card, or an ordinary alert when there's none). The phone
+// makes a key and gives it to the Mac over their own link; everything a notification says is
+// sealed with it, so Noon's push server and Apple carry what they can't read. Foundation and
+// CryptoKit only: the iPhone app and its two extensions compile this same file
+// (noon-phone/NoonPhoneKit links to it).
 
 /// What a phone wants, and where Apple delivers it. The phone sends the whole of it each
 /// time (`push`): a token left out is one the Mac must not use.
@@ -15,7 +16,7 @@ public struct PhonePushRegistration: Codable, Equatable, Sendable {
     public var key: Data
     /// A development build's tokens belong to Apple's test server.
     public var sandbox: Bool
-    /// Ordinary notifications; nil when they're off.
+    /// Ordinary notifications; nil when alerts are off, and then the card stays silent too.
     public var alert: String?
     /// Starts the live card while the app is closed (iOS 17.2); nil when it's off.
     public var start: String?
@@ -57,14 +58,18 @@ public struct PhoneAlert: Codable, Equatable, Sendable {
 
 /// The live card: what the agents are doing now.
 public struct PhoneCard: Codable, Equatable, Sendable {
+    /// How a task the user hasn't opened since on the Mac ended.
+    public enum Over: String, Codable, Sendable { case finished, failed }
     public struct Row: Codable, Equatable, Sendable {
         public let task: String
         /// Nil when the Mac's "Show task titles in notifications" is off.
         public let title: String?
         public let status: String
         public let waiting: Bool
-        public init(task: String, title: String?, status: String, waiting: Bool) {
-            self.task = task; self.title = title; self.status = status; self.waiting = waiting
+        /// Left out by a Mac from before the card named these.
+        public let over: Over?
+        public init(task: String, title: String?, status: String, waiting: Bool, over: Over? = nil) {
+            self.task = task; self.title = title; self.status = status; self.waiting = waiting; self.over = over
         }
     }
     public static let maxRows = 3
@@ -73,11 +78,15 @@ public struct PhoneCard: Codable, Equatable, Sendable {
     public let mac: String
     public let working: Int
     public let waiting: Int
-    /// The ones needing you first, then the ones working.
+    /// The ones needing you first, then what ended (errors, then finished), then the ones working.
     public let rows: [Row]
+    /// Ended, and not opened since on the Mac. Nil: none, or a Mac that doesn't say.
+    public let finished: Int?
+    public let failed: Int?
 
-    public init(mac: String, working: Int, waiting: Int, rows: [Row]) {
+    public init(mac: String, working: Int, waiting: Int, rows: [Row], finished: Int = 0, failed: Int = 0) {
         self.mac = mac; self.working = working; self.waiting = waiting; self.rows = rows
+        self.finished = finished > 0 ? finished : nil; self.failed = failed > 0 ? failed : nil
     }
 
     /// No agent works or waits.
@@ -87,8 +96,44 @@ public struct PhoneCard: Codable, Equatable, Sendable {
     public var summary: String {
         var parts: [String] = []
         if waiting > 0 { parts.append(waiting == 1 ? "1 needs you" : "\(waiting) need you") }
+        if let failed { parts.append("\(failed) hit an error") }
         if working > 0 { parts.append("\(working) working") }
         return parts.isEmpty ? "All agents are done" : parts.joined(separator: ", ")
+    }
+
+    /// What the card says large, by what matters most: who needs you, else an error, else
+    /// who works, else that they're done.
+    public enum Topic: Equatable, Sendable { case waiting, failed, working, done }
+    public var topic: Topic { waiting > 0 ? .waiting : failed != nil ? .failed : working > 0 ? .working : .done }
+
+    /// The number it says large; nil when they're all done.
+    public var count: Int? {
+        switch topic {
+        case .waiting: waiting
+        case .failed: failed
+        case .working: working
+        case .done: nil
+        }
+    }
+
+    /// The words beside that number.
+    public var headline: String {
+        let one = count == 1
+        return switch topic {
+        case .waiting: one ? "agent needs you" : "agents need you"
+        case .failed: one ? "agent hit an error" : "agents hit an error"
+        case .working: one ? "agent working" : "agents working"
+        case .done: "All agents are done"
+        }
+    }
+
+    /// The others, in few words: "3 working · 1 finished". Empty when there are none.
+    public var others: String {
+        var parts: [String] = []
+        if topic != .failed, let failed { parts.append("\(failed) hit an error") }
+        if topic != .working, working > 0 { parts.append("\(working) working") }
+        if let finished { parts.append("\(finished) finished") }
+        return parts.joined(separator: " · ")
     }
 }
 

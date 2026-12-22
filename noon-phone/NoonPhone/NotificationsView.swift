@@ -13,12 +13,12 @@ struct NotificationsView: View {
             Section {
                 Toggle("Alerts", isOn: Binding(get: { notifications.alerts }, set: { on in Task { await notifications.setAlerts(on) } }))
             } footer: {
-                Text("When an agent finishes, needs you or hits an error. While you’re using Noon on the Mac, they wait until you leave it.")
+                Text("When an agent needs you, finishes or hits an error. The live card lights up and sounds; without a card, you get a notification. While you’re using Noon on the Mac, they wait until you leave it.")
             }
             Section {
                 Toggle("Live card", isOn: $notifications.card)
             } footer: {
-                Text("What your agents are doing, on the Lock Screen and in the Dynamic Island while they work.")
+                Text("How many agents need you and what the others are doing, on the Lock Screen and in the Dynamic Island. With Alerts off, it stays silent.")
             }
             if let trouble {
                 Section {
@@ -59,7 +59,7 @@ struct NotificationsOffer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Get told when an agent finishes or needs you", systemImage: "bell.badge").font(.subheadline.weight(.medium))
-            Text("Also shows what your agents are doing on the Lock Screen.").font(.footnote).foregroundStyle(.secondary)
+            Text("One live card on the Lock Screen and in the Dynamic Island shows all your agents.").font(.footnote).foregroundStyle(.secondary)
             HStack(spacing: 20) {
                 Button("Turn On") { Task { await notifications.turnOn() } }.fontWeight(.semibold)
                 Button("Not Now") { notifications.decline() }.foregroundStyle(.secondary)

@@ -52,6 +52,20 @@ final class PhonePushFormatTests: XCTestCase {
         XCTAssertEqual(PhoneCard(mac: "m", tasks: [task(working: false)]).summary, "All agents are done")
     }
 
+    func testTheCardNamesWhatEndedAndCountsEachTaskOnce() {
+        let tasks = [task("w"), task("d", "Docs", working: false), task("e", "Billing", working: false), task("n", "Login", working: false, waiting: true),
+                     task("s", "Seen", working: false), task("r", "Retrying")]
+        // "n" had finished and now asks something; "r" hit an error and works on.
+        let card = PhoneCard(mac: "m", tasks: tasks, over: ["d": .finished, "e": .failed, "n": .finished, "r": .failed, "gone": .finished])
+        XCTAssertEqual([card.waiting, card.working, card.finished, card.failed], [1, 2, 1, 1])
+        XCTAssertEqual(card.rows.map(\.task), ["n", "e", "r"])
+        XCTAssertEqual(card.rows.map(\.status), ["Needs input", "Hit an error", "Hit an error"])
+        XCTAssertEqual(card.rows.map(\.over), [nil, .failed, .failed])
+        let done = PhoneCard(mac: "m", tasks: tasks.filter { $0.id == "d" }, over: ["d": .finished])
+        XCTAssertTrue(done.isIdle)
+        XCTAssertEqual(done.rows.map(\.status), ["Finished"])
+    }
+
     func testThePhonesMessageIsAdditiveAndChecked() {
         let wanted = PhonePushRegistration(key: key, sandbox: true, alert: alertToken, start: nil, card: cardToken, since: 1_800_000_000)
         let line = PhoneMessage.push(wanted).encoded().dropLast()
@@ -73,6 +87,8 @@ final class PhonePushFormatTests: XCTestCase {
             PhonePushRequest(to: alertToken, sandbox: false, kind: .alert, what: "needs_you", sealed: "c2VhbGVk", collapse: "0a0b", urgent: true),
             PhonePushRequest(to: alertToken, sandbox: true, kind: .alert, what: "error", sealed: "c2VhbGVk", collapse: "0a0b", urgent: true),
             PhonePushRequest(to: startToken, sandbox: false, kind: .start, sealed: "c2VhbGVk", urgent: true, stale: 1200),
+            PhonePushRequest(to: startToken, sandbox: false, kind: .start, what: "needs_you", sealed: "c2VhbGVk", urgent: true, stale: 1200),
+            PhonePushRequest(to: cardToken, sandbox: false, kind: .update, what: "finished", sealed: "c2VhbGVk", urgent: true, stale: 1200),
             PhonePushRequest(to: cardToken, sandbox: false, kind: .update, sealed: "c2VhbGVk", urgent: false, stale: 1200),
             PhonePushRequest(to: cardToken, sandbox: false, kind: .end, sealed: "c2VhbGVk", urgent: false, stale: 1200),
         ]
@@ -209,6 +225,40 @@ final class PhoneCardPlanTests: XCTestCase {
         XCTAssertEqual(later?.kind, .start)
     }
 
+    func testNewsStartsACardAtOnceAndCallsYouOnTheOneThere() {
+        var plan = PhoneCardPlan()
+        XCTAssertTrue(plan.carries(wanted, appOpen: false, now: at(0)))
+        XCTAssertFalse(plan.carries(wanted, appOpen: true, now: at(0)), "iOS shows no card over its own app")
+        let first = plan.next(card(task(waiting: true)), registration: wanted, appOpen: false, call: "needs_you", now: at(0))
+        XCTAssertEqual([first?.kind.rawValue, first?.what], ["start", "needs_you"])
+        // The app, started by iOS to say the token, counts as open: still the card's.
+        XCTAssertTrue(plan.carries(wanted, appOpen: true, now: at(2)))
+        XCTAssertFalse(plan.carries(wanted, appOpen: false, now: at(30)), "no word from the phone")
+        plan.registered(card: cardToken, before: nil, now: at(3))
+        XCTAssertTrue(plan.carries(shown, appOpen: false, now: at(40)))
+        XCTAssertFalse(plan.carries(shown, appOpen: true, now: at(40)))
+        let second = plan.next(card(task(working: false)), registration: shown, appOpen: false, call: "finished", now: at(3))
+        XCTAssertEqual([second?.kind.rawValue, second?.what], ["update", "finished"])
+        XCTAssertEqual(second?.urgent, true)
+        // Its ten minutes count from the last news.
+        let third = plan.next(card(task(working: false)), registration: shown, appOpen: false, call: "error", now: at(500))
+        XCTAssertEqual(third?.what, "error")
+        XCTAssertNotEqual(plan.next(card(task(working: false)), registration: shown, appOpen: false, now: at(1099))?.kind, .end)
+        XCTAssertEqual(plan.next(card(task(working: false)), registration: shown, appOpen: false, now: at(1100))?.kind, .end)
+        // Swiped away: not the card's, until the agents were all done and one starts again.
+        plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        plan.registered(card: nil, before: cardToken, now: at(60))
+        XCTAssertFalse(plan.carries(wanted, appOpen: false, now: at(61)))
+        XCTAssertNil(plan.next(card(task(waiting: true)), registration: wanted, appOpen: false, call: "needs_you", now: at(61)))
+        // Eight hours are over, or the live card is off.
+        plan = PhoneCardPlan()
+        plan.registered(card: cardToken, before: nil, now: at(0))
+        XCTAssertTrue(plan.carries(shown, appOpen: false, now: at(8 * 3600)))
+        XCTAssertEqual(plan.next(card(task()), registration: shown, appOpen: false, call: "finished", now: at(8 * 3600))?.kind, .start)
+        XCTAssertFalse(PhoneCardPlan().carries(PhonePushRegistration(key: key, sandbox: false, alert: alertToken), appOpen: false, now: at(0)))
+    }
+
     func testAFailedPushIsTriedAgainALittleLater() {
         var plan = PhoneCardPlan()
         plan.registered(card: cardToken, before: nil, now: at(0))
@@ -249,6 +299,19 @@ final class PhoneAlertQueueTests: XCTestCase {
         // The first was opened on the Mac; you left without seeing the second.
         XCTAssertEqual(look(&queue, [session(agent: "review", attention: false), session("b", agent: "input")], present: true, 2), [])
         XCTAssertEqual(look(&queue, [session(agent: "review", attention: false), session("b", agent: "input")], 3), [.input])
+    }
+
+    func testWhatEndedStaysOnTheCardUntilItsSeenOrGoesOn() {
+        var queue = PhoneAlertQueue()
+        _ = look(&queue, [session(), session("b"), session("c")], present: true, 0)
+        XCTAssertEqual(queue.over, [:])
+        _ = look(&queue, [session(agent: "review"), session("b", agent: "review"), session("c", "failed", agent: nil)], present: true, 1)
+        XCTAssertEqual(queue.over, ["a": .finished, "b": .finished, "c": .failed])
+        // Opened on the Mac; working again.
+        _ = look(&queue, [session(agent: "review", attention: false), session("b"), session("c", "failed", agent: nil)], 2)
+        XCTAssertEqual(queue.over, ["c": .failed])
+        _ = look(&queue, [session("c", "failed", agent: nil)], 1 + PhoneAlertQueue.showEnded)
+        XCTAssertEqual(queue.over, [:])
     }
 
     func testAHeldAlertThatNoLongerHoldsIsDropped() {
@@ -347,6 +410,8 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
     func testADeadTokenIsForgottenAndAnUnreachableServerIsSaid() async throws {
         let sender = StandInSender([.later, .later, .sent, .gone])
         let service = PhonePushService(folder: folder, sender: sender, retries: [.milliseconds(1)])
+        // Its card was swiped away, so these are alerts.
+        service.register("p1", .init(key: key, sandbox: false, alert: alertToken, start: startToken, card: cardToken))
         service.register("p1", .init(key: key, sandbox: false, alert: alertToken, start: startToken))
         service.look(look([session()], []), now: at(0))
         service.look(look([session(agent: "review")], []), now: at(1))
@@ -385,6 +450,121 @@ private final class StandInSender: PhonePushSending, @unchecked Sendable {
             service.look(look([after], []), now: at(2))
             try await Task.sleep(for: .milliseconds(400))
             XCTAssertEqual(sender.sent.count, 1)
+        }
+    }
+
+    /// A phone with alerts on and a card on its Lock Screen.
+    private func withCard(_ sender: StandInSender, card: String? = cardToken, start: String? = startToken, alert: String? = alertToken,
+                          retries: [Duration]? = nil) async throws -> PhonePushService {
+        // Nothing kept from a round before.
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(PhonePushService.file))
+        let service = PhonePushService(folder: folder, sender: sender, retries: retries)
+        service.register("p1", .init(key: key, sandbox: false, alert: alert, start: start, card: card), now: at(0))
+        service.look(look([session()], [task()]), now: at(0))
+        if card != nil { try await until { sender.sent.count == 1 } }
+        try await Task.sleep(for: .milliseconds(20))
+        return service
+    }
+    private func kinds(_ sender: StandInSender) -> [String] { sender.sent.map { [$0.kind.rawValue, $0.what].compactMap { $0 }.joined(separator: " ") } }
+
+    func testTheCardTellsTheNewsAndNoAlertDoes() async throws {
+        let sender = StandInSender()
+        let service = try await withCard(sender)
+        service.look(look([session(agent: "input")], [task(working: false, waiting: true)]), now: at(1))
+        try await until { sender.sent.count == 2 }
+        try await Task.sleep(for: .milliseconds(20))
+        service.look(look([session(agent: "review")], [task(working: false)]), now: at(2))
+        try await until { sender.sent.count == 3 }
+        try await Task.sleep(for: .milliseconds(20))
+        for second in 3..<8 { service.look(look([session(agent: "review")], [task(working: false)]), now: at(TimeInterval(second))) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(kinds(sender), ["update", "update needs_you", "update finished"], "each once, all by the card")
+        let card = PhonePushSeal.open(PhoneCard.self, from: sender.sent[2].sealed, key: key, for: .card)
+        XCTAssertEqual(card?.rows.map(\.over), [.finished])
+    }
+
+    func testTwoAtOnceCallYouOnceForTheOneThatNeedsYou() async throws {
+        let sender = StandInSender()
+        let service = PhonePushService(folder: folder, sender: sender)
+        service.register("p1", .init(key: key, sandbox: false, alert: alertToken, card: cardToken), now: at(0))
+        service.look(look([session(), session("b")], [task(), task("b")]), now: at(0))
+        try await until { sender.sent.count == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+        let after = look([session(agent: "review"), session("b", agent: "approval")], [task(working: false), task("b", working: false, waiting: true)])
+        for second in 1..<4 { service.look(after, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(kinds(sender), ["update", "update needs_you"])
+    }
+
+    func testWithoutACardItsAnAlertOnly() async throws {
+        // Swiped away (or off): no token, and none to start one with either.
+        for swiped in [true, false] {
+            let sender = StandInSender()
+            let service = try await withCard(sender, card: swiped ? cardToken : nil, start: swiped ? startToken : nil)
+            if swiped { service.register("p1", .init(key: key, sandbox: false, alert: alertToken, start: startToken), now: at(1)) }
+            let before = sender.sent.count
+            for second in 2..<5 {
+                service.look(look([session(agent: "input")], [task(working: false, waiting: true)]), now: at(TimeInterval(second)))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(Array(kinds(sender).dropFirst(before)), ["alert needs_you"], "swiped: \(swiped)")
+        }
+    }
+
+    func testTheOpenAppGetsAnAlertAndASilentCard() async throws {
+        let sender = StandInSender()
+        let service = try await withCard(sender)
+        var open = look([session(agent: "input")], [task(working: false, waiting: true)])
+        open.connected = ["p1"]
+        for second in 1..<4 { service.look(open, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(kinds(sender).sorted(), ["alert needs_you", "update", "update"])
+    }
+
+    func testWithAlertsOffTheCardIsSilent() async throws {
+        let sender = StandInSender()
+        let service = try await withCard(sender, alert: nil)
+        for second in 1..<4 {
+            service.look(look([session(agent: "input")], [task(working: false, waiting: true)]), now: at(TimeInterval(second)))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(kinds(sender), ["update", "update"])
+    }
+
+    /// The news starts the card. The phone says it's there: done. It says nothing: an alert.
+    func testACardStartedByNewsIsBackedByAnAlertUntilThePhoneAnswers() async throws {
+        for answers in [true, false] {
+            let sender = StandInSender()
+            let service = try await withCard(sender, card: nil)
+            var now = look([session(agent: "input")], [task(working: false, waiting: true)])
+            service.look(now, now: at(1))
+            try await until { sender.sent.count == 1 }
+            try await Task.sleep(for: .milliseconds(20))
+            // iOS starts the app, which connects to say the token.
+            now.connected = ["p1"]
+            service.look(now, now: at(3))
+            if answers { service.register("p1", .init(key: key, sandbox: false, alert: alertToken, start: startToken, card: cardToken), now: at(4)) }
+            now.connected = []
+            for second in [5, 29, 31, 32, 40] { service.look(now, now: at(TimeInterval(second))); try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(kinds(sender), ["start needs_you", answers ? "update" : "alert needs_you"])
+        }
+    }
+
+    func testNewsTheCardCouldntTellIsTriedAgainThenGoesAsAnAlert() async throws {
+        // The first is the card's own first word.
+        let cases: [([PhonePushOutcome], [String])] = [
+            ([.sent, .later, .sent], ["update", "update input", "update input"]),
+            ([.sent, .later, .later, .sent], ["update", "update input", "update input", "alert input"]),
+            ([.sent, .refused("BadTopic"), .sent], ["update", "update input", "alert input"]),
+            ([.sent, .gone, .sent], ["update", "update input", "alert input"]),
+        ]
+        for (answers, expected) in cases {
+            let sender = StandInSender(answers)
+            let service = try await withCard(sender, retries: [.milliseconds(1)])
+            // The plan's pauses count from the real time of each failure.
+            for n in 1..<8 {
+                service.look(look([session(agent: "input")], [task(working: false, waiting: true)]), now: n == 1 ? at(1) : Date().addingTimeInterval(1))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(kinds(sender).filter { $0 != "update" }, expected.dropFirst().map { $0.replacingOccurrences(of: "input", with: "needs_you") }, "\(answers)")
         }
     }
 

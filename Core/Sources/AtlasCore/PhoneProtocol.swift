@@ -84,15 +84,26 @@ public struct PhoneTask: Codable, Equatable, Hashable, Identifiable, Sendable {
 
 extension PhoneCard {
     /// The live card for these tasks (here, not in PhonePush.swift, which the phone's
-    /// extensions compile without the tasks).
-    public init(mac: String, tasks: [PhoneTask], titles: Bool = true) {
-        let busy = PhoneTask.ordered(tasks).filter { $0.waiting || $0.working }
+    /// extensions compile without the tasks). `over`: the tasks that ended and still call
+    /// for the user. Each task is counted once; one with an error that still works, as working.
+    public init(mac: String, tasks: [PhoneTask], titles: Bool = true, over: [String: Over] = [:]) {
+        func ended(_ task: PhoneTask) -> Over? { task.waiting ? nil : over[task.id] }
+        func rank(_ task: PhoneTask) -> Int { task.waiting ? 0 : ended(task) == .failed ? 1 : ended(task) == .finished ? 2 : 3 }
+        let shown = tasks.enumerated().filter { $0.element.waiting || $0.element.working || ended($0.element) != nil }
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+        let idle = shown.filter { !$0.waiting && !$0.working }
         self.init(mac: String(mac.prefix(Self.titleCharacters)), working: tasks.filter { $0.working && !$0.waiting }.count,
                   waiting: tasks.filter(\.waiting).count,
-                  rows: busy.prefix(Self.maxRows).map {
-                      Row(task: $0.id, title: titles ? String($0.title.prefix(Self.titleCharacters)) : nil,
-                          status: String($0.status.prefix(Self.titleCharacters)), waiting: $0.waiting)
-                  })
+                  rows: shown.prefix(Self.maxRows).map { task in
+                      let status = switch ended(task) {
+                      case .failed: "Hit an error"
+                      case .finished: "Finished"
+                      case nil: String(task.status.prefix(Self.titleCharacters))
+                      }
+                      return Row(task: task.id, title: titles ? String(task.title.prefix(Self.titleCharacters)) : nil,
+                                 status: status, waiting: task.waiting, over: ended(task))
+                  },
+                  finished: idle.filter { ended($0) == .finished }.count, failed: idle.filter { ended($0) == .failed }.count)
     }
 }
 

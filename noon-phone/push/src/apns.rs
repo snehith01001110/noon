@@ -92,14 +92,20 @@ pub fn unix_now() -> u64 {
 /// wants to say is only in `sealed`, which the iPhone opens. So this server
 /// can't be used to show anyone text of a stranger's choosing.
 pub fn payload(push: &Push, now: u64) -> Value {
+    let words = |what| match what {
+        What::Finished => "An agent finished.",
+        What::NeedsYou => "An agent needs you.",
+        What::Error => "An agent hit an error.",
+    };
+    // A card that calls the user: the iPhone lights up, sounds and shows it large. The
+    // words are for Apple Watch only.
+    let call = push
+        .what
+        .map(|what| json!({"title": "Noon", "body": words(what), "sound": "default"}));
     match push.kind {
         Kind::Alert => json!({
             "aps": {
-                "alert": {"title": "Noon", "body": match push.what.unwrap_or(What::Finished) {
-                    What::Finished => "An agent finished.",
-                    What::NeedsYou => "An agent needs you.",
-                    What::Error => "An agent hit an error.",
-                }},
+                "alert": {"title": "Noon", "body": words(push.what.unwrap_or(What::Finished))},
                 "sound": "default",
                 // The app's notification extension opens `sealed` and shows it.
                 "mutable-content": 1,
@@ -112,18 +118,24 @@ pub fn payload(push: &Push, now: u64) -> Value {
             "content-state": {"sealed": push.sealed},
             "attributes-type": "NoonActivityAttributes",
             "attributes": {},
-            // Apple requires words with a card it starts; no sound.
-            "alert": {"title": "Noon", "body": "Your agents are working."},
+            // Apple requires words with a card it starts; no sound unless it calls.
+            "alert": call.unwrap_or_else(|| json!({"title": "Noon", "body": "Your agents are working."})),
             // iOS 18: the new card reports its own token to the app.
             "input-push-token": 1,
             "stale-date": now + push.stale_seconds(),
         }}),
-        Kind::Update => json!({"aps": {
-            "timestamp": now,
-            "event": "update",
-            "content-state": {"sealed": push.sealed},
-            "stale-date": now + push.stale_seconds(),
-        }}),
+        Kind::Update => {
+            let mut update = json!({"aps": {
+                "timestamp": now,
+                "event": "update",
+                "content-state": {"sealed": push.sealed},
+                "stale-date": now + push.stale_seconds(),
+            }});
+            if let Some(call) = call {
+                update["aps"]["alert"] = call;
+            }
+            update
+        }
         Kind::End => json!({"aps": {
             "timestamp": now,
             "event": "end",
@@ -282,11 +294,23 @@ mod tests {
         let start = payload(&push(Kind::Start), 100);
         assert_eq!(start["aps"]["event"], "start");
         assert_eq!(start["aps"]["attributes-type"], "NoonActivityAttributes");
-        assert!(start["aps"]["alert"]["sound"].is_null());
         assert_eq!(start["aps"]["stale-date"], 1300);
         let update = payload(&push(Kind::Update), 100);
         assert_eq!(update["aps"]["content-state"]["sealed"], "c2VhbGVk");
-        assert!(update["aps"]["alert"].is_null());
+        // Both call the user; without anything to say they come silently.
+        for called in [&start, &update] {
+            assert_eq!(called["aps"]["alert"]["body"], "An agent needs you.");
+            assert_eq!(called["aps"]["alert"]["sound"], "default");
+        }
+        let quiet = |kind| {
+            let mut push = push(kind);
+            push.what = None;
+            payload(&push, 100)
+        };
+        let start = quiet(Kind::Start);
+        assert_eq!(start["aps"]["alert"]["body"], "Your agents are working.");
+        assert!(start["aps"]["alert"]["sound"].is_null());
+        assert!(quiet(Kind::Update)["aps"]["alert"].is_null());
         let end = payload(&push(Kind::End), 100);
         assert_eq!(end["aps"]["dismissal-date"], 100);
     }

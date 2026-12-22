@@ -18,7 +18,8 @@ pub enum Kind {
     End,
 }
 
-/// Which of three fixed sentences an alert has until the iPhone opens it.
+/// Which of three fixed sentences an alert has until the iPhone opens it. With a card's
+/// start or update: the card calls the user.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum What {
@@ -105,7 +106,7 @@ mod tests {
     #[test]
     fn what_noon_sends_is_taken() {
         let lines = include_str!("../tests/requests.jsonl");
-        assert_eq!(lines.lines().count(), 6);
+        assert_eq!(lines.lines().count(), 8);
         for line in lines.lines() {
             Push::parse(line.as_bytes()).unwrap_or_else(|e| panic!("{e}: {line}"));
         }
