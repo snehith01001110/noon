@@ -136,6 +136,12 @@ class TaskRemoveTests(unittest.TestCase):
         # A commit only the branch and a stash reach is lost with the branch.
         self.wgit(s, 'commit', '-q', '--allow-empty', '-m', 'only here'); (p / 'README.md').write_text('stashed\n'); self.wgit(s, 'stash')
         self.assertEqual(self.look(s)['commits'], 1)
+        # A repository committed as a link: its own commits are only there.
+        emb = p / 'emb'; subprocess.run(['/usr/bin/git', 'init', '-q', str(emb)], check=True)
+        subprocess.run(['/usr/bin/git', '-C', str(emb), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
+        self.wgit(s, '-c', 'advice.addEmbeddedRepo=false', 'add', 'emb'); self.assertIsNone(self.look(s)['changed_files'])
+        self.wgit(s, 'rm', '-q', '--cached', 'emb'); subprocess.run(['/bin/rm', '-rf', str(emb)], check=True)
+        self.assertEqual(self.look(s)['changed_files'], 0)
         # A submodule's repository is in the task's registration: unknown, and removable.
         library = self.root / 'library'; subprocess.run(['/usr/bin/git', 'init', '-q', str(library)], check=True)
         subprocess.run(['/usr/bin/git', '-C', str(library), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)

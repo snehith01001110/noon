@@ -132,22 +132,30 @@ fn registrations(repository: &Repository, workspace: &Path) -> Result<Vec<PathBu
 /// (it may hold an autostash), or submodules, whose repositories live in the
 /// registration and go with it.
 fn hidden_work(registration: &Path) -> bool {
-    crate::workspace_cleanup_preview::operations(registration).is_err()
+    crate::workspace_cleanup_preview::own_operations(registration).is_err()
 }
 
 /// Files Git was told not to look at (`--assume-unchanged`, `--skip-worktree`)
-/// that are there, so an edit of one doesn't show in its status. A sparse
+/// that are there, so an edit of one doesn't show in its status, and
+/// repositories committed as links, whose own commits only they hold. A sparse
 /// checkout's absent files hide nothing.
 fn hidden_files(checkout: &GitReader, path: &Path) -> Result<bool> {
-    let (_, bytes, truncated) = checkout.status_bytes(&["ls-files", "-v", "-z"], INDEX_LIMIT)?;
+    let (_, bytes, truncated) =
+        checkout.status_bytes(&["ls-files", "-v", "-s", "-z"], INDEX_LIMIT)?;
     Ok(truncated
         || bytes.split(|b| *b == 0).any(|record| {
-            record.len() > 2
-                && (record[0] == b'S' || record[0].is_ascii_lowercase())
-                && fs::symlink_metadata(
-                    path.join(<std::ffi::OsStr as OsStrExt>::from_bytes(&record[2..])),
-                )
-                .is_ok()
+            // "<flag> <mode> <object> <stage>\t<path>"
+            let Some(tab) = record.iter().position(|b| *b == b'\t') else {
+                return !record.is_empty();
+            };
+            let file = path.join(<std::ffi::OsStr as OsStrExt>::from_bytes(
+                &record[tab + 1..],
+            ));
+            if record[2..].starts_with(b"160000") {
+                return fs::symlink_metadata(file.join(".git")).is_ok();
+            }
+            (record[0] == b'S' || record[0].is_ascii_lowercase())
+                && fs::symlink_metadata(file).is_ok()
         }))
 }
 

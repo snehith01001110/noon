@@ -17,6 +17,8 @@ import Foundation
     private var timer: Timer?
     /// What each computer last acknowledged, and through which connection.
     private var lastUnsaved: [String: [String]] = [:]
+    /// The clients that took the user's setting.
+    private var applied: [String: ObjectIdentifier] = [:]
     private var lastClient: [String: ObjectIdentifier] = [:]
     private var unsaved: [String] = []
     private var owner: ((String) -> RuntimeConnection?)?
@@ -66,10 +68,11 @@ import Foundation
                 guard var status = try? await client.autoFreeStatus() else { return }
                 if !choice.matches(status) {
                     // Until it has the setting it isn't told what is unsaved, so it frees nothing.
-                    guard let applied = try? await client.setAutoFree(choice, on: status) else { return }
-                    status = applied
+                    guard let changed = try? await client.setAutoFree(choice, on: status) else { return }
+                    status = changed
                 }
                 if statuses[key] != status { statuses[key] = status }
+                applied[key] = ObjectIdentifier(client)
                 sendUnsaved(connection)
             }
         }
@@ -88,7 +91,8 @@ import Foundation
     private func sendUnsaved(_ connection: RuntimeConnection) {
         guard let client = connection.client else { return }
         let key = key(connection)
-        guard let owner else { return }
+        // Not before it has the user's setting (`refresh`): once told, it may free.
+        guard let owner, applied[key] == ObjectIdentifier(client) else { return }
         let mine = unsaved.filter { owner($0) === connection }.sorted()
         guard lastUnsaved[key] != mine else { return }
         lastUnsaved[key] = mine

@@ -78,6 +78,10 @@ class AutoFreeTests(unittest.TestCase):
         self.assertNotIn(s['branch'], self.git('branch', '--list', 'atlas/*'))
         self.assertEqual(self.state(s['id'])['state'], 'exited')  # its record stays in the list
 
+    def test_a_projects_leftover_submodule_folder_keeps_nothing(self):
+        s = self.merged(self.ended('true')); (self.repo / '.git/modules/lib').mkdir(parents=True)
+        self.restart(); self.assertTrue(self.gone(Path(s['workspace'])), self.status())
+
     def test_a_task_ended_by_quitting_can_be_resumed_for_a_day(self):
         s, _ = self.launch('sleep 600'); self.wait_state(s['id'], {'running'}); s = self.state(s['id'])
         self.merged(s); p = Path(s['workspace'])

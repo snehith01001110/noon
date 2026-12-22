@@ -378,14 +378,19 @@ fn inventory(path: &Path, deadline: Instant, disposable: &BTreeSet<PathBuf>) -> 
     Ok(result)
 }
 
-pub(crate) fn operations(git_dir: &Path) -> Result<()> {
-    // Submodules' own repositories live here and would go with the registration.
-    if fs::symlink_metadata(git_dir.join("modules")).is_ok() {
+/// `operations` of the task's own registration, which also keeps its submodules'
+/// repositories: they would go with it. The project's own `modules` say nothing
+/// about this workspace (Git keeps them after a submodule is removed).
+pub(crate) fn own_operations(registration: &Path) -> Result<()> {
+    if fs::symlink_metadata(registration.join("modules")).is_ok() {
         return Err(refuse(
             "index_uncertain",
             "Submodules were set up in this workspace; retained",
         ));
     }
+    operations(registration)
+}
+fn operations(git_dir: &Path) -> Result<()> {
     for name in [
         "MERGE_HEAD",
         "MERGE_AUTOSTASH",
@@ -657,7 +662,7 @@ fn preview_inner(
             ));
         }
         root.bytes(&["check-ref-format", &target])?;
-        operations(binding.git_dir())?;
+        own_operations(binding.git_dir())?;
         let root_git_dir = PathBuf::from(root.text(&["rev-parse", "--absolute-git-dir"])?);
         let root_git_identity = fs::symlink_metadata(&root_git_dir)?;
         if !root_git_identity.is_dir() {
@@ -1049,7 +1054,7 @@ fn preview_inner(
         {
             bail!("An integration or cleanup operation began during preview; retained");
         }
-        operations(binding.git_dir())?;
+        own_operations(binding.git_dir())?;
         operations(&root_git_dir)?;
         operations(repository.common())?;
         if inventory(Path::new(&current.workspace), deadline, &disposable)? != before
@@ -1076,7 +1081,7 @@ fn preview_inner(
         }
         // These cheap operation checks follow all potentially slow Git/SQL
         // diagnostics. A new operation during any diagnostic stays ineligible.
-        operations(binding.git_dir())?;
+        own_operations(binding.git_dir())?;
         operations(&root_git_dir)?;
         operations(repository.common())?;
         check_cancelled()?;
