@@ -140,6 +140,14 @@ struct TerminalPhoneSizeTests {
         #expect(value.phoneSize == nil && window.firstResponder === value.terminalView && !value.terminalView.isHidden)
         try await Task.sleep(for: .milliseconds(100))
         #expect(transport.inputs.isEmpty)
+        // Choosing another task from the notice: typing goes on in that one.
+        phoneTakesIt()
+        #expect(window.firstResponder is TerminalPhoneNotice)
+        let other = registry.presentation(identity: transport, transport: transport, sessionID: "b", state: .running)
+        host.bind(other); host.layoutSubtreeIfNeeded()
+        #expect(window.firstResponder === other.terminalView && !host.showsPhoneNotice)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        #expect(window.firstResponder === value.terminalView && !value.terminalView.isHidden)
         // One shown in another host, or none, isn't left hidden.
         phoneTakesIt()
         host.detach()

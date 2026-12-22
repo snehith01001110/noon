@@ -139,7 +139,8 @@ public final class TerminalHostView: NSView {
     /// in the new terminal when the old one had the keyboard.
     func bind(_ value: TerminalPresentation) {
         if presentation === value { return }
-        let hadKeyboard = presentation.map { window?.firstResponder === $0.terminalView } ?? false
+        // The old one, or the notice in its place.
+        let hadKeyboard = presentation.map { window?.firstResponder === $0.terminalView || window?.firstResponder === phoneNotice } ?? false
         // The old one is said to be idle only once the new one is on screen: being idle
         // trims ended terminals, and one not on screen yet could be among them.
         let previous = presentation
