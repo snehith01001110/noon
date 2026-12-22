@@ -7,7 +7,7 @@ func print(_ message: String) { FileHandle.standardOutput.write(Data((message + 
 func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
     if try !value() { throw FixtureFailure(message: message) }
 }
-private let reviewID = Data("a.js".utf8).base64EncodedString()
+let reviewID = Data("a.js".utf8).base64EncodedString()
 private func graph(_ id: String, revision: String = "r1", logical: Bool = false) -> JSONValue {
     let areas = logical ? ["old", "new"] : ["dir:\(id):Lg"]
     return .object(["schema_version": .number(1), "project_id": .string(id), "revision": .string(revision),
@@ -84,37 +84,6 @@ actor FixtureLoader: InspectionLoading {
         case .integration(let id): preflight(id)
         case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: .null
         }
-    }
-}
-
-private let activityStream = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-private func activityPage(_ seq: Int, requested: String?, dropped: Int = 0, gap: Bool = false,
-                          reset: Bool = false, stream: String = activityStream, codegraph: JSONValue = .null,
-                          coordination: JSONValue = .null) throws -> ActivityPage {
-    try JSONValue.object(["schema_version": .number(1), "stream_id": .string(stream), "codegraph": codegraph,
-        "coordination": coordination,
-        "requested_cursor": requested.map(JSONValue.string) ?? .null, "next_cursor": .string("\(stream):\(seq)"),
-        "high_watermark": .number(Double(seq)), "dropped_through": .number(Double(dropped)),
-        "gap": .bool(gap), "reset": .bool(reset), "has_more": .bool(false),
-        "retention_count": .number(4096), "retention_bytes": .number(8 * 1024 * 1024),
-        "events": .array([.object(["seq": .number(Double(seq)), "session_id": .string("s"), "project_id": .string("a"),
-            "at": .number(1), "source": .string("claude_hooks"), "kind": .string("read"), "value": .string("Read"),
-            "file_id": .string(reviewID)])])]).decode(ActivityPage.self)
-}
-private actor FixtureActivityLoader: ActivityLoading {
-    var page: ActivityPage?
-    var held = false
-    var waiting: CheckedContinuation<Void, Never>?
-    var count = 0
-    func configure(_ page: ActivityPage, hold: Bool = false) { self.page = page; held = hold }
-    func calls() -> Int { count }
-    func release() { held = false; waiting?.resume(); waiting = nil }
-    func activity(cursor: String?) async throws -> ActivityPage {
-        count += 1
-        let page = page
-        if held { await withCheckedContinuation { waiting = $0 } }
-        guard let page else { throw RuntimeFailure("Fixture activity unavailable") }
-        return page
     }
 }
 
@@ -886,6 +855,13 @@ private actor FixtureActivityLoader: ActivityLoading {
                   "activity publication changed topology or lifecycle")
         try check(codeGraphs == [["a": CodeGraphStatus(state: "complete", generation: 4, filesDone: 9, filesTotal: 9)]],
                   "the page's code graph statuses reached the map (LM8a): \(codeGraphs)")
+        // A removed task's records leave a hole: the page counts, and its statuses still reach the map.
+        await feed.configure(try activityPage(4, requested: coordinator.activity.cursor, codegraph: .object(["a": .object([
+            "state": .string("complete"), "generation": .number(4), "overlays": .number(1)])])))
+        await coordinator.pollActivity()
+        try check(coordinator.activityError == nil && coordinator.activity.observations.map(\.seq) == [1, 4]
+                  && codeGraphs.count == 2 && codeGraphs.last??["a"]?.overlays == 1,
+                  "a hole in the sequence stopped the feed: \(coordinator.activityError ?? "")")
         coordinator.onCodeGraph = nil
         print("PASS activity feed one in-flight request, exact file attribution and stable topology; code graph statuses passed on")
 

@@ -247,9 +247,11 @@ private func member(_ path: Data) throws -> GraphFile {
     #expect(timeline.hasMore && !timeline.historyTruncated)
     #expect(throws: RuntimeFailure.self) { try timeline.apply(first, requestedCursor: nil) }
     let cursor = timeline.cursor
-    for page in [try activityPage([event(3)], requested: cursor, position: 3),
-                 try activityPage([event(1), event(2)], requested: cursor, position: 2),
-                 try activityPage([], requested: cursor, position: 1, high: 2),
+    for page in [try activityPage([event(1), event(2)], requested: cursor, position: 2),
+                 try activityPage([event(3), event(2)], requested: cursor, position: 2),
+                 try activityPage([event(2), event(2)], requested: cursor, position: 2),
+                 try activityPage([event(3)], requested: cursor, position: 3, high: 2),
+                 try activityPage([event(3)], requested: cursor, position: 2, high: 3),
                  try activityPage([event(2)], requested: cursor, position: 2, gap: true),
                  try activityPage([event(2)], requested: cursor, position: 2, reset: true)] {
         #expect(throws: RuntimeFailure.self) { try timeline.apply(page, requestedCursor: cursor) }
@@ -539,4 +541,19 @@ private func member(_ path: Data) throws -> GraphFile {
     #expect(Plural.count(1, "file") == "1 file" && Plural.count(0, "file") == "0 files" && Plural.count(2, "workspace") == "2 workspaces")
     #expect(Plural.count(1_200, "file") == "1,200 files" && Plural.count(3, "match", plural: "matches") == "3 matches")
     #expect(RepositoryText.count(1, "commit") == "1 commit")
+}
+
+@Test func aRemovedTasksRecordsLeaveHolesThePagesGoOver() throws {
+    // Removed before the launch, at the start and between other tasks' records.
+    var timeline = ActivityTimeline()
+    #expect(try timeline.apply(activityPage([event(4), event(9)], position: 9, high: 12), requestedCursor: nil) == false)
+    #expect(timeline.observations.map(\.seq) == [4, 9] && timeline.hasMore)
+    // The newest task's: nothing follows, and nothing is still loading.
+    var cursor = timeline.cursor
+    #expect(try timeline.apply(activityPage([], requested: cursor, position: 9, high: 12), requestedCursor: cursor) == false)
+    #expect(timeline.cursor == cursor && !timeline.hasMore && timeline.observations.count == 2)
+    // The next record is read past it.
+    cursor = timeline.cursor
+    #expect(try timeline.apply(activityPage([event(13)], requested: cursor, position: 13), requestedCursor: cursor) == false)
+    #expect(timeline.observations.map(\.seq) == [4, 9, 13] && timeline.recoveryCount == 0)
 }
