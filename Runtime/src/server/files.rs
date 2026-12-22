@@ -110,6 +110,7 @@ impl Server {
         let p: Locate = serde_json::from_value(request.params.clone())?;
         let candidates = crate::locate::decode(&p.candidates)?;
         let mut sessions = self.db.sessions()?;
+        let mut programs = Vec::new();
         let bases = match &p.base {
             Base::Session(id) => {
                 sessions.sort_by_key(|session| session.id != *id);
@@ -123,7 +124,11 @@ impl Server {
                         .query_row("SELECT path FROM projects WHERE id=?1", [id], |r| r.get(0))?;
                 vec![PathBuf::from(path)]
             }
-            Base::Terminal(id) => self.terminals.shells.folders(id)?,
+            Base::Terminal(id) => {
+                let (running, started) = self.terminals.shells.folders(id)?;
+                programs = running;
+                vec![started]
+            }
         };
         let mut places: Vec<crate::locate::Place> = sessions
             .into_iter()
@@ -142,6 +147,7 @@ impl Server {
         }
         Ok(crate::locate::Query {
             candidates,
+            programs,
             bases,
             places,
             home: crate::locate::home(),

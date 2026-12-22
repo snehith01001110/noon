@@ -98,6 +98,20 @@ class LocateTests(unittest.TestCase):
         self.assertEqual(self.found(task, str(self.repo / 'README.md'))['root'], {'project': self.project})
         self.assertIn('.git', self.locate(task, '.git', error=True))
 
+    def test_a_removed_projects_files_are_the_computers(self):
+        readme = self.repo / 'README.md'
+        self.client.call('project.remove', {'id': self.project})
+        # Another project's folder is only a base here; the removed one names nothing.
+        self.locate({'project': self.project}, str(readme), error=True)
+        other = self.home / 'other'
+        other.mkdir()
+        runtime.subprocess.check_call(['/usr/bin/git', 'init', '-q', str(other)])
+        runtime.subprocess.check_call(['/usr/bin/git', '-C', str(other), '-c', 'user.name=T', '-c', 'user.email=t@example.com',
+                                       'commit', '-q', '--allow-empty', '-m', 'first'])
+        added = self.client.call('project.add', {'path': str(other)})
+        found = self.found({'project': added['id']}, str(readme))
+        self.assertEqual((found['root'], found['id']), ('computer', self.computer_id(readme)))
+
     @unittest.skipUnless(runtime.BINARY.parts[-2] == 'debug', 'needs the debug runtime\'s ATLAS_TERMINAL_SHELL')
     def test_a_relative_reference_follows_the_shells_folder(self):
         (self.repo / 'docs').mkdir()

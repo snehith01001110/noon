@@ -447,18 +447,20 @@ impl Shells {
         Ok(())
     }
 
-    /// TL1: the folders a path printed in `id` may be relative to, likeliest
-    /// first: its foreground program's, its shell's, and where it started.
-    pub fn folders(&self, id: &str) -> Result<Vec<PathBuf>> {
+    /// TL1: what a path printed in `id` may be relative to: the working folders
+    /// of its foreground program and its shell, by process id, likeliest first,
+    /// and the folder it started in. Ids only: macOS reads a working folder's
+    /// disk to name it, which a dead mount blocks, and this is the control loop.
+    pub fn folders(&self, id: &str) -> Result<(Vec<u32>, PathBuf)> {
         let shell = self.get(id)?;
         let running = [shell.front_group(), shell.pid.filter(|_| !shell.ended())];
-        let mut folders: Vec<PathBuf> = Vec::new();
-        for pid in running.into_iter().flatten() {
-            folders.extend(crate::workspace_holders::cwd(pid as u32));
-        }
-        folders.push(shell.folder.clone());
-        folders.dedup();
-        Ok(folders)
+        let mut pids: Vec<u32> = running
+            .into_iter()
+            .flatten()
+            .map(|pid| pid as u32)
+            .collect();
+        pids.dedup();
+        Ok((pids, shell.folder.clone()))
     }
 
     pub fn list(&self) -> Vec<Value> {

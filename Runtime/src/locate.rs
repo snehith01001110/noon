@@ -33,7 +33,10 @@ pub struct Place {
 pub struct Query {
     /// Raw paths: absolute, under `~/`, or relative to one of `bases`.
     pub candidates: Vec<Vec<u8>>,
-    /// Folders a relative guess is tried in, in order.
+    /// Programs whose working folders a relative guess is tried in first. One
+    /// that ended meanwhile gives none (or, its id reused, one wrong guess).
+    pub programs: Vec<u32>,
+    /// Then the folders it is tried in, in order.
     pub bases: Vec<PathBuf>,
     /// Every task workspace and project; of two with one folder the first wins.
     pub places: Vec<Place>,
@@ -85,13 +88,22 @@ fn spellings(raw: &[u8], bases: &[PathBuf], home: Option<&Path>) -> Vec<PathBuf>
 /// `files.locate`: `{found: {candidate, root, id, kind, path}}` for the first
 /// guess that exists, or `{found: null}`. `path` is absolute with no link left
 /// in it, for display; `id` is `""` for a root's own folder.
+///
+/// Runs in a job, never on the control loop: any path may be on a dead mount.
 pub fn locate(query: Query) -> Result<Value> {
+    let relative = |raw: &Vec<u8>| !raw.starts_with(b"/") && !raw.starts_with(b"~/");
+    let mut bases = query.bases;
+    if query.candidates.iter().any(relative) {
+        let running = query.programs.into_iter();
+        let folders: Vec<_> = running.filter_map(crate::workspace_holders::cwd).collect();
+        bases.splice(0..0, folders);
+    }
     let found = query
         .candidates
         .iter()
         .enumerate()
         .find_map(|(index, raw)| {
-            spellings(raw, &query.bases, query.home.as_deref())
+            spellings(raw, &bases, query.home.as_deref())
                 .into_iter()
                 .find_map(|path| path.canonicalize().ok())
                 .map(|path| (index, path))
@@ -177,6 +189,7 @@ mod tests {
         };
         locate(Query {
             candidates: candidates.iter().map(|c| c.as_bytes().to_vec()).collect(),
+            programs: Vec::new(),
             bases: bases.iter().map(|b| root.join(b)).collect(),
             places: vec![
                 place("session", "repo/nested/work"),
