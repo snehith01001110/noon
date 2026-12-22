@@ -8,30 +8,53 @@
 /* Begin PBXBuildFile section */
 		B10000000000000000000001 = {isa = PBXBuildFile; productRef = E10000000000000000000001; };
 		B10000000000000000000002 = {isa = PBXBuildFile; productRef = E10000000000000000000002; };
+		B10000000000000000000003 = {isa = PBXBuildFile; productRef = E10000000000000000000003; };
+		B10000000000000000000004 = {isa = PBXBuildFile; productRef = E10000000000000000000004; };
+		B10000000000000000000005 = {isa = PBXBuildFile; fileRef = F10000000000000000000003; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B10000000000000000000006 = {isa = PBXBuildFile; fileRef = F10000000000000000000004; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A10000000000000000000030 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000001; proxyType = 1; remoteGlobalIDString = A10000000000000000000040; remoteInfo = NoonCard; };
+		A10000000000000000000031 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000001; proxyType = 1; remoteGlobalIDString = A10000000000000000000050; remoteInfo = NoonAlerts; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000006 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (B10000000000000000000005, B10000000000000000000006); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		F10000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Noon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "NoonPhone-Info.plist"; sourceTree = "<group>"; };
+		F10000000000000000000003 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NoonCard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000004 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NoonAlerts.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "NoonCard-Info.plist"; sourceTree = "<group>"; };
+		F10000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "NoonAlerts-Info.plist"; sourceTree = "<group>"; };
+		F10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NoonPhone.entitlements; sourceTree = "<group>"; };
+		F10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NoonExtension.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000004 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000002); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000042 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000052 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A10000000000000000000010 = {isa = PBXGroup; children = (A10000000000000000000012, F10000000000000000000002, A10000000000000000000014); sourceTree = "<group>"; };
+		A10000000000000000000010 = {isa = PBXGroup; children = (A10000000000000000000012, A10000000000000000000015, A10000000000000000000016, F10000000000000000000002, F10000000000000000000005, F10000000000000000000006, F10000000000000000000007, F10000000000000000000008, A10000000000000000000014); sourceTree = "<group>"; };
 		A10000000000000000000012 = {isa = PBXFileSystemSynchronizedRootGroup; path = NoonPhone; sourceTree = "<group>"; };
-		A10000000000000000000014 = {isa = PBXGroup; children = (F10000000000000000000001); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000015 = {isa = PBXFileSystemSynchronizedRootGroup; path = NoonCard; sourceTree = "<group>"; };
+		A10000000000000000000016 = {isa = PBXFileSystemSynchronizedRootGroup; path = NoonAlerts; sourceTree = "<group>"; };
+		A10000000000000000000014 = {isa = PBXGroup; children = (F10000000000000000000001, F10000000000000000000003, F10000000000000000000004); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
 		A10000000000000000000002 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A10000000000000000000021;
-			buildPhases = (A10000000000000000000003, A10000000000000000000004, A10000000000000000000005);
+			buildPhases = (A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (A10000000000000000000032, A10000000000000000000033);
 			fileSystemSynchronizedGroups = (A10000000000000000000012);
 			name = NoonPhone;
 			packageProductDependencies = (E10000000000000000000001, E10000000000000000000002);
@@ -39,12 +62,38 @@
 			productReference = F10000000000000000000001;
 			productType = "com.apple.product-type.application";
 		};
+		A10000000000000000000040 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000022;
+			buildPhases = (A10000000000000000000041, A10000000000000000000042, A10000000000000000000043);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A10000000000000000000015);
+			name = NoonCard;
+			packageProductDependencies = (E10000000000000000000003);
+			productName = NoonCard;
+			productReference = F10000000000000000000003;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A10000000000000000000050 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000023;
+			buildPhases = (A10000000000000000000051, A10000000000000000000052, A10000000000000000000053);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A10000000000000000000016);
+			name = NoonAlerts;
+			packageProductDependencies = (E10000000000000000000004);
+			productName = NoonAlerts;
+			productReference = F10000000000000000000004;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
 		A10000000000000000000001 = {
 			isa = PBXProject;
-			attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; TargetAttributes = {A10000000000000000000002 = {CreatedOnToolsVersion = 27.0; }; }; };
+			attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; TargetAttributes = {A10000000000000000000002 = {CreatedOnToolsVersion = 27.0; }; A10000000000000000000040 = {CreatedOnToolsVersion = 27.0; }; A10000000000000000000050 = {CreatedOnToolsVersion = 27.0; }; }; };
 			buildConfigurationList = A10000000000000000000020;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -56,28 +105,43 @@
 			productRefGroup = A10000000000000000000014;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000002);
+			targets = (A10000000000000000000002, A10000000000000000000040, A10000000000000000000050);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A10000000000000000000005 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000043 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000053 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000041 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000051 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		A10000000000000000000032 = {isa = PBXTargetDependency; target = A10000000000000000000040; targetProxy = A10000000000000000000030; };
+		A10000000000000000000033 = {isa = PBXTargetDependency; target = A10000000000000000000050; targetProxy = A10000000000000000000031; };
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
-		C10000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; GCC_OPTIMIZATION_LEVEL = 0; "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 5.0; }; name = Debug; };
-		C10000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 5.0; VALIDATE_PRODUCT = YES; }; name = Release; };
-		C10000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonPhone-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools"; INFOPLIST_KEY_NSCameraUsageDescription = "Noon scans the pairing code your Mac shows."; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; INFOPLIST_KEY_NSLocalNetworkUsageDescription = "On the same network as your Mac, Noon connects to it directly."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon; PRODUCT_NAME = Noon; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
-		C10000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonPhone-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools"; INFOPLIST_KEY_NSCameraUsageDescription = "Noon scans the pairing code your Mac shows."; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; INFOPLIST_KEY_NSLocalNetworkUsageDescription = "On the same network as your Mac, Noon connects to it directly."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon; PRODUCT_NAME = Noon; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+		C10000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CURRENT_PROJECT_VERSION = 1; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; GCC_OPTIMIZATION_LEVEL = 0; "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; MARKETING_VERSION = 0.1.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 5.0; }; name = Debug; };
+		C10000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CURRENT_PROJECT_VERSION = 1; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; MARKETING_VERSION = 0.1.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 5.0; VALIDATE_PRODUCT = YES; }; name = Release; };
+		C10000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_ENTITLEMENTS = NoonPhone.entitlements; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonPhone-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools"; INFOPLIST_KEY_NSCameraUsageDescription = "Noon scans the pairing code your Mac shows."; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; INFOPLIST_KEY_NSLocalNetworkUsageDescription = "On the same network as your Mac, Noon connects to it directly."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon; PRODUCT_NAME = Noon; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		C10000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_ENTITLEMENTS = NoonPhone.entitlements; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonPhone-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools"; INFOPLIST_KEY_NSCameraUsageDescription = "Noon scans the pairing code your Mac shows."; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; INFOPLIST_KEY_NSLocalNetworkUsageDescription = "On the same network as your Mac, Noon connects to it directly."; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon; PRODUCT_NAME = Noon; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+		C10000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NoonExtension.entitlements; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonCard-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon.card; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		C10000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NoonExtension.entitlements; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonCard-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon.card; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+		C10000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NoonExtension.entitlements; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonAlerts-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon.alerts; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		C10000000000000000000008 = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NoonExtension.entitlements; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 68YAY3V65J; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "NoonAlerts-Info.plist"; INFOPLIST_KEY_CFBundleDisplayName = Noon; INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Snehith Nayak. Licensed under the Apache License 2.0."; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = dev.thenoonlight.noon.alerts; PRODUCT_NAME = "$(TARGET_NAME)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
 		A10000000000000000000020 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000001, C10000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000021 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000003, C10000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000022 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000005, C10000000000000000000006); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000023 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000007, C10000000000000000000008); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -88,6 +152,8 @@
 /* Begin XCSwiftPackageProductDependency section */
 		E10000000000000000000001 = {isa = XCSwiftPackageProductDependency; productName = NoonPhoneKit; };
 		E10000000000000000000002 = {isa = XCSwiftPackageProductDependency; productName = SwiftTerm; };
+		E10000000000000000000003 = {isa = XCSwiftPackageProductDependency; productName = NoonPhonePush; };
+		E10000000000000000000004 = {isa = XCSwiftPackageProductDependency; productName = NoonPhonePush; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000000000000000000001;

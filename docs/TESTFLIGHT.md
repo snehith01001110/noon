@@ -33,6 +33,11 @@ The home-screen name stays "Noon" whatever the store's name is.
   code is in the app keeps for longer than a request needs, and n0 doesn't say how long it
   keeps this. Before answering "Data Not Collected": have n0's answer, or use a relay that
   keeps nothing, or else declare it (likely Device ID) here and in `PrivacyInfo.xcprivacy`.
+- **Notifications (from PN1):** the phone's Apple push token goes to the user's own
+  Mac and passes through Noon's push server, which stores nothing and
+  holds the token in memory for some minutes, to limit how much is sent to it. Whether
+  that is "longer than needed to service the request" (Apple's wording for collected)
+  is the maintainer's to decide before the next upload, and add notifications to the privacy page.
 - **Privacy policy URL:** `https://thenoonlight.com/privacy/`
 
 ## For outside testers

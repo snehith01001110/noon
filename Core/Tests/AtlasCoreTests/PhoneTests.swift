@@ -267,6 +267,8 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append((phoneID, device)) }
     var relaysHeard: [(String, String)] = []
     func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append((phoneID, url)) }
+    var pushes: [(String, PhonePushRegistration)] = []
+    func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) { pushes.append((phoneID, registration)) }
     var sizes = TerminalSizeBook()
     /// The Mac's own size, while it shows the task (nil: it doesn't).
     var macGrid: TerminalGrid?

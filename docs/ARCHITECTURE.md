@@ -79,7 +79,8 @@ for the login shell or for a process to start.
    that this start removes first, the full `integrity_check` after anything
    else; then migrations, and unfinished tasks become
    `interrupted`), captures the reconciliation files, starts reading the
-   login shell's environment in the background (RG1, at most 5 s), sweeps
+   login shell's environment in the background (RG1, at most 5 s; a shell
+   still being read ends when the runtime exits), sweeps
    observer folders and restores what earlier runtimes left (retained
    workspaces followed, map folders swept, publications, repository
    operations, setups, unfinished merges). Each step is timed into `hello`'s
@@ -315,6 +316,10 @@ sleeps and as Noon quits (a closing connection keeps itself until written,
 the gateway waits up to 1 s for it), and `back` when it wakes with the link
 up, so the phone can tell that from the relay or the Mac being out of
 reach.
+PN1: a phone that wants notifications says so over its link (`push`).
+`PhonePushService` then looks at the tasks once a second (from `PhoneBridge`'s
+tick) and sends alerts and the live card's changes, sealed with the phone's
+key, to Noon's push server (`noon-phone/push`), which hands them to Apple.
 [PHONE.md](PHONE.md) has the pairing, the protocol and the checks.
 
 ## Workspaces

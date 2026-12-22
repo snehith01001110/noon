@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(NoonPhonePush)
+import NoonPhonePush
+#endif
 
 // PH1, PH9: what Noon on the Mac and Noon on an iPhone say to each other (docs/PHONE.md).
 // One JSON object a line, over the phone's NoonLink stream, which the Mac's gateway joins
@@ -46,6 +49,20 @@ public struct PhoneTask: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+extension PhoneCard {
+    /// The live card for these tasks (here, not in PhonePush.swift, which the phone's
+    /// extensions compile without the tasks).
+    public init(mac: String, tasks: [PhoneTask], titles: Bool = true) {
+        let busy = PhoneTask.ordered(tasks).filter { $0.waiting || $0.working }
+        self.init(mac: String(mac.prefix(Self.titleCharacters)), working: tasks.filter { $0.working && !$0.waiting }.count,
+                  waiting: tasks.filter(\.waiting).count,
+                  rows: busy.prefix(Self.maxRows).map {
+                      Row(task: $0.id, title: titles ? String($0.title.prefix(Self.titleCharacters)) : nil,
+                          status: String($0.status.prefix(Self.titleCharacters)), waiting: $0.waiting)
+                  })
+    }
+}
+
 public enum PhoneMessage: Equatable, Sendable {
     // The phone's.
     case hello(version: Int, device: String)
@@ -61,7 +78,12 @@ public enum PhoneMessage: Equatable, Sendable {
     /// PH9: a pairing phone's first line, to the Mac's gateway (PHONE.md, "The
     /// gateway"): the QR code's secret. Never reaches Noon itself.
     case pair(secret: String)
+    /// PN1: the notifications this phone wants, whole each time: after every `welcome`,
+    /// and when they change. An older Mac ignores it, and never answers `push_heard`.
+    case push(PhonePushRegistration)
     // The Mac's.
+    /// PN1: the Mac kept the phone's `push`.
+    case pushHeard
     /// PH9: the gateway accepted `pair`; the phone is paired, and its next lines
     /// reach Noon.
     case paired
@@ -89,7 +111,7 @@ public enum PhoneMessage: Equatable, Sendable {
     /// that didn't happen): an earlier `bye` no longer says why it can't be reached.
     case back
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours }
+    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, key, sandbox, alert, start, card, since }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
@@ -119,6 +141,10 @@ public enum PhoneMessage: Equatable, Sendable {
         case .paired: object = ["type": "paired"]
         case let .bye(reason): object = ["type": "bye", "reason": reason.rawValue]
         case .back: object = ["type": "back"]
+        case let .push(wanted):
+            object = ["type": "push", "key": wanted.key.base64EncodedString(), "sandbox": wanted.sandbox]
+            object["alert"] = wanted.alert; object["start"] = wanted.start; object["card"] = wanted.card; object["since"] = wanted.since
+        case .pushHeard: object = ["type": "push_heard"]
         }
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         line.append(0x0a)
@@ -167,6 +193,12 @@ public enum PhoneMessage: Equatable, Sendable {
         case "pair": return string(.secret).map { .pair(secret: $0) }
         case "paired": return .paired
         case "back": return .back
+        case "push":
+            guard let key = bytes(.key) else { return nil }
+            let wanted = PhonePushRegistration(key: key, sandbox: bool(.sandbox) ?? false, alert: string(.alert),
+                                               start: string(.start), card: string(.card), since: int(.since))
+            return wanted.isValid ? .push(wanted) : nil
+        case "push_heard": return .pushHeard
         case "bye": return string(.reason).flatMap(PhoneByeReason.init(rawValue:)).map { .bye(reason: $0) }
         default: return nil
         }
