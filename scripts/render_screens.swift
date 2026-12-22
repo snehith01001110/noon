@@ -427,6 +427,18 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
     .padding(10).frame(width: 320, height: 420, alignment: .topLeading).background(AtlasTheme.sidebar))
 }
 
+/// MG11: the status bar with this Mac and a host overloaded, and with neither.
+@MainActor private func statusBars(_ store: AtlasStore) -> AnyView {
+    let busy = AgentActivityBoard()
+    busy.loads = [ComputerLoad(host: nil, load: MachineLoad(load: 47.2, cores: 18)),
+                  ComputerLoad(host: "devbox", load: MachineLoad(load: 71, cores: 16))]
+    return AnyView(VStack(spacing: 24) {
+        TerminalStatusBar(panel: store.terminalPanel, board: busy)
+        TerminalStatusBar(panel: store.terminalPanel, board: AgentActivityBoard())
+    }
+    .padding(.vertical, 24).frame(width: 760, height: 120).background(AtlasTheme.background))
+}
+
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
@@ -594,6 +606,8 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                size: CGSize(width: 320, height: 420), prepare: { _ in }, view: upstreamRows),
         Screen(name: "agents-messages", summary: "Agents rows: one task's agent messaged another's",
                size: CGSize(width: 320, height: 420), prepare: { _ in }, view: messageRows),
+        Screen(name: "status-load", summary: "The status bar: this Mac and a host overloaded, and neither",
+               size: CGSize(width: 760, height: 120), prepare: { _ in }, view: statusBars),
         // The user's request (November 20): Subtle, Bold and Loud, at the pulse's moment as above.
         Screen(name: "attention-levels", summary: "Agent attention: Subtle, Bold and Loud",
                size: CGSize(width: 1240, height: 760), prepare: { _ in

@@ -283,6 +283,37 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
             if path.is_file():
                 self.assertNotIn(b'the-secret-words', path.read_bytes(), path)
 
+    def test_an_overloaded_computer_is_said_while_a_task_runs(self):
+        """MG11: read only while a task runs, shown once it holds, in the snapshot and
+        in noon_status (its own look)."""
+        self.client.close()
+        load = self.root / 'load'
+        load.write_text('99 18')
+        os.environ['ATLAS_TEST_LOAD_FILE'] = str(load)
+        self.addCleanup(os.environ.pop, 'ATLAS_TEST_LOAD_FILE')
+        self.client = runtime.Client(self.directory)
+        def shown():
+            return self.client.call('snapshot')['machine_load']
+        time.sleep(1)
+        self.assertIsNone(shown(), 'no task runs')
+        task = self.start_shell()
+        self.until(lambda: shown() == {'load': 99.0, 'cores': 18}, 'the load', 10)
+        def status():
+            asked = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                                'params': {'name': 'noon_status', 'arguments': {}}}) + '\n'
+            out = subprocess.run([str(runtime.BINARY), 'mcp', '--data-dir', str(self.directory), '--project',
+                                  self.project, '--session', task['id']], input=asked, capture_output=True,
+                                 text=True, timeout=30)
+            return json.loads(out.stdout)['result']['content'][0]['text']
+        self.assertIn('This computer is overloaded: load 99 on 18 cores; tests with time limits may fail.', status())
+        load.write_text('20 18')
+        self.until(lambda: shown() is None, 'the load gone', 10)
+        self.assertNotIn('overloaded', status())
+        load.write_text('99 18')
+        self.until(lambda: shown(), 'the load again', 10)
+        self.client.call('session.stop', {'id': task['id']})
+        self.until(lambda: shown() is None, 'no task runs', 20)
+
     def test_hooks_tell_the_agent_and_the_journal_records_it(self):
         a, b, c = self.three_tasks()
         record, endpoint, env = self.stand_in_claude()

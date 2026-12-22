@@ -110,6 +110,7 @@ mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
 mod landed;
 mod messages;
+mod ticks;
 // When a project's upstream is fetched for its pushed tasks.
 mod upstream;
 // GP3's operations, and PL12's push of a task's branch.
@@ -253,6 +254,7 @@ struct Server {
     auto_free: auto_free::AutoFree,
     landed: landed::Landed,
     upstream: upstream::Upstream,
+    machine_load: crate::machine_load::Watch,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -2815,6 +2817,7 @@ pub fn run() -> Result<()> {
         auto_free: Default::default(),
         landed: Default::default(),
         upstream: Default::default(),
+        machine_load: Default::default(),
     };
     server.restore()?;
     timer.lap("restore_ms");
@@ -3018,15 +3021,7 @@ pub fn run() -> Result<()> {
         server.codegraph.tick(server.architecture.is_busy());
         server.dispatch_live();
         server.settle_setups();
-        if let Err(error) = server.auto_free_tick() {
-            diag!("looking at finished workspaces failed: {error:#}");
-        }
-        if let Err(error) = server.landed_tick() {
-            diag!("looking at the projects' branches failed: {error:#}");
-        }
-        if let Err(error) = server.upstream_tick() {
-            diag!("looking for upstreams to fetch failed: {error:#}");
-        }
+        server.ticks();
         server.time_out_preparations()?;
         server.terminal_waits_due();
         crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());

@@ -799,6 +799,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Clear (the ⊗) empties the list; Collapse all folds every file.
   - On an SSH host the search runs there; with an older host helper the tab
     says Search needs a newer Noon there.
+- [ ] **An overloaded Mac (MG11):** with a task running and several builds at once
+  (load over twice the cores for a minute), the status bar's right end says "Load … on
+  … cores", and it goes a while after the builds end.
 - [ ] **The terminal panel (T1):** visual and hands-on check pending.
   - The status bar along the window's bottom says Terminal; clicking it (or
     View → Terminal, ⌃`) shows the panel under the map and files, and again

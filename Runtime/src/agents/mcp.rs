@@ -378,9 +378,12 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             let own = facts.own()?;
             let others = facts.others()?;
             let shared = facts.shared()?;
-            // PA1: the merges this task's copy predates, each one line.
+            // MG11: an overloaded computer; PA1: the merges this task's copy predates,
+            // each one line.
+            let load = crate::machine_load::Load::read().and_then(|l| l.told());
             let merged = text::merged_status(&facts.merges(&Default::default())?, now);
-            let mut answer = text::status(&own, &others, &shared, &merged, full, now);
+            let after: Vec<String> = load.into_iter().chain(merged).collect();
+            let mut answer = text::status(&own, &others, &shared, &after, full, now);
             // XP10: then each copy's project, briefly (its other tasks), naming
             // at most 8 tasks in all; past that, a count.
             let mut named = others

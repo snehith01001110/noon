@@ -67,6 +67,7 @@ mod inspection;
 mod integration;
 mod lfs;
 mod login_env;
+mod machine_load;
 mod merge;
 mod merge_name;
 mod merge_news;

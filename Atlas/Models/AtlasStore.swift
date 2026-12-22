@@ -41,6 +41,8 @@ import SwiftUI
     var outside: [String: SessionOutside] = [:]
     /// MG10: which tasks' agents messaged each other, the newest first.
     var messages: [AgentMessages] = []
+    /// MG11: the computers with more work than they can do, for the status bar.
+    var loads: [ComputerLoad] = []
 }
 
 @MainActor

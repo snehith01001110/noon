@@ -569,13 +569,13 @@ fn counts(files: &super::facts::FileCounts) -> String {
 
 /// `noon_status`: this task's changes, the other tasks (each as the brief's
 /// line), what this task shares with them and their forecasts, its place in
-/// the merge order, then the merges its copy predates (`merged`) as they fit; `full` adds every shared path, delete/modify warnings and
+/// the merge order, then what else is told (`after`: the load, the merges its copy predates) as it fits; `full` adds every shared path, delete/modify warnings and
 /// ended tasks.
 pub fn status(
     own: &Own,
     others: &super::facts::Others,
     shared: &super::facts::Shared,
-    merged: &[String],
+    after: &[String],
     full: bool,
     now: i64,
 ) -> String {
@@ -585,7 +585,7 @@ pub fn status(
         (STATUS_CONCISE, "ask with detail: \"full\"")
     };
     // MG9: what as many tasks were asked as leaves every other line in.
-    let after: usize = merged.iter().map(|l| l.chars().count() + 2).sum();
+    let room: usize = after.iter().map(|l| l.chars().count() + 2).sum();
     let told = |t: &&super::facts::OtherTask| (t.live || full) && t.goal.is_some();
     let goals = others.tasks.iter().filter(told).count();
     let mut text = None;
@@ -597,7 +597,7 @@ pub fn status(
                 goals - n
             ));
         }
-        if length(&lines, &footer) + after <= limit {
+        if length(&lines, &footer) + room <= limit {
             text = Some(lines_within(lines, footer, limit, more));
             break;
         }
@@ -606,7 +606,7 @@ pub fn status(
         let (lines, footer) = status_with(own, others, shared, full, now, 0);
         lines_within(lines, footer, limit, more)
     });
-    for line in merged {
+    for line in after {
         let line = one(line);
         if text.chars().count() + 2 + line.chars().count() > limit {
             break;

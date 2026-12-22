@@ -656,6 +656,9 @@ pull's) are kept in a table of their own (`branch_moves.rs`) for the running
 tasks that lack them. Measured by `test_outside_merge.py`: 20 landings,
 each recorded in 0.6 s (p95 0.64 s, bar 5 s).
 
+The computer's load (MG11, `machine_load.rs`) is read by the control loop every 30 s
+while a task runs (`server/ticks.rs`), and by the MCP server when `noon_status` is asked.
+
 That one task's agent messaged another's (MG10) is a table of its own too
 (`messages.rs`, `server/messages.rs`): who, to whom and when, seen by the receiving
 agent's prompt hook; the snapshot's `messages` puts it on both tasks' rows
