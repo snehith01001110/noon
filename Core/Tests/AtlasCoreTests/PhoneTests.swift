@@ -32,7 +32,7 @@ final class PhoneProtocolTests: XCTestCase {
     /// any other), and what's new is named, by each side, or not there.
     func testTheVersionIsFrozenAndFeaturesAreNamed() {
         XCTAssertEqual(PhoneProtocol.version, 2)
-        XCTAssertEqual(Set(PhoneFeature.allCases.map(\.rawValue)), ["typed", "interrupted", "flow"], "names on the wire: only add")
+        XCTAssertEqual(Set(PhoneFeature.allCases.map(\.rawValue)), ["typed", "interrupted", "flow", "pong"], "names on the wire: only add")
         func decode(_ text: String) -> PhoneMessage? { PhoneMessage.decode(Data(text.utf8)) }
         XCTAssertEqual(decode(#"{"type":"hello","version":2,"device":"iPhone"}"#), .hello(version: 2, device: "iPhone", features: []))
         XCTAssertEqual(decode(#"{"type":"welcome","version":2,"mac":"Studio"}"#), .welcome(version: 2, mac: "Studio", features: []))
@@ -613,6 +613,19 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.close(id: "a")))
         relay.receive(line(.input(id: "a", data: Data("z".utf8), n: 6)))
         XCTAssertEqual(terminalWords(outbox).last, "typed 6: The task isn’t running.")
+        relay.stop()
+    }
+
+    /// PH20: a phone asking whether its link still works is answered at once, but not
+    /// before it has said who it is.
+    func testAPingIsAnswered() {
+        let host = FakeHost(), outbox = Outbox(), relay = relay(host, outbox)
+        relay.receive(line(.ping))
+        XCTAssertFalse(outbox.messages.contains(.ping))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        let before = outbox.messages.filter { $0 == .ping }.count
+        relay.receive(line(.ping))
+        XCTAssertEqual(outbox.messages.filter { $0 == .ping }.count, before + 1)
         relay.stop()
     }
 

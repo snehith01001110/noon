@@ -273,7 +273,8 @@ login shell's greeting, for example).
 and the first phone apps refuse any other number. Something new is a message or
 a field an older side ignores; where a side must know that the other
 understands it, it's named in `features` in `hello` and `welcome` (an older
-side names none). The names: `typed`, `interrupted`, `flow`. A row of the task list
+side names none). The names: `typed`, `interrupted`, `flow`,
+`pong`. A row of the task list
 that can't be read costs that row, not the list.
 
 | From | Message | Fields | Meaning |
@@ -287,7 +288,7 @@ that can't be read costs that row, not the list.
 | phone | `close` | `id` | Leaves the terminal, and gives up its size. |
 | phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
 | phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card`, `since` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
-| phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
+| phone | `ping` | | Every 10 s, and to ask whether the link still works (PH20): a Mac that names `pong` answers with its own `ping` at once. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac`, optional `features` | The phone is paired and greeted. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
@@ -375,6 +376,23 @@ the network takes, as plain lines or as frames drawn one by one, a key shows aft
 0.3–0.85 s, half of them within 0.55 s (the first after 1.6 s), on one connection, the gateway and the phone at a steady memory; with 60 KB a second,
 nothing is skipped and a key shows after 0.13–0.43 s. A task's 1 MB history comes whole with 0.6 s there and back
 (`PhoneDelayTests`, a network within the test).
+
+### Another network (PH20)
+
+- **iOS says the network changed** (`NetworkPath`; the reports of one change are
+  taken as one, 0.2 s after the last). With a link, the phone asks the Mac
+  (`ping`) and dials again when nothing at all is heard for 2.5 s: iroh may have
+  moved the link, or it's dead and nothing says so. With no link, it dials now,
+  not when the next try is due, and gives up a dial begun before the change
+  (`noon_link_cancel`).
+- **Typing into a link that has been quiet for 3 s** asks too, with 5 s to answer.
+- Noon 0.6.0 doesn't answer, but pings every 10 s: it gets 11 s.
+- With no word from iOS and nothing typed, the 25 s of silence still decide.
+
+Measured through a relay with 60 ms there and back (`NoonClientReturnTests`, 20
+returns): from the network's return until a key typed shows on the screen, 0.1 s
+where the link lived, 0.5–0.7 s where the phone was already dialling, and 3.1 s
+where the old link was dead and still looked alive.
 
 ## The terminal's size
 
@@ -551,7 +569,9 @@ Or open the project in Xcode, choose your iPhone, and Run.
     answering, the relay can't be reached, and the phone has no network;
   - `TerminalTruthTests` (NoonPhoneKit, PH18): a lost link, failed typing, an
     interruption, a resumed task, a removed phone and leaving right after
-    typing, with this Mac's messages and with 0.6.0's.
+    typing, with this Mac's messages and with 0.6.0's;
+  - `NoonClientReturnTests` (NoonPhoneKit, PH20): the network gone for 1.5 s and for
+    4 s, back as it was or as another one, 20 times; typing into a dead link.
 - `cargo test --manifest-path noon-phone/link/Cargo.toml`: the gateway's
   own tests, `--pick-relay`, a relay that wants a token, and the app's last
   words reaching the phone as Noon quits included; the C API's

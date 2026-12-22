@@ -35,6 +35,9 @@ NoonLink *noon_link_bind(const uint8_t *secret_key, const char *relay_url,
                          const uint8_t *relay_root_der, size_t relay_root_der_len,
                          uint32_t flags);
 void noon_link_free(NoonLink *link);
+// PH20: ends a noon_link_connect running on another thread (or the next one)
+// at once, with an error. Not while the link is being freed.
+void noon_link_cancel(const NoonLink *link);
 // PH12: 1 once the endpoint is connected to its relay (waiting up to
 // wait_ms for it), 0 when it isn't by then or it has none, -1 on error.
 // After a failed connect it tells "the relay can't be reached" apart from

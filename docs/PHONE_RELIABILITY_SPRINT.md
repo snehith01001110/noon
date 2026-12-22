@@ -3,7 +3,7 @@
 Written on December 21, 2026, at the user's request: review the iPhone app,
 then plan how to make it "incredibly bulletproof", working for all users, and
 simple. The user's word to build it came on December 22; done so far: PH16,
-PH17 and PH18 (Stage 1), and PH19. [PHONE.md](PHONE.md) says how the app works today.
+PH17 and PH18 (Stage 1), PH19 and PH20. [PHONE.md](PHONE.md) says how the app works today.
 
 ## Verdict
 
@@ -152,7 +152,8 @@ change PH16's files, weren't on `main` yet.
     reconnecting to a quiet terminal sends under 20 KB.
 - **PH20, back in seconds** (14).
   - The phone redials the moment iOS says the network is back. On a network
-    change it asks the Mac for an answer and redials after 5 s of silence.
+    change it asks the Mac for an answer and redials after 2.5 s of silence (5 s
+    was planned; the bar needs the rest for dialling).
   - Bar: connected within 5 s of the network returning, 19 times out of 20.
 - **PH21, the Mac looks after itself** (15–17).
   - Failed sockets are retried. A gateway offline for 60 s while the Mac has a

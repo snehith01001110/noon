@@ -29,6 +29,28 @@ public enum NoonLinkError: Error, LocalizedError, Equatable {
     }
 }
 
+/// A dial that can be given up from another thread, only while its endpoint is there.
+private final class Dial: @unchecked Sendable {
+    private let lock = NSLock()
+    private var endpoint: OpaquePointer?
+    private var cancelled = false
+    var givenUp: Bool { lock.withLock { cancelled } }
+    func began(_ endpoint: OpaquePointer) {
+        lock.withLock {
+            self.endpoint = endpoint
+            if cancelled { noon_link_cancel(endpoint) }
+        }
+    }
+    /// The dial returned; its endpoint may be freed from here on. False: nobody wants it.
+    func ended() -> Bool { lock.withLock { endpoint = nil; return !cancelled } }
+    func giveUp() {
+        lock.withLock {
+            cancelled = true
+            if let endpoint { noon_link_cancel(endpoint) }
+        }
+    }
+}
+
 public final class NoonLink: @unchecked Sendable {
     public enum Route: Int32, Sendable { case unknown = 0, relay = 1, direct = 2 }
 
@@ -64,6 +86,8 @@ public final class NoonLink: @unchecked Sendable {
 
     /// Dials the Mac and starts reading: `onData` for each chunk the Mac sends, then
     /// `onClose` once (nil when the Mac ended the stream or `close()` was called).
+    /// Cancelling the task gives up at once (PH20): two endpoints with one key, the old
+    /// one still dialling, would take the relay's traffic from each other.
     /// `relayRoot` (a DER certificate) is for tests against a relay on the Mac.
     public static func connect(key: Data, mac: String, relay: String?, addrs: [String], relayRoot: Data? = nil,
                                timeout: Duration = .seconds(15), relayOnly: Bool = false,
@@ -71,7 +95,8 @@ public final class NoonLink: @unchecked Sendable {
                                onClose: @escaping @Sendable (Error?) -> Void) async throws -> NoonLink {
         guard key.count == 32 else { throw NoonLinkError.failed("This phone’s key is damaged: pair it again.") }
         let milliseconds = UInt32(clamping: timeout.components.seconds * 1000)
-        let link: NoonLink = try await withCheckedThrowingContinuation { continuation in
+        let dial = Dial()
+        let link: NoonLink = try await withTaskCancellationHandler { try await withCheckedThrowingContinuation { continuation in
             Thread.detachNewThread {
                 let endpoint = key.withUnsafeBytes { bytes in
                     (relayRoot ?? Data()).withUnsafeBytes { root in
@@ -84,7 +109,10 @@ public final class NoonLink: @unchecked Sendable {
                     continuation.resume(throwing: NoonLinkError.failed("Couldn’t start the connection: \(lastError())."))
                     return
                 }
-                guard let connection = noon_link_connect(endpoint, mac, relay, addrs.joined(separator: ","), milliseconds) else {
+                dial.began(endpoint)
+                let connected = noon_link_connect(endpoint, mac, relay, addrs.joined(separator: ","), milliseconds)
+                guard dial.ended(), let connection = connected else {
+                    if let connected { noon_link_conn_free(connected) }
                     let why = lastError()
                     // PH17: the Mac answered, and turned this phone away.
                     let refused = noon_link_last_refusal()
@@ -94,7 +122,7 @@ public final class NoonLink: @unchecked Sendable {
                         return
                     }
                     // PH12: the relay itself out of reach, or the Mac not there.
-                    let onRelay = relay == nil ? 1 : noon_link_relay_connected(endpoint, 2000)
+                    let onRelay = relay == nil || dial.givenUp ? 1 : noon_link_relay_connected(endpoint, 2000)
                     noon_link_free(endpoint)
                     if onRelay == 0, let relay {
                         continuation.resume(throwing: NoonLinkError.relayUnreachable(relayHost(relay)))
@@ -105,7 +133,7 @@ public final class NoonLink: @unchecked Sendable {
                 }
                 continuation.resume(returning: NoonLink(endpoint: endpoint, connection: connection))
             }
-        }
+        } } onCancel: { dial.giveUp() }
         link.startReading(onData: onData, onClose: onClose)
         return link
     }

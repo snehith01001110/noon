@@ -93,6 +93,8 @@ fn relay(text: Option<&str>) -> Result<Option<Relay>> {
 /// An endpoint: the phone's identity on the network.
 pub struct NoonLink {
     endpoint: Endpoint,
+    /// PH20: true once whoever is dialling no longer wants to.
+    cancelled: watch::Sender<bool>,
 }
 
 /// One connection to the Mac and the stream the phone protocol runs on.
@@ -170,7 +172,11 @@ pub unsafe extern "C" fn noon_link_bind(
                 .push(std::slice::from_raw_parts(relay_root_der, relay_root_der_len).to_vec());
         }
         let endpoint = runtime().block_on(bind(key, &config, false))?;
-        Ok(Box::into_raw(Box::new(NoonLink { endpoint })))
+        let (cancelled, _) = watch::channel(false);
+        Ok(Box::into_raw(Box::new(NoonLink {
+            endpoint,
+            cancelled,
+        })))
     })
 }
 
@@ -190,6 +196,18 @@ pub unsafe extern "C" fn noon_link_free(link: *mut NoonLink) {
         });
         Ok(())
     });
+}
+
+/// PH20: ends a `noon_link_connect` running on another thread (or the next
+/// one) at once, with an error: the phone's network changed under it.
+///
+/// # Safety
+/// `link` came from `noon_link_bind` and isn't freed, nor being freed.
+#[no_mangle]
+pub unsafe extern "C" fn noon_link_cancel(link: *const NoonLink) {
+    if let Some(link) = link.as_ref() {
+        link.cancelled.send_replace(true);
+    }
 }
 
 /// 1 once the endpoint is connected to its relay (waiting up to `wait_ms`:
@@ -234,7 +252,13 @@ pub unsafe extern "C" fn noon_link_connect(
             .collect();
         let target = mac_address(id, relay(text(relay_url)?)?.map(|r| r.url), &hints);
         let timeout = Duration::from_millis(timeout_ms.max(1) as u64);
-        let (conn, send, recv) = runtime().block_on(dial(&link.endpoint, target, timeout))?;
+        let mut cancelled = link.cancelled.subscribe();
+        let (conn, send, recv) = runtime().block_on(async {
+            tokio::select! {
+                dialled = dial(&link.endpoint, target, timeout) => dialled,
+                _ = cancelled.wait_for(|c| *c) => Err(anyhow!("given up")),
+            }
+        })?;
         let (stop, _) = watch::channel(false);
         Ok(Arc::into_raw(Arc::new(NoonLinkConn {
             conn,

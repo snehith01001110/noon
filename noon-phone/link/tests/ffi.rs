@@ -182,6 +182,35 @@ fn a_mac_that_isnt_there_times_out_in_time() {
     unsafe { noon_link_free(link) };
 }
 
+/// PH20: a dial begun on a network that's gone is given up at once.
+#[test]
+fn a_dial_is_given_up_from_another_thread() {
+    let f = fixture(true);
+    let phone = bind(&f, NOON_LINK_RELAY_ONLY);
+    let nobody = CString::new(iroh::SecretKey::generate().public().to_string()).unwrap();
+    let relay = CString::new(f.relay.clone()).unwrap();
+    let address = phone as usize;
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        unsafe { noon_link_cancel(address as *const NoonLink) };
+    });
+    let start = Instant::now();
+    let conn = unsafe {
+        noon_link_connect(
+            phone,
+            nobody.as_ptr(),
+            relay.as_ptr(),
+            std::ptr::null(),
+            20_000,
+        )
+    };
+    assert!(conn.is_null());
+    assert_eq!(last_error(), "given up");
+    assert!(start.elapsed() < Duration::from_secs(3));
+    canceller.join().unwrap();
+    unsafe { noon_link_free(phone) };
+}
+
 #[test]
 fn a_relay_that_isnt_there_reads_as_not_connected() {
     // A port nothing listens on: the endpoint never reaches its relay.

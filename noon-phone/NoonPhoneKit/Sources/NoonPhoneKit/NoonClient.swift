@@ -60,6 +60,9 @@ public final class NoonClient {
     private var connecting: Task<Void, Never>?
     private var consumer: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
+    /// PH20: a network change settling, and the Mac asked whether the link still works.
+    private var settling: Task<Void, Never>?
+    private var asking: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var failures = 0
     /// The Mac's words on this connection, and why it ended it, if it said.
@@ -123,14 +126,14 @@ public final class NoonClient {
         self.store = store
         self.relayRoot = relayRoot
         self.networkAvailable = networkAvailable
-        // Watch the network from the start, so the first failure already knows it.
-        _ = NetworkPath.shared
         self.connectTimeout = connectTimeout
         self.silenceLimit = silenceLimit
         self.relayOnly = relayOnly
         status = .offline("")
         do { adopt(try store.load()) }
         catch { unread = true; status = .offline(error.localizedDescription) }
+        // From the start, so the first failure already knows the network.
+        NetworkPath.shared.observe { [weak self] in Task { @MainActor in self?.networkChanged() } }
     }
 
     /// Whether a new code would replace a pairing (or may: the store can't say yet).
@@ -296,6 +299,54 @@ public final class NoonClient {
         if !active { disconnect() }
     }
 
+    // MARK: Another network (PH20)
+
+    /// The phone's network is gone, back, or another one. A link may live through that
+    /// (iroh moves it), or be dead without a word: the Mac is asked. With no link, the Mac
+    /// is dialled now, not when the next try is due; a dial begun before is given up.
+    public func networkChanged() {
+        settling?.cancel()
+        // A change comes as several.
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, let self, self.wanted, self.networkAvailable() else { return }
+            switch self.status {
+            case .unpaired, .needsPairing: return
+            default: break
+            }
+            if self.link != nil { self.askTheMac(within: .milliseconds(2500)) } else { self.redial() }
+        }
+    }
+
+    private func redial() {
+        disconnectDial()
+        failures = 0
+        connect(retrying: true)
+    }
+
+    private func disconnectDial() {
+        guard connecting != nil else { return }
+        generation += 1
+        connecting?.cancel(); connecting = nil
+    }
+
+    /// Dials again unless the Mac is heard from soon. One question at a time.
+    private func askTheMac(within limit: Duration) {
+        guard asking == nil, let link else { return }
+        let asked = ContinuousClock.now, generation = generation
+        // Noon 0.6.0 answers nothing, but pings every 10 s.
+        let limit = features.contains(.pong) ? limit : .seconds(11)
+        link.send(PhoneMessage.ping.encoded())
+        asking = Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            guard !Task.isCancelled, let self, generation == self.generation else { return }
+            self.asking = nil
+            guard self.lastHeard < asked, self.link != nil else { return }
+            self.disconnect()
+            self.redial()
+        }
+    }
+
     public func reconnect() {
         disconnect()
         failures = 0
@@ -348,6 +399,7 @@ public final class NoonClient {
         consumer?.cancel(); consumer = nil
         watchdog?.cancel(); watchdog = nil
         retry?.cancel(); retry = nil
+        asking?.cancel(); asking = nil
         link?.close(); link = nil
         linkGone()
         if status != .unpaired { status = .offline("") }
@@ -369,10 +421,12 @@ public final class NoonClient {
                 }
             }
         }
+        // Every 5 s, a ping every 10.
+        let beat = silenceLimit / 5
         watchdog = Task { [weak self] in
             var beats = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: beat)
                 guard let self, generation == self.generation else { return }
                 beats += 1
                 if self.unsaved { self.save() }
@@ -398,6 +452,7 @@ public final class NoonClient {
         link?.close(); link = nil
         consumer = nil
         watchdog?.cancel(); watchdog = nil
+        asking?.cancel(); asking = nil
         linkGone()
         let mac = macName ?? "the Mac"
         if turnedAway(refusal ?? Self.refusal(in: error), welcomed: wasWelcomed) { return }
@@ -690,6 +745,8 @@ public final class NoonClient {
         // An older Mac never answers, so its phone never claims to know.
         let n = features.contains(.typed) ? typing.next(typing: !TerminalInput.isScrolling(bytes)) : nil
         send(.input(id: id, data: bytes, n: n))
+        // Typed into a link that's been quiet: find out now, not after 25 s.
+        if lastHeard.duration(to: .now) > .seconds(3) { askTheMac(within: .seconds(5)) }
         return true
     }
 

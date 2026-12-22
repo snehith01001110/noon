@@ -37,6 +37,9 @@ public enum PhoneFeature: String, CaseIterable, Sendable {
     /// Output is numbered and placed, the phone answers it with `got`, and `open` can go
     /// on from what the phone already drew (PH19).
     case flow
+    /// The Mac answers `ping` with `ping` at once, so a phone can ask whether its link
+    /// still works (PH20).
+    case pong
 }
 
 /// PH19: a place in a task's output: everything up to the runtime's chunk `seq`, and

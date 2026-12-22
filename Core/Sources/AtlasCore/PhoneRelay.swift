@@ -169,6 +169,7 @@ public protocol PhoneTerminalLink: Sendable {
             wanted[id] = (TerminalGrid(columns: cols, rows: rows), true)
             if grids[id] != nil { use(id, grid: TerminalGrid(columns: cols, rows: rows)) }
         case let .close(id): closeTerminal(id)
+        case .ping: ping()
         case let .relayHeard(url):
             host.phoneHeardRelay(phoneID: phoneID, url: url)
         case let .push(registration):
