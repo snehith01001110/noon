@@ -20,7 +20,8 @@ struct PhoneSettings: View {
         SettingsForm {
             Section {
                 if bridge.phones.filter(\.confirmed).isEmpty {
-                    Text("No iPhone is paired.").foregroundStyle(.secondary)
+                    // The notice below says why it can't be read (PH17).
+                    Text(link.listUnread ? "Paired iPhones can’t be read right now." : "No iPhone is paired.").foregroundStyle(.secondary)
                 }
                 ForEach(bridge.phones.filter(\.confirmed)) { phone in
                     LabeledContent {

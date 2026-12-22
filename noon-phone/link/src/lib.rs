@@ -16,7 +16,7 @@ use std::{fmt, net::SocketAddr, str::FromStr, time::Duration};
 
 use anyhow::{anyhow, Context, Result};
 use iroh::{
-    endpoint::{presets, Connection, RecvStream, SendStream},
+    endpoint::{presets, Connection, ConnectionError, RecvStream, SendStream},
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
     TransportAddr,
 };
@@ -243,19 +243,69 @@ pub fn mac_address(id: EndpointId, relay: Option<RelayUrl>, addrs: &[SocketAddr]
     addr
 }
 
-/// Dials the Mac and opens the stream the phone protocol runs on.
+/// PH17: the Mac's gateway turned this phone away while it was still dialling,
+/// with a code (`gateway::close`) and words.
+#[derive(Clone, Debug)]
+pub struct Refused {
+    pub code: i32,
+    pub words: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.words)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+impl Refused {
+    /// The gateway's close, when that is why the connection ended.
+    fn of(reason: Option<&ConnectionError>) -> Option<Self> {
+        match reason {
+            Some(ConnectionError::ApplicationClosed(close)) => {
+                let code = i32::try_from(close.error_code.into_inner()).unwrap_or(i32::MAX);
+                (code > 0).then(|| Refused {
+                    code,
+                    words: String::from_utf8_lossy(&close.reason).into_owned(),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The stream the phone protocol runs on, on a new connection.
+pub async fn open_stream(conn: Connection) -> Result<(Connection, SendStream, RecvStream)> {
+    match conn.open_bi().await {
+        Ok((send, recv)) => Ok((conn, send, recv)),
+        Err(e) => Err(match Refused::of(Some(&e)) {
+            Some(refused) => refused.into(),
+            None => anyhow::Error::from(e).context("the Mac closed the link"),
+        }),
+    }
+}
+
+/// Dials the Mac and opens the stream the phone protocol runs on. A Mac that
+/// turns the phone away meanwhile fails it with [`Refused`].
 pub async fn dial(
     endpoint: &Endpoint,
     mac: EndpointAddr,
     timeout: Duration,
 ) -> Result<(Connection, SendStream, RecvStream)> {
     tokio::time::timeout(timeout, async {
-        let conn = endpoint
-            .connect(mac, ALPN)
-            .await
-            .context("couldn't reach the Mac")?;
-        let (send, recv) = conn.open_bi().await.context("the Mac closed the link")?;
-        Ok((conn, send, recv))
+        let conn = match endpoint.connect(mac, ALPN).await {
+            Ok(conn) => conn,
+            Err(e) => {
+                let e = anyhow::Error::from(e);
+                let closed = e.chain().find_map(|cause| cause.downcast_ref());
+                return Err(match Refused::of(closed) {
+                    Some(refused) => refused.into(),
+                    None => e.context("couldn't reach the Mac"),
+                });
+            }
+        };
+        open_stream(conn).await
     })
     .await
     .map_err(|_| anyhow!("timed out reaching the Mac"))?

@@ -25,7 +25,13 @@ struct TasksView: View {
         .background(Theme.background.ignoresSafeArea())
         .overlay {
             if client.tasks.isEmpty {
-                ContentUnavailableView(emptyTitle, systemImage: "terminal", description: Text(emptyDetail))
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: "terminal")
+                } description: {
+                    Text(emptyDetail)
+                } actions: {
+                    if let goBack { Button(goBack) { client.goBack() } }
+                }
             }
         }
         .navigationTitle(client.macName ?? "Noon")
@@ -40,7 +46,11 @@ struct TasksView: View {
                     Button("Notifications", systemImage: "bell") { showingNotifications = true }
                     Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
                     Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
-                    Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
+                    if let goBack {
+                        Button(goBack, systemImage: "arrow.uturn.backward") { client.goBack() }
+                    } else {
+                        Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
@@ -49,6 +59,13 @@ struct TasksView: View {
         } message: {
             Text("To pair again, show a new code in Noon’s Settings on the Mac. Remove this phone there too.")
         }
+    }
+
+    /// Giving up on the code being tried: back to the other Mac, or to this same one as it
+    /// was paired before (an old code of its own can't tell the two apart otherwise).
+    private var goBack: String? {
+        guard client.previous != nil else { return nil }
+        return client.otherMac.map { "Go Back to \($0.mac)" } ?? "Stop Trying This Code"
     }
 
     private var emptyTitle: String {
