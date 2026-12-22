@@ -107,8 +107,8 @@ task "iPhone notifications and Mac layout").
 
 Three stages, one ticket at a time, each with its own tests and one fresh
 review. Every reproduced finding becomes a permanent test that fails first.
-PH16 starts once PH15 and the `phone/testflight` branch are on `main`: they
-change the same files.
+PH17 went first (December 22): PH15 and the `phone/testflight` branch, which
+change PH16's files, weren't on `main` yet.
 
 ### Stage 1: never lose anyone, never mislead (before outside testers)
 
@@ -124,8 +124,11 @@ change the same files.
     and sets a damaged file aside.
   - The phone tells "no key" from "can't read it now", updates in place, and
     keeps the old pairing until the new Mac accepts.
-  - Phone sockets move to a short private folder (0700).
-  - Check: each failure injected; a 60-character user name pairs.
+  - A long home folder's name works: the phone sockets stay in the data
+    folder, and both ends reach them by a short path.
+  - Why a phone is turned away travels as a code, so the phone knows whether
+    trying again can help.
+  - Check: each failure injected; a data folder over 120 characters pairs.
 - **PH18, the phone always tells the truth** (7–11).
   - The terminal shows a clear "Reconnecting…" bar and doesn't take typing
     while offline.

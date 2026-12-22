@@ -31,7 +31,75 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision; [OPEN_SOURCE_SPRINT.md](OPEN_SOURCE_SPRINT.md)). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 21, 2026)
+## State (December 22, 2026)
+
+- **The phone reliability sprint is under way**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
+  word, December 22: "execute this sprint"). On `main`:
+  - **PH17, a pairing is never lost** (`a6d38b7d`, repairs `e78c01e5`,
+    `b732ded1`): the Mac never saves over a list of phones it couldn't read
+    (it says so, tries again, and sets a damaged file aside); the phone tells
+    "no pairing" from "can't read it now", changes its Keychain in place, and
+    keeps the Mac it has until a new one accepts; a long home folder name
+    pairs; why a phone is turned away travels as a code (0.6.0's words are
+    still understood).
+    - Checks exit 0: Core `--filter Phone` (102, 11 skipped),
+      `test_phone_link.sh`, `--interruptions`, noon-link's cargo test, clippy
+      and fmt, `verify.sh static`, a private Debug build, the iPhone simulator
+      build (`build/PH17/`).
+    - One fresh review: one major (a phone pairing again with the Mac that
+      removed it was told it was still paired), repaired and confirmed, with
+      its minors; the merge with PN1 was looked at too (one sentence
+      added). Not checked: a real iPhone.
+      Opus 5.6 (untagged).
+
+- **The managed agents sprint is under way**
+  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
+  user's word, December 22). Opus 5.6, high (the user's statement). On `main`:
+  - **MG1, news reaches the main agent** (`9456d815`, `36c753ad`): Claude
+    Code's hooks fire for subagents too, and a reviewer's read could take a
+    landing its task then never heard. A subagent now gets only the notes on
+    its own files. Checks exit 0: cargo test (`git_ops`' signal test failed
+    once under load and passes alone), clippy, fmt, two cases of
+    `test_outside_merge.py` (the new one fails without the change) and of
+    `test_agent_facts.py`, `test_parallel_scenario.py`, `verify.sh static`, a
+    private Debug build (`build/MG1/`). One fresh review: no blockers or
+    majors. Not checked: a real Claude Code subagent.
+
+- **Notifications for Noon for iPhone: PN1 passed, not live yet** (the user's
+  request and answers, December 21: "both", through their server; `708b7897`,
+  repairs `d3dbe06a`, `31f2aa1e`): alerts when an agent finishes, needs you or
+  hits an error, and a live card on the Lock Screen and in the Dynamic Island,
+  while the app is closed; off until turned on in the app. The Mac seals the
+  words with the phone's key; `noon-push` (`noon-phone/push`, `deploy/push/`)
+  holds Apple's push key and can't read them. Rules: PHONE.md, "Notifications".
+  - Checks exit 0: Core `--filter Phone`, `test_phone_link.sh`, noon-push's
+    tests and clippy, its Linux build, swift test Terminal, `verify.sh static`,
+    a private Debug build, the iPhone simulator and unsigned device Release
+    builds, renders of the card and Settings (`build/PN1/`).
+  - One fresh review: eight majors (among them: silent after pairing again, a
+    card that never ended, an old alert over a newer one, task names shown
+    against the Mac's setting, privacy words that weren't exact), then one in
+    the repair (a card nothing updates with an older Mac), repaired and
+    confirmed. Not checked: a real delivery or a tap (no Apple key yet), a
+    signed build with the new capability. Opus 5.6 (untagged).
+
+- **A runtime that exits early leaves no login shell stuck** (the user's
+  word, December 21, the FOLLOW_UPS ticket; `9083262e`, `3df14560`): the
+  shell read at start ends whenever the runtime stops serving, gets none of
+  Terminal's variables, and gets through its exit hooks when the runtime is
+  killed outright. The `atlas-g07-real` fixture ends the Git it left behind
+  each run (18 other suites that block a Git read leave none). It reaches
+  the app and hosts with the next release.
+  - Checks exit 0: two new tests (5 of 5 cases fail on the old runtime; 10
+    of 10 runs pass), cargo test (795 + 76), clippy, fmt, twelve affected
+    suites, `test_inspection_coordinator.sh`; on Linux clippy,
+    `test_listen.py`, `test_host_remove_data.py` and a probe of the four
+    exits with bash; `verify.sh static`; a private Debug build
+    (`build/LoginShell/`). Two timing tests failed once under load and
+    passed on rerun (FOLLOW_UPS.md).
+  - One fresh review: no blockers or majors; one minor taken, one to
+    FOLLOW_UPS.md. Not checked: fish. Opus 5.6 (untagged).
 
 - **The iPhone's terminal scrolls and its keyboard hides** (the user's
   report, December 21; `b412309f`, repair `9e8943f0`): a drag or flick goes to
@@ -899,9 +967,9 @@ launching it).
    Then **the phone reliability sprint**
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
-   findings, the main ones reproduced; `build/PhoneReview/`) and the plan.
-   Nothing built. PH16 starts once PH15 (the terminal's size, another task)
-   and `phone/testflight` are on `main`.
+   findings, the main ones reproduced; `build/PhoneReview/`), then "execute
+   this sprint" (December 22). PH17 is done; PH16 and PH18 are being built
+   together, then PH19–PH24 in order.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8
@@ -909,10 +977,9 @@ launching it).
    the user's (Waiting on the user).
 3. **The managed agents sprint**
    ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), MG1–MG13; the
-   user's request, December 22; [Opus 5.5 or 5.6, high+]): what a review of
-   five agents running at once found, so that Noon manages them better by
-   itself. Nothing built. MG1 is next: an agent's subagents take the news
-   meant for it. MG9, MG10 and MG12's default wait for the user.
+   user's request, December 22; [Opus 5.5 or 5.6, high+]): under way in task
+   `e7599d1d`; its Status table says what is done. Nothing in it waits for the
+   user.
 4. **The outside Git sprint is done** (OG1–OG7 on `main`, November 21;
    [OUTSIDE_GIT_SPRINT.md](OUTSIDE_GIT_SPRINT.md)): its acceptance rows and
    one choice wait for the user. Its "Left out" list holds what comes next
@@ -1001,13 +1068,6 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
-- **The managed agents sprint, three answers**
-  ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md); the rest can start
-  without them): may a task be told the first line of another's instruction
-  (MG9)? May Noon record and show that agents messaged each other, never the
-  text (MG10)? May it free merged, clean workspaces after 3 days, and at the
-  20-worktree limit, without being set to (MG12)? Recommended: yes to each;
-  the last two change decisions that hold.
 - **Scrolling and hiding the keyboard on the iPhone, acceptance:** build the
   phone app again (PHONE.md) and go through the checklist's "Scrolling" and
   "Hiding the keyboard" rows. Above all a Claude Code task that has run for
@@ -1018,10 +1078,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
   slow. 0.6.0 reaches the host once its helper updates. If the second takes over half a second, the program's own start is
   slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
-- **The phone reliability sprint, the plan's go-ahead**
-  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): whether to
-  start, and before PH23 the default relay for everyone (recommended: Noon's
-  own, with n0's as the spare). Recommended: Stage 1 before outside testers.
+- **The phone reliability sprint, one answer before PH23**
+  ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md)): the default
+  relay for everyone (recommended: Noon's own, with n0's as the spare). Best
+  before outside testers: Stage 1 (PH16–PH18) in both apps.
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,
@@ -1033,6 +1093,20 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   you are in the sprint (iroh over a relay of our own, SSH retired, our
   own wrapper built from source, the relay's address in the QR code, no
   notifications while the app is closed).
+- **Notifications on the iPhone (PN1), what's left, yours:**
+  1. Done (December 22): the push key, for Sandbox & Production (Key ID
+     P5XM6P364S). The first one (8G8J8H57U2, Sandbox only) can be revoked.
+  2. Done (your yes, December 22): `noon-push` runs on the relay server, port
+     8443 open (firewall rule `noon-push`). Apple takes the key for alerts and
+     cards on both its systems (checked with made-up tokens).
+  3. **Your yes to a new TestFlight upload** (build 2): the app's ID gains Push
+     Notifications and two extension IDs. Before it, the privacy answer about
+     the push token (TESTFLIGHT.md) and a line on the privacy page.
+  4. **A Mac release:** an installed 0.6.0 doesn't send notifications.
+  Then the checklist's alerts, live card and unpairing rows. Decisions taken for
+  you (say if any should change): off until turned on; alerts wait while you use
+  Noon on the Mac; a card starts after 20 s of work and goes 10 minutes after
+  all are done; every Mac sends through your server, whatever its relay.
 - **One task on both screens (PH15), acceptance:** the checklist's "One task
   open on both" row, with the phone app built from `main`. It reaches your
   installed Mac app and TestFlight only with a new release of each, on your
@@ -1457,6 +1531,12 @@ In the order that unblocks the most:
   trimmed past them and the agent doesn't print them again when resized, a
   drag scrolls only the phone's own lines (not measured). A Mac on 0.6.0 or
   older still sends a flick's lines to a far host one by one.
+- **Notifications on the iPhone (PN1, December 22):** none while the Mac sleeps
+  or Noon is closed (a card then says "Not updated lately" after 20 minutes);
+  before iOS 17.2 a card starts only from the open app; unpaired on the phone
+  with the Mac out of reach, fixed-word alerts ("An agent finished") can still
+  come until the Mac removes it; an app someone builds under another bundle ID
+  needs its own server.
 - **One task on both screens (PH15, December 21):** over a slow link, the
   phone laying itself out again can take the size back from someone typing
   on the Mac, until their next key; on the Mac, scrolling in a full-screen
@@ -1819,9 +1899,9 @@ sample the process (`sample <pid> 2`) before quitting it.
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
   already-running task whose first output page hasn't arrived.
-- **Test leftovers:** a test that blocks Git's config read on purpose
-  (`atlas-g07-real` fixtures) can leave that Git process running after it
-  kills its runtime; one was found and ended on October 16.
+- **Login shell after a kill (December 22):** when the runtime is killed
+  outright (SIGKILL), a profile that itself hangs keeps its shell until the
+  profile ends; no runtime is left to stop it.
 - **Shell-read attribution:** two rare gaps, listed in the provider
   contract's "Known gaps".
 - **Large overviews (sprint AM):** loose folders are cards, so some

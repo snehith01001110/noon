@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(NoonPhonePush)
+import NoonPhonePush
+#endif
 
 // PH1, PH9: what Noon on the Mac and Noon on an iPhone say to each other (docs/PHONE.md).
 // One JSON object a line, over the phone's NoonLink stream, which the Mac's gateway joins
@@ -46,6 +49,20 @@ public struct PhoneTask: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+extension PhoneCard {
+    /// The live card for these tasks (here, not in PhonePush.swift, which the phone's
+    /// extensions compile without the tasks).
+    public init(mac: String, tasks: [PhoneTask], titles: Bool = true) {
+        let busy = PhoneTask.ordered(tasks).filter { $0.waiting || $0.working }
+        self.init(mac: String(mac.prefix(Self.titleCharacters)), working: tasks.filter { $0.working && !$0.waiting }.count,
+                  waiting: tasks.filter(\.waiting).count,
+                  rows: busy.prefix(Self.maxRows).map {
+                      Row(task: $0.id, title: titles ? String($0.title.prefix(Self.titleCharacters)) : nil,
+                          status: String($0.status.prefix(Self.titleCharacters)), waiting: $0.waiting)
+                  })
+    }
+}
+
 public enum PhoneMessage: Equatable, Sendable {
     // The phone's.
     case hello(version: Int, device: String)
@@ -61,7 +78,12 @@ public enum PhoneMessage: Equatable, Sendable {
     /// PH9: a pairing phone's first line, to the Mac's gateway (PHONE.md, "The
     /// gateway"): the QR code's secret. Never reaches Noon itself.
     case pair(secret: String)
+    /// PN1: the notifications this phone wants, whole each time: after every `welcome`,
+    /// and when they change. An older Mac ignores it, and never answers `push_heard`.
+    case push(PhonePushRegistration)
     // The Mac's.
+    /// PN1: the Mac kept the phone's `push`.
+    case pushHeard
     /// PH9: the gateway accepted `pair`; the phone is paired, and its next lines
     /// reach Noon.
     case paired
@@ -75,7 +97,9 @@ public enum PhoneMessage: Equatable, Sendable {
     case size(id: String, cols: Int, rows: Int, yours: Bool)
     /// The task ended, or its terminal can't be read any more; `message` says why.
     case ended(id: String, message: String?)
-    case error(message: String)
+    /// Something went wrong. With `code`, the Mac ends the connection for that reason
+    /// (PH17; an older Mac sends only its words, `PhoneRefusal.init(words:)`).
+    case error(message: String, code: Int? = nil)
     /// Sent every few seconds by each side, so a dead link is noticed on both.
     case ping
     /// PH8: the Mac's relay changed (Settings → iPhone → Relay). The phone dials
@@ -89,7 +113,10 @@ public enum PhoneMessage: Equatable, Sendable {
     /// that didn't happen): an earlier `bye` no longer says why it can't be reached.
     case back
 
-    private enum Key: String, CodingKey { case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours }
+    private enum Key: String, CodingKey {
+        case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
+        case key, sandbox, alert, start, card, since
+    }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
@@ -111,7 +138,9 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .ended(id, message):
             object = ["type": "ended", "id": id]
             if let message { object["message"] = message }
-        case let .error(message): object = ["type": "error", "message": message]
+        case let .error(message, code):
+            object = ["type": "error", "message": message]
+            if let code { object["code"] = code }
         case .ping: object = ["type": "ping"]
         case let .relay(url): object = ["type": "relay", "url": url]
         case let .relayHeard(url): object = ["type": "relay_heard", "url": url]
@@ -119,6 +148,10 @@ public enum PhoneMessage: Equatable, Sendable {
         case .paired: object = ["type": "paired"]
         case let .bye(reason): object = ["type": "bye", "reason": reason.rawValue]
         case .back: object = ["type": "back"]
+        case let .push(wanted):
+            object = ["type": "push", "key": wanted.key.base64EncodedString(), "sandbox": wanted.sandbox]
+            object["alert"] = wanted.alert; object["start"] = wanted.start; object["card"] = wanted.card; object["since"] = wanted.since
+        case .pushHeard: object = ["type": "push_heard"]
         }
         var line = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         line.append(0x0a)
@@ -160,16 +193,46 @@ public enum PhoneMessage: Equatable, Sendable {
             guard let id = string(.id), let data = bytes(.data) else { return nil }
             return .output(id: id, data: data)
         case "ended": return string(.id).map { .ended(id: $0, message: string(.message)) }
-        case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.")
+        case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.", code: int(.code))
         case "ping": return .ping
         case "relay": return string(.url).map { .relay(url: $0) }
         case "relay_heard": return string(.url).map { .relayHeard(url: $0) }
         case "pair": return string(.secret).map { .pair(secret: $0) }
         case "paired": return .paired
         case "back": return .back
+        case "push":
+            guard let key = bytes(.key) else { return nil }
+            let wanted = PhonePushRegistration(key: key, sandbox: bool(.sandbox) ?? false, alert: string(.alert),
+                                               start: string(.start), card: string(.card), since: int(.since))
+            return wanted.isValid ? .push(wanted) : nil
+        case "push_heard": return .pushHeard
         case "bye": return string(.reason).flatMap(PhoneByeReason.init(rawValue:)).map { .bye(reason: $0) }
         default: return nil
         }
+    }
+}
+
+/// PH17: why the Mac turned a phone away. 1 to 4 are also the codes the gateway closes a
+/// connection with (`close` in noon-phone/link/src/gateway.rs).
+public enum PhoneRefusal: Int, Sendable {
+    case notPaired = 1, codeRefused = 2, notReady = 3, removed = 4, updatePhone = 5, updateMac = 6
+
+    /// The phone can't get in until it's paired with a new code: dialling again won't help.
+    public var needsPairing: Bool { self == .notPaired || self == .codeRefused || self == .removed }
+
+    /// What a Mac that sends no code (0.6.0) meant, from its words. They are fixed there.
+    public init?(words: String) {
+        let known: [(String, PhoneRefusal)] = [
+            ("This iPhone isn't paired with this Mac.", .notPaired),
+            ("This phone isn't paired with Noon on this Mac.", .notPaired),
+            ("This phone must pair again", .notPaired),
+            ("This pairing code was already used or has expired.", .codeRefused),
+            ("Noon on the Mac isn't ready.", .notReady),
+            ("This iPhone was removed", .removed), ("This phone was removed", .removed),
+            ("Update Noon on your iPhone", .updatePhone), ("Update Noon on this Mac", .updateMac),
+        ]
+        guard let match = known.first(where: { words.hasPrefix($0.0) }) else { return nil }
+        self = match.1
     }
 }
 

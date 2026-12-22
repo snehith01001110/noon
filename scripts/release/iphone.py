@@ -17,6 +17,7 @@ import hashlib
 import os
 import plistlib
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -27,6 +28,8 @@ PROJECT = 'noon-phone/NoonPhone.xcodeproj'
 BUNDLE = 'dev.thenoonlight.noon'
 TEAM = '68YAY3V65J'
 REHEARSAL = 900
+# What the app carries: its live card and what opens its notifications.
+EXTENSIONS = {'NoonCard': '.card', 'NoonAlerts': '.alerts'}
 SENT, SENDING = 'Upload succeeded', 'Starting upload'
 # Apple's refusals of a build number it already has.
 TAKEN = re.compile(r'previously uploaded|already been (?:used|uploaded)|redundant binary', re.I)
@@ -42,8 +45,8 @@ def next_build(named, uploaded):
     return version, int(build)
 
 
-def app_problems(info, version, build):
-    wanted = {'CFBundleIdentifier': BUNDLE, 'CFBundleShortVersionString': version, 'CFBundleVersion': str(build)}
+def app_problems(info, version, build, bundle=BUNDLE):
+    wanted = {'CFBundleIdentifier': bundle, 'CFBundleShortVersionString': version, 'CFBundleVersion': str(build)}
     return [f'{key} is {info.get(key)}, not {value}' for key, value in wanted.items() if info.get(key) != value]
 
 
@@ -97,13 +100,34 @@ class IPhoneRelease(pipeline.Release):
         self.run_script('archive.log', 'xcodebuild', '-project', PROJECT, '-scheme', 'NoonPhone', '-configuration', 'Release',
                         '-destination', 'generic/platform=iOS', '-derivedDataPath', self.out / 'DerivedData',
                         '-archivePath', self.archived, '-allowProvisioningUpdates', 'archive')
-        app = self.archived / 'Products/Applications/Noon.app'
+        # The package Apple gets, made here once to see it: the upload signs the archive the same way.
+        self.package('package.log', 'export')
+        shutil.rmtree(self.out / 'package', ignore_errors=True)
+        output('ditto', '-x', '-k', str(self.out / 'export/Noon.ipa'), str(self.out / 'package'))
+        app = self.out / 'package/Payload/Noon.app'
         output('codesign', '--verify', '--strict', '--deep', str(app))
-        problems = app_problems(plistlib.loads((app / 'Info.plist').read_bytes()), self.state['version'], self.state['build'])
+        problems = []
+        for folder, bundle in ((app, BUNDLE), *((app / f'PlugIns/{name}.appex', BUNDLE + end) for name, end in EXTENSIONS.items())):
+            if not (folder / 'Info.plist').exists():
+                raise Stop(f'{folder.name} isn\'t in the app')
+            problems += app_problems(plistlib.loads((folder / 'Info.plist').read_bytes()), self.state['version'],
+                                     self.state['build'], bundle)
+        rights = plistlib.loads(output('codesign', '-d', '--entitlements', '-', '--xml', str(app)).encode())
+        if rights.get('aps-environment') != 'production':
+            problems.append(f'its notifications are for {rights.get("aps-environment")}, not production')
         if problems:
             raise Stop('; '.join(problems))
         self.state['archive'] = digest(self.archived / 'Products')
         return f'Built and signed {self.state["version"]} ({self.state["build"]})'
+
+    def package(self, log, destination):
+        """The archive signed for the App Store: into a file, or straight to Apple."""
+        options = self.out / f'{destination}.plist'
+        options.write_bytes(plistlib.dumps({
+            'method': 'app-store-connect', 'destination': destination, 'teamID': TEAM, 'signingStyle': 'automatic',
+            'manageAppVersionAndBuildNumber': False, 'uploadSymbols': True}))
+        self.run_script(log, 'xcodebuild', '-exportArchive', '-archivePath', self.archived,
+                        '-exportOptionsPlist', options, '-exportPath', self.out / destination, '-allowProvisioningUpdates')
 
     def upload(self):
         """A build number goes to Apple once. An upload that was cut off may have arrived:
@@ -116,15 +140,10 @@ class IPhoneRelease(pipeline.Release):
         # Xcode notes each upload in the archive's own Info.plist, so only the app counts.
         if digest(self.archived / 'Products') != self.state['archive']:
             raise Stop('the archive is not the one that was built and approved')
-        options = self.out / 'upload.plist'
-        options.write_bytes(plistlib.dumps({
-            'method': 'app-store-connect', 'destination': 'upload', 'teamID': TEAM, 'signingStyle': 'automatic',
-            'manageAppVersionAndBuildNumber': False, 'uploadSymbols': True}))
         log = f'upload-{len(logs) + 1}.log'
         failed = None
         try:
-            self.run_script(log, 'xcodebuild', '-exportArchive', '-archivePath', self.archived,
-                            '-exportOptionsPlist', options, '-exportPath', self.out / 'export', '-allowProvisioningUpdates')
+            self.package(log, 'upload')
         except Stop as why:
             failed = why
         if arrived([*logs, (self.out / log).read_text(errors='replace')]):

@@ -42,6 +42,8 @@ public protocol PhoneTerminalLink: Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int)
     /// The phone confirmed it took the Mac's new relay.
     func phoneHeardRelay(phoneID: String, url: String)
+    /// PN1: the notifications the phone wants from now on.
+    func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration)
     /// PH15: the phone on `connection` opened the task or uses it, at its own size
     /// (`TerminalSizeBook.phoneUses`). The app then calls `sizeChanged` on every relay.
     func phoneUsesSize(_ sessionID: String, connection: Int, grid: TerminalGrid, take: Bool)
@@ -91,12 +93,12 @@ public protocol PhoneTerminalLink: Sendable {
         if !greeted {
             guard case let .hello(version, device) = message else { return }
             guard host.phoneIsPaired(phoneID) else {
-                refuse("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.")
+                refuse("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.", .notPaired)
                 return
             }
             guard version == PhoneProtocol.version else {
-                refuse(version > PhoneProtocol.version ? "Update Noon on this Mac to use this phone app."
-                                                       : "Update Noon on your iPhone to use it with this Mac.")
+                if version > PhoneProtocol.version { refuse("Update Noon on this Mac to use this phone app.", .updateMac) }
+                else { refuse("Update Noon on your iPhone to use it with this Mac.", .updatePhone) }
                 return
             }
             greeted = true
@@ -115,6 +117,9 @@ public protocol PhoneTerminalLink: Sendable {
         case let .close(id): closeTerminal(id)
         case let .relayHeard(url):
             host.phoneHeardRelay(phoneID: phoneID, url: url)
+        case let .push(registration):
+            host.phoneWantsPush(phoneID: phoneID, registration)
+            send(PhoneMessage.pushHeard.encoded())
         default: break
         }
     }
@@ -163,11 +168,12 @@ public protocol PhoneTerminalLink: Sendable {
         return true
     }
 
-    /// Ends this connection with a message the phone shows.
-    public func refuse(_ message: String) {
+    /// Ends this connection with a message the phone shows; `why` tells the phone's app
+    /// whether trying again can help.
+    public func refuse(_ message: String, _ why: PhoneRefusal? = nil) {
         // Refused once is enough: the connection may take up to 2 s to close.
         guard !stopped else { return }
-        send(PhoneMessage.error(message: message).encoded())
+        send(PhoneMessage.error(message: message, code: why?.rawValue).encoded())
         stop()
         close()
     }

@@ -275,7 +275,14 @@ pub fn valid_phone_id(id: &str) -> bool {
 }
 
 pub fn socket_path(data: &Path, phone: &str) -> PathBuf {
-    data.join(format!("phone-{phone}.sock"))
+    data.join(socket_name(phone))
+}
+
+/// The socket's name in the data folder, which is the gateway's working folder
+/// once it runs (PH17): macOS takes at most 103 bytes of socket path, and the
+/// folder's whole path can be longer (a long home folder's name).
+fn socket_name(phone: &str) -> String {
+    format!("phone-{phone}.sock")
 }
 
 /// The Mac's 32-byte key, made on first use: 0600, created only if absent,
@@ -360,6 +367,9 @@ pub async fn run(options: Options) -> Result<()> {
             .relay_roots_der
             .push(std::fs::read(root).context("couldn't read the relay root")?);
     }
+    // The phones' sockets are named from here on, without the folder's path.
+    std::env::set_current_dir(&options.data)
+        .with_context(|| format!("couldn't open {}", options.data.display()))?;
     let endpoint = bind(key, &config, true).await?;
 
     let (events, mut outbox) = mpsc::unbounded_channel::<Event>();
@@ -429,23 +439,13 @@ pub async fn run(options: Options) -> Result<()> {
     let state = Arc::new(Mutex::new(State::default()));
     let strangers = Arc::new(Semaphore::new(STRANGERS_AT_ONCE));
     let accept = {
-        let (endpoint, state, events, data) = (
-            endpoint.clone(),
-            state.clone(),
-            events.clone(),
-            options.data.clone(),
-        );
+        let (endpoint, state, events) = (endpoint.clone(), state.clone(), events.clone());
         tokio::spawn(async move {
             while let Some(incoming) = endpoint.accept().await {
-                let (state, events, data, strangers) = (
-                    state.clone(),
-                    events.clone(),
-                    data.clone(),
-                    strangers.clone(),
-                );
+                let (state, events, strangers) = (state.clone(), events.clone(), strangers.clone());
                 tokio::spawn(async move {
                     if let Ok(conn) = incoming.await {
-                        serve(conn, state, events, data, strangers).await;
+                        serve(conn, state, events, strangers).await;
                     }
                 });
             }
@@ -552,7 +552,6 @@ async fn serve(
     conn: Connection,
     state: Arc<Mutex<State>>,
     events: mpsc::UnboundedSender<Event>,
-    data: PathBuf,
     strangers: Arc<Semaphore>,
 ) {
     let peer = conn.remote_id();
@@ -646,7 +645,7 @@ async fn serve(
 
     let socket = match tokio::time::timeout(
         Duration::from_secs(3),
-        UnixStream::connect(socket_path(&data, &phone)),
+        UnixStream::connect(socket_name(&phone)),
     )
     .await
     {
@@ -780,7 +779,7 @@ async fn bridge(
 async fn refuse(conn: &Connection, mut send: SendStream, code: u32, text: &str) {
     let line = format!(
         "{}\n",
-        serde_json::json!({"type": "error", "message": text})
+        serde_json::json!({"type": "error", "message": text, "code": code})
     );
     if send.write_all(line.as_bytes()).await.is_ok() && send.finish().is_ok() {
         let _ = tokio::time::timeout(CLOSE_GRACE, conn.closed()).await;

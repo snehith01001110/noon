@@ -10,7 +10,8 @@ final class PhoneProtocolTests: XCTestCase {
             .hello(version: PhoneProtocol.version, device: "iPhone Air"), .open(id: "a", cols: 44, rows: 30),
             .input(id: "a", data: Data([0x1b, 0x5b, 0x41, 0x0d])), .resize(id: "a", cols: 80, rows: 24), .close(id: "a"),
             .welcome(version: 1, mac: "Studio"), .tasks([task]), .output(id: "a", data: Data("héllo\r\n".utf8)),
-            .ended(id: "a", message: nil), .ended(id: "a", message: "gone"), .error(message: "no"), .ping,
+            .ended(id: "a", message: nil), .ended(id: "a", message: "gone"), .error(message: "no"),
+            .error(message: "no", code: 4), .ping,
             .relay(url: "https://r.example/"), .relayHeard(url: "https://r.example/"), .pair(secret: "c2VjcmV0"), .paired,
             .bye(reason: .sleep), .bye(reason: .quit), .back,
         ]
@@ -20,6 +21,25 @@ final class PhoneProtocolTests: XCTestCase {
             XCTAssertEqual(line.filter { $0 == 0x0a }.count, 1, "one line: \(message)")
             XCTAssertEqual(PhoneMessage.decode(line.dropLast()), message)
         }
+    }
+
+    /// PH17: Noon 0.6.0 says why it turned a phone away only in words.
+    func testAnOlderMacsRefusalIsToldByItsWords() {
+        let said: [(String, PhoneRefusal?)] = [
+            ("This iPhone isn't paired with this Mac. Pair it again in Noon's Settings on the Mac.", .notPaired),
+            ("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.", .notPaired),
+            ("This phone must pair again in Noon’s Settings on the Mac.", .notPaired),
+            ("This pairing code was already used or has expired. Show a new one in Noon's Settings on the Mac.", .codeRefused),
+            ("Noon on the Mac isn't ready. Try again in a moment.", .notReady),
+            ("This iPhone was removed in Noon's Settings on the Mac.", .removed),
+            ("This phone was removed in Noon’s Settings on the Mac.", .removed),
+            ("Update Noon on your iPhone to use it with this Mac.", .updatePhone),
+            ("Update Noon on this Mac to use this phone app.", .updateMac),
+            ("This phone connected again.", nil), ("Noon didn’t hear from this phone.", nil),
+            ("Your typing didn’t reach the agent: gone", nil),
+        ]
+        for (words, why) in said { XCTAssertEqual(PhoneRefusal(words: words), why, words) }
+        XCTAssertEqual(said.compactMap(\.1).filter(\.needsPairing).count, 6)
     }
 
     func testUnknownAndMalformedLinesAreIgnored() {
@@ -193,6 +213,39 @@ final class PhoneSocketServerTests: XCTestCase {
         XCTAssertEqual(got.suffix(5), Data("\nbye\n".utf8).suffix(5))
     }
 
+    /// PH17: a user name over 21 characters made the socket's path longer than macOS
+    /// takes, so that Mac could never pair a phone.
+    func testALongHomeFoldersSocketIsServed() throws {
+        let folder = "/tmp/noon-phone-\(UUID().uuidString.prefix(8))/" + String(repeating: "a-long-user-name", count: 12)
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: (folder as NSString).deletingLastPathComponent) }
+        let path = PhoneSocketServer.path(folder: folder, phoneID: "abcdefghijkm")
+        XCTAssertGreaterThan(path.utf8.count, 200)
+        let left = { try FileManager.default.contentsOfDirectory(atPath: "/tmp").filter { $0.hasPrefix("noon.") } }
+        let before = try left()
+        let server = PhoneSocketServer(path: path)
+        let heard = expectation(description: "a line"), closed = expectation(description: "closed")
+        server.onConnect = { connection in
+            connection.onLine = { _ in heard.fulfill() }
+            // Keeps the connection until it closes.
+            connection.onClose = { _ = connection; closed.fulfill() }
+            connection.start()
+        }
+        try server.start()
+        var status = stat()
+        XCTAssertEqual(lstat(path, &status), 0)
+        XCTAssertEqual(status.st_mode & S_IFMT, S_IFSOCK)
+        XCTAssertEqual(Int(status.st_mode & 0o777), 0o600)
+        let fd = try connect(path)
+        _ = "hi\n".withCString { write(fd, $0, 3) }
+        wait(for: [heard], timeout: 5)
+        close(fd)
+        wait(for: [closed], timeout: 5)
+        XCTAssertEqual(try left(), before, "the short way in is removed")
+        server.stop()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+    }
+
     func testAPathThatIsNotASocketIsNeverReplaced() throws {
         let folder = URL(fileURLWithPath: "/tmp/noon-phone-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -205,15 +258,9 @@ final class PhoneSocketServerTests: XCTestCase {
 
     private func connect(_ path: String) throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
-            let bytes = Array(path.utf8); buffer.copyBytes(from: bytes); buffer[bytes.count] = 0
+        try PhoneSocketServer.withAddress(path) { address, length in
+            guard Darwin.connect(fd, address, length) == 0 else { throw PhoneSocketServer.Failure("connect failed") }
         }
-        let result = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
-        guard result == 0 else { throw PhoneSocketServer.Failure("connect failed") }
         return fd
     }
 }
@@ -267,6 +314,8 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     func phoneDidConnect(phoneID: String, device: String, connectionID: Int) { connected.append((phoneID, device)) }
     var relaysHeard: [(String, String)] = []
     func phoneHeardRelay(phoneID: String, url: String) { relaysHeard.append((phoneID, url)) }
+    var pushes: [(String, PhonePushRegistration)] = []
+    func phoneWantsPush(phoneID: String, _ registration: PhonePushRegistration) { pushes.append((phoneID, registration)) }
     var sizes = TerminalSizeBook()
     /// The Mac's own size, while it shows the task (nil: it doesn't).
     var macGrid: TerminalGrid?
@@ -377,7 +426,7 @@ private final class Outbox: @unchecked Sendable {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
         relay.receive(line(.hello(version: PhoneProtocol.version - 1, device: "x")))
-        XCTAssertEqual(outbox.messages, [.error(message: "Update Noon on your iPhone to use it with this Mac.")])
+        XCTAssertEqual(outbox.messages, [.error(message: "Update Noon on your iPhone to use it with this Mac.", code: PhoneRefusal.updatePhone.rawValue)])
         XCTAssertTrue(outbox.closed)
     }
 
@@ -385,7 +434,7 @@ private final class Outbox: @unchecked Sendable {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
         relay.receive(line(.hello(version: PhoneProtocol.version + 1, device: "x")))
-        XCTAssertEqual(outbox.messages, [.error(message: "Update Noon on this Mac to use this phone app.")])
+        XCTAssertEqual(outbox.messages, [.error(message: "Update Noon on this Mac to use this phone app.", code: PhoneRefusal.updateMac.rawValue)])
         XCTAssertTrue(outbox.closed)
     }
 

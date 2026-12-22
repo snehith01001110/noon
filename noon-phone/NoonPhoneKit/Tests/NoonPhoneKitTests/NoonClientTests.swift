@@ -89,6 +89,78 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PN1: the Mac hears what the phone wants on every connection, on a change, and from the
+    /// background, where the phone connects only for that and opens no terminal.
+    func testTheMacHearsWhichNotificationsThePhoneWants() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        var wanted = PhonePushRegistration(key: Data(repeating: 1, count: 32), sandbox: true, alert: String(repeating: "ab", count: 32))
+        client.setPush(wanted)
+        client.pair(try openPairing())
+        client.setPush(wanted)
+        client.setActive(true)
+        try await eventually { self.mac.pushes == [wanted] }
+        wanted.start = String(repeating: "cd", count: 80)
+        client.setPush(wanted); client.setPush(wanted)
+        try await eventually { self.mac.pushes.count == 2 && self.mac.pushes.last == wanted }
+        try await eventually { client.pushAnswered }
+        XCTAssertFalse(client.pushUnanswered)
+
+        let screen = Screen()
+        client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+        try await eventually { self.mac.opened.count == 1 }
+        client.setActive(false)
+        await client.deliverPush()
+        XCTAssertEqual(mac.hellos, 1, "nothing new: no connection")
+        wanted.card = String(repeating: "ef", count: 80)
+        client.setPush(wanted)
+        await client.deliverPush()
+        XCTAssertEqual(mac.pushes.last, wanted)
+        XCTAssertEqual(mac.hellos, 2)
+        XCTAssertEqual(mac.opened.count, 1, "the terminal stays the Mac's")
+        XCTAssertNotEqual(client.status, .connected)
+        client.setActive(true)
+        try await eventually { self.mac.opened.count == 2 }
+
+        // Unpairing asks for silence first, and the app is told to make a new key.
+        var ended = 0
+        client.onPairingEnded = { ended += 1 }
+        client.unpair()
+        XCTAssertEqual(ended, 1)
+        XCTAssertFalse(client.pushAnswered)
+        try await eventually { self.mac.pushes.last?.isEmpty == true }
+        // Paired again, the Mac hears them again, under the new key.
+        let again = PhonePushRegistration(key: Data(repeating: 2, count: 32), sandbox: true, alert: wanted.alert)
+        client.onPaired = { client.setPush(again) }
+        client.pair(try openPairing())
+        XCTAssertEqual(ended, 1)
+        try await eventually { self.mac.pushes.last == again }
+    }
+
+    /// PN1: coming to the front during a delivery, the phone has its terminal again.
+    func testOpeningTheAppDuringADeliveryOpensItsTerminal() async throws {
+        let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually { client.status == .connected }
+        let screen = Screen()
+        client.openTerminal("t1", columns: 40, rows: 20) { screen.add($0) }
+        try await eventually { self.mac.opened.count == 1 }
+        client.setActive(false)
+        mac.answersPush = false
+        client.setPush(PhonePushRegistration(key: Data(repeating: 1, count: 32), sandbox: true, alert: String(repeating: "ab", count: 32)))
+        let delivery = Task { await client.deliverPush() }
+        try await eventually { self.mac.pushes.count == 1 }
+        client.pushPatience = .milliseconds(100)
+        client.setActive(true)
+        try await eventually { self.mac.opened.count == 2 }
+        try await eventually { client.pushUnanswered && !client.pushAnswered }
+        mac.answersPush = true
+        client.reconnect()
+        try await eventually { !client.pushUnanswered && client.status == .connected }
+        await delivery.value
+        XCTAssertEqual(client.status, .connected)
+    }
+
     func testFollowsTheMacToANewRelay() async throws {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store, relayRoot: root)
@@ -123,6 +195,30 @@ import XCTest
         client.setActive(false)
     }
 
+    /// PH17's review: a phone removed on its Mac that tries a dead code from that same
+    /// Mac isn't told it's still paired there.
+    func testPairingAgainWithTheSameMacClaimsNothing() async throws {
+        let store = MemoryPairingStore()
+        let client = NoonClient(store: store, relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        gateway.send(["type": "allow", "phones": [String: String]()])
+        try await eventually(seconds: 15) { self.offline(client)?.contains("Noon's Settings on the Mac") == true }
+        let ready = try XCTUnwrap(gateway.ready)
+        client.pair(PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: ready.id, relay: ready.relay, addrs: ready.addrs,
+                                     secret: NoonLink.newKey()))
+        XCTAssertNil(client.otherMac, "no other Mac to go back to")
+        XCTAssertEqual(store.load()?.paired, true, "the code isn't kept before it's accepted")
+        try await eventually(seconds: 15) { client.notice != nil }
+        XCTAssertFalse(client.notice!.contains("still paired"), client.notice!)
+        // A good code from it pairs.
+        client.pair(try openPairing())
+        try await eventually(seconds: 15) { client.status == .connected }
+        XCTAssertNil(client.previous)
+        client.setActive(false)
+    }
+
     func testASpentCodeIsToldSo() async throws {
         let client = NoonClient(store: MemoryPairingStore(), relayRoot: root)
         _ = try openPairing()
@@ -136,6 +232,48 @@ import XCTest
             return false
         }
         XCTAssertEqual(client.pairing?.paired, false)
+        client.setActive(false)
+    }
+
+    /// PH17: a code from another Mac that doesn't pair leaves the phone with the Mac it
+    /// had; one that does replaces it.
+    func testAnotherMacsCodeReplacesThePairingOnlyOnceAccepted() async throws {
+        let store = MemoryPairingStore()
+        let client = NoonClient(store: store, relayRoot: root)
+        client.pair(try openPairing())
+        client.setActive(true)
+        try await eventually(seconds: 15) { client.status == .connected }
+        let first = try XCTUnwrap(client.pairing)
+
+        // Another Mac: its own folder, key and gateway.
+        let other = folder.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let otherMac = StandInMac(path: PhoneSocketServer.path(folder: other.path, phoneID: "kit456"))
+        try otherMac.start()
+        defer { otherMac.stop() }
+        let otherGateway = try TestGateway(executable: gatewayPath, data: other, relay: relays[0],
+                                           root: folder.appendingPathComponent("relay-root.der").path)
+        defer { otherGateway.stop() }
+        try await eventually(seconds: 20) { otherGateway.ready != nil }
+        let ready = try XCTUnwrap(otherGateway.ready)
+        let secret = NoonLink.newKey()
+        func code(_ secret: Data) -> PhoneLinkPairing {
+            PhoneLinkPairing(id: "kit456", mac: "Other Mac", endpoint: ready.id, relay: ready.relay, addrs: ready.addrs, secret: secret)
+        }
+        otherGateway.send(["type": "pairing", "phone": "kit456", "secret": secret.base64EncodedString(), "expires_ms": 600_000])
+        client.pair(code(NoonLink.newKey()))  // not the secret that Mac shows
+        XCTAssertEqual(store.load(), first)
+        try await eventually(seconds: 20) { client.previous == nil && client.status == .connected }
+        XCTAssertEqual(client.pairing, first)
+        XCTAssertEqual(client.macName, "Stand-in")
+        XCTAssertTrue(client.notice?.contains("couldn’t pair with Other Mac") == true, client.notice ?? "nil")
+        XCTAssertTrue(client.notice?.hasSuffix("It’s still paired with Stand-in.") == true, client.notice ?? "nil")
+
+        client.pair(code(secret))
+        try await eventually(seconds: 20) { otherMac.hellos == 1 && client.status == .connected }
+        XCTAssertNil(client.previous)
+        XCTAssertEqual(store.load()?.link.endpoint, ready.id)
+        XCTAssertEqual(store.load()?.paired, true)
         client.setActive(false)
     }
 
@@ -274,6 +412,50 @@ import XCTest
                          addrs: [], secret: Data(count: 32))
     }
 
+    /// PN1: iOS can start the app before the phone's first unlock, when the Keychain
+    /// can't be read; opened later, the same process has its pairing.
+    func testAPairingUnreadableAtFirstIsReadWhenTheAppOpens() {
+        final class Locked: PairingStore, @unchecked Sendable {
+            let inside = MemoryPairingStore()
+            var locked = true
+            func load() throws -> SavedPairing? {
+                if locked { throw KeychainUnavailable(status: errSecInteractionNotAllowed) }
+                return inside.load()
+            }
+            func save(_ pairing: SavedPairing) { inside.save(pairing) }
+            func clear() { inside.clear() }
+            func phoneKey() -> Data { inside.phoneKey() }
+        }
+        let store = Locked()
+        store.inside.save(SavedPairing(link: link()))
+        let client = NoonClient(store: store, networkAvailable: { false })
+        var paired = 0
+        client.onPaired = { paired += 1 }
+        XCTAssertNotEqual(client.status, .unpaired, "it can't tell yet")
+        XCTAssertNil(client.pairing)
+        store.locked = false
+        client.setActive(true)
+        XCTAssertEqual(client.pairing?.link, link())
+        XCTAssertEqual(paired, 1)
+        client.setActive(false)
+    }
+
+    /// PN1 with PH17: trying another Mac's code ends the first one's notifications, and
+    /// going back asks for them again, with whatever the app wants by then.
+    func testGoingBackAsksForNotificationsAgain() {
+        var first = SavedPairing(link: link()); first.paired = true
+        let client = NoonClient(store: MemoryPairingStore(first), networkAvailable: { false })
+        var said: [String] = []
+        client.onPairingEnded = { said.append("ended") }
+        client.onPaired = { said.append("paired") }
+        client.pair(PhoneLinkPairing(id: "other1", mac: "Other", endpoint: String(repeating: "b", count: 64), relay: nil,
+                                     addrs: [], secret: Data(count: 32)))
+        XCTAssertEqual(said, ["ended", "paired"])
+        client.goBack()
+        XCTAssertEqual(said, ["ended", "paired", "paired"])
+        XCTAssertEqual(client.pairing, first)
+    }
+
     func testPairingAndUnpairingKeepTheStoreInStep() {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store)
@@ -402,6 +584,15 @@ final class StandInMac: @unchecked Sendable {
     var opened: [(id: String, cols: Int, take: Bool)] { lock.withLock { openedStore } }
     var closed: [String] { lock.withLock { closedStore } }
     var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
+    private var pushesStore: [PhonePushRegistration] = []
+    /// PN1: what each `push` asked for.
+    var pushes: [PhonePushRegistration] { lock.withLock { pushesStore } }
+    private var answersPushStore = true
+    /// False: a Noon from before notifications.
+    var answersPush: Bool {
+        get { lock.withLock { answersPushStore } }
+        set { lock.withLock { answersPushStore = newValue } }
+    }
     private var hellosStore = 0
     /// How many connections said hello: one per connection the phone made.
     var hellos: Int { lock.withLock { hellosStore } }
@@ -463,6 +654,9 @@ final class StandInMac: @unchecked Sendable {
             lock.withLock { resizedStore.append("\(cols)x\(rows)") }
         case let .close(id):
             lock.withLock { closedStore.append(id) }
+        case let .push(wanted):
+            let answers = lock.withLock { () -> Bool in pushesStore.append(wanted); return answersPushStore }
+            if answers { connection.send(PhoneMessage.pushHeard.encoded()) }
         case let .relayHeard(url):
             lock.withLock { relaysHeardStore.append(url) }
         default: break

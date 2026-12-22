@@ -1640,6 +1640,11 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   iPhone… reads "Getting ready…", then shows a code. Scanning it with the
   iPhone's Camera app opens Noon and pairs, and the sheet says the phone is
   paired. Scanning it in Noon's own scanner pairs too.
+- [ ] With the phone paired, scan a code from another Mac, then close that
+  Mac's sheet before the phone connects (or scan an old code): the phone says
+  it couldn't pair and that it's still paired with the first Mac, and is
+  connected to it again. While it's trying, "Go Back to …" does the same
+  (PH17).
 - [ ] Settings → iPhone → Reaching this Mac reads "Reachable from anywhere
   through <relay>". With the Mac's Wi-Fi blocked from the internet (or the
   relay set to an address that doesn't answer), it reads "Not reachable
@@ -1663,6 +1668,16 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   Mac: it fills its pane again, and the phone shows the Mac's screen whole,
   small, with "Use iPhone Size". Type on the phone: its own size again. Leave
   the task on the phone: the Mac's size.
+- [ ] Alerts (PN1): press Turn On above the tasks and allow. Lock the phone and
+  leave Noon on the Mac: an agent finishing, asking and failing each show one
+  alert naming the task; a tap opens it. While you use Noon on the Mac nothing
+  comes, and a reply you opened there never does.
+- [ ] The live card (PN1): with the app closed, a card appears on the Lock Screen
+  (and in the Dynamic Island) about 20 seconds after an agent starts; it changes
+  as agents finish or need you, says "All agents are done", and goes about 10
+  minutes later. Swipe it away: it doesn't return for that work. Its rows open
+  their tasks. Turn it off in Notifications: it goes.
+- [ ] Notifications after unpairing: none arrive.
 - [ ] Cellular with Wi-Fi off on the phone, nothing else installed: it
   connects (its status line reads "Live, through the relay", or "Live" when
   a direct path was found), opens a terminal and types.

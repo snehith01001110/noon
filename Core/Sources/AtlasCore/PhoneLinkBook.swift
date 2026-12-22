@@ -122,26 +122,83 @@ public struct PhoneLinkBook: Equatable, Sendable {
         var customRelay: String?
     }
 
-    /// The saved book. A phone paired over SSH (confirmed, no endpoint) is left out:
-    /// Noon for iPhone no longer uses SSH (PH10).
-    public static func load(from folder: URL) -> PhoneLinkBook {
+    static let phonesFile = "phones-v1.json", linkFile = "phone-link-v1.json"
+
+    /// PH17: a file that is there but can't be read now (its disk, its permissions).
+    /// Whoever holds the book must not save over it.
+    public struct Unreadable: LocalizedError {
+        public let why: String
+        public var errorDescription: String? { "Noon can’t read its list of paired iPhones, so none can connect. It keeps trying. \(why)" }
+    }
+
+    /// The saved book, and what was damaged in it, in words (nil: nothing was). A phone
+    /// paired over SSH (confirmed, no endpoint) is left out: Noon for iPhone no longer
+    /// uses SSH (PH10).
+    ///
+    /// PH17: a missing file is an empty list, but one that can't be read throws, so it is
+    /// never taken for an empty list and saved over. A file whose text is damaged is
+    /// copied aside first; what can be read of it is kept. (No older copy is restored:
+    /// it could bring back a phone the user removed.)
+    public static func read(from folder: URL, now: Date = Date()) throws -> (book: PhoneLinkBook, damage: String?) {
         var book = PhoneLinkBook()
-        if let data = try? Data(contentsOf: folder.appendingPathComponent("phones-v1.json")),
-           let phones = try? JSONDecoder().decode([PairedPhone].self, from: data) {
-            book.phones = phones.filter { !$0.confirmed || $0.endpoint != nil }
+        var damaged = false, lostRelay = false
+        // Both read before either is set aside: a retry copies nothing twice.
+        let phones = try contents(phonesFile, in: folder), link = try contents(linkFile, in: folder)
+        if let data = phones {
+            let rows = try? JSONDecoder().decode([Row].self, from: data)
+            if rows == nil || rows!.contains(where: { $0.phone == nil }) {
+                try setAside(phonesFile, in: folder, now: now)
+                damaged = true
+            }
+            book.phones = (rows ?? []).compactMap(\.phone).filter { !$0.confirmed || $0.endpoint != nil }
         }
-        if let data = try? Data(contentsOf: folder.appendingPathComponent("phone-link-v1.json")),
-           let link = try? JSONDecoder().decode(LinkFile.self, from: data) {
-            book.relay = link.relay; book.customRelay = link.customRelay
+        if let data = link {
+            if let link = try? JSONDecoder().decode(LinkFile.self, from: data) {
+                book.relay = link.relay; book.customRelay = link.customRelay
+            } else {
+                try setAside(linkFile, in: folder, now: now)
+                damaged = true; lostRelay = true
+            }
         }
-        return book
+        // The relay is gone (its file damaged or deleted): the phones dial one this Mac no
+        // longer knows, so they must pair again rather than wait for it.
+        if book.relay == nil {
+            for index in book.phones.indices where book.phones[index].canConnect {
+                book.phones[index].needsPairing = true
+                damaged = true
+            }
+        }
+        let words = "Noon’s list of paired iPhones was damaged. An iPhone that can’t connect needs to be paired again."
+        return (book, damaged ? words + (lostRelay ? " If you use your own relay, enter it again." : "") : nil)
+    }
+
+    /// One row of the list; nil when it can't be read, so the others still can.
+    private struct Row: Decodable {
+        let phone: PairedPhone?
+        init(from decoder: Decoder) throws { phone = try? PairedPhone(from: decoder) }
+    }
+
+    /// nil when there is no such file.
+    private static func contents(_ name: String, in folder: URL) throws -> Data? {
+        do { return try Data(contentsOf: folder.appendingPathComponent(name)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+        catch { throw Unreadable(why: error.localizedDescription) }
+    }
+
+    /// Copies a damaged file to `<name>-damaged-<time>.json` before it's saved over.
+    private static func setAside(_ name: String, in folder: URL, now: Date) throws {
+        let copy = "\(name.dropLast(5))-damaged-\(Int(now.timeIntervalSince1970)).json"
+        do {
+            try FileManager.default.copyItem(at: folder.appendingPathComponent(name), to: folder.appendingPathComponent(copy))
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+        } catch { throw Unreadable(why: error.localizedDescription) }
     }
 
     public func save(to folder: URL) throws {
         let encoder = JSONEncoder()
-        try encoder.encode(phones).write(to: folder.appendingPathComponent("phones-v1.json"), options: [.atomic])
+        try encoder.encode(phones).write(to: folder.appendingPathComponent(Self.phonesFile), options: [.atomic])
         try encoder.encode(LinkFile(relay: relay, customRelay: customRelay))
-            .write(to: folder.appendingPathComponent("phone-link-v1.json"), options: [.atomic])
+            .write(to: folder.appendingPathComponent(Self.linkFile), options: [.atomic])
     }
 
     /// A relay address the user typed: https (or http, for a relay on this network),

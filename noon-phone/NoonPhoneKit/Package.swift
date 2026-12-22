@@ -9,11 +9,14 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "NoonPhoneKit", targets: ["NoonPhoneKit"]),
+        // PN1: what the app and its two extensions share, without the link.
+        .library(name: "NoonPhonePush", targets: ["NoonPhonePush"]),
         .executable(name: "noon-phone-probe", targets: ["noon-phone-probe"]),
     ],
     targets: [
         .binaryTarget(name: "NoonLinkFFI", path: "NoonLinkFFI.xcframework"),
-        .target(name: "NoonPhoneKit", dependencies: ["NoonLinkFFI"], linkerSettings: [
+        .target(name: "NoonPhonePush", linkerSettings: [.linkedFramework("Security")]),
+        .target(name: "NoonPhoneKit", dependencies: ["NoonLinkFFI", "NoonPhonePush"], linkerSettings: [
             .linkedFramework("Security"),
             .linkedFramework("SystemConfiguration"),
             .linkedFramework("Network"),

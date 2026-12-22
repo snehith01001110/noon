@@ -111,6 +111,7 @@ static_checks() {
   python3 scripts/check_modal_calls.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
   cargo fmt --manifest-path noon-phone/link/Cargo.toml --check
+  cargo fmt --manifest-path noon-phone/push/Cargo.toml --check
 }
 
 if [ "${tier}" = static ]; then
@@ -133,6 +134,9 @@ if runs fast; then
   # PH6: the phone's link over iroh, against a relay on this Mac (no internet).
   cargo clippy --locked --manifest-path noon-phone/link/Cargo.toml --all-targets -- -D warnings
   cargo_test --locked --manifest-path noon-phone/link/Cargo.toml
+  # PN1: the phone's notifications server, against a stand-in Apple.
+  cargo clippy --locked --manifest-path noon-phone/push/Cargo.toml --all-targets -- -D warnings
+  cargo_test --locked --manifest-path noon-phone/push/Cargo.toml
   # PH8: pairing v3 end to end (the gateway, local relays, a phone stand-in).
   bash scripts/test_phone_link.sh
   # PH11: deploy/relay/'s configuration with the real iroh-relay and a token.
