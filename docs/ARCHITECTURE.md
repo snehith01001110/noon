@@ -787,6 +787,11 @@ when its task or project is removed; `applicationShouldTerminate` asks about
 unsaved documents before the Git-write and running-task questions. Open in passes the cursor's line to
 editors with a command-line tool (`EditorLauncher.invocation`).
 
+A pull request merged on GitHub is only in the remote until someone fetches, so
+`upstream_fetch` (scheduled by `server/upstream.rs`) fetches the project's
+upstream branch while a pushed task isn't in it: that one remote-tracking ref,
+on a worker, with the rules below, giving way to the user's own operation.
+
 `session.git.stage`, `.discard` and `.commit` (GP1) and
 `project.repository.operate` (GP3: fetch, pull, push, switch) write as the
 user: Merge's environment plus the login environment, with prompts off

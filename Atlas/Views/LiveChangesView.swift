@@ -331,7 +331,9 @@ private struct MergeLine: View {
     var body: some View {
         let ahead = changes.ahead ?? 0
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-            if ahead > 0 {
+            // Merged on GitHub already (Pull is offered above): merging it here too would
+            // make the project's branch diverge from its upstream.
+            if ahead > 0, changes.mergedUpstream == nil || !changes.workingTreeClean {
                 HStack(spacing: AtlasTheme.Space.m) {
                     if snapshot.integrationChecking || (check == nil && snapshot.integrationError == nil) {
                         ProgressView().controlSize(.mini)
