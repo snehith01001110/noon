@@ -9,7 +9,11 @@ use std::{process::Stdio, time::Duration};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use iroh::{EndpointId, RelayUrl};
-use noon_link::{bind, dial, gateway::close, mac_address, LinkConfig};
+use noon_link::{
+    bind, dial,
+    gateway::{close, CLOSE_GRACE, STRANGERS_AT_ONCE},
+    mac_address, LinkConfig,
+};
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
@@ -86,6 +90,91 @@ async fn a_stranger_that_speaks_hears_why_on_its_stream() {
         conn.close(0u8.into(), b"");
         gw.send(json!({"type": "allow", "phones": {}})).await;
     }
+}
+
+/// An unknown endpoint that takes in nothing and says it's there: words for it never
+/// leave the gateway.
+async fn deaf_stranger() -> iroh::Endpoint {
+    use iroh::endpoint::{presets, QuicTransportConfig, VarInt};
+    iroh::Endpoint::builder(presets::Minimal)
+        .relay_mode(iroh::RelayMode::Disabled)
+        .transport_config(
+            QuicTransportConfig::builder()
+                .stream_receive_window(VarInt::from_u32(0))
+                .receive_window(VarInt::from_u32(0))
+                .keep_alive_interval(Duration::from_secs(2))
+                .build(),
+        )
+        .bind()
+        .await
+        .unwrap()
+}
+
+/// PH24: whatever a stranger does it's let go in time, only so many are there at once, and
+/// they don't keep a phone out that has a code.
+#[tokio::test(flavor = "multi_thread")]
+async fn strangers_that_stay_are_let_go_and_keep_no_phone_out() {
+    let mut gw = Gateway::start().await;
+    gw.send(json!({"type": "allow", "phones": {}})).await;
+    let _socket = app_socket(&gw.data, "p1");
+    let direct = format!("127.0.0.1:{}", noon_link::own_port(&gw.mac));
+    let mac = mac_address(gw.mac, None, &[direct.parse().unwrap()]);
+    let deaf = deaf_stranger().await;
+    let dial_many = |line: String| {
+        let (deaf, mac) = (deaf.clone(), mac.clone());
+        async move {
+            let mut all = Vec::new();
+            for _ in 0..STRANGERS_AT_ONCE + 20 {
+                let conn = deaf.connect(mac.clone(), noon_link::ALPN).await.unwrap();
+                // Turned away already, for some: there are too many.
+                if let Ok((mut send, recv)) = conn.open_bi().await {
+                    let _ = send.write_all(line.as_bytes()).await;
+                    all.push((conn, Some((send, recv))));
+                } else {
+                    all.push((conn, None));
+                }
+            }
+            all
+        }
+    };
+    let open = |all: &[(iroh::endpoint::Connection, _)]| {
+        all.iter()
+            .filter(|(c, _)| c.close_reason().is_none())
+            .count()
+    };
+
+    // No pairing open. Then one is, and the phone with the code comes while they're there.
+    let unwelcome = dial_many("x\n".into()).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let there = open(&unwelcome);
+    assert!((1..=STRANGERS_AT_ONCE).contains(&there), "{there} at once");
+    let secret: [u8; 32] = rand::random();
+    gw.send(json!({"type": "pairing", "phone": "p1", "secret": BASE64.encode(secret), "expires_ms": 60_000}))
+        .await;
+    let phone = gw.phone().await;
+    let began = std::time::Instant::now();
+    let (conn, mut send, mut recv) = gw.dial(&phone).await;
+    let pair = json!({"type": "pair", "secret": BASE64.encode(secret)});
+    send.write_all(format!("{pair}\n").as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(read_line(&mut recv).await.trim(), r#"{"type":"paired"}"#);
+    assert!(began.elapsed() < Duration::from_secs(3), "not kept waiting");
+    tokio::time::sleep(CLOSE_GRACE + Duration::from_secs(2)).await;
+    assert_eq!(open(&unwelcome), 0, "let go");
+
+    // A wrong code while a pairing is open.
+    let secret: [u8; 32] = rand::random();
+    gw.send(json!({"type": "pairing", "phone": "p2", "secret": BASE64.encode(secret), "expires_ms": 60_000}))
+        .await;
+    let wrong = json!({"type": "pair", "secret": BASE64.encode([1u8; 32])});
+    let guessing = dial_many(format!("{wrong}\n")).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let there = open(&guessing);
+    assert!((1..=STRANGERS_AT_ONCE).contains(&there), "{there} at once");
+    tokio::time::sleep(CLOSE_GRACE + Duration::from_secs(2)).await;
+    assert_eq!(open(&guessing), 0, "let go");
+    conn.close(0u8.into(), b"");
 }
 
 /// PH17: turned away while still dialling (the close can come before the

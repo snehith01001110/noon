@@ -55,13 +55,14 @@ const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
 /// How long an unknown endpoint (a phone pairing, or a stranger while a
 /// pairing is open) has for the same.
 const STRANGER_WAIT: Duration = Duration::from_secs(5);
-/// Unknown endpoints being heard at once; more are turned away at once. Each
-/// holds at most about half a megabyte (`mac_transport`), so this many can't
-/// starve the Mac, and a handful of silent strangers can't block a pairing.
+/// Unknown endpoints being heard at once while a pairing is open, and as many being told
+/// why they're turned away; more are turned away at once. Each holds at most about half a
+/// megabyte (`mac_transport`), so this many can't starve the Mac, and a handful of silent
+/// strangers can't block a pairing.
 pub const STRANGERS_AT_ONCE: usize = 64;
-/// After the last bytes for a phone, how long it has to read them and close
-/// before the gateway closes the connection (closing sooner can lose them).
-const CLOSE_GRACE: Duration = Duration::from_secs(5);
+/// How long a phone has to take the last bytes for it and close before the gateway closes
+/// the connection (closing sooner can lose them).
+pub const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 /// PH12: once the app has closed the gateway's standard input (Noon quit), how long the
 /// phones still have to read its last words (its `bye`) before the endpoint closes. The
@@ -338,7 +339,11 @@ pub async fn run(options: Options) -> Result<()> {
     });
 
     let state = Arc::new(Mutex::new(State::default()));
-    let strangers = Arc::new(Semaphore::new(STRANGERS_AT_ONCE));
+    let places = || Arc::new(Semaphore::new(STRANGERS_AT_ONCE));
+    let strangers = Strangers {
+        heard: places(),
+        refused: places(),
+    };
     let mut accepts = Vec::new();
     for endpoint in &endpoints {
         let (endpoint, state, events) = (endpoint.clone(), state.clone(), events.clone());
@@ -544,12 +549,20 @@ fn apply(
     Ok(())
 }
 
+/// The places unknown endpoints have. Those turned away have their own, so that they can't
+/// keep out a phone that has a code.
+#[derive(Clone)]
+struct Strangers {
+    heard: Arc<Semaphore>,
+    refused: Arc<Semaphore>,
+}
+
 /// One phone's connection, from its handshake to its end.
 async fn serve(
     conn: Connection,
     state: Arc<Mutex<State>>,
     events: mpsc::UnboundedSender<Event>,
-    strangers: Arc<Semaphore>,
+    strangers: Strangers,
 ) {
     let peer = conn.remote_id();
     // A stranger is turned away unless a pairing is open, and only a few unknown
@@ -571,7 +584,12 @@ async fn serve(
                 (close::NOON_NOT_READY, close::NOON_NOT_READY_TEXT)
             });
         }
-        match strangers.clone().try_acquire_owned() {
+        let places = if open {
+            &strangers.heard
+        } else {
+            &strangers.refused
+        };
+        match places.clone().try_acquire_owned() {
             Ok(permit) => stranger = Some(permit),
             Err(_) => {
                 let (code, words) =
@@ -598,7 +616,7 @@ async fn serve(
         return;
     };
     if let Some((code, words)) = unwelcome {
-        drop(stranger);
+        // It keeps its place until it's gone.
         refuse(&conn, send, code, words).await;
         return;
     }
@@ -617,14 +635,9 @@ async fn serve(
         // before it kept "paired"): its key is enough, and nothing new is paired.
         let again = spent.is_none() && known.is_some();
         let Some(phone) = spent.or(known.clone()) else {
+            let (code, words) = (close::PAIRING_REFUSED, close::PAIRING_REFUSED_TEXT);
             drop(stranger.take());
-            refuse(
-                &conn,
-                send,
-                close::PAIRING_REFUSED,
-                close::PAIRING_REFUSED_TEXT,
-            )
-            .await;
+            turn_away(&strangers.refused, &conn, send, code, words).await;
             return;
         };
         if !again {
@@ -648,8 +661,9 @@ async fn serve(
         forward.extend_from_slice(&rest);
         (phone, forward)
     } else {
+        let (code, words) = (close::NOT_PAIRED, close::NOT_PAIRED_TEXT);
         drop(stranger.take());
-        refuse(&conn, send, close::NOT_PAIRED, close::NOT_PAIRED_TEXT).await;
+        turn_away(&strangers.refused, &conn, send, code, words).await;
         return;
     };
     // Heard: no longer a stranger.
@@ -663,13 +677,8 @@ async fn serve(
     {
         Ok(Ok(socket)) => socket,
         _ => {
-            refuse(
-                &conn,
-                send,
-                close::NOON_NOT_READY,
-                close::NOON_NOT_READY_TEXT,
-            )
-            .await;
+            let (code, words) = (close::NOON_NOT_READY, close::NOON_NOT_READY_TEXT);
+            refuse(&conn, send, code, words).await;
             return;
         }
     };
@@ -784,18 +793,32 @@ async fn bridge(
     }
 }
 
+/// Refuses a stranger that was heard for a pairing: its place there is free, and it takes
+/// one of those for the refused, or is closed at once when they're all taken.
+async fn turn_away(places: &Semaphore, conn: &Connection, send: SendStream, code: u32, text: &str) {
+    match places.try_acquire() {
+        Ok(_place) => refuse(conn, send, code, text).await,
+        Err(_) => conn.close(code.into(), text.as_bytes()),
+    }
+}
+
 /// Turns a phone away with words it's sure to get: they go as a protocol
 /// `error` line on its stream, then the gateway waits for the phone to close
-/// (or `CLOSE_GRACE`) before closing with the code. Closing at once can lose
-/// the line.
+/// before closing with the code. Closing at once can lose the line. All of it within
+/// `CLOSE_GRACE`: one that takes nothing in would hold the line, and its place, for ever.
+/// The caller keeps the phone's side of the stream: told to stop sending, a phone still
+/// saying its hello would take that for a broken link.
 async fn refuse(conn: &Connection, mut send: SendStream, code: u32, text: &str) {
     let line = format!(
         "{}\n",
         serde_json::json!({"type": "error", "message": text, "code": code})
     );
-    if send.write_all(line.as_bytes()).await.is_ok() && send.finish().is_ok() {
-        let _ = tokio::time::timeout(CLOSE_GRACE, conn.closed()).await;
-    }
+    let _ = tokio::time::timeout(CLOSE_GRACE, async {
+        if send.write_all(line.as_bytes()).await.is_ok() && send.finish().is_ok() {
+            conn.closed().await;
+        }
+    })
+    .await;
     conn.close(code.into(), text.as_bytes());
 }
 
