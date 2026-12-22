@@ -9,8 +9,9 @@ no session files here, so for them only Noon's journal counts.
     scripts/measure_managed_agents.py --from '2026-12-21 23:20' --to '2026-12-22 00:05'
 
 --journal and --merges read copies (a JSON object a line) in place of the database, whose
-journal keeps its newest 4,096 records. Exit status 1: a bar was missed; 2: nothing to
-measure. The bars are docs/MANAGED_AGENTS_SPRINT.md's, for five or more tasks.
+journal keeps its newest 4,096 records. What the data can't show (a branch deleted since,
+no session files) is "not measured", never a pass. Exit status 1: a bar was missed; 2:
+none was, but not every bar could be measured. The bars are docs/MANAGED_AGENTS_SPRINT.md's, for five or more tasks.
 """
 import argparse
 import base64
@@ -23,6 +24,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 APP = Path.home() / 'Library/Application Support/dev.thenoonlight.atlas'
@@ -58,23 +60,29 @@ def lines(path):
                 pass
 
 
+class Missing(Exception):
+    """Nothing can be measured without it."""
+
+
 class Data:
     """What the database (or the copies) says."""
 
     def __init__(self, args):
-        uri = f'file:{args.data_dir / "atlas.sqlite3"}?mode=ro'
+        file = args.data_dir / 'atlas.sqlite3'
+        if not file.is_file():
+            raise Missing(f'There is no database at {file}.')
+        uri = f'file:{urllib.parse.quote(str(file))}?mode=ro'
         base = sqlite3.connect(uri, uri=True)
         base.execute('pragma query_only=1')
         base.row_factory = sqlite3.Row
         def rows(table):
-            try:
-                return [dict(r) for r in base.execute(f'select * from {table}')]
-            except sqlite3.OperationalError:
-                return []  # a runtime from before the table
+            return [dict(r) for r in base.execute(f'select * from {table}')]
         self.journal = list(lines(args.journal)) if args.journal else [
             json.loads(r['data']) for r in base.execute('select data from activity order by seq')]
         self.merges = list(lines(args.merges)) if args.merges else rows('integrations')
-        self.moves = [] if args.merges else rows('branch_moves')
+        # A runtime from before MG7 has no such table (None): not the same as no move.
+        self.moves = rows('branch_moves') if base.execute(
+            "select 1 from sqlite_master where name='branch_moves'").fetchone() else None
         self.sessions = {}
         for row in rows('sessions'):
             record = json.loads(row['data']) if 'data' in row else row
@@ -90,7 +98,7 @@ class Agent:
 
     def __init__(self, ident, transcripts, start, end):
         self.id = ident
-        self.heard = []     # (at, caller or '', text)
+        self.heard = []     # (at, caller or '', text, whether a tool call carried it)
         self.calls = []     # when each of the main agent's tool calls finished
         self.runs = []      # (start, end, writes) of each of its shell and edit calls
         self.names = set()
@@ -121,7 +129,7 @@ class Agent:
                     text = ' '.join(text) if isinstance(text, list) else str(text)
                     for part in SENTENCE.split(text):
                         if part.startswith('Noon:'):
-                            self.heard.append((at, caller, part))
+                            self.heard.append((at, caller, part, 'ToolUse' in (note.get('hookEvent') or '')))
         self.heard.sort()
         self.calls.sort()
         self.runs.sort()
@@ -138,10 +146,12 @@ class Repository:
         return done.stdout if done.returncode == 0 else None
 
     def reflog(self, branch):
-        """Oldest first: (at in ms, commit, what moved it)."""
+        """Oldest first: (at in ms, commit, what moved it); None once the branch is gone."""
         out = self.git('reflog', 'show', '--date=unix', '--format=%H%x09%gd%x09%gs', branch, '--')
+        if not out:
+            return None
         found = []
-        for line in (out or '').splitlines():
+        for line in out.splitlines():
             commit, name, why = line.split('\t', 2)
             stamp = re.search(r'@\{(\d+)\}', name)
             if stamp:
@@ -167,7 +177,11 @@ def main():
     parser.add_argument('--verbose', action='store_true', help='each case, by id, time and path')
     args = parser.parse_args()
     start, end = when(args.start), when(args.end)
-    data = Data(args)
+    try:
+        data = Data(args)
+    except (Missing, sqlite3.Error, OSError) as error:
+        print(f'Nothing measured. {error}')
+        return 2
     journal = [r for r in data.journal if start <= r['at'] <= end]
     count = collections.Counter(r['project_id'] for r in journal)
     project = next((p for p, _ in count.most_common() if p.startswith(args.project or '')), None)
@@ -184,60 +198,87 @@ def main():
         agent.names |= {session.get(k) for k in ('title', 'user_title', 'agent_title')} - {None, ''}
     known = {i for i in ids if agents[i].files}
     record = data.projects.get(project) or {}
-    repo = Repository(record.get('path') or record.get('root') or '.')
+    root = record.get('path') or record.get('root') or ''
+    if not Path(root, '.git').exists():
+        print(f"Nothing measured. The project's folder isn't there: {root or 'unknown'}.")
+        return 2
+    repo = Repository(root)
     reflogs = {i: repo.reflog((data.sessions.get(i) or {}).get('branch') or f'atlas/{i}') for i in ids}
     said = (lambda *a: print('   ', *a)) if args.verbose else (lambda *a: None)
     print(f'{len(ids)} tasks, {len(known)} with session files, {clock(start)}–{clock(end)}')
-    missed = []
+    missed, unmeasured = [], []
+    gone = [i for i in ids if reflogs[i] is None]
+    if gone:
+        print('Their branches are gone, so what they took from main is unknown: ' + ', '.join(i[:8] for i in gone))
 
     def took(ident, landed, before):
         """When this task's branch first held the landed commit."""
-        return next((at for at, commit, _ in reflogs[ident]
+        return next((at for at, commit, _ in reflogs[ident] or []
                      if start - 86_400_000 < at <= before and repo.holds(commit, landed)), None)
+
+    def names_of(ident):
+        """A task's names, also of one that wrote nothing in that time."""
+        session = data.sessions.get(ident) or {}
+        names = {session.get(k) for k in ('title', 'user_title', 'agent_title')} - {None, ''}
+        return names | (agents[ident].names if ident in agents else set())
 
     # 1. Landings: who was told, after how long and how many of its tool calls.
     landings = [m for m in data.merges if m['project_id'] == project and m['state'] == 'completed'
                 and m.get('result_commit') and start <= m['updated_at'] <= end]
     # MG7: main moved by something that was no task's landing.
-    landings += [dict(m, session_id='') for m in data.moves
+    if data.moves is None:
+        unmeasured.append("news of main's own commits (a runtime from before MG7)")
+    landings += [dict(m, session_id='') for m in data.moves or []
                  if m['project_id'] == project and start <= m['updated_at'] <= end]
-    delays, late, subagents, itself, untold = [], 0, 0, 0, 0
+    delays, late, subagents, itself, untold, unknown = [], 0, 0, 0, 0, 0
     print(f'Landings and other moves of the branch: {len(landings)}')
     for m in sorted(landings, key=lambda m: m['updated_at']):
         running = set(json.loads(m.get('live_sessions') or '[]')) | set(json.loads(m.get('took_sessions') or '[]'))
-        names = agents[m['session_id']].names if m['session_id'] in agents else set()
+        names = names_of(m['session_id'])
+        if m['session_id'] and not names:
+            unknown += 1
+            continue
         for ident in sorted(running & known):
             agent, at = agents[ident], m['updated_at']
-            told = [(t, c) for t, c, text in agent.heard if t >= at and (
+            told = [(t, c, tool) for t, c, text, tool in agent.heard if t >= at and (
                 'merged into' in text and any(n in text for n in names) if m['session_id'] else ' gained ' in text)]
-            mine = next((t for t, c in told if not c), None)
-            other = next((t for t, c in told if c), None)
+            mine, by_tool = next(((t, tool) for t, c, tool in told if not c), (None, False))
+            other = next((t for t, c, _ in told if c), None)
             if other is not None:
                 subagents += 1
             have = took(ident, m['result_commit'], end)
             calls = [t for t in agent.calls if t > at + SETTLE]
             if mine is None and have is not None:
                 itself += 1
-                before = bisect.bisect_left(calls, have)
-                late += before > 2
-                outcome = f'took it itself at {clock(have)}, {before} calls'
+                call = bisect.bisect_left(calls, have) + 1
+                late += call > 2
+                outcome = f'took it itself at {clock(have)}, in call {call}'
             elif mine is None and not calls:
                 outcome = 'made no call after it'
+            elif mine is None and ident in gone:
+                unknown += 1
+                outcome = 'never told; whether it took it is unknown'
             elif mine is None:
                 untold += 1
                 outcome = f'never told, over {len(calls)} calls'
             else:
-                before = bisect.bisect_left(calls, mine)
+                # The call that carried it counts: its note is written no later than its end.
+                call = bisect.bisect_left(calls, mine) + by_tool
                 delays.append((mine - at) / 1000)
-                late += before > 2
-                outcome = f'told after {(mine - at) / 1000:.0f} s, {before} calls'
+                late += call > 2
+                outcome = f'told after {(mine - at) / 1000:.0f} s, ' + (
+                    f'by call {call}' if by_tool else f'after {call} calls')
             said(clock(at), m['session_id'][:8] or 'main', '→', ident[:8], outcome,
                  '(a subagent heard it)' if other is not None else '')
     delays.sort()
     if delays:
         print(f'  told: {len(delays)}, half within {delays[len(delays) // 2]:.0f} s, the slowest {delays[-1]:.0f} s')
     print(f'  after more than two calls: {late}; never: {untold}; took it itself first: {itself}; '
-          f'heard by a subagent: {subagents}')
+          f'heard by a subagent: {subagents}; unknown: {unknown}')
+    if not known:
+        unmeasured.append('news and landings (no session files)')
+    elif unknown:
+        unmeasured.append(f'{unknown} landings (no name, or the branch is gone)')
     missed += [name for name, bad in [('a landing taken by a subagent', subagents),
                                       ('a landing told late or never', late + untold)] if bad]
 
@@ -245,15 +286,23 @@ def main():
     false = twice = 0
     for ident in sorted(known):
         seen = set()
-        for at, caller, text in agents[ident].heard:
-            if 'merged into' not in text and 'old version' not in text:
+        for at, caller, text, _ in agents[ident].heard:
+            if not any(words in text for words in ('merged into', ' gained ', 'old version')):
                 continue
+            # MG7: the branch's own commits, the newest move by then.
+            move = max((m for m in data.moves or [] if m['project_id'] == project
+                        and start <= m['updated_at'] <= at), key=lambda m: m['updated_at'], default=None)
+            if move and ' gained ' in text and 'old version' in text:
+                have = took(ident, move['result_commit'], at)
+                if have is not None:
+                    false += 1
+                    said('false:', ident[:8], clock(at), "had taken main's own commits at", clock(have))
             # The text's landing: each named task's newest by then.
             newest = {m['session_id']: m for m in sorted(data.merges, key=lambda m: m['updated_at'])
                       if m['project_id'] == project and m.get('result_commit')
-                      and start <= m['updated_at'] <= at and m['session_id'] in agents}
+                      and start <= m['updated_at'] <= at}
             for m in newest.values():
-                if 'old version' in text and any(n in text for n in agents[m['session_id']].names):
+                if 'old version' in text and any(n in text for n in names_of(m['session_id'])):
                     have = took(ident, m['result_commit'], at)
                     if have is not None:
                         false += 1
@@ -266,12 +315,14 @@ def main():
     print(f'False "old versions": {false}; news said twice: {twice}')
     if false:
         missed.append('a false "old versions"')
+    elif gone and known:
+        unmeasured.append('false "old versions" (branches gone)')
 
     # 3. Git's writes journaled as an agent's edits: what a clean merge brought, in its seconds.
     edits = [(r['at'], r['session_id'], path_of(r)) for r in journal if r['kind'] == 'edit']
     by_git = set()
     for ident in ids:
-        log = reflogs[ident]
+        log = reflogs[ident] or []
         for (_, old, _), (at, new, why) in zip(log, log[1:]):
             if not start <= at <= end or not re.search(r'Fast-forward|Merge made|^reset|^pull', why):
                 continue
@@ -283,6 +334,8 @@ def main():
     print(f"Git's writes journaled as edits: {len(by_git)}")
     if by_git:
         missed.append("a merge journaled as edits")
+    elif gone:
+        unmeasured.append("Git's writes (branches gone)")
 
     # 4. Contested writes: a tool call that wrote a file another task had changed by then.
     first = {}
@@ -305,25 +358,32 @@ def main():
             continue
         writes.add((ident, path, call))
         warned = any(t <= at for t in notes[ident, path]) or any(
-            t <= at and (path in text or path.rsplit('/', 1)[-1] in text) for t, _, text in agents[ident].heard)
+            t <= at and (path in text or path.rsplit('/', 1)[-1] in text) for t, _, text, _ in agents[ident].heard)
         if not warned:
             silent.add((ident, path, call))
             said('no note:', ident[:8], clock(at), path)
     share = f' ({100 * len(silent) / len(writes):.0f} %)' if writes else ''
     print(f'Contested writes: {len(writes)}, with no note before: {len(silent)}{share}')
-    if len(silent) * 10 > len(writes):
+    if gone:  # Git's writes can't be told from the agents' there
+        unmeasured.append('contested writes (branches gone; the numbers may hold what Git wrote)')
+    elif len(silent) * 10 > len(writes):
         missed.append('more than 1 in 10 contested writes with no note')
 
     # 5. How much each agent was told.
     print('Told to each agent (main / subagents, characters):')
     for ident in ids:
         heard = agents[ident].heard
-        print(f'  {ident[:8]}  {sum(not c for _, c, _ in heard):3} / {sum(bool(c) for _, c, _ in heard):3}, '
-              f'{sum(len(t) for _, _, t in heard)}' + ('' if ident in known else '  (no session files)'))
+        print(f'  {ident[:8]}  {sum(not c for _, c, _, _ in heard):3} / {sum(bool(c) for _, c, _, _ in heard):3}, '
+              f'{sum(len(t) for _, _, t, _ in heard)}' + ('' if ident in known else '  (no session files)'))
     if len(ids) < 5:
         print('Fewer than five tasks: the bars are for five or more.')
-    print('Missed: ' + '; '.join(missed) if missed else 'Every bar is met.')
-    return 1 if missed else 0
+    if missed:
+        print('Missed: ' + '; '.join(missed))
+    if unmeasured:
+        print('Not measured: ' + '; '.join(unmeasured))
+    if not missed and not unmeasured:
+        print('Every bar is met.')
+    return 1 if missed else 2 if unmeasured else 0
 
 
 if __name__ == '__main__':
