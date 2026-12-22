@@ -361,11 +361,11 @@ class RuntimeTests(unittest.TestCase):
         hook = 'zshexit() { echo ran >| "$HOME/ran"; (umask 077; echo saved >| "$HOME/saved"); }\n'
         for name, rc, variables in (('Terminal', '', terminal), ('own hook', hook, None)):
             with self.subTest(name):
-                seen = 'print -r -- "[$TERM_PROGRAM|$TERM_SESSION_ID]" > "$HOME/seen"\nsleep 1\n'
+                seen = 'print -r -- "[$TERM_PROGRAM|$TERM_SESSION_ID]" > "$HOME/seen"\nsleep 3\n'
                 client, _, home = self.login_runtime('', rc + seen, terminal=variables)
                 shell = self.reading_shell(client)
                 client.process.kill(); client.process.wait(timeout=5)
-                self.assert_group_ends(shell, 6, 'the shell ends once its 1 s profile is done')
+                self.assert_group_ends(shell, 10, 'the shell ends once its 3 s profile is done')
                 self.assertEqual((home/'seen').read_text().strip(), '[|]', 'no Terminal variable reaches the shell')
                 self.assertFalse((home/'.zsh_sessions').exists(), 'nor its session files')
                 self.assertEqual((home/'ran').exists(), name == 'own hook', 'the exit hook ran')

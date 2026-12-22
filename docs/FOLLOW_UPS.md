@@ -16,6 +16,12 @@ map tickets.
   moments. The `atlas-g07-real` fixture leaves one each run and now ends it.
   Remedy: run the watcher's Git in an `inspection::Cancellable` cancelled in
   `Watcher::drop`, as the status sampler's is.
+- From the login shell fix's review (December 22): `run` starts the login
+  shell before it installs its SIGTERM and SIGINT handlers, so a signal in
+  that moment (`private_tmp::sweep`) ends the runtime without ending the
+  shell, which then ends by itself after its profile. Install them first.
+- `test_files_write`'s `test_refused_while_a_merge_runs` failed once beside a
+  build (December 22; 5 of 5 after): its last save was refused.
 - `test_integration`'s
   `test_capture_cutoff_survives_a_crash_before_finalizing` failed once under
   a load of 79 (December 21; 8 of 8 after): it ends its hook's `sleep 30`,
