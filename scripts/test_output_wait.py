@@ -22,11 +22,12 @@ BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas
 
 
 class Runtime:
+    unread = b''  # the start of a reply whose end hasn't come
     def __init__(self, data):
         self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(data)],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL)
-        self.replies, self.unread = {}, b''
+        self.replies = {}
 
     def send(self, method, params=None):
         identity = str(uuid.uuid4())
