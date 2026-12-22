@@ -1646,6 +1646,13 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 - [ ] Open a running Claude Code task: its screen redraws at the phone's width,
   typing reaches the agent, and esc, ctrl-C and the arrows work from the bar
   above the keyboard. Answer an approval from the phone.
+- [ ] Scrolling: in a long Claude Code task (full screen), drag and flick up and
+  down, also while it works: its history follows the finger, slows down after a
+  flick, stops at a touch, and no text gets selected. The same in a Codex task,
+  where new output doesn't pull the screen back while you read. Also in a task
+  that has run for hours before you open it.
+- [ ] Hiding the keyboard: tap the terminal, then the keyboard key at the right of
+  the bar: the keyboard goes and the terminal takes the room. A tap brings it back.
 - [ ] While the phone has the task open, the Mac's terminal shows the phone's
   size. Leaving the task on the phone returns the Mac's size.
 - [ ] Cellular with Wi-Fi off on the phone, nothing else installed: it

@@ -89,7 +89,7 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
 
     init(taskID: String, client: NoonClient, onEnded: @escaping (String?) -> Void) {
         self.taskID = taskID; self.client = client; self.onEnded = onEnded
-        view = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        view = PhoneTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         super.init()
         view.terminalDelegate = self
         view.nativeBackgroundColor = UIColor(Theme.background)
