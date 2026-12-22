@@ -388,8 +388,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - start a zoom (open a system) and drag a divider at once: the zoom finishes;
   - release a drag outside the window: the width stays and is still there
     after relaunch;
-  - focus a divider (click it) and use Left/Right, double-click it, and with
-    VoiceOver use its adjust actions: each changes the width as before;
+  - click and drag each side divider with the mouse: it stays a plain hairline,
+    during and after;
+  - with Keyboard navigation on, Tab to a divider (it turns amber) and use
+    Left/Right; double-click it, and with VoiceOver use its adjust actions: each
+    changes the width as before;
   - Focus Map, Focus Details and Restore Workspace: panes switch at once, with
     no animation and no flash;
   - in the performance report, `body.ContentView` during the drag gesture is 0.
