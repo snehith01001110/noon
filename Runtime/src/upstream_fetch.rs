@@ -161,7 +161,11 @@ fn awaited(reader: &GitReader, job: &Job) -> Result<Option<Upstream>> {
         let own = count(&[&tip, &not_head, &not_tracking])?;
         if own > 0
             && (*pushed || count(&[&tip, &not_head, "--not", &remotes])? < own)
-            && crate::branch_status::contained(reader, &tip, tracking)? != Some(true)
+            && !matches!(
+                // An error (a branch of unrelated history) isn't "contained".
+                crate::branch_status::contained(reader, &tip, tracking),
+                Ok(Some(true))
+            )
         {
             return Ok(Some(Upstream {
                 remote: remote.to_owned(),
