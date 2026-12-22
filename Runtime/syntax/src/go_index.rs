@@ -11,7 +11,7 @@ use std::{
     ops::ControlFlow,
     time::{Duration, Instant},
 };
-use tree_sitter::{ParseOptions, Parser};
+use tree_sitter::Parser;
 
 pub const PREVIOUS_SETTINGS: &str = "go-v1/tree-sitter-go-0.25.0/observed-local-package-members/literal-mod-work/no-replace-vendor-build-cgo/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000";
 pub const SETTINGS: &str = "go-v2/module-internal-build-tags-version-validation/tree-sitter-go-0.25.0/observed-local-package-members/literal-mod-work/no-replace-vendor-build-cgo/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000";
@@ -496,11 +496,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
             ControlFlow::Continue(())
         }
     };
-    let Some(tree) = parser.parse_with_options(
-        &mut |offset, _| &source[offset..],
-        None,
-        Some(ParseOptions::new().progress_callback(&mut progress)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, source, &mut progress) else {
         p.cacheable = false;
         p.diagnostic("go_time_budget");
         return Ok(p);

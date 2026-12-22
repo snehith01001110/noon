@@ -58,7 +58,17 @@ struct NoonPhoneApp: App {
             // connection stays. It's let go only in the background.
             switch phase {
             case .active: client.setActive(true); delegate.notifications.setActive(true)
-            case .background: client.setActive(false); delegate.notifications.setActive(false)
+            case .background:
+                // What was just typed gets a moment to arrive (PH18), then the Mac hears
+                // what it hasn't about notifications.
+                let app = UIApplication.shared
+                var time = UIBackgroundTaskIdentifier.invalid
+                func over() { if time != .invalid { app.endBackgroundTask(time); time = .invalid } }
+                time = app.beginBackgroundTask(withName: "Noon typing") { over() }
+                Task {
+                    if await client.leaveScreen() { delegate.notifications.setActive(false) }
+                    over()
+                }
             default: break
             }
         }

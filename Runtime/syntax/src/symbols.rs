@@ -16,9 +16,7 @@ use sha2::{Digest, Sha256};
 use std::ops::ControlFlow;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use tree_sitter::{
-    Node, ParseOptions, Parser, Query, QueryCursor, QueryCursorOptions, StreamingIterator,
-};
+use tree_sitter::{Node, Parser, Query, QueryCursor, QueryCursorOptions, StreamingIterator};
 
 /// The largest file read for symbols.
 pub const MAX_BYTES: usize = 1024 * 1024;
@@ -380,12 +378,7 @@ fn extract(language: Language, source: &[u8], deadline: Instant) -> Definitions 
             ControlFlow::Continue(())
         }
     };
-    let mut input = |offset: usize, _: tree_sitter::Point| source.get(offset..).unwrap_or_default();
-    let Some(tree) = parser.parse_with_options(
-        &mut input,
-        None,
-        Some(ParseOptions::new().progress_callback(&mut parse_progress)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, source, &mut parse_progress) else {
         return Definitions::limited(Limit::Time);
     };
     let late = std::cell::Cell::new(false);

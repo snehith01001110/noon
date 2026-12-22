@@ -268,12 +268,27 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
                                                                tool_input={'file_path': str(workspace / 'README.md')})), '')
         self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_4',
                                                                tool_input={'file_path': '/etc/hosts'})), '')
+        # MG6: before a script that names a contested file runs, whatever writes it: a
+        # note that the command names it. One that only reads says nothing yet.
+        script = "python3 - <<'E'\nopen('src/app.js', 'w').write('x')\nE\n"
+        ask = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'tool_use_id': 'toolu_7', 'cwd': str(workspace)}
+        path = 'src/app.js'
+        self.assertEqual(self.hook(record, endpoint, env, dict(ask, tool_input={'command': f'cat {path}'})), '')
+        named = json.loads(self.hook(record, endpoint, env, dict(ask, tool_input={'command': script})))
+        named = named['hookSpecificOutput']['additionalContext']
+        self.assertTrue(named.startswith(f'Noon: your command names {path}, which “'), named)
+        self.assertEqual(self.hook(record, endpoint, env, dict(ask, tool_input={'command': script})), '')
         # The journal records what was told, with its text.
         def advice():
             return [e for e in self.client.call('activity.read', {'limit': 128})['events']
                     if e.get('session_id') == record['id'] and e['kind'] == 'advice']
-        self.until(lambda: len(advice()) == 2, 'the advice records', 10)
-        brief_record, note_record = advice()
+        self.until(lambda: len(advice()) == 3, 'the advice records', 10)
+        brief_record, note_record, named_record = advice()
+        self.assertEqual((named_record['value'], named_record['text']), ('note', named))
+        # Naming a file isn't editing it: nothing else is recorded for it.
+        self.assertFalse([e for e in self.client.call('activity.read', {'limit': 128})['events']
+                          if e.get('session_id') == record['id'] and e['kind'] in ('read', 'edit')
+                          and base64.b64decode(e.get('file_id') or '').decode() == path])
         self.assertEqual((brief_record['source'], brief_record['value'], brief_record['text']),
                          ('claude_hooks', 'brief', told['additionalContext']))
         self.assertEqual((note_record['value'], note_record['text'], base64.b64decode(note_record['file_id']).decode()),

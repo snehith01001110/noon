@@ -3047,9 +3047,9 @@ pub fn run() -> Result<()> {
         server.terminal_waits_due();
         crate::health::turn(what.as_deref().map(|what| (what, handled)), tail.elapsed());
     }
+    clients.iter().for_each(|clients| clients.close()); // a signal's end admits nobody either
     server.shutdown(&rx)?;
-    // Wait for queued final responses to flush before process exit.
-    server.drain_replies(&responses, Duration::from_secs(1));
+    server.drain_replies(&responses, Duration::from_secs(1)); // before the process exits
     drop(responses);
     let flush_deadline = Instant::now() + Duration::from_secs(1);
     while !writer_thread.is_finished() && Instant::now() < flush_deadline {

@@ -673,6 +673,24 @@ impl Facts {
         })
     }
 
+    /// MG6: those of `names` another running task has changed, but none of `but`.
+    pub fn contested(&self, names: &[String], but: &[String]) -> Result<Vec<String>> {
+        let others = self.live_others();
+        if names.is_empty() || others.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(store) = self.store() else {
+            return Ok(Vec::new());
+        };
+        let mut found = Vec::new();
+        for name in names.iter().filter(|n| !but.contains(n)) {
+            if !graph::changes(&store, name.as_bytes(), &others)?.is_empty() {
+                found.push(name.clone());
+            }
+        }
+        Ok(found)
+    }
+
     /// What the other live tasks did with one repository-relative path.
     pub fn file(&self, path: &str) -> Result<FileFacts> {
         let others = self.live_others();

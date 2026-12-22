@@ -62,6 +62,12 @@ pub enum Moment {
     Read(Vec<String>),
     /// Repository-relative paths the agent is about to edit.
     Edit(Vec<String>),
+    /// A shell command about to run: the files it writes (AF1), and every path its
+    /// text names (MG6), of which those another task changed get a note.
+    Command {
+        writes: Vec<String>,
+        names: Vec<String>,
+    },
     /// MG2: a finished tool call that named no file Noon follows: it carries
     /// urgent news, nothing else.
     Tool,
@@ -390,7 +396,13 @@ pub fn answer(
                 });
             }
         }
-        Moment::Read(paths) | Moment::Edit(paths) => {
+        Moment::Read(_) | Moment::Edit(_) | Moment::Command { .. } => {
+            let (paths, names) = match moment {
+                Moment::Read(paths) | Moment::Edit(paths) => (paths, Vec::new()),
+                Moment::Command { writes, names } => (writes, names),
+                _ => unreachable!(),
+            };
+            let named = facts.contested(&names, &paths)?;
             // A merge just told isn't noted again for these files.
             let just: Vec<String> = told
                 .merge_told
@@ -398,7 +410,7 @@ pub fn answer(
                 .cloned()
                 .collect();
             for request in &just {
-                for path in &paths {
+                for path in paths.iter().chain(&named) {
                     told.merge_told.insert(format!("{request}:{path}"));
                 }
             }
@@ -406,6 +418,21 @@ pub fn answer(
                 &facts,
                 &paths,
                 "",
+                context,
+                &mut told,
+                &mut advice,
+                started,
+                now,
+            )?;
+            // MG6: the files not told of yet come first (`notes` looks at a few).
+            let caller = context.caller_prefix();
+            let known = |path: &String| told.notes.contains_key(&format!("{caller}{path}"));
+            let (later, first): (Vec<_>, Vec<_>) = named.into_iter().partition(known);
+            let named: Vec<String> = first.into_iter().chain(later).collect();
+            notes(
+                &facts,
+                &named,
+                NAMED,
                 context,
                 &mut told,
                 &mut advice,
@@ -697,6 +724,10 @@ fn mark_merges(told: &mut Told, merged: &[super::facts::Merged], printed: Option
     }
 }
 
+/// MG6: the `prefix` of files a command names but isn't known to write: the notes say
+/// so, and are remembered as the same files' ordinary ones.
+const NAMED: &str = "named";
+
 /// The notes on `paths` (at most `MAX_NOTES` in all, at most `MAX_PATHS`
 /// looked at) from `facts`; `prefix` keeps a copy's paths apart in `told`.
 #[allow(clippy::too_many_arguments)]
@@ -712,6 +743,8 @@ fn notes(
 ) -> anyhow::Result<()> {
     // PA1: a file a merge changed after this copy was made, once per file
     // per merge (the task's own project only: a copy's merges are its own).
+    let named = prefix == NAMED;
+    let prefix = if named { "" } else { prefix };
     let merges_here = prefix.is_empty();
     // MG1: a subagent's notes are remembered under its own keys, a merge's too.
     let caller = context.caller_prefix();
@@ -828,6 +861,7 @@ fn notes(
         }
         if let Some(text) = text::note(
             path,
+            named,
             &touches,
             conflict,
             context.tools,

@@ -299,8 +299,12 @@ async fn an_allowed_phone_reaches_its_own_socket_and_no_other() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stranger_is_turned_away_when_no_pairing_is_open() {
-    let gw = Gateway::start().await;
+    let mut gw = Gateway::start().await;
     let stranger = gw.phone().await;
+    // Before the app said whom to let in, the gateway can't tell (PH18).
+    let conn = gw.connect(&stranger).await;
+    assert_eq!(closed_with(&conn).await.0, close::NOON_NOT_READY as u64);
+    gw.send(json!({"type": "allow", "phones": {}})).await;
     let conn = gw.connect(&stranger).await;
     let (code, reason) = closed_with(&conn).await;
     assert_eq!(code, close::NOT_PAIRED as u64);
@@ -311,7 +315,8 @@ async fn a_stranger_is_turned_away_when_no_pairing_is_open() {
 /// phone's stream is open), a phone hears why, not "the relay can't be reached".
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_turned_away_while_dialling_hears_why() {
-    let gw = Gateway::start().await;
+    let mut gw = Gateway::start().await;
+    gw.send(json!({"type": "allow", "phones": {}})).await;
     let stranger = gw.phone().await;
     let conn = gw.connect(&stranger).await;
     closed_with(&conn).await;
@@ -374,6 +379,7 @@ async fn a_pairing_secret_lets_in_one_phone_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_or_expired_secret_is_refused() {
     let mut gw = Gateway::start().await;
+    gw.send(json!({"type": "allow", "phones": {}})).await;
     let secret: [u8; 32] = rand::random();
     gw.send(json!({"type": "pairing", "phone": "p4", "secret": BASE64.encode(secret), "expires_ms": 60000})).await;
     let guesser = gw.phone().await;

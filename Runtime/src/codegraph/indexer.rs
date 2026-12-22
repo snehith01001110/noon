@@ -31,6 +31,9 @@ type Notify = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// Crashes the indexer survives in `CRASH_WINDOW`; one more and it stops.
 const MAX_RESPAWNS: usize = 3;
+/// Times a base is asked for again when Git ran out of its time (a busy Mac):
+/// nothing else would before the project's next map.
+const SLOW_GIT_RETRIES: u32 = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(600);
 /// The longest reason kept from the child.
 const MAX_REASON: usize = 300;
@@ -73,6 +76,8 @@ struct Tracked {
     /// LM10a review: its base's symbol pass hasn't said `symbols_done`; sent
     /// again to a new child (`sent` names the one that has it).
     symbols_pending: bool,
+    /// Times this base was asked for again because Git ran out of its time.
+    slow_git: u32,
 }
 
 struct Running {
@@ -191,6 +196,7 @@ impl Indexer {
                     files_read: None,
                     reason: self.stopped.then(|| "indexer_stopped".to_owned()),
                     symbols_pending: false,
+                    slow_git: 0,
                 },
             );
         }
@@ -407,8 +413,16 @@ impl Indexer {
                 let message: String = message.chars().take(MAX_REASON).collect();
                 diag!("codegraph: {project}: {message}");
                 if let Some(t) = self.projects.get_mut(project).filter(current) {
-                    t.state = State::Failed;
-                    t.reason = Some(message);
+                    if message.contains(crate::review_retry::TIMED_OUT)
+                        && t.slow_git < SLOW_GIT_RETRIES
+                    {
+                        t.slow_git += 1;
+                        t.state = State::Queued;
+                        t.sent = None; // the next tick sends it, behind the others
+                    } else {
+                        t.state = State::Failed;
+                        t.reason = Some(message);
+                    }
                 }
             }
             Some("recycle") => {
@@ -734,6 +748,45 @@ mod tests {
             statuses[fresh].get("updating").is_none(),
             "a first build is no update"
         );
+    }
+
+    #[test]
+    fn a_base_whose_git_was_slow_is_asked_for_again_a_few_times() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut indexer = Indexer::new(temp.path(), |_| {});
+        let request = |generation: u64| Request {
+            project: "p".into(),
+            generation,
+            publication_id: format!("sha256:{generation}"),
+            root: temp.path().into(),
+            common: temp.path().into(),
+        };
+        let fail = |indexer: &mut Indexer, generation: u64, message: &str| {
+            indexer.projects.get_mut("p").unwrap().sent = Some(0);
+            indexer.event(Event {
+                epoch: 0,
+                line: Some(
+                    json!({"event": "error", "project": "p", "generation": generation,
+                                  "message": message}),
+                ),
+            });
+            let t = &indexer.projects["p"];
+            (t.state, t.sent)
+        };
+        indexer.follow(vec![request(1)]);
+        let slow = format!(
+            "list the files: {}; refresh to try again",
+            crate::review_retry::TIMED_OUT
+        );
+        for _ in 0..SLOW_GIT_RETRIES {
+            assert_eq!(fail(&mut indexer, 1, &slow), (State::Queued, None));
+        }
+        assert_eq!(fail(&mut indexer, 1, &slow).0, State::Failed);
+        assert_eq!(indexer.statuses()["p"]["reason"], slow);
+        // The next map starts over; another failure isn't asked again.
+        indexer.follow(vec![request(2)]);
+        assert_eq!(fail(&mut indexer, 2, &slow).0, State::Queued);
+        assert_eq!(fail(&mut indexer, 2, "no such map").0, State::Failed);
     }
 
     #[test]

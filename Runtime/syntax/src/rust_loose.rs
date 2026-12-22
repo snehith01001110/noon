@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 pub const SETTINGS: &str = "rust-loose-v1/tree-sitter-rust-0.24.2/module-tree-any-manifest/mod-path-cfg/use-trees-expanded/body-paths-crate-super-self-local/500000-evidence";
 
@@ -256,11 +256,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
             ControlFlow::Continue(())
         }
     };
-    let Some(tree) = parser.parse_with_options(
-        &mut |offset, _| &source[offset..],
-        None,
-        Some(ParseOptions::new().progress_callback(&mut progress)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, source, &mut progress) else {
         return Ok(file);
     };
     // (node, inline module scope)

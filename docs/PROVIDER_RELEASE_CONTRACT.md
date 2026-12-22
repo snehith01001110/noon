@@ -376,6 +376,29 @@ events socket (`told.json`) and recorded in the activity journal
 (`advice`). A task started with notes off
 (`ATLAS_AGENT_NOTES=0`, AC4's switch) is told nothing.
 
+**A command that names a contested file (MG6).** Before a shell command runs
+(both agents; a subagent's too), each path in its text that another running
+task has changed gets the ordinary note, whatever language would write it:
+"Noon: your command names src/a.ts, which “…” modified 3 min ago." A path is
+a whole word or a whole quoted string, taken against the folder its part of
+the command runs in (`cd`, a subshell's own, `git -C`, else the agent's) or
+written out under the task's workspace; the same path in another checkout, or
+in a folder that can't be told, isn't one. The parts that can only read
+(`cat`, `grep`, `sed` without `-i`, Git's commands that don't change the
+working files, `agents/contested/reading.rs`) are left out, unless their
+output is redirected to the path, or what they print is piped to a program
+that runs it, patches from it or writes the files it names: a plain read gets
+its note after it, as above. Two notes a command, the files
+not told of yet first, each repeated as any note is. It is recorded as the
+note it is, never as a read or an edit, and the command isn't kept. Replayed
+on five agents' commands of December 21, 2026: writes by script to a file
+another task had changed, 32; never warned of, 8 before and 3 after; notes an
+agent, 1.0 to 1.6 times as many (naming reads too, up to 2.75 times). The
+whole hook with 500 contested paths, release, p95: 0.9 ms for a 16 KiB
+script, 8.0 ms at the limit of 256 KiB, past which a command isn't searched.
+Not seen: a path built from pieces, or named in a script file the command
+runs (one the same command writes is).
+
 **Told across projects (XP10).** A task with copies of other projects
 (XP6–XP8) is told, through the same moments and bounds:
 - **The brief** adds one advice naming each copy: "Noon: you also have your

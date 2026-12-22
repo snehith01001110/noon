@@ -11,7 +11,7 @@ use std::{
     ops::ControlFlow,
     time::{Duration, Instant},
 };
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 pub const SETTINGS: &str = "python-v2/tree-sitter-python-0.25.0/static-regular-packages/top-level-imports/nearest-package-boundary/hatch-membership-setuptools-literal/CPython312-reserved/1MiB-32MiB-50000/3s-100ms/nodes-200000";
 pub const SCOPE: &str = "Python static syntax: unconditional module-level import/from statements resolved to exact inventory-local .py modules or regular package __init__.py files. Root/conventional src layouts and bounded literal Hatch/setuptools roots are supported within the nearest package configuration boundary; explicit package names/paths restrict targets. Legacy setup.py/setup.cfg, custom build backends, unsupported package filters/rewrites and unavailable configuration withhold that scope. Evidence records manifest/initializer provenance. From-import evidence names the base module, not guessed symbol/submodule bindings. Namespace packages, conditional/function imports, dynamic loaders, observed custom import state, ambiguous roots and external modules remain unresolved/partial. Known CPython 3.12 built-in/frozen names are conservatively reserved. Direct imported aliases are checked for sys import-state access; arbitrary data flow and runtime behavior are not evaluated. This is a static source relationship, not proof of interpreter search paths or execution. No Python, setup.py, package manager, build or repository script is run.";
@@ -382,11 +382,7 @@ fn parse(
             };
         }
     }
-    let Some(tree) = parser.parse_with_options(
-        &mut |offset, _| &normalized[offset..],
-        None,
-        Some(ParseOptions::new().progress_callback(&mut progress)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, &normalized, &mut progress) else {
         p.cacheable = false;
         p.diagnostic("python_time_budget");
         return Ok(p);

@@ -7,6 +7,7 @@
 //! saying how fresh it is. The hook adapter (AC2) and the MCP server (AC3)
 //! render its answers; neither writes to a store.
 
+pub mod contested;
 pub mod facts;
 pub mod hooks;
 pub mod mcp;
@@ -15,6 +16,8 @@ pub mod tools;
 
 #[cfg(test)]
 mod callers_tests;
+#[cfg(test)]
+mod contested_tests;
 #[cfg(test)]
 mod copies_tests;
 #[cfg(test)]

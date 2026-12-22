@@ -11,7 +11,7 @@ use std::{
     ops::ControlFlow,
     time::{Duration, Instant},
 };
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 pub const PREVIOUS_SETTINGS: &str = "rust-v1/tree-sitter-rust-0.24.2/conventional-cargo/file-mod-qualified-use/path-crate-input/no-attrs-macros-build/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000/64-20000-2000000";
 pub const SETTINGS: &str = "rust-v2/tree-sitter-rust-0.24.2/semver-1.0.28/complete-ownership/supported-aliases/conventional-cargo/file-mod-qualified-use/path-crate-input/no-attrs-macros-build/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000/64-20000-2000000";
@@ -342,11 +342,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
             ControlFlow::Continue(())
         }
     };
-    let Some(tree) = parser.parse_with_options(
-        &mut |offset, _| &source[offset..],
-        None,
-        Some(ParseOptions::new().progress_callback(&mut progress)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, source, &mut progress) else {
         p.cacheable = false;
         p.diagnostic("rust_time_budget");
         return Ok(p);
