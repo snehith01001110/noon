@@ -435,7 +435,7 @@ class PipelineTests(unittest.TestCase):
         app = release.archived / 'Products/Applications/Noon.app'
         app.mkdir(parents=True)
         (app / 'Info.plist').write_text('approved')
-        release.state['archive'] = iphone.digest(release.archived)
+        release.state['archive'] = iphone.digest(release.archived / 'Products')
         ran = []
 
         def sending(said, stops=False):
@@ -447,12 +447,16 @@ class PipelineTests(unittest.TestCase):
             release.run_script = send
         taken = 'The bundle version must be higher than the previously uploaded version.'
         upload = lambda: iphone.IPhoneRelease.upload(release)
-        sending(taken, stops=True)
-        self.assertRaises(Stop, upload)  # a number someone else used isn't this build
-        sending('Progress 40%', stops=True)
+        sending('Starting upload\nProgress 40%', stops=True)
         self.assertRaises(Stop, upload)
-        sending(taken, stops=True)
-        self.assertIn('earlier attempt', upload())
+        (release.archived / 'Info.plist').write_text('Xcode notes the upload here')
+        sending('Starting upload\n' + taken, stops=True)
+        self.assertIn('with Apple', upload())
+        cut, refused, early = 'Starting upload', 'Starting upload\n' + taken, 'No account'
+        for logs, there in (([refused], False), ([refused, refused], False), ([early, refused], False),
+                            ([refused, cut, refused], False), ([cut], False), ([cut, refused], True),
+                            ([early, cut, cut, refused, refused], True)):
+            self.assertEqual(iphone.arrived(logs), there, logs)
         for log in release.out.glob('upload-*.log'):
             log.unlink()
         (app / 'Info.plist').write_text('another')

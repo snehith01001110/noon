@@ -27,7 +27,7 @@ PROJECT = 'noon-phone/NoonPhone.xcodeproj'
 BUNDLE = 'dev.thenoonlight.noon'
 TEAM = '68YAY3V65J'
 REHEARSAL = 900
-SENT = 'Upload succeeded'
+SENT, SENDING = 'Upload succeeded', 'Starting upload'
 # Apple's refusals of a build number it already has.
 TAKEN = re.compile(r'previously uploaded|already been (?:used|uploaded)|redundant binary', re.I)
 
@@ -61,6 +61,16 @@ def digest(folder):
     return whole.hexdigest()
 
 
+def arrived(logs):
+    """Whether Apple has this very build, from each attempt's log in order: one says so, or
+    Apple's first refusal of the number came after an attempt that was sending it (before
+    that, someone else's upload took the number)."""
+    if any(SENT in log for log in logs):
+        return True
+    refused = next((n for n, log in enumerate(logs) if TAKEN.search(log)), 0)
+    return any(SENDING in log for log in logs[:refused])
+
+
 class IPhoneRelease(pipeline.Release):
     before, after = ['archive'], ['upload']
     page_file = 'iphone.yml'
@@ -92,34 +102,33 @@ class IPhoneRelease(pipeline.Release):
         problems = app_problems(plistlib.loads((app / 'Info.plist').read_bytes()), self.state['version'], self.state['build'])
         if problems:
             raise Stop('; '.join(problems))
-        self.state['archive'] = digest(self.archived)
+        self.state['archive'] = digest(self.archived / 'Products')
         return f'Built and signed {self.state["version"]} ({self.state["build"]})'
 
     def upload(self):
         """A build number goes to Apple once. An upload that was cut off may have arrived:
         each attempt keeps its log, and a later one says when Apple has it already."""
         where = f'{self.state["version"]} ({self.state["build"]}) is with Apple; TestFlight has it once processed'
-        before = sorted(self.out.glob('upload-*.log'))
-        if any(SENT in log.read_text(errors='replace') for log in before):
+        logs = [log.read_text(errors='replace') for log in
+                sorted(self.out.glob('upload-*.log'), key=lambda log: int(log.stem[7:]))]
+        if arrived(logs):
             return where
-        if digest(self.archived) != self.state['archive']:
+        # Xcode notes each upload in the archive's own Info.plist, so only the app counts.
+        if digest(self.archived / 'Products') != self.state['archive']:
             raise Stop('the archive is not the one that was built and approved')
         options = self.out / 'upload.plist'
         options.write_bytes(plistlib.dumps({
             'method': 'app-store-connect', 'destination': 'upload', 'teamID': TEAM, 'signingStyle': 'automatic',
             'manageAppVersionAndBuildNumber': False, 'uploadSymbols': True}))
-        log = f'upload-{len(before) + 1}.log'
+        log = f'upload-{len(logs) + 1}.log'
         failed = None
         try:
             self.run_script(log, 'xcodebuild', '-exportArchive', '-archivePath', self.archived,
                             '-exportOptionsPlist', options, '-exportPath', self.out / 'export', '-allowProvisioningUpdates')
         except Stop as why:
             failed = why
-        said = (self.out / log).read_text(errors='replace')
-        if SENT in said:
+        if arrived([*logs, (self.out / log).read_text(errors='replace')]):
             return where
-        if before and TAKEN.search(said):
-            return f'{where} (an earlier attempt had arrived)'
         raise failed or Stop(f'Apple didn\'t confirm the upload; see build/{self.out.name}/{log}')
 
     def uploaded(self):
