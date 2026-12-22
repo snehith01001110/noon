@@ -14,6 +14,9 @@ map tickets.
     piece, not 2 KB, so the way there and back is measured a little too long (80 ms at
     1 Mbit/s); a way that becomes longer, or a rate that falls to a thirtieth, takes some
     seconds to learn (once, up to 13 s of output waits);
+  - a second catch-up that begins inside the same unfinished long string (an inline
+    image) can print a piece of it as text; a link that drops again and again can have
+    the agent asked for a redraw at each return, not every 30 s;
   - no test fails if the phone's 256 KiB reader limit (`NoonLink.untakenLimit`) is
     removed;
   - a chunk sent in part when the runtime dies is gone from the phone's screen when it

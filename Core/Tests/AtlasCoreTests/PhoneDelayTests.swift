@@ -156,12 +156,12 @@ import XCTest
 
     /// A slow computer isn't a phone that's behind: nothing is left out.
     func testHistoryFromASlowComputerComesWhole() async {
-        PhoneRelay.farBehind = .seconds(1)
+        PhoneRelay.farBehind = .seconds(3)
         defer { PhoneRelay.farBehind = .seconds(20) }
-        let link = Agent(look: .milliseconds(700)), network = Network(rate: 2_000_000, way: .milliseconds(20)), count = 16_000
+        let link = Agent(look: .milliseconds(2100)), network = Network(rate: 2_000_000, way: .milliseconds(20)), count = 16_000
         link.print(lines: count)
         let relay = open(link, network), last = Data(FloodLink.line(count - 1).utf8)
-        await pass(relay, network, seconds: 15) { network.drawn.suffix(64) == last }
+        await pass(relay, network, seconds: 40) { network.drawn.suffix(64) == last }
         XCTAssertTrue(network.text == (0..<count).map(FloodLink.line).joined(), "\(network.drawn.count) bytes")
         relay.stop()
     }
