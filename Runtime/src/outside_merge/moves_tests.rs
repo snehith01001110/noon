@@ -175,11 +175,46 @@ fn commits_seen_on_a_side_branch_arent_told_again_on_main() {
     p.start("c", true);
     git(&root, &["merge", "-q", "--ff-only", "side"]);
     assert_eq!(p.moved(), news(1, &["s1.txt"], &["c"]));
-    let main = ("refs/heads/main".to_owned(), "[\"c\"]".to_owned(), true);
-    assert_eq!(rows(&p)[1], main);
+    // Both name main now, which has them, whatever becomes of the side branch.
+    let main = |tasks: &str| ("refs/heads/main".to_owned(), tasks.to_owned(), true);
+    assert_eq!(rows(&p), [main("[\"a\"]"), main("[\"c\"]")]);
+    git(&root, &["branch", "-q", "-D", "side"]);
     // Only what is new since is told to both.
     p.commit_in(&root, "s2.txt");
     assert_eq!(p.moved(), news(1, &["s2.txt"], &["a", "c"]));
+}
+
+/// Its second pass: only what a row told is left out, not all that led to it.
+#[test]
+fn commits_never_told_of_are_news_beside_those_that_were() {
+    let mut p = Project::new();
+    p.start("a", true);
+    let root = p.root.clone();
+    git(&root, &["switch", "-q", "-c", "side"]);
+    p.commit_in(&root, "before.txt");
+    assert_eq!(p.moved(), None, "first sight of the branch");
+    p.commit_in(&root, "seen.txt");
+    assert_eq!(p.moved(), news(1, &["seen.txt"], &["a"]));
+    git(&root, &["switch", "-q", "main"]);
+    git(&root, &["merge", "-q", "--ff-only", "side"]);
+    assert_eq!(p.moved(), news(1, &["before.txt"], &["a"]));
+}
+
+/// The same move again names the tasks that began meanwhile too.
+#[test]
+fn a_task_begun_during_a_reset_hears_of_the_same_commits() {
+    let mut p = Project::new();
+    p.start("a", true);
+    let root = p.root.clone();
+    p.commit_in(&root, "one.txt");
+    assert!(p.moved().is_some());
+    git(&root, &["reset", "-q", "--hard", "HEAD~1"]);
+    assert_eq!(p.moved(), None);
+    p.start("c", true);
+    git(&root, &["reset", "-q", "--hard", "ORIG_HEAD"]);
+    assert_eq!(p.moved(), news(1, &["one.txt"], &["c"]));
+    let both = "[\"a\",\"c\"]".to_owned();
+    assert_eq!(rows(&p), [("refs/heads/main".to_owned(), both, true)]);
 }
 
 /// Review, major 1: a list of files too long to read is cut; the next landing is seen.

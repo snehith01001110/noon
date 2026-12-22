@@ -272,9 +272,7 @@ impl Server {
                     recorded.push(landing);
                 }
             }
-            for (rows, dropped) in [(&moves.dropped, true), (&moves.back, false)] {
-                crate::branch_moves::set_aside(&transaction, &found.project, rows, dropped)?;
-            }
+            crate::branch_moves::settle(&transaction, &found.project, &reference, moves)?;
             for moved in &moves.gained {
                 crate::branch_moves::record(&transaction, &found.project, moved, at)?;
             }

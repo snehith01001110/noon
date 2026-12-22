@@ -667,9 +667,10 @@ past 4 MiB of names the first of them), `live_sessions`, `took_sessions` and
 some of those files differ there. A commit can arrive twice (on another branch and
 then on this one, or after a reset was undone): a task that an earlier row told of
 it is listed only for what that row didn't hold, in a row of its own (`+<commit>`
-after the id). A move forward only: a reset or a rewrite adds no row and marks those
-whose last commit it took off the branch `dropped` (not read, not told) until the
-branch has that commit again. The hooks and tools read the rows beside the
+after the id), and the earlier row is this branch's from then on; the same move again
+adds the tasks its row doesn't name. A move forward only: a reset or a rewrite adds no
+row and marks those whose last commit it took off the branch `dropped` (not read, not
+told) until a look finds that commit arriving again. The hooks and tools read the rows beside the
 journal's, and a task that takes the commits is taken out as below. The newest 64 a
 project are kept. If Git fails here (its time limit), the move isn't told and the
 landings are still recorded. The table is added when the database opens; an older

@@ -50,7 +50,8 @@ pub struct Move {
 pub struct Told {
     request: String,
     target_ref: String,
-    /// The branch's commit after the move.
+    /// The branch's commit before and after the move.
+    before: String,
     after: String,
     /// The tasks it was news to, those that took it since included.
     tasks: Vec<String>,
@@ -61,9 +62,10 @@ pub struct Told {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Moves {
     pub gained: Vec<Move>,
-    /// Rows whose commits a reset took off the branch, and those that are back on it.
+    /// Rows whose commits a reset took off the branch, and those whose commits are on it
+    /// now: back, or from another branch.
     pub dropped: Vec<String>,
-    pub back: Vec<String>,
+    pub here: Vec<String>,
 }
 
 /// A look's facts about the move `before`..`after` of `reference`.
@@ -83,59 +85,57 @@ pub struct Moved<'a> {
 /// What the move brought and to whom it is news. After a reset or a rewrite nothing is
 /// (what a copy lacks can't be said from one commit to the other).
 pub fn since(git: &GitReader, moved: &Moved) -> Result<Moves> {
-    let own = moved
-        .told
-        .iter()
-        .filter(|r| r.target_ref == moved.reference);
     let mut out = Moves::default();
     if !moved.forward {
         let gone = arrived(git, moved.after, moved.before)?;
-        let gone = own
-            .clone()
-            .filter(|r| !r.dropped && gone.contains(&r.after));
-        out.dropped = gone.map(|r| r.request.clone()).collect();
+        out.dropped = moved
+            .told
+            .iter()
+            .filter(|r| !r.dropped && r.target_ref == moved.reference && gone.contains(&r.after))
+            .map(|r| r.request.clone())
+            .collect();
     }
+    // Rows told of commits that are here now are this branch's from here on.
     let here = arrived(git, moved.before, moved.after)?;
-    let back = own.filter(|r| r.dropped && here.contains(&r.after));
-    out.back = back.map(|r| r.request.clone()).collect();
-    if !moved.forward {
-        return Ok(out);
-    }
-    // The tasks by the rows that told them of some of it already.
     let rows: Vec<&Told> = moved
         .told
         .iter()
         .filter(|r| here.contains(&r.after))
-        .filter(|r| !r.dropped || r.target_ref == moved.reference)
         .collect();
-    let mut groups: BTreeMap<Vec<&str>, Vec<&(String, String)>> = BTreeMap::new();
+    out.here = rows
+        .iter()
+        .filter(|r| r.dropped || r.target_ref != moved.reference)
+        .map(|r| r.request.clone())
+        .collect();
+    if !moved.forward {
+        return Ok(out);
+    }
+    let commits = arriving(git, moved, None)?;
+    // The tasks by the rows that told them of some of it already.
+    let mut groups: BTreeMap<Vec<usize>, Vec<&(String, String)>> = BTreeMap::new();
     for task in moved.behind {
-        let mut held: Vec<&str> = rows
-            .iter()
-            .filter(|r| r.tasks.contains(&task.0))
-            .map(|r| r.after.as_str())
-            .collect();
-        held.sort_unstable();
-        held.dedup();
-        groups.entry(held).or_default().push(task);
+        let held = (0..rows.len()).filter(|n| rows[*n].tasks.contains(&task.0));
+        groups.entry(held.collect()).or_default().push(task);
     }
     for (held, tasks) in groups {
-        let mut known = moved.known.clone();
-        known.extend(&held);
-        let Some(mut news) = gained(git, moved, &known)? else {
+        let mut news = commits.clone();
+        let mut request = format!("moved:{}:{}:{}", moved.reference, moved.before, moved.after);
+        for row in held.into_iter().map(|n| rows[n]) {
+            // Its own commits, not all that led to them: those may never have been told.
+            let told = arrived(git, &row.before, &row.after)?;
+            news.retain(|c| !told.contains(c));
+            request.push_str(&format!("+{}", &row.after[..row.after.len().min(12)]));
+        }
+        let Some(mut news) = gained(git, moved, request, &news)? else {
             continue;
         };
-        for tip in &held {
-            news.request
-                .push_str(&format!("+{}", &tip[..tip.len().min(12)]));
-        }
         for (id, tip) in tasks {
-            if lacks(git, &news, &known, tip)? {
-                news.live.push(id.clone());
+            if lacks(git, moved, &news, tip)? {
+                news.0.live.push(id.clone());
             }
         }
-        if !news.live.is_empty() {
-            out.gained.push(news);
+        if !news.0.live.is_empty() {
+            out.gained.push(news.0);
         }
     }
     Ok(out)
@@ -149,36 +149,29 @@ fn arrived(git: &GitReader, before: &str, after: &str) -> Result<HashSet<String>
     Ok(String::from_utf8(raw)?.lines().map(str::to_owned).collect())
 }
 
-/// How many commits of `before..after` `known` doesn't hold, merges left out.
-fn count(git: &GitReader, before: &str, after: &str, known: &BTreeSet<&str>) -> Result<usize> {
-    let raw = list(git, before, after, known, true)?;
-    Ok(String::from_utf8(raw)?.trim().parse()?)
-}
-
-/// Those commits, or how many.
-fn list(
-    git: &GitReader,
-    before: &str,
-    after: &str,
-    known: &BTreeSet<&str>,
-    count: bool,
-) -> Result<Vec<u8>> {
-    let mut asked = format!("{after}\n^{before}\n");
-    for tip in known {
+/// The move's commits, newest first, that no known tip (nor `tip`) holds; merges left out.
+fn arriving(git: &GitReader, moved: &Moved, tip: Option<&str>) -> Result<Vec<String>> {
+    let mut asked = format!("{}\n^{}\n", moved.after, moved.before);
+    for tip in moved.known.iter().copied().chain(tip) {
         asked.push_str(&format!("^{tip}\n"));
     }
     // A task's commit that is gone since is no reason to fail.
-    let mut args = vec!["rev-list", "--no-merges", "--ignore-missing", "--stdin"];
-    args.extend(count.then_some("--count"));
-    run(git, &args, asked.into_bytes())
+    let args = ["rev-list", "--no-merges", "--ignore-missing", "--stdin"];
+    let (code, raw, _) = git.run_with(&args, LIST, Some(asked.into_bytes()), &[])?;
+    anyhow::ensure!(code == 0, "git rev-list failed");
+    Ok(String::from_utf8(raw)?.lines().map(str::to_owned).collect())
 }
 
 /// Whether the move is news to a task whose branch is at `tip`: it lacks some of the
 /// commits, and some of their files differ there (a squash of its own work doesn't).
-fn lacks(git: &GitReader, moved: &Move, known: &BTreeSet<&str>, tip: &str) -> Result<bool> {
-    let mut held = known.clone();
-    held.insert(tip);
-    if count(git, &moved.before, &moved.after, &held)? == 0 {
+fn lacks(
+    git: &GitReader,
+    moved: &Moved,
+    (news, commits): &(Move, &[String]),
+    tip: &str,
+) -> Result<bool> {
+    let missing: HashSet<String> = arriving(git, moved, Some(tip))?.into_iter().collect();
+    if !commits.iter().any(|c| missing.contains(c)) {
         return Ok(false);
     }
     let args = [
@@ -188,14 +181,14 @@ fn lacks(git: &GitReader, moved: &Move, known: &BTreeSet<&str>, tip: &str) -> Re
         "--name-only",
         "-z",
         tip,
-        &moved.after,
+        moved.after,
     ];
     let (raw, cut) = files(git, &args, None)?;
     if cut {
         return Ok(true);
     }
     let differ: BTreeSet<&[u8]> = raw.split(|b| *b == 0).collect();
-    Ok(moved.paths.iter().any(|(status, path)| {
+    Ok(news.paths.iter().any(|(status, path)| {
         status == "more"
             || base64::engine::general_purpose::STANDARD
                 .decode(path)
@@ -203,12 +196,16 @@ fn lacks(git: &GitReader, moved: &Move, known: &BTreeSet<&str>, tip: &str) -> Re
     }))
 }
 
-/// The commits of the move that `known` doesn't hold, and the files they changed, told
-/// to nobody yet; `None` when there are none, or none that still shows.
-fn gained(git: &GitReader, moved: &Moved, known: &BTreeSet<&str>) -> Result<Option<Move>> {
+/// The files `commits` of the move changed, told to nobody yet; `None` when there are no
+/// commits, or no file that still shows.
+fn gained<'a>(
+    git: &GitReader,
+    moved: &Moved,
+    request: String,
+    commits: &'a [String],
+) -> Result<Option<(Move, &'a [String])>> {
     let (before, after) = (moved.before, moved.after);
-    let commits = count(git, before, after, known)?;
-    if commits == 0 {
+    if commits.is_empty() {
         return Ok(None);
     }
     let args = [
@@ -222,7 +219,7 @@ fn gained(git: &GitReader, moved: &Moved, known: &BTreeSet<&str>) -> Result<Opti
     ];
     let (mut raw, cut) = files(git, &args, None)?;
     // (A list that long is told as its first files "and more".)
-    if !cut && commits <= LISTED && commits < count(git, before, after, &BTreeSet::new())? {
+    if !cut && commits.len() <= LISTED {
         let args = [
             "diff-tree",
             "--stdin",
@@ -233,22 +230,22 @@ fn gained(git: &GitReader, moved: &Moved, known: &BTreeSet<&str>) -> Result<Opti
             "--name-only",
             "-z",
         ];
-        let asked = list(git, before, after, known, false)?;
-        let (out, cut) = files(git, &args, Some(asked))?;
+        let (out, cut) = files(git, &args, Some((commits.join("\n") + "\n").into_bytes()))?;
         if !cut {
             raw = only(&raw, &out);
         }
     }
     let paths = crate::merge_news::parse(&raw);
-    Ok((!paths.is_empty()).then(|| Move {
-        request: format!("moved:{}:{before}:{after}", moved.reference),
+    let news = Move {
+        request,
         target_ref: moved.reference.to_owned(),
         before: before.to_owned(),
         after: after.to_owned(),
-        commits,
+        commits: commits.len(),
         paths,
         live: Vec::new(),
-    }))
+    };
+    Ok((!news.paths.is_empty()).then_some((news, commits)))
 }
 
 /// `git diff-tree -z`'s list, and whether it was too long: cut after its last whole
@@ -278,22 +275,22 @@ fn only(raw: &[u8], own: &[u8]) -> Vec<u8> {
     kept
 }
 
-/// Git's whole answer to `input`, which must succeed.
-fn run(git: &GitReader, args: &[&str], input: Vec<u8>) -> Result<Vec<u8>> {
-    let (code, out, cut) = git.run_with(args, LIST, Some(input), &[])?;
-    anyhow::ensure!(code == 0 && !cut, "git {} failed", args[0]);
-    Ok(out)
-}
-
-/// Keeps a move for the tasks it is news to; one seen already isn't written again.
+/// Keeps a move for the tasks it is news to. One kept already (the same commits back
+/// after a reset, or the look made again) gains the tasks it doesn't name.
 pub fn record(conn: &Connection, project: &str, moved: &Move, at: i64) -> Result<()> {
     if moved.live.is_empty() {
         return Ok(());
     }
     conn.execute(
-        "INSERT OR IGNORE INTO branch_moves(request_id, project_id, target_ref, expected_target,
+        "INSERT INTO branch_moves(request_id, project_id, target_ref, expected_target,
              result_commit, updated_at, commits, changed_paths, live_sessions)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(project_id, request_id) DO UPDATE SET
+             updated_at=excluded.updated_at,
+             live_sessions=(SELECT json_group_array(value) FROM (
+                 SELECT value FROM json_each(coalesce(branch_moves.live_sessions, '[]'))
+                 UNION SELECT value FROM json_each(excluded.live_sessions)
+                 EXCEPT SELECT value FROM json_each(coalesce(branch_moves.took_sessions, '[]'))))",
         params![
             moved.request,
             project,
@@ -314,13 +311,16 @@ pub fn record(conn: &Connection, project: &str, moved: &Move, at: i64) -> Result
     Ok(())
 }
 
-/// Sets rows aside (`dropped`) or back.
-pub fn set_aside(conn: &Connection, project: &str, rows: &[String], dropped: bool) -> Result<()> {
-    for request in rows {
-        conn.execute(
-            "UPDATE branch_moves SET dropped=?3 WHERE project_id=?1 AND request_id=?2",
-            params![project, request, dropped],
-        )?;
+/// Sets the rows `moves` names aside, or makes them `reference`'s.
+pub fn settle(conn: &Connection, project: &str, reference: &str, moves: &Moves) -> Result<()> {
+    let dropped = "UPDATE branch_moves SET dropped=1 WHERE project_id=?1 AND request_id=?2";
+    for request in &moves.dropped {
+        conn.execute(dropped, params![project, request])?;
+    }
+    let here =
+        "UPDATE branch_moves SET dropped=0, target_ref=?3 WHERE project_id=?1 AND request_id=?2";
+    for request in &moves.here {
+        conn.execute(here, params![project, request, reference])?;
     }
     Ok(())
 }
@@ -328,7 +328,8 @@ pub fn set_aside(conn: &Connection, project: &str, rows: &[String], dropped: boo
 /// The project's rows, for a look.
 pub fn told(conn: &Connection, project: &str) -> Result<Vec<Told>> {
     let mut statement = conn.prepare_cached(
-        "SELECT request_id, target_ref, result_commit, live_sessions, took_sessions, dropped
+        "SELECT request_id, target_ref, expected_target, result_commit, live_sessions,
+                took_sessions, dropped
          FROM branch_moves WHERE project_id=?1",
     )?;
     let tasks = |raw: Option<String>| -> Vec<String> {
@@ -336,14 +337,15 @@ pub fn told(conn: &Connection, project: &str) -> Result<Vec<Told>> {
             .unwrap_or_default()
     };
     let rows = statement.query_map([project], |r| {
-        let mut named = tasks(r.get(3)?);
-        named.extend(tasks(r.get(4)?));
+        let mut named = tasks(r.get(4)?);
+        named.extend(tasks(r.get(5)?));
         Ok(Told {
             request: r.get(0)?,
             target_ref: r.get(1)?,
-            after: r.get(2)?,
+            before: r.get(2)?,
+            after: r.get(3)?,
             tasks: named,
-            dropped: r.get(5)?,
+            dropped: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

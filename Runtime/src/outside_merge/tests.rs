@@ -126,8 +126,8 @@ impl Project {
         if let Some((reference, commit)) = found.now.clone() {
             self.seen.insert(reference, commit);
         }
-        for (rows, dropped) in [(&found.moves.dropped, true), (&found.moves.back, false)] {
-            crate::branch_moves::set_aside(&self.db, "p", rows, dropped).unwrap();
+        if let Some((reference, _)) = &found.now {
+            crate::branch_moves::settle(&self.db, "p", reference, &found.moves).unwrap();
         }
         for moved in &found.moves.gained {
             crate::branch_moves::record(&self.db, "p", moved, 1).unwrap();
