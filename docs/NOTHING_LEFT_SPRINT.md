@@ -16,7 +16,7 @@ NL1–NL9.
 ## Status
 
 - NL0: this file, and `scripts/leftover_audit.py`. Its first run on the user's Mac
-  (read-only) found 96 things left by tasks that were removed or no longer exist,
+  (read-only) found 97 things left by tasks that were removed or no longer exist,
   69 GB of them in the workspaces folder. Two more projects than the review had seen
   carry Noon's files with no workspace left, and each freed or deleted task leaves an
   `auto_free_merged:` setting (NL5).

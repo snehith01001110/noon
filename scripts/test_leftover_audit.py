@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """NL0: scripts/leftover_audit.py finds each thing a task can leave, says nothing of what
 a listed task or the user still has, and writes nothing. Made-up folders only."""
-import json, os, sqlite3, subprocess, tempfile, unittest, uuid
+import json, os, socket, sqlite3, subprocess, tempfile, time, unittest, uuid
 from contextlib import closing
 from pathlib import Path
 import leftover_audit as audit
@@ -17,7 +17,7 @@ class LeftoverAuditTests(unittest.TestCase):
         self.git('init', '-q', '-b', 'main'); self.git('config', 'user.name', 't'); self.git('config', 'user.email', 't@example.invalid')
         self.git('commit', '-q', '--allow-empty', '-m', 'fixture')
         self.db(['CREATE TABLE sessions(id TEXT, project_id TEXT, data TEXT)', 'CREATE TABLE projects(id TEXT, name TEXT, path TEXT)',
-                 'CREATE TABLE metadata(key TEXT, value TEXT)'])
+                 'CREATE TABLE metadata(key TEXT, value TEXT)', 'CREATE TABLE drafts(id TEXT)'])
         self.db([('INSERT INTO projects VALUES(?,?,?)', ('p', 'p', str(self.repo)))])
 
     def git(self, *arguments):
@@ -62,7 +62,6 @@ class LeftoverAuditTests(unittest.TestCase):
     def test_what_a_listed_task_and_the_user_have_is_no_leftover(self):
         self.assertEqual(self.look(), [])
         self.task('running'); self.task()
-        (self.tmp / 'atlas-git-Ab12Cd').mkdir()  # the running task's
         self.git('branch', 'atlas/mine'); self.git('config', 'branch.main.remote', 'origin'); self.git('worktree', 'add', '-q', '-b', 'side', str(self.root / 'side'))
         (self.home / '.claude/projects' / audit.encoded(self.repo)).mkdir(); (self.data / 'workspaces/.DS_Store').touch()
         self.assertEqual(self.look(), [])
@@ -97,8 +96,34 @@ class LeftoverAuditTests(unittest.TestCase):
     def test_an_agents_own_worktree_and_files_beside_the_workspaces(self):
         i = self.task(archived=True); self.git('worktree', 'add', '-q', '--detach', str(self.data / 'workspaces' / i / 'target/base'))
         (self.data / 'workspaces/target').mkdir(); (self.data / 'workspaces/run.log').touch()
-        for name in ('atlas-hooks-Ab12Cd', 'noon-feedback-1'): (self.tmp / name).mkdir()
-        self.assertEqual(self.kinds(), sorted(self.WHOLE + ['record', "worktree record of an agent's", 'stray file', 'stray file', 'temporary folder', 'temporary folder']))
+        self.assertEqual(self.kinds(), sorted(self.WHOLE + ['record', "worktree record of an agent's", 'stray file', 'stray file']))
+
+    def test_temporary_folders_are_left_once_their_process_ends(self):
+        self.task('running')  # says nothing about another Noon's folders, or a dead one
+        def folder(name, listen=False, old=True):
+            path = self.tmp / name; path.mkdir()
+            if listen is not None:
+                at = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); here = os.getcwd(); os.chdir(path); at.bind('events.sock'); os.chdir(here)
+                self.addCleanup(at.close) if listen else at.close()
+            if old: os.utime(path, (time.time() - 120,) * 2)
+        folder('atlas-hooks-Live01', listen=True); folder('atlas-hooks-Dead01'); folder('atlas-codex-None01', listen=None); folder('atlas-hooks-New001', old=False)
+        folder('noon-feedback-1'); folder('atlas-attr-1'); folder('noon-ssh-501', listen=True); (self.tmp / 'somebody-else').mkdir()
+        # A socket's path is short on macOS: asked from inside the folder.
+        real = audit.in_use
+        def asked(path, name):
+            here = os.getcwd(); os.chdir(path)
+            try: return real(Path('.'), name)
+            finally: os.chdir(here)
+        audit.in_use = asked; self.addCleanup(setattr, audit, 'in_use', real)
+        self.assertEqual([Path(e['where']).name for e in self.look()], ['atlas-attr-1', 'atlas-codex-None01', 'atlas-hooks-Dead01', 'noon-feedback-1'])
+
+    def test_settings_and_files_of_an_unknown_task(self):
+        i, project, draft = (str(uuid.uuid4()) for _ in range(3))
+        self.db([('INSERT INTO metadata VALUES(?,?)', (f'{k}:{i}', '1')) for k in ('outside', 'branch_read', 'update_news', 'workspace_adoption')]
+                + [('INSERT INTO metadata VALUES(?,?)', (f'branch_seen:{project}', '1')), ('INSERT INTO metadata VALUES(?,?)', (f'draft_scope:{draft}', '1')),
+                   ('INSERT INTO projects VALUES(?,?,?)', (project, 'p', str(self.repo))), ('INSERT INTO drafts VALUES(?)', (draft,))])
+        (self.data / 'conversations').mkdir(); (self.data / 'conversations' / f'.{i}.tmp').touch()
+        self.assertEqual(self.kinds(), ['stored setting'] * 4 + ['task file'])
 
     def test_a_missing_folder_and_a_missing_project(self):
         i = self.task(); subprocess.run(['/bin/rm', '-rf', str(self.data / 'workspaces' / i)], check=True)
@@ -107,12 +132,15 @@ class LeftoverAuditTests(unittest.TestCase):
 
     def test_it_writes_nothing(self):
         self.task(archived=True); (self.repo / 'new.txt').touch(); before = self.snapshot(); self.look(); self.assertEqual(self.snapshot(), before)
-        # A runtime killed with its journal still there: read from a copy.
+        # A runtime killed with its journal still there, with and without its index.
         db = sqlite3.connect(self.data / 'atlas.sqlite3'); self.addCleanup(db.close)
         db.execute('PRAGMA journal_mode=WAL'); db.execute('DELETE FROM sessions'); db.commit()
-        dead = self.root / 'dead'; dead.mkdir(); (dead / 'workspaces').mkdir()
-        for end in ('', '-wal'): (dead / f'atlas.sqlite3{end}').write_bytes((self.data / f'atlas.sqlite3{end}').read_bytes())
-        before = self.snapshot(); found = audit.Audit(dead); self.assertEqual(found.tasks, {}); self.assertEqual(self.snapshot(), before)
+        for ends in (('', '-wal'), ('', '-wal', '-shm')):
+            dead = self.root / f'dead{len(ends)}'; dead.mkdir()
+            for end in ends: (dead / f'atlas.sqlite3{end}').write_bytes((self.data / f'atlas.sqlite3{end}').read_bytes())
+            whole = lambda: {p.name: p.read_bytes() for p in dead.iterdir()}
+            before, held = self.snapshot(), whole(); self.assertEqual(audit.Audit(dead).tasks, {})
+            self.assertEqual(self.snapshot(), before); self.assertEqual(whole(), held)
 
     def test_the_command(self):
         command = ['python3', str(Path(audit.__file__)), '--data', str(self.data)]

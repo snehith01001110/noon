@@ -13,17 +13,20 @@ A task in Noon's list is no leftover: its workspace, branch and history stay whi
 does. A removed one (`archived`) should have left nothing. A freed one keeps its record
 alone. What a project, a branch or a file of the user's own holds is never reported.
 
-It never writes: Git is only asked (optional locks off), and a database whose journal has
-no index beside it is read from a copy. scripts/test_nothing_left.py (NL9) runs it after
+It never writes: Git is only asked (optional locks off), and the database is read from a
+copy, since SQLite changes and locks a journal's index (-shm) even to read it. scripts/test_nothing_left.py (NL9) runs it after
 every way a task can end."""
-import argparse, contextlib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile
+import argparse, contextlib, errno, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
-BUSY = ('preparing', 'running', 'stopping')
 # Per task, in the data folder (server/copying.rs) and in its metadata.
 TASK_FOLDERS = ('stop-marks', 'task-setup', 'conversations')
 FINDER = '.DS_Store'
+# Temporary folders of Noon's processes, and the socket each binds (private_tmp.rs).
+SOCKETS = {'atlas-git-': 'trace.sock', 'atlas-hooks-': 'events.sock', 'atlas-codex-': 'events.sock'}
+# What the app and the runtime make for one use.
+ONE_USE = ('atlas-attr-', 'noon-diagnostics-', 'noon-feedback-', 'noon-ssh-')
 
 
 def git(repository, *arguments):
@@ -37,20 +40,41 @@ def git(repository, *arguments):
 
 @contextlib.contextmanager
 def database(data):
-    """The runtime's database without changing its folder: SQLite makes a journal's index
-    (-shm) to read it, and none is needed when there is no journal."""
-    path = data / 'atlas.sqlite3'
-    wal, shm = (Path(f'{path}{end}') for end in ('-wal', '-shm'))
+    """A copy of the runtime's database, taken again while a checkpoint moves the journal
+    into it. A journal still being written ends at its last whole transaction."""
+    files = [data / f'atlas.sqlite3{end}' for end in ('', '-wal')]
     with tempfile.TemporaryDirectory(prefix='leftover-audit-') as scratch:
-        query = 'mode=ro'
-        if not wal.exists():
-            query = 'mode=ro&immutable=1'
-        elif not shm.exists():
-            for source in (path, wal):
-                shutil.copy2(source, scratch)
-            path = Path(scratch) / path.name
-        with contextlib.closing(sqlite3.connect(f'{path.as_uri()}?{query}', uri=True, timeout=10)) as db:
+        for _ in range(20):
+            before = files[0].stat()
+            for source in files:
+                copy = Path(scratch, source.name)
+                copy.unlink(missing_ok=True)
+                with contextlib.suppress(FileNotFoundError):
+                    shutil.copyfile(source, copy)
+            after = files[0].stat()
+            if (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size):
+                break
+            time.sleep(.1)
+        else:
+            raise OSError("the database didn't stay still long enough to copy")
+        with contextlib.closing(sqlite3.connect(Path(scratch, files[0].name))) as db:
             yield db
+
+
+def in_use(folder, socket_name):
+    """As the runtime's own sweep (private_tmp.rs): a folder is a live process's while its
+    socket has a receiver. Connecting sends nothing."""
+    path = folder / socket_name
+    if path.is_symlink():
+        return True
+    if not path.exists():
+        return False
+    with contextlib.closing(socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)) as probe:
+        try:
+            probe.connect(str(path))
+        except OSError as error:
+            return error.errno not in (errno.ECONNREFUSED, errno.ENOENT)
+    return True
 
 
 class Audit:
@@ -60,13 +84,15 @@ class Audit:
         self.workspaces = self.data / 'workspaces'
         self.home, self.temporary = home and Path(home), [Path(t) for t in temporary]
         self.found = []
-        self.tasks, self.cleanups, self.keys, self.removing = {}, {}, [], set()
+        self.tasks, self.cleanups, self.keys, self.removing, self.others = {}, {}, [], set(), set()
         repositories = {os.path.realpath(p) for p in projects}
         if (self.data / 'atlas.sqlite3').exists():
             with database(self.data) as db:
                 for identity, record in db.execute('SELECT id, data FROM sessions'):
                     self.tasks[identity] = json.loads(record)
                 repositories |= {os.path.realpath(p) for (p,) in db.execute('SELECT path FROM projects')}
+                for table in ('projects', 'drafts'):
+                    self.others |= {identity for (identity,) in db.execute(f'SELECT id FROM {table}')}
                 for key, value in db.execute('SELECT key, value FROM metadata'):
                     kind, _, identity = key.partition(':')
                     self.keys.append(key)
@@ -120,15 +146,13 @@ class Audit:
                 self.add('record', identity, 'its task was removed')
         for name in TASK_FOLDERS:
             for item in entries(self.data / name):
-                match = UUID.match(item.name)
+                match = UUID.search(item.name)
                 if match and match.group() not in self.tasks:
                     self.add('task file', item, 'no task has this id')
         for key in sorted(self.keys):
-            # Projects have ids too: only what is keyed by a task.
-            kind, _, identity = key.partition(':')
-            if kind in ('workspace_cleanup', 'auto_free_merged', 'worktree_identity', 'last_touch', 'workspace_discard') \
-                    and UUID.fullmatch(identity) and identity not in self.tasks:
-                self.add('stored setting', key, 'no task has this id')
+            _, _, identity = key.partition(':')
+            if UUID.fullmatch(identity) and identity not in self.tasks and identity not in self.others:
+                self.add('stored setting', key, 'nothing has this id')
 
     # The user's repository.
     def repository(self, root):
@@ -209,15 +233,24 @@ class Audit:
                 self.add('Codex history', item, why)
 
     def temporary_files(self):
-        """Noon's own. A running task's supervisor still uses its folder."""
-        running = any(task.get('state') in BUSY for task in self.tasks.values())
+        """Noon's own, whichever Noon made them: /tmp is shared by all."""
         for parent in self.temporary:
             for item in entries(parent):
-                if re.fullmatch(r'atlas-(git|hooks|codex)-[A-Za-z0-9]{1,16}', item.name):
-                    if not running:
-                        self.add('temporary folder', item, 'no task is running')
-                elif item.name == 'Noon Diagnostics.zip' or item.name.startswith('noon-feedback-'):
-                    self.add('temporary folder', item, 'it was for one report')
+                kind = re.match(r'(atlas-(?:git|hooks|codex)-)[A-Za-z0-9]{1,16}$', item.name)
+                try:
+                    about = item.lstat()
+                    if about.st_uid != os.getuid():
+                        continue
+                    if kind:
+                        # Younger than a minute, its socket may not be bound yet.
+                        if time.time() - about.st_mtime >= 60 and not in_use(item, SOCKETS[kind[1]]):
+                            self.add('temporary folder', item, 'its process ended')
+                    elif item.name == 'Noon Diagnostics.zip' or item.name.startswith(ONE_USE):
+                        if item.name.startswith('noon-ssh-') and any(True for _ in item.iterdir()):
+                            continue  # a host's connection
+                        self.add('temporary folder', item, 'it was for one use')
+                except FileNotFoundError:
+                    continue  # gone meanwhile
 
     def run(self):
         self.data_folder()
