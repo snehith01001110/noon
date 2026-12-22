@@ -40,6 +40,8 @@ pub(super) struct Free {
     /// The branch its work must be in; None for a task the user removed, whose
     /// work may be in any other branch.
     pub(super) target: Option<String>,
+    /// The workspace's commit when it was looked at.
+    pub(super) head: Option<String>,
     /// Its size, when a look measured it.
     pub(super) bytes: Option<u64>,
     /// Listed under "Freed automatically".
@@ -209,6 +211,10 @@ impl Server {
         let id = params.request.session_id.clone();
         let session = self.db.session(&id)?;
         params.request.validate(&session)?;
+        // Version 1 agreed to the files going, not the branch; no app sends it now.
+        if params.request.version != 2 {
+            bail!("This cleanup request is from an older version of Noon; no files removed");
+        }
         if self.runners.contains_key(&id)
             || !matches!(
                 session.state.as_str(),
@@ -243,6 +249,7 @@ impl Server {
         self.discardable(&ids)?;
         let free = Free {
             target: Some(params.request.target_ref),
+            head: Some(params.request.expected_head),
             bytes: None,
             by_itself: false,
         };
@@ -307,10 +314,14 @@ impl Server {
                         .cloned()
                         .map_or(Consent::Nothing, Consent::Told),
                     Permission::Nothing => Consent::Nothing,
-                    Permission::Free(free, _) => free
-                        .target
-                        .clone()
-                        .map_or(Consent::Nothing, Consent::Merged),
+                    Permission::Free(free, _) => {
+                        free.target
+                            .clone()
+                            .map_or(Consent::Nothing, |into| Consent::Merged {
+                                into,
+                                head: free.head.clone(),
+                            })
+                    }
                 },
                 // The user's Free confirmed that nothing uses it.
                 unused: !matches!(&permission, Permission::Free(free, _) if !free.by_itself),

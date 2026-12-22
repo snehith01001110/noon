@@ -119,6 +119,14 @@ pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> 
             "cleanup_authorized":false,"finishable":false}),
         );
     }
+    let unfinished = format!("{}{session_id}", crate::workspace_discard::INTENT);
+    if text(conn, &unfinished)?.is_some() {
+        return Ok(
+            json!({"version":1,"session_id":session_id,"kind":"finishing",
+            "message":"Noon is deleting this workspace, and finishes by itself if it is interrupted.",
+            "cleanup_authorized":false,"finishable":false}),
+        );
+    }
     let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
         return Ok(json!({"kind":"not_requested"}));
     };

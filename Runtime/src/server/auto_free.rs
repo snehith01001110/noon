@@ -441,7 +441,7 @@ impl Server {
                 &format!("{since} {head}"),
             )?;
         }
-        let bytes = looked.seen.bytes;
+        let (bytes, head) = (looked.seen.bytes, looked.seen.head.clone());
         self.auto_free.seen.insert(id.clone(), looked.seen);
         let Some(target) = looked.free else {
             return Ok(());
@@ -460,6 +460,7 @@ impl Server {
         });
         let free = discard::Free {
             target,
+            head,
             bytes,
             by_itself: true,
         };

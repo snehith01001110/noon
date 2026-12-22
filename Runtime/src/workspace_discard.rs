@@ -247,7 +247,24 @@ pub fn look(
                     STATUS_LIMIT,
                 )
                 .ok()?;
-            (!truncated).then_some(bytes)
+            if truncated {
+                return None;
+            }
+            if !bytes.split(|b| *b == 0).any(|r| r.starts_with(b" M")) {
+                return Some(bytes);
+            }
+            let common = repository?.common();
+            let same =
+                crate::workspace_cleanup_preview::lfs_unchanged(checkout, common, &path, deadline)
+                    .ok()?;
+            let mut left = Vec::new();
+            for record in bytes.split(|b| *b == 0).filter(|r| r.len() > 3) {
+                if !(record.starts_with(b" M") && same.contains(&record[3..])) {
+                    left.extend_from_slice(record);
+                    left.push(0);
+                }
+            }
+            Some(left)
         })
     } else {
         Some(Vec::new())
@@ -321,8 +338,9 @@ pub enum Consent {
     Told(String),
     /// A task the user removed: only while it holds nothing.
     Nothing,
-    /// NL1: a finished task's workspace: only while its work is in this branch.
-    Merged(String),
+    /// NL1: a finished task's workspace: only while its work is in this branch,
+    /// and its commit is the one that was looked at.
+    Merged { into: String, head: Option<String> },
 }
 
 /// How a finished workspace stands (NL1): the one test for "it holds nothing".
@@ -400,8 +418,11 @@ fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
         Consent::Nothing => bail!("{KEPT}"),
         // Its folder went before an interruption: only the bookkeeping is left,
         // and a branch that holds work now is kept (`one`).
-        Consent::Merged(_) if !loss.folder => {}
-        Consent::Merged(into) => {
+        Consent::Merged { .. } if !loss.folder => {}
+        Consent::Merged { into, head } => {
+            if head.is_some() && *head != loss.head {
+                bail!("Kept: its commits changed since it was checked; refresh");
+            }
             let repository = present(target.repository.as_ref())
                 .context("The project's folder couldn't be found")?;
             let root = GitReader::original_objects_until(repository.root(), deadline)?;
@@ -419,7 +440,7 @@ fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
         if !using.is_empty() {
             let names: Vec<String> = using.iter().map(|(p, n)| format!("{n} ({p})")).collect();
             let names = names.join(", ");
-            if matches!(target.consent, Consent::Merged(_)) {
+            if matches!(target.consent, Consent::Merged { .. }) {
                 bail!("Kept: it is in use by {names}");
             }
             bail!("This task's workspace is in use by {names}. Quit it, then remove the task again. Nothing was deleted.");
@@ -536,7 +557,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     }
     let kept = if loss.unread {
         Some("Noon couldn't read it".to_owned())
-    } else if matches!(consent, Consent::Merged(_)) && loss.commits != Some(0) {
+    } else if matches!(consent, Consent::Merged { .. }) && loss.commits != Some(0) {
         Some("it has commits that are nowhere else".to_owned())
     } else {
         forget_branch(repository, &session.branch, loss.tip.as_deref(), deadline)?

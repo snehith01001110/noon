@@ -153,30 +153,13 @@ fn lfs_content_kept(
             bail!("{} changed during the check; refresh", path.display());
         }
         let key = (checkout.to_owned(), path.as_os_str().as_bytes().to_vec());
-        let hex: String = pointer.oid.iter().map(|b| format!("{b:02x}")).collect();
-        let stored = common
-            .join("lfs/objects")
-            .join(&hex[0..2])
-            .join(&hex[2..4])
-            .join(&hex);
         if !lfs_holds(&mut file, key, pointer, hashing)? {
             return Err(refuse(
                 "workspace_dirty",
                 "A Git LFS file differs from its committed content; retained",
             ));
         }
-        // The stored copy is checked as strictly: it is what remains.
-        let kept = match fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&stored)
-        {
-            Ok(mut copy) if copy.metadata()?.is_file() => {
-                lfs_holds(&mut copy, (stored.clone(), Vec::new()), pointer, hashing)?
-            }
-            _ => false,
-        };
-        if !kept {
+        if !lfs_stored(common, pointer, hashing)? {
             return Err(refuse(
                 "lfs_content_missing",
                 "A Git LFS file's content isn't in the repository's Git LFS storage; retained",
@@ -184,6 +167,69 @@ fn lfs_content_kept(
         }
     }
     Ok(())
+}
+/// Whether the repository's LFS storage holds the pointer's content, checked as
+/// strictly as the file: it is what remains.
+fn lfs_stored(common: &Path, pointer: &crate::lfs::Pointer, deadline: Instant) -> Result<bool> {
+    let hex: String = pointer.oid.iter().map(|b| format!("{b:02x}")).collect();
+    let stored = common
+        .join("lfs/objects")
+        .join(&hex[0..2])
+        .join(&hex[2..4])
+        .join(&hex);
+    match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&stored)
+    {
+        Ok(mut copy) if copy.metadata()?.is_file() => {
+            lfs_holds(&mut copy, (stored, Vec::new()), pointer, deadline)
+        }
+        _ => Ok(false),
+    }
+}
+/// NL1: the files Git calls changed only because Git LFS put the content in
+/// place of its pointer (filters are off here), with that content stored in the
+/// repository: nothing is lost with them. A changed mode is a change.
+pub(crate) fn lfs_unchanged(
+    workspace: &GitReader,
+    common: &Path,
+    checkout: &Path,
+    deadline: Instant,
+) -> Result<BTreeSet<Vec<u8>>> {
+    let raw = workspace.bytes(&["diff-files", "--raw", "--no-abbrev", "-z"])?;
+    let mut fields = raw.split(|b| *b == 0);
+    let mut changed = Vec::new();
+    while let (Some(about), Some(path)) = (fields.next(), fields.next()) {
+        // ":<index mode> <file mode> <index object> <file object> M"
+        let about = std::str::from_utf8(about)?;
+        let about: Vec<&str> = about.trim_start_matches(':').split(' ').collect();
+        if let [before, after, oid, _, "M"] = about[..] {
+            if before == after && before.starts_with("100") {
+                changed.push((path.to_vec(), oid.to_owned()));
+            }
+        }
+    }
+    let pointers =
+        workspace.lfs_pointer_blobs(changed.iter().map(|(_, oid)| oid.clone()).collect())?;
+    let mut same = BTreeSet::new();
+    for (path, oid) in changed {
+        let Some(pointer) = pointers.get(&oid) else {
+            continue;
+        };
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(checkout.join(<std::ffi::OsStr as OsStrExt>::from_bytes(&path)))?;
+        let key = (checkout.to_owned(), path.clone());
+        if file.metadata()?.is_file()
+            && lfs_holds(&mut file, key, pointer, deadline)?
+            && lfs_stored(common, pointer, deadline)?
+        {
+            same.insert(path);
+        }
+    }
+    Ok(same)
 }
 /// Whether `file` holds the pointer's content; running out of time is a refusal
 /// to check again (the hashing continues where it stopped).
