@@ -20,6 +20,7 @@ Nothing waits for the user: they answered MG9, MG10 and MG12 (below).
 | Ticket | State |
 | --- | --- |
 | MG1 | On `main` (December 22) |
+| MG2, MG3, MG4 | On `main` (December 22), landed together |
 
 ## What was seen
 
