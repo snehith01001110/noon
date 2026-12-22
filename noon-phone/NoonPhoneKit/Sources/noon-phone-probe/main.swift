@@ -46,6 +46,7 @@ final class State: @unchecked Sendable {
     let lock = NSLock()
     var lines = PhoneLineBuffer()
     var welcomed = false
+    var features: Set<PhoneFeature> = []
     var link: NoonLink?
 }
 let state = State()
@@ -64,8 +65,8 @@ Task {
                     guard let message = PhoneMessage.decode(line) else { say("text \(String(decoding: line, as: UTF8.self))"); continue }
                     switch message {
                     case .paired: say("paired")
-                    case let .welcome(version, mac):
-                        state.lock.withLock { state.welcomed = true }
+                    case let .welcome(version, mac, features):
+                        state.lock.withLock { state.welcomed = true; state.features = features }
                         say("welcome \(version) \(mac)")
                         if let openID { send(.open(id: openID, cols: columns, rows: rows)) }
                     case let .tasks(tasks):
@@ -79,6 +80,8 @@ Task {
                     case let .relay(url):
                         say("relay \(url)")
                         send(.relayHeard(url: url))
+                    case let .interrupted(id, message): say("interrupted \(id) \(message ?? "over")")
+                    case let .typed(id, n, problem): say("typed \(id) \(n) \(problem ?? "")")
                     case .ping: say("ping")
                     default: say("other \(message)")
                     }
@@ -102,7 +105,9 @@ Task {
         }
         if let openID, let input {
             try? await Task.sleep(for: .seconds(min(1.5, seconds / 2)))
-            send(.input(id: openID, data: Data(input.replacingOccurrences(of: "\\r", with: "\r").utf8)))
+            // Numbered as the app does it: only for a Mac that answers (PH18).
+            let numbered = state.lock.withLock { state.features.contains(.typed) }
+            send(.input(id: openID, data: Data(input.replacingOccurrences(of: "\\r", with: "\r").utf8), n: numbered ? 1 : nil))
         }
         try? await Task.sleep(for: .seconds(seconds))
         if let openID { send(.close(id: openID)) }

@@ -2,8 +2,8 @@
 
 Written on December 21, 2026, at the user's request: review the iPhone app,
 then plan how to make it "incredibly bulletproof", working for all users, and
-simple. It is a plan: nothing here is built yet. [PHONE.md](PHONE.md) says how
-the app works today.
+simple. The user's word to build it came on December 22; done so far: PH16,
+PH17 and PH18 (Stage 1). [PHONE.md](PHONE.md) says how the app works today.
 
 ## Verdict
 

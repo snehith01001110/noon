@@ -45,6 +45,11 @@ public final class PhoneLinkController: ObservableObject {
     /// Settings → iPhone → Relay is being changed (measuring, telling the phones).
     @Published public private(set) var changingRelay = false
     @Published public var problem: String?
+    /// PH18: why the gateway isn't running though it should be, until it is again: no
+    /// phone can connect meanwhile, and nobody may be looking at a pairing.
+    @Published public private(set) var gatewayProblem: String?
+    /// The gateway's last words, for when it exits.
+    private var gatewayError: String?
 
     /// The app's: which phones are connected now.
     public var connectedPhones: () -> Set<String> = { [] }
@@ -119,7 +124,7 @@ public final class PhoneLinkController: ObservableObject {
     public func stop() {
         readTask?.cancel(); readTask = nil
         pairingTask?.cancel(); pairingExpiry?.cancel(); relayTask?.cancel()
-        gateway?.stop(); gateway = nil; ready = nil; relayReached = nil
+        gateway?.stop(); gateway = nil; ready = nil; relayReached = nil; gatewayProblem = nil
         resumeReadyWaiters(nil)
     }
 
@@ -310,12 +315,12 @@ public final class PhoneLinkController: ObservableObject {
             }
             gateway.setAllowed(book.allowed)
             self.gateway = gateway
-            ready = nil; relayReached = nil
+            ready = nil; relayReached = nil; gatewayError = nil
             gateway.start()
         } else if !wanted, let gateway {
             gateway.stop()
             self.gateway = nil
-            ready = nil; relayReached = nil
+            ready = nil; relayReached = nil; gatewayProblem = nil
             resumeReadyWaiters(nil)
         }
     }
@@ -337,11 +342,16 @@ public final class PhoneLinkController: ObservableObject {
         case let .ready(ready) where source === gateway:
             self.ready = ready
             relayReached = ready.online
+            gatewayError = nil; gatewayProblem = nil
             resumeReadyWaiters(ready)
         case let .error(message) where source === gateway:
             if preparing || pairing != nil { problem = message }
-        case .exited where source === gateway:
+            gatewayError = message
+            // Not started, or on its way out; one that runs only refused a command.
+            if ready == nil { gatewayProblem = message }
+        case let .exited(status, restarting) where source === gateway:
             ready = nil; relayReached = nil
+            if restarting, status != 0 { gatewayProblem = gatewayError ?? "it stopped unexpectedly (\(status))" }
         default:
             break
         }

@@ -9,15 +9,30 @@ import NoonPhonePush
 // iPhone app compiles this same file (noon-phone/NoonPhoneKit links to it).
 
 public enum PhoneProtocol {
-    /// 2: the phone pings (PH5). Unchanged since: PH10 removed the SSH-era `rekey`,
-    /// which no phone that can connect sends.
+    /// Frozen (PH16): Noon 0.6.0 and the first phone apps refuse any other number, so a
+    /// new one would cut every phone off from every Mac not updated the same day. New
+    /// abilities are messages or fields an older side ignores, and `features`.
     public static let version = 2
+    /// What this build can do beyond version 2, said in `hello` and `welcome`. Each side
+    /// uses only what the other named; an older one names nothing.
+    public static let features: Set<PhoneFeature> = Set(PhoneFeature.allCases)
     /// The longest line either side accepts; an output message carries at most
     /// `maxOutputBytes` before base64.
     public static let maxLineBytes = 1 << 20
     public static let maxOutputBytes = 256 << 10
+    /// How a Mac's words about typing that failed start, to a phone that sends no `n`
+    /// (and from Noon 0.6.0 to every phone).
+    public static let typingFailed = "Your typing didn’t reach the agent"
     /// `session.input` takes at most 4096 bytes a request.
     public static let maxInputBytes = 4096
+}
+
+/// Names on the wire: never change one, only add.
+public enum PhoneFeature: String, CaseIterable, Sendable {
+    /// The Mac answers a numbered `input` with `typed` (PH18).
+    case typed
+    /// The phone understands `interrupted` (PH18).
+    case interrupted
 }
 
 /// A task as the phone lists it: what the Mac's Agents list says of it.
@@ -65,11 +80,12 @@ extension PhoneCard {
 
 public enum PhoneMessage: Equatable, Sendable {
     // The phone's.
-    case hello(version: Int, device: String)
+    case hello(version: Int, device: String, features: Set<PhoneFeature> = PhoneProtocol.features)
     /// `take` false (PH15): the phone comes back after a lost connection without having
     /// had the terminal's size, so it doesn't take it. Left out (true) by older phones.
     case open(id: String, cols: Int, rows: Int, take: Bool = true)
-    case input(id: String, data: Data)
+    /// `n` (PH18): the phone's own count, which `typed` answers.
+    case input(id: String, data: Data, n: Int? = nil)
     case resize(id: String, cols: Int, rows: Int)
     case close(id: String)
     /// PH8: the phone took the Mac's new relay (`relay`). Only a phone that answers
@@ -87,7 +103,7 @@ public enum PhoneMessage: Equatable, Sendable {
     /// PH9: the gateway accepted `pair`; the phone is paired, and its next lines
     /// reach Noon.
     case paired
-    case welcome(version: Int, mac: String)
+    case welcome(version: Int, mac: String, features: Set<PhoneFeature> = PhoneProtocol.features)
     case tasks([PhoneTask])
     /// Bytes the task's terminal printed; the first after `open` start its history.
     case output(id: String, data: Data)
@@ -97,6 +113,11 @@ public enum PhoneMessage: Equatable, Sendable {
     case size(id: String, cols: Int, rows: Int, yours: Bool)
     /// The task ended, or its terminal can't be read any more; `message` says why.
     case ended(id: String, message: String?)
+    /// PH18: the task runs on, but its terminal can't be read right now (its computer is
+    /// reconnecting, say). The Mac keeps trying; without a `message`, it's read again.
+    case interrupted(id: String, message: String?)
+    /// PH18: every `input` up to `n` reached the agent; with a `problem`, `n` didn't.
+    case typed(id: String, n: Int, problem: String? = nil)
     /// Something went wrong. With `code`, the Mac ends the connection for that reason
     /// (PH17; an older Mac sends only its words, `PhoneRefusal.init(words:)`).
     case error(message: String, code: Int? = nil)
@@ -115,22 +136,26 @@ public enum PhoneMessage: Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case type, version, device, mac, id, cols, rows, data, tasks, message, url, secret, reason, take, yours, code
-        case key, sandbox, alert, start, card, since
+        case key, sandbox, alert, start, card, since, features, n, problem
     }
 
     public func encoded() -> Data {
         var object: [String: Any] = [:]
         switch self {
-        case let .hello(version, device): object = ["type": "hello", "version": version, "device": device]
+        case let .hello(version, device, features):
+            object = ["type": "hello", "version": version, "device": device, "features": features.map(\.rawValue).sorted()]
         case let .open(id, cols, rows, take):
             object = ["type": "open", "id": id, "cols": cols, "rows": rows]
             if !take { object["take"] = false }
         case let .size(id, cols, rows, yours):
             object = ["type": "size", "id": id, "cols": cols, "rows": rows, "yours": yours]
-        case let .input(id, data): object = ["type": "input", "id": id, "data": data.base64EncodedString()]
+        case let .input(id, data, n):
+            object = ["type": "input", "id": id, "data": data.base64EncodedString()]
+            if let n { object["n"] = n }
         case let .resize(id, cols, rows): object = ["type": "resize", "id": id, "cols": cols, "rows": rows]
         case let .close(id): object = ["type": "close", "id": id]
-        case let .welcome(version, mac): object = ["type": "welcome", "version": version, "mac": mac]
+        case let .welcome(version, mac, features):
+            object = ["type": "welcome", "version": version, "mac": mac, "features": features.map(\.rawValue).sorted()]
         case let .tasks(tasks):
             let rows = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks))) ?? []
             object = ["type": "tasks", "tasks": rows]
@@ -138,6 +163,12 @@ public enum PhoneMessage: Equatable, Sendable {
         case let .ended(id, message):
             object = ["type": "ended", "id": id]
             if let message { object["message"] = message }
+        case let .interrupted(id, message):
+            object = ["type": "interrupted", "id": id]
+            if let message { object["message"] = message }
+        case let .typed(id, n, problem):
+            object = ["type": "typed", "id": id, "n": n]
+            if let problem { object["problem"] = problem }
         case let .error(message, code):
             object = ["type": "error", "message": message]
             if let code { object["code"] = code }
@@ -168,8 +199,12 @@ public enum PhoneMessage: Equatable, Sendable {
         func int(_ key: Key) -> Int? { (object[key.rawValue] as? NSNumber).map { $0.intValue } }
         func bool(_ key: Key) -> Bool? { (object[key.rawValue] as? NSNumber).map { $0.boolValue } }
         func bytes(_ key: Key) -> Data? { string(key).flatMap { Data(base64Encoded: $0) } }
+        // An older side names none, a newer one some this build doesn't know.
+        var features: Set<PhoneFeature> {
+            Set((object[Key.features.rawValue] as? [Any] ?? []).compactMap { ($0 as? String).flatMap(PhoneFeature.init(rawValue:)) })
+        }
         switch type {
-        case "hello": return int(.version).map { .hello(version: $0, device: string(.device) ?? "iPhone") }
+        case "hello": return int(.version).map { .hello(version: $0, device: string(.device) ?? "iPhone", features: features) }
         case "open":
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
             return .open(id: id, cols: cols, rows: rows, take: bool(.take) ?? true)
@@ -178,21 +213,27 @@ public enum PhoneMessage: Equatable, Sendable {
             return .size(id: id, cols: cols, rows: rows, yours: yours)
         case "input":
             guard let id = string(.id), let data = bytes(.data) else { return nil }
-            return .input(id: id, data: data)
+            return .input(id: id, data: data, n: int(.n))
         case "resize":
             guard let id = string(.id), let cols = int(.cols), let rows = int(.rows) else { return nil }
             return .resize(id: id, cols: cols, rows: rows)
         case "close": return string(.id).map { .close(id: $0) }
-        case "welcome": return int(.version).map { .welcome(version: $0, mac: string(.mac) ?? "Mac") }
+        case "welcome": return int(.version).map { .welcome(version: $0, mac: string(.mac) ?? "Mac", features: features) }
         case "tasks":
-            guard let rows = object[Key.tasks.rawValue],
-                  let data = try? JSONSerialization.data(withJSONObject: rows),
-                  let tasks = try? JSONDecoder().decode([PhoneTask].self, from: data) else { return nil }
-            return .tasks(tasks)
+            // PH16: a row this build can't read costs that row, not the list.
+            guard let rows = object[Key.tasks.rawValue] as? [Any] else { return nil }
+            return .tasks(rows.compactMap { row in
+                guard row is [String: Any], let data = try? JSONSerialization.data(withJSONObject: row) else { return nil }
+                return try? JSONDecoder().decode(PhoneTask.self, from: data)
+            })
         case "output":
             guard let id = string(.id), let data = bytes(.data) else { return nil }
             return .output(id: id, data: data)
         case "ended": return string(.id).map { .ended(id: $0, message: string(.message)) }
+        case "interrupted": return string(.id).map { .interrupted(id: $0, message: string(.message)) }
+        case "typed":
+            guard let id = string(.id), let n = int(.n) else { return nil }
+            return .typed(id: id, n: n, problem: string(.problem))
         case "error": return .error(message: string(.message) ?? "Something went wrong on the Mac.", code: int(.code))
         case "ping": return .ping
         case "relay": return string(.url).map { .relay(url: $0) }

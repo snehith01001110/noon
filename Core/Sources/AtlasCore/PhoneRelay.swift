@@ -61,12 +61,15 @@ public protocol PhoneTerminalLink: Sendable {
     private let send: @Sendable (Data) -> Void
     private let close: @Sendable () -> Void
     private var greeted = false
+    /// What the phone's app can do beyond version 2 (PH16).
+    private var features: Set<PhoneFeature> = []
     private var lastTasks: [PhoneTask]?
     private var terminals: [String: Task<Void, Never>] = [:]
     /// What the phone typed, sent on in order, one request at a time. Scrolling that
     /// waits goes as one request, so a flick on a far host doesn't hold up the next key;
     /// typing never does (an agent takes text and Return arriving together for a paste).
-    private var waitingInput: [(id: String, link: any PhoneTerminalLink, bytes: Data)] = []
+    /// `n`: the phone's number for the last of it, told back once it's sent (PH18).
+    private var waitingInput: [(id: String, link: any PhoneTerminalLink, bytes: Data, n: Int?)] = []
     private var inputTask: Task<Void, Never>?
     /// PH15: this phone's own size for each open, running task; the size it was last told
     /// the terminal has; and its last PTY resize (they go in order).
@@ -91,7 +94,7 @@ public protocol PhoneTerminalLink: Sendable {
         lastHeard = .now
         guard let message = PhoneMessage.decode(line) else { return }
         if !greeted {
-            guard case let .hello(version, device) = message else { return }
+            guard case let .hello(version, device, features) = message else { return }
             guard host.phoneIsPaired(phoneID) else {
                 refuse("This phone isn't paired with Noon on this Mac. Pair it again in Noon’s Settings.", .notPaired)
                 return
@@ -102,6 +105,7 @@ public protocol PhoneTerminalLink: Sendable {
                 return
             }
             greeted = true
+            self.features = features
             host.phoneDidConnect(phoneID: phoneID, device: String(device.prefix(64)), connectionID: connectionID)
             send(PhoneMessage.welcome(version: PhoneProtocol.version, mac: host.phoneMacName).encoded())
             refreshTasks()
@@ -109,7 +113,7 @@ public protocol PhoneTerminalLink: Sendable {
         }
         switch message {
         case let .open(id, cols, rows, take): open(id, grid: TerminalGrid(columns: cols, rows: rows), take: take)
-        case let .input(id, data): input(id, data)
+        case let .input(id, data, n): input(id, data, n)
         case let .resize(id, cols, rows):
             // The phone's screen changed size, or its user asked for the terminal's size.
             guard grids[id] != nil else { return }
@@ -209,11 +213,20 @@ public protocol PhoneTerminalLink: Sendable {
         if grids.removeValue(forKey: id) != nil { host?.phoneLeavesSize(id, connection: connectionID) }
     }
 
+    static let computerAway = "Noon can’t reach this task’s computer right now."
+    static let taskGone = "This task isn’t in Noon on the Mac any more."
+    /// How long the terminal is left alone after each failed look in a row.
+    static let readAgain: [Duration] = [.seconds(1), .seconds(1), .seconds(2), .seconds(5)]
+
+    /// Relays the terminal until the phone closes it or the task ends. PH18: a look that
+    /// fails while the task runs (its computer reconnecting, the runtime restarting) is
+    /// told as `interrupted` and tried again; only a task that isn't running, or is gone
+    /// from Noon, ends.
     private func open(_ id: String, grid: TerminalGrid, take: Bool) {
         guard let host else { return }
         closeTerminal(id)
-        guard let link = host.phoneLink(for: id) else {
-            send(PhoneMessage.ended(id: id, message: "Noon can’t reach this task’s computer right now.").encoded())
+        if !features.contains(.interrupted), host.phoneLink(for: id) == nil {
+            send(PhoneMessage.ended(id: id, message: Self.computerAway).encoded())
             return
         }
         if host.phoneTaskIsActive(id) { use(id, grid: grid, take: take) }
@@ -222,22 +235,41 @@ public protocol PhoneTerminalLink: Sendable {
             // The size first, so the agent's redraw for it follows the history.
             await resize?.value
             var after: Int64 = 0
+            var failures = 0, toldInterrupted = false
             while !Task.isCancelled {
-                let requestedAfterEnd = !(self?.host?.phoneTaskIsActive(id) ?? false)
+                let active = self?.host?.phoneTaskIsActive(id) ?? false
                 let asked = ContinuousClock.now
+                // Asked for each time: a computer that came back has a new one.
+                let link = self?.host?.phoneLink(for: id)
                 let page: PhoneOutputPage
-                do { page = try await link.output(after: after, wait: !requestedAfterEnd) }
-                catch is CancellationError { return }
-                catch where RuntimeClient.isAwaitingReply(error) {
-                    try? await Task.sleep(for: .seconds(1)); continue
-                }
-                catch {
-                    guard !Task.isCancelled else { return }
-                    send(PhoneMessage.ended(id: id, message: error.localizedDescription).encoded())
-                    self?.terminalFinished(id)
-                    return
+                do {
+                    guard let link else { throw RuntimeFailure(Self.computerAway) }
+                    page = try await link.output(after: after, wait: active)
+                } catch {
+                    guard !Task.isCancelled, !(error is CancellationError), let host = self?.host else { return }
+                    failures += 1
+                    // One late answer says nothing yet.
+                    if !RuntimeClient.isAwaitingReply(error) || failures > 1 {
+                        let listed = host.phoneTasks().contains { $0.id == id }
+                        if failures > 2, !listed || (!active && link != nil) {
+                            send(PhoneMessage.ended(id: id, message: listed ? error.localizedDescription : Self.taskGone).encoded())
+                            self?.terminalFinished(id)
+                            return
+                        }
+                        if !toldInterrupted, self?.features.contains(.interrupted) == true {
+                            toldInterrupted = true
+                            send(PhoneMessage.interrupted(id: id, message: error.localizedDescription).encoded())
+                        }
+                    }
+                    try? await Task.sleep(for: Self.readAgain[min(failures, Self.readAgain.count) - 1])
+                    continue
                 }
                 guard !Task.isCancelled else { return }
+                failures = 0
+                if toldInterrupted {
+                    toldInterrupted = false
+                    send(PhoneMessage.interrupted(id: id, message: nil).encoded())
+                }
                 if page.truncated { after = max(after, (page.firstAvailable ?? after + 1) - 1) }
                 var bytes = Data()
                 for chunk in page.chunks where chunk.seq > after {
@@ -247,7 +279,7 @@ public protocol PhoneTerminalLink: Sendable {
                     }
                 }
                 if !bytes.isEmpty { send(PhoneMessage.output(id: id, data: bytes).encoded()) }
-                if requestedAfterEnd && !page.more {
+                if !active && !page.more {
                     send(PhoneMessage.ended(id: id, message: nil).encoded())
                     self?.terminalFinished(id)
                     return
@@ -270,35 +302,44 @@ public protocol PhoneTerminalLink: Sendable {
         leaveSize(id)
     }
 
-    private func input(_ id: String, _ data: Data) {
-        guard terminals[id] != nil, !data.isEmpty, let link = host?.phoneLink(for: id) else { return }
+    private func input(_ id: String, _ data: Data, _ n: Int?) {
+        guard !data.isEmpty else { return }
+        guard terminals[id] != nil, let link = host?.phoneLink(for: id) else {
+            if n != nil { typed(id, n, terminals[id] == nil ? "The task isn’t running." : Self.computerAway) }
+            return
+        }
         // Typing on this phone makes it the device in use.
         if let grid = grids[id], host?.phoneSize(id)?.connection != connectionID, !TerminalInput.isReport(data) { use(id, grid: grid) }
         if let last = waitingInput.last, last.id == id, TerminalInput.isScrolling(data), TerminalInput.isScrolling(last.bytes),
            last.bytes.count + data.count <= PhoneProtocol.maxInputBytes {
             waitingInput[waitingInput.count - 1].bytes.append(data)
+            waitingInput[waitingInput.count - 1].n = n
         } else {
-            waitingInput.append((id, link, data))
+            waitingInput.append((id, link, data, n))
         }
         if inputTask == nil { inputTask = Task { [weak self] in await self?.sendWaitingInput() } }
+    }
+
+    /// PH18: tells the phone its typing reached the agent, or why not. A phone that sent
+    /// no number hears only of a failure, in the words it knows.
+    private func typed(_ id: String, _ n: Int?, _ problem: String? = nil) {
+        guard !stopped else { return }
+        if let n { send(PhoneMessage.typed(id: id, n: n, problem: problem).encoded()) }
+        else if let problem { send(PhoneMessage.error(message: "\(PhoneProtocol.typingFailed): \(problem)").encoded()) }
     }
 
     private func sendWaitingInput() async {
         while !stopped, !waitingInput.isEmpty {
             let next = waitingInput.removeFirst()
-            var offset = 0
+            var offset = 0, problem: String?
             while offset < next.bytes.count {
                 let end = min(next.bytes.count, offset + PhoneProtocol.maxInputBytes)
                 do { try await next.link.input(next.bytes.subdata(in: offset..<end)) }
                 catch is CancellationError { inputTask = nil; return }
-                catch {
-                    if !stopped {
-                        send(PhoneMessage.error(message: "Your typing didn’t reach the agent: \(error.localizedDescription)").encoded())
-                    }
-                    break
-                }
+                catch { problem = error.localizedDescription; break }
                 offset = end
             }
+            typed(next.id, next.n, problem)
         }
         inputTask = nil
     }

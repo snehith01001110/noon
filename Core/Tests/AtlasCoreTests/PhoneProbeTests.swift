@@ -18,8 +18,9 @@ import XCTest
     private var root: String!
     private var ready: PhoneGateway.Ready!
 
+    private let env = ProcessInfo.processInfo.environment
+
     override func setUp() async throws {
-        let env = ProcessInfo.processInfo.environment
         guard let probe = env["NOON_PHONE_PROBE"], let gatewayPath = env["NOON_PHONE_GATEWAY"],
               let relays = env["NOON_RELAYS"], let root = env["NOON_RELAY_ROOT"] else {
             throw XCTSkip("Run by scripts/test_phone_link.sh")
@@ -71,6 +72,8 @@ import XCTest
         XCTAssertTrue(result.output.contains("task task-a Needs input | Fix the login"), result.output)
         XCTAssertTrue(result.output.contains("output task-a 9 \"history\\r\\n\""), result.output)
         XCTAssertTrue(result.output.contains("output task-a 6 \"hello\\r\""), "the echo of what the phone typed\n" + result.output)
+        // A phone app from before PH18 numbers nothing and hears nothing of it.
+        XCTAssertEqual(result.output.contains("typed task-a 1 "), env["NOON_PHONE_OLDER_PROBE"] != "1", result.output)
         XCTAssertEqual(host.resizes.first?.0, 44)
         XCTAssertEqual(host.inputs, [Data("hello\r".utf8)])
         XCTAssertTrue(host.connected.contains("probe1"))

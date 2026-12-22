@@ -89,7 +89,7 @@ From the app, one JSON object a line on its standard input:
 
 | Command | Fields | Meaning |
 | --- | --- | --- |
-| `allow` | `phones`: endpoint ID → phone ID | The phones let in. It replaces the list, and closes the connections of a phone left out. |
+| `allow` | `phones`: endpoint ID → phone ID | The phones let in. Until the first one, a phone is told Noon isn't ready, never that it isn't paired (PH18). It replaces the list, and closes the connections of a phone left out. |
 | `pairing` | `phone`, `secret` (32 bytes, base64), `expires_ms` | The endpoint that first presents `secret` becomes `phone`. It's spent on use and never lasts over 15 minutes. |
 | `cancel_pairing` | `phone` | |
 
@@ -268,24 +268,33 @@ One JSON object a line (`PhoneProtocol.swift`, in Core and linked into
 ignores messages it doesn't know, and any line before the first JSON one (a
 login shell's greeting, for example).
 
+**The version stays 2** (PH16). The two apps update separately, and Noon 0.6.0
+and the first phone apps refuse any other number. Something new is a message or
+a field an older side ignores; where a side must know that the other
+understands it, it's named in `features` in `hello` and `welcome` (an older
+side names none). The names: `typed`, `interrupted`. A row of the task list
+that can't be read costs that row, not the list.
+
 | From | Message | Fields | Meaning |
 | --- | --- | --- | --- |
 | phone | `pair` | `secret` | PH9: to the gateway, before `hello`, until the Mac accepts the code (the gateway section). The app never sees it. |
-| phone | `hello` | `version`, `device` | First message. A different version is refused with an `error` that says which side to update. |
+| phone | `hello` | `version`, `device`, optional `features` | First message. A different version is refused with an `error` that says which side to update. |
 | phone | `open` | `id`, `cols`, `rows`, optional `take` | Shows the task's terminal. The PTY takes this size, then its history and live output follow. PH15: with `take` false (a reconnection of a phone that didn't have the size) it doesn't, if the Mac or another phone shows the task. |
-| phone | `input` | `id`, base64 `data` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. |
+| phone | `input` | `id`, base64 `data`, optional `n` | Bytes for the agent, sent on in order, 4096 at a time (`session.input`). Only for an open terminal. PH18: `n` numbers it, for a Mac that names `typed`. |
 | phone | `resize` | `id`, `cols`, `rows` | The phone's terminal changed size (1–500), or its user asked for its size: the PTY takes it. |
 | phone | `close` | `id` | Leaves the terminal, and gives up its size. |
 | phone | `relay_heard` | `url` | PH8: the phone took the Mac's new relay. Only phones that answer within 3 s keep their pairing across the change. |
 | phone | `push` | base64 `key`, `sandbox`, optional `alert`, `start`, `card`, `since` | PN1: the notifications the phone wants, whole each time (after every `welcome`, and on a change). No token at all: none, and the Mac forgets the key. |
 | phone | `ping` | | Every 10 s. The Mac closes a connection it hasn't heard from in 30 s, which lets go of the terminal's size. |
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
-| Mac | `welcome` | `version`, `mac` | The phone is paired and greeted. |
+| Mac | `welcome` | `version`, `mac`, optional `features` | The phone is paired and greeted. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
 | Mac | `output` | `id`, base64 `data` | What the terminal printed, at most 256 KiB a message. |
 | Mac | `size` | `id`, `cols`, `rows`, `yours` | PH15: the size the open task's terminal has now, and whether it's this phone's; sent when either changes. |
-| Mac | `ended` | `id`, optional `message` | The task ended, or its computer can't be reached. |
-| Mac | `error` | `message` | Shown to the user. A refusal closes the connection after it. |
+| Mac | `ended` | `id`, optional `message` | The task ended or is gone from Noon. (0.6.0 also said it when the terminal couldn't be read once.) |
+| Mac | `interrupted` | `id`, optional `message` | PH18, to a phone that names it: the task's terminal can't be read right now, and why; Noon keeps trying. Without `message`: it's over, and the output goes on where it was. |
+| Mac | `typed` | `id`, `n`, optional `problem` | PH18: everything typed up to `n` reached the agent, or (`problem`) the last of it didn't. |
+| Mac | `error` | `message`, optional `code` | A refusal, which closes the connection after it, with its `code` (PH17); or, to a phone that sends no `n`, typing that didn't arrive. |
 | Mac | `push_heard` | | PN1: the Mac kept the phone's `push`. A Mac from before PN1 never answers, and the phone says to update it. |
 | Mac | `ping` | | Every 10 s. The phone treats 25 s without a byte as a dead link and reconnects. |
 | Mac | `relay` | `url` | PH8: the relay changed. The phone dials it from now on, and answers `relay_heard`. |
@@ -295,6 +304,28 @@ login shell's greeting, for example).
 A task in the list carries `id`, `title` (`SessionRecord.headline`),
 `project`, `computer` ("This Mac" or the host's name), `agent`, `status`
 (`SessionRecord.statusLabel`), `waiting`, `working` and `running`.
+
+### What the phone says of the open terminal (PH18)
+
+`NoonClient.openTerminal` (`OpenTerminal`) is what the Terminal screen shows:
+
+- **Not live, and why:** a bar over the terminal while the connection is down or
+  the Mac says `interrupted`. The screen dims and takes no typing: nothing is
+  typed ahead.
+- **Typing that failed or may not have arrived** is said in a bar until it's
+  dismissed or later typing arrives. If the link drops before the Mac's `typed`,
+  it reads "Your last typing may not have arrived. Check the screen before
+  typing it again." It's never sent again by itself: a late "y" could answer a
+  different question. Scrolling, and arrow keys, which look the same, aren't
+  told. As the app leaves the screen, it waits up to 2 s for what was typed.
+- **Ended:** opened again by itself once the task runs again.
+- **Not paired any more** (removed on the Mac, or the code expired): two such
+  answers in a row, since a Mac just starting could give one, and the phone
+  stops dialling and offers Pair Again. Opening the app asks once more.
+
+With Noon 0.6.0 on the Mac, `ended` with a reason while the list has the task
+running counts as an interruption, and nothing is claimed about typing except
+what its `error` says.
 
 ## The terminal's size
 
@@ -388,6 +419,7 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   - `NoonLink`: the C API (`noon_link.h`) in Swift: a connection, a reader
     thread, writes in order, the route (direct or relay), and the Mac's words
     when its gateway closes with a code (`noon_link_close_reason`).
+  - `OpenTerminal`: what the Terminal screen says (above).
   - `NoonClient`: dials the paired Mac, presents the code's secret until it's
     accepted, follows a relay change, reconnects with backoff (1, 2, 4, 8,
     15 s), replays the open terminal after a reconnect, and shows why it
@@ -443,6 +475,10 @@ Or open the project in Xcode, choose your iPhone, and Run.
 - `scripts/test_phone_terminal.sh` (in `verify.sh app`, under a minute): the
   Terminal screen's view in an iOS simulator process, no app launched: what
   scrolling sends an agent, a flick's place kept, Hide Keyboard.
+- `scripts/test_phone_versions.sh` (PH16, in `verify.sh app`; under a minute
+  once 0.6.0's code is built in `build/phone-versions`): `PhoneProbeTests` with
+  0.6.0's phone code against this Mac side, and this phone against 0.6.0's Mac
+  side with its gateway.
 - `scripts/test_phone_link.sh` (in `verify.sh fast`): the whole path on this
   Mac, through the real gateway and two relays on 127.0.0.1; nothing reaches
   the internet or your own data:
@@ -460,7 +496,10 @@ Or open the project in Xcode, choose your iPhone, and Run.
     to a new relay, and shows the Mac's words when removed, when the code is
     spent and when Noon isn't ready; and (PH12) says the Mac went to sleep,
     Noon was closed (and keeps saying it while it retries), the Mac isn't
-    answering, the relay can't be reached, and the phone has no network.
+    answering, the relay can't be reached, and the phone has no network;
+  - `TerminalTruthTests` (NoonPhoneKit, PH18): a lost link, failed typing, an
+    interruption, a resumed task, a removed phone and leaving right after
+    typing, with this Mac's messages and with 0.6.0's.
 - `cargo test --manifest-path noon-phone/link/Cargo.toml`: the gateway's
   own tests, `--pick-relay`, a relay that wants a token, and the app's last
   words reaching the phone as Noon quits included; the C API's

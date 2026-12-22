@@ -283,6 +283,31 @@ final class PhoneLinkControllerTests: XCTestCase {
         }
     }
 
+    /// PH18: a gateway that can't run is said in Settings with no pairing open, and no
+    /// longer once it runs.
+    func testAGatewayThatCannotRunIsSaidUntilItDoes() async throws {
+        let bad = folder.appendingPathComponent("bad-key")
+        try Data().write(to: bad)
+        let gateway = folder.appendingPathComponent("gateway")
+        try """
+        #!/bin/sh
+        if [ -f "\(bad.path)" ]; then echo "noon-phone-gateway: phone-link.key can't be read" >&2; exit 1; fi
+        echo '{"type":"ready","id":"gw","relay":"https://mine.example/","addrs":[],"online":true}'
+        echo '{"type":"error","message":"not a gateway command"}'
+        exec cat > /dev/null
+        """.write(to: gateway, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gateway.path)
+        let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: gateway), book: pairedBook())
+        link.start()
+        try await waitUntil("the problem") { link.gatewayProblem?.contains("phone-link.key can't be read") == true }
+        XCTAssertNil(link.problem)
+        try FileManager.default.removeItem(at: bad)
+        try await waitUntil("it runs") { link.relayReached == true && link.gatewayProblem == nil }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(link.gatewayProblem, "a refused command isn't a gateway that can't run")
+        link.stop()
+    }
+
     func testAFailedRelayChangeKeepsTheOldChoice() async throws {
         let gateway = try stub(pick: "echo 'noon-phone-gateway: none of the relays answered' >&2; exit 1")
         let link = PhoneLinkController(configuration: .init(dataDirectory: folder, executable: gateway, readyTimeout: 1),
