@@ -1,4 +1,4 @@
-//! PA1 (PARALLEL_SPRINT.md): what a merge changed, kept for the tasks that
+//! PA1: what a merge changed, kept for the tasks that
 //! were running when it was made. Their copies predate it, so the agents'
 //! hooks tell them, once, which of their files the merge touched and how to
 //! see it (`agents::facts::merges`). The hooks start no Git: the runtime

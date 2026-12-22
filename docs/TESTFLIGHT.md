@@ -68,3 +68,9 @@ The home-screen name stays "Noon" whatever the store's name is.
 > step.
 
 The video is the maintainer's to record: pairing, the task list, typing to an agent.
+
+## The App Store, later
+
+Only at the maintainer's word. It needs, besides the above, a binary with no private
+API (noon-link leaves out noq's `fast-apple-datapath`, which names `sendmsg_x` and
+`recvmsg_x`) and Apple's review.

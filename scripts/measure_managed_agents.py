@@ -11,7 +11,11 @@ no session files here, so for them only Noon's journal counts.
 --journal and --merges read copies (a JSON object a line) in place of the database, whose
 journal keeps its newest 4,096 records. What the data can't show (a branch deleted since,
 no session files) is "not measured", never a pass. Exit status 1: a bar was missed; 2:
-none was, but not every bar could be measured. The bars are docs/MANAGED_AGENTS_SPRINT.md's, for five or more tasks.
+none was, but not every bar could be measured.
+
+The bars, for a session of five or more tasks: no landing taken by a subagent; no false
+"old versions"; no merge journaled as edits; every landing told within the agent's next two
+tool calls; at most 5 of 50 contested writes with no note.
 """
 import argparse
 import base64

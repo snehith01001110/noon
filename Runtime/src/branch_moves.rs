@@ -1,4 +1,4 @@
-//! MG7 (MANAGED_AGENTS_SPRINT.md): a project's branch that gained commits no task of
+//! MG7: a project's branch that gained commits no task of
 //! Noon's landed (the user's own, a pull, another branch's), kept for the tasks that
 //! were running then and don't have them, as a merge's news is (`merge_news`): told
 //! once, and dropped once the task's branch has them.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PA0 (PARALLEL_SPRINT.md): the parallel agents' scenario, its fixture and its
+"""PA0: the parallel agents' scenario, its fixture and its
 score. Task A changes a helper's interface; task B adds a feature that calls
 that helper. Whether they break each other is judged by tests on the merged
 result, not only by a textual conflict.

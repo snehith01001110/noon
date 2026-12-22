@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.91"
 license = "Apache-2.0"
 publish = false
-description = "How Noon for iPhone reaches the Mac: QUIC over iroh, dialled by key (docs/PHONE_ANYWHERE_SPRINT.md)."
+description = "How Noon for iPhone reaches the Mac: QUIC over iroh, dialled by key (docs/PHONE.md)."
 
 [lib]
 crate-type = ["staticlib", "rlib"]

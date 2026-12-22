@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-# PH7: Noon for iPhone's gateway (noon-phone/link, docs/PHONE_ANYWHERE_SPRINT.md),
+# PH7: Noon for iPhone's gateway (noon-phone/link, docs/PHONE.md),
 # built and signed beside atlas-runtime the same way.
 export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 cd "${SRCROOT}/noon-phone/link"

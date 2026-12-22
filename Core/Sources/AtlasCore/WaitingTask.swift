@@ -1,6 +1,6 @@
 import Foundation
 
-/// PA5 (PARALLEL_SPRINT.md): a task waiting for another to be merged before it
+/// PA5: a task waiting for another to be merged before it
 /// starts (`start_after_v1`; the snapshot's `waiting`).
 public struct WaitingTask: Decodable, Sendable, Equatable, Identifiable {
     public let id: String

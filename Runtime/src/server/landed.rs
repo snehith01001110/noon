@@ -1,4 +1,4 @@
-//! OG1 (OUTSIDE_GIT_SPRINT.md): the runtime's side of `outside_merge`. A project with
+//! OG1: the runtime's side of `outside_merge`. A project with
 //! a task not archived, or a task waiting for another (PA5), is looked at once 10 s
 //! after the runtime starts, then when its checkout's refs change (their files
 //! compared each second, without Git); once a minute only where the files can't show
@@ -372,7 +372,7 @@ const TAKES: &[&str] = &[
 ];
 
 impl Server {
-    /// OG2 (OUTSIDE_GIT_SPRINT.md): a task's own Git that may have brought the
+    /// OG2: a task's own Git that may have brought the
     /// project's branch into its branch finished in its workspace (Trace2). The merges
     /// it now has are taken out of its news (`merge_news::updated`, as after Noon's
     /// "Update from …"), on a worker since that runs Git; one at a time a task, a
@@ -437,7 +437,7 @@ impl Server {
         ))
     }
 
-    /// MG4 (MANAGED_AGENTS_SPRINT.md): a running task whose branch moved, or whose
+    /// MG4: a running task whose branch moved, or whose
     /// project's journal gained a merge, since the last scan. Trace2 tells of most
     /// moves sooner (`took_branch`), but not when the agent unset its trace target,
     /// the user has their own, Git is older than 2.54, or the branch took the work

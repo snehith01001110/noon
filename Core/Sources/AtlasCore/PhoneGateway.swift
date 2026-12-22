@@ -1,7 +1,7 @@
 import Foundation
 
 // PH7: runs `noon-phone-gateway` (noon-phone/link/src/gateway.rs,
-// docs/PHONE_ANYWHERE_SPRINT.md) and talks to it in JSON lines. The gateway takes
+// docs/PHONE.md) and talks to it in JSON lines. The gateway takes
 // the phones' connections over iroh and joins each to its phone's socket, which
 // `PhoneSocketServer` serves. It exits when its standard input closes, so it never
 // outlives Noon. One that dies unasked is started again with backoff, and is told

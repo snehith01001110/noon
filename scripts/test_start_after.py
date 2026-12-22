@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PA5 (PARALLEL_SPRINT.md): a task that starts after another is merged.
+"""PA5: a task that starts after another is merged.
 Real runtime, real merges, stand-in tasks (shell programs).
 
 - A waiting task is listed in the snapshot and starts by itself once the

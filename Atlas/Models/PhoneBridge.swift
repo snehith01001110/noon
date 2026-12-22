@@ -5,7 +5,7 @@ import Darwin
 import Foundation
 import SystemConfiguration
 
-// PH8: Noon for iPhone's side on the Mac (docs/PHONE.md, docs/PHONE_ANYWHERE_SPRINT.md).
+// PH8: Noon for iPhone's side on the Mac (docs/PHONE.md).
 // A phone reaches this Mac from any network through `noon-phone-gateway`: iroh, direct
 // when it can, else through one relay. Core's `PhoneLinkController` keeps the paired
 // phones, the relay and the gateway, and opens and finishes pairings. This bridge serves
@@ -56,7 +56,7 @@ final class PhoneBridge: ObservableObject {
 
     /// Noon's default relays: the nearest two that answer become the main one and the
     /// spare, at the first pairing. Empty: n0's public relays, meant for testing, until the
-    /// default is decided (PHONE_ANYWHERE_SPRINT.md, "Waiting on the user").
+    /// default is decided (WORKTABLE.md, "Waiting on the user").
     static let defaultRelays: [String] = []
     /// The phone pings every 10 s; this long without a line and its connection closes.
     static let silenceLimit: Duration = .seconds(30)

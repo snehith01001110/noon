@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import Security
 
-// PH8: pairing and the relay for Noon for iPhone over iroh (docs/PHONE_ANYWHERE_SPRINT.md).
+// PH8: pairing and the relay for Noon for iPhone over iroh (docs/PHONE.md).
 // It keeps the book of paired phones, runs the gateway (`PhoneGateway`) on the pinned
 // relay while a phone is paired or a pairing is being set up, opens pairings and finishes
 // them when the gateway says a phone presented the secret. The app's PhoneBridge serves

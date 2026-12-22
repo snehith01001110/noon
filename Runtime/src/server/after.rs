@@ -1,4 +1,4 @@
-//! PA5 (PARALLEL_SPRINT.md): a task that starts after another is merged.
+//! PA5: a task that starts after another is merged.
 //! The research's one cheap intervention that recovered most of the loss is
 //! order: a second agent starting from the first one's finished files.
 //!

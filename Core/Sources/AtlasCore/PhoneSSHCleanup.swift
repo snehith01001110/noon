@@ -1,6 +1,6 @@
 import Foundation
 
-// PH10: Noon for iPhone no longer uses SSH (docs/PHONE_ANYWHERE_SPRINT.md). A Noon from
+// PH10: Noon for iPhone no longer uses SSH (docs/PHONE.md). A Noon from
 // PH1–PH7 gave each phone a line in `~/.ssh/authorized_keys`, ending in
 // `noon-iphone:<id>`, whose forced command joined the phone's key to its socket in that
 // build's data folder. At each start Noon removes the lines that lead to its own data

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PA0 (PARALLEL_SPRINT.md): two tasks on the shop fixture
+"""PA0: two tasks on the shop fixture
 (`parallel_fixture.py`), judged by tests on the merged result, in four
 timings, with stand-in agents: no account, no network, no cost.
 
