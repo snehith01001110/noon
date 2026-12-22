@@ -255,10 +255,38 @@ below pass. No readiness percentage or date.
     fresh review: no blockers or majors; minors to FOLLOW_UPS.md. The rest
     of the app tier after it passed on RC24's source (25 steps, exit 0,
     `build/RC24/app-tail/`).
-  - **Next:** freeze RC25 from `main`; `candidate.sh --rc 25`; the full
-    regression, the Linux tier, the soak, one at a time; notarize,
-    appcast, publish v0.6.0 as the latest in noon-releases, the site and
-    the tap. Opus 5.5 (untagged).
+  - **RC25** (`5fb731dc`, `build/RC25/`) isn't shipped: its candidate
+    exit 0, but the regression failed one timing bound (Core's
+    `sshControlCommandsCancelAndTimeoutWithFullPipes`, 3.24 s against 3 s)
+    and the Linux tier ran a macOS binary from the cache both share
+    (`test_task_context`, "Exec format error"). Fixed in `d506627a`,
+    `a3f301ab` (10 s) and `e38f11e5`, `c896cdf7` (a cache per platform; the
+    pre-SM12 runtime, which predates Linux support, is macOS only). Checks
+    exit 0: Core `swift test`, `test_task_context.py`,
+    `test_outside_merge.py` (`build/SSHBound/`). One fresh review each: one
+    major (that runtime can't be built on Linux), repaired and confirmed.
+  - **Next:** RC26, with the hook limit below (the user's word, December
+    21); see Next, item 0.
+
+- **An agent's hook always ends in time** (the user's report and word,
+  December 21: Claude Code on a host showed "UserPromptSubmit hook … timed
+  out after 2s"; for 0.6.0; `545ace58`, `84f270a6`): the hook's 0.5 s limit
+  was only looked at between its reads, so one stalled read of Noon's data
+  (a slow disk or home folder on the host; which, isn't known) held it. The
+  work of `claude-event` and `codex-event` now runs in a forked child
+  (`hook_limit.rs`); what the agent waits for ends 0.5 s after the events
+  are sent, 1.5 s in all, silently, and the next hook tells what wasn't
+  told. Measured: a stalled look ends at 0.51 s, a stall before the events
+  at 1.51 s; an ordinary hook takes 5.6 ms (was 4.1). It reaches a host
+  once its helper updates.
+  - Checks exit 0: cargo test (795; `git_ops`' signal test failed once
+    beside a build and passed alone and in the full rerun), clippy, fmt,
+    seven affected suites and `test_activity_places.py`, on Linux (the
+    `noon-linux` container) clippy and `test_agent_facts.py` (8, the new
+    stall test included), a private Debug build (`build/HookLimit/`).
+  - One fresh review: no blockers or majors; two of its minors taken, two
+    to FOLLOW_UPS.md. Not checked: a real stalled disk, a real Codex run.
+    Opus 5.6 (untagged).
 
 - **Noon for iPhone** (PH1–PH5, the user's request and answers, December 17;
   [PHONE.md](PHONE.md); `fb93c402`, docs `992b3217`, repairs `65ea51a6`,
@@ -796,6 +824,15 @@ below pass. No readiness percentage or date.
 
 ## Next
 
+0. **The 0.6.0 release, RC26:** freeze it from `main` in
+   `~/Developer/atlas-rc26` (branch `release/rc26`), with RC25's
+   `old-runtimes` and release notes (plus the hook's line), and run
+   `candidate.sh --rc 26`, the regression, the Linux tier and the soak, one
+   at a time, as RC23's note above says (the Mac on power, lid open). Then
+   notarize, the appcast, publish v0.6.0, the site and the tap. The user's
+   word stands ("ok new release please", 0.6.0 build 11, n0's relays).
+   Remove `~/Developer/atlas-rc25` and its branch once RC26 is frozen.
+
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check. Each item goes
 as AGENTS.md says: in a Noon task, the task's own workspace (outside Noon,
@@ -907,6 +944,10 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
 
 ## Waiting on the user
 
+- **The hook that timed out on a host, two checks there:** `df -T ~/.noon`
+  and `time ~/.noon/runtime/<version>/atlas-runtime version`, while it is
+  slow. If the second takes over half a second, the program's own start is
+  slow and 0.6.0 won't end every timeout (FOLLOW_UPS.md has the remedy).
 - **Noon for iPhone from anywhere, the relay later**
   ([PHONE_ANYWHERE_SPRINT.md](PHONE_ANYWHERE_SPRINT.md), "Waiting on the
   user"): 0.6.0 uses n0's public relays (your choice, December 19: free,

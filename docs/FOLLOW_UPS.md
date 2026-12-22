@@ -9,6 +9,22 @@ map tickets.
 
 ## Open follow-ups
 
+- From the hook limit's review (December 21): an answer over 1 MiB is
+  dropped and never said (`hook_limit.rs`, `ANSWER_BYTES`; about 20 tasks
+  with very long shared paths): print it without keeping `told`. The 0.5 s
+  after a hook's events also covers the saved-choice packets and working
+  out the moment, which came before `reply`'s own 0.5 s, so an answer that
+  takes nearly that long comes at the next hook. A hook's start (the
+  agent's shell, loading the program from a slow disk) isn't bounded: with
+  over 0.5 s there the agent still shows its timeout; raising the hooks'
+  own 2 s is the remedy, and for Codex it changes the trusted definition.
+- `git_ops`' `stopping_escalates_from_interrupt_to_terminate_to_kill`
+  failed once in the full cargo test beside a build (the script hadn't set
+  its INT trap 300 ms after it started; 5 of 5 alone, and the full set
+  passed after): wait for its "ready" before the limit counts.
+- From the SSH control test's review (December 21): no test makes SIGKILL
+  the thing that stops a command (one that ignores SIGTERM), and the
+  defence against inherited descriptors has none.
 - From the test_store_hosts fixture fix's review (December 21): with its
   terminals now polling (an empty page instead of a failed first poll),
   the check that input sent while a host is disconnected reports an error
@@ -23,8 +39,6 @@ map tickets.
     (`test_host_remove_data.py`, 3 of 10; 0 of 15 without the variables).
     `test_runtime.Client` (or the suites) should drop `TERM_PROGRAM`,
     `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID`.
-  - Core's `sshControlCommandsCancelAndTimeoutWithFullPipes` allows 3 s
-    and took 3.35 s beside the Linux tier (0.21 s alone).
   - `test_workspace_cleanup_preview`'s
     `test_shutdown_cancels_two_owned_preview_git_groups_and_retains_histories`:
     once, with six suites at once, the restarted runtime's preview didn't
