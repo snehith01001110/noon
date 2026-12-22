@@ -1073,12 +1073,15 @@ Linux-tier VM needs `-m 12G` (`build/RC16/`).
   you are in the sprint (iroh over a relay of our own, SSH retired, our
   own wrapper built from source, the relay's address in the QR code, no
   notifications while the app is closed).
-- **Notifications on the iPhone (PN1), four steps, yours:**
-  1. **An Apple push key** (developer.apple.com → Certificates, Identifiers &
-     Profiles → Keys; `deploy/push/README.md`, step 1). Keep the `.p8` file out
-     of the repository, with an offline copy.
-  2. **Your yes to install `noon-push` on the relay server** and open port
-     8443 there. Nothing was put on it yet.
+- **Notifications on the iPhone (PN1), what's left, yours:**
+  1. **A second Apple push key for Sandbox & Production.** The first (Key ID
+     8G8J8H57U2) is for Apple's test server only: Apple refuses it for TestFlight
+     and App Store builds (`BadEnvironmentKeyInToken`), so only an app
+     installed from Xcode gets notifications. Then it replaces `apns.p8` and the
+     Key ID on the server (`deploy/push/README.md`).
+  2. Done (your yes, December 22): `noon-push` runs on the relay server, port
+     8443 open (firewall rule `noon-push`); `/health` answers from outside, and
+     Apple accepted the key for its test server.
   3. **Your yes to a new TestFlight upload** (build 2): the app's ID gains Push
      Notifications and two extension IDs. Before it, the privacy answer about
      the push token (TESTFLIGHT.md) and a line on the privacy page.
