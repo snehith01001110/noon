@@ -625,7 +625,7 @@ fn parse(path: &[u8], source: &[u8]) -> Option<Module> {
     };
     let mut parser = tree_sitter::Parser::new();
     parser.set_language(&language).ok()?;
-    let tree = parser.parse(source, None)?;
+    let tree = atlas_syntax::stall::parse_whole(&mut parser, source)?;
     let mut reader = Reader {
         source,
         nodes: 0,

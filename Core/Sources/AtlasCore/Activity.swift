@@ -44,6 +44,10 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
     public static let noonTools: Set<String> = ["noon_status", "noon_file", "noon_find"]
     /// AC2: an advice text is at most this many characters.
     public static let adviceCharacters = 600
+    /// Every kind this Noon knows, whatever its source.
+    static let kinds: Set<String> = ["process_state", "session_error", "provider_state", "turn_failed", "tool_started", "tool_finished",
+        "tool_failed", "approval_requested", "input_requested", "observer_gap", "attention_notification", "read", "search", "edit",
+        "file_state", "git_operation", "observer_state", "advice", "asked", "outside", "conversation"]
     func validate() throws {
         guard seq > 0, at >= 0, !sessionID.isEmpty, sessionID.utf8.count <= 128,
               !projectID.isEmpty, projectID.utf8.count <= 128, !value.isEmpty, value.utf8.count <= 128,
@@ -329,7 +333,9 @@ public struct ActivityTimeline: Equatable, Sendable {
         let after = expectedReset || expectedGap ? page.droppedThrough : (previous?.seq ?? page.droppedThrough)
         var position = after
         for event in page.events {
-            try event.validate()
+            // A kind a newer runtime records (on a host, or before going back to an
+            // older Noon) is left out; it doesn't cost the page and all after it.
+            if ActivityObservation.kinds.contains(event.kind) { try event.validate() }
             guard position < Int64.max, event.seq == position + 1, event.seq <= page.highWatermark else {
                 throw RuntimeFailure("Noon couldn’t load this task’s activity. Try again.")
             }
@@ -339,7 +345,7 @@ public struct ActivityTimeline: Equatable, Sendable {
               !page.hasMore || !page.events.isEmpty else { throw RuntimeFailure("Activity page did not advance") }
         let recover = page.gap || page.reset
         var retained = recover ? [] : observations
-        retained.append(contentsOf: page.events)
+        retained.append(contentsOf: page.events.filter { ActivityObservation.kinds.contains($0.kind) })
         let combinedCount = retained.count
         // Also drop observations explicitly no longer retained by the runtime.
         retained = Array(retained.filter { $0.seq > page.droppedThrough }.suffix(512))

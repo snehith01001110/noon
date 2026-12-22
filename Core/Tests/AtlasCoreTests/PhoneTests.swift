@@ -14,6 +14,9 @@ final class PhoneProtocolTests: XCTestCase {
             .error(message: "no", code: 4), .ping,
             .relay(url: "https://r.example/"), .relayHeard(url: "https://r.example/"), .pair(secret: "c2VjcmV0"), .paired,
             .bye(reason: .sleep), .bye(reason: .quit), .back,
+            .hello(version: 2, device: "iPhone", features: []), .welcome(version: 2, mac: "Studio", features: [.typed]),
+            .input(id: "a", data: Data("y".utf8), n: 7), .typed(id: "a", n: 7, problem: nil), .typed(id: "a", n: 8, problem: "gone"),
+            .interrupted(id: "a", message: "away"), .interrupted(id: "a", message: nil),
         ]
         for message in messages {
             let line = message.encoded()
@@ -21,6 +24,35 @@ final class PhoneProtocolTests: XCTestCase {
             XCTAssertEqual(line.filter { $0 == 0x0a }.count, 1, "one line: \(message)")
             XCTAssertEqual(PhoneMessage.decode(line.dropLast()), message)
         }
+    }
+
+    /// PH16: the version never changes again (Noon 0.6.0 and the first phone apps refuse
+    /// any other), and what's new is named, by each side, or not there.
+    func testTheVersionIsFrozenAndFeaturesAreNamed() {
+        XCTAssertEqual(PhoneProtocol.version, 2)
+        XCTAssertEqual(Set(PhoneFeature.allCases.map(\.rawValue)), ["typed", "interrupted"], "names on the wire: only add")
+        func decode(_ text: String) -> PhoneMessage? { PhoneMessage.decode(Data(text.utf8)) }
+        XCTAssertEqual(decode(#"{"type":"hello","version":2,"device":"iPhone"}"#), .hello(version: 2, device: "iPhone", features: []))
+        XCTAssertEqual(decode(#"{"type":"welcome","version":2,"mac":"Studio"}"#), .welcome(version: 2, mac: "Studio", features: []))
+        XCTAssertEqual(decode(#"{"type":"welcome","version":2,"mac":"Studio","features":["typed","telepathy",3]}"#),
+                       .welcome(version: 2, mac: "Studio", features: [.typed]))
+        XCTAssertEqual(decode(#"{"type":"welcome","version":2,"mac":"Studio","features":"typed"}"#),
+                       .welcome(version: 2, mac: "Studio", features: []))
+        XCTAssertEqual(decode(#"{"type":"input","id":"a","data":"eQ=="}"#), .input(id: "a", data: Data("y".utf8), n: nil))
+    }
+
+    /// PH16: a task row this side can't read hides that row, not the list.
+    func testOneBadTaskRowIsSkipped() {
+        let good = PhoneTask(id: "a", title: "A", project: "p", computer: "This Mac", agent: "Codex", status: "Working",
+                             waiting: false, working: true, running: true)
+        guard var object = try? JSONSerialization.jsonObject(with: PhoneMessage.tasks([good]).encoded()) as? [String: Any],
+              var rows = object["tasks"] as? [[String: Any]] else { return XCTFail("not a list") }
+        rows[0]["mood"] = "fine"  // a newer Mac's field
+        rows.insert(["id": "b", "title": "No status"], at: 0)
+        object["tasks"] = rows
+        XCTAssertEqual((try? JSONSerialization.data(withJSONObject: object)).flatMap(PhoneMessage.decode), .tasks([good]))
+        object["tasks"] = "none"
+        XCTAssertNil((try? JSONSerialization.data(withJSONObject: object)).flatMap(PhoneMessage.decode))
     }
 
     /// PH17: Noon 0.6.0 says why it turned a phone away only in words.
@@ -281,7 +313,12 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     private(set) var resizes: [(Int, Int)] = []
     private(set) var afters: [Int64] = []
     init(pages: [PhoneOutputPage]) { self.pages = pages }
+    /// PH18: while set, every look at the terminal, and every input, fails with this.
+    private var failing: RuntimeFailure?
+    /// `code`: the runtime's own refusal has one, a connection that died none.
+    func fail(_ words: String?, code: String? = "failed") { lock.withLock { failing = words.map { RuntimeFailure($0, code: code) } } }
     func output(after: Int64, wait: Bool) async throws -> PhoneOutputPage {
+        if let failure = lock.withLock({ failing }) { throw failure }
         let page: PhoneOutputPage? = lock.withLock {
             afters.append(after)
             return pages.isEmpty ? nil : pages.removeFirst()
@@ -294,6 +331,7 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
     var inputTakes: Duration = .zero
     func input(_ bytes: Data) async throws {
         if inputTakes > .zero { try await Task.sleep(for: inputTakes) }
+        if let failure = lock.withLock({ failing }) { throw failure }
         lock.withLock { inputs.append(bytes) }
     }
     func resize(columns: Int, rows: Int) async throws { lock.withLock { resizes.append((columns, rows)) } }
@@ -348,9 +386,214 @@ private final class Outbox: @unchecked Sendable {
         PhoneRelay(connectionID: 1, phoneID: phoneID, host: host, send: { outbox.send($0) }, close: { outbox.close() })
     }
     private func line(_ message: PhoneMessage) -> Data { message.encoded().dropLast() }
-    private func eventually(_ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    private func eventually(seconds: Double = 2, _ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<Int(seconds * 100) where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(condition(), file: file, line: line)
+    }
+    private func task(_ id: String, running: Bool = true) -> PhoneTask {
+        PhoneTask(id: id, title: id, project: "p", computer: "This Mac", agent: "Codex", status: "Working", waiting: false,
+                  working: running, running: running)
+    }
+    private func page(_ seq: Int64, _ text: String) -> PhoneOutputPage {
+        PhoneOutputPage(chunks: [.init(seq: seq, bytes: Data(text.utf8))], firstAvailable: 1, truncated: false, more: false)
+    }
+    /// What the phone heard of its terminals, in order: output as text, and the rest.
+    private func terminalWords(_ outbox: Outbox) -> [String] {
+        outbox.messages.compactMap {
+            switch $0 {
+            case let .output(_, data): String(decoding: data, as: UTF8.self)
+            case let .interrupted(_, message): message.map { "interrupted: \($0)" } ?? "over"
+            case let .ended(_, message): "ended: \(message ?? "")"
+            case let .typed(_, n, problem, unsure): "typed \(n)\(problem.map { ": \($0)" } ?? "")\(unsure ? " (unsure)" : "")"
+            case let .error(message, _): "error: \(message)"
+            default: nil
+            }
+        }
+    }
+
+    /// PH18: a terminal that can't be read for a moment (its computer reconnecting) goes on
+    /// where it was, on whatever connection the computer has by then. Before, it ended.
+    func testAnInterruptedTerminalGoesOnWhereItWas() async {
+        let host = FakeHost(), outbox = Outbox(), first = FakeLink(pages: [page(1, "one")])
+        host.links["a"] = first; host.active = ["a"]; host.tasks = [task("a")]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        await eventually { self.terminalWords(outbox) == ["one"] }
+        first.fail("connection lost")
+        await eventually { self.terminalWords(outbox) == ["one", "interrupted: connection lost"] }
+        // Typed meanwhile: told that it didn't arrive.
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 1)))
+        await eventually { self.terminalWords(outbox).last == "typed 1: connection lost" }
+        host.links["a"] = nil
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 2)))
+        XCTAssertEqual(terminalWords(outbox).last, "typed 2: \(PhoneRelay.computerAway)")
+        let second = FakeLink(pages: [page(2, "two")])
+        host.links["a"] = second
+        await eventually(seconds: 8) { self.terminalWords(outbox).last == "two" }
+        XCTAssertEqual(terminalWords(outbox).filter { !$0.hasPrefix("typed") }, ["one", "interrupted: connection lost", "over", "two"],
+                       "said once, and nothing lost or repeated")
+        XCTAssertEqual(second.snapshot.afters.first, 1)
+        XCTAssertEqual(relay.openTerminals, ["a"])
+        XCTAssertNotNil(host.sizes.owner("a"), "it still has its size")
+        relay.stop()
+    }
+
+    /// PH18: what does end a terminal: its task stopped and can't be read, or is gone.
+    func testATerminalEndsOnlyWithItsTask() async {
+        let host = FakeHost(), outbox = Outbox(), stopped = FakeLink(pages: [])
+        stopped.fail("no such session")
+        host.links["stopped"] = stopped; host.tasks = [task("stopped", running: false)]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "stopped", cols: 40, rows: 20)))
+        relay.receive(line(.open(id: "gone", cols: 40, rows: 20)))
+        await eventually(seconds: 8) { relay.openTerminals.isEmpty }
+        XCTAssertEqual(Set(terminalWords(outbox).filter { $0.hasPrefix("ended") }),
+                       ["ended: no such session", "ended: \(PhoneRelay.taskGone)"])
+    }
+
+    /// PH18: a computer that's only slow ends nothing: the stopped task's history comes.
+    func testASlowAnswerDoesNotEndAStoppedTask() async {
+        PhoneRelay.readAgain = [.milliseconds(20)]
+        defer { PhoneRelay.readAgain = [.seconds(1), .seconds(1), .seconds(2), .seconds(5)] }
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [page(1, "history")])
+        link.fail("The previous request is still waiting.", code: "pending")
+        host.links["a"] = link; host.tasks = [task("a", running: false)]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        await eventually { !self.terminalWords(outbox).isEmpty }
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(terminalWords(outbox), ["interrupted: This task’s computer is slow to answer."])
+        link.fail(nil)
+        await eventually { relay.openTerminals.isEmpty }
+        XCTAssertEqual(terminalWords(outbox).suffix(3), ["over", "history", "ended: "])
+    }
+
+    /// PH18: a phone from before `interrupted` is told in the words it knows, in time.
+    func testAnOlderPhoneHearsOfALongOutage() async {
+        PhoneRelay.readAgain = [.milliseconds(20)]
+        defer { PhoneRelay.readAgain = [.seconds(1), .seconds(1), .seconds(2), .seconds(5)] }
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [page(1, "one")])
+        host.links["a"] = link; host.active = ["a"]; host.tasks = [task("a")]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x", features: [])))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        await eventually { self.terminalWords(outbox) == ["one"] }
+        // Only slow, for as long as it takes: nothing ended, as with Noon 0.6.0.
+        link.fail("still waiting", code: "pending")
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(terminalWords(outbox), ["one"])
+        link.fail("connection lost")
+        await eventually { relay.openTerminals.isEmpty }
+        XCTAssertEqual(terminalWords(outbox), ["one", "ended: connection lost"])
+    }
+
+    /// PH18's review: a size set while the terminal can't be read, or before Noon knows
+    /// the task runs, reaches the PTY once it can.
+    func testASizeSetTooEarlyIsAppliedLater() async {
+        PhoneRelay.readAgain = [.milliseconds(20)]
+        defer { PhoneRelay.readAgain = [.seconds(1), .seconds(1), .seconds(2), .seconds(5)] }
+        func last(_ link: FakeLink) -> [Int] { link.snapshot.resizes.last.map { [$0.0, $0.1] } ?? [] }
+        let host = FakeHost(), outbox = Outbox(), relay = relay(host, outbox)
+        host.tasks = [task("a"), task("b")]; host.active = ["a"]
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        // Opened while its computer is away.
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        await eventually { self.terminalWords(outbox).last == "interrupted: \(PhoneRelay.computerAway)" }
+        let link = FakeLink(pages: [])
+        host.links["a"] = link
+        await eventually { last(link) == [40, 20] }
+        // Turned while it's away again.
+        link.fail("connection lost")
+        await eventually { self.terminalWords(outbox).last == "interrupted: connection lost" }
+        host.links["a"] = nil
+        relay.receive(line(.resize(id: "a", cols: 80, rows: 12)))
+        try? await Task.sleep(for: .milliseconds(50))
+        link.fail(nil); host.links["a"] = link
+        await eventually { last(link) == [80, 12] }
+        // Opened, and turned, before Noon has the task's state.
+        relay.receive(line(.open(id: "b", cols: 40, rows: 20)))
+        relay.receive(line(.resize(id: "b", cols: 41, rows: 21)))
+        XCTAssertNil(host.sizes.owner("b"))
+        let second = FakeLink(pages: [])
+        host.active = ["a", "b"]; host.links["b"] = second
+        await eventually { last(second) == [41, 21] }
+        XCTAssertEqual(host.sizes.owner("b"), .phone(connection: 1, grid: TerminalGrid(columns: 41, rows: 21)))
+        // Opened stopped, its history slow, and resumed on the Mac: the Mac keeps the size.
+        host.tasks = [task("c", running: false)]; host.macGrid = TerminalGrid(columns: 120, rows: 40)
+        let third = FakeLink(pages: [])
+        third.fail("still waiting", code: "pending"); host.links["c"] = third
+        relay.receive(line(.open(id: "c", cols: 40, rows: 20)))
+        try? await Task.sleep(for: .milliseconds(100))
+        host.tasks = [task("c")]; host.active = ["c"]
+        third.fail(nil)
+        await eventually { host.sizes.phoneCount("c") == 1 }
+        XCTAssertEqual(host.sizes.owner("c"), .mac, "\(terminalWords(outbox).suffix(6))")
+        XCTAssertTrue(third.snapshot.resizes.isEmpty)
+        relay.stop()
+    }
+
+    /// PH18's review: typing a busy runtime answers late is on its way, all of it; typing
+    /// a dying connection took with it may have arrived.
+    func testLateAndLostTypingAreToldApart() async {
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [])
+        host.links["a"] = link; host.active = ["a"]; host.tasks = [task("a")]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        link.fail("taking longer than expected", code: "local_timeout")
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 1)))
+        await eventually { self.terminalWords(outbox).contains("typed 1") }
+        link.fail("Runtime disconnected", code: nil)
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 2)))
+        await eventually { self.terminalWords(outbox).contains("typed 2: Runtime disconnected (unsure)") }
+        link.fail("Connected elsewhere", code: "replaced")
+        relay.receive(line(.input(id: "a", data: Data("y".utf8), n: 3)))
+        await eventually { self.terminalWords(outbox).contains("typed 3: Connected elsewhere (unsure)") }
+        relay.stop()
+    }
+
+    /// PH18: typing is confirmed once the agent has it; scrolling joined into one request
+    /// is confirmed by its last number.
+    func testTypingIsConfirmed() async {
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [])
+        link.inputTakes = .milliseconds(50)
+        host.links["a"] = link; host.active = ["a"]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        relay.receive(line(.input(id: "a", data: Data("x".utf8), n: 1)))
+        XCTAssertEqual(terminalWords(outbox), [], "not before it's there")
+        for n in 2...4 { relay.receive(line(.input(id: "a", data: Data("\u{1b}[<64;3;4M".utf8), n: n))) }
+        relay.receive(line(.input(id: "a", data: Data("\r".utf8), n: 5)))
+        await eventually { self.terminalWords(outbox) == ["typed 1", "typed 4", "typed 5"] }
+        relay.receive(line(.close(id: "a")))
+        relay.receive(line(.input(id: "a", data: Data("z".utf8), n: 6)))
+        XCTAssertEqual(terminalWords(outbox).last, "typed 6: The task isn’t running.")
+        relay.stop()
+    }
+
+    /// PH16: a phone app from before `features` gets nothing it doesn't know, and still
+    /// isn't told a hiccup was the end.
+    func testAnOlderPhoneHearsOnlyWhatItKnows() async {
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [page(1, "one")])
+        host.links["a"] = link; host.active = ["a"]; host.tasks = [task("a")]
+        let relay = relay(host, outbox)
+        relay.receive(Data(#"{"type":"hello","version":2,"device":"iPhone"}"#.utf8))
+        relay.receive(Data(#"{"type":"open","id":"a","cols":40,"rows":20}"#.utf8))
+        await eventually { self.terminalWords(outbox) == ["one"] }
+        link.fail("connection lost")
+        relay.receive(Data(#"{"type":"input","id":"a","data":"eQ=="}"#.utf8))
+        await eventually { self.terminalWords(outbox).last == "error: Your typing didn’t reach the agent: connection lost" }
+        try? await Task.sleep(for: .milliseconds(1300))
+        link.fail(nil)
+        relay.receive(Data(#"{"type":"input","id":"a","data":"eQ=="}"#.utf8))
+        await eventually(seconds: 4) { link.snapshot.inputs.count == 1 && link.snapshot.afters.last == 1 }
+        XCTAssertEqual(terminalWords(outbox).count, 2, "\(terminalWords(outbox))")
+        XCTAssertEqual(relay.openTerminals, ["a"])
+        relay.stop()
     }
 
     func testAnUnpairedPhoneIsRefused() {
@@ -562,10 +805,10 @@ private final class Outbox: @unchecked Sendable {
         XCTAssertFalse(String(decoding: PhoneMessage.open(id: "a", cols: 1, rows: 2).encoded(), as: UTF8.self).contains("take"))
     }
 
-    func testATaskWithoutALinkEndsAtOnce() {
+    func testATaskWithoutALinkEndsAtOnceForAnOlderPhone() {
         let host = FakeHost(), outbox = Outbox()
         let relay = relay(host, outbox)
-        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x", features: [])))
         relay.receive(line(.open(id: "gone", cols: 40, rows: 20)))
         guard case .ended(id: "gone", message: .some) = outbox.messages.last else { return XCTFail("\(outbox.messages)") }
     }

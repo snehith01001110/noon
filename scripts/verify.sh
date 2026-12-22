@@ -170,6 +170,8 @@ if runs app; then
   # PH13: Noon for iPhone through interruptions (relay and gateway restarts, the path
   # moving, two phones on one task, quiet phones and a quiet Mac).
   step bash scripts/test_phone_link.sh --interruptions
+  # PH16: this phone with Noon 0.6.0's Mac side, and 0.6.0's phone with this one.
+  step bash scripts/test_phone_versions.sh
   # The iPhone app's terminal view in a simulator process: scrolling, Hide Keyboard.
   step bash scripts/test_phone_terminal.sh
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails

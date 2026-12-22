@@ -176,6 +176,19 @@ private func member(_ path: Data) throws -> GraphFile {
     }
 }
 
+@Test func aKindFromANewerRuntimeIsLeftOutAndThePageKept() throws {
+    func fields(_ seq: Double, _ kind: String, _ value: String) -> JSONValue {
+        .object(["seq": .number(seq), "session_id": .string("s"), "project_id": .string("p"), "at": .number(1),
+                 "source": .string("claude_hooks"), "kind": .string(kind), "value": .string(value)])
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage([fields(1, "provider_state", "working"), fields(2, "from_the_future", "x"),
+                                     fields(3, "provider_state", "ready")], position: 3), requestedCursor: nil)
+    #expect(timeline.observations.map(\.seq) == [1, 3])
+    // The gap it leaves doesn't stop the next page.
+    #expect(timeline.cursor?.hasSuffix(":3") == true)
+}
+
 @Test func mapActivityRequiresExactOwnerAndCurrentMembershipAndKeepsReadsWithoutEdits() throws {
     let file = Data("src/main.js".utf8)
     let read = try event(1, file: file).decode(ActivityObservation.self)
@@ -276,7 +289,7 @@ private func member(_ path: Data) throws -> GraphFile {
         }
     }
     #expect(throws: RuntimeFailure.self) {
-        try timeline.apply(activityPage([event(641, kind: "fabricated")], requested: cursor, position: 641), requestedCursor: cursor)
+        try timeline.apply(activityPage([event(641, kind: "git_operation")], requested: cursor, position: 641), requestedCursor: cursor)
     }
     #expect(throws: RuntimeFailure.self) {
         try timeline.apply(activityPage((641...769).map { event($0) }, requested: cursor, position: 769), requestedCursor: cursor)

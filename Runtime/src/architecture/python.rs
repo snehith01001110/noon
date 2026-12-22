@@ -1041,7 +1041,7 @@ fn statements(source: &[u8]) -> Result<(Vec<Stmt>, BTreeSet<String>), &'static s
     parser
         .set_language(&tree_sitter_python::LANGUAGE.into())
         .map_err(|_| "the Python grammar is unavailable")?;
-    let tree = parser.parse(source, None).ok_or("it does not parse")?;
+    let tree = atlas_syntax::stall::parse_whole(&mut parser, source).ok_or("it does not parse")?;
     let root = tree.root_node();
     if root.has_error() {
         return Err("it does not parse");

@@ -34,7 +34,9 @@ final class PhoneBridge: ObservableObject {
     var customRelay: String? { link?.book.customRelay }
     var relayReached: Bool? { link?.relayReached }
     var changingRelay: Bool { link?.changingRelay ?? false }
-    var problem: String? { link?.problem ?? renderProblem }
+    var problem: String? {
+        link?.problem ?? link?.gatewayProblem.map { "iPhones can’t connect right now: \($0) Noon keeps trying." } ?? renderProblem
+    }
 
     /// Settings → iPhone → "Keep this Mac awake while it's plugged in" (PH12).
     var keepAwakeWanted: Bool {

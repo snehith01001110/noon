@@ -36,6 +36,25 @@ below pass. No readiness percentage or date.
 - **The phone reliability sprint is under way**
   ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md); the user's
   word, December 22: "execute this sprint"). On `main`:
+  - **PH16 and PH18, versions needn't match and the phone tells the truth**
+    (`493650ec`, repairs `4c4c178f`, and the commit before this entry): the
+    two apps name what they can do (`features`; the version stays 2, so each
+    works with the other's 0.6.0); a terminal whose computer is away says so and
+    comes back instead of "ended"; typing is confirmed, or said to be lost or
+    unsure; a phone no longer paired stops dialling and offers Pair Again;
+    Settings says why the gateway can't run. Rules: PHONE.md.
+    - Checks exit 0: Core `--filter Phone` (113, 11 skipped),
+      `test_phone_link.sh`, `--interruptions` (before the repairs),
+      `test_phone_versions.sh` (new, in `verify.sh app`: 0.6.0's phone and
+      gateway with today's Mac, and the reverse), `test_phone_terminal.sh`,
+      noon-link's cargo test, clippy and fmt, Terminal's tests, `verify.sh
+      static`, a private Debug build, the iPhone simulator build
+      (`build/PH18/`).
+    - One fresh review: four majors (a Mac's only phone, removed, dialled for
+      ever; a size set too early never applied; typing answered late told as
+      lost; an ended task on a slow computer without its history), repaired
+      and confirmed, with its minors. Not checked: a real iPhone, a real 0.6.0
+      app window. Opus 5.6 (untagged).
   - **PH17, a pairing is never lost** (`a6d38b7d`, repairs `e78c01e5`,
     `b732ded1`): the Mac never saves over a list of phones it couldn't read
     (it says so, tries again, and sets a damaged file aside); the phone tells
@@ -53,16 +72,20 @@ below pass. No readiness percentage or date.
       added). Not checked: a real iPhone.
       Opus 5.6 (untagged).
 
-- **Follow-ups cleared, four batches** (the user's word, December 22;
-  `02896f5f`, `0cb2145e`, `ead9c763`, `b3e8c6c1`): items no other running
-  task held; the rest stay in FOLLOW_UPS.md.
+- **Follow-ups cleared, six batches** (the user's word, December 22;
+  `02896f5f`, `0cb2145e`, `ead9c763`, `b3e8c6c1`,
+  `f10f0010`, repair `35c42d3a`; `3e2498fa`): items no other running task held; the rest stay in FOLLOW_UPS.md.
   - Runtime: a task's watcher ends its Git with the task; signals are handled
     before the login shell starts; an ending host runtime admits no other
     client; skills and a worktree's `commondir` never wait on a FIFO, and an
     unreadable `.git` marks the skills cut; automatic freeing keeps a
     workspace when the running processes can't be listed; titles drop hidden
     text; a waiting task's bad request is refused when it's made.
-  - App: switching to an ended terminal can't evict it; resizing Settings no
+  - Maps: a source file that hangs its parser is noted and skipped, instead of
+    stopping every project's code graph (ARCHITECTURE.md, `stuck-parses-v1`);
+    a code graph that failed because Git was slow is asked for again.
+  - App: an activity record of an unknown kind is left out, not the whole page;
+    switching to an ended terminal can't evict it; resizing Settings no
     longer holds the map; Add Project over SSH passes on the "Project added"
     notice; an emoji's joiner stays in agents' notes.
   - Tools: `check_file_sizes.py` refuses a limit raised by hand; six tests
@@ -73,9 +96,14 @@ below pass. No readiness percentage or date.
     Terminal tests, `verify.sh static`, a private Debug build
     (`build/FollowUps2/`). Six suite cases timed out at a load of 66 and
     passed on rerun, on this runtime and the old one; after the last merge of
-    `main`, two more timed out in their set-up and passed on rerun.
-  - A fresh review of each: no blockers or majors; minors to FOLLOW_UPS.md. Not
-    checked: the live app. Opus 5.6 (untagged).
+    `main`, two more timed out in their set-up and passed on rerun. The
+    fifth batch: cargo test, Core's tests, eight affected suites and a private
+    Debug build; five code graph cases, before and after its change, hit the
+    Git timeout under load and passed on rerun, which the sixth is for
+    (cargo test, the four suites side by side, a private Debug build).
+  - A fresh review of each: one major (the fifth's: seven of the map's parses
+    weren't guarded), repaired and confirmed; minors to FOLLOW_UPS.md. Not
+    checked: the live app, the fifth and sixth batches on Linux. Opus 5.6 (untagged).
 
 - **The managed agents sprint is under way**
   ([MANAGED_AGENTS_SPRINT.md](MANAGED_AGENTS_SPRINT.md), its Status table; the
@@ -1021,8 +1049,8 @@ launching it).
    ([PHONE_RELIABILITY_SPRINT.md](PHONE_RELIABILITY_SPRINT.md), PH16–PH24;
    the user's request, December 21): the review of the iPhone app (21
    findings, the main ones reproduced; `build/PhoneReview/`), then "execute
-   this sprint" (December 22). PH17 is done; PH16 and PH18 are being built
-   together, then PH19–PH24 in order.
+   this sprint" (December 22). Stage 1 (PH16–PH18) is done; PH19 (slow
+   networks) is being built, then PH20–PH24 in order.
 2. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): ST10 is on `main`
    (November 23); ST1 (a measurement that can fail) next, ST2 and ST8

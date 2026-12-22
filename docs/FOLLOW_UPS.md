@@ -9,19 +9,19 @@ map tickets.
 
 ## Open follow-ups
 
+- From the slow Git retry's review (December 22), minors: `review.rs` writes the
+  timeout's words itself instead of using `review_retry::TIMED_OUT` (it is at
+  its size limit), so rewording them would turn the retry off unseen; tasks'
+  changes wait behind each try's listing (up to 120 s, four times at worst);
+  the log doesn't say that a failed base will be asked for again.
 - `check_claude_hooks_installed.py`'s folder-trust check (PL4) fails with the
   installed Claude Code (December 22): it no longer asks about an untrusted
   folder in the probe, so whether trusting the project's folder covers a task's
   workspace isn't shown. Look at the probe first (`agent_trust_probe.py`).
 - From MG5's review (December 22), older than it: newly shared paths cut from a
   prompt by its 400 characters count as told.
-- `hostile_python_stays_linear` (its bound is 60 s) took 61 s in a full cargo
-  test beside a build and a Linux container (December 22; 24 s alone): judge
-  it by processor time, not the clock.
-- From the review of the runtime follow-ups (December 22), minors: a runtime
-  ended by SIGTERM still admits a client while it shuts down (it then sees
-  its connection end), as only `shutdown` and the idle exit close the
-  socket's door; a task with six or more copies whose Gits can't be killed (a
+- From the review of the runtime follow-ups (December 22), minors: a task
+  with six or more copies whose Gits can't be killed (a
   dead network mount) waits 500 ms for each as it ends; a FIFO swapped in for
   a worktree's `.git` file between its check and its read can hold the hook.
 - From the review of the title and freeing fixes (December 22), minors: a
@@ -452,18 +452,21 @@ map tickets.
   with a real interactive agent: `/clear` then Stop and Resume (the
   checklist row asks).
 
-- From N8's review: the code graph's indexer has no stall watchdog, so a
-  grammar's scanner that loops inside one lex call (Kotlin's did, at a
-  file ending inside an annotation; fixed by a final newline) would stop
-  every project's bases and deltas; a progress watchdog would bound any
-  grammar. Kotlin's `private` top-level declarations are indexed and can
+- From the stuck parse's review (December 22): the runtime's own parses (File
+  highlighting, the legacy graph) aren't watched; each stuck file costs its
+  map one failed run and the wait before the next, and while the file exists
+  that project's map is analysed again at each reconcile, never "unchanged"
+  (give noted content a note of its own, not `*_time_budget`); a release that
+  fixes a grammar must raise `base::EXTRACTOR` for the file to be read again;
+  the indexer and a map's worker noting files at the same moment can lose one
+  (it costs one more stall).
+- From N8's review: Kotlin's `private` top-level declarations are indexed and can
   attract likely same-package edges.
 
-- From N10's review: the app refuses a whole activity page holding a record
-  kind it doesn't know (N10's own `outside` was caught in review), so each
-  new runtime kind must land in `ActivityObservation.validate` with it;
-  skipping unknown kinds instead would end that trap. Also: a Read of the
-  main checkout's `.git/…` counts as work outside.
+- From N10's review: a new value of an activity kind the app knows still
+  refuses the whole page (an unknown kind is left out since December 22), so
+  it must land in `ActivityObservation.validate` with it; a Read of the main
+  checkout's `.git/…` counts as work outside.
 
 - From DB1's review: since the runtime's transactions are IMMEDIATE,
   `repository_identity::register` (re-adding a legacy project with no

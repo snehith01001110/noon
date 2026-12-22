@@ -229,6 +229,9 @@ fn now() -> Duration {
 #[derive(Default)]
 struct State {
     allow: HashMap<EndpointId, String>,
+    /// The app has said whom to let in. Until it has, nobody is told they
+    /// aren't paired: a phone stops dialling when it hears that (PH18).
+    told: bool,
     pairings: HashMap<String, Pairing>,
     live: HashMap<EndpointId, Vec<(Connection, AbortHandle)>>,
 }
@@ -384,58 +387,6 @@ pub async fn run(options: Options) -> Result<()> {
         }
     });
 
-    let online = match options.relay {
-        None => false,
-        Some(_) => tokio::time::timeout(ONLINE_WAIT, endpoint.online())
-            .await
-            .is_ok(),
-    };
-    // `relay` is the one relay it keeps (`--relay`), connected or not: what a
-    // phone must dial (PH8's review: the endpoint names it only while connected).
-    let ready = |online: bool, addrs: Vec<String>| Event::Ready {
-        id: endpoint.id().to_string(),
-        relay: options.relay.as_ref().map(|u| u.to_string()),
-        addrs,
-        online,
-    };
-    let addrs = |addr: &iroh::EndpointAddr| -> Vec<String> {
-        let mut addrs: Vec<String> = addr.ip_addrs().map(|a| a.to_string()).collect();
-        addrs.sort();
-        addrs
-    };
-    let mut last = (online, addrs(&endpoint.addr()));
-    let _ = events.send(ready(last.0, last.1.clone()));
-    // `ready` again whenever the relay connection or the direct addresses change,
-    // so the app's status and the next QR code follow the network.
-    let mut watcher = endpoint.watch_addr().or(endpoint.home_relay_status());
-    let watch = {
-        let events = events.clone();
-        let (id, relay) = (
-            endpoint.id().to_string(),
-            options.relay.as_ref().map(|u| u.to_string()),
-        );
-        tokio::spawn(async move {
-            while let Ok((addr, statuses)) = watcher.updated().await {
-                let now = (
-                    statuses.iter().any(|status| status.is_connected()),
-                    addrs(&addr),
-                );
-                if now != last {
-                    last = now.clone();
-                    let event = Event::Ready {
-                        id: id.clone(),
-                        relay: relay.clone(),
-                        addrs: now.1,
-                        online: now.0,
-                    };
-                    if events.send(event).is_err() {
-                        break;
-                    }
-                }
-            }
-        })
-    };
-
     let state = Arc::new(Mutex::new(State::default()));
     let strangers = Arc::new(Semaphore::new(STRANGERS_AT_ONCE));
     let accept = {
@@ -448,6 +399,51 @@ pub async fn run(options: Options) -> Result<()> {
                         serve(conn, state, events, strangers).await;
                     }
                 });
+            }
+        })
+    };
+
+    // `ready`, once the relay answered or `ONLINE_WAIT` passed, then again
+    // whenever the relay connection or the direct addresses change, so the
+    // app's status and the next QR code follow the network. Phones are let in
+    // and the app's commands followed meanwhile (PH18).
+    let watch = {
+        let (endpoint, events) = (endpoint.clone(), events.clone());
+        // The one relay it keeps (`--relay`), connected or not: what a phone
+        // must dial (PH8's review: the endpoint names it only while connected).
+        let relay = options.relay.as_ref().map(|u| u.to_string());
+        tokio::spawn(async move {
+            let addrs = |addr: &iroh::EndpointAddr| -> Vec<String> {
+                let mut addrs: Vec<String> = addr.ip_addrs().map(|a| a.to_string()).collect();
+                addrs.sort();
+                addrs
+            };
+            let ready = |(online, addrs): (bool, Vec<String>)| Event::Ready {
+                id: endpoint.id().to_string(),
+                relay: relay.clone(),
+                addrs,
+                online,
+            };
+            let online = relay.is_some()
+                && tokio::time::timeout(ONLINE_WAIT, endpoint.online())
+                    .await
+                    .is_ok();
+            let mut last = (online, addrs(&endpoint.addr()));
+            if events.send(ready(last.clone())).is_err() {
+                return;
+            }
+            let mut watcher = endpoint.watch_addr().or(endpoint.home_relay_status());
+            while let Ok((addr, statuses)) = watcher.updated().await {
+                let now = (
+                    statuses.iter().any(|status| status.is_connected()),
+                    addrs(&addr),
+                );
+                if now != last {
+                    last = now.clone();
+                    if events.send(ready(now)).is_err() {
+                        break;
+                    }
+                }
             }
         })
     };
@@ -517,6 +513,7 @@ fn apply(command: Command, state: &Mutex<State>) -> Result<()> {
                 }
             }
             state.allow = allow;
+            state.told = true;
         }
         Command::Pairing {
             phone,
@@ -560,8 +557,17 @@ async fn serve(
     let known = state.lock().unwrap().allow.get(&peer).cloned();
     let mut stranger = None;
     if known.is_none() {
-        if !state.lock().unwrap().pairing_open() {
-            conn.close(close::NOT_PAIRED.into(), close::NOT_PAIRED_TEXT.as_bytes());
+        let (open, told) = {
+            let mut state = state.lock().unwrap();
+            (state.pairing_open(), state.told)
+        };
+        if !open {
+            let (code, words) = if told {
+                (close::NOT_PAIRED, close::NOT_PAIRED_TEXT)
+            } else {
+                (close::NOON_NOT_READY, close::NOON_NOT_READY_TEXT)
+            };
+            conn.close(code.into(), words.as_bytes());
             return;
         }
         match strangers.clone().try_acquire_owned() {

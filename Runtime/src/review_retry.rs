@@ -8,6 +8,9 @@
 use anyhow::Result;
 use std::time::Duration;
 
+/// How a Git read that ran out of its time begins its error.
+pub const TIMED_OUT: &str = "Git inspection timed out";
+
 /// How long to wait before asking again: long enough for a write in progress to
 /// finish, short against the app's 3 s poll.
 pub const RETRY_AFTER: Duration = Duration::from_millis(150);

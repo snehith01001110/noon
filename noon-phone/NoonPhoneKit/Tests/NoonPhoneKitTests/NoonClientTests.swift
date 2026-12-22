@@ -2,40 +2,7 @@ import Foundation
 @testable import NoonPhoneKit
 import XCTest
 
-/// PH9: the phone's client as the app uses it, over NoonLink: the real
-/// `noon-phone-gateway` through a relay on 127.0.0.1, into a stand-in Mac on the phone's
-/// socket (Core's `PhoneSocketServer`, linked into these tests). Run by
-/// scripts/test_phone_link.sh, which builds the gateway and starts the relays; skipped
-/// otherwise.
-@MainActor final class NoonClientTests: XCTestCase {
-    private var folder: URL!
-    private var mac: StandInMac!
-    private var gateway: TestGateway!
-    private var relays: [String] = []
-    private var root: Data!
-    private var gatewayPath = ""
-
-    override func setUp() async throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let gatewayPath = env["NOON_PHONE_GATEWAY"], let relays = env["NOON_RELAYS"],
-              let rootPath = env["NOON_RELAY_ROOT"], let root = FileManager.default.contents(atPath: rootPath) else {
-            throw XCTSkip("Run by scripts/test_phone_link.sh")
-        }
-        self.gatewayPath = gatewayPath; self.relays = relays.split(separator: ",").map(String.init); self.root = root
-        folder = URL(fileURLWithPath: "/tmp/noon-kit-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try root.write(to: folder.appendingPathComponent("relay-root.der"))
-        mac = StandInMac(path: PhoneSocketServer.path(folder: folder.path, phoneID: "kit123"))
-        try mac.start()
-        gateway = try await startGateway(relay: self.relays[0])
-    }
-
-    override func tearDown() async throws {
-        gateway?.stop()
-        mac?.stop()
-        if let folder { try? FileManager.default.removeItem(at: folder) }
-    }
-
+@MainActor final class NoonClientTests: GatewayTestCase {
     func testPairsListsTasksAndRelaysATerminal() async throws {
         let store = MemoryPairingStore()
         let client = NoonClient(store: store, relayRoot: root)
@@ -189,7 +156,7 @@ import XCTest
         try await eventually(seconds: 15) { client.status == .connected }
         gateway.send(["type": "allow", "phones": [String: String]()])
         try await eventually(seconds: 15) {
-            if case let .offline(words) = client.status { return words.contains("Noon's Settings on the Mac") }
+            if case let .needsPairing(words) = client.status { return words.contains("Noon's Settings on the Mac") }
             return false
         }
         client.setActive(false)
@@ -203,15 +170,17 @@ import XCTest
         client.pair(try openPairing())
         client.setActive(true)
         try await eventually(seconds: 15) { client.status == .connected }
+        // Removed while the app is closed, so it doesn't know.
+        client.setActive(false)
         gateway.send(["type": "allow", "phones": [String: String]()])
-        try await eventually(seconds: 15) { self.offline(client)?.contains("Noon's Settings on the Mac") == true }
         let ready = try XCTUnwrap(gateway.ready)
         client.pair(PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: ready.id, relay: ready.relay, addrs: ready.addrs,
                                      secret: NoonLink.newKey()))
+        client.setActive(true)
         XCTAssertNil(client.otherMac, "no other Mac to go back to")
         XCTAssertEqual(store.load()?.paired, true, "the code isn't kept before it's accepted")
         try await eventually(seconds: 15) { client.notice != nil }
-        XCTAssertFalse(client.notice!.contains("still paired"), client.notice!)
+        XCTAssertFalse(client.notice?.contains("still paired") ?? true, client.notice ?? "")
         // A good code from it pairs.
         client.pair(try openPairing())
         try await eventually(seconds: 15) { client.status == .connected }
@@ -360,49 +329,6 @@ import XCTest
         try await eventually(seconds: 20) { self.offline(client) == "This iPhone isn’t connected to the internet." }
         client.setActive(false)
     }
-
-    // MARK: Helpers
-
-    private func offline(_ client: NoonClient) -> String? {
-        if case let .offline(words) = client.status, !words.isEmpty { return words }
-        return nil
-    }
-
-    /// A Mac that was never there, behind a relay address nothing listens on.
-    private func pairingThroughAClosedRelay() -> PhoneLinkPairing {
-        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        var address = sockaddr_in(sin_len: UInt8(MemoryLayout<sockaddr_in>.size), sin_family: sa_family_t(AF_INET),
-                                  sin_port: 0, sin_addr: in_addr(s_addr: inet_addr("127.0.0.1")), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, length) } }
-        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) } }
-        let port = UInt16(bigEndian: address.sin_port)
-        Darwin.close(fd)
-        return PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: NoonLink.publicID(of: NoonLink.newKey())!,
-                                relay: "https://127.0.0.1:\(port)/", addrs: [], secret: NoonLink.newKey())
-    }
-
-    private func startGateway(relay: String) async throws -> TestGateway {
-        let gateway = try TestGateway(executable: gatewayPath, data: folder, relay: relay,
-                                      root: folder.appendingPathComponent("relay-root.der").path)
-        try await eventually(seconds: 20) { gateway.ready != nil }
-        return gateway
-    }
-
-    private func openPairing(addrs: [String]? = nil) throws -> PhoneLinkPairing {
-        let ready = try XCTUnwrap(gateway.ready)
-        let secret = NoonLink.newKey()
-        gateway.send(["type": "pairing", "phone": "kit123", "secret": secret.base64EncodedString(), "expires_ms": 600_000])
-        return PhoneLinkPairing(id: "kit123", mac: "Stand-in", endpoint: ready.id, relay: ready.relay,
-                                addrs: addrs ?? ready.addrs, secret: secret)
-    }
-
-    private func eventually(seconds: Double = 10, _ condition: @MainActor () -> Bool,
-                            file: StaticString = #filePath, line: UInt = #line) async throws {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while !condition() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertTrue(condition(), file: file, line: line)
-    }
 }
 
 /// No Mac needed: the store and the codes a phone reads.
@@ -489,185 +415,4 @@ import XCTest
         XCTAssertEqual(NoonLink.publicID(of: key), NoonLink.publicID(of: key))
         XCTAssertNil(NoonLink.publicID(of: Data(count: 31)))
     }
-}
-
-@MainActor final class Screen {
-    var text = ""
-    var resets = 0
-    var sizes: [String] = []
-    func add(_ event: NoonClient.TerminalEvent) {
-        switch event {
-        case .reset: resets += 1; text = ""
-        case let .output(data): text += String(decoding: data, as: UTF8.self)
-        case let .size(columns, rows, yours): sizes.append("\(columns)x\(rows) \(yours ? "yours" : "theirs")")
-        case .ended: text += "[ended]"
-        }
-    }
-}
-
-/// The real gateway, driven as Core's `PhoneGateway` does: JSON lines on its standard
-/// input, events on its standard output.
-final class TestGateway: @unchecked Sendable {
-    struct Ready { let id: String; let relay: String?; let addrs: [String] }
-    private let process = Process()
-    private let input = Pipe()
-    private let output = Pipe()
-    private let lock = NSLock()
-    private var buffer = Data()
-    private var events: [[String: Any]] = []
-
-    init(executable: String, data: URL, relay: String, root: String) throws {
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["--data", data.path, "--relay", relay, "--relay-root", root]
-        process.standardInput = input
-        process.standardOutput = output
-        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil; return }
-            self?.received(data)
-        }
-        try process.run()
-    }
-
-    private func received(_ data: Data) {
-        lock.withLock {
-            buffer.append(data)
-            while let newline = buffer.firstIndex(of: 10) {
-                let line = buffer[buffer.startIndex..<newline]
-                buffer = Data(buffer[(newline + 1)...])
-                if let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { events.append(object) }
-            }
-        }
-    }
-
-    var ready: Ready? {
-        lock.withLock {
-            events.last { $0["type"] as? String == "ready" }.map {
-                Ready(id: $0["id"] as? String ?? "", relay: $0["relay"] as? String, addrs: $0["addrs"] as? [String] ?? [])
-            }
-        }
-    }
-
-    var paired: [[String: Any]] { lock.withLock { events.filter { $0["type"] as? String == "paired" } } }
-
-    /// Whether the gateway is connected to its relay, from its last `ready` (PH13).
-    var online: Bool? {
-        lock.withLock { events.last { $0["type"] as? String == "ready" }?["online"] as? Bool }
-    }
-
-    var pid: Int32 { process.processIdentifier }
-    var isRunning: Bool { process.isRunning }
-
-    func send(_ object: [String: Any]) {
-        guard var line = try? JSONSerialization.data(withJSONObject: object) else { return }
-        line.append(10)
-        input.fileHandleForWriting.write(line)
-    }
-
-    func stop() {
-        try? input.fileHandleForWriting.close()
-        waitOrKill(process)
-    }
-}
-
-/// Answers as Noon on the Mac would, minus the runtime: one task whose terminal printed
-/// "history" and echoes what is typed.
-final class StandInMac: @unchecked Sendable {
-    private let server: PhoneSocketServer
-    private let lock = NSLock()
-    private var connections: [PhoneSocketConnection] = []
-    private var openedStore: [(id: String, cols: Int, take: Bool)] = []
-    private var closedStore: [String] = []
-    private var resizedStore: [String] = []
-    var resized: [String] { lock.withLock { resizedStore } }
-    private var relaysHeardStore: [String] = []
-    var opened: [(id: String, cols: Int, take: Bool)] { lock.withLock { openedStore } }
-    var closed: [String] { lock.withLock { closedStore } }
-    var relaysHeard: [String] { lock.withLock { relaysHeardStore } }
-    private var pushesStore: [PhonePushRegistration] = []
-    /// PN1: what each `push` asked for.
-    var pushes: [PhonePushRegistration] { lock.withLock { pushesStore } }
-    private var answersPushStore = true
-    /// False: a Noon from before notifications.
-    var answersPush: Bool {
-        get { lock.withLock { answersPushStore } }
-        set { lock.withLock { answersPushStore = newValue } }
-    }
-    private var hellosStore = 0
-    /// How many connections said hello: one per connection the phone made.
-    var hellos: Int { lock.withLock { hellosStore } }
-
-    init(path: String) { server = PhoneSocketServer(path: path) }
-
-    func start() throws {
-        server.onConnect = { [weak self] connection in
-            guard let self else { return }
-            self.lock.withLock { self.connections.append(connection) }
-            connection.onLine = { [weak self] line in self?.receive(line, on: connection) }
-            connection.start()
-        }
-        try server.start()
-    }
-
-    func stop() { server.stop(); dropAll() }
-
-    func dropAll() {
-        let all = lock.withLock { () -> [PhoneSocketConnection] in defer { connections = [] }; return connections }
-        for connection in all { connection.close() }
-    }
-
-    func tellRelay(_ url: String) {
-        let all = lock.withLock { connections }
-        for connection in all { connection.send(PhoneMessage.relay(url: url).encoded()) }
-    }
-
-    func tellSize(_ id: String, _ columns: Int, _ rows: Int, yours: Bool) {
-        let all = lock.withLock { connections }
-        for connection in all { connection.send(PhoneMessage.size(id: id, cols: columns, rows: rows, yours: yours).encoded()) }
-    }
-
-    func bye(_ reason: PhoneByeReason) {
-        let all = lock.withLock { connections }
-        for connection in all { connection.send(PhoneMessage.bye(reason: reason).encoded()) }
-    }
-
-    func back() {
-        let all = lock.withLock { connections }
-        for connection in all { connection.send(PhoneMessage.back.encoded()) }
-    }
-
-    private func receive(_ line: Data, on connection: PhoneSocketConnection) {
-        guard let message = PhoneMessage.decode(line) else { return }
-        switch message {
-        case .hello:
-            lock.withLock { hellosStore += 1 }
-            connection.send(PhoneMessage.welcome(version: PhoneProtocol.version, mac: "Stand-in").encoded())
-            connection.send(PhoneMessage.tasks([PhoneTask(id: "t1", title: "Task one", project: "p", computer: "This Mac",
-                                                          agent: "Claude Code", status: "Needs input", waiting: true,
-                                                          working: false, running: true)]).encoded())
-        case let .open(id, cols, _, take):
-            lock.withLock { openedStore.append((id, cols, take)) }
-            connection.send(PhoneMessage.output(id: id, data: Data("history".utf8)).encoded())
-        case let .input(id, data):
-            connection.send(PhoneMessage.output(id: id, data: data).encoded())
-        case let .resize(_, cols, rows):
-            lock.withLock { resizedStore.append("\(cols)x\(rows)") }
-        case let .close(id):
-            lock.withLock { closedStore.append(id) }
-        case let .push(wanted):
-            let answers = lock.withLock { () -> Bool in pushesStore.append(wanted); return answersPushStore }
-            if answers { connection.send(PhoneMessage.pushHeard.encoded()) }
-        case let .relayHeard(url):
-            lock.withLock { relaysHeardStore.append(url) }
-        default: break
-        }
-    }
-}
-
-/// Waits for a test's child to exit, at most 10 s, then kills it: a wedged child never
-/// hangs the tier.
-func waitOrKill(_ process: Process) {
-    let deadline = Date().addingTimeInterval(10)
-    while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-    if process.isRunning { kill(process.processIdentifier, SIGKILL); process.waitUntilExit() }
 }

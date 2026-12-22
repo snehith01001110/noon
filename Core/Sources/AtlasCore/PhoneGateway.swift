@@ -45,7 +45,8 @@ public final class PhoneGateway: @unchecked Sendable {
     private var failures = 0
     private var startedAt = Date.distantPast
     private var restart: DispatchWorkItem?
-    private var allowed: [String: String] = [:]
+    /// Nil until the app has said: the gateway then turns nobody away for good (PH18).
+    private var allowed: [String: String]?
     /// Open pairings. A pairing is forgotten when it's used (`paired`), cancelled
     /// or expired, so a restarted gateway is never told a spent secret again.
     private var pairings: [String: (secret: Data, expires: UInt64)] = [:]
@@ -242,7 +243,7 @@ public final class PhoneGateway: @unchecked Sendable {
         self.process = process
         input = stdin.fileHandleForWriting
         // A restarted gateway knows nothing: tell it again.
-        if !allowed.isEmpty { send(["type": "allow", "phones": allowed]) }
+        if let allowed { send(["type": "allow", "phones": allowed]) }
         for phone in pairings.keys { sendPairing(phone) }
     }
 
@@ -320,7 +321,7 @@ public final class PhoneGateway: @unchecked Sendable {
             // the phone is let in by a restarted one until the app sets the list.
             if case .paired(let phone, let endpoint) = event {
                 pairings[phone] = nil
-                allowed[endpoint] = phone
+                allowed = (allowed ?? [:]).merging([endpoint: phone]) { $1 }
             }
             onEvent(event)
         }

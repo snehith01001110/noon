@@ -254,6 +254,10 @@ pub fn run() -> Result<()> {
     {
         bail!("analysis input has an invalid project or directory");
     }
+    // `<data>/architecture-v1/<project>/cache` (`jobs::project_directory`).
+    if let Some(data) = input.cache_dir.ancestors().nth(3) {
+        crate::codegraph::index_main::watch_parses(data, "map", |_| {})?;
+    }
     input.repository_identity.validate_until(deadline)?;
     let output = files::private_directory(&input.output_dir)?;
     files::sweep_temporaries(&output)?;
@@ -4193,7 +4197,9 @@ both-b = ["dep:gated"]
         for i in 0..512 {
             environment.push_str(&format!("      F{i}: x\n"));
         }
-        let started = Instant::now();
+        // Processor time: the machine may be busy with other tests.
+        let spent = || crate::codegraph::index_main::clock(libc::CLOCK_THREAD_CPUTIME_ID);
+        let started = spent();
         let p = full_tier(&[
             (
                 "pyproject.toml",
@@ -4210,7 +4216,7 @@ both-b = ["dep:gated"]
             ),
             ("compose.yml", environment.as_bytes()),
         ]);
-        let elapsed = started.elapsed();
+        let elapsed = spent() - started;
         assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
         let binds = p
             .relations

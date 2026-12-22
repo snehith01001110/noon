@@ -1663,6 +1663,14 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   that has run for hours before you open it.
 - [ ] Hiding the keyboard: tap the terminal, then the keyboard key at the right of
   the bar: the keyboard goes and the terminal takes the room. A tap brings it back.
+- [ ] The terminal tells the truth (PH18): with a task open on the phone, turn on
+  Airplane Mode: within half a minute a bar says why it isn't live, the screen
+  dims, and a key only buzzes. Type a letter just before turning it on: a second
+  bar says the typing may not have arrived. Turn it off: live again by itself,
+  nothing typed twice. Stop the task on the Mac, then Resume it: the phone's
+  screen is live again without going back.
+- [ ] Remove the phone in Settings while a task is open on it: the bar says it was
+  removed, the list offers Pair Again, and it opens the pairing screen (PH18).
 - [ ] One task open on both (PH15): opening it on the phone, the Mac shows the
   phone's screen whole under "Sized for <phone>", nothing cut off. Type on the
   Mac: it fills its pane again, and the phone shows the Mac's screen whole,

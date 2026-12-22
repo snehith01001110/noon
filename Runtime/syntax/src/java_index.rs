@@ -29,7 +29,7 @@ use std::{
     ops::ControlFlow,
     time::{Duration, Instant},
 };
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, Parser};
 
 /// File pairs one extraction keeps (as Go's, LM3c review).
 pub const PAIR_BUDGET: usize = 250_000;
@@ -162,11 +162,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> P
             ControlFlow::Continue(())
         }
     };
-    let Some(tree) = parser.parse_with_options(
-        &mut |offset, _| &source[offset..],
-        None,
-        Some(ParseOptions::new().progress_callback(&mut progress)),
-    ) else {
+    let Some(tree) = crate::stall::parse(&mut parser, source, &mut progress) else {
         p.cacheable = false;
         p.diagnostic(&code("time_budget"));
         return p;
