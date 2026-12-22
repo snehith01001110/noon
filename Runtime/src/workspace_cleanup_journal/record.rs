@@ -45,9 +45,43 @@ pub(super) fn withdraw(
     Ok(())
 }
 
+/// NL1: a freed workspace, its task's record kept (`workspace_discard`): this
+/// is written once its folder, registration, ISO entry and branch are gone.
+/// Records of earlier versions stay readable below.
+const FREED: &str = "workspace_freed:";
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FreedRecord {
+    version: u32,
+    /// What was kept and why, when anything was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+}
+
+/// Records that the workspace is freed; an earlier version's cleanup record
+/// and the days' count go with it.
+pub fn record_freed(tx: &Transaction, session_id: &str, note: Option<String>) -> Result<()> {
+    let record = serde_json::to_string(&FreedRecord { version: 1, note })?;
+    tx.execute(
+        "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![format!("{FREED}{session_id}"), record],
+    )?;
+    tx.execute(
+        "DELETE FROM metadata WHERE key IN (?1,?2)",
+        params![
+            format!("workspace_cleanup:{session_id}"),
+            format!("auto_free_merged:{session_id}")
+        ],
+    )?;
+    Ok(())
+}
+
 /// Whether a full-trace cleanup removed this task's workspace and its Git
 /// bookkeeping (CL5): only then may its record be deleted for good.
 pub fn fully_removed(conn: &Connection, session_id: &str) -> Result<bool> {
+    if text(conn, &format!("{FREED}{session_id}"))?.is_some() {
+        return Ok(true);
+    }
     let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
         return Ok(false);
     };
@@ -63,11 +97,28 @@ pub fn fully_removed(conn: &Connection, session_id: &str) -> Result<bool> {
         ))
 }
 
+/// What a freed task's workspace says of itself.
+pub fn freed_message(note: Option<&str>) -> String {
+    match note {
+        None => {
+            "Workspace removed, with its branch and Git registration. Task history is kept.".into()
+        }
+        Some(note) => format!("Workspace removed. {note} Task history is kept."),
+    }
+}
+
 /// Historical status only; neither missing paths nor a stored phase authorize
 /// deletion or automatic recovery. Corrupt/new records are never overwritten.
 pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> {
     use serde_json::json;
     uuid::Uuid::parse_str(session_id)?;
+    if let Some(raw) = text(conn, &format!("{FREED}{session_id}"))? {
+        let freed: FreedRecord = serde_json::from_str(&raw).context("Cleanup record unreadable")?;
+        return Ok(
+            json!({"version":1,"session_id":session_id,"kind":"removed","message":freed_message(freed.note.as_deref()),
+            "cleanup_authorized":false,"finishable":false}),
+        );
+    }
     let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
         return Ok(json!({"kind":"not_requested"}));
     };

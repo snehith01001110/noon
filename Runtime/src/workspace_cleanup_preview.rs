@@ -482,26 +482,18 @@ pub(crate) fn for_cleanup(
     )
 }
 
-/// The branch a cleanup checks against when none was named.
-fn default_target(
-    conn: &Connection,
+/// The branch a cleanup checks against when none was named: where Noon merged
+/// the task, while that is still a branch, else the one checked out, else main.
+pub(crate) fn target(
     root: &GitReader,
-    session_id: &str,
+    merged_into: Option<&str>,
 ) -> Result<(String, &'static str)> {
-    let merged: Option<String> = conn
-        .query_row(
-            "SELECT target_ref FROM integrations WHERE session_id=?1 AND state='completed' \
-             ORDER BY updated_at DESC, request_id LIMIT 1",
-            [session_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(target) = merged {
+    if let Some(target) = merged_into {
         if target.starts_with("refs/heads/")
-            && integration::target_ref(&target)? == target
-            && integration::commit(root, &target)?.is_some()
+            && integration::target_ref(target)? == target
+            && integration::commit(root, target)?.is_some()
         {
-            return Ok((target, "merged_into"));
+            return Ok((target.to_owned(), "merged_into"));
         }
     }
     let (detached, head, truncated) =
@@ -524,6 +516,17 @@ fn default_target(
         "target_invalid",
         "No local branch to check this workspace against; name one",
     ))
+}
+/// The branch Noon last merged this task into.
+pub(crate) fn merged_into(conn: &Connection, session_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT target_ref FROM integrations WHERE session_id=?1 AND state='completed' \
+             ORDER BY updated_at DESC, request_id LIMIT 1",
+            [session_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 #[allow(clippy::too_many_arguments)] // Original inputs plus internal manifest/journal proof.
@@ -648,7 +651,7 @@ fn preview_inner(
         let target = match requested_target {
             Some(target) => target,
             None => {
-                let (target, source) = default_target(&conn, &root, &current.id)?;
+                let (target, source) = target(&root, merged_into(&conn, &current.id)?.as_deref())?;
                 report["target_ref"] = json!(target);
                 report["target_source"] = json!(source);
                 target

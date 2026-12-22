@@ -59,7 +59,7 @@ pub struct Request {
     pub expected_target: String,
 }
 impl Request {
-    fn validate(&self, expected: &Session) -> Result<()> {
+    pub(crate) fn validate(&self, expected: &Session) -> Result<()> {
         uuid::Uuid::parse_str(&self.request_id)?;
         uuid::Uuid::parse_str(&self.session_id)?;
         for oid in [
@@ -2076,6 +2076,6 @@ fn transition(
 }
 
 mod record;
-pub use record::{fully_removed, status, Consent};
+pub use record::{freed_message, fully_removed, record_freed, status, Consent};
 #[cfg(test)]
 mod tests;

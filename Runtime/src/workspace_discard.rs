@@ -4,6 +4,11 @@
 //! What goes: the workspace folder, its Git registration, its ISO entry, its
 //! branch with the branch's settings, and (the caller's part) the task's record.
 //!
+//! NL1: a finished task's merged workspace is freed the same way, its record
+//! kept: nothing was confirmed, so it goes only while it holds nothing
+//! (`Consent::Merged`), which is judged once, under the project's lock. What the
+//! repository does meanwhile (a commit, a fetch, a `git status`) stops nothing.
+//!
 //! What it never does: act on a folder that isn't `<data>/workspaces/<task>`,
 //! follow a link, cross a mount, delete another repository's worktree kept in
 //! an ignored folder, or delete work the user wasn't told about: the state they
@@ -30,6 +35,7 @@ use std::{
     fs,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -49,6 +55,8 @@ pub struct Loss {
     pub untracked: Option<u64>,
     /// The branch's commit, when it has one.
     tip: Option<String>,
+    /// The checkout's own commit.
+    pub head: Option<String>,
     /// The branch couldn't be read: whether it is there isn't known.
     unread: bool,
     /// `<branch commit>:<commits>:<digest of HEAD and which files>`, "?" for
@@ -284,6 +292,7 @@ pub fn look(
         state,
         unread,
         tip,
+        head,
     })
 }
 
@@ -305,34 +314,115 @@ fn confirmed(expected: &str, loss: &Loss) -> bool {
             || part(expected, 2) == part(&loss.state, 2) && !part(expected, 2).is_empty())
 }
 
-/// Everything that can refuse, before anything changes. `expected` is the state
-/// the user confirmed; None (the sweep) deletes only what has no folder left and
-/// loses nothing: a folder goes through Workspace Cleanup's proof.
-fn admit(
+/// What allows a workspace to go.
+#[derive(Clone, Debug)]
+pub enum Consent {
+    /// The user was told what it holds (`Loss::state`) and confirmed.
+    Told(String),
+    /// A task the user removed: only while it holds nothing.
+    Nothing,
+    /// NL1: a finished task's workspace: only while its work is in this branch.
+    Merged(String),
+}
+
+/// How a finished workspace stands (NL1): the one test for "it holds nothing".
+pub struct Standing {
+    pub loss: Loss,
+    /// The branch it was checked against.
+    pub target: String,
+    /// Why it stays, in a sentence's end ("it has 2 uncommitted files").
+    pub kept: Option<String>,
+}
+
+/// Read-only: whether this workspace's work is all in `target`, a local branch
+/// (None: the branch the project has checked out, else its main or master).
+/// `merged_into` is where Noon last merged it.
+pub fn standing(
     session: &Session,
-    repository: Option<&Repository>,
+    repository: &Repository,
     data: &Path,
-    expected: Option<&str>,
+    merged_into: Option<&str>,
     deadline: Instant,
-) -> Result<Loss> {
+) -> Result<Standing> {
+    repository.validate_directories()?;
+    let root = GitReader::original_objects_until(repository.root(), deadline)?;
+    let (target, _) = crate::workspace_cleanup_preview::target(&root, merged_into)?;
+    let loss = look(session, Some(repository), data, deadline)?;
+    let kept = unmerged(&root, &loss, &target)?;
+    Ok(Standing { loss, target, kept })
+}
+
+/// Why this work isn't all in `target`; None when it is.
+fn unmerged(root: &GitReader, loss: &Loss, target: &str) -> Result<Option<String>> {
+    let (Some(changed), Some(untracked), Some(_)) = (loss.changed, loss.untracked, loss.commits)
+    else {
+        return Ok(Some(
+            "Noon couldn't read everything Git knows about it".into(),
+        ));
+    };
+    if changed + untracked > 0 {
+        let files = changed + untracked;
+        return Ok(Some(format!(
+            "it has {files} uncommitted file{}",
+            if files == 1 { "" } else { "s" }
+        )));
+    }
+    for tip in [&loss.tip, &loss.head].into_iter().flatten() {
+        let (outside, _, _) =
+            root.status_bytes(&["merge-base", "--is-ancestor", tip, target], 4096)?;
+        if outside {
+            return Ok(Some(format!(
+                "it has commits not merged into {}",
+                target.trim_start_matches("refs/heads/")
+            )));
+        }
+    }
+    Ok(None)
+}
+
+/// The workspace's size on disk, for the user; None when it can't be measured.
+pub fn size(session: &Session) -> Option<u64> {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let path = Path::new(&session.workspace);
+    let usage = files::measure(path, Path::new(""), deadline, false).ok()?;
+    Some(usage.bytes)
+}
+
+/// Everything that can refuse, before anything changes.
+fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
+    let session = &target.session;
     let path = own_path(session, data)?;
-    let loss = look(session, repository, data, deadline)?;
-    match expected {
-        None if !loss.folder && loss.nothing() => {}
-        Some(expected) if loss.nothing() || confirmed(expected, &loss) => {}
-        Some(_) => bail!("This task's work changed since you were asked; nothing was deleted. Remove it again to see what it holds now."),
-        None => bail!("{KEPT}"),
+    let loss = look(session, target.repository.as_ref(), data, deadline)?;
+    match &target.consent {
+        Consent::Told(expected) if loss.nothing() || confirmed(expected, &loss) => {}
+        Consent::Told(_) => bail!("This task's work changed since you were asked; nothing was deleted. Remove it again to see what it holds now."),
+        Consent::Nothing if loss.nothing() => {}
+        Consent::Nothing => bail!("{KEPT}"),
+        // Its folder went before an interruption: only the bookkeeping is left,
+        // and a branch that holds work now is kept (`one`).
+        Consent::Merged(_) if !loss.folder => {}
+        Consent::Merged(into) => {
+            let repository = present(target.repository.as_ref())
+                .context("The project's folder couldn't be found")?;
+            let root = GitReader::original_objects_until(repository.root(), deadline)?;
+            if let Some(why) = unmerged(&root, &loss, into)? {
+                bail!("Kept: {why}");
+            }
+        }
     }
     if loss.folder {
         files::holds_no_outside_worktree(&path, deadline)?;
+    }
+    if loss.folder && target.unused {
         let using = crate::workspace_holders::using(&path, 4)
             .context("Noon couldn't tell which programs use this workspace; nothing was deleted")?;
         if !using.is_empty() {
             let names: Vec<String> = using.iter().map(|(p, n)| format!("{n} ({p})")).collect();
-            bail!(
-                "This task's workspace is in use by {}. Quit it, then remove the task again. Nothing was deleted.",
-                names.join(", ")
-            );
+            let names = names.join(", ");
+            if matches!(target.consent, Consent::Merged(_)) {
+                bail!("Kept: it is in use by {names}");
+            }
+            bail!("This task's workspace is in use by {names}. Quit it, then remove the task again. Nothing was deleted.");
         }
     }
     Ok(loss)
@@ -344,11 +434,18 @@ pub const KEPT: &str = "It holds work that isn't merged; delete it in Workspace 
 pub struct Target {
     pub session: Session,
     pub repository: Option<Repository>,
-    pub expected: Option<String>,
+    pub consent: Consent,
+    /// Refuse while a program uses it. Not for a Free whose user confirmed that
+    /// their editors and terminals are closed.
+    pub unused: bool,
+    /// Asked last, right before the folder goes: `false` keeps it.
+    pub wanted: Option<Wanted>,
     /// Its project was removed from Noon: Noon's own files in the
     /// repository's `.git` go once no workspace is registered there.
     pub retiring: bool,
 }
+
+pub type Wanted = Arc<dyn Fn() -> bool + Send + Sync>;
 
 pub struct Failure {
     pub error: anyhow::Error,
@@ -365,13 +462,7 @@ pub fn discard(targets: &[Target], data: &Path) -> std::result::Result<Vec<Strin
     let result = (|| -> Result<()> {
         // Refused as a whole before the first one changes.
         for target in targets {
-            admit(
-                &target.session,
-                target.repository.as_ref(),
-                data,
-                target.expected.as_deref(),
-                Instant::now() + Duration::from_secs(120),
-            )?;
+            admit(target, data, Instant::now() + Duration::from_secs(120))?;
         }
         for target in targets {
             notes.extend(one(target, data, &mut begun)?);
@@ -388,8 +479,10 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     let Target {
         session,
         repository,
-        expected,
+        consent,
         retiring,
+        wanted,
+        ..
     } = target;
     let path = own_path(session, data)?;
     let repository = present(repository.as_ref());
@@ -399,7 +492,10 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         .map(|r| r.locked_within(Duration::from_secs(60)))
         .transpose()?;
     let deadline = Instant::now() + Duration::from_secs(120);
-    let loss = admit(session, repository, data, expected.as_deref(), deadline)?;
+    let loss = admit(target, data, deadline)?;
+    if loss.folder && wanted.as_ref().is_some_and(|wanted| !wanted()) {
+        bail!("Kept: its freeing was called off");
+    }
     if loss.folder {
         let trash = trash(data);
         fs::create_dir_all(&trash)?;
@@ -440,6 +536,8 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     }
     let kept = if loss.unread {
         Some("Noon couldn't read it".to_owned())
+    } else if matches!(consent, Consent::Merged(_)) && loss.commits != Some(0) {
+        Some("it has commits that are nowhere else".to_owned())
     } else {
         forget_branch(repository, &session.branch, loss.tip.as_deref(), deadline)?
     };

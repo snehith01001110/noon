@@ -1,9 +1,9 @@
 //! PL13: the scheduler for freeing merged workspaces (`crate::auto_free` has the
 //! rules). One finished workspace looked at a minute, never in the runtime's first
 //! minute, never while anything starts, merges, cleans, writes or operates on a
-//! repository; the look is Workspace Cleanup's own preview (read only). With the
-//! user's setting on and every rule met, the workspace goes through the cleanup's own
-//! commit, which proves everything again and applies rule 3 to its fresh proof.
+//! repository. The look only reads (`workspace_discard::standing`). With the user's
+//! setting on and every rule met, the workspace goes as a removed task's does
+//! (`free_by_itself`), judged again under the project's lock.
 
 use super::*;
 use crate::auto_free::{self, Freed, Seen, When};
@@ -26,9 +26,9 @@ pub(super) struct AutoFree {
     unsaved: HashSet<String>,
     /// The app has said which since this runtime started: nothing is freed before.
     unsaved_reported: bool,
-    /// The workspace being looked at or freed, and the reconciliation key a freeing
-    /// holds (a look alone holds none, so merges and repository operations go on).
-    running: Option<(String, Option<u64>)>,
+    /// The workspace being looked at or freed. A look holds nothing, so merges and
+    /// repository operations go on; a freeing holds the workspace as a removal does.
+    running: Option<String>,
     /// The last look freed or removed something: the next one follows soon.
     progress: bool,
     /// The running freeing is no longer wanted (the user chose, or opened a file of it):
@@ -66,7 +66,9 @@ struct Mark {
 pub(super) struct Looked {
     session: Session,
     seen: Seen,
-    freed: Option<Freed>,
+    /// It may go now: the branch its work is in (None: a removed task's, which only
+    /// has to hold nothing).
+    free: Option<Option<String>>,
     error: Option<String>,
 }
 
@@ -196,7 +198,7 @@ impl Server {
                     .filter_map(|s| s.as_str().map(str::to_owned))
                     .collect();
                 self.auto_free.unsaved_reported = true;
-                if let Some((id, _)) = &self.auto_free.running {
+                if let Some(id) = &self.auto_free.running {
                     if self.auto_free.unsaved.contains(id) {
                         self.call_off();
                     }
@@ -329,6 +331,7 @@ impl Server {
             }
             if s.base_commit.is_none()
                 || !Path::new(&s.workspace).is_dir()
+                || self.discard_pending(&s.id)?
                 || !crate::workspace_cleanup_journal::status(&self.db.0, &s.id)
                     .is_ok_and(|c| c["kind"] == "not_requested")
             {
@@ -394,32 +397,22 @@ impl Server {
             }
             return Ok(());
         };
-        let Ok(files) = self.reconciliation_database.clone() else {
-            return Ok(());
-        };
         let repository = crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
-        // Only a freeing holds the workspace (as the user's own cleanup does).
-        let key = free.then(|| {
-            let key = u64::MAX - self.next_inspection;
-            self.reconciling.insert(key, session.id.clone());
-            key
-        });
-        self.auto_free.running = Some((session.id.clone(), key));
-        let called_off = Arc::new(AtomicBool::new(false));
-        self.auto_free.called_off = called_off.clone();
+        let merged_into = crate::workspace_cleanup_preview::merged_into(&self.db.0, &session.id)?;
+        self.auto_free.running = Some(session.id.clone());
+        self.auto_free.called_off = Default::default();
         let data = self.dir.clone();
         let tx = self.tx.clone();
         std::thread::Builder::new()
             .name("atlas-auto-free".into())
             .spawn(move || {
                 let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let free = free.then_some(&*called_off);
-                    look(session.clone(), repository, &data, files, mark, free)
+                    look(session.clone(), repository, &data, merged_into, mark, free)
                 }))
                 .unwrap_or_else(|_| Looked {
                     session,
                     seen: Seen::default(),
-                    freed: None,
+                    free: None,
                     error: Some("The look ended unexpectedly".into()),
                 });
                 let _ = tx.send(Message::AutoFree(Box::new(looked)));
@@ -427,11 +420,9 @@ impl Server {
         Ok(())
     }
 
-    /// A look's result: remembered for the totals; a freed workspace listed.
+    /// A look's result: remembered for the totals, and the workspace freed if it may go.
     pub(super) fn auto_free_done(&mut self, looked: Looked) -> Result<()> {
-        if let Some((_, Some(key))) = self.auto_free.running.take() {
-            self.reconciling.remove(&key);
-        }
+        self.auto_free.running = None;
         let id = looked.session.id.clone();
         if let Some(error) = &looked.error {
             diag!("automatic freeing of {id}: {error}");
@@ -450,206 +441,144 @@ impl Server {
                 &format!("{since} {head}"),
             )?;
         }
-        if let Some(freed) = looked.freed {
-            let now = auto_free::now();
-            let mut list: Vec<Freed> = self
-                .freed_list()?
-                .into_iter()
-                .filter(|f| now - f.at < auto_free::FREED_DAYS * auto_free::DAY_MS)
-                .collect();
-            list.push(freed);
-            set_metadata(&self.db, "auto_freed", &serde_json::to_string(&list)?)?;
-            self.auto_free.seen.remove(&id);
-            self.auto_free.progress = true;
-            // The user removed this task: its record goes with its workspace. With
-            // a copy still kept it stays, and the sweep above takes both later.
-            if looked.session.archived {
-                if let Err(error) = self.delete_task(&id) {
-                    diag!("removed task {id}: its record stays for now: {error:#}");
-                }
-            }
-        } else {
-            self.auto_free.seen.insert(id, looked.seen);
+        let bytes = looked.seen.bytes;
+        self.auto_free.seen.insert(id.clone(), looked.seen);
+        let Some(target) = looked.free else {
+            return Ok(());
+        };
+        // Chosen or opened during the look: wanted again, it goes at a later one.
+        if self.auto_free.called_off.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let called_off = self.auto_free.called_off.clone();
+        #[cfg(debug_assertions)]
+        let (held, data) = (id.clone(), self.dir.clone());
+        let wanted = Arc::new(move || {
+            #[cfg(debug_assertions)]
+            hold_for_test("ATLAS_TEST_AUTO_FREE_HOLD_LAST", &held, &data);
+            !called_off.load(Ordering::SeqCst)
+        });
+        let free = discard::Free {
+            target,
+            bytes,
+            by_itself: true,
+        };
+        match self.free_by_itself(&id, free, wanted) {
+            Ok(()) => self.auto_free.running = Some(id),
+            // Something else uses it at this moment; looked at again soon.
+            Err(error) => self.auto_free_refused(&id, Some(format!("{error:#}"))),
         }
         Ok(())
     }
+
+    /// A freeing this started ended; `refused` says why it didn't happen.
+    pub(super) fn auto_free_ended(&mut self, id: &str, refused: Option<String>) {
+        self.auto_free.running = None;
+        self.auto_free_refused(id, refused);
+    }
+    fn auto_free_refused(&mut self, id: &str, refused: Option<String>) {
+        let Some(why) = refused else {
+            self.auto_free.seen.remove(id);
+            self.auto_free.progress = true;
+            return;
+        };
+        // Called off, it may still go when it's wanted again.
+        let called_off = self.auto_free.called_off.load(Ordering::SeqCst);
+        if let Some(seen) = self.auto_free.seen.get_mut(id) {
+            seen.can_free = called_off;
+            seen.kept = (!called_off).then(|| why.trim_start_matches("Kept: ").to_owned());
+        }
+    }
+
+    /// Listed under "Freed automatically".
+    pub(super) fn auto_freed(&self, session: &Session, bytes: Option<u64>) -> Result<()> {
+        let now = auto_free::now();
+        let mut list: Vec<Freed> = self
+            .freed_list()?
+            .into_iter()
+            .filter(|f| now - f.at < auto_free::FREED_DAYS * auto_free::DAY_MS)
+            .collect();
+        list.push(Freed {
+            session_id: session.id.clone(),
+            title: session
+                .title
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect(),
+            project_id: session.project_id.clone(),
+            bytes,
+            at: now,
+        });
+        set_metadata(&self.db, "auto_freed", &serde_json::to_string(&list)?)
+    }
 }
 
-/// The worker: Workspace Cleanup's preview; with `free` (set when it is called off), its
-/// commit with rule 3 on the commit's own fresh proof.
+/// The worker: how the workspace stands, and with `free` whether it may go now.
 fn look(
     session: Session,
     repository: crate::repository_identity::Repository,
     data: &Path,
-    files: crate::workspace_reconciliation::DatabaseFiles,
+    merged_into: Option<String>,
     mark: Mark,
-    free: Option<&AtomicBool>,
+    free: bool,
 ) -> Looked {
-    let Mark {
-        seen_since,
-        seen_head,
-        without_commits,
-    } = mark;
-    let workspace = PathBuf::from(&session.workspace);
     let mut seen = Seen {
         at: auto_free::now(),
-        merged_since: seen_since,
+        merged_since: mark.seen_since,
         ..Default::default()
     };
-    let preview = match crate::workspace_cleanup_preview::preview(
-        session.clone(),
-        repository.clone(),
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let standing = crate::workspace_discard::standing(
+        &session,
+        &repository,
         data,
-        files.clone(),
-        None,
-    ) {
-        Ok(preview) => preview,
+        merged_into.as_deref(),
+        deadline,
+    );
+    seen.bytes = crate::workspace_discard::size(&session);
+    let standing = match standing {
+        Ok(standing) => standing,
         Err(error) => {
+            seen.kept = Some(format!("{error:#}"));
             return Looked {
                 session,
                 seen,
-                freed: None,
-                error: Some(error.to_string()),
-            }
-        }
-    };
-    seen.bytes = preview["workspace_bytes"].as_u64();
-    if preview["eligible"] != true {
-        seen.kept = preview["message"].as_str().map(str::to_owned);
-        return Looked {
-            session,
-            seen,
-            freed: None,
-            error: None,
-        };
-    }
-    seen.eligible = true;
-    let head = preview["workspace_head"].as_str().map(str::to_owned);
-    if head.is_none() || head != seen_head {
-        seen.merged_since = Some(auto_free::now());
-    }
-    seen.head = head;
-    // A task that committed nothing isn't merged work (a conversation, a task stopped
-    // to come back to), unless Noon merged it: kept, for the user to free.
-    if !without_commits && preview["workspace_head"] == preview["base_commit"] {
-        seen.kept =
-            Some("its task made no commits; remove the task when you're done with it".into());
-        return Looked {
-            session,
-            seen,
-            freed: None,
-            error: None,
-        };
-    }
-    seen.can_free = true;
-    let Some(called_off) = free else {
-        return Looked {
-            session,
-            seen,
-            freed: None,
-            error: None,
-        };
-    };
-    #[cfg(debug_assertions)]
-    hold_for_test("ATLAS_TEST_AUTO_FREE_HOLD", &session.id, data);
-    let text = |key: &str| preview[key].as_str().unwrap_or_default().to_owned();
-    let request = crate::workspace_cleanup_journal::Request {
-        version: 2,
-        request_id: uuid::Uuid::new_v4().to_string(),
-        confirmed: true,
-        session_id: session.id.clone(),
-        workspace: session.workspace.clone(),
-        branch: session.branch.clone(),
-        base_commit: text("base_commit"),
-        expected_head: text("workspace_head"),
-        target_ref: text("target_ref"),
-        expected_target: text("target_commit"),
-    };
-    // Nothing uses the workspace at that moment: no process works in it or holds a
-    // file of it open (a terminal, a dev server, an editor). The user's own cleanup
-    // asks them to close those.
-    let admit = |_: &Value| {
-        if called_off.load(Ordering::SeqCst) {
-            return Some("its freeing was called off".into());
-        }
-        let using = match crate::workspace_holders::using(&workspace, 4) {
-            Ok(using) => using,
-            Err(error) => {
-                return Some(format!("which programs use it is unknown: {error:#}"));
-            }
-        };
-        (!using.is_empty()).then(|| {
-            let names: Vec<String> = using
-                .iter()
-                .map(|(pid, name)| format!("{name} ({pid})"))
-                .collect();
-            format!("it is in use by {}", names.join(", "))
-        })
-    };
-    match crate::workspace_cleanup_journal::commit_with(
-        session.clone(),
-        repository,
-        data,
-        files,
-        request,
-        true,
-        &crate::workspace_cleanup_journal::Consent {
-            admit: &admit,
-            wanted: &|| {
-                #[cfg(debug_assertions)]
-                hold_for_test("ATLAS_TEST_AUTO_FREE_HOLD_LAST", &session.id, data);
-                !called_off.load(Ordering::SeqCst)
-            },
-        },
-    ) {
-        Ok(result) if matches!(result["kind"].as_str(), Some("removed" | "completed")) => {
-            let freed = Freed {
-                session_id: session.id.clone(),
-                title: session
-                    .title
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(120)
-                    .collect(),
-                project_id: session.project_id.clone(),
-                bytes: seen.bytes,
-                at: auto_free::now(),
+                free: None,
+                error: Some(format!("{error:#}")),
             };
-            Looked {
-                session,
-                seen,
-                freed: Some(freed),
-                error: None,
-            }
         }
-        Ok(result) => {
-            seen.can_free = false;
-            seen.kept = Some(
-                result["message"]
-                    .as_str()
-                    .unwrap_or("Its freeing needs attention in Workspace Cleanup")
-                    .to_owned(),
-            );
-            Looked {
-                session,
-                seen,
-                freed: None,
-                error: None,
-            }
+    };
+    // What the user removed goes once it holds nothing, wherever its commits are.
+    let removed = session.archived && standing.loss.nothing();
+    seen.kept = standing.kept.filter(|_| !removed);
+    if seen.kept.is_none() {
+        seen.eligible = true;
+        let head = standing.loss.head.clone();
+        if head.is_none() || head != mark.seen_head {
+            seen.merged_since = Some(auto_free::now());
         }
-        Err(error) => {
-            // Called off, it may still go when it's wanted again.
-            seen.can_free = called_off.load(Ordering::SeqCst);
-            seen.kept = (!seen.can_free).then(|| error.to_string());
-            Looked {
-                session,
-                seen,
-                freed: None,
-                error: None,
-            }
+        // A task that committed nothing isn't merged work (a conversation, a task
+        // stopped to come back to), unless Noon merged it: kept, for the user to free.
+        if !mark.without_commits && head == session.base_commit {
+            seen.kept =
+                Some("its task made no commits; remove the task when you're done with it".into());
         }
+        seen.head = head;
+    }
+    seen.can_free = seen.kept.is_none();
+    let free = (free && seen.can_free).then(|| (!removed).then_some(standing.target));
+    #[cfg(debug_assertions)]
+    if free.is_some() {
+        hold_for_test("ATLAS_TEST_AUTO_FREE_HOLD", &session.id, data);
+    }
+    Looked {
+        session,
+        seen,
+        free,
+        error: None,
     }
 }
 

@@ -150,8 +150,9 @@ class Audit:
                 if match and match.group() not in self.tasks:
                     self.add('task file', item, 'no task has this id')
         for key in sorted(self.keys):
-            _, _, identity = key.partition(':')
-            if UUID.fullmatch(identity) and identity not in self.tasks and identity not in self.others:
+            kind, _, identity = key.partition(':')
+            # A project being set up has an operation's id until it ends.
+            if kind != 'project_setup' and UUID.fullmatch(identity) and identity not in self.tasks and identity not in self.others:
                 self.add('stored setting', key, 'nothing has this id')
 
     # The user's repository.

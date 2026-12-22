@@ -471,6 +471,7 @@ impl Database {
         crate::messages::forget(tx, id)?;
         for prefix in [
             "workspace_cleanup",
+            "workspace_freed",
             "worktree_identity",
             "workspace_adoption",
             "workspace_incomplete",

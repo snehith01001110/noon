@@ -2,9 +2,13 @@
 //! (`crate::workspace_discard` has the rules and does the deleting, on its own
 //! thread). The user's confirmation is recorded before anything is deleted, so
 //! a removal cut short is finished by itself, now or after a restart.
+//!
+//! NL1: a workspace freed (by the scheduler, or in Workspace Cleanup) goes the
+//! same way with its task's record kept. Nobody confirmed that, so one cut
+//! short before its folder went is forgotten, and looked at afresh.
 
 use super::*;
-use crate::workspace_discard::{self, Target, INTENT};
+use crate::workspace_discard::{self, Consent, Target, Wanted, INTENT};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
@@ -24,14 +28,37 @@ enum Reason {
     Asked(String),
     /// Confirmed earlier and not finished.
     Unfinished,
-    /// Swept: a removed task that holds nothing (`auto_free_tick`).
+    /// By itself (`auto_free_tick`): a removed task that holds nothing, or a
+    /// workspace to free.
     Swept,
+}
+
+/// NL1: the task's record stays; only its workspace goes.
+#[derive(Clone, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Free {
+    /// The branch its work must be in; None for a task the user removed, whose
+    /// work may be in any other branch.
+    pub(super) target: Option<String>,
+    /// Its size, when a look measured it.
+    pub(super) bytes: Option<u64>,
+    /// Listed under "Freed automatically".
+    pub(super) by_itself: bool,
+}
+
+/// What allows the workspaces of a removal to go.
+pub(super) enum Permission {
+    /// Each one's state as the user confirmed it.
+    Told(BTreeMap<String, String>),
+    Nothing,
+    Free(Free, Option<Wanted>),
 }
 
 pub(super) struct Discarded {
     id: String,
     ids: Vec<String>,
     reason: Reason,
+    free: Option<Free>,
     result: std::result::Result<Vec<String>, workspace_discard::Failure>,
 }
 
@@ -41,6 +68,8 @@ struct Intent {
     version: u32,
     /// Each workspace's state as the user confirmed it.
     states: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    free: Option<Free>,
 }
 
 impl Discards {
@@ -128,23 +157,101 @@ impl Server {
         if ids.iter().any(|id| !params.states.contains_key(id)) {
             bail!("This task's work wasn't looked at first; nothing was deleted");
         }
+        let reason = Reason::Asked(request.id.clone());
+        self.start_recorded(&params.id, ids, Permission::Told(params.states), reason)
+    }
+
+    /// Records what is about to be deleted, then starts.
+    fn start_recorded(
+        &mut self,
+        id: &str,
+        ids: Vec<String>,
+        permission: Permission,
+        reason: Reason,
+    ) -> Result<()> {
+        let (states, free) = match &permission {
+            Permission::Told(states) => (states.clone(), None),
+            Permission::Nothing => Default::default(),
+            Permission::Free(free, _) => (BTreeMap::new(), Some(free.clone())),
+        };
         let intent = Intent {
             version: 1,
-            states: params.states,
+            states,
+            free,
         };
         self.db.0.execute(
             "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            [
-                format!("{INTENT}{}", params.id),
-                serde_json::to_string(&intent)?,
-            ],
+            [format!("{INTENT}{id}"), serde_json::to_string(&intent)?],
         )?;
-        let reason = Reason::Asked(request.id.clone());
-        if let Err(error) = self.start_discard(&params.id, ids, Some(intent.states), reason) {
-            self.forget_intent(&params.id);
-            return Err(error);
+        self.start_discard(id, ids, permission, reason)
+            .inspect_err(|_| self.forget_intent(id))
+    }
+
+    /// NL1: frees one finished task's workspace by itself; `wanted` is asked
+    /// right before its folder goes.
+    pub(super) fn free_by_itself(&mut self, id: &str, free: Free, wanted: Wanted) -> Result<()> {
+        let ids = vec![id.to_owned()];
+        self.discardable(&ids)?;
+        self.start_recorded(id, ids, Permission::Free(free, Some(wanted)), Reason::Swept)
+    }
+
+    /// `session.workspace.cleanup.commit`: the user's Free of one workspace whose
+    /// check said its work is merged. That is judged again as it goes; what else
+    /// happens in the repository meanwhile doesn't matter.
+    pub(super) fn free_asked(&mut self, request: &Request) -> Result<()> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct CleanupCommit {
+            request: crate::workspace_cleanup_journal::Request,
+            external_writers_closed: bool,
         }
-        Ok(())
+        let params: CleanupCommit = serde_json::from_value(request.params.clone())?;
+        let id = params.request.session_id.clone();
+        let session = self.db.session(&id)?;
+        params.request.validate(&session)?;
+        if self.runners.contains_key(&id)
+            || !matches!(
+                session.state.as_str(),
+                "stopped" | "exited" | "failed" | "interrupted"
+            )
+        {
+            bail!("Stop the session before cleanup; no files removed");
+        }
+        // T1: never from under the user's own terminal there.
+        if self.terminals.shells.open_in(Path::new(&session.workspace)) {
+            bail!("A terminal is open in this workspace; close it, then free the workspace. No files removed");
+        }
+        if !params.external_writers_closed {
+            bail!("Close external editors and terminals through deletion, then confirm");
+        }
+        let status = crate::workspace_cleanup_journal::status(&self.db.0, &id)?;
+        match status["kind"].as_str() {
+            Some("removed") => {
+                self.reply(Response::new(
+                    request.id.clone(),
+                    Ok(json!({"version":1,"session_id":id,"kind":"completed",
+                        "message":status["message"],"mutation_performed":false})),
+                ));
+                return Ok(());
+            }
+            Some("needs_attention") => {
+                bail!("Finish this workspace's interrupted cleanup first; no files removed")
+            }
+            _ => {}
+        }
+        let ids = vec![id.clone()];
+        self.discardable(&ids)?;
+        let free = Free {
+            target: Some(params.request.target_ref),
+            bytes: None,
+            by_itself: false,
+        };
+        self.start_recorded(
+            &id,
+            ids,
+            Permission::Free(free, None),
+            Reason::Asked(request.id.clone()),
+        )
     }
 
     /// The user confirmed removing this task and that hasn't finished.
@@ -170,14 +277,14 @@ impl Server {
     pub(super) fn sweep(&mut self, id: &str) -> Result<()> {
         let ids = self.with_copies(id)?;
         self.discardable(&ids)?;
-        self.start_discard(id, ids, None, Reason::Swept)
+        self.start_discard(id, ids, Permission::Nothing, Reason::Swept)
     }
 
     fn start_discard(
         &mut self,
         id: &str,
         ids: Vec<String>,
-        states: Option<BTreeMap<String, String>>,
+        permission: Permission,
         reason: Reason,
     ) -> Result<()> {
         let mut targets = Vec::new();
@@ -194,7 +301,23 @@ impl Server {
                     &session.project_id,
                 )
                 .ok(),
-                expected: states.as_ref().and_then(|s| s.get(each).cloned()),
+                consent: match &permission {
+                    Permission::Told(states) => states
+                        .get(each)
+                        .cloned()
+                        .map_or(Consent::Nothing, Consent::Told),
+                    Permission::Nothing => Consent::Nothing,
+                    Permission::Free(free, _) => free
+                        .target
+                        .clone()
+                        .map_or(Consent::Nothing, Consent::Merged),
+                },
+                // The user's Free confirmed that nothing uses it.
+                unused: !matches!(&permission, Permission::Free(free, _) if !free.by_itself),
+                wanted: match &permission {
+                    Permission::Free(_, wanted) => wanted.clone(),
+                    _ => None,
+                },
                 retiring: retiring
                     && !crate::workspace_cleanup_journal::cleanup_unfinished(
                         &self.db.0,
@@ -217,10 +340,17 @@ impl Server {
         let data = self.dir.clone();
         let tx = self.tx.clone();
         let task = id.to_owned();
+        let mut free = match permission {
+            Permission::Free(free, _) => Some(free),
+            _ => None,
+        };
         let spawned = std::thread::Builder::new()
             .name("atlas-discard".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Some(free) = free.as_mut().filter(|free| free.bytes.is_none()) {
+                        free.bytes = workspace_discard::size(&targets[0].session);
+                    }
                     workspace_discard::discard(&targets, &data)
                 }))
                 .unwrap_or_else(|_| {
@@ -233,6 +363,7 @@ impl Server {
                     id: task,
                     ids,
                     reason,
+                    free,
                     result,
                 })));
             });
@@ -250,12 +381,16 @@ impl Server {
             id,
             ids,
             reason,
+            free,
             result,
         } = done;
         for key in self.discards.running.remove(&id).unwrap_or_default() {
             self.reconciling.remove(&key);
         }
         self.discards.emptied = false;
+        if let Some(free) = free {
+            return self.free_done(&id, reason, free, result);
+        }
         // The user's removal is over: the background goes on.
         if let Reason::Asked(_) = reason {
             self.auto_free_resume();
@@ -281,6 +416,82 @@ impl Server {
         if let Reason::Asked(request) = reason {
             self.reply(Response::new(request, answer));
         }
+    }
+
+    /// The freeing of a workspace ended.
+    fn free_done(
+        &mut self,
+        id: &str,
+        reason: Reason,
+        free: Free,
+        result: std::result::Result<Vec<String>, workspace_discard::Failure>,
+    ) {
+        let answer = match result {
+            Ok(notes) => {
+                let note = (!notes.is_empty()).then(|| notes.join(" "));
+                self.freed(id, &free, note.clone())
+                    .map(|()| {
+                        json!({"version":1,"session_id":id,"kind":"removed","mutation_performed":true,
+                            "removed_file_bytes":free.bytes,
+                            "message":crate::workspace_cleanup_journal::freed_message(note.as_deref())})
+                    })
+            }
+            Err(failure) => Err(failure.error),
+        };
+        if let Err(error) = &answer {
+            // Its folder is still there: nothing was deleted, and the next look decides
+            // again. Otherwise the rest is finished by itself.
+            let whole = self
+                .db
+                .session(id)
+                .is_ok_and(|s| std::fs::symlink_metadata(&s.workspace).is_ok());
+            if whole {
+                self.forget_intent(id);
+            } else {
+                self.discards
+                    .retry
+                    .insert(id.to_owned(), Instant::now() + RETRY);
+            }
+            diag!("freeing the workspace of {id}: {error:#}");
+        }
+        if let Reason::Swept = reason {
+            self.auto_free_ended(id, answer.as_ref().err().map(|error| format!("{error:#}")));
+        }
+        if let Reason::Asked(request) = reason {
+            let answer = answer.map_err(|error| {
+                if self.discard_pending(id).unwrap_or(false) {
+                    error.context("The workspace is deleted; Noon finishes the rest by itself")
+                } else {
+                    error
+                }
+            });
+            self.reply(Response::new(request, answer));
+        }
+    }
+
+    /// Its folder, registration, ISO entry and branch are gone: recorded, listed
+    /// when it went by itself, and with a removed task its record goes too.
+    fn freed(&mut self, id: &str, free: &Free, note: Option<String>) -> Result<()> {
+        let session = self.db.session(id)?;
+        let tx = self.db.0.unchecked_transaction()?;
+        crate::workspace_cleanup_journal::record_freed(&tx, id, note)?;
+        tx.execute(
+            "DELETE FROM metadata WHERE key=?1",
+            [format!("{INTENT}{id}")],
+        )?;
+        tx.commit()?;
+        self.discards.retry.remove(id);
+        self.forget_live_if_removed(id);
+        if free.by_itself {
+            self.auto_freed(&session, free.bytes)?;
+        }
+        // With a copy still kept the record stays, and the sweep takes both later.
+        if session.archived {
+            if let Err(error) = self.delete_task(id) {
+                diag!("removed task {id}: its record stays for now: {error:#}");
+            }
+        }
+        Ok(())
     }
 
     fn discard_failed(
@@ -370,15 +581,31 @@ impl Server {
             let ready = serde_json::from_str::<Intent>(&value)
                 .map_err(anyhow::Error::from)
                 .and_then(|intent| {
-                    let ids = self.with_copies(&id)?;
+                    let Some(free) = intent.free else {
+                        let ids = self.with_copies(&id)?;
+                        self.discardable(&ids)?;
+                        return Ok(Some((Permission::Told(intent.states), ids)));
+                    };
+                    let folder = self.db.session(&id)?.workspace;
+                    if std::fs::symlink_metadata(folder).is_ok() {
+                        // Cut short before anything was deleted.
+                        self.forget_intent(&id);
+                        return Ok(None);
+                    }
+                    let ids = vec![id.clone()];
                     self.discardable(&ids)?;
-                    Ok((intent, ids))
+                    Ok(Some((Permission::Free(free, None), ids)))
                 });
-            let started = ready.and_then(|(intent, ids)| {
-                self.start_discard(&id, ids, Some(intent.states), Reason::Unfinished)
+            let started = ready.and_then(|ready| {
+                let Some((permission, ids)) = ready else {
+                    return Ok(false);
+                };
+                self.start_discard(&id, ids, permission, Reason::Unfinished)?;
+                Ok(true)
             });
             match started {
-                Ok(()) => return Ok(()),
+                Ok(false) => {}
+                Ok(true) => return Ok(()),
                 Err(error) => {
                     diag!("finishing the removal of task {id}: {error:#}");
                     self.discards

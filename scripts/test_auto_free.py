@@ -3,7 +3,8 @@
 repositories with private data. The scheduler's pace is shortened for tests (debug
 builds: ATLAS_TEST_AUTO_FREE_START_MS, ATLAS_TEST_AUTO_FREE_EVERY_MS) and the clock
 moved (ATLAS_TEST_NOW_OFFSET_MS) for the day count."""
-import os, subprocess, time, unittest
+from contextlib import closing
+import json, os, sqlite3, subprocess, threading, time, unittest
 from pathlib import Path
 import test_runtime as runtime
 import test_workspace_cleanup_full as full
@@ -207,33 +208,82 @@ class AutoFreeTests(unittest.TestCase):
         self.assertEqual([f['session_id'] for f in self.status()['freed']], [tasks['control']['id']])
         self.client.call('session.stop', {'id': running['id']})
 
-    @unittest.skipIf(os.geteuid() == 0, 'root removes a read-only folder anyway')
-    def test_an_interrupted_freeing_needs_attention_and_is_never_retried(self):
+    def kind(self, s):
+        return self.client.call('session.workspace.cleanup.status', {'id': s['id']})['kind']
+
+    def assert_freed(self, s, seconds=30):
+        """Its folder, registration, ISO entry, branch and files being deleted are gone;
+        its record stays."""
+        until = time.monotonic() + seconds
+        while time.monotonic() < until and (self.kind(s) != 'removed' or (self.directory / 'removing').exists()):
+            time.sleep(.05)
+        self.assertEqual(self.kind(s), 'removed', self.status())
+        self.assertFalse(Path(s['workspace']).exists()); self.assertFalse((self.directory / 'removing').exists())
+        for where in (self.git('worktree', 'list', '--porcelain'), self.git('for-each-ref'), (self.repo / '.git/atlas-iso/state.json').read_text()):
+            self.assertNotIn(s['id'], where)
+        self.assertEqual(self.state(s['id'])['state'], 'exited')
+
+    def test_a_read_only_folder_stops_nothing(self):
         s = self.ended('true'); p = Path(s['workspace'])
         (p / 'locked').mkdir(); (p / 'locked/two.txt').write_text('x')
         self.wgit(s, 'add', 'locked'); self.wgit(s, 'commit', '-qm', 'locked folder')
-        self.git('merge', '-q', '--ff-only', s['branch'])
-        os.chmod(p / 'locked', 0o500)
-        try:
-            self.client.call('workspace.auto_free.set', {'days': 1})
-            self.restart(); self.looked([s['id']])
-            self.restart(offset_days=2)
-            # It stops with a record (needs attention, or its intent recorded) and is
-            # never tried again by itself: the scheduler takes only workspaces with none.
-            deadline = time.monotonic() + 30
-            kind = lambda: self.client.call('session.workspace.cleanup.status', {'id': s['id']})['kind']
-            while time.monotonic() < deadline and (kind() == 'not_requested' or self.client.call('workspace.auto_free.get')['finished'] == 0):
-                time.sleep(.1)
-            while time.monotonic() < deadline and s['id'] not in {k['session_id'] for k in self.status()['kept']}:
-                time.sleep(.1)  # still being recorded
-            first = kind()
-            self.assertIn(first, ('needs_attention', 'requested'))
-            time.sleep(1.5)
-            self.assertEqual(kind(), first)
-            self.assertTrue((p / 'locked/two.txt').exists())
-            self.assertEqual(self.status()['freed'], [])
-        finally:
-            os.chmod(p / 'locked', 0o755)
+        self.git('merge', '-q', '--ff-only', s['branch']); os.chmod(p / 'locked', 0o500)
+        self.restart(); self.assert_freed(s)
+
+    def test_the_repository_moving_meanwhile_stops_nothing(self):
+        """NL1: what other agents and the user do in the repository while a workspace is
+        freed (0.6.0's successor stopped partway, and left it half deleted for good)."""
+        (self.repo / '.git/info/exclude').write_text('build/\n')
+        tasks = []
+        for n in range(3):
+            s = self.ended('true'); p = Path(s['workspace']); (p / f'src{n}').mkdir(); (p / 'build').mkdir()
+            for i in range(1500): (p / f'src{n}/{i}.txt').write_text(f'{n} {i}\n')
+            for i in range(3000): (p / f'build/{i}.o').write_text('x')
+            self.wgit(s, 'add', f'src{n}'); self.wgit(s, 'commit', '-qm', f'src{n}'); self.git('merge', '-q', '--no-edit', s['branch'])
+            tasks.append(s)
+        self.restart()
+        busy, moves = threading.Event(), [0]
+        def move():
+            while not busy.is_set():
+                (self.repo / 'moving.txt').write_text(str(moves[0])); self.git('add', 'moving.txt'); self.git('commit', '-qm', 'moving')
+                self.git('status'); self.git('branch', '-f', 'elsewhere'); moves[0] += 1
+                if moves[0] % 10 == 0: self.git('pack-refs', '--all')
+        mover = threading.Thread(target=move); mover.start(); self.addCleanup(lambda: (busy.set(), mover.join()))
+        for s in tasks: self.assert_freed(s, seconds=90)
+        busy.set(); mover.join(); self.assertGreater(moves[0], 5)
+        self.git('fsck', '--no-progress')
+        self.assertEqual({f['session_id'] for f in self.status()['freed']}, {s['id'] for s in tasks})
+
+    def cut_short(self, s, renamed):
+        """As a freeing whose runtime was killed: its intent recorded, its folder still there
+        or already renamed away."""
+        self.client.process.kill(); self.client.process.wait()
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db:
+            intent = {'version': 1, 'states': {}, 'free': {'target': 'refs/heads/main', 'bytes': 4096, 'by_itself': True}}
+            db.execute('INSERT INTO metadata(key,value) VALUES(?,?)', ('workspace_discard:' + s['id'], json.dumps(intent))); db.commit()
+        if renamed:
+            (self.directory / 'removing').mkdir(); Path(s['workspace']).rename(self.directory / 'removing' / s['id'])
+
+    def test_a_freeing_cut_short_is_finished_or_forgotten(self):
+        self.client.call('workspace.auto_free.set', {'days': 0})
+        s = self.merged(self.ended('true')); self.cut_short(s, renamed=True)
+        self.restart(); self.assert_freed(s)  # begun: finished whatever the setting
+        self.assertEqual([f['session_id'] for f in self.status()['freed']], [s['id']])
+        # Not begun: nobody confirmed it, so it is looked at afresh (never, here).
+        s = self.merged(self.ended('true')); self.cut_short(s, renamed=False)
+        self.restart(); self.looked([s['id']]); time.sleep(1)
+        self.assertTrue(Path(s['workspace']).exists()); self.assertEqual(self.kind(s), 'not_requested')
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE 'workspace_discard:%'").fetchone(), (0,))
+
+    def test_finishing_a_freeing_never_deletes_a_branch_with_work(self):
+        self.client.call('workspace.auto_free.set', {'days': 0})
+        s = self.merged(self.ended('true')); self.cut_short(s, renamed=True)
+        self.git('update-ref', 'refs/heads/' + s['branch'], self.git('commit-tree', '-p', s['branch'], '-m', 'late', s['branch'] + '^{tree}'))
+        self.restart(); until = time.monotonic() + 20
+        while time.monotonic() < until and self.kind(s) != 'removed': time.sleep(.05)
+        said = self.client.call('session.workspace.cleanup.status', {'id': s['id']})
+        self.assertEqual(said['kind'], 'removed'); self.assertIn('nowhere else', said['message']); self.assertIn(s['branch'], self.git('for-each-ref'))
 
     def test_new_commits_after_a_merge_start_the_days_again(self):
         s = self.merged(self.ended('true')); p = Path(s['workspace'])

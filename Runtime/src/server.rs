@@ -1379,6 +1379,9 @@ impl Server {
         if request.method == "session.discard" {
             return self.discard(request);
         }
+        if request.method == "session.workspace.cleanup.commit" {
+            return self.free_asked(request);
+        }
         if request.method == "agent.skills" {
             return self.agent_skills(request);
         }
@@ -1398,63 +1401,6 @@ impl Server {
         }
         if request.method == "session.discard.preview" {
             return self.discard_preview(request);
-        }
-        if request.method == "session.workspace.cleanup.commit" {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct CleanupCommit {
-                request: crate::workspace_cleanup_journal::Request,
-                external_writers_closed: bool,
-            }
-            let params: CleanupCommit = serde_json::from_value(request.params.clone())?;
-            let id = params.request.session_id.clone();
-            let files = self
-                .reconciliation_database
-                .as_ref()
-                .map_err(|error| anyhow::anyhow!("{error}"))?
-                .clone();
-            files.validate_connection(&self.db.0)?;
-            let session = self.db.session(&id)?;
-            if self.runners.contains_key(&id)
-                || !matches!(
-                    session.state.as_str(),
-                    "stopped" | "exited" | "failed" | "interrupted"
-                )
-            {
-                bail!("Stop the session before cleanup; no files removed");
-            }
-            // T1: never from under the user's own terminal there.
-            if self.terminals.shells.open_in(Path::new(&session.workspace)) {
-                bail!("A terminal is open in this workspace; close it, then free the workspace. No files removed");
-            }
-            if self.merging
-                || self.git_writing(&id)
-                || self.reconciling.values().any(|pending| pending == &id)
-                || self.repository_operating(&session.project_id, false)
-            {
-                bail!("Merge or workspace operation in progress; refresh after it finishes");
-            }
-            if !params.external_writers_closed {
-                bail!("Close external editors and terminals through deletion, then confirm");
-            }
-            let repository =
-                crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
-            let data = self.dir.clone();
-            let key = self.next_inspection;
-            self.queue_inspection(request.id.clone(), move || {
-                crate::inspection::retained_operation(|| {
-                    crate::workspace_cleanup_journal::commit(
-                        session,
-                        repository,
-                        &data,
-                        files,
-                        params.request,
-                        params.external_writers_closed,
-                    )
-                })
-            })?;
-            self.reconciling.insert(key, id);
-            return Ok(());
         }
         if request.method == "session.workspace.cleanup.finish" {
             // CL8: the user's confirmed finish of a cleanup interrupted while
