@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- `check_claude_hooks_installed.py`'s folder-trust check (PL4) fails with the
+  installed Claude Code (December 22): it no longer asks about an untrusted
+  folder in the probe, so whether trusting the project's folder covers a task's
+  workspace isn't shown. Look at the probe first (`agent_trust_probe.py`).
+- From MG5's review (December 22), older than it: newly shared paths cut from a
+  prompt by its 400 characters count as told.
 - `hostile_python_stays_linear` (its bound is 60 s) took 61 s in a full cargo
   test beside a build and a Linux container (December 22; 24 s alone): judge
   it by processor time, not the clock.
