@@ -161,7 +161,8 @@ import XCTest
             let flows = features.contains(.flow), opens = mac.afters.count, got = mac.got.count
             let (client, screen) = try await opened(features: features)
             client.sendInput("t1", Data("a".utf8))
-            try await eventually { screen.text == "historya" }
+            // Its `got` too, or dropping the link could lose it.
+            try await eventually { screen.text == "historya" && self.mac.got.count == got + (flows ? 2 : 0) }
             mac.dropAll()
             try await eventually(seconds: 15) { self.mac.afters.count == opens + 2 && client.openTerminal?.state == .live }
             XCTAssertEqual(screen.resets, flows ? 0 : 1)
