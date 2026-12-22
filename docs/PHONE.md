@@ -394,6 +394,48 @@ Or open the project in Xcode, choose your iPhone, and Run.
 ## Not yet
 
 - Hands-on acceptance on a phone (UI_ACCEPTANCE_CHECKLIST.md, "Noon for iPhone").
-- TestFlight or the App Store (PH14), and the app's third-party notices for
-  that distribution (noon-link's crates for iOS, SwiftTerm).
+- TestFlight or the App Store (PH14, below).
 - Starting, stopping or merging tasks from the phone, and the map.
+
+## TestFlight (PH14)
+
+In the app: a Licenses screen (`Licenses.json`, written and checked by
+`scripts/generate-notices.py`: noon-link's iOS graph, SwiftTerm and Rust's standard
+library) and
+`PrivacyInfo.xcprivacy` (no tracking; saved settings `CA92.1` for the text size, file
+timestamps `C617.1` for the `stat` calls of Rust's standard library and SwiftTerm). After a
+dependency change, look again for calls that need a reason:
+`xcrun nm -u <Noon.app>/Noon`.
+
+Internal testers (people in the App Store Connect team) need steps 1 to 3 and an
+upload (7). Outside testers need a review by Apple first, and so steps 4 to 6 too
+([its guidelines](https://developer.apple.com/app-store/review/guidelines/), 2.1, 2.2
+and 5.1.1).
+
+The words to paste are in [TESTFLIGHT.md](TESTFLIGHT.md).
+
+The maintainer's, in App Store Connect:
+
+1. **An app record** for `dev.thenoonlight.noon`.
+2. **Encryption.** The app doesn't answer in its Info.plist: App Store Connect asks
+   for each build. It uses standard published algorithms (TLS 1.3 through iroh) that
+   aren't Apple's, for which Apple asks for no document unless the app is offered in
+   France, which needs a French declaration
+   ([Apple's table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)).
+   Apple also says a yearly self-classification report to the U.S. government may be
+   due. Both are the maintainer's to settle; `ITSAppUsesNonExemptEncryption` can then
+   be set to end the question.
+3. **Privacy answers.** Noon has no analytics or account, and what is typed and shown
+   is encrypted between the phone and the Mac. The relay sees both IP addresses, the
+   device keys and connection times; whose relay it is decides the answer (n0's
+   public ones today).
+   The answers and `PrivacyInfo.xcprivacy` (nothing collected) must say the same.
+4. **A privacy policy**: `https://thenoonlight.com/privacy/`, in App Store Connect and in
+   the app beside Licenses. It must change if Noon runs the default relay itself: it says
+   the maintainer receives nothing a relay sees.
+5. **A way for Apple to try it.** Without a Mac that runs Noon and a fresh code, a
+   reviewer sees only the pairing screen: a video and notes with the build, a Mac they
+   can pair with, or a demo mode Apple agrees to.
+6. **A relay for other people** (`deploy/relay/`), before outside testers use the app.
+7. **Each upload**, on the maintainer's word. The public link goes on the site once
+   Apple has reviewed the first build for outside testers.

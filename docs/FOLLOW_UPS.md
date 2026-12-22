@@ -9,6 +9,45 @@ map tickets.
 
 ## Open follow-ups
 
+- **Ticket: a runtime that exits early leaves its login shell stuck for
+  good** (found December 21: 228 `zsh` processes, up to four days old, all
+  from test runs; they use memory and process slots, almost no CPU).
+  - **Cause:** `login_env::resolve` (`Runtime/src/login_env.rs`) runs the
+    login shell in a session of its own, and only `resolve` itself ends it,
+    at its 5 s deadline. When the runtime exits first, the shell's `printf`
+    gets SIGPIPE; zsh exits from inside that write with stdout's lock held
+    and runs its `zshexit` hooks; a hook that forks a subshell which
+    flushes stdout waits for that lock forever, and the shell for it.
+    Apple Terminal's own hook does this (`/etc/zshrc_Apple_Terminal`,
+    `shell_session_update`), loaded when `TERM_PROGRAM` and
+    `TERM_SESSION_ID` are inherited.
+  - **Who meets it:** suites run from Apple Terminal
+    (`test_host_remove_data.py` 122, `test_project_setup.py` 56,
+    `test_runtime.py` 10, and 40 in the real home folder, their suite not
+    known). The installed app has no Terminal variables and its log shows
+    no start when those 40 began, so it needs a quit within seconds of
+    opening and a similar hook in the user's own profile (not reproduced).
+  - **Reproduced:** the same shell command with its pipe's reader closed: 6
+    of 6 stuck with the two variables, 0 of 6 without them, 0 of 6 with
+    them and `trap '' PIPE;` before the script.
+  - **Fix:** (1) end the shell's session when the runtime shuts down; (2)
+    don't pass it `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` or
+    `TERM_SESSION_ID` (already dropped from what agents get); (3) ignore
+    SIGPIPE in the script, for a runtime killed outright. (3) alone misses
+    a profile that prints after the runtime is gone. (4) The suites
+    (`test_runtime.Client`) drop the three variables too: with them
+    `/etc/zshrc_Apple_Terminal` also writes `~/.zsh_sessions` into a test's
+    temporary HOME while its tearDown deletes it
+    (`test_host_remove_data.py`, 3 of 10; 0 of 15 without them; RC23's
+    regression runs).
+  - **Checks:** a test that starts a runtime with the two variables, ends it
+    before the shell answers (once by `shutdown`, once by SIGKILL) and
+    finds no shell of its own left; it must fail on today's code. An
+    ordinary start still gives agents the profile's environment.
+  - **Beside it, tests only:** three `git config` processes were left the
+    same way by tests that block Git's config read on a FIFO (the
+    worktable's Known limits, "Test leftovers"): end them in those tests'
+    tearDown.
 - From the hook limit's review (December 21): an answer over 1 MiB is
   dropped and never said (`hook_limit.rs`, `ANSWER_BYTES`; about 20 tasks
   with very long shared paths): print it without keeping `told`. The 0.5 s
@@ -32,13 +71,6 @@ map tickets.
   host's terminal poll instead; it can't fail falsely, but it proves less.
   Dispose of that terminal before the check, or check the error's text.
 - From RC23's regression runs (December 19–21):
-  - The runtime's login-shell environment read inherits the terminal
-    running the tests: under Apple Terminal (`TERM_PROGRAM`),
-    `/etc/zshrc_Apple_Terminal` writes `~/.zsh_sessions` into a test's
-    temporary HOME while its tearDown deletes it
-    (`test_host_remove_data.py`, 3 of 10; 0 of 15 without the variables).
-    `test_runtime.Client` (or the suites) should drop `TERM_PROGRAM`,
-    `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID`.
   - `test_workspace_cleanup_preview`'s
     `test_shutdown_cancels_two_owned_preview_git_groups_and_retains_histories`:
     once, with six suites at once, the restarted runtime's preview didn't

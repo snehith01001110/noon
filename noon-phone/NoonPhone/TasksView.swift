@@ -5,6 +5,7 @@ import SwiftUI
 struct TasksView: View {
     @Environment(NoonClient.self) private var client
     @State private var confirmingUnpair = false
+    @State private var showingLicenses = false
 
     var body: some View {
         List {
@@ -26,11 +27,14 @@ struct TasksView: View {
         }
         .navigationTitle(client.macName ?? "Noon")
         .navigationDestination(for: PhoneTask.self) { task in TerminalScreen(taskID: task.id) }
+        .navigationDestination(isPresented: $showingLicenses) { LicensesView() }
         .refreshable { client.reconnect() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
+                    Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
+                    Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
                     Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
