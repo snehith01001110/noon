@@ -41,6 +41,7 @@ impl Server {
                 if start["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
                     bail!("A task needs an instruction");
                 }
+                serde_json::from_value::<super::start::Start>(start.clone())?.check()?;
                 let after = params["after"].as_str().context("after is required")?;
                 let awaited = self
                     .db

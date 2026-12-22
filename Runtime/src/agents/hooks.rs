@@ -62,6 +62,9 @@ pub enum Moment {
     Read(Vec<String>),
     /// Repository-relative paths the agent is about to edit.
     Edit(Vec<String>),
+    /// MG2: a finished tool call that named no file Noon follows: it carries
+    /// urgent news, nothing else.
+    Tool,
     /// XP10: paths in one of the task's copies (relative to its workspace),
     /// read or about to be edited: told from that copy's project's facts.
     InCopy {
@@ -143,6 +146,22 @@ pub struct Told {
     pub urgent_at: i64,
     #[serde(default)]
     pub forecasts_at: i64,
+    /// MG5: the name each task was last told by, so a renamed one is said to be the
+    /// same task, once.
+    #[serde(default)]
+    pub names: BTreeMap<String, Noted>,
+}
+
+/// Each key's newer entry kept in `mine`.
+fn newer(mine: &mut BTreeMap<String, Noted>, other: BTreeMap<String, Noted>) {
+    for (key, noted) in other {
+        match mine.get(&key) {
+            Some(own) if own.at >= noted.at => {}
+            _ => {
+                mine.insert(key, noted);
+            }
+        }
+    }
 }
 
 impl Told {
@@ -158,14 +177,8 @@ impl Told {
         self.merge_told.extend(other.merge_told);
         self.urgent_at = self.urgent_at.max(other.urgent_at);
         self.forecasts_at = self.forecasts_at.max(other.forecasts_at);
-        for (path, noted) in other.notes {
-            match self.notes.get(&path) {
-                Some(mine) if mine.at >= noted.at => {}
-                _ => {
-                    self.notes.insert(path, noted);
-                }
-            }
-        }
+        newer(&mut self.notes, other.notes);
+        newer(&mut self.names, other.names);
     }
 }
 
@@ -257,18 +270,37 @@ pub fn answer(
     // MG1: a subagent's hook. News told to it wouldn't reach the task's main agent,
     // and told once is told for good: it gets only the notes on its own files.
     let subagent = !context.caller.is_empty();
-    if subagent && matches!(moment, Moment::Start | Moment::Prompt) {
+    if subagent && matches!(moment, Moment::Start | Moment::Prompt | Moment::Tool) {
         return Ok(None);
     }
+    let mut told = read_told(&context.folder);
+    // MG2: most calls end here, with one small file read and no database opened.
+    if moment == Moment::Tool && now - told.urgent_at < URGENT_EVERY_MS {
+        return Ok(None);
+    }
+    let before = told.clone();
     // The stores wait no longer than the time left.
     let left = DEADLINE
         .saturating_sub(started.elapsed())
         .max(Duration::from_millis(10));
     let facts = Facts::open_waiting(&context.data, &context.project, &context.session, left)?;
     late(started)?;
-    let mut told = read_told(&context.folder);
+    // The tasks of a copy's project, when one of its files is noted.
+    let mut theirs = None;
     let mut advice = Vec::new();
+    // PA2, MG2: at any tool call urgent news comes first.
+    if !subagent && !matches!(moment, Moment::Start | Moment::Prompt) {
+        if let Some(text) = urgent(&facts, &mut told, now)? {
+            advice.push(Advice {
+                kind: "delta",
+                path: None,
+                text,
+            });
+        }
+        late(started)?;
+    }
     match moment {
+        Moment::Tool => {}
         Moment::Start => {
             let others = facts.others()?;
             late(started)?;
@@ -302,11 +334,11 @@ pub fn answer(
         }
         Moment::Prompt => {
             let mut delta = facts.since(&told.known)?;
-            let before = std::mem::take(&mut told.known.depends);
+            let known = std::mem::take(&mut told.known.depends);
             told.known = delta.known.clone();
             // PA3 review: a dependency is known once told (printed below),
             // or if it was known before and is still true.
-            told.known.depends = told.known.depends.intersection(&before).cloned().collect();
+            told.known.depends = told.known.depends.intersection(&known).cloned().collect();
             told.known_at = now;
             // PA1: the merges this copy predates, told once: marked told only
             // when their sentence is in the text, and never crowding out the
@@ -335,7 +367,22 @@ pub fn answer(
             }
             let printed = text::delta(&delta);
             mark_told(&mut told, &delta, printed.as_deref());
-            if let Some(text) = text::delta(&delta) {
+            // MG5 review: a forecast cut by the text's bound isn't known yet.
+            for task in &delta.conflicts {
+                let said = printed
+                    .as_ref()
+                    .is_some_and(|p| p.contains(&text::turned(task)));
+                if !said {
+                    match before.known.forecast.get(&task.session) {
+                        Some(old) => told
+                            .known
+                            .forecast
+                            .insert(task.session.clone(), old.clone()),
+                        None => told.known.forecast.remove(&task.session),
+                    };
+                }
+            }
+            if let Some(text) = printed {
                 advice.push(Advice {
                     kind: "delta",
                     path: None,
@@ -344,23 +391,12 @@ pub fn answer(
             }
         }
         Moment::Read(paths) | Moment::Edit(paths) => {
-            // PA2: urgent news first, then the files' notes.
-            let before = told.merge_told.clone();
-            let news = if subagent {
-                None
-            } else {
-                urgent(&facts, &mut told, now)?
-            };
-            if let Some(text) = news {
-                advice.push(Advice {
-                    kind: "delta",
-                    path: None,
-                    text,
-                });
-            }
-            late(started)?;
             // A merge just told isn't noted again for these files.
-            let just: Vec<String> = told.merge_told.difference(&before).cloned().collect();
+            let just: Vec<String> = told
+                .merge_told
+                .difference(&before.merge_told)
+                .cloned()
+                .collect();
             for request in &just {
                 for path in &paths {
                     told.merge_told.insert(format!("{request}:{path}"));
@@ -382,11 +418,15 @@ pub fn answer(
             let left = DEADLINE
                 .saturating_sub(started.elapsed())
                 .max(Duration::from_millis(10));
-            let theirs =
-                Facts::open_waiting(&context.data, &copy.project_id, &copy.session_id, left)?;
+            let theirs = theirs.insert(Facts::open_waiting(
+                &context.data,
+                &copy.project_id,
+                &copy.session_id,
+                left,
+            )?);
             let prefix = format!("{}:", copy.session_id);
             notes(
-                &theirs,
+                theirs,
                 &paths,
                 &prefix,
                 context,
@@ -424,8 +464,8 @@ pub fn answer(
                 );
                 advice.push(Advice {
                     kind: "note",
+                    text: text::original_folder(&path, &name, copy, own),
                     path: Some(path),
-                    text: text::original_folder(&name, copy, own),
                 });
             }
         }
@@ -441,13 +481,38 @@ pub fn answer(
         };
     }
     if advice.is_empty() {
-        // Nothing to print: what is known now is kept at once.
-        write_told(&context.folder, &mut told, now);
+        // Nothing to print: what is known now is kept at once, when it changed (MG2:
+        // a file isn't rewritten at every tool call).
+        if subagent || told != before {
+            write_told(&context.folder, &mut told, now);
+        }
         return Ok(None);
     }
     // PA8: each text is one line, whatever a path or a name in it held.
+    let heard: BTreeMap<String, String> = before
+        .names
+        .into_iter()
+        .map(|(task, n)| (task, n.fact))
+        .collect();
+    let mut now_heard = BTreeMap::new();
     for a in &mut advice {
         a.text = text::one(&a.text);
+        // MG5: a subagent is told the names as they are; what it hears isn't kept.
+        if subagent {
+            continue;
+        }
+        let limit = match a.kind {
+            "brief" => text::BRIEF_CHARS,
+            "delta" => text::DELTA_CHARS,
+            _ => text::NOTE_CHARS,
+        };
+        for facts in std::iter::once(&facts).chain(&theirs) {
+            let text = std::mem::take(&mut a.text);
+            a.text = facts.with_earlier(text, limit, &heard, &mut now_heard);
+        }
+    }
+    for (task, fact) in now_heard {
+        told.names.insert(task, Noted { at: now, fact });
     }
     let context_text = advice
         .iter()
@@ -548,8 +613,8 @@ fn flock_within(file: &std::fs::File, wait: Duration) -> bool {
 /// forecasts are looked at at most this often.
 pub const URGENT_EVERY_MS: i64 = 60_000;
 
-/// PA2: what can't wait for the user's next prompt, told at a working
-/// agent's next tool call: a merge its copy predates (PA1; one indexed read
+/// PA2, MG2: what can't wait for the user's next prompt, told at a working
+/// agent's next tool call, whatever the tool: a merge its copy predates (PA1; one indexed read
 /// each call, the code graph only when one is untold) and a forecast that
 /// turned to conflicts (looked at once a minute). At most one such telling a
 /// minute; news held back waits for a later call or the prompt. What is told
@@ -762,6 +827,7 @@ fn notes(
             continue;
         }
         if let Some(text) = text::note(
+            path,
             &touches,
             conflict,
             context.tools,

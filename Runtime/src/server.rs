@@ -2747,15 +2747,15 @@ pub fn run() -> Result<()> {
             .map_err(|error| format!("{error:#}"));
     timer.lap("reconciliation_capture_ms");
     std::fs::create_dir_all(dir.join("workspaces"))?;
-    // RG1: the login shell's environment for agents, read meanwhile.
-    let _shell = crate::login_env::start();
-    // Observer folders of supervisors that were killed or crashed.
-    crate::private_tmp::sweep();
-    timer.lap("private_tmp_sweep_ms");
     unsafe {
         libc::signal(libc::SIGTERM, terminate as *const () as usize);
         libc::signal(libc::SIGINT, terminate as *const () as usize);
     }
+    // RG1: the login shell's environment, read meanwhile; after the handlers, so a signal ends it.
+    let _shell = crate::login_env::start();
+    // Observer folders of supervisors that were killed or crashed.
+    crate::private_tmp::sweep();
+    timer.lap("private_tmp_sweep_ms");
     let disconnected = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(256);
     let terminals = terminals::Terminals::new(tx.clone());
@@ -2879,12 +2879,13 @@ pub fn run() -> Result<()> {
                 } else if let Some(refusal) = server.refused_shutdown(&request) {
                     server.reply(Response::new(request.id, Ok(refusal)));
                 } else if request.method == "shutdown" && request.version == 1 {
+                    clients.iter().for_each(|clients| clients.close());
                     server.shutdown(&rx)?;
                     server.reply(Response::new(request.id, Ok(json!({"stopped":true}))));
                     break;
                 } else if request.method.starts_with("terminal.") {
                     server.terminal(&request);
-                } else if server.wait_for_output(&request).unwrap_or(false) {
+                } else if server.wait_for_output(&request) {
                     // SH7: answered once output arrives or its wait ends.
                 } else {
                     let response = Response::new(request.id.clone(), server.handle(&request));
@@ -3024,7 +3025,6 @@ pub fn run() -> Result<()> {
         });
         // SH1: a listening runtime with no client and nothing to do exits.
         if server.idle_exit_due(clients.as_deref()) {
-            diag!("no client and nothing running; exiting");
             break;
         }
         server.architecture.tick();

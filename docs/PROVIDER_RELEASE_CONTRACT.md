@@ -279,8 +279,8 @@ prompt), Noon's hook command prints one line of
 `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}` at four
 moments, and nothing otherwise:
 - **Session start** (startup, resume, compaction): a brief, when another
-  task of the project runs: up to three of them (name, provider, the first
-  line of their instruction, how many files in which system, last edit),
+  task of the project runs: up to three of them (name, provider, how many files in
+  which system, last edit; "And 2 more." for the rest),
   the files this task shares with them and their merge forecast. At most
   600 characters.
 - **A prompt:** what changed since the agent was last told (a task started
@@ -300,9 +300,18 @@ moments, and nothing otherwise:
   told only once it is printed, and never crowds out the prompt's other
   news (it waits for the next call). **News at a tool call** (PA2): a merge
   and a forecast turned to conflicts don't wait for the user's prompt; a
-  working agent's next read or edit carries them, ahead of its notes, at
+  working agent's next tool call carries them, ahead of its notes, at
   most once a minute (the forecasts looked at once a minute; a merge costs
-  one indexed read a call), and the prompt doesn't repeat them. No hook
+  one indexed read a call), and the prompt doesn't repeat them. Since MG2 that
+  is any finished call, whether or not it names a file: Claude Code's hook
+  fires for every tool, failed calls included; Codex's (probed on 0.169.0)
+  for shell commands, whatever their exit status, and for other tools that
+  succeed, not for one that fails. The cost of a call that names no file, p95
+  on the setup below: 0.03 ms within a minute of the last news (no database
+  opened), 0.26 ms otherwise, 13 ms at the one call a minute that looks at
+  the forecasts. A landing waits, about two seconds, while the
+  task's branch has just moved and Noon hasn't read it yet: it may have been
+  merged by this very call. No hook
   definition changed (no new trust prompt); Claude Code's `PostToolBatch`
   is where this would move if the definitions change for another reason.
   **Subagents** (MG1): Claude Code's hooks fire for an agent's subagents too.
@@ -317,7 +326,8 @@ moments, and nothing otherwise:
   said as final. **A dependency** (PA3): the first time another task changes
   a file this task's changes import, or that imports them (one import deep,
   each task's own edges; a likely edge said as "may import"), the prompt
-  names both files once (two a prompt) and points at `noon_file`; a clean
+  says so once for each task and changed file (two a prompt), naming one of
+  the agent's own files "and 2 more of yours" (MG5), and points at `noon_file`; a clean
   forecast is told as "no text conflicts" everywhere.
   Measured (release, 10 tasks × 5,000 files, a 2,000-file merge, the
   forecasts looked at every call): read 8.6 ms, edit 1.1 ms, prompt 6.4 ms,
@@ -334,7 +344,8 @@ moments, and nothing otherwise:
   activity journal in the last 60 seconds that the list hasn't caught up
   with), touched in the last 5 seconds, or is predicted to conflict with
   this task on. A note repeats for a file after 10 minutes, or at once when
-  what it says changed. At most 240 characters. A task with no listed
+  what it says changed. It names the file (MG5), a long path by its end
+  ("…/AtlasCore/Protocol.swift"), and is at most 240 characters. A task with no listed
   changes is said to be still working, with the file it last touched
   (the brief, `noon_file`), so "no changes" never reads as an all-clear.
   A task's name (which can be the title its agent gave the conversation)
@@ -344,7 +355,11 @@ moments, and nothing otherwise:
   every text Noon prints to an agent, the tools' replies included, a line
   break or hidden character that a path, a system's or a project's name
   holds becomes a space; an ordinary path is told exactly, spaces
-  included (PA8).
+  included (PA8). **A task's one name** is the user's name for it, else the
+  title its agent gave the conversation, else its instruction's first line.
+  When it changes after an agent heard the old one (`told.json` keeps the
+  name last used), the next mention with room for it reads “new” (earlier “old”),
+  once (MG5). A copy of a task goes by its task's name.
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook

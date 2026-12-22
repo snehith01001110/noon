@@ -135,7 +135,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
-    private var outputTask: Task<Void, Never>?
+    private(set) var outputTask: Task<Void, Never>?
     /// SP1: a chunk being handed to the transport, and chunks awaiting their answer.
     private var submittingInput = false
     private var inputReplies = 0
@@ -239,14 +239,17 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         newHost.install(self)
     }
 
-    func detach(from oldHost: TerminalHostView) {
+    /// `idle: false`: the caller says `noteIdle` itself, later.
+    func detach(from oldHost: TerminalHostView, idle: Bool = true) {
         guard host === oldHost else { return }
         pendingSize = nil
         oldHost.remove(self)
         host = nil
         onSize(.hidden)
-        onIdle()
+        if idle { onIdle() }
     }
+
+    func noteIdle() { onIdle() }
 
     private func startOutputIfNeeded() {
         // A process can emit a query before the app receives its Running snapshot.

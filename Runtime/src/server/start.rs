@@ -3,6 +3,66 @@
 //! for XP6).
 use super::*;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Start {
+    id: String,
+    project_id: String,
+    title: String,
+    provider: String,
+    program: String,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    draft_id: Option<String>,
+    #[serde(default)]
+    integration: Option<String>,
+    #[serde(default)]
+    requested_scope: Option<crate::task_scope::Scope>,
+    #[serde(default)]
+    requested_context: Option<crate::task_context::Context>,
+    /// AC4: Noon's MCP tools for the agent (default true).
+    #[serde(default)]
+    agent_tools: Option<bool>,
+    /// XP6: the other projects it also works in, each its own copy.
+    #[serde(default)]
+    also: Vec<crate::copies::Also>,
+    /// PL5: the agent's own options (model, mode, others) before Noon's.
+    #[serde(default)]
+    agent_options: Vec<String>,
+}
+
+impl Start {
+    /// What is wrong with the request itself, whatever runs now: also asked when
+    /// a task is made to wait (`session.after.create`), so a bad one is refused
+    /// there and not when its turn comes.
+    pub(super) fn check(&self) -> Result<()> {
+        if let Some(scope) = &self.requested_scope {
+            scope.validate(&self.project_id)?;
+        }
+        if let Some(context) = &self.requested_context {
+            context.validate(&self.project_id)?;
+        }
+        protocol::nonempty(
+            &self.title,
+            "task instructions",
+            protocol::INSTRUCTIONS_LIMIT,
+        )?;
+        protocol::nonempty(&self.provider, "provider", 128)?;
+        if self.args.len() > 128 || self.args.iter().any(|s| s.contains('\0') || s.len() > 8192) {
+            bail!("invalid command arguments");
+        }
+        // PL5: only for the agents Noon starts itself, and never an option Noon sets.
+        if !self.agent_options.is_empty() {
+            if self.integration.is_none() {
+                bail!("Agent options are for Claude Code and Codex; a command takes its own arguments");
+            }
+            crate::agent_options::validate(&self.agent_options, &self.provider)?;
+        }
+        Ok(())
+    }
+}
+
 impl Server {
     /// SK2b: 45 s for the checkout once its lock is held; a task still waiting its
     /// turn behind other checkouts has the queue's limit (moved out of the control
@@ -37,34 +97,6 @@ impl Server {
     }
 
     pub(super) fn start(&mut self, value: Value) -> Result<Value> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Start {
-            id: String,
-            project_id: String,
-            title: String,
-            provider: String,
-            program: String,
-            #[serde(default)]
-            args: Vec<String>,
-            #[serde(default)]
-            draft_id: Option<String>,
-            #[serde(default)]
-            integration: Option<String>,
-            #[serde(default)]
-            requested_scope: Option<crate::task_scope::Scope>,
-            #[serde(default)]
-            requested_context: Option<crate::task_context::Context>,
-            /// AC4: Noon's MCP tools for the agent (default true).
-            #[serde(default)]
-            agent_tools: Option<bool>,
-            /// XP6: the other projects it also works in, each its own copy.
-            #[serde(default)]
-            also: Vec<crate::copies::Also>,
-            /// PL5: the agent's own options (model, mode, others) before Noon's.
-            #[serde(default)]
-            agent_options: Vec<String>,
-        }
         let began = Instant::now();
         let p: Start = serde_json::from_value(value)?;
         self.db.require_visible_project(&p.project_id)?;
@@ -113,8 +145,7 @@ impl Server {
         if self.running_tasks() >= MAX_RUNNING {
             bail!("{RUNNING_LIMIT}");
         }
-        protocol::nonempty(&p.title, "task instructions", protocol::INSTRUCTIONS_LIMIT)?;
-        protocol::nonempty(&p.provider, "provider", 128)?;
+        p.check()?;
         if let Some(draft_id) = &p.draft_id {
             let (project, title): (String, String) = self
                 .db
@@ -145,16 +176,6 @@ impl Server {
                 .publication(&p.project_id, &context.publication_id)
                 .map_err(|_| anyhow::anyhow!("The map these systems were selected on is no longer current; select them again"))?;
             context.matches(&publication)?;
-        }
-        if p.args.len() > 128 || p.args.iter().any(|s| s.contains('\0') || s.len() > 8192) {
-            bail!("invalid command arguments");
-        }
-        // PL5: only for the agents Noon starts itself, and never an option Noon sets.
-        if !p.agent_options.is_empty() {
-            if p.integration.is_none() {
-                bail!("Agent options are for Claude Code and Codex; a command takes its own arguments");
-            }
-            crate::agent_options::validate(&p.agent_options, &p.provider)?;
         }
         let program = Path::new(&p.program);
         if !program.is_absolute() || !executable(program) {

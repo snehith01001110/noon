@@ -112,6 +112,7 @@ fn a_subagent_gets_no_brief_or_prompt_news_and_nothing_is_marked() {
     let reviewer = by(&main, "sub");
     assert_eq!(at(&reviewer, "SessionStart", Moment::Start, NOW), "");
     assert_eq!(at(&reviewer, "UserPromptSubmit", Moment::Prompt, NOW), "");
+    assert_eq!(at(&reviewer, "PostToolUse", Moment::Tool, NOW), "");
     assert_eq!(hooks::read_told(&main.folder), hooks::Told::default());
 }
 
@@ -125,7 +126,7 @@ fn each_caller_gets_its_own_note_on_a_file() {
     let noted = |context: &Context, now: i64| read(context, "src/a.ts", now);
     for (n, context) in [&one, &two, &main].into_iter().enumerate() {
         let first = noted(context, NOW + n as i64);
-        assert!(first.contains("modified this file"), "{n}: {first}");
+        assert!(first.contains("modified src/a.ts"), "{n}: {first}");
         assert_eq!(noted(context, NOW + 10 + n as i64), "", "{n}: once");
     }
     // A merge's note on a file too: the subagent's doesn't silence the main one's.

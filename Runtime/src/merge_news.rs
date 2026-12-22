@@ -21,6 +21,12 @@ use std::time::{Duration, Instant};
 /// "and N more files" by the hooks).
 pub const MAX_PATHS: usize = 2_000;
 
+/// The `metadata` key of the commit a task's branch was at when its news was last
+/// brought up to date (`updated`).
+pub fn branch_read(session: &str) -> String {
+    format!("branch_read:{session}")
+}
+
 /// What the merge's thread records once `merge::run` returns.
 pub struct Pending {
     database: PathBuf,
@@ -183,12 +189,18 @@ pub fn updated(
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let branch = format!("refs/heads/{}", session.branch);
+        // One commit for every row, and the one said to be read below.
+        let branch = reader.text(&[
+            "rev-parse",
+            "--verify",
+            &format!("refs/heads/{}^{{commit}}", session.branch),
+        ])?;
+        let branch = branch.trim();
         for (request, commit, live) in rows {
             // `merge-base --is-ancestor`: 0 contained, 1 not; anything else (a
             // deadline, an unknown commit) leaves the row as it is (OG2 review).
             let contained = match reader.run_with(
-                &["merge-base", "--is-ancestor", &commit, &branch],
+                &["merge-base", "--is-ancestor", &commit, branch],
                 4096,
                 None,
                 &[],
@@ -215,6 +227,13 @@ pub fn updated(
                 params![request, session.id],
             )?;
         }
+        // MG2 review: until this says so, the hooks hold the news of a branch that has
+        // just moved (`agents::facts::merges`).
+        conn.execute(
+            "INSERT INTO metadata(key, value) VALUES(?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",
+            params![branch_read(&session.id), branch],
+        )?;
         Ok(())
     };
     if let Err(error) = run() {

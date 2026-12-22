@@ -154,7 +154,8 @@ pub fn forward_hook(progress: &mut Progress) -> Result<Option<Answer>> {
                 path,
                 workspace: workspace.to_string(),
             })
-        });
+        })
+        .or_else(|| crate::agents::hooks::finished_tool(&p.event));
     let (Some(moment), Some(folder)) = (moment, Path::new(&endpoint).parent()) else {
         return Ok(None);
     };

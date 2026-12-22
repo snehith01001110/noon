@@ -132,6 +132,31 @@ struct TerminalSwitchTests {
         #expect(host.presentation?.sessionID == "b")
     }
 
+    /// Two ended terminals over the limit at the switch: the one arriving stays.
+    @Test func switchingNeverEvictsTheTerminalArriving() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(stoppedCacheLimit: 0); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let hosts = [host, TerminalHostView(), TerminalHostView()]
+        // On screen as they end, so nothing trims them; then `arriving` leaves its host.
+        var values: [TerminalPresentation] = []
+        for (index, shown) in hosts.enumerated() {
+            let value = registry.presentation(identity: transport, transport: transport, sessionID: "t\(index)", state: .running)
+            shown.bind(value); values.append(value)
+        }
+        for index in hosts.indices {
+            _ = registry.presentation(identity: transport, transport: transport, sessionID: "t\(index)", state: .stopped)
+        }
+        // Their output has ended, so nothing trims once `arriving` is off screen.
+        try await eventually { values.allSatisfy { $0.outputTask == nil } }
+        let arriving = values[1]
+        arriving.detach(from: hosts[1], idle: false)
+        #expect(arriving.canEvict)
+        host.bind(arriving)
+        #expect(host.presentation === arriving && arriving.terminalView.superview != nil)
+        #expect(registry.presentation(identity: transport, transport: transport, sessionID: "t1", state: .stopped) === arriving)
+    }
+
     @Test func trimmingWaitsUntilEndedTerminalsPassTheLimit() async throws {
         let transport = FixtureTransport()
         let registry = TerminalRegistry(stoppedCacheLimit: 2); defer { registry.dispose() }

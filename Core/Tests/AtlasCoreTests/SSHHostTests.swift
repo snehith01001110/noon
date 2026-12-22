@@ -61,6 +61,28 @@ func sshTestDirectory() throws -> URL {
     #expect((1...9).map { SSHConnectionConfiguration.backoff(attempt: $0, jitter: 1) } == [1,2,4,8,16,30,60,60,60])
     #expect(SSHConnectionConfiguration.backoff(attempt: 1, jitter: 0) == 0.8)
 }
+/// One that ignores SIGTERM is killed a second later, and a descendant that keeps its
+/// output open doesn't hold the answer.
+@Test func sshControlCommandsThatIgnoreTerminationAreKilled() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-ssh-kill-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let ready = folder.appendingPathComponent("ready")
+    let script = "trap '' TERM; /bin/sleep 25 & echo $! > \"$0.part\"; mv \"$0.part\" \"$0\"; while :; do /bin/sleep 0.1; done"
+    let command = SSHCommand(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script, ready.path], environment: [:], timeout: 60)
+    let task = Task { try await SSHCommands.run(command) }
+    let limit = ContinuousClock.now + .seconds(20)
+    while !FileManager.default.fileExists(atPath: ready.path), ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(20)) }
+    let descendant = try #require(Int32(String(contentsOf: ready, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+    defer { kill(descendant, SIGKILL) }
+    let start = ContinuousClock.now
+    task.cancel()
+    await #expect(throws: CancellationError.self) { try await task.value }
+    let took = ContinuousClock.now - start
+    // Not by SIGTERM (it would end at once), nor at the descendant's end (25 s).
+    #expect(took > .milliseconds(900) && took < .seconds(15), "\(took)")
+    #expect(kill(descendant, 0) == 0, "the descendant still holds the output")
+}
 @Test func sshControlCommandsCancelAndTimeoutWithFullPipes() async throws {
     let command = SSHCommand(executable: URL(fileURLWithPath: "/usr/bin/python3"), arguments: ["-c", "import sys,time;sys.stdout.write('x'*2000000);sys.stdout.flush();time.sleep(30)"], environment: [:], input: Data(repeating: 65, count: 2_000_000), timeout: 0.2)
     let start = Date()

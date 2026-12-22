@@ -173,6 +173,10 @@ pub fn near(
         .conn
         .prepare_cached("SELECT 1 FROM overlays WHERE session = ?1 AND path = ?2")?;
     'targets: for target in targets {
+        // MG5: a file isn't near itself.
+        if target == path {
+            continue;
+        }
         if changed_by_me
             .query_row(params![session, &target], |_| Ok(()))
             .optional()?

@@ -624,7 +624,7 @@ class TaskCopiesToldTests(TaskCopiesReachTests):
             time.sleep(0.2)
         # Named as the user sees it (the one-name change, November 19).
         self.assertIn('“Task two” (Claude Code)', note)
-        self.assertIn('this file', note)
+        self.assertIn(' README.md ', note)
         # Within ten minutes: nothing more about it.
         self.assertEqual(self.said(task, argv, env, tool('PostToolUse', 'Read', 'r2', {'file_path': str(workspace / 'README.md')})), '')
         # XP11: a shell edit of the copy, then a server run in a subshell, is told
@@ -641,11 +641,11 @@ class TaskCopiesToldTests(TaskCopiesReachTests):
             note = self.said(task, argv, env, tool('PreToolUse', 'Bash', f'b{time.time()}', {'command': command}))
             time.sleep(0.2)
         self.assertIn('“Task two” (Claude Code)', note)
-        self.assertIn('this file', note)
+        self.assertIn(' api.js ', note)
         # An edit in B's own folder: once, naming the copy.
         edit = tool('PostToolUse', 'Edit', 'o1', {'file_path': str(self.repos['b'] / 'README.md')})
         self.assertEqual(self.said(task, argv, env, edit),
-                         f"Noon: this file is in repo-b's original folder. Your copy is at {copy['workspace']}; "
+                         f"Noon: README.md is in repo-b's original folder. Your copy is at {copy['workspace']}; "
                          "changes here aren't reviewed or merged with this task.")
         self.assertEqual(self.said(task, argv, env, dict(edit, tool_use_id='o2')), '')
         # Its own project's folder: its own workspace is its copy (XP10 review).

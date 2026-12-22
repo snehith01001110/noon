@@ -461,11 +461,22 @@ extension ActivityObservation {
         default: return nil
         }
         // An agent's path or a title may hold controls or bidirectional
-        // marks: shown as spaces (AC5 review).
-        let shown = String(line.unicodeScalars.map { scalar -> Character in
-            let format = scalar.properties.generalCategory == .format
-            return CharacterSet.controlCharacters.contains(scalar) || format ? " " : Character(scalar)
-        })
+        // marks: shown as spaces (AC5 review). The joiner between two emoji stays:
+        // without it a family shows as separate people.
+        let scalars = Array(line.unicodeScalars)
+        var kept = String.UnicodeScalarView()
+        for (index, scalar) in scalars.enumerated() {
+            let joins = scalar == "\u{200D}" && index > 0 && index + 1 < scalars.count
+                && (scalars[index - 1].isEmojiPart || scalars[index - 1] == "\u{FE0F}") && scalars[index + 1].isEmojiPart
+            let hidden = CharacterSet.controlCharacters.contains(scalar) || scalar.properties.generalCategory == .format
+            kept.append(hidden && !joins ? " " : scalar)
+        }
+        let shown = String(kept)
         return shown.count <= Self.exchangeCharacters ? shown : String(shown.prefix(Self.exchangeCharacters - 1)) + "…"
     }
+}
+
+private extension Unicode.Scalar {
+    /// A pictograph or its skin tone: not a digit or `#`, which Unicode also calls emoji.
+    var isEmojiPart: Bool { properties.isEmoji && value > 0xFF }
 }

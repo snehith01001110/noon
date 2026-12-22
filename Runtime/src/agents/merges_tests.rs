@@ -211,6 +211,28 @@ fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
     );
     let prompt = p95("UserPromptSubmit", Moment::Prompt);
     let start = p95("SessionStart", Moment::Start);
+    // MG2: a call naming no file, two minutes after the last (the merge and the
+    // forecasts looked at) and just after news was told (`told.json` alone).
+    let tool = |gap: i64| {
+        let mut runs: Vec<std::time::Duration> = (0..200)
+            .map(|n| {
+                let now = 1_000_000_000_000 + n * gap;
+                let started = std::time::Instant::now();
+                told_answer("PostToolUse", Moment::Tool, &context, started, now).unwrap();
+                started.elapsed()
+            })
+            .collect();
+        runs.sort();
+        runs[runs.len() * 95 / 100 - 1]
+    };
+    let looked = tool(2 * hooks::URGENT_EVERY_MS);
+    // No forecast is due: only the merges are looked at, as at most calls.
+    let merges = tool(1);
+    let mut told = hooks::read_told(&context.folder);
+    told.urgent_at = 2_000_000_000_000;
+    hooks::write_told(&context.folder, &mut told, 2_000_000_000_000);
+    let quiet = tool(1);
+    eprintln!("MG2 p95 of 200: forecasts and merges {looked:?}, merges {merges:?}, within a minute of news {quiet:?}");
     eprintln!("hook p95 of 40 (facts opened each call): read {read:?}, edit {edit:?}, prompt {prompt:?}, start {start:?}");
     for (what, took) in [("read", read), ("edit", edit), ("prompt", prompt)] {
         assert!(
@@ -304,6 +326,55 @@ fn urgent_news_rides_the_next_tool_call_once() {
     assert!(!prompt.contains("was merged"), "{prompt}");
     assert!(!read("src/g.ts", 5 * hooks::URGENT_EVERY_MS).contains("was merged"));
     let _ = db;
+}
+
+/// MG2: a call that names no file carries the news too, whatever the tool; the
+/// prompt doesn't repeat it, and nothing is written while nothing is new.
+#[test]
+fn urgent_news_rides_a_call_that_names_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store, context) = super::tests::noted(dir.path());
+    let now = 1_000_000_000;
+    let at = |moment: Moment, event: &str, t: i64| {
+        said(told_answer(event, moment, &context, std::time::Instant::now(), now + t).unwrap())
+    };
+    let tool = |t: i64| at(Moment::Tool, "PostToolUse", t);
+    at(Moment::Start, "SessionStart", 0);
+    assert_eq!(tool(1_000), "");
+    let file = context.folder.join(hooks::TOLD);
+    let written = || std::fs::metadata(&file).unwrap().modified().unwrap();
+    let last = written();
+    // The second call within a minute doesn't look at the forecasts again.
+    let looked = hooks::read_told(&context.folder).forecasts_at;
+    assert_eq!(tool(2_000), "");
+    assert_eq!(hooks::read_told(&context.folder).forecasts_at, looked);
+    assert_eq!(written(), last, "nothing new, nothing written");
+    merge_row(&db, "r1", &["src/b.ts"]);
+    let news = tool(3_000);
+    assert!(
+        news.starts_with("Noon: “Task a” was merged into main"),
+        "{news}"
+    );
+    assert_eq!(tool(4_000), "");
+    let prompt = at(Moment::Prompt, "UserPromptSubmit", 5_000);
+    assert!(!prompt.contains("was merged"), "{prompt}");
+    // A second landing in the same minute waits for the first call after it.
+    merge_row(&db, "r2", &["src/d.ts"]);
+    assert_eq!(tool(30_000), "");
+    let later = tool(3_001 + hooks::URGENT_EVERY_MS);
+    assert!(later.contains("was merged into main"), "{later}");
+}
+
+#[test]
+fn every_finished_tool_call_is_a_moment() {
+    assert_eq!(hooks::finished_tool("PostToolUse"), Some(Moment::Tool));
+    assert_eq!(
+        hooks::finished_tool("PostToolUseFailure"),
+        Some(Moment::Tool)
+    );
+    for event in ["PreToolUse", "Stop", "Notification", "PermissionRequest"] {
+        assert_eq!(hooks::finished_tool(event), None, "{event}");
+    }
 }
 
 /// PA1 review: merges that don't all fit one prompt's update are told at the
@@ -426,6 +497,7 @@ fn a_dependency_names_both_files_and_how_sure() {
         with: task("a", "Rename the helper"),
         theirs: "shop/text.py".into(),
         mine: "shop/receipt.py".into(),
+        more: 0,
         direction,
         likely,
     };

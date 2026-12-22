@@ -226,6 +226,8 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         remote.disconnect()
         try await wait { store.hosts[host.id]?.ready == false }
         try require(store.liveSessions.first { $0.id == remoteID }?.state == .running, "An outage inferred that a remote task ended")
+        // Its terminal's failed poll would report an error of its own.
+        store.terminalRegistry.dispose(client: remote)
         store.control("session.input", id: remoteID)
         try await wait { !store.busy }
         try require(store.runtimeError != nil, "Input during reconnect was silently discarded")
