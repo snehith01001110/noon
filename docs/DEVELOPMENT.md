@@ -247,7 +247,8 @@ Test notes:
   `test_architecture_determinism.py` open data written by the runtime of the
   last commit before SM12 (`test_runtime.pre_context_runtime`): built from
   history the first time (about 15 s, offline when the crates are fetched)
-  into `build/upgrade-runtimes/`, or named by `ATLAS_PRE_CONTEXT_RUNTIME`
+  into `build/upgrade-runtimes/` (one per platform, so macOS and the Linux
+  container can share a checkout), or named by `ATLAS_PRE_CONTEXT_RUNTIME`
   (`ATLAS_PRE_SM13_RUNTIME` for the determinism case). A clone without that
   commit (a shallow one) skips them.
 - ISO's own tests run separately in the ISO repository when changing that
