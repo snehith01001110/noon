@@ -5,12 +5,14 @@ are the maintainer's to confirm: they are statements to Apple.
 
 ## The app record
 
+Created; the bundle ID was registered by hand first. Kept for reference.
+
 App Store Connect → Apps → + → New App.
 
 | Field | Enter |
 | --- | --- |
 | Platform | iOS |
-| Name | Noon (names are unique in the store; if it's taken, "Noon: Coding Agents") |
+| Name | theNoonlight (the record, created December 21, 2026) |
 | Primary language | English (U.S.) |
 | Bundle ID | `dev.thenoonlight.noon` (if it isn't offered, register it first: developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → + → App IDs, Explicit) |
 | SKU | `noon-iphone` |
