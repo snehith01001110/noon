@@ -620,6 +620,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the host (merge, squash or rebase) and a fetch, the row says "Its changes are
   in origin/main"; a remote branch with other commits refuses the push with the
   reason; a host Noon doesn't know offers Copy Branch Name.
+- [ ] **Merged on GitHub, seen by itself (pending):** have a task's agent push,
+  open and merge a pull request (`gh pr merge --merge`) and press nothing: soon
+  after its turn ends (at most five minutes) its row reads "In origin/main" and
+  Changes offers Pull main…, with no Merge… button; after the pull it reads
+  "Merged into main". Nothing asks for a password or a key's approval.
 - [ ] **Update and Ask Agent to Resolve (PL11, pending):** a task behind
   `main` with no conflict: Update from 'main' makes one merge commit and Changes
   shows the branch even; with uncommitted files or the agent working it is off
@@ -1646,6 +1651,13 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 - [ ] Open a running Claude Code task: its screen redraws at the phone's width,
   typing reaches the agent, and esc, ctrl-C and the arrows work from the bar
   above the keyboard. Answer an approval from the phone.
+- [ ] Scrolling: in a long Claude Code task (full screen), drag and flick up and
+  down, also while it works: its history follows the finger, slows down after a
+  flick, stops at a touch, and no text gets selected. The same in a Codex task,
+  where new output doesn't pull the screen back while you read. Also in a task
+  that has run for hours before you open it.
+- [ ] Hiding the keyboard: tap the terminal, then the keyboard key at the right of
+  the bar: the keyboard goes and the terminal takes the room. A tap brings it back.
 - [ ] One task open on both (PH15): opening it on the phone, the Mac shows the
   phone's screen whole under "Sized for <phone>", nothing cut off. Type on the
   Mac: it fills its pane again, and the phone shows the Mac's screen whole,

@@ -77,6 +77,8 @@ impl Server {
             cancel: Arc::clone(&cancel),
             expected,
         };
+        // A fetch of Noon's own in this project stops first (they'd contend for refs).
+        let gate = self.upstream.give_way(&project);
         let tx = self.tx.clone();
         let reply_id = request.id.clone();
         let project_id = project.clone();
@@ -92,6 +94,7 @@ impl Server {
                     ));
                 };
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    drop(gate.lock().unwrap_or_else(|p| p.into_inner()));
                     crate::git_panel::run(job, started)
                 }));
                 if outcome.is_err() && !replied.get() {
@@ -218,6 +221,75 @@ impl Server {
             self.db.save_session(&session)?;
         }
         Ok(())
+    }
+}
+
+impl Server {
+    /// Whether a repository operation (GP3) runs in this project; with
+    /// `merge_conflicts`, only one that can't run beside a merge (any but fetch).
+    pub(super) fn repository_operating(&self, project: &str, merge_conflicts: bool) -> bool {
+        self.repository_operations.get(project).is_some_and(|o| {
+            o.thread.is_some()
+                && (!merge_conflicts
+                    || o.record
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .kind
+                        .conflicts_with_merge())
+        })
+    }
+    /// At shutdown: asks running Git writes to stop (SIGINT first, so Git
+    /// removes its lock files and hook frameworks put set-aside changes back)
+    /// and waits for them, at most 10 s. A worker still running after
+    /// that is left to end on its own; its reply has no reader.
+    pub(super) fn stop_git_writes(&mut self) {
+        for write in self.git_writes.values() {
+            write.cancel.store(true, Ordering::SeqCst);
+        }
+        // Saves (ED0) stop before their file takes the new content, removing
+        // their temporary file; one already past that point finishes.
+        for write in self.file_writes.values() {
+            write.cancel.store(true, Ordering::SeqCst);
+        }
+        // Repository operations (GP3) are stopped the same way; a setup's
+        // commit finishes (the next start registers it).
+        for operation in self.repository_operations.values() {
+            operation.cancel.store(true, Ordering::SeqCst);
+        }
+        self.upstream.stop();
+        self.setups.cancel_all();
+        // A hook gets 5 s to clean up on SIGINT, then 2 s on SIGTERM. Shutdown
+        // reaches here more than once; the wait is counted from the first.
+        let deadline = *self
+            .stop_deadline
+            .get_or_insert_with(|| Instant::now() + Duration::from_secs(10));
+        let running = |server: &Self| {
+            server.upstream.is_running()
+                || server.git_writes.values().any(|w| !w.thread.is_finished())
+                || server.file_writes.values().any(|w| !w.thread.is_finished())
+                || server
+                    .repository_operations
+                    .values()
+                    .any(|o| o.thread.as_ref().is_some_and(|t| !t.is_finished()))
+        };
+        while running(self) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        for (_, write) in self.git_writes.drain() {
+            if write.thread.is_finished() {
+                let _ = write.thread.join();
+            }
+        }
+        for (_, write) in self.file_writes.drain() {
+            if write.thread.is_finished() {
+                let _ = write.thread.join();
+            }
+        }
+        for operation in self.repository_operations.values_mut() {
+            if operation.thread.as_ref().is_some_and(|t| t.is_finished()) {
+                let _ = operation.thread.take().map(|t| t.join());
+            }
+        }
     }
 }
 

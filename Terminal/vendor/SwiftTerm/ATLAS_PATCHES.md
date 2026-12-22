@@ -38,6 +38,12 @@ library with `-O` in Debug, since an unoptimized full redraw takes about 3.5x
 longer and drops frames while scrolling. `TerminalSmoothScrollTests.swift`
 covers it.
 
+**The iOS keyboard key:** `TerminalAccessory.onKeyboardKey`, when set, is what
+the key bar's keyboard key does instead of showing the function-key pad, and
+labels the key "Hide Keyboard". Unset, the bar is upstream's. Noon for iPhone
+sets it; its other changes to the iOS view are in its own subclass
+(`noon-phone/NoonPhone/PhoneTerminalView.swift`).
+
 **No run-time exclusivity checks (SP1):** Atlas's `Package.swift` builds the
 library with `-enforce-exclusivity=unchecked` in every configuration (a build
 setting, not a source change). The checks were about a quarter of parsing a

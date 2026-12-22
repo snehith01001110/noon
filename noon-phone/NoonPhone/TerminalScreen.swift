@@ -148,7 +148,7 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
     let client: NoonClient
     var onForeign: (Bool) -> Void
     var onEnded: (String?) -> Void
-    let view: TerminalView
+    let view: PhoneTerminalView
     let stage: TerminalStage
     private var askedForThisPhone: Int
     private var opened = false
@@ -160,7 +160,7 @@ private final class TerminalCoordinator: NSObject, TerminalViewDelegate {
          onEnded: @escaping (String?) -> Void) {
         self.taskID = taskID; self.client = client; self.onForeign = onForeign; self.onEnded = onEnded
         askedForThisPhone = useThisPhone
-        view = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        view = PhoneTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         stage = TerminalStage(terminal: view)
         super.init()
         view.terminalDelegate = self

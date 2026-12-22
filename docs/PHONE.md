@@ -372,7 +372,15 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
     (`noon-phone-probe <link> --key <file> [--pair] [--open <id> --input <text>]`).
 - `noon-phone/NoonPhone.xcodeproj`: the app, `dev.thenoonlight.noon`, signed
   automatically with the team. It has three screens: Pair, Tasks and Terminal.
-  The Terminal screen uses SwiftTerm's iOS view from `Terminal/vendor/SwiftTerm`.
+  The Terminal screen uses SwiftTerm's iOS view from `Terminal/vendor/SwiftTerm`,
+  in a subclass (`PhoneTerminalView`):
+  - A finger scrolls. An agent that draws the whole screen (the alternate screen
+    or mouse reporting, as Claude Code's full-screen mode) keeps its own history,
+    so a drag or flick is sent to it by the Mac's trackpad rules: a wheel report
+    for each line, or arrow keys without mouse reporting. A drag there therefore
+    doesn't select text. Anything else scrolls the phone's own 5,000 lines.
+  - The keyboard key at the right of the bar above the keyboard hides the
+    keyboard; tapping the terminal brings it back.
 - It connects while it's on screen and lets go in the background, except for the
   moment a changed notification token needs to reach the Mac.
 - Two extensions (PN1): `NoonCard` draws the live card, `NoonAlerts` opens an alert
@@ -408,6 +416,9 @@ Or open the project in Xcode, choose your iPhone, and Run.
   the socket and the relay.
 - `swift test --package-path Terminal --filter TerminalPhoneSizeTests`: the
   size on the Mac's side.
+- `scripts/test_phone_terminal.sh` (in `verify.sh app`, under a minute): the
+  Terminal screen's view in an iOS simulator process, no app launched: what
+  scrolling sends an agent, a flick's place kept, Hide Keyboard.
 - `scripts/test_phone_link.sh` (in `verify.sh fast`): the whole path on this
   Mac, through the real gateway and two relays on 127.0.0.1; nothing reaches
   the internet or your own data:

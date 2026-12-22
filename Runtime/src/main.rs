@@ -107,6 +107,7 @@ mod task_context;
 mod task_scope;
 mod task_setup;
 mod tools;
+mod upstream_fetch;
 mod workspace;
 mod workspace_adoption;
 mod workspace_cleanup_files;

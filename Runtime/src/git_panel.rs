@@ -1296,7 +1296,7 @@ fn unexpected(expected: &Expected, before: &Before) -> Option<Value> {
 /// `core.askPass` nor `SSH_ASKPASS` is asked), `SSH_ASKPASS` is removed and
 /// `SSH_ASKPASS_REQUIRE=never`; ssh runs in batch mode unless the user set
 /// their own ssh command.
-fn network_git(root: &Path, batch_ssh: bool) -> Command {
+pub(crate) fn network_git(root: &Path, batch_ssh: bool) -> Command {
     let mut command = git_ops::user_git(root);
     command
         .env("GIT_ASKPASS", "")
@@ -1309,7 +1309,7 @@ fn network_git(root: &Path, batch_ssh: bool) -> Command {
 }
 
 /// Why a failed command failed, from its output.
-fn classify(output: &str) -> (&'static str, &'static str) {
+pub(crate) fn classify(output: &str) -> (&'static str, &'static str) {
     let has = |needles: &[&str]| needles.iter().any(|n| output.contains(n));
     if has(&[
         "terminal prompts disabled",

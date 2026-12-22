@@ -86,6 +86,16 @@ public struct TerminalSizeBook: Sendable {
 /// program that watches it, and the window gaining or losing focus. They reach the
 /// program as always, but don't count as using that device.
 public enum TerminalInput {
+    /// Mouse reports, or nothing but up and down arrows (how a terminal scrolls a program
+    /// that doesn't watch the mouse).
+    static func isScrolling(_ bytes: Data) -> Bool {
+        if isReport(bytes) { return true }
+        let keys = Array(bytes)
+        return !keys.isEmpty && keys.count % 3 == 0 && stride(from: 0, to: keys.count, by: 3).allSatisfy {
+            keys[$0] == 0x1b && (keys[$0 + 1] == 0x5b || keys[$0 + 1] == 0x4f) && (keys[$0 + 2] == 0x41 || keys[$0 + 2] == 0x42)
+        }
+    }
+
     public static func isReport(_ bytes: some Collection<UInt8>) -> Bool {
         let head = Array(bytes.prefix(3))
         guard head.count == 3, head[0] == 0x1b, head[1] == 0x5b else { return false }

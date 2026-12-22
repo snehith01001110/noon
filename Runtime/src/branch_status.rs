@@ -113,9 +113,17 @@ pub fn read(root: &Path, common: &Path, session: &Session) -> Result<Value> {
     let Some(base) = commit(&reader, &base_ref)? else {
         return Ok(reply);
     };
+    reply["contained"] = json!(contained(&reader, &head, &base)?);
+    Ok(reply)
+}
+
+/// Whether `head`'s changes are in `base`: by ancestry, or because merging it there
+/// changes nothing (a squash or rebase merge). None where a custom merge driver would
+/// have to run.
+pub(crate) fn contained(reader: &GitReader, head: &str, base: &str) -> Result<Option<bool>> {
     let (not_ancestor, _, _) =
-        reader.status_bytes(&["merge-base", "--is-ancestor", &head, &base], 0)?;
-    let contained = if !not_ancestor {
+        reader.status_bytes(&["merge-base", "--is-ancestor", head, base], 0)?;
+    Ok(if !not_ancestor {
         Some(true)
     } else if !reader.config_names(r"^merge\..*\.driver$")?.is_empty() {
         None
@@ -126,8 +134,8 @@ pub fn read(root: &Path, common: &Path, session: &Session) -> Result<Value> {
                 "merge.renormalize=false",
                 "merge-tree",
                 "--write-tree",
-                &base,
-                &head,
+                base,
+                head,
             ],
             64 * 1024,
         )?;
@@ -139,9 +147,7 @@ pub fn read(root: &Path, common: &Path, session: &Session) -> Result<Value> {
             .to_owned();
         let base_tree = reader.text(&["rev-parse", &format!("{base}^{{tree}}")])?;
         Some(!conflicted && tree == base_tree.trim())
-    };
-    reply["contained"] = json!(contained);
-    Ok(reply)
+    })
 }
 
 #[cfg(test)]

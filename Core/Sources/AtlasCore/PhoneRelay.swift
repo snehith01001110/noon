@@ -63,7 +63,11 @@ public protocol PhoneTerminalLink: Sendable {
     private var greeted = false
     private var lastTasks: [PhoneTask]?
     private var terminals: [String: Task<Void, Never>] = [:]
-    private var inputTail: Task<Void, Never>?
+    /// What the phone typed, sent on in order, one request at a time. Scrolling that
+    /// waits goes as one request, so a flick on a far host doesn't hold up the next key;
+    /// typing never does (an agent takes text and Return arriving together for a paste).
+    private var waitingInput: [(id: String, link: any PhoneTerminalLink, bytes: Data)] = []
+    private var inputTask: Task<Void, Never>?
     /// PH15: this phone's own size for each open, running task; the size it was last told
     /// the terminal has; and its last PTY resize (they go in order).
     private var grids: [String: TerminalGrid] = [:]
@@ -150,7 +154,8 @@ public protocol PhoneTerminalLink: Sendable {
         guard !stopped else { return }
         stopped = true
         for id in terminals.keys { closeTerminal(id) }
-        inputTail?.cancel()
+        inputTask?.cancel()
+        waitingInput = []
     }
 
     /// PH13: a phone that went away without closing (a network change, the app
@@ -268,20 +273,32 @@ public protocol PhoneTerminalLink: Sendable {
         guard terminals[id] != nil, !data.isEmpty, let link = host?.phoneLink(for: id) else { return }
         // Typing on this phone makes it the device in use.
         if let grid = grids[id], host?.phoneSize(id)?.connection != connectionID, !TerminalInput.isReport(data) { use(id, grid: grid) }
-        let previous = inputTail
-        inputTail = Task { [send] in
-            await previous?.value
+        if let last = waitingInput.last, last.id == id, TerminalInput.isScrolling(data), TerminalInput.isScrolling(last.bytes),
+           last.bytes.count + data.count <= PhoneProtocol.maxInputBytes {
+            waitingInput[waitingInput.count - 1].bytes.append(data)
+        } else {
+            waitingInput.append((id, link, data))
+        }
+        if inputTask == nil { inputTask = Task { [weak self] in await self?.sendWaitingInput() } }
+    }
+
+    private func sendWaitingInput() async {
+        while !stopped, !waitingInput.isEmpty {
+            let next = waitingInput.removeFirst()
             var offset = 0
-            while offset < data.count {
-                let end = min(data.count, offset + PhoneProtocol.maxInputBytes)
-                do { try await link.input(data.subdata(in: offset..<end)) }
-                catch is CancellationError { return }
+            while offset < next.bytes.count {
+                let end = min(next.bytes.count, offset + PhoneProtocol.maxInputBytes)
+                do { try await next.link.input(next.bytes.subdata(in: offset..<end)) }
+                catch is CancellationError { inputTask = nil; return }
                 catch {
-                    send(PhoneMessage.error(message: "Your typing didn’t reach the agent: \(error.localizedDescription)").encoded())
-                    return
+                    if !stopped {
+                        send(PhoneMessage.error(message: "Your typing didn’t reach the agent: \(error.localizedDescription)").encoded())
+                    }
+                    break
                 }
                 offset = end
             }
         }
+        inputTask = nil
     }
 }

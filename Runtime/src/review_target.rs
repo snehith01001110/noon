@@ -2,8 +2,9 @@
 //! target, what Merge merges into) and, since OG8, with that branch's upstream as last
 //! fetched. A task merged on GitHub has its commits in `origin/main` while the
 //! project's `main` was never pulled; the target's counts alone read it as unmerged.
-//! The upstream is read from the remote-tracking ref already on disk: no fetch, no
-//! network, no GitHub API. Read only, through the review's own bounded reader.
+//! The upstream is read from the remote-tracking ref already on disk (kept fresh by
+//! `upstream_fetch` while a pushed task waits): no network here, no GitHub API.
+//! Read only, through the review's own bounded reader.
 use crate::review::{validate_oid, GitReader};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};

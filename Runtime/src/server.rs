@@ -73,6 +73,8 @@ enum Message {
     AutoFree(Box<auto_free::Looked>),
     /// OG1: a look at a project's branch, and what landed in it, ended.
     Landed(Box<crate::outside_merge::Found>),
+    /// Noon's own fetch of a project's upstream branch ended.
+    Upstream(String, Result<crate::upstream_fetch::Outcome>),
     /// T1: a terminal printed or ended.
     Terminal(String),
 }
@@ -107,6 +109,8 @@ mod auto_free;
 mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
 mod landed;
+// When a project's upstream is fetched for its pushed tasks.
+mod upstream;
 // GP3's operations, and PL12's push of a task's branch.
 mod repository;
 // SK1: the skills an agent offers, for the task box.
@@ -247,6 +251,7 @@ struct Server {
     terminals: terminals::Terminals,
     auto_free: auto_free::AutoFree,
     landed: landed::Landed,
+    upstream: upstream::Upstream,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -1290,70 +1295,6 @@ impl Server {
         );
         Ok(None)
     }
-    /// Whether a repository operation (GP3) runs in this project; with
-    /// `merge_conflicts`, only one that can't run beside a merge (any but fetch).
-    fn repository_operating(&self, project: &str, merge_conflicts: bool) -> bool {
-        self.repository_operations.get(project).is_some_and(|o| {
-            o.thread.is_some()
-                && (!merge_conflicts
-                    || o.record
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .kind
-                        .conflicts_with_merge())
-        })
-    }
-    /// At shutdown: asks running Git writes to stop (SIGINT first, so Git
-    /// removes its lock files and hook frameworks put set-aside changes back)
-    /// and waits for them, at most 10 s. A worker still running after
-    /// that is left to end on its own; its reply has no reader.
-    fn stop_git_writes(&mut self) {
-        for write in self.git_writes.values() {
-            write.cancel.store(true, Ordering::SeqCst);
-        }
-        // Saves (ED0) stop before their file takes the new content, removing
-        // their temporary file; one already past that point finishes.
-        for write in self.file_writes.values() {
-            write.cancel.store(true, Ordering::SeqCst);
-        }
-        // Repository operations (GP3) are stopped the same way; a setup's
-        // commit finishes (the next start registers it).
-        for operation in self.repository_operations.values() {
-            operation.cancel.store(true, Ordering::SeqCst);
-        }
-        self.setups.cancel_all();
-        // A hook gets 5 s to clean up on SIGINT, then 2 s on SIGTERM. Shutdown
-        // reaches here more than once; the wait is counted from the first.
-        let deadline = *self
-            .stop_deadline
-            .get_or_insert_with(|| Instant::now() + Duration::from_secs(10));
-        let running = |server: &Self| {
-            server.git_writes.values().any(|w| !w.thread.is_finished())
-                || server.file_writes.values().any(|w| !w.thread.is_finished())
-                || server
-                    .repository_operations
-                    .values()
-                    .any(|o| o.thread.as_ref().is_some_and(|t| !t.is_finished()))
-        };
-        while running(self) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        for (_, write) in self.git_writes.drain() {
-            if write.thread.is_finished() {
-                let _ = write.thread.join();
-            }
-        }
-        for (_, write) in self.file_writes.drain() {
-            if write.thread.is_finished() {
-                let _ = write.thread.join();
-            }
-        }
-        for operation in self.repository_operations.values_mut() {
-            if operation.thread.as_ref().is_some_and(|t| t.is_finished()) {
-                let _ = operation.thread.take().map(|t| t.join());
-            }
-        }
-    }
     /// Starts the terminal supervisor for a session whose workspace is proven.
     fn supervise(
         &mut self,
@@ -2360,6 +2301,9 @@ impl Server {
                     state.as_str(),
                     "connecting" | "ready" | "approval" | "input" | "review" | "error"
                 ) || session.error.is_some();
+                if state == "review" {
+                    self.upstream.turn_ended(&session.project_id);
+                }
                 session.agent_state = Some(state);
             }
             // XP8: an event in one of the task's copies is that copy's record's.
@@ -2389,6 +2333,7 @@ impl Server {
                     self.busy.wrote(id, Instant::now());
                 }
                 self.took_branch(&session, &observation);
+                self.upstream.observed(&session.id, &observation);
                 self.live.observe(
                     id,
                     &observation.source,
@@ -2885,6 +2830,7 @@ pub fn run() -> Result<()> {
         terminals,
         auto_free: Default::default(),
         landed: Default::default(),
+        upstream: Default::default(),
     };
     server.restore()?;
     timer.lap("restore_ms");
@@ -2995,6 +2941,7 @@ pub fn run() -> Result<()> {
                 }
             }
             Ok(Message::Landed(found)) => server.landed_done(*found),
+            Ok(Message::Upstream(project, result)) => server.upstream.done(&project, result),
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
             Ok(Message::Terminal(id)) => server.terminal_changed(&id),
@@ -3092,6 +3039,9 @@ pub fn run() -> Result<()> {
         }
         if let Err(error) = server.landed_tick() {
             diag!("looking at the projects' branches failed: {error:#}");
+        }
+        if let Err(error) = server.upstream_tick() {
+            diag!("looking for upstreams to fetch failed: {error:#}");
         }
         server.time_out_preparations()?;
         server.terminal_waits_due();

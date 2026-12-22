@@ -243,7 +243,12 @@ private final class FakeLink: PhoneTerminalLink, @unchecked Sendable {
         try await Task.sleep(for: .milliseconds(20))
         return PhoneOutputPage(chunks: [], firstAvailable: nil, truncated: false, more: false)
     }
-    func input(_ bytes: Data) async throws { lock.withLock { inputs.append(bytes) } }
+    /// A far host: each request takes this long.
+    var inputTakes: Duration = .zero
+    func input(_ bytes: Data) async throws {
+        if inputTakes > .zero { try await Task.sleep(for: inputTakes) }
+        lock.withLock { inputs.append(bytes) }
+    }
     func resize(columns: Int, rows: Int) async throws { lock.withLock { resizes.append((columns, rows)) } }
     var snapshot: (inputs: [Data], resizes: [(Int, Int)], afters: [Int64]) { lock.withLock { (inputs, resizes, afters) } }
 }
@@ -384,6 +389,26 @@ private final class Outbox: @unchecked Sendable {
         relay.receive(line(.hello(version: PhoneProtocol.version + 1, device: "x")))
         XCTAssertEqual(outbox.messages, [.error(message: "Update Noon on this Mac to use this phone app.")])
         XCTAssertTrue(outbox.closed)
+    }
+
+    /// A flick on a far host waits as one request, and what's typed after it stays apart.
+    @MainActor func testScrollingThatWaitsGoesTogetherAndTypingDoesNot() async {
+        let host = FakeHost(), outbox = Outbox(), link = FakeLink(pages: [])
+        link.inputTakes = .milliseconds(80)
+        host.links["a"] = link; host.active = ["a"]
+        let relay = relay(host, outbox)
+        relay.receive(line(.hello(version: PhoneProtocol.version, device: "x")))
+        relay.receive(line(.open(id: "a", cols: 40, rows: 20)))
+        let wheel = "\u{1b}[<64;3;4M", arrow = "\u{1b}[A"
+        relay.receive(line(.input(id: "a", data: Data("x".utf8))))
+        await eventually { link.snapshot.inputs.count == 1 }
+        for _ in 0..<100 { relay.receive(line(.input(id: "a", data: Data(wheel.utf8)))) }
+        for key in ["\u{1b}", "y", "\r"] { relay.receive(line(.input(id: "a", data: Data(key.utf8)))) }
+        for _ in 0..<3 { relay.receive(line(.input(id: "a", data: Data(arrow.utf8)))) }
+        await eventually { link.snapshot.inputs.count == 6 }
+        XCTAssertEqual(link.snapshot.inputs.map { String(decoding: $0, as: UTF8.self) },
+                       ["x", String(repeating: wheel, count: 100), "\u{1b}", "y", "\r", String(repeating: arrow, count: 3)])
+        relay.stop()
     }
 
     func testOpenResizesThenRelaysHistoryAndLiveOutputAndHoldsTheSize() async {
