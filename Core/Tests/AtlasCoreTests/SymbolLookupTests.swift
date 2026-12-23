@@ -76,14 +76,14 @@ private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: N
 func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     let m = marked(text)
     let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
-    let found = m.text.localDefinition(of: name, language: language, functions: [1...m.text.lineCount])
+    let found = m.text.localDefinition(of: name, language: language, scopes: [1...m.text.lineCount])
     #expect(found == m.wanted, "\(language): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
 
 @Test func whatIsNotAFunctionsOwn() {
     func found(_ language: FileLanguage, _ text: String) -> NSRange? {
         let m = marked(text)
-        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0))!, language: language, functions: [1...m.text.lineCount])
+        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0))!, language: language, scopes: [1...m.text.lineCount])
     }
     // A parameter's type, another's member, a call, and what comes after the cursor.
     #expect(found(.swift, "func go(value: Value) { let x = Val¦ue() }") == nil)
@@ -95,22 +95,80 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     // The nearest function around the cursor comes first, then the one around it.
     let nested = marked("func outer(«a»: Int, b: Int) {\n    func inner(b: Int) {\n        use(¦a, b)\n    }\n}")
     let name = nested.text.name(at: NSRange(location: nested.cursor, length: 0))!
-    #expect(nested.text.localDefinition(of: name, language: .swift, functions: [1...5, 2...4]) == nested.wanted)
+    #expect(nested.text.localDefinition(of: name, language: .swift, scopes: [1...5, 2...4]) == nested.wanted)
+}
+
+/// Whole files: the cursor's name is found by the functions around it, as the outline tells
+/// them (`scopes`), or without any.
+@Test(arguments: [
+    // What only uses the name isn't a definition: the call's, not the one to be found.
+    (FileLanguage.java, [[1, 3]], "int go(int total) {\n    return compu¦te(total);\n}\nint compute(int n) {}"),
+    (.java, [[1, 3]], "void go() {\n    throw new Prob¦lem(1);\n}"),
+    (.cSharp, [], "class A {\n    void Go() {\n        await Loa¦d(1);\n    }\n}"),
+    (.dart, [], "void go() {\n    return comp¦ute(1);\n}"),
+    (.kotlin, [[1, 3]], "fun go(total: Int): Int {\n    return shri¦nk(total)\n}"),
+    (.typeScript, [[1, 5]], "function go() {\n  useEffect(() => {\n    useEf¦fect(two)\n  })\n}"),
+    // A callback at the top of a file, and a computed property.
+    (.typeScript, [], "test('goes', () => {\n  const «result» = go()\n  expect(resul¦t)\n})"),
+    (.typeScript, [], "app.get('/', (req, «res») => {\n  render(re¦s)\n})"),
+    (.typeScript, [], "app.get('/', async (\n  req,\n  «res»: Response,\n) => {\n  render(re¦s)\n})"),
+    (.swift, [[1, 6]], "var body: some View {\n    if let «preview» = model.preview {\n        Row(previ¦ew)\n    }\n    Text(preview)\n}"),
+    // Not one in braces that are over: another callback's, another branch's.
+    (.typeScript, [], "test('a', () => {\n  const result = 1\n})\ntest('b', () => {\n  use(resul¦t)\n})"),
+    (.swift, [[1, 6]], "func go() {\n    if a {\n        let item = 1\n    }\n    use(ite¦m)\n}"),
+    (.swift, [[1, 5]], "func go() {\n    print(\"}\") // }\n    let «item» = 1; print(\"\\(a) }\")\n    use(ite¦m)\n}"),
+    // Attributes, comments and a type on lines of their own before the function.
+    (.swift, [[1, 4]], "@MainActor\nfunc add(«entry»: Int) {\n    use(ent¦ry)\n}"),
+    (.swift, [[1, 6]], "@available(\n    macOS 14, *)\n// (entry: Int)\nfunc add(«entry»: Int) {\n    use(ent¦ry)\n}"),
+    (.java, [[1, 4]], "@Override\npublic void open(int «start») {\n    use(sta¦rt);\n}"),
+    (.rust, [[1, 4]], "#[inline]\nfn open(«start»: usize) {\n    use_it(sta¦rt);\n}"),
+    (.python, [[1, 3]], "@cache\ndef go(«user»):\n    return use¦r"),
+    // An argument's name isn't a variable; a parameter on a line of its own is one.
+    (.python, [[1, 5]], "def save(«user»):\n    call(\n        user=user,\n    )\n    us¦er.commit()"),
+    (.python, [[1, 5]], "def save(\n    a,\n    «user»=None,\n):\n    us¦er.commit()"),
+    // Without a grammar: the function around the cursor, wherever it is in the file.
+    (.c, [], "int first(int size) {\n    return size;\n}\n\nstatic int\nsecond(const char *name, int «size»)\n{\n    if (size > 1) {\n        use(si¦ze);\n    }\n}"),
+    (.c, [], "int first(int size) {\n    return size;\n}\nint second(void) {\n    use(si¦ze);\n}"),
+    (.cSharp, [], "class A {\n    int First(int size) { return size; }\n    void Second(string «name», int size) {\n        foreach (var x in name) { Use(nam¦e); }\n    }\n}"),
+    (.cSharp, [], "class A {\n    void Go(List<int> items) {\n        foreach (int «item» in items) { Use(ite¦m); }\n    }\n}"),
+    (.cpp, [], "void go() {\n    for (const auto &«item» : items) { use(ite¦m); }\n}"),
+    (.php, [], "<?php\nclass A {\n  function a($x) {}\n  function b($«y», int $z) {\n    foreach ($y as $k => $v) { echo $¦y; }\n  }\n}"),
+    (.ruby, [], "def first(name)\nend\n\ndef second(«name»)\n  puts nam¦e\nend"),
+    (.lua, [], "function a(name)\nend\nfunction b(«name»)\n  print(nam¦e)\nend"),
+    (.go, [[1, 3]], "func (s *Server) Go(ctx context.Context, «id» string) (int, error) {\n\tuse(i¦d)\n}"),
+] as [(FileLanguage, [[Int]], String)])
+func namesInAWholeFile(_ language: FileLanguage, _ scopes: [[Int]], _ text: String) {
+    var m = marked(text)
+    // PHP's names have their "$".
+    if language == .php, let wanted = m.wanted { m.wanted = NSRange(location: wanted.location - 1, length: wanted.length + 1) }
+    let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let found = m.text.localDefinition(of: name, language: language, scopes: scopes.map { $0[0]...$0[1] })
+    #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
+}
+
+@Test(arguments: [FileLanguage.c, .php, .java, .typeScript, .python]) func aLongTextIsReadOnce(_ language: FileLanguage) {
+    // Words without a definition, which every line could begin.
+    let text = String(repeating: "alpha beta gamma\n\n   \ndelta epsilon $zeta ", count: 20_000) + "\nthing"
+    let editing = editor(text), clock = ContinuousClock()
+    let name = editing.name(at: NSRange(location: editing.length, length: 0))!
+    var found: NSRange? = nil
+    let took = clock.measure { found = editing.localDefinition(of: name, language: language, scopes: []) ?? editing.anyDefinition(of: name, language: language) }
+    #expect(found == nil && took < .seconds(4), "\(language): \(took)")
 }
 
 /// Lines that define `thing`, and lines that only use it, as the search reads them.
 @Test(arguments: [
     (FileLanguage.swift, ["func thing() {", "    static let thing = 1", "case thing(Int)", "actor thing {", "func thing<T>(_ a: T)"], ["thing()", "let a = thing", "other.thing = 1", "func things()"]),
     (.typeScript, ["export async function thing(a) {", "const thing = () => 1", "  private async thing(a: string): Promise<void> {", "  thing() {", "export type thing = 1", "const { a, thing } = b"],
-     ["  thing();", "return thing(a)", "const other = thing", "  thing(a, b)"]),
+     ["  thing();", "return thing(a)", "const other = thing", "  thing(a, b)", "  thing(() => {", "  thing(async (a) => {", "  thing(function () {", "  thing(a, function (b) {", "  thing({", "  if (thing(a)) {"]),
     (.python, ["def thing(self):", "    async def thing():", "class thing:", "thing = 1", "thing: int = 1", "import a as thing"], ["thing()", "if thing == 1:", "x = thing"]),
     (.go, ["func (s *S) thing() {", "func thing[T any](a T) {", "type thing struct {", "\tthing := 1", "\tthing, err := f()"], ["\tthing()", "\ta := thing", "\ts.thing = 1"]),
     (.rust, ["pub fn thing<T>(a: T) {", "pub(crate) struct thing;", "let mut thing = 1;", "macro_rules! thing {"], ["thing();", "let a = thing;", "use a::thing;"]),
     (.java, ["public class thing {", "    private static int thing(String a) {", "    int thing = 1;", "    private final Map<String, Integer> thing;", "    void thing()"],
-     ["    thing();", "    return thing;", "    a = thing(b);", "    return thing(a);"]),
-    (.kotlin, ["data class thing(val a: Int)", "fun String.thing(): Int {", "val thing by lazy {"], ["thing()", "val a = thing"]),
-    (.cSharp, ["public record thing(int A);", "    public async Task<int> thing(int a)", "    public int thing { get; set; }", "    int thing(int a) => a;"], ["    thing();", "    var a = thing;"]),
-    (.cpp, ["class thing : public Base {", "#define thing 1", "int Foo::thing(int a) {", "static int thing(void)", "typedef struct a thing;"], ["  thing();", "  return thing(a);", "  a = thing;"]),
+     ["    thing();", "    return thing;", "    a = thing(b);", "    return thing(a);", "    return thing(", "    throw new thing(a", "    new thing(a) {", "    case A: return thing(a", "    } else thing(a", "    else thing(a"]),
+    (.kotlin, ["data class thing(val a: Int)", "fun String.thing(): Int {", "val thing by lazy {"], ["thing()", "val a = thing", "    return thing(a)", "    return thing(a) {", "    throw thing(a)"]),
+    (.cSharp, ["public record thing(int A);", "    public async Task<int> thing(int a)", "    public int thing { get; set; }", "    int thing(int a) => a;", "    public new void thing(int a)"], ["    thing();", "    var a = thing;", "    await thing(a", "    return new thing(a", "    return await thing(a) {"]),
+    (.cpp, ["class thing : public Base {", "#define thing 1", "int Foo::thing(int a) {", "static int thing(void)", "typedef struct a thing;"], ["  thing();", "  return thing(a);", "  a = thing;", "return thing(a", "else thing(a)", "  return thing = 1"]),
     (.objectiveC, ["- (void)thing:(int)a {", "@interface thing : NSObject"], ["[self thing];"]),
     (.ruby, ["def thing", "  def self.thing(a)", "class thing", "attr_reader :a, :thing", "@thing = 1"], ["thing(1)", "a = thing"]),
     (.php, ["public function thing()", "class thing"], ["$this->thing();"]),
@@ -124,7 +182,8 @@ func linesThatDefineAName(_ language: FileLanguage, _ defining: [String], _ usin
     let patterns = try #require(SourcePatterns(language))
     let expression = try NSRegularExpression(pattern: patterns.definition(of: "thing"))
     func found(_ line: String) -> String? {
-        expression.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)).flatMap { match in
+        guard patterns.defines("thing", in: line) else { return nil }
+        return expression.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)).flatMap { match in
             (1..<match.numberOfRanges).map { match.range(at: $0) }.first { $0.location != NSNotFound }.map((line as NSString).substring(with:))
         }
     }
@@ -166,5 +225,5 @@ func linesThatDefineAName(_ language: FileLanguage, _ defining: [String], _ usin
     #expect(DefinitionChoice.lines(of: place("a", 1), at: 1, count: 3) == 1...3 && DefinitionChoice.lines(of: place("a", 8), at: 8, count: 99) == 6...12)
     #expect(DefinitionChoice.lines(of: long, at: 12, count: 99) == 10...29)
     #expect(FileSymbols(symbols: [SourceSymbol(name: "f", kind: "function", line: 2, endLine: 9), SourceSymbol(name: "T", kind: "class", line: 1, endLine: 20),
-                                  SourceSymbol(name: "g", kind: "method", line: 4, endLine: 6)]).functions(holding: 5) == [2...9, 4...6])
+                                  SourceSymbol(name: "g", kind: "method", line: 4, endLine: 6)]).scopes(holding: 5) == [2...9, 4...6])
 }

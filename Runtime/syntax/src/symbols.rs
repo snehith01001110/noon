@@ -27,7 +27,8 @@ pub const FILE_TIME: Duration = Duration::from_secs(2);
 /// The version of this extraction: a stored file's symbols are made again
 /// when it moves.
 /// 3 (CO6 review): containers, and JavaScript constructors.
-/// 4 (KB4): what the grammars' queries leave out (`JS_MORE` and the others).
+/// 4 (KB4): what the grammars' queries leave out (`JS_MORE` and the others),
+/// and not Swift's and Kotlin's variables inside functions.
 pub const VERSION: &str = "symbols-4";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -288,6 +289,21 @@ fn declares(kind: &str) -> bool {
         )
 }
 
+/// KB4 review: whether a definition is a function's own (Swift's and Kotlin's
+/// queries take every `let` and `val`): it isn't one other code can mean, and
+/// its function's digest covers it.
+fn is_local(node: Node<'_>) -> bool {
+    let mut at = node.parent();
+    while let Some(ancestor) = at {
+        match ancestor.kind() {
+            "class_body" | "enum_class_body" | "protocol_body" | "source_file" => return false,
+            "statements" | "function_body" | "block" | "lambda_literal" => return true,
+            _ => at = ancestor.parent(),
+        }
+    }
+    false
+}
+
 /// The node a definition's name declares: the nearest declaring node above
 /// it, within `outer` (the capture), else `outer`.
 fn declared<'a>(name: Node<'a>, outer: Node<'a>) -> Node<'a> {
@@ -455,6 +471,12 @@ fn extract(language: Language, source: &[u8], deadline: Instant) -> Definitions 
             continue;
         };
         let node = declared(name, outer);
+        if matches!(language, Language::Swift | Language::Kotlin)
+            && matches!(kind, "property" | "field")
+            && is_local(node)
+        {
+            continue;
+        }
         if let Some(&i) = at.get(&(text.to_owned(), node.start_byte())) {
             if precision(kind) > precision(&found[i].0.kind) {
                 found[i].0.kind = kind.to_owned();
@@ -686,6 +708,24 @@ mod tests {
             ["C constant", "S constant", "A class", "K constant"]
         );
         assert_eq!(kinds(Language::Swift, "typealias T = Int\n"), ["T type"]);
+        // A function's own variables aren't, nor a closure's or a computed property's.
+        assert_eq!(
+            kinds(
+                Language::Swift,
+                "let top = 1\nstruct A {\n    let kept = 1\n    var body: Int {\n        let one = 1\n        return one\n    }\n    func f() {\n        let two = 2\n        if true { let three = 3 }\n        struct B { let inner = 1 }\n    }\n    var g = { let four = 4 }\n}\nenum E { static let k = 1 }\n",
+            ),
+            [
+                "top property", "A class", "kept property", "body property", "f method",
+                "B class", "inner property", "g property", "E class", "k property"
+            ]
+        );
+        assert_eq!(
+            kinds(
+                Language::Kotlin,
+                "val top = 1\nclass A {\n    val kept = 1\n    fun f() {\n        val one = 1\n        run { val two = 2 }\n    }\n}\n",
+            ),
+            ["top field", "A class", "kept field", "f function"]
+        );
     }
 
     #[test]

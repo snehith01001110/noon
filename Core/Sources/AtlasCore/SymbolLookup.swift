@@ -23,7 +23,7 @@ public struct SourceSymbol: Decodable, Equatable, Sendable {
         line = try values.decode(Int.self); endLine = try values.decode(Int.self)
         container = try values.decodeIfPresent(String.self)
     }
-    var isFunction: Bool { ["function", "method", "constructor"].contains(kind) }
+    var isType: Bool { ["class", "struct", "enum", "interface", "protocol", "trait", "type", "module", "namespace", "object", "record"].contains(kind) }
 }
 
 /// A `files.symbols` reply.
@@ -44,9 +44,10 @@ public struct FileSymbols: Decodable, Equatable, Sendable {
         symbols = try c.decodeIfPresent([SourceSymbol].self, forKey: .symbols) ?? []
         isLimited = try c.decodeIfPresent(String.self, forKey: .limited) != nil
     }
-    /// The lines of the functions holding a line.
-    public func functions(holding line: Int) -> [ClosedRange<Int>] {
-        symbols.filter { $0.isFunction && $0.line <= line && line <= $0.endLine }.map { $0.line...$0.endLine }
+    /// The lines of the functions holding a line, and of what else has a body of its own (a
+    /// computed property); a type's names are no one line's own.
+    public func scopes(holding line: Int) -> [ClosedRange<Int>] {
+        symbols.filter { !$0.isType && $0.line <= line && line <= $0.endLine }.map { $0.line...$0.endLine }
     }
     /// The definition holding a line, the innermost one.
     public func holding(line: Int) -> SourceSymbol? {
@@ -245,6 +246,8 @@ public enum SymbolText {
     public static let noneInFile = "This file defines nothing Noon can list."
     public static let more = "More symbols match. Type more of the name."
     public static func noMatch(_ typed: String) -> String { "No symbol matches “\(typed)”." }
+    /// Under a list cut short.
+    public static func first(_ count: Int) -> String { "Noon lists the nearest \(count). There are more." } // plural-ok: a limit, never 1
     public static func definitions(_ name: String) -> String { "Definitions of “\(name)”" }
     public static func inFile(_ name: String) -> String { "Symbols in \(name)" }
     public static func inProject(_ title: String) -> String { "Symbols · \(title)" }

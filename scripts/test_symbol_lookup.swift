@@ -45,6 +45,19 @@ private let files: [String: String] = [
     "src/timer.ts": "export class Timer {\n  static stop() { helper(1) }\n}\n",
     "tool.lua": "local M = {}\nfunction M.build(a)\n  return a\nend\nreturn M\n",
     "main.lua": "local tool = require(\"tool\")\ntool.build(1)\n",
+    // From KB4's review: lines that only look like a definition, and names whose function no
+    // grammar names.
+    "java/A.java": "class A extends Base {\n  int go(int total) {\n    return compute(total);\n  }\n\n  @Override\n  public void open(int start) {\n    use(start);\n  }\n}\n",
+    "java/B.java": "class Base {\n  int start;\n  static int compute(int n) {\n    return n;\n  }\n}\n",
+    "kt/A.kt": "fun go(total: Int): Int {\n    return shrink(total)\n}\n",
+    "kt/B.kt": "fun shrink(n: Int): Int = n - 1\n",
+    "swift/View.swift": "struct ListView: View {\n    let model: Model\n    var body: some View {\n        if let preview = model.preview {\n            Row(preview)\n        }\n    }\n    @MainActor\n    func add(entry: Int) {\n        use(entry)\n    }\n}\n",
+    "swift/Other.swift": "final class Loader {\n    func load() {\n        let entry = 2\n        print(entry)\n    }\n    var preview: Int = 0\n}\n",
+    "ts/a.test.ts": "import { go } from \"./go\"\n\ntest(\"goes\", () => {\n  const result = go()\n  expect(result).toBe(1)\n})\n",
+    "ts/state.ts": "export const result = 5\n",
+    "ts/retry.ts": "export function withRetry(f: () => void) {\n  f()\n}\n",
+    "ts/App.tsx": "export function App() {\n  useEffect(() => {\n    withRetry(() => {\n      one()\n    })\n    withRetry(two)\n  }, [])\n  return null\n}\n",
+    "many.ts": (0..<220).map { "export class C\($0) { many() {} }\n" }.joined(), "asks.ts": "a.many()\n",
 ]
 
 @MainActor private final class Bench {
@@ -83,6 +96,12 @@ private let files: [String: String] = [
         window.makeFirstResponder(view.textView)
     }
     func open(_ path: String) async throws { workbench.open(tab(path)); try await show() }
+    /// The panel is gone, and what was chosen in it runs from the run loop.
+    func closed() async throws {
+        store.panels.closed()
+        await withCheckedContinuation { next in RunLoop.main.perform { next.resume() } }
+        try await show()
+    }
     /// Puts the cursor where "¦" is in a piece of the text.
     func cursor(_ piece: String) throws {
         let parts = piece.components(separatedBy: "¦"), text = scroll!.textView.string as NSString
@@ -122,7 +141,7 @@ private let files: [String: String] = [
     guard case .symbols? = bench.store.panels.panel else { throw Failure(description: "two definitions showed no list: \(bench.note ?? ""), \(bench.active ?? "?")") }
     try check(bench.rows() == ["src/helper.ts:7 stop", "src/timer.ts:2 stop"], "stop’s rows: \(bench.rows())")
     let list = bench.store.symbols.list
-    list.choose(list.rows(for: "")[1]); bench.store.panels.closed(); try await bench.show()
+    list.choose(list.rows(for: "")[1]); try await bench.closed()
     try check(bench.active == "src/timer.ts" && bench.line == 2 && bench.selected == "stop", "the row opened \(bench.active ?? "?"):\(bench.line ?? 0)")
     try await bench.open("src/app.ts")
     try await bench.ask("Timer.st¦op()")
@@ -168,6 +187,26 @@ private let files: [String: String] = [
     print("PASS an answer that comes too late moves nothing")
 }
 
+@MainActor private func lookalikes(_ bench: Bench) async throws {
+    for (path, piece, there, line) in [
+        ("java/A.java", "return comp¦ute(total)", "java/B.java", 3), ("java/A.java", "use(sta¦rt)", "java/A.java", 7),
+        ("kt/A.kt", "return shr¦ink(total)", "kt/B.kt", 1),
+        ("swift/View.swift", "Row(prev¦iew)", "swift/View.swift", 4), ("swift/View.swift", "use(ent¦ry)", "swift/View.swift", 9), ("swift/View.swift", "model.prev¦iew", "swift/Other.swift", 6),
+        ("ts/a.test.ts", "expect(res¦ult)", "ts/a.test.ts", 4), ("ts/App.tsx", "withRe¦try(two)", "ts/retry.ts", 1),
+    ] {
+        try await bench.open(path)
+        try await bench.ask(piece)
+        try check(bench.active == there && bench.line == line, "\(piece) in \(path) went to \(bench.active ?? "?"):\(bench.line ?? 0), not \(there):\(line) \(bench.note ?? "") \(bench.rows())")
+    }
+    // More than the list holds: it says so.
+    try await bench.open("asks.ts")
+    try await bench.ask("a.ma¦ny()")
+    let found = bench.store.symbols.list.found
+    try check(found.places.count == 200 && found.note == SymbolText.first(200), "220 definitions: \(found.places.count) \(found.note ?? "without a note")")
+    bench.store.panels.panel = nil
+    print("PASS what only looks like a definition, and names of callbacks, properties and annotated functions")
+}
+
 @MainActor private func previews(_ bench: Bench) async throws {
     try await bench.open("src/app.ts")
     try await bench.ask("hel¦per(total)", .peekDefinition)
@@ -202,8 +241,18 @@ private let files: [String: String] = [
               "the file’s symbols: \(bench.rows()), at \(list.found.start ?? "none")")
     try check(bench.rows("job") == ["src/helper.ts:6 Job"] && bench.rows("hlp") == ["src/helper.ts:2 helper"] && bench.rows("zz").isEmpty && list.empty("zz") == SymbolText.noMatch("zz"),
               "filtering: \(bench.rows("job")), \(bench.rows("hlp"))")
-    list.choose(list.rows(for: "job")[0]); store.panels.closed(); try await bench.show()
+    list.choose(list.rows(for: "job")[0]); try await bench.closed()
     try check(bench.line == 6 && bench.selected == "Job", "the row opened line \(bench.line ?? 0)")
+    // Letters and Return before the rows are there: the row they mean; Return alone, the
+    // one the cursor is in.
+    for (typed, line) in [("job", 6), ("", 7)] {
+        try await bench.open("src/helper.ts"); try bench.cursor("st¦op()")
+        store.symbols.listFile()
+        list.type(typed); list.chooseFirst()
+        try await wait("the row for “\(typed)”") { store.panels.panel == nil }
+        try await bench.closed()
+        try check(bench.line == line, "“\(typed)” and Return opened line \(bench.line ?? 0)")
+    }
     // A language without definitions says so.
     try await bench.open("main.lua"); store.symbols.listFile()
     try await wait("the note") { !list.isSearching }
@@ -219,7 +268,7 @@ private let files: [String: String] = [
     // Return before the rows are there: their first.
     list.type("helper"); list.chooseFirst()
     try await wait("the first row") { store.panels.panel == nil }
-    store.panels.closed(); try await bench.show()
+    try await bench.closed()
     try check(bench.active == "src/helper.ts" && bench.selected == "helper", "Return opened \(bench.active ?? "?")")
     print("PASS Go to Symbol in the file and in the project")
 }
@@ -289,6 +338,7 @@ private let files: [String: String] = [
             }
             let bench = Bench(store, client, project: project, repo: repo)
             try await definitions(bench)
+            try await lookalikes(bench)
             try await previews(bench)
             try await lists(bench)
             try await references(bench)

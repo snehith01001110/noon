@@ -51,44 +51,72 @@ public enum SourcePatterns: CaseIterable, Sendable {
     }
 
     /// A line that defines the name, for this Mac's expressions and the runtime's alike (no
-    /// looking around; the name is in a group).
+    /// looking around; the name is in a group). Some only look like it: `isUse`.
     public func definition(of name: String) -> String {
+        // Never over a line's end: a long text would be read again from each of its lines.
         let n = "(\(NSRegularExpression.escapedPattern(for: name)))", end = #"(?:[^\w$]|$)"#
         // The words before a method's or a field's name.
-        let types = #"(?:[\w<>\[\],.?*&:@]+\s+)"#
+        let types = #"(?:[\w<>\[\],.?*&:@]+[ \t]+)"#
         let parts: [String] = switch self {
-        case .swift: [#"\b(?:func|class|struct|enum|protocol|actor|typealias|associatedtype|let|var|case|macro)\s+`?"# + n + end, #"\bfor\s+"# + n + #"\s+in\b"#]
+        case .swift: [#"\b(?:func|class|struct|enum|protocol|actor|typealias|associatedtype|let|var|case|macro)[ \t]+`?"# + n + end, #"\bfor[ \t]+"# + n + #"[ \t]+in\b"#]
         case .script: [
-            #"\b(?:function\*?|class|interface|type|enum|namespace|const|let|var)\s+"# + n + end,
-            #"\b(?:const|let|var)\s*[{\[][^=\n]*\b"# + n + #"\b[^=\n]*[}\]]\s*="#,
-            #"^\s*(?:(?:public|private|protected|static|async|override|get|set|readonly|abstract)\s+)*"# + n + #"\s*(?:<[^>\n]*>)?\([^;\n]*\{\s*$"#,
+            #"\b(?:function\*?|class|interface|type|enum|namespace|const|let|var)[ \t]+"# + n + end,
+            #"\b(?:const|let|var)[ \t]*[{\[][^=\n]*\b"# + n + #"\b[^=\n]*[}\]][ \t]*="#,
+            // A method: its parentheses are closed before its body.
+            #"^[ \t]*(?:(?:public|private|protected|static|async|override|get|set|readonly|abstract)[ \t]+)*"# + n + #"[ \t]*(?:<[^>\n]*>)?\([^;\n]*\)[ \t]*(?::[^;=\n]*)?\{[ \t]*$"#,
         ]
-        case .python: [#"^\s*(?:async\s+)?(?:def|class)\s+"# + n + end, #"^\s*"# + n + #"\s*(?::[^=\n]+)?=(?:[^=]|$)"#, #"\b(?:for|as)\s+"# + n + end]
-        case .go: [#"\bfunc\s+(?:\([^)\n]*\)\s*)?"# + n + end, #"\b(?:type|const|var)\s+"# + n + end, #"\b"# + n + #"\s*(?:,[^:=\n]*)?:="#]
-        case .rust: [#"\b(?:fn|struct|enum|trait|type|const|static|mod|union|let|macro_rules!)\s+(?:mut\s+)?"# + n + end]
+        case .python: [#"^[ \t]*(?:async[ \t]+)?(?:def|class)[ \t]+"# + n + end, #"^[ \t]*"# + n + #"[ \t]*(?::[^=\n]+)?=(?:[^=]|$)"#, #"\b(?:for|as)[ \t]+"# + n + end]
+        case .go: [#"\bfunc[ \t]+(?:\([^)\n]*\)[ \t]*)?"# + n + end, #"\b(?:type|const|var)[ \t]+"# + n + end, #"\b"# + n + #"[ \t]*(?:,[^:=\n]*)?:="#]
+        case .rust: [#"\b(?:fn|struct|enum|trait|type|const|static|mod|union|let|macro_rules!)[ \t]+(?:mut[ \t]+)?"# + n + end]
         case .jvm: [
-            #"\b(?:class|interface|enum|record|object|fun|val|var|typealias)\s+(?:<[^>\n]*>\s*)?(?:\w+\.)?"# + n + end,
-            #"^\s*"# + types + "{1,8}" + n + #"\s*\([^;=\n]*$"#,
-            #"^\s*"# + types + "{1,6}" + n + #"\s*=(?:[^=]|$)"#, #"\b(?:public|private|protected|static|final)\s+"# + types + "+" + n + #"\s*;"#,
+            #"\b(?:class|interface|enum|record|object|fun|val|var|typealias)[ \t]+(?:<[^>\n]*>[ \t]*)?(?:\w+\.)?"# + n + end,
+            #"^[ \t]*"# + types + "{1,8}" + n + #"[ \t]*\([^;=\n]*$"#,
+            #"^[ \t]*"# + types + "{1,6}" + n + #"[ \t]*=(?:[^=]|$)"#, #"\b(?:public|private|protected|static|final)[ \t]+"# + types + "+" + n + #"[ \t]*;"#,
+            #"\bfor[ \t]*\([ \t]*"# + types + "{0,4}" + n + #"[ \t]*(?:[:=]|in\b)"#,
         ]
         case .cSharp, .dart: [
-            #"\b(?:class|interface|enum|record|struct|namespace|delegate|mixin|extension|typedef|var|final|const)\s+"# + n + end,
-            #"^\s*"# + types + "{1,8}" + n + #"\s*(?:<[^>\n]*>)?\([^;=\n]*(?:\{|=>.*)?\s*$"#,
-            #"^\s*"# + types + "{1,6}" + n + #"\s*(?:=(?:[^=]|$)|\{\s*get)"#, #"\b(?:public|private|protected|internal|static|late)\s+"# + types + "+" + n + #"\s*;"#,
+            #"\b(?:class|interface|enum|record|struct|namespace|delegate|mixin|extension|typedef|var|final|const)[ \t]+"# + n + end,
+            #"^[ \t]*"# + types + "{1,8}" + n + #"[ \t]*(?:<[^>\n]*>)?\([^;=\n]*(?:\{|=>.*)?[ \t]*$"#,
+            #"^[ \t]*"# + types + "{1,6}" + n + #"[ \t]*(?:=(?:[^=]|$)|\{[ \t]*get)"#, #"\b(?:public|private|protected|internal|static|late)[ \t]+"# + types + "+" + n + #"[ \t]*;"#,
+            #"\bfor(?:each)?[ \t]*\([ \t]*"# + types + "{1,4}" + n + #"[ \t]*(?:=|in\b)"#,
         ]
         case .c: [
-            #"\b(?:struct|class|enum|union|namespace)\s+"# + n + #"\s*(?:[:{]|final\b|$)"#, #"#\s*define\s+"# + n + end, #"\btypedef\b[^\n]*\b"# + n + #"\s*;"#,
-            #"^[A-Za-z_][\w\s*&:<>,~]*[\s*&:]"# + n + #"\s*\([^;\n]*$"#, #"^[-+]\s*\([^)\n]*\)\s*"# + n + end, #"@(?:interface|protocol|implementation)\s+"# + n + end,
-            #"^\s*(?:[\w:<>,]+[\s*&]+)+"# + n + #"\s*(?:\[[^\]\n]*\]\s*)?=(?:[^=]|$)"#,
+            #"\b(?:struct|class|enum|union|namespace)[ \t]+"# + n + #"[ \t]*(?:[:{]|final\b|$)"#, #"#[ \t]*define[ \t]+"# + n + end, #"\btypedef\b[^\n]*\b"# + n + #"[ \t]*;"#,
+            #"^[A-Za-z_][\w \t*&:<>,~]*[ \t*&:]"# + n + #"[ \t]*\([^;\n]*$"#,
+            // Its type on the line above.
+            #"^"# + n + #"[ \t]*\([^;"\n]*\)[ \t]*\{?[ \t]*$"#,
+            #"^[-+][ \t]*\([^)\n]*\)[ \t]*"# + n + end, #"@(?:interface|protocol|implementation)[ \t]+"# + n + end,
+            #"^[ \t]*(?:[\w:<>,]+[ \t*&]+)+"# + n + #"[ \t]*(?:\[[^\]\n]*\][ \t]*)?=(?:[^=]|$)"#,
+            #"\bfor[ \t]*\([ \t]*(?:[\w:<>,]+[ \t*&]+){1,4}"# + n + #"[ \t]*[:=]"#,
         ]
-        case .ruby: [#"\b(?:def|class|module)\s+(?:self\.)?"# + n + end, #"^\s*@{0,2}"# + n + #"\s*=(?:[^=~]|$)"#, #"\battr_\w+\b[^\n]*:"# + n + end]
-        case .php: [#"\b(?:function|class|interface|trait|enum|const)\s+&?"# + n + end, #"^\s*(?:[\w?|\\]+\s+)*"# + n + #"\s*=(?:[^=>]|$)"#]
-        case .lua: [#"\bfunction\s+(?:[\w.]+[.:])?"# + n + end, #"\blocal\s+(?:function\s+)?"# + n + end, #"^\s*"# + n + #"\s*=(?:[^=]|$)"#]
-        case .shell: [#"^\s*(?:function\s+)?"# + n + #"\s*\(\)"#, #"^\s*function\s+"# + n + end, #"^\s*(?:(?:export|local|readonly|declare|typeset)\s+(?:-\w+\s+)*)?"# + n + "="]
-        case .graphQL: [#"\b(?:type|input|enum|interface|union|scalar|fragment|query|mutation|subscription|directive\s+@)\s*"# + n + end]
-        case .proto: [#"\b(?:message|enum|service|rpc)\s+"# + n + end]
+        case .ruby: [#"\b(?:def|class|module)[ \t]+(?:self\.)?"# + n + end, #"^[ \t]*@{0,2}"# + n + #"[ \t]*=(?:[^=~]|$)"#, #"\battr_\w+\b[^\n]*:"# + n + end]
+        case .php: [
+            #"\b(?:function|class|interface|trait|enum|const)[ \t]+&?"# + n + end, #"^[ \t]*(?:[\w?|\\]+[ \t]+){0,6}"# + n + #"[ \t]*=(?:[^=>]|$)"#,
+            #"\bforeach[ \t]*\([^\n]*\bas[ \t]+(?:\$\w+[ \t]*=>[ \t]*)?&?"# + n + #"[ \t]*\)"#,
+        ]
+        case .lua: [#"\bfunction[ \t]+(?:[\w.]+[.:])?"# + n + end, #"\blocal[ \t]+(?:function[ \t]+)?"# + n + end, #"^[ \t]*"# + n + #"[ \t]*=(?:[^=]|$)"#]
+        case .shell: [#"^[ \t]*(?:function[ \t]+)?"# + n + #"[ \t]*\(\)"#, #"^[ \t]*function[ \t]+"# + n + end, #"^[ \t]*(?:(?:export|local|readonly|declare|typeset)[ \t]+(?:-\w+[ \t]+)*)?"# + n + "="]
+        case .graphQL: [#"\b(?:type|input|enum|interface|union|scalar|fragment|query|mutation|subscription|directive[ \t]+@)[ \t]*"# + n + end]
+        case .proto: [#"\b(?:message|enum|service|rpc)[ \t]+"# + n + end]
         }
         return parts.map { "(?:\($0))" }.joined(separator: "|")
+    }
+    /// A line one of those expressions takes, that only uses the name: `return name(…)`,
+    /// `new name(…)`, a call given a function. `before` and `after`: the line around the name.
+    func isUse(before: String, after: String) -> Bool {
+        switch self {
+        case .jvm, .cSharp, .dart, .c: before.range(of: Self.statement, options: .regularExpression) != nil
+        case .script: after.range(of: #"^\s*(?:<[^>]*>)?\(.*\bfunction\b"#, options: .regularExpression) != nil
+        default: false
+        }
+    }
+    /// What a type can't be, before the name; the first ones with others between.
+    private static let statement = #"(?:^|[^\w$.@])(?:(?:return|throw|await|else|yield|assert|co_return|co_await|co_yield)\s+(?:[\w<>\[\],.?*&:@]+\s+)*|(?:new|case|in|is|as|do|goto|delete|typeof|sizeof|not|and|or)\s+)[*&]*$"#
+    /// Of lines found by `definition(of:)`, whether this one defines the name.
+    public func defines(_ name: String, in line: String) -> Bool {
+        guard let expression = try? NSRegularExpression(pattern: definition(of: name)), let match = expression.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) else { return true }
+        guard let range = (1..<match.numberOfRanges).lazy.map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }) else { return true }
+        return !isUse(before: (line as NSString).substring(to: range.location), after: (line as NSString).substring(from: NSMaxRange(range)))
     }
     /// The parameters of a function written in place: `{ item in`, `(item) =>`, `|item|`.
     func inline(_ name: String) -> String? {
@@ -106,40 +134,56 @@ public enum SourcePatterns: CaseIterable, Sendable {
 }
 
 extension EditorText {
-    /// Where the text defines a name: for a function's own variables, the last one before the
-    /// cursor in the functions around it (`functions`), then their parameters.
-    public func localDefinition(of name: SourceName, language: FileLanguage, functions: [ClosedRange<Int>]) -> NSRange? {
+    /// Where the text defines a name for the code around the cursor: the last one before it in
+    /// `scopes` (the functions around it), then their parameters. No scopes: all of the text
+    /// above it, as for a callback at the top of a file. Never one in a `{ … }` that is over.
+    public func localDefinition(of name: SourceName, language: FileLanguage, scopes: [ClosedRange<Int>]) -> NSRange? {
         guard name.access == .plain, let patterns = SourcePatterns(language) else { return nil }
         let expression = Self.expression([patterns.definition(of: name.name), patterns.inline(name.name)])
-        for lines in functions.sorted(by: { $0.count < $1.count }) {
-            let from = start(max(0, lines.lowerBound - 1))
-            guard from <= name.range.location else { continue }
-            // Up to the end of the cursor's line: what is defined there counts too.
-            let body = NSRange(location: from, length: min(length, NSMaxRange(name.range) + 1) - from)
-            if let found = definitions(expression, body).last(where: { $0.location <= name.range.location }) { return found }
-            if let found = parameter(name.name, from: from, before: name.range, patterns) { return found }
+        let here = scopes.filter { start(max(0, $0.lowerBound - 1)) <= name.range.location }.sorted { $0.count < $1.count }
+        let first = here.map { start(max(0, $0.lowerBound - 1)) }.min() ?? 0
+        let brackets = SourceBrackets(text, NSRange(location: first, length: name.range.location - first), patterns)
+        for from in here.isEmpty ? [0] : here.map({ start(max(0, $0.lowerBound - 1)) }) {
+            // Up to the end of the cursor's line: whether that defines something is told by all of it.
+            let to = contentEnd(self.line(at: name.range.location))
+            let body = NSRange(location: from, length: max(0, to - from))
+            if let found = definitions(expression, body, patterns).last(where: { found in
+                guard found.location <= name.range.location else { return false }
+                if patterns == .python, brackets.isInParentheses(found.location) { return false }  // an argument's name
+                return brackets.reaches(from: found.location)
+            }) { return found }
+            if !here.isEmpty, let found = parameter(name.name, from: from, before: name.range, patterns) { return found }
         }
-        return nil
+        return parameter(name.name, around: name.range, brackets, patterns)
     }
     /// The same anywhere in the text: the nearest above the cursor, else the first below.
     public func anyDefinition(of name: SourceName, language: FileLanguage) -> NSRange? {
         guard let patterns = SourcePatterns(language) else { return nil }
-        let found = definitions(Self.expression([patterns.definition(of: name.name)]), NSRange(location: 0, length: length))
+        let found = definitions(Self.expression([patterns.definition(of: name.name)]), NSRange(location: 0, length: length), patterns)
         return found.last { $0.location <= name.range.location } ?? found.first
     }
     private static func expression(_ parts: [String?]) -> NSRegularExpression? {
         try? NSRegularExpression(pattern: parts.compactMap { $0 }.joined(separator: "|"), options: .anchorsMatchLines)
     }
-    private func definitions(_ expression: NSRegularExpression?, _ range: NSRange) -> [NSRange] {
-        expression?.matches(in: text as String, options: .withTransparentBounds, range: range).compactMap { match in
-            (1..<match.numberOfRanges).lazy.map { match.range(at: $0) }.first { $0.location != NSNotFound }
-        } ?? []
+    /// Stops when the task it runs in is cancelled.
+    private func definitions(_ expression: NSRegularExpression?, _ range: NSRange, _ patterns: SourcePatterns) -> [NSRange] {
+        var found: [NSRange] = []
+        expression?.enumerateMatches(in: text as String, options: [.withTransparentBounds, .withoutAnchoringBounds, .reportProgress], range: range) { match, _, stop in
+            if Task.isCancelled { stop.pointee = true; return }
+            guard let match, let name = (1..<match.numberOfRanges).lazy.map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }) else { return }
+            let line = self.line(at: name.location), low = start(line), high = contentEnd(line)
+            guard high - low < 4_000, high >= NSMaxRange(name) else { found.append(name); return }
+            let before = text.substring(with: NSRange(location: low, length: name.location - low)), after = text.substring(with: NSRange(location: NSMaxRange(name), length: high - NSMaxRange(name)))
+            if !patterns.isUse(before: before, after: after) { found.append(name) }
+        }
+        return found
     }
     /// The name among a function's parameters: in the parentheses before its body (Go's
     /// receiver has a pair of its own).
     private func parameter(_ name: String, from: Int, before cursor: NSRange, _ patterns: SourcePatterns) -> NSRange? {
         let to = min(length, from + 4_000, NSMaxRange(cursor))
-        var at = from, depth = 0
+        var at = afterAttributes(from, to), depth = 0
+        let from = at
         while at < to {
             switch text.character(at: at) {
             case 0x28: depth += 1
@@ -150,8 +194,56 @@ extension EditorText {
             }
             at += 1
             guard depth > 0 else { continue }
-            let found = NSRange(location: at, length: (name as NSString).length)
-            if NSMaxRange(found) <= to, text.compare(name, options: .literal, range: found) == .orderedSame, standsAlone(found), isParameter(found, patterns) { return found }
+            if let found = parameter(name, at: at, to, patterns) { return found }
+        }
+        return nil
+    }
+    private func parameter(_ name: String, at: Int, _ to: Int, _ patterns: SourcePatterns) -> NSRange? {
+        let found = NSRange(location: at, length: (name as NSString).length)
+        return NSMaxRange(found) <= to && text.compare(name, options: .literal, range: found) == .orderedSame && standsAlone(found) && isParameter(found, patterns) ? found : nil
+    }
+    /// Past the lines above a function that say something about it: `@MainActor`,
+    /// `@available(…)`, `#[inline]`, comments.
+    private func afterAttributes(_ from: Int, _ to: Int) -> Int {
+        var at = from
+        while at < to {
+            while at < to, [0x20, 0x09, 0x0A, 0x0D].contains(text.character(at: at)) { at += 1 }
+            guard at < to else { break }
+            let next = at + 1 < length ? text.character(at: at + 1) : 0
+            let isComment = text.character(at: at) == 0x2F && next == 0x2F
+            guard isComment || text.character(at: at) == 0x40 || (text.character(at: at) == 0x23 && next == 0x5B) else { return at }
+            // To the end of its line, or of the brackets it opens. A function on the same line?
+            let line = self.line(at: at), content = text.substring(with: NSRange(location: at, length: contentEnd(line) - at))
+            if !isComment, content.range(of: #"\b(?:func|init|subscript|fn|fun|def|function)\b"#, options: .regularExpression) != nil { return at }
+            var depth = 0
+            while at < to, depth > 0 || text.character(at: at) != 0x0A {
+                if !isComment {
+                    if [0x28, 0x5B].contains(text.character(at: at)) { depth += 1 }
+                    if [0x29, 0x5D].contains(text.character(at: at)) { depth -= 1 }
+                }
+                at += 1
+            }
+        }
+        return from
+    }
+    /// Without a grammar, and for a callback: the parentheses before each body around the
+    /// cursor; where bodies have no braces, those of the last function above it.
+    private func parameter(_ name: String, around cursor: NSRange, _ brackets: SourceBrackets, _ patterns: SourcePatterns) -> NSRange? {
+        switch patterns {
+        case .script, .c, .cSharp, .php, .dart:
+            for group in brackets.headers {
+                for at in group.lowerBound + 1..<max(group.lowerBound + 1, group.upperBound) {
+                    if let found = parameter(name, at: at, group.upperBound, patterns) { return found }
+                }
+            }
+        case .ruby, .lua:
+            let header = Self.expression([patterns == .ruby ? #"^[ \t]*def\b"# : #"\bfunction\b"#])
+            let above = header?.matches(in: text as String, options: .withoutAnchoringBounds, range: NSRange(location: 0, length: cursor.location)) ?? []
+            // Lua's are often one in another.
+            for function in above.suffix(patterns == .ruby ? 1 : 3).reversed() {
+                if let found = parameter(name, from: function.range.location, before: cursor, patterns) { return found }
+            }
+        default: break
         }
         return nil
     }

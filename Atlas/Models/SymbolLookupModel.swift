@@ -32,7 +32,8 @@ final class SymbolLookupModel {
             place.fileID == key.id && (place.range.map { $0 == name.range } ?? (place.line == line))
         }
     }
-    private enum Answer { case places([SymbolPlace]), nothing(String) }
+    /// `cut`: there are more than these.
+    private enum Answer { case places([SymbolPlace], cut: Bool = false), nothing(String) }
 
     // MARK: The name at the cursor
 
@@ -51,7 +52,7 @@ final class SymbolLookupModel {
             guard let self, let answer, !Task.isCancelled, stillAsked(question) else { return }
             switch answer {
             case .nothing(let why): store.keys.say(why)
-            case .places(let places): show(places, for: question, peek: command == .peekDefinition)
+            case .places(let places, let cut): show(places, cut: cut, for: question, peek: command == .peekDefinition)
             }
         }
     }
@@ -77,25 +78,27 @@ final class SymbolLookupModel {
             catch { problem = Self.failure(error) }
         }
         let name = question.name, language = question.language
-        // Without a grammar, what is above the cursor may all be the function's.
-        let functions = outline.isSupported ? outline.functions(holding: question.line) : [1...max(1, question.line)]
-        if let own = await Self.read(question, { $0.localDefinition(of: name, language: language, functions: functions) }) { return .places([question.place(own)]) }
+        // None without a grammar, or in a callback at the top of the file.
+        let scopes = outline.scopes(holding: question.line)
+        if let own = await Self.read(question, { $0.localDefinition(of: name, language: language, scopes: scopes) }) { return .places([question.place(own)]) }
 
         let own = outline.symbols.filter { $0.name == name.name }.map { SymbolPlace($0, fileID: question.key.id, path: question.path) }
         var project: [SymbolPlace] = []
-        var isMember = false
+        var isMember = false, cut = false
         if case .member = name.access { isMember = true }
         if let client, finds, isMember || own.isEmpty, let id = projectID(question.key.root) {
             do {
                 let found = try await Self.patiently {
-                    try await client.findSymbols(project: id, query: name.name, exact: true, session: question.key.root.sessionID, near: question.path)
+                    try await client.findSymbols(project: id, query: name.name, exact: true, session: question.key.root.sessionID, near: question.path, limit: 200)
                 }
                 // This file's as it is now, not as the index last read it.
                 project = found.matches.filter { !outline.isSupported || $0.fileID != question.key.id }
+                cut = found.truncated
                 if found.status == "pending" { problem = SymbolText.pending }
             } catch { problem = Self.failure(error) }
         }
         var places = DefinitionChoice.pick(own: own, project: project, access: name.access)
+        if places.count < project.count { cut = false }
         if places.isEmpty, let found = await Self.read(question, { $0.anyDefinition(of: name, language: language) }) { places = [question.place(found)] }
         if places.isEmpty, let client, connection?.fileSearchAvailable == true, !question.key.root.isReadOnly, let patterns = SourcePatterns(language) {
             do { places = try await search(name.name, patterns, in: question.key.root, client) } catch { problem = Self.failure(error) }
@@ -103,12 +106,13 @@ final class SymbolLookupModel {
         if places.isEmpty {
             return .nothing(problem ?? (outline.isSupported || SourcePatterns(language) != nil ? SymbolText.none(name.name) : SymbolText.unreadable(language.title)))
         }
-        return .places(DefinitionChoice.leaving(places, fileID: question.key.id, line: question.line))
+        return .places(DefinitionChoice.leaving(places, fileID: question.key.id, line: question.line), cut: cut)
     }
     /// Reads the text away from the main thread.
     private static func read(_ question: Question, _ body: @escaping @Sendable (EditorText) -> NSRange?) async -> NSRange? {
         let text = question.text, lines = question.lines
-        return await Task.detached(priority: .userInitiated) { body(EditorText(text as NSString, lines: lines)) }.value
+        let reading = Task.detached(priority: .userInitiated) { body(EditorText(text as NSString, lines: lines)) }
+        return await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
     }
     /// Lines of the project's files that look like the definition: not committed yet, or in a
     /// language without a grammar.
@@ -119,10 +123,12 @@ final class SymbolLookupModel {
             // One search at a time runs on a computer: the Search tab's goes first.
             for _ in 0..<100 where store?.fileSearch.phase == .searching { try await Task.sleep(for: .milliseconds(100)) }
             do {
-                let found = try await Self.patiently { try await client.searchFiles(root: root, options: options, limit: 50) }
-                return found.files.flatMap { file in
-                    file.lines.map { SymbolPlace(fileID: file.id, path: file.path, name: name, line: $0.line, preview: $0.preview.trimmingCharacters(in: .whitespaces)) }
-                }
+                // More than are listed: some of the lines only use the name.
+                let found = try await Self.patiently { try await client.searchFiles(root: root, options: options, limit: 400) }
+                return Array(found.files.flatMap { file in
+                    file.lines.filter { patterns.defines(name, in: $0.preview) }
+                        .map { SymbolPlace(fileID: file.id, path: file.path, name: name, line: $0.line, preview: $0.preview.trimmingCharacters(in: .whitespaces)) }
+                }.prefix(50))
             } catch let failure as RuntimeFailure where failure.message.hasPrefix("Search stopped") && attempt < 2 { continue }
         }
         return []
@@ -139,7 +145,7 @@ final class SymbolLookupModel {
         SymbolText.failed((error as? RuntimeFailure)?.message ?? error.localizedDescription)
     }
 
-    private func show(_ places: [SymbolPlace], for question: Question, peek: Bool) {
+    private func show(_ places: [SymbolPlace], cut: Bool, for question: Question, peek: Bool) {
         guard let store, let first = places.first else { return }
         if places.count == 1, question.isHere(first) { store.keys.say(SymbolText.here(question.name.name)); return }
         if peek {
@@ -150,7 +156,7 @@ final class SymbolLookupModel {
         } else if places.count == 1 {
             open(first, in: question.key.root)
         } else {
-            list.show(places, title: SymbolText.definitions(question.name.name), in: question.key.root)
+            list.show(places, title: SymbolText.definitions(question.name.name), note: cut ? SymbolText.first(places.count) : nil, in: question.key.root)
             present()
         }
     }
@@ -260,7 +266,7 @@ final class SymbolList: ObservableObject {
         task?.cancel(); task = nil
         self.title = title; self.root = root; isOneFile = false; found = Found(); find = nil; typed = ""; choosesFirst = false; isSearching = false
     }
-    func show(_ places: [SymbolPlace], title: String, in root: FilesRoot) { reset(title, root); found = Found(places: places) }
+    func show(_ places: [SymbolPlace], title: String, note: String?, in root: FilesRoot) { reset(title, root); found = Found(places: places, note: note) }
     /// A file's rows, which come once.
     func ask(title: String, in root: FilesRoot, _ request: @escaping @MainActor () async throws -> Found) {
         reset(title, root)
@@ -274,10 +280,10 @@ final class SymbolList: ObservableObject {
     }
     func type(_ text: String) {
         choosesFirst = false
-        guard let find else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text != typed else { return }
         typed = text
+        guard let find else { return }
         task?.cancel(); task = nil
         guard !text.isEmpty else { found = Found(); isSearching = false; return }
         run(after: Self.debounce) { try await find(text) }
@@ -291,7 +297,9 @@ final class SymbolList: ObservableObject {
             do { next = try await request() } catch { next = Found(note: (error as? RuntimeFailure)?.message ?? error.localizedDescription) }
             guard let self, !Task.isCancelled else { return }
             found = next; isSearching = false
-            if choosesFirst, let first = rows(for: typed).first { choose(first) }
+            let rows = rows(for: typed)
+            // With nothing typed, the row that would be selected.
+            if choosesFirst, let first = rows.first(where: { typed.isEmpty && $0.id == found.start }) ?? rows.first { choose(first) }
             choosesFirst = false
         }
     }
