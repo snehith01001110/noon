@@ -1257,9 +1257,13 @@ NL1: it is deleted as a removed task's workspace is ("Removing a task"), judged 
 under the project's operation lock: its HEAD is still `expected_head`; it holds no
 uncommitted, untracked or hidden file (Finder's `.DS_Store` and
 `.claude/settings.local.json` aside; Git LFS content also in the repository's Git LFS
-storage isn't a change); and the task's branch and HEAD are ancestors of the target. Its
-folder is then renamed into `<data>/removing`, which is what decides, and its
-registration, ISO entry and branch go. What the repository does meanwhile (a commit, a
+storage isn't a change), nor a repository made in a folder with tracked files; the user
+didn't lock the worktree with a reason of their own; and the task's branch and HEAD are
+ancestors of the target. Its folder is then renamed to `<data>/removing/checking-<id>` and
+its files judged once more there. If anything was saved or committed meanwhile it is put
+back (at the next start, if the runtime was killed) and refused; what a program wrote at
+its old place meanwhile is put in it, as `written-during-cleanup-<uuid>`. Otherwise it is
+renamed once more, which is what decides, and its registration, ISO entry and branch go. What the repository does meanwhile (a commit, a
 fetch, `git status`) stops nothing. A refusal ("Kept: …") changes nothing.
 
 The reply is `{version:1, session_id, kind:"removed", removed_file_bytes, message,

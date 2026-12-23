@@ -309,7 +309,10 @@ class AutoFreeTests(unittest.TestCase):
         s = self.merged(self.ended('true')); p = Path(s['workspace']); (p / 'saved.txt').write_text('mine\n')
         self.client.process.kill(); self.client.process.wait()
         (self.directory / 'removing').mkdir(); p.rename(self.directory / 'removing' / ('checking-' + s['id']))
+        (p / 'build').mkdir(parents=True); (p / 'build/log').write_text('theirs\n')  # a program wrote at its old place meanwhile
         self.restart(); self.assertEqual((p / 'saved.txt').read_text(), 'mine\n'); self.assertFalse((self.directory / 'removing').exists())
+        self.assertEqual([f.read_text() for f in p.glob('written-during-cleanup-*/build/log')], ['theirs\n'])
+        self.reason(s, '2 uncommitted files'); self.assertEqual(self.wgit(s, 'rev-parse', '--show-toplevel'), str(p.resolve()))
 
     def test_a_repository_made_in_a_tracked_folder_is_work(self):
         s = self.ended('true'); p = Path(s['workspace']); (p / 'tool/src').mkdir(parents=True); (p / 'tool/src/a.txt').write_text('a\n')

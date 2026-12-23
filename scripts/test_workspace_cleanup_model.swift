@@ -195,9 +195,8 @@ struct WorkspaceCleanupModelFixture {
             print("delete history and reopen: only the running task is left")
 
             // 7. Free while the window is still checking and both inspection slots are taken
-            // (in the app: Changes, the map) for longer than the old 10 s of retries: the Free
-            // waits for a slot, the checks pause until it is done, and no row ends "Needs
-            // another check". Two reads of another project hold the slots: its config includes
+            // (in the app: Changes, the map): the Free needs none and finishes, the checks wait
+            // for one, and no row ends "Needs another check". Two reads of another project hold the slots: its config includes
             // a FIFO, so each read's Git blocks until the runtime's 5 s limit, and is sent again.
             let repo2 = root.appendingPathComponent("repo2")
             try FileManager.default.createDirectory(at: repo2, withIntermediateDirectories: true)
@@ -269,9 +268,12 @@ struct WorkspaceCleanupModelFixture {
                 let overlapped = rest.filter { busyModel.item($0.id)?.state == .checking }.count
                 let started = ContinuousClock.now
                 let freeing = Task { @MainActor in await busyModel.cleanAll([busyModel.item(target.id)!], client: client) }
-                try await Task.sleep(for: .seconds(12))
-                let waitedPastOldLimit = busyModel.working
-                // Release: the reads end, the Free gets a slot, then the checks go on.
+                // NL1: a Free needs no inspection slot. Less than the 10 s a check waits for one.
+                let freeBy = ContinuousClock.now.advanced(by: .seconds(8))
+                while !busyModel.working, ContinuousClock.now < freeBy { try await Task.sleep(for: .milliseconds(1)) }
+                while busyModel.working, ContinuousClock.now < freeBy { try await Task.sleep(for: .milliseconds(20)) }
+                let freedWhileHeld = !busyModel.working
+                // Release: the reads end, then the checks go on.
                 for state in holding { state.running = false }
                 try originalConfig.write(to: config2)
                 for _ in 0..<10 {
@@ -295,15 +297,14 @@ struct WorkspaceCleanupModelFixture {
                 let notReady = rest.filter { busyModel.item($0.id)?.isReady != true }
                 try check(notReady.isEmpty, "every other workspace is ready, none needs another check: \(notReady.map { busyModel.item($0.id)?.state as Any })")
                 busyModel.stop()
-                // A read's end gives the Free a rare instant to slip in; then this run proved nothing new.
-                if waitedPastOldLimit && overlapped > 0 {
+                if freedWhileHeld && overlapped > 0 {
                     passed = true
-                    print("free while busy: the Free waited \(waited.components.seconds) s for a slot; \(overlapped) checks paused, then all ready")
+                    print("free while busy: freed with both slots held (\(waited.components.seconds) s); \(overlapped) checks waited, then all ready")
                 } else {
-                    print("free while busy, attempt \(attempt): the Free found a slot early or no check was left (\(overlapped)); again")
+                    print("free while busy, attempt \(attempt): the Free waited for a slot or no check was left (\(overlapped)); again")
                 }
             }
-            try check(passed, "the busy scenario never held the slots past 10 s with checks left")
+            try check(passed, "a Free never finished while both slots were held with checks left")
 
             model.stop()
             _ = try? await client.request("session.stop", params: .object(["id": .string(running)]))

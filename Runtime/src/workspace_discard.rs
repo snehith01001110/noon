@@ -671,13 +671,18 @@ fn still(
     Ok(())
 }
 
-/// Puts a folder that was renamed away and not judged back where it was.
+/// Puts a folder that was renamed away and not judged back where it was. What a
+/// program wrote at its old place meanwhile goes into it, as a folder of its own.
 fn put_back(data: &Path, id: &str) -> Result<()> {
     let aside = trash(data).join(format!("{ASIDE}{id}"));
     if fs::symlink_metadata(&aside).is_err() {
         return Ok(());
     }
     let path = data.join("workspaces").join(id);
+    if folder_exists(&path)? && fs::symlink_metadata(path.join(".git")).is_err() {
+        let written = format!("written-during-cleanup-{}", uuid::Uuid::new_v4());
+        fs::rename(&path, aside.join(written))?;
+    }
     fs::rename(&aside, &path).with_context(|| {
         format!(
             "Something else is at {}; this workspace is kept in {}",
@@ -714,9 +719,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         ..
     } = target;
     let path = own_path(session, data)?;
-    if !folder_exists(&path)? {
-        put_back(data, &session.id)?;
-    }
+    put_back(data, &session.id)?;
     let repository = present(repository.as_ref());
     // Held through the bookkeeping, so no creation, merge or cleanup of this
     // project sees half of it.

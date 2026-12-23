@@ -110,16 +110,24 @@ class CleanupCommitTests(unittest.TestCase):
         self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'not_requested')
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:db.execute('DROP TRIGGER deny_cleanup')
         self.assertEqual(self.protected(),before);self.assertEqual(self.call_commit(r)['kind'],'removed')
-    def test_sigkill_during_deletion_is_finished_after_a_restart(self):
-        for i in range(4000):(self.repo/('file-%04d'%i)).write_bytes(b'saved')
+    def test_sigkill_during_deletion_is_finished_or_undone_after_a_restart(self):
+        for moment in ('checking-',''):
+            with self.subTest(moment=moment):self.killed(moment)
+
+    def killed(self,moment):
+        for i in range(4000):(self.repo/('file-%04d'%i)).write_bytes(b'saved'+moment.encode())
         self.git('add','.');self.git('commit','-qm','large cleanup fixture')
         s=self.ended();r=self.request_for(s);before=self.records();trash=self.directory/'removing'
         self.client.counter+=1
         self.client.process.stdin.write(json.dumps(dict(version=1,id=str(self.client.counter),method='session.workspace.cleanup.commit',params={'request':r,'external_writers_closed':True})).encode()+b'\n');self.client.process.stdin.flush()
         deadline=time.monotonic()+25
-        while not trash.exists() and time.monotonic()<deadline:time.sleep(.0005)
+        while not (trash/(moment+s['id'])).exists() and time.monotonic()<deadline:time.sleep(.0005)
         self.client.process.kill();self.client.process.wait(timeout=5);self.client.close()
         self.assertTrue(trash.exists(),'the deletion was over before the kill')
+        if (trash/('checking-'+s['id'])).exists():  # nothing was decided yet: it is whole again
+            self.client=runtime.Client(self.directory);self.client.call('hello');self.assertFalse(trash.exists())
+            self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'not_requested')
+            self.assertEqual(self.wgit(s,'status','--porcelain'),'');self.assertEqual(self.call_commit(self.request_for(s))['kind'],'removed');return
         self.client=runtime.Client(self.directory);self.client.call('hello');deadline=time.monotonic()+25
         while time.monotonic()<deadline and (trash.exists() or self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind']!='removed'):time.sleep(.05)
         self.assertFalse(trash.exists());self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed')
