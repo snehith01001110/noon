@@ -28,7 +28,7 @@ struct Noted {
 
 #[derive(Default)]
 pub(super) struct Leftovers {
-    /// When each project was last looked through, in this runtime.
+    /// When each project's last look started or ended, in this runtime.
     looked: HashMap<String, Instant>,
     running: bool,
     /// Made tasks again in this runtime: once is enough if something can't go.
@@ -223,6 +223,11 @@ impl Server {
 
     pub(super) fn leftovers_done(&mut self, done: Settled) -> Result<()> {
         self.leftovers.running = false;
+        // The pause counts from here, so that a slow look can't be due again at once and keep
+        // finished tasks from their turn; one asked for meanwhile (`note_removed`) stays due.
+        if let Some(at) = self.leftovers.looked.get_mut(&done.project) {
+            *at = Instant::now();
+        }
         let found = match done.found {
             Ok(found) => found,
             Err(error) => {
