@@ -337,7 +337,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Resume brings back the agent's conversation under a "Resumed" line, the
     cursor is in the terminal, typing works and the agent redraws when the
     panel is resized;
-  - Task actions → Resume Agent does the same for a stopped task.
+  - Task actions → Resume Agent does the same for a stopped task;
+  - tasks that read "Launch failed" after an earlier version closed have the card
+    too once this version opens, and Resume continues their conversations.
 - [ ] **The terminal on SwiftTerm 1.21.0 (DP1),** on the Mac and, built again, on the
   iPhone: in Claude Code, Codex and a shell, output, colours, emoji and box drawing look
   as before; scrolling, selecting, copying and ⌘-click on a web link work. At a shell,

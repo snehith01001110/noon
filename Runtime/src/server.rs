@@ -219,6 +219,8 @@ impl Drop for Runner {
         }
     }
 }
+/// What a task says that ended because Noon did.
+const SHUT_DOWN: &str = "Noon shut down; workspace retained. Launch a new session when ready.";
 /// Tasks preparing or running at once (PF1): 20 measured smoothly with the
 /// app's request pattern (`scripts/measure_load.py`); a project can hold 20
 /// workspaces in any case.
@@ -2389,14 +2391,35 @@ impl Server {
             self.reaping.push(std::thread::spawn(move || drop(runner)));
         }
     }
+    /// A launch whose agent never ran.
     fn fail(&mut self, id: &str, error: String) -> Result<()> {
-        diag!("session {id}: failed: {error}");
+        self.end_unreported(id, "failed", error)
+    }
+    /// A task whose supervisor went without saying how its agent ended (killed, or
+    /// ended by the signal that ends Noon). An agent that ran leaves its workspace and
+    /// its conversation, so its task is `interrupted`, which Resume takes.
+    fn lost(&mut self, id: &str, error: String) -> Result<()> {
+        if !self.db.ran(id)? {
+            return self.fail(id, error);
+        }
+        let error = if TERMINATING.load(Ordering::SeqCst) {
+            SHUT_DOWN.into()
+        } else {
+            error
+        };
+        self.end_unreported(id, "interrupted", error)
+    }
+    fn end_unreported(&mut self, id: &str, state: &str, error: String) -> Result<()> {
+        diag!("session {id}: {state}: {error}");
         self.flush_output(id)?;
         self.store_output(true);
         self.reap(id);
         self.copies_live(id, false)?;
         let mut session = self.db.session(id)?;
-        session.state = "failed".into();
+        session.state = state.into();
+        if state == "interrupted" {
+            session.agent_state = None;
+        }
         session.error = Some(error);
         session.attention = true;
         self.db.save_session(&session)
@@ -2440,10 +2463,9 @@ impl Server {
                 Ok(Message::Session(id, generation, event, _)) if self.current(&id, generation) => {
                     self.event(&id, event)?
                 }
-                Ok(Message::Lost(id, generation)) if self.current(&id, generation) => self.fail(
-                    &id,
-                    "Terminal disconnected during shutdown; workspace retained.".into(),
-                )?,
+                Ok(Message::Lost(id, generation)) if self.current(&id, generation) => {
+                    self.lost(&id, SHUT_DOWN.into())?
+                }
                 _ => {}
             }
         }
@@ -2473,8 +2495,7 @@ impl Server {
         for id in ids {
             let mut session = self.db.session(&id)?;
             session.state = "interrupted".into();
-            session.error =
-                Some("Noon shut down; workspace retained. Launch a new session when ready.".into());
+            session.error = Some(SHUT_DOWN.into());
             session.attention = true;
             self.db.save_session(&session)?;
         }
@@ -2886,7 +2907,7 @@ pub fn run() -> Result<()> {
                     diag!("session {id}: its terminal supervisor disconnected");
                     let session = server.db.session(&id)?;
                     let error = (session.state == "preparing").then_some(session.error).flatten().unwrap_or_else(|| "Terminal supervisor disconnected before reporting an exit. Workspace retained.".into());
-                    server.fail(&id, error)?;
+                    server.lost(&id, error)?;
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,

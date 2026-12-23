@@ -26,6 +26,10 @@ map tickets.
 - **Also failing on a busy Mac** (KB, December 23; both pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, and the Terminal suite's
   `aCommandClickReachesTheApp…`, once beside a build and two other suites.
+- **A signal to Noon's whole process group skips the supervisors' own ending** (December 23,
+  found with "Launch failed" after Noon closed; from the code, not measured): a supervisor
+  has no SIGTERM handler, so it goes at once and never ends what its agent started, as Stop
+  does. Treating the signal as Stop would close it.
 - **A fork can go unrecorded** (found under DP1, December 23; the same code on `main`):
   `stop_tree::tests::a_fork_is_recorded_as_it_happens_even_when_its_shell_is_gone_at_once`
   failed in one `verify.sh fast` and in one of five runs by itself ("recorded at its
