@@ -160,6 +160,11 @@ schema fails closed and is never replaced with an empty store.
   States are `preparing`, `running`, `stopping`, `stopped`, `exited`,
   `failed` and `interrupted`. On startup, unfinished tasks become
   `interrupted`. The runtime never signals a PID read from disk.
+  `failed` is a launch whose agent never ran. A task whose supervisor goes
+  without reporting an exit after its agent ran (killed, or ended by a signal to
+  Noon's whole process group, as Stop in Xcode can send) is `interrupted`, so
+  Resume takes it; what older versions left `failed` that way becomes
+  `interrupted` at startup.
 - **Resume** (`session.resume`) starts an ended Claude Code or Codex task
   again in its workspace with the provider's own resume
   (`claude --resume <id>`, `codex resume --last`), after proving the
