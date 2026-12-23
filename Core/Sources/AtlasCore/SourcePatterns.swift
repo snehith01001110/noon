@@ -126,21 +126,56 @@ public enum SourcePatterns: CaseIterable, Sendable {
         case .swift: #"\{\s*(?:\[[^\]\n]*\]\s*)?\(?[^(){}\n]*"# + n + #"[^(){}\n]*\)?\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]+)?\s+in\b"#
         case .script, .dart, .cSharp: #"\([^()\n]*"# + n + #"[^()\n]*\)\s*(?::[^=\n]+)?=>|"# + n + #"\s*=>"#
         case .php: #"\bfn\s*\([^()\n]*"# + n + #"[^()\n]*\)\s*(?::[^=\n]+)?=>"#
-        // Not `a | name | b`.
-        case .rust: #"(?:^|[(,={;>]|\bmove|\breturn)\s*\|[^|\n]*"# + n + #"[^|\n]*\|"#
+        // Not `a | name | b`; and a `match`'s arm, `Some(name) =>`.
+        case .rust: #"(?:^|[(,={;>&]|\b(?:move|return|mut|else))\s*\|[^|\n]*"# + n + #"[^|\n]*\||^[^\n=|]*"# + n + #"[^\n=]*(?:\bif\b[^\n]*?)?=>"#
         case .jvm: #"\{[^{}\n]*"# + n + #"[^{}\n]*->|\([^()\n]*"# + n + #"[^()\n]*\)\s*->|(?:[(,=]|\breturn)\s*"# + n + #"\s*->"#
         case .python: #"\blambda\b[^:\n]*"# + n + #"[^:\n]*:"#
         case .ruby: #"(?:\{|\bdo)\s*\|[^|\n]*"# + n + #"[^|\n]*\|"#
         default: nil
         }
     }
-    /// What `definition(of:)` finds that a bare name around it can mean: in JavaScript a
-    /// method is never called by its name alone.
+    /// What `definition(of:)` finds that a bare name around it can mean, and more ways to name
+    /// a variable: several at once, a loop's, one without a value.
     func local(_ name: String) -> String {
-        guard self == .script else { return definition(of: name) }
         let n = "(\(NSRegularExpression.escapedPattern(for: name)))"
-        return #"\b(?:function\*?|class|interface|type|enum|namespace|const|let|var)[ \t]+"# + n + #"(?:[^\w$]|$)"#
-            + #"|\b(?:const|let|var)[ \t]*[{\[][^=\n]*\b"# + n + #"\b[^=\n]*[}\]][ \t]*="#
+        // What stands before another one on the line: `let a = f(x), b = 2`.
+        let others = #"(?:[^\n;(){}]|\([^()\n]*\)|\{[^{}\n]*\}){1,400}?,[ \t]*"#
+        // `a, b.c, (d` before one that is given a value with them; after `;` or `if …:` too.
+        let targets = #"(?:^|;|^[ \t]*(?:if|elif|else|for|while|try|except|finally|with)\b[^\n]*?:)[ \t]*(?:[\w.\[\]]+[ \t]*=[ \t]*)*[(\[]?(?:[*(]*[@\w.]+\)?[ \t]*,[ \t]*)*[*(]*"# + n + #"\)?[ \t]*(?:,[^=\n]*)?[)\]]?[ \t]*="#
+        let more: [String] = switch self {
+        // Never a method: its name alone doesn't call it.
+        case .script: [
+            #"\b(?:function\*?|class|interface|type|enum|namespace|const|let|var)[ \t]+"# + n + #"(?:[^\w$]|$)"#,
+            #"\b(?:const|let|var)\b"# + others + n + #"[ \t]*(?::[^=\n,;]+)?=(?![=>])"#, #"\b(?:let|var)[ \t]+(?:[\w$]+[ \t]*,[ \t]*)+"# + n + #"(?:[^\w$]|$)"#,
+        ]
+        case .swift: [#"\b(?:let|var)\b"# + others + n + #"[ \t]*(?::[^=\n,{}]+)?=(?!=)"#, #"\bfor[ \t]+[^\n{]*?\b"# + n + #"\b[^\n{]*?[ \t]in\b"#]
+        case .python: [
+            targets + "(?:[^=]|$)", #"\bfor[ \t]+[(\[]?(?:[*(]*\w+\)?[ \t]*,[ \t]*)*[*(]*"# + n + #"\b[^\n]*?\bin\b"#, #"\bas[ \t]+\((?:\w+[ \t]*,[ \t]*)*"# + n + #"\b"#, #"\b"# + n + #"[ \t]*:="#,
+        ]
+        case .ruby: [targets + "(?:[^=~>]|$)", #"^[ \t]*"# + n + #"[ \t]*(?:\|\||&&)="#, #"=>[ \t]*"# + n + #"[ \t]*$"#, #"\bfor[ \t]+(?:\w+[ \t]*,[ \t]*)*"# + n + #"\b"#]
+        case .lua: [#"\b(?:local|for)[ \t]+(?:\w+[ \t]*,[ \t]*)*"# + n + #"\b"#]
+        case .go: [#"\bvar[ \t]+(?:\w+[ \t]*,[ \t]*)+"# + n + #"\b"#]
+        case .rust: [#"\bfor[ \t]+[^\n{]*?\b"# + n + #"\b[^\n{]*?[ \t]in\b"#]
+        case .jvm, .cSharp, .dart: [
+            #"^[ \t]*(?:[\w<>\[\],.?:@]+[ \t]+){1,4}"# + n + #"[ \t]*;"#, #"\b(?:try|using)[ \t]*\([^\n]*?\b"# + n + #"[ \t]*=(?!=)"#, #"\b(?:instanceof|is|out)[ \t]+(?:final[ \t]+)?[\w.<>\[\],?]+[ \t]+"# + n + #"\b"#,
+        ]
+        case .c: [#"^[ \t]*(?:[A-Za-z_][\w:<>,]*[ \t*&]+)+"# + n + #"[ \t]*(?:\[[^\]\n]*\][ \t]*)*;"#, #"^[ \t]*(?:[A-Za-z_][\w:<>]*[ \t*&]+)+[\w\[\]]+[^;()\n]*,[ \t*]*"# + n + #"[ \t]*[;=,\[]"#,
+                   // Objective-C's parameters.
+                   #"^[-+][ \t]*\([^\n;]*\)[ \t]*"# + n + #"(?:[ \t{]|$)"#]
+        default: []
+        }
+        return ((self == .script ? [] : [definition(of: name)]) + more).joined(separator: "|")
+    }
+    /// Where a value is taken apart: up to the bracket whose names are given parts of it.
+    var takesApart: String? {
+        switch self {
+        case .script: #"\b(?:const|let|var)\s*(?=[{\[])"#
+        case .swift: #"\b(?:let|var)\s*(?=\()|\bcase\s+let\s+[\w.]*(?=\()"#
+        case .rust: #"\blet\s+(?:[\w:]+\s*)?&?(?=[({\[])"#
+        case .jvm: #"\bva[lr]\s*(?=\()|\bfor\s*\(\s*(?=\()"#
+        case .php: #"\blist\s*(?=\()"#
+        default: nil
+        }
     }
 
     /// Whether the text before a `{`, from the last brace, makes it a class's body or the like.

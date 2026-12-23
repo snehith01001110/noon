@@ -743,6 +743,8 @@ layout manager's delegate and stay in the text. Definitions come from the runtim
 A function's own variables and parameters are in neither: `LocalDefinitions.swift` finds
 them by the text, from the cursor outwards one body at a time (braces, or in Python, Ruby
 and Lua how far lines are set in), a body's definitions before its function's parameters.
+What is in a comment or a string is never one, nor what a loop or condition named once it is
+over; at the top of a file it looks only for what the outline doesn't list.
 
 A path ⌘-clicked in a terminal opens the same way (TL3). The app never looks at the
 path itself, because the file may be on a host: `TerminalPresentation` hands every

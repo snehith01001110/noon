@@ -47,6 +47,11 @@ private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: N
 /// The languages whose definitions the runtime reads.
 private let outlined: Set<FileLanguage> = [.swift, .typeScript, .typeScriptReact, .javaScript, .javaScriptReact, .python, .go, .rust, .java, .kotlin]
 
+/// What it would tell: these lines are functions'.
+private func outline(_ language: FileLanguage, _ functions: [ClosedRange<Int>]) -> FileSymbols {
+    FileSymbols(symbols: functions.map { SourceSymbol(name: "", kind: "function", line: $0.lowerBound, endLine: $0.upperBound) }, isSupported: outlined.contains(language))
+}
+
 /// Each text is one function; the cursor's name is its own variable or parameter.
 @Test(arguments: [
     (FileLanguage.swift, "func go(from «start»: Int, to end: Int) {\n    print(sta¦rt)\n}"),
@@ -79,14 +84,14 @@ private let outlined: Set<FileLanguage> = [.swift, .typeScript, .typeScriptReact
 func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     let m = marked(text)
     let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
-    let found = m.text.localDefinition(of: name, language: language, functions: [1...m.text.lineCount], outlined: outlined.contains(language))
+    let found = m.text.localDefinition(of: name, language: language, outline: outline(language, [1...m.text.lineCount]))
     #expect(found == m.wanted, "\(language): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
 
 @Test func whatIsNotAFunctionsOwn() {
     func found(_ language: FileLanguage, _ text: String) -> NSRange? {
         let m = marked(text)
-        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0))!, language: language, functions: [1...m.text.lineCount], outlined: outlined.contains(language))
+        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0))!, language: language, outline: outline(language, [1...m.text.lineCount]))
     }
     // A parameter's type, another's member, a call, and what comes after the cursor.
     #expect(found(.swift, "func go(value: Value) { let x = Val¦ue() }") == nil)
@@ -98,7 +103,7 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     // The nearest function around the cursor comes first, then the one around it.
     let nested = marked("func outer(«a»: Int, b: Int) {\n    func inner(b: Int) {\n        use(¦a, b)\n    }\n}")
     let name = nested.text.name(at: NSRange(location: nested.cursor, length: 0))!
-    #expect(nested.text.localDefinition(of: name, language: .swift, functions: [1...5, 2...4], outlined: true) == nested.wanted)
+    #expect(nested.text.localDefinition(of: name, language: .swift, outline: outline(.swift, [1...5, 2...4])) == nested.wanted)
 }
 
 /// Whole files: the cursor's name is found in the bodies around it, with the functions the
@@ -142,7 +147,7 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     // An argument in a constant's or property's value isn't a parameter: not found here.
     (.typeScript, [], "import { routes } from './routes'\nexport const router = createRouter(rou¦tes)"),
     (.typeScript, [], "export const store = configureStore({ redu¦cer, log })"),
-    (.typeScriptReact, [], "function Row() { return null }\nexport const Fast = memo(Ro¦w)"),
+    (.typeScriptReact, [], "function «Row»() { return null }\nexport const Fast = memo(Ro¦w)"),
     (.python, [], "from a import settings\napp = App(sett¦ings)"),
     (.swift, [], "final class Model {\n    let queue = Queue(lim¦it)\n}"),
     (.swift, [], "final class Model {\n    lazy var one = make(lim¦it, 2)\n}"),
@@ -177,7 +182,7 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     (.typeScript, [[3, 3]], "describe('x', () => {\n  let «db»\n  const load = () => { return d¦b.read() }\n})"),
     (.typeScript, [[3, 5]], "describe('x', () => {\n  let «db»\n  function save() {\n    d¦b.write()\n  }\n})"),
     (.javaScript, [], "const res = make()\napp.get('/', function (req, «res») { re¦s.send() })"),
-    (.javaScript, [], "const res = make()\napp.get('/', function (req, res) { res.send() })\nuse(re¦s)"),
+    (.javaScript, [], "const «res» = make()\napp.get('/', function (req, res) { res.send() })\nuse(re¦s)"),
     (.typeScript, [], "describe('x', () => {\n  class Fake {\n    read() { return d¦b }\n  }\n  const other = 1\n})"),
     // A function in place, as far as its expression goes.
     (.typeScript, [], "class A {\n  handle = («event») => ev¦ent.id\n}"),
@@ -216,8 +221,76 @@ func namesInAWholeFile(_ language: FileLanguage, _ functions: [[Int]], _ text: S
     // PHP's names have their "$".
     if language == .php, let wanted = m.wanted { m.wanted = NSRange(location: wanted.location - 1, length: wanted.length + 1) }
     let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
-    let found = m.text.localDefinition(of: name, language: language, functions: functions.map { $0[0]...$0[1] }, outlined: outlined.contains(language))
+    let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
+}
+
+/// The ways to name something that no single line tells: over several lines, taken apart,
+/// without braces, at the top of a file.
+@Test(arguments: [
+    (FileLanguage.swift, [[1, 3]], "func go() {\n    items.map { «item» -> String in ite¦m.name }\n}"),
+    (.typeScript, [[1, 3]], "function go(«id», b) {\n  save(url(id), { i¦d, a: 1 })\n}"),
+    (.typeScript, [[1, 3]], "function go(«key») {\n  return useQuery(keyOf(key), { enabled: !!ke¦y })\n}"),
+    (.typeScript, [[1, 4]], "function go(a) {\n  const «width» = a\n  return size(width) || { wid¦th }\n}"),
+    (.typeScript, [[1, 3]], "async function go(«ids»: Id[]): Promise<{ done: Map<Id, string>; left: Id[] }> {\n  return read(id¦s)\n}"),
+    (.typeScript, [[1, 4]], "const go =\n  («type»: string) =>\n  (name = \"a\") => {\n    use(ty¦pe)\n  }"),
+    (.typeScript, [], "const isA = (item: B | A): item is ¦A => {\n  return true\n}"),
+    (.rust, [[1, 3]], "fn go() {\n    walk(&|«node»| visit(no¦de));\n}"),
+    (.rust, [[1, 3]], "fn go() {\n    walk(&mut |«node»| visit(no¦de));\n}"),
+    (.javaScript, [], "const { «h», render } = window.preact\nrender(¦h)"),
+    (.typeScript, [], "for (const «file» of files) {\n  read(fil¦e)\n}"),
+    (.python, [], "if __name__ == \"__main__\":\n    «options» = parse()\n    run(optio¦ns)"),
+    (.python, [], "for «path» in paths:\n    read(pat¦h)"),
+    (.ruby, [], "def go(a)\n  items.each_with_object(a,\n    b) do |«value», options|\n    use(val¦ue)\n  end\nend"),
+    (.ruby, [], "create_table :users,\n  force: true do |«t»|\n  ¦t.string :name\nend"),
+    (.ruby, [], "def go(«name»)\n  text = <<EOS\nHello (\nEOS\n  use(na¦me, text)\nend"),
+    (.ruby, [], "def go(«name»)\n=begin\nits (name\n=end\n  use(na¦me)\nend"),
+    (.ruby, [], "# one, two,\ndef go(«name»)\n  a = b =~ /[(]/\n  use(na¦me)\nend"),
+    (.ruby, [], "users.where(a: 1)\n  .each do |«user»|\n  us¦er.save\nend"),
+    (.ruby, [], "def go «name», *others\n  @name = na¦me\nend"),
+    (.typeScript, [], "const useTheme = () => useContext(Theme¦Context)"),
+    (.typeScriptReact, [], "const Heading = () => (\n  <h1 style={heading¦Style}>A</h1>\n)"),
+    (.typeScript, [[1, 3], [2, 2]], "function go(«id») {\n  const load = () => get(i¦d)\n}"),
+    (.typeScriptReact, [], "const Item = React.forwardRef((\n  { className, ...props },\n  «ref»\n) => (\n  <Primitive.Item ref={re¦f} {...props} />\n))"),
+    (.kotlin, [], "fun size() = count(ite¦ms)"),
+    (.python, [], "def go(a): return use(oth¦er)"),
+    (.javaScript, [[2, 5]], "let «ready» = false;\n(function go() {\n  assert(\n    rea¦dy, \"a\");\n})()"),
+    (.python, [], "def go():\n    first, «second» = pair()\n    use(seco¦nd)"),
+    (.python, [], "def go():\n    first = one(); «second» = two()\n    use(seco¦nd)"),
+    (.python, [], "def go(a):\n    if («found» := a.b):\n        return fou¦nd"),
+    (.python, [], "def go(a):\n    return [ite¦m.name for «item» in a]"),
+    (.python, [], "def go(a):\n    call(user=1)\n    return us¦er"),
+    (.swift, [[1, 4]], "func go() {\n    let (first, «second») = pair()\n    use(seco¦nd)\n}"),
+    (.swift, [[1, 4]], "func go() {\n    let first = one(1, 2), «second» = two()\n    use(seco¦nd)\n}"),
+    (.swift, [[1, 3]], "func go() {\n    for (index, «item») in items { use(ite¦m) }\n}"),
+    (.rust, [[1, 4]], "fn go() {\n    let (first, «second») = pair();\n    use_it(seco¦nd);\n}"),
+    (.rust, [[1, 5]], "fn go(a: A) {\n    match a {\n        Some(«item») => ite¦m.go(),\n    }\n}"),
+    (.kotlin, [[1, 4]], "fun go() {\n    val (first, «second») = pair()\n    use(seco¦nd)\n}"),
+    (.typeScript, [[1, 7]], "function go() {\n  const {\n    a,\n    b: «name» = 1,\n  } = read()\n  use(nam¦e)\n}"),
+    (.swift, [[1, 3]], "func go(«path»: String?) {\n    if let path = pat¦h { use(path) }\n}"),
+    (.swift, [[1, 3]], "func go(path: String?) {\n    if let «path» = path, pat¦h.isEmpty { use(path) }\n}"),
+    (.rust, [[1, 3]], "fn go(«path»: Option<P>) {\n    if let Some(path) = pat¦h {}\n}"),
+    (.go, [[1, 3]], "func go(«ctx» Context) {\n\tctx, cancel := with(ct¦x)\n}"),
+    (.swift, [[1, 4]], "func go(«value»: Int?) {\n    if let value { use(value) }\n    use(val¦ue)\n}"),
+    (.go, [[1, 6]], "func go() {\n\t«err» := one()\n\tif err := two(); err != nil {\n\t}\n\tuse(er¦r)\n}"),
+    (.go, [[1, 5]], "func go() {\n\tfor _, «test» := range []struct{ a int }{{1}, {2}} {\n\t\tuse(tes¦t)\n\t}\n}"),
+    (.python, [], "def go(«item»):\n    \"\"\"Looks for item in the list.\"\"\"\n    return ite¦m"),
+    (.python, [], "def go(a):\n    # Only for a.\n    «item» = 1\n    return ite¦m"),
+    (.typeScript, [[1, 8]], "function go({\n  a,\n  // the name, name of it\n  «name» = 1,\n}: { a: A; name: number }) {\n  use(a)\n  return nam¦e\n}"),
+] as [(FileLanguage, [[Int]], String)])
+func namesSaidInOtherWays(_ language: FileLanguage, _ functions: [[Int]], _ text: String) {
+    let m = marked(text)
+    let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
+    #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
+}
+
+/// At the top of a file the outline's own symbols come first: what it lists isn't looked for.
+@Test func whatTheOutlineLists() {
+    let m = marked("const «name» = 1\nuse(na¦me)"), name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    func found(_ symbols: [SourceSymbol]) -> NSRange? { m.text.localDefinition(of: name, language: .typeScript, outline: FileSymbols(symbols: symbols, isSupported: true)) }
+    #expect(found([]) == m.wanted)
+    #expect(found([SourceSymbol(name: "name", kind: "constant", line: 1, endLine: 1)]) == nil)
 }
 
 /// Which `{ … }` is a class's or the like, by the text before it.
@@ -243,7 +316,7 @@ func namesInAWholeFile(_ language: FileLanguage, _ functions: [[Int]], _ text: S
     let editing = editor(text), clock = ContinuousClock()
     let name = editing.name(at: NSRange(location: editing.length, length: 0))!
     var found: NSRange? = nil
-    let took = clock.measure { found = editing.localDefinition(of: name, language: language, outlined: false) ?? editing.anyDefinition(of: name, language: language) }
+    let took = clock.measure { found = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) ?? editing.anyDefinition(of: name, language: language) }
     #expect(found == nil && took < .seconds(4), "\(language): \(took)")
 }
 

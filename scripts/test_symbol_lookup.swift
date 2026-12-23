@@ -69,6 +69,12 @@ private let files: [String: String] = [
     "go/a.go": "package a\n\nvar config = 1\n\nvar server = New(config)\n",
     "rs/a.rs": "const LIMIT: usize = 3;\nstatic QUEUE: Queue = Queue::new(LIMIT);\n",
     "rb/a.rb": "def first\n  user = find\n  user\nend\n\ndef second(user)\n  user.name\nend\n",
+    // From the review of those: names at the top of a file that the outline doesn't list, an
+    // object after a call, a function without braces.
+    "top/other.ts": "export const h = 1\nexport const file = 2\nexport const ThemeContext = 3\n",
+    "top/view.ts": "import { ThemeContext } from './other'\nconst { h } = window.preact\nh('p')\nfor (const file of files) {\n  read(file)\n}\nexport const useTheme = () => useContext(ThemeContext)\nexport function save(id: string) {\n  return put(url(id), { id, a: 1 })\n}\n",
+    "top/other.py": "options = {}\n",
+    "top/run.py": "if __name__ == '__main__':\n    options = parse()\n    run(options)\n",
     "ts/types.ts": "export interface Item { id: number }\nexport const db = 1\n",
     "ts/props.ts": "import { Item } from './types'\n\ninterface Props {\n  onSelect: (item: Item) => void\n  items: Item[]\n}\n",
     "ts/db.test.ts": "describe('x', () => {\n  let db\n  const load = () => { return db.read() }\n})\n",
@@ -151,6 +157,8 @@ private let files: [String: String] = [
         ("swift/A.swift", "size: lim¦it", "swift/A.swift", 1), ("go/a.go", "New(con¦fig)", "go/a.go", 3), ("rs/a.rs", "new(LIM¦IT)", "rs/a.rs", 1), ("rb/a.rb", "us¦er.name", "rb/a.rb", 6),
         ("ts/props.ts", "items: It¦em[]", "ts/types.ts", 1), ("ts/props.ts", "(item: It¦em)", "ts/types.ts", 1), ("ts/db.test.ts", "return d¦b.read", "ts/db.test.ts", 2),
         ("py/model.py", "Field(sett¦ings)", "py/config.py", 1), ("cs/A.cs", "= na¦me;", "cs/A.cs", 3),
+        ("top/view.ts", "¦h('p')", "top/view.ts", 2), ("top/view.ts", "read(fi¦le)", "top/view.ts", 4), ("top/view.ts", "useContext(Theme¦Context)", "top/other.ts", 3),
+        ("top/view.ts", "{ i¦d, a", "top/view.ts", 8), ("top/run.py", "run(opt¦ions)", "top/run.py", 2),
     ] {
         try await bench.open(path)
         try await bench.ask(piece)
@@ -369,7 +377,8 @@ private let files: [String: String] = [
             try await wait("the project") { store.connection(for: .project(project)) != nil }
             _ = try? await client.request("project.architecture.refresh", params: .object(["id": .string(project)]))
             try await wait("the project’s definitions", seconds: 60) {
-                try await SymbolLookupModel.patiently { try await client.findSymbols(project: project, query: "Timer", exact: true) }.matches.count == 1
+                // An error too is "not yet": its file is there before what is in it.
+                (try? await SymbolLookupModel.patiently { try await client.findSymbols(project: project, query: "Timer", exact: true) })?.matches.count == 1
             }
             let bench = Bench(store, client, project: project, repo: repo)
             try await definitions(bench)

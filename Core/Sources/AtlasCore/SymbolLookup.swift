@@ -44,7 +44,7 @@ public struct FileSymbols: Decodable, Equatable, Sendable {
         isLimited = try c.decodeIfPresent(String.self, forKey: .limited) != nil
     }
     /// The lines of the functions holding a line.
-    public func functions(holding line: Int) -> [ClosedRange<Int>] {
+    func functions(holding line: Int) -> [ClosedRange<Int>] {
         symbols.filter { ["function", "method"].contains($0.kind) && $0.line <= line && line <= $0.endLine }.map { $0.line...$0.endLine }
     }
     /// The definition holding a line, the innermost one.
