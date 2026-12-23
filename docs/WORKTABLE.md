@@ -34,16 +34,21 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (December 22, 2026)
+## State (December 23, 2026)
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
-- **A cleanup can't stop partway (NL0–NL2;** `e68ac6b4`…`3c481b4a`): one commit anywhere in
-  the repository used to leave a workspace half deleted for good (reproduced). A workspace
-  is now renamed away, looked at once more, then deleted, and an interruption finishes by
-  itself, also what 0.6.0 left (on the user's Mac `623d6ed0` and `e7599d1d`, at the first
-  Play). "Finish Interrupted Cleanup" is gone, and 4,000 lines with it. The review found
-  six ways to lose or strand work, all repaired. Not yet seen.
+- **Nothing is left behind (NL0–NL9;** `e68ac6b4`…; PROTOCOL.md, "Removing a task" on):
+  every cleanup goes one way: the workspace is renamed away, looked at once more, then
+  deleted, and an interruption finishes by itself, also what 0.6.0 left. Noon never waits
+  for itself; squashed and rebased merges count; removed tasks that hold nothing go;
+  what holds work is asked about in one list, at the sidebar's foot. The repository keeps
+  no record, branch, setting or file of Noon's once no task needs it, and strays in
+  Noon's workspaces folder go after a day. `scripts/test_nothing_left.py` ends tasks in 67
+  ways and finds nothing with `scripts/leftover_audit.py`; on 0.6.0's code its concurrency
+  cases fail. The reviews found ways to lose or strand work in most tickets, all repaired. On the user's
+  Mac, at the first Play: the half-deleted `623d6ed0` and `e7599d1d` go and the list asks
+  about four removed tasks. Not yet seen.
 - **⌘-click a file an agent names, and it opens in Noon (TL1–TL3;** `67bdb74c`…`463f002d`),
   at the user's request: in a tab, at its line, from a task's terminal or your own, also
   on an SSH host. The computer that holds the file says which one the text names
@@ -141,24 +146,21 @@ first launch is the user's. Earlier releases, each with its evidence in
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check.
 
-- **First: the cleanup sprint** ([NOTHING_LEFT_SPRINT.md](NOTHING_LEFT_SPRINT.md);
-  [Opus 5.6, Opus 5.5 or Fable 5.2, high+]), NL3 next, in order. 0.7.0 waits for NL3–NL9
-  (the user's answer, December 22); NL10–NL13 follow it. `scripts/leftover_audit.py`
-  (read-only) lists what tasks left behind.
+- **After 0.7.0: the rest of the cleanup sprint** ([NOTHING_LEFT_SPRINT.md](NOTHING_LEFT_SPRINT.md),
+  NL10–NL13; [Opus 5.6, Opus 5.5 or Fable 5.2, high+]): the agents' own history goes with
+  the task, a temporary folder per task, uninstalling and hosts, the old deleter out.
+  `scripts/leftover_audit.py` (read-only) lists what tasks left behind.
 
-0. **The next releases, right after NL9.** The user gave the go for the Mac app 0.7.0
-   (build 12) and for publishing the privacy text first (their answers, December 22,
-   evening); start it once NL9 is on `main`, without asking again. Then the
-   iPhone app 0.1.0 (build 2) on TestFlight, internal testers only.
-   1. Publish the privacy text (`build/NextRelease/privacy-page-draft.md` of the
-      main checkout; update it for PN3's key file) and check it live. Declare
-      **Device ID** (App Functionality, not linked, not tracking) in
-      `PrivacyInfo.xcprivacy` and TESTFLIGHT.md.
-   2. Version, build and release notes on `main`; notes claim only what the user
-      saw work. A draft through PH25 is in
-      `build/NextRelease/release-notes-draft.md` of the main checkout.
+0. **The next releases, now.** The user gave the go for the Mac app 0.7.0 (build 12) and
+   for publishing the privacy text first (their answers, December 22, evening), without
+   asking again. Then the iPhone app 0.1.0 (build 2) on TestFlight, internal testers only,
+   which needs its own yes.
+   1. Publish the privacy text (written December 23, checked against the code) and see it
+      live. **Device ID** is declared in `PrivacyInfo.xcprivacy` and TESTFLIGHT.md; App
+      Store Connect needs the same answer before the iPhone upload.
+   2. The version, build and notes are on `main` (RELEASE_USER_GUIDE.md, "0.7.0").
    3. `pipeline.py start --rc 27 --version 0.7.0 --build 12`, the user's Approve;
-      then `iphone.py start`, the user's Approve.
+      then `iphone.py start` with their yes, and their Approve.
 
    The iPhone rehearsal passed; the Mac's (RC900) failed in two phone tests,
    which pass in GitHub's run 51140345231 on `f84ec6be`. The candidate's Linux
@@ -245,8 +247,9 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** 0.7.0 starts once the cleanup sprint's NL9 is in; you Approve it
-  on GitHub (Next, 0). The iPhone app's upload after it needs its own yes.
+- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready (Next, 0).
+  The iPhone app's upload after it needs its own yes, and Device ID declared in App Store
+  Connect (App Functionality, not linked, not tracking).
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.
@@ -257,9 +260,8 @@ sprint files and commits keep them.
   repository is public (branches, not `main`)?
 - **May agents render the blog pages off screen** (a headless browser) to check
   the layout?
-- **Two leftovers:** push `owned-no-count-limit` to ISO's `main` (Noon builds from
-  the branch meanwhile)? And what isn't Noon's in its `workspaces` folder
-  (`target`, `pa0-at-commit`, `suite-at-commit.log`)?
+- **ISO:** push `owned-no-count-limit` to its `main` (Noon builds from the branch
+  meanwhile)?
 - **An old task branch,** `atlas/8eb0ff31…` ("UI5: text that is right", November 6,
   two commits not on `main`): free or drop it if it's done with.
 - **P1.14c, removing the rest of the legacy graph** (the legacy area inspector;
@@ -279,6 +281,10 @@ Say if any should change.
   day; a task with no commits stays until removed; a 1, 3 or 7 day setting moves
   once to "As soon as they're merged" (Never stays); Remove is refused while a
   program works in the workspace, and goes on if the project's folder is missing.
+- **Finished tasks that need you (NL):** the foot counts a removed task at once, and one
+  still in the list a day after it ended; Keep lasts until something in it changes; Delete
+  there deletes the task whole, history included; removing a project whose tasks hold work
+  offers Remove and Keep Work first; leftovers are looked for hourly.
 - **Notifications:** off until turned on; news waits while you use Noon on the
   Mac; a card starts after 20 s of work or with the first news and goes 10 minutes
   after all are done; an ordinary notification with Noon open on the phone, and on
@@ -329,7 +335,9 @@ ticket.
 
 On `main` since 0.6.0:
 
-- **Half-deleted workspaces (NL2):** "What an earlier version left half deleted".
+- **Cleanup (NL2–NL8), press Play:** "What an earlier version left half deleted", the rows
+  under "Workspace Cleanup" ("The foot", "The list", "Show, Keep, Delete…", "Delete All",
+  "A removed task's work", "Removing a project", "Stray files").
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
@@ -455,18 +463,24 @@ Published, never checked by hand:
   another program writes during the command, and on Git before 2.54 (Debian 12).
 - **Telling a task what it took:** not told again after undoing a merge; with a
   packed ref or reftable the call that merged `main` can be told its copy is old.
-- **Automatic freeing:** not for work merged only on the remote, squashed or
-  rebased; a workspace with submodules stays until Remove, which asks; unsaved
-  text in an editor outside Noon that doesn't hold the file open isn't seen; a
-  freed task can't be resumed; a host does this only once its helper updates.
-- **Workspace Cleanup:** no standing "N GB can be freed" notice; a workspace folder
-  deleted outside Atlas blocks Remove All Atlas Data until its task is removed; a
-  folder that lost its `.git` link but holds other files stays until Remove; one that
-  holds a repository in a tracked folder says only that Noon couldn't read it (NL4).
+- **Automatic freeing:** not for work merged only on the remote, nor squashed and then
+  changed on the same lines, nor a commit with its own revert; a workspace with submodules
+  stays until Remove, which asks; unsaved text in an editor outside Noon that doesn't hold
+  the file open isn't seen; a freed task can't be resumed; a host does this only once its
+  helper updates.
+- **Workspace Cleanup and leftovers:** a workspace folder deleted outside Noon blocks Remove
+  All Data until its task is removed; a creation that failed in an LFS repository whose
+  content isn't stored reads as changed; a clean worktree an agent moved out of its
+  workspace without `git worktree move` loses its record. These stay, with a line in
+  `runtime.log`: strays that hold a Git repository or are named as a workspace Noon didn't
+  delete, and strays while any task runs. A script that an interpreter elsewhere (`node`, a
+  virtual environment's Python) runs from a day-old stray isn't seen as using it. Kept
+  too: the records of a data folder moved to another
+  path; a freed task's branch in use elsewhere once its project is removed; an ISO state
+  file this version can't fully read. 2,000 ids of deleted tasks are kept.
 - **Git filters (LFS):** files are read with filters off: other filters' files,
   and LFS files not yet checked, can show as changed; a merge of filtered files
-  can't be checked or made (LF3); relocated `lfs.storage` keeps a workspace; past
-  the cleanup's 2 GiB/30 s hashing budget a "ready" workspace can be kept; LFS
+  can't be checked or made (LF3); relocated `lfs.storage` keeps a workspace; LFS
   `lockable` files aren't made read-only (no hooks run).
 - **Repository-configured programs:** creation runs filters (and LFS transfer
   agents, credential helpers, includes) named in the shared `.git/config`, which
