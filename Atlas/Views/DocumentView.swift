@@ -2,8 +2,8 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// The window's center (WB1): the document tabs over the map and the active file.
-/// Focus Details still removes it (ContentView); Focus Map shows it.
+/// The window's center (WB1): the document tabs over the map and the active file, in up to
+/// three groups (KB7). Focus Details still removes it (ContentView); Focus Map shows it.
 struct WorkbenchDocumentArea: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
@@ -13,22 +13,43 @@ struct WorkbenchDocumentArea: View {
     @Binding var collapsed: Set<String>
 
     var body: some View {
+        let state = workbench.state, tabs = tabs
+        DocumentGroups(groups: state.groups.map { .init(id: $0.id, share: $0.share) }, stacked: state.isStacked,
+                       setShares: workbench.setShares, evenShares: workbench.evenShares) { id in
+            if let group = state.group(id) { self.group(group, tabs: tabs, of: state) }
+        }
+        // ED1: closing a tab with unsaved text (its × , ⌘W, Close Others never does).
+        // Every button answers (Escape is Cancel); dismissing answers nothing more.
+        .alert(closeTitle, isPresented: Binding(get: { workbench.pendingClose != nil }, set: { _ in })) {
+            if !closingDetached {
+                Button("Save") { workbench.answerClose(.save) }.disabled(!workbench.writesAvailable)
+            }
+            Button("Don’t Save", role: .destructive) { workbench.answerClose(.discard) }
+            Button("Cancel", role: .cancel) { workbench.answerClose(.cancel) }
+        } message: {
+            Text(closingDetached ? FileWriteText.detached : FileWriteText.closeDetail)
+        }
+    }
+
+    private func group(_ group: WorkbenchGroup, tabs: [WorkbenchDocument: DocumentTabItem], of state: WorkbenchState) -> some View {
         VStack(spacing: AtlasTheme.Space.zero) {
-            DocumentTabBar(tabs: tabs, active: workbench.active, activate: workbench.activate, close: workbench.close,
-                           closeOthers: workbench.closeOthers, reveal: store.inspections.filesAvailable ? { document in
+            DocumentTabBar(hasMap: group.hasMap, isInUse: !state.isSplit || group.id == state.focusedID,
+                           tabs: group.tabs.compactMap { tabs[$0] }, active: group.active, activate: { workbench.activate($0, in: group.id) },
+                           close: { workbench.close($0, in: group.id) }, closeOthers: { workbench.closeOthers($0, in: group.id) }, reveal: store.inspections.filesAvailable ? { document in
                                if case .file(let root, let fileID) = document, !root.isReadOnly { store.workspace.revealInExplorer(root: root, fileID: fileID) }
                            } : nil, copyPath: { document in tabURL(document).map { root, url in { FileActions.copyPath(url, root: root, store: store) } } },
                            revealInFinder: { document in
                                tabURL(document).flatMap { root, url in
                                    store.isLocalRoot(root) ? { FileActions.reveal(url, root: root, store: store) } : nil
                                }
-                           })
-            DocumentDeck(active: workbench.active) { hidden in
+                           }, split: state.groups.count < WorkbenchState.maximumGroups
+                               ? (state.isStacked ? "Split Down" : "Split Right", { workbench.split($0, from: group.id) }) : nil)
+            DocumentDeck(active: group.active, hasMap: group.hasMap) { hidden in
                 // SP3: the map holds its size, camera and scene while the panes resize.
                 WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden).modifier(PaneResizeHold())
                     .modifier(MapAgentLinesEnvironment())
             } document: { root, fileID in
-                DocumentView(root: root, fileID: fileID, files: store.files(for: root))
+                DocumentView(root: root, fileID: fileID, group: group.id, files: store.files(for: root))
             } other: { document in
                 switch document {
                 case .changes(let sessionID, let fileID):
@@ -42,17 +63,7 @@ struct WorkbenchDocumentArea: View {
                 }
             }
         }
-        // ED1: closing a tab with unsaved text (its × , ⌘W, Close Others never does).
-        // Every button answers (Escape is Cancel); dismissing answers nothing more.
-        .alert(closeTitle, isPresented: Binding(get: { workbench.pendingClose != nil }, set: { _ in })) {
-            if !closingDetached {
-                Button("Save") { workbench.answerClose(.save) }.disabled(!workbench.writesAvailable)
-            }
-            Button("Don’t Save", role: .destructive) { workbench.answerClose(.discard) }
-            Button("Cancel", role: .cancel) { workbench.answerClose(.cancel) }
-        } message: {
-            Text(closingDetached ? FileWriteText.detached : FileWriteText.closeDetail)
-        }
+        .background(GroupClicks(isOn: state.isSplit) { workbench.enter(group: group.id) })
     }
 
     /// A file tab's place on its computer.
@@ -69,22 +80,24 @@ struct WorkbenchDocumentArea: View {
         return closingDetached ? FileWriteText.closeDetachedTitle(name) : FileWriteText.closeTitle(name)
     }
 
-    private var tabs: [DocumentTabItem] {
+    /// Every open tab's: two files of one name in different groups are told apart too.
+    private var tabs: [WorkbenchDocument: DocumentTabItem] {
         let files = workbench.state.files
         let titles = WorkbenchTabTitles.titles(files, rootLabel: rootLabel)
-        return files.map { document in
-            if let tab = otherTab(document) { return tab }
-            var title = titles[document] ?? WorkbenchTabTitle(name: document.displayPath ?? "File")
-            var dirty = false
-            if case .file(let root, let id) = document {
-                let key = FilesKey(root: root, id: id)
-                dirty = workbench.dirtyDocuments.contains(key)
-                if workbench.existingDocument(key)?.detached == true {
-                    title = WorkbenchTabTitle(name: title.name, qualifier: [title.qualifier, FileWriteText.deletedTab].compactMap { $0 }.joined(separator: " "))
-                }
+        return Dictionary(uniqueKeysWithValues: files.map { document in (document, item(document, titled: titles[document])) })
+    }
+    private func item(_ document: WorkbenchDocument, titled wanted: WorkbenchTabTitle?) -> DocumentTabItem {
+        if let tab = otherTab(document) { return tab }
+        var title = wanted ?? WorkbenchTabTitle(name: document.displayPath ?? "File")
+        var dirty = false
+        if case .file(let root, let id) = document {
+            let key = FilesKey(root: root, id: id)
+            dirty = workbench.dirtyDocuments.contains(key)
+            if workbench.existingDocument(key)?.detached == true {
+                title = WorkbenchTabTitle(name: title.name, qualifier: [title.qualifier, FileWriteText.deletedTab].compactMap { $0 }.joined(separator: " "))
             }
-            return DocumentTabItem(document: document, title: title, tooltip: tooltip(document), dirty: dirty)
         }
+        return DocumentTabItem(document: document, title: title, tooltip: tooltip(document), dirty: dirty)
     }
     /// GH1/GH2: a diff tab reads its file's name, then "diff"; a commit tab its subject.
     private func otherTab(_ document: WorkbenchDocument) -> DocumentTabItem? {
@@ -160,6 +173,7 @@ struct DocumentView: View {
     @EnvironmentObject private var observedWorkbench: WorkbenchModel
     let root: FilesRoot
     let fileID: String
+    let group: Int
     @ObservedObject var files: FilesModel
 
     private var session: SessionRecord? { root.sessionID.flatMap { id in store.record(id) } }
@@ -172,7 +186,7 @@ struct DocumentView: View {
             ProgressView("Setting up the workspace…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             FileViewerPane(root: root, fileID: fileID, content: record.content?.id == fileID ? record.content : nil,
-                           error: record.error, files: files, document: document)
+                           error: record.error, files: files, document: document, group: group)
         }
     }
 }

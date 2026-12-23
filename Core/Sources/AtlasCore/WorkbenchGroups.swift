@@ -93,6 +93,20 @@ extension WorkbenchState {
         insertGroup([document], after: index)
         return true
     }
+    /// ⌘K F12: opens a document beside the focused group: in the one after it, a new one, or,
+    /// when there is no room for that, the one before it. False when nothing opens (`open`).
+    @discardableResult
+    public mutating func openBeside(_ document: WorkbenchDocument, isDirty: (WorkbenchDocument) -> Bool = { _ in false }) -> Bool {
+        guard document.isTab, let here = index(of: focusedID) else { return false }
+        if groups.indices.contains(here + 1) { return open(document, in: groups[here + 1].id, isDirty: isDirty) }
+        guard groups.count < Self.maximumGroups else { return open(document, in: groups[here - 1].id, isDirty: isDirty) }
+        let isNew = !contains(document)
+        if isNew, !open(document, activate: false, in: focusedID, isDirty: isDirty) { return false }
+        guard let here = index(of: focusedID) else { return false }
+        insertGroup([document], after: here)
+        if isNew { groups[here].remove(document) }
+        return true
+    }
     private mutating func insertGroup(_ documents: [WorkbenchDocument], after index: Int) {
         lastID += 1
         // Even groups stay even; otherwise it takes half of the one it is split from.
@@ -186,6 +200,28 @@ extension WorkbenchState {
         focusedID = target
         focusOrder = restored.indices.filter { $0 != target } + [target]
         isStacked = layout.stacked
+    }
+}
+
+/// How the groups share the room, in points.
+public enum GroupRoom {
+    /// Narrower than this a group isn't dragged; a small window can make it so.
+    public static let minimum = 160.0
+
+    public static func lengths(_ shares: [Double], in room: Double) -> [Double] {
+        let whole = shares.reduce(0, +)
+        guard whole > 0, room > 0 else { return shares.map { _ in 0 } }
+        return shares.map { room * $0 / whole }
+    }
+    /// The shares once the divider after `index` went `distance` points on: only the two
+    /// groups beside it change.
+    public static func dragged(_ shares: [Double], divider index: Int, by distance: Double, in room: Double) -> [Double] {
+        guard shares.indices.contains(index), shares.indices.contains(index + 1), distance.isFinite, room > 0 else { return shares }
+        var lengths = lengths(shares, in: room)
+        let both = lengths[index] + lengths[index + 1], least = min(minimum, both / 2)
+        lengths[index] = min(both - least, max(least, lengths[index] + distance))
+        lengths[index + 1] = both - lengths[index]
+        return lengths.map { $0 / room }
     }
 }
 

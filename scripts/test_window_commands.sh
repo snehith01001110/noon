@@ -22,7 +22,7 @@ for object in "$objects"/*.o; do
 done
 swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
     -I "$products" -F "$products" -framework Sparkle -framework Metal -framework QuartzCore \
-    -Xlinker -rpath -Xlinker "$products" scripts/test_window_commands.swift \
+    -Xlinker -rpath -Xlinker "$products" scripts/test_window_commands.swift scripts/test_window_groups.swift \
     "${app_objects[@]}" "$products/AtlasCore.o" "$products/AtlasTerminal.o" "$products/SwiftTerm.o" \
     -o "$task_directory/window-commands" 2> "$task_directory/build.log" || { cat "$task_directory/build.log" >&2; exit 1; }
 status=0

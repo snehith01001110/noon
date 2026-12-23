@@ -36,11 +36,11 @@ import Foundation
             guard let selection = filesSelection(root) else { return false }
             return selection.dirIDs.contains(dir) && selection.includeIgnored == ignored
         case .file(let root, let fileID):
-            return tabWantsFile(root, fileID) || activeDocument == FilesKey(root: root, id: fileID)
+            return tabWantsFile(root, fileID) || shownDocuments.contains(FilesKey(root: root, id: fileID))
         case .highlightedFile(let root, let fileID):
-            return activeDocument == FilesKey(root: root, id: fileID)
+            return shownDocuments.contains(FilesKey(root: root, id: fileID))
         case .highlight(let request):
-            return activeDocument == request.document
+            return shownDocuments.contains(request.document)
         default: return true
         }
     }
@@ -66,7 +66,7 @@ import Foundation
         onExternalFileFind?(.failure(error), request)
     }
 
-    /// Sends the active document's buffer to `files.highlight` once its typing pause has
+    /// Sends a buffer in sight, the active document's first, to `files.highlight` once its typing pause has
     /// passed: one request at a time (a newer edit waits for the one in flight, and
     /// replaces one still queued), behind every other inspection (`Priority.idle`), and
     /// never into the queue's last `queueHeadroom` places, so Changes, the active
@@ -75,16 +75,18 @@ import Foundation
     func scheduleBufferHighlight() {
         // Only while the document shows (a window, its center): hidden, it waits.
         let shown = isPresented() && documentAreaVisible
-        let model = shown ? activeDocument.flatMap { workspace.workbench.existingDocument($0) } : nil
+        let models = shown ? shownDocuments.compactMap { workspace.workbench.existingDocument($0) } : []
         let isHighlight: (InspectionKey) -> Bool = { if case .highlight = $0 { return true }; return false }
         // A queued one for another document, an older text, or a hidden one is dropped.
         queue.cancelPending {
             guard case .highlight(let request) = $0 else { return false }
-            return request.document != activeDocument || model?.wantsBufferHighlight(version: request.version) != true
+            return !models.contains { $0.key == request.document && $0.wantsBufferHighlight(version: request.version) }
         }
-        guard bufferHighlightsAvailable, let key = activeDocument, let model, let projectID = queueProjectID(key.root),
-              !queue.contains(where: isHighlight), queue.pendingCount < queue.maximumPending - Self.queueHeadroom,
-              let request = model.bufferHighlightRequest() else { return }
-        queue.enqueue(.highlight(request), projectID: projectID, priority: .idle)
+        guard bufferHighlightsAvailable, !queue.contains(where: isHighlight), queue.pendingCount < queue.maximumPending - Self.queueHeadroom else { return }
+        for model in models {
+            guard let projectID = queueProjectID(model.key.root), let request = model.bufferHighlightRequest() else { continue }
+            queue.enqueue(.highlight(request), projectID: projectID, priority: .idle)
+            return
+        }
     }
 }

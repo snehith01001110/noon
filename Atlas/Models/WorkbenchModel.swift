@@ -33,7 +33,7 @@ final class WorkbenchModel: ObservableObject {
         }
     }
     /// The active file's text should have the keyboard: the user went to it (not a file
-    /// opened by a click elsewhere, such as in the Explorer).
+    /// opened by a click elsewhere, such as in the Explorer). Without one, no other's keeps it.
     var onFocusText: (() -> Void)?
 
     var active: WorkbenchDocument { state.active }
@@ -212,16 +212,17 @@ final class WorkbenchModel: ObservableObject {
         onChange?()
     }
 
-    /// `line`: the one it is about to show, for Go Back.
-    func open(_ document: WorkbenchDocument, activate: Bool = true, line: Int? = nil) {
+    /// `line`: the one it is about to show, for Go Back. `beside`: next to the group in use.
+    func open(_ document: WorkbenchDocument, activate: Bool = true, line: Int? = nil, beside: Bool = false) {
         if let line, state.active == document { follow { $0.show(line: line, in: document, from: self.line(of: document)) } }
         // At the limit, a document with unsaved text is never the one closed.
         let dirty = dirtyDocuments
-        var opened = true
-        apply(line: line) { opened = $0.open(document, activate: activate, isDirty: { document in
+        let isDirty = { (document: WorkbenchDocument) -> Bool in
             guard case .file(let root, let id) = document else { return false }
             return dirty.contains(FilesKey(root: root, id: id))
-        }) }
+        }
+        var opened = true
+        apply(line: line) { opened = beside ? $0.openBeside(document, isDirty: isDirty) : $0.open(document, activate: activate, isDirty: isDirty) }
         if !opened { onNotice?(FileWriteText.tabLimit) }
     }
     /// A sentence for the user (the app shows it as an error alert).
@@ -248,7 +249,7 @@ final class WorkbenchModel: ObservableObject {
     var eraseRefusal: String? { dirtyDocuments.isEmpty ? nil : FileWriteText.eraseUnsaved(dirtyDocuments.count) }
     func activate(_ document: WorkbenchDocument) { activate(document, in: nil) }
     func activate(_ document: WorkbenchDocument, in group: Int?) { apply { $0.activate(document, in: group) }; focusText() }
-    func focusText() { if activeFile != nil { onFocusText?() } }
+    func focusText() { onFocusText?() }
     /// Whether the keyboard is in the file's text or its find bar, or nowhere.
     var textHasKeyboard: () -> Bool = { true }
     /// Closes a tab, in one group or wherever it is; the last one of a file with unsaved
@@ -297,13 +298,25 @@ final class WorkbenchModel: ObservableObject {
         if split { focusText() }
         return split
     }
-    /// The user went to a group: clicked in it, or the keyboard is in its text.
-    func focus(group: Int) { apply { $0.focus(group) } }
+    /// The keyboard is in a group's text.
+    func focus(group: Int) { if group != state.focusedID { apply { $0.focus(group) } } }
+    /// The user clicked in a group: it has the keyboard too.
+    func enter(group: Int) {
+        guard group != state.focusedID else { return }
+        focus(group: group)
+        if state.focusedID == group { focusText() }
+    }
     func focusGroup(by offset: Int) { apply { $0.focusGroup(by: offset) }; focusText() }
     func moveTab(by offset: Int) { apply { $0.moveTab(by: offset) } }
     func moveToGroup(by offset: Int) { apply { $0.moveToGroup(by: offset) }; focusText() }
-    func moveGroup(by offset: Int) { apply { $0.moveGroup(by: offset) } }
-    func toggleStacked() { apply { $0.toggleStacked() } }
+    func moveGroup(by offset: Int) { rearrange { $0.moveGroup(by: offset) } }
+    func toggleStacked() { rearrange { $0.toggleStacked() } }
+    /// The text keeps the keyboard while its view changes places.
+    private func rearrange(_ change: (inout WorkbenchState) -> Void) {
+        let typing = textHasKeyboard()
+        apply(change)
+        if typing { focusText() }
+    }
     func setShares(_ shares: [Double]) { apply { $0.setShares(shares) } }
     func evenShares() { apply { $0.evenShares() } }
 
@@ -468,6 +481,8 @@ final class WorkbenchModel: ObservableObject {
         for key in models.keys where !state.contains(.file(key.root, fileID: key.id)) { dropModel(key) }
         persist()
         onChange?()
+        // KB7: the group left still shows its text, which would go on taking the keys.
+        if state.focusedID != before.focusedID, activeFile == nil { focusText() }
     }
 
     private func persist() {

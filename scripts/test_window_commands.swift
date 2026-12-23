@@ -9,8 +9,8 @@ import UserNotifications
 // private Debug build's objects by scripts/test_window_commands.sh. No window is ordered on
 // screen, so the panels' sheets aren't presented: their choices are made as the panels do.
 
-private struct Failure: Error, CustomStringConvertible { let description: String }
-private func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
+struct Failure: Error, CustomStringConvertible { let description: String }
+func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
     if try !value() { throw Failure(description: message()) }
 }
 @MainActor private final class NoNotifications: AgentNotificationDelivering {
@@ -21,7 +21,7 @@ private func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclos
 }
 
 /// Files in memory, as the runtime writes them: a new one only where none is.
-private actor Disk: DocumentFileIO {
+actor Disk: DocumentFileIO {
     var files: [String: Data] = [:]
     var folders: Set<String> = ["", "src"]
     private(set) var modes: [String: Int] = [:]
@@ -52,13 +52,13 @@ private actor Disk: DocumentFileIO {
     }
 }
 
-private let project = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
-private let task = "00000000-0000-4000-8000-000000000005"
-private let root = FilesRoot.project(project)
-private func key(_ path: String) -> FilesKey { FilesKey(root: root, id: FilesNavigation.fileID(rawPath: Array(path.utf8))) }
-private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(path).id) }
+let project = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
+let task = "00000000-0000-4000-8000-000000000005"
+let root = FilesRoot.project(project)
+func key(_ path: String) -> FilesKey { FilesKey(root: root, id: FilesNavigation.fileID(rawPath: Array(path.utf8))) }
+func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(path).id) }
 
-@MainActor private final class Bench {
+@MainActor final class Bench {
     let store: AtlasStore
     let disk = Disk()
     /// Noon's window, as the router knows it; it shows only the active file's text.
@@ -76,7 +76,7 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
         workbench.canWriteRoot = { _ in true }
     }
     /// The window's own contents for a moment: they say what the commands can do now.
-    func contents(_ body: () async throws -> Void = {}) async throws {
+    func contents(_ body: @MainActor () async throws -> Void = {}) async throws {
         let other = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 1360, height: 850), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         other.isReleasedWhenClosed = false
         store.windowActions = nil
@@ -265,7 +265,7 @@ private func uneven(_ path: String, _ count: Int) -> String {
     let second = try await scroll(), find = second.textView.find
     try check(second.isFindBarVisible && find.isVisible && find.replaces && find.search.query == "ts 7" && find.result.matches.count == 11,
               "the bar didn’t come along: \(second.isFindBarVisible), \(find.search.query), \(find.result.matches.count)")
-    try check(second.findBarView.map { $0.frame.width >= 690 && $0.frame.height == 66 } == true, "the bar is \(second.findBarView?.frame ?? .zero)")
+    try check(second.findBarView.map { $0.frame.width == second.frame.width && $0.frame.height == 66 } == true, "the bar is \(second.findBarView?.frame ?? .zero) over a text of \(second.frame)")
     try check((window.firstResponder as? NSView)?.isDescendant(of: second.findBarView!) != true, "the bar took the keyboard")
     let line = second.convert(second.textView.highlightRect(line: 1)!, from: second.textView).minY
     try check(line >= second.convert(second.findBarView!.bounds, from: second.findBarView!).maxY - 0.5, "the bar covers the new tab’s first line")
@@ -316,10 +316,15 @@ private func uneven(_ path: String, _ count: Int) -> String {
     for wraps in [false, true] {
         tabs.wraps = wraps
         model.load(read)
-        for (steps, dropped) in [(3, false), (40, false), (90, false), (5, true), (60, true)] {
+        for (steps, distance, dropped) in [(3, 97, false), (40, 97, false), (90, 97, false), (5, 97, true), (60, 97, true), (1, 9_000, false), (1, -6_000, true)] {
             let view = try await away(), clip = view.contentView
-            // As a wheel goes: the lines on the way are laid out one screen at a time.
-            for _ in 0..<steps { clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + 97)); view.reflectScrolledClipView(clip); view.displayIfNeeded() }
+            // As a wheel goes, or the scroller dragged far: each frame lays out the lines it
+            // shows. (A window that isn't on screen draws none.)
+            for _ in 0..<steps {
+                clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: CGFloat(distance))).origin); view.reflectScrolledClipView(clip)
+                view.textView.layoutManager!.ensureLayout(forBoundingRect: clip.bounds.offsetBy(dx: 0, dy: -view.textView.textContainerOrigin.y), in: view.textView.textContainer!)
+            }
+            _ = try await scroll()
             let left = top(view)
             let back = top(try await away { if dropped { model.release(); model.receive(read) } })
             try check(left.line > steps && back == left, "left at line \(left), back at \(back) (wraps: \(wraps), its text dropped: \(dropped))")
@@ -356,10 +361,11 @@ private func uneven(_ path: String, _ count: Int) -> String {
     store.panels.close { store.runFromPalette(KeyBindings.binding(.toggleLineComment)) }
     let text = { bench.workbench.activeDocumentModel?.buffer?.string }
     try check(store.panels.panel == nil && text() == "one\ntwo\n", "the command ran before the panel closed")
-    store.panels.closed()
+    // From the run loop, as a click would.
+    store.panels.closed(); try await Task.sleep(for: .milliseconds(100))
     try check(text() == "// one\ntwo\n", "the command didn’t run in the file: \(String(describing: text()))")
     try check(store.paletteCommands().first?.command == .toggleLineComment, "the last command used isn’t first")
-    store.panels.closed()
+    store.panels.closed(); try await Task.sleep(for: .milliseconds(100))
     try check(text() == "// one\ntwo\n", "closing again ran it again")
     // SwiftUI says a sheet is gone while the window still has it: what opens another waits.
     var attached = true
@@ -560,5 +566,6 @@ private func uneven(_ path: String, _ count: Int) -> String {
         try await panes(bench)
         try await languages(bench)
         try await newFiles(bench)
+        try await splitEditor(bench)
     }
 }

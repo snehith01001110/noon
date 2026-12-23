@@ -99,6 +99,30 @@ private func holds(_ state: WorkbenchState) -> Bool {
     for wrong in [[1.0], [1, 0, 1], [1, .nan, 1], [1, .infinity, 1]] { tabs.setShares(wrong) }
     #expect(tabs.groups.map(\.share) == [0.75, 0.125, 0.125])
     tabs.evenShares(); #expect(tabs.groups.map(\.share) == [1, 1, 1])
+
+    // In points: a divider changes the two beside it, and neither gets too narrow.
+    #expect(GroupRoom.lengths([1, 1, 2], in: 800) == [200, 200, 400] && GroupRoom.lengths([1, 1], in: 0) == [0, 0])
+    func drag(_ shares: [Double], _ index: Int, _ distance: Double, _ room: Double = 1_000) -> [Double] {
+        GroupRoom.lengths(GroupRoom.dragged(shares, divider: index, by: distance, in: room), in: room).map { $0.rounded() }
+    }
+    #expect(drag([2, 2, 1], 0, 50) == [450, 350, 200] && drag([2, 2, 1], 1, 100) == [400, 440, 160] && drag([2, 2, 1], 0, -900) == [160, 640, 200])
+    #expect(drag([1, 1], 0, 50, 200) == [100, 100] && drag([1, 1], 1, 50) == [500, 500] && drag([1, 1], 0, .nan) == [500, 500])
+}
+
+@Test func aDefinitionOpensBeside() {
+    // In a new group; it isn't a tab of the first one, unless it was before.
+    var tabs = state([a, b], active: a)
+    #expect(tabs.openBeside(c) && shown(tabs) == "map a* b | [c*]" && holds(tabs))
+    // Asked again there: another; from the last of three: the one before.
+    #expect(tabs.openBeside(a) && shown(tabs) == "map a* b | c* | [a*]" && holds(tabs))
+    #expect(tabs.openBeside(d) && shown(tabs) == "map a* b | [c d*] | a*" && holds(tabs))
+    #expect(tabs.openBeside(a) && shown(tabs) == "map a* b | c d* | [a*]" && holds(tabs))
+    tabs.focusGroup(by: 1); #expect(tabs.openBeside(c) && shown(tabs) == "map a* b | [c* d] | a*" && holds(tabs))
+    let opened = tabs.openBeside(.map); #expect(!opened)
+    // At the limit, with nothing to close: nothing opens, and no group is made.
+    var full = state((0..<20).map { file("f\($0)") }, active: file("f0"))
+    #expect(!full.openBeside(a, isDirty: { _ in true }) && full.groups.count == 1 && holds(full))
+    #expect(full.openBeside(a) && full.files.count == 20 && full.groups.count == 2 && holds(full))
 }
 
 @Test func theLimitCountsAFileOnceAndClosesNoneInSight() {
@@ -117,7 +141,7 @@ private func holds(_ state: WorkbenchState) -> Bool {
         var tabs = WorkbenchState()
         for _ in 0..<80 {
             let document = files.randomElement(using: &random)!, by = Bool.random(using: &random) ? 1 : -1, before = tabs
-            switch Int.random(in: 0...13, using: &random) {
+            switch Int.random(in: 0...14, using: &random) {
             case 0...3: tabs.open(document, isDirty: { _ in Bool.random() })
             case 4: tabs.open(document, activate: false)
             case 5: tabs.close(document)
@@ -127,6 +151,7 @@ private func holds(_ state: WorkbenchState) -> Bool {
             case 9: tabs.moveToGroup(by: by)
             case 10: tabs.moveGroup(by: by)
             case 11: tabs.activate(.map)
+            case 13: tabs.openBeside(document, isDirty: { _ in Bool.random() })
             case 12: tabs.reconcile(projectIDs: ["p"], sessionIDs: [])
             default: tabs.moveTab(by: by); tabs.activateNext()
             }

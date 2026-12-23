@@ -455,11 +455,11 @@ final class WorkspaceModel: ObservableObject {
     func showFile(sessionID: String, path: [UInt8]) { showFile(root: .session(sessionID), path: path) }
     func showFile(projectID: String, path: [UInt8]) { showFile(root: .project(projectID), path: path) }
     /// `line`: shown, and selected in it `bytes`, or `name` where it stands nearest the line.
-    func showFile(root: FilesRoot, path: [UInt8], line: Int? = nil, bytes: Range<Int> = 0..<0, name: String? = nil) {
+    func showFile(root: FilesRoot, path: [UInt8], line: Int? = nil, bytes: Range<Int> = 0..<0, name: String? = nil, beside: Bool = false) {
         guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
         let fileID = FilesNavigation.fileID(rawPath: path)
         if !panes.mapVisible(hasSelection: hasDetailContent) { panes.restore() }
-        workbench.open(.file(root, fileID: fileID), line: line)
+        workbench.open(.file(root, fileID: fileID), line: line, beside: beside)
         if let line, workbench.state.contains(.file(root, fileID: fileID)) { workbench.document(FilesKey(root: root, id: fileID)).show(line: line, bytes: bytes, name: name) }
         setSelectedPath(fileID, root: root)
     }

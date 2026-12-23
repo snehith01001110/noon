@@ -39,7 +39,7 @@ struct WorkspaceActionsPublisher: View {
             filled.changesShown = true
             filled.stepChanges = { step in
                 switch step {
-                case .nextChange, .previousChange: reviews.patches.step(step, sessionID: sessionID)
+                case .nextChange, .previousChange: reviews.patches.step(step, sessionID: sessionID, within: fileID)
                 case .nextFile, .previousFile:
                     let files = reviews.snapshot(sessionID: sessionID).changes?.files.map(\.id) ?? []
                     guard let index = files.firstIndex(of: fileID) else { return }

@@ -116,6 +116,8 @@ enum ChangesStep: Equatable, Sendable {
     @ObservationIgnored private var order: [ReviewFileKey] = []
     /// On screen, by task (a set: a bar appearing twice is still one file).
     @ObservationIgnored private(set) var shown: [String: Set<String>] = [:]
+    /// KB7: the scrolls that show it: a diff can be in two parts of the split editor.
+    @ObservationIgnored private var viewers: [ReviewFileKey: Set<UUID>] = [:]
     /// The scroll's files in order, by task, so reads go to the files on screen top first.
     @ObservationIgnored private var listed: [String: [String]] = [:]
     /// A request the scroll answers: go to a file, or take a step.
@@ -127,7 +129,8 @@ enum ChangesStep: Equatable, Sendable {
     static let cacheBytes = 48 * 1024 * 1024
 
     enum Target: Equatable { case file(String), step(ChangesStep) }
-    struct Request: Equatable { let serial: Int; let sessionID: String; let target: Target }
+    /// `within`: only for the scroll with this file, of a task's several diffs in sight.
+    struct Request: Equatable { let serial: Int; let sessionID: String; let target: Target; var within: String? }
 
     func section(_ key: ReviewFileKey) -> PatchSection {
         if let section = sections[key] { touch(key); return section }
@@ -137,9 +140,11 @@ enum ChangesStep: Equatable, Sendable {
     }
     func existing(_ key: ReviewFileKey) -> PatchSection? { sections[key] }
 
-    func setShown(_ key: ReviewFileKey, _ isShown: Bool) {
+    func setShown(_ key: ReviewFileKey, _ isShown: Bool, by viewer: UUID) {
+        if isShown { viewers[key, default: []].insert(viewer) } else { viewers[key]?.remove(viewer) }
+        if viewers[key]?.isEmpty == true { viewers[key] = nil }
         var files = shown[key.sessionID] ?? []
-        if isShown { files.insert(key.fileID) } else { files.remove(key.fileID) }
+        if viewers[key] != nil { files.insert(key.fileID) } else { files.remove(key.fileID) }
         shown[key.sessionID] = files.isEmpty ? nil : files
     }
     func isShown(_ key: ReviewFileKey) -> Bool { shown[key.sessionID]?.contains(key.fileID) == true }
@@ -149,8 +154,8 @@ enum ChangesStep: Equatable, Sendable {
     /// pane holds, and each is read only when due (`schedulePatches`).
     func shownFiles(_ sessionID: String) -> [String] {
         guard let files = shown[sessionID] else { return [] }
-        let order = listed[sessionID] ?? files.sorted()
-        return order.filter { files.contains($0) && sections[ReviewFileKey(sessionID: sessionID, fileID: $0)]?.closed != true }
+        let order = listed[sessionID] ?? []
+        return (order + files.subtracting(order).sorted()).filter { files.contains($0) && sections[ReviewFileKey(sessionID: sessionID, fileID: $0)]?.closed != true }
     }
 
     func publish(_ diff: FileDiff, file: PatchFile, key: ReviewFileKey) {
@@ -160,7 +165,9 @@ enum ChangesStep: Equatable, Sendable {
     func fail(_ key: ReviewFileKey, message: String) { existing(key)?.fail(message) }
 
     func go(to fileID: String, sessionID: String) { serial += 1; request = Request(serial: serial, sessionID: sessionID, target: .file(fileID)) }
-    func step(_ step: ChangesStep, sessionID: String) { serial += 1; request = Request(serial: serial, sessionID: sessionID, target: .step(step)) }
+    func step(_ step: ChangesStep, sessionID: String, within fileID: String? = nil) {
+        serial += 1; request = Request(serial: serial, sessionID: sessionID, target: .step(step), within: fileID)
+    }
     func setCurrent(_ fileID: String?, sessionID: String) {
         guard current[sessionID] != fileID else { return }
         current[sessionID] = fileID
@@ -172,6 +179,7 @@ enum ChangesStep: Equatable, Sendable {
         sections = sections.filter { sessionIDs.contains($0.key.sessionID) }
         order = order.filter { sessionIDs.contains($0.sessionID) }
         shown = shown.filter { sessionIDs.contains($0.key) }
+        viewers = viewers.filter { sessionIDs.contains($0.key.sessionID) }
         listed = listed.filter { sessionIDs.contains($0.key) }
         current = current.filter { sessionIDs.contains($0.key) }
     }

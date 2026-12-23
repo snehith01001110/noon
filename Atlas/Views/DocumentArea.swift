@@ -26,6 +26,10 @@ struct DocumentTabItem: Identifiable, Equatable {
 /// the active tab), a middle click or its menu. One fixed height; many tabs scroll.
 struct DocumentTabBar: View {
     static let height: CGFloat = 35
+    /// KB7: the group with the map has its tab; the line over the active tab is bright in the
+    /// group in use.
+    var hasMap = true
+    var isInUse = true
     let tabs: [DocumentTabItem]
     let active: WorkbenchDocument
     let activate: (WorkbenchDocument) -> Void
@@ -36,20 +40,25 @@ struct DocumentTabBar: View {
     /// A file tab's "Copy Path" and "Reveal in Finder" (ED3); nil for a tab without one.
     var copyPath: (WorkbenchDocument) -> (() -> Void)? = { _ in nil }
     var revealInFinder: (WorkbenchDocument) -> (() -> Void)? = { _ in nil }
+    /// KB7: shows a tab beside its group too: what the menu says, and does; nil without room.
+    var split: (title: String, action: (WorkbenchDocument) -> Void)? = nil
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.zero) {
-            mapTab
-            Rectangle().fill(AtlasTheme.line).frame(width: 1)
+            if hasMap {
+                mapTab
+                Rectangle().fill(AtlasTheme.line).frame(width: 1)
+            }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: AtlasTheme.Space.zero) {
                         ForEach(tabs) { tab in
-                            DocumentTabView(tab: tab, active: tab.document == active, activate: { activate(tab.document) },
+                            DocumentTabView(tab: tab, active: tab.document == active, line: activeLine, activate: { activate(tab.document) },
                                             close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
                                             hasOthers: tabs.count > 1,
                                             reveal: tab.document.root?.isReadOnly == true ? nil : reveal.map { reveal in { reveal(tab.document) } },
-                                            copyPath: copyPath(tab.document), revealInFinder: revealInFinder(tab.document))
+                                            copyPath: copyPath(tab.document), revealInFinder: revealInFinder(tab.document),
+                                            split: split.map { split in (split.title, { split.action(tab.document) }) })
                                 .id(tab.document)
                             Rectangle().fill(AtlasTheme.line).frame(width: 1)
                         }
@@ -71,6 +80,7 @@ struct DocumentTabBar: View {
         .accessibilityLabel("Open documents")
     }
 
+    private var activeLine: Color { isInUse ? AtlasTheme.accent : AtlasTheme.muted.opacity(0.5) }
     private var mapTab: some View {
         let selected = active == .map
         return Button { activate(.map) } label: {
@@ -81,7 +91,7 @@ struct DocumentTabBar: View {
                 .padding(.horizontal, AtlasTheme.Space.l)
                 .frame(maxHeight: .infinity)
                 .background(selected ? AtlasTheme.background : Color.clear)
-                .overlay(alignment: .top) { if selected { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
+                .overlay(alignment: .top) { if selected { Rectangle().fill(activeLine).frame(height: AtlasTheme.Space.xxs) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -97,6 +107,8 @@ private struct DocumentTabView: View {
     static let maximumWidth: CGFloat = 220
     let tab: DocumentTabItem
     let active: Bool
+    /// Over the active one.
+    let line: Color
     let activate: () -> Void
     let close: () -> Void
     let closeOthers: () -> Void
@@ -104,6 +116,7 @@ private struct DocumentTabView: View {
     let reveal: (() -> Void)?
     let copyPath: (() -> Void)?
     let revealInFinder: (() -> Void)?
+    let split: (title: String, action: () -> Void)?
     @State private var hovered = false
 
     var body: some View {
@@ -149,13 +162,17 @@ private struct DocumentTabView: View {
         .frame(minWidth: Self.minimumWidth, maxWidth: Self.maximumWidth, maxHeight: .infinity)
         .fixedSize(horizontal: true, vertical: false)
         .background(active ? AtlasTheme.background : Color.clear)
-        .overlay(alignment: .top) { if active { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
+        .overlay(alignment: .top) { if active { Rectangle().fill(line).frame(height: AtlasTheme.Space.xxs) } }
         .overlay { MiddleClickCatcher(action: close) }
         .onHover { hovered = $0 }
         .help(tab.tooltip)
         .contextMenu {
             Button("Close Tab", action: close)
             Button("Close Other Tabs", action: closeOthers).disabled(!hasOthers)
+            if let split {
+                Divider()
+                Button(split.title, action: split.action)
+            }
             if reveal != nil || copyPath != nil || revealInFinder != nil {
                 Divider()
                 if let copyPath { Button("Copy Path", action: copyPath) }
@@ -198,6 +215,8 @@ struct MiddleClickCatcher: NSViewRepresentable {
 /// document's view is made per document, so switching tabs starts each from its own state.
 struct DocumentDeck<Map: View, Document: View, Other: View>: View {
     let active: WorkbenchDocument
+    /// KB7: one group has the map.
+    var hasMap = true
     @ViewBuilder let map: (_ hidden: Bool) -> Map
     @ViewBuilder let document: (FilesRoot, String) -> Document
     /// GH1/GH2: a diff or a commit.
@@ -206,10 +225,12 @@ struct DocumentDeck<Map: View, Document: View, Other: View>: View {
     var body: some View {
         let showsMap = active == .map
         ZStack {
-            map(!showsMap)
-                .opacity(showsMap ? 1 : 0)
-                .allowsHitTesting(showsMap)
-                .accessibilityHidden(!showsMap)
+            if hasMap {
+                map(!showsMap)
+                    .opacity(showsMap ? 1 : 0)
+                    .allowsHitTesting(showsMap)
+                    .accessibilityHidden(!showsMap)
+            }
             if case .file(let root, let fileID) = active {
                 document(root, fileID)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -227,9 +248,9 @@ struct DocumentDeck<Map: View, Document: View, Other: View>: View {
 }
 
 extension DocumentDeck where Other == EmptyView {
-    init(active: WorkbenchDocument, @ViewBuilder map: @escaping (_ hidden: Bool) -> Map,
+    init(active: WorkbenchDocument, hasMap: Bool = true, @ViewBuilder map: @escaping (_ hidden: Bool) -> Map,
          @ViewBuilder document: @escaping (FilesRoot, String) -> Document) {
-        self.init(active: active, map: map, document: document, other: { _ in EmptyView() })
+        self.init(active: active, hasMap: hasMap, map: map, document: document, other: { _ in EmptyView() })
     }
 }
 

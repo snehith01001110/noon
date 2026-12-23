@@ -26,7 +26,9 @@ extension AtlasStore {
         case .reopenClosedTab: return when(workbench.canReopen) { self.showDocuments(); self.workbench.reopenClosed() }
         case .goToSymbol: return when(document?.buffer != nil, symbols.listFile)
         case .showSymbols: return when(symbols.projectScope != nil, symbols.listProject)
-        case .goToDefinition, .peekDefinition, .showReferences: return when(documentsVisible && activeTextView != nil) { self.symbols.run(command) }
+        case .goToDefinition, .peekDefinition, .showReferences, .definitionToSide: return when(documentsVisible && activeTextView != nil) { self.symbols.run(command) }
+        case .splitEditor, .toggleGroupLayout, .previousGroup, .nextGroup, .moveTabLeft, .moveTabRight, .tabToPreviousGroup, .tabToNextGroup, .moveGroupLeft, .moveGroupRight:
+            return documentsVisible ? groupAction(command) : nil
         case .closeAllTabs: return when(documentsVisible && !workbench.state.files.isEmpty, workbench.closeAll)
         case .copyPath: return file.flatMap { key in url(of: key).map { url in { FileActions.copyPath(url, root: key.root, store: self) } } }
         case .revealInFinder:
@@ -41,6 +43,22 @@ extension AtlasStore {
                 guard let file, self.workbench.existingDocument(file)?.isEditableRead == true else { NSSound.beep(); return }
                 self.saveAs(file)
             }
+        default: return nil
+        }
+    }
+    /// KB7: the split editor's.
+    private func groupAction(_ command: KeyCommand) -> (() -> Void)? {
+        let workbench = workbench, state = workbench.state
+        func when(_ allowed: Bool, _ action: @escaping () -> Void) -> (() -> Void)? { allowed ? action : nil }
+        switch command {
+        case .splitEditor: return when(state.canSplit) { workbench.split() }
+        case .toggleGroupLayout: return when(state.isSplit, workbench.toggleStacked)
+        case .previousGroup, .nextGroup: return when(state.isSplit) { workbench.focusGroup(by: command == .nextGroup ? 1 : -1) }
+        case .moveTabLeft, .moveTabRight: return when(state.active.isTab && state.focused.tabs.count > 1) { workbench.moveTab(by: command == .moveTabRight ? 1 : -1) }
+        case .tabToPreviousGroup, .tabToNextGroup:
+            let offset = command == .tabToNextGroup ? 1 : -1
+            return when(state.canMoveToGroup(by: offset)) { workbench.moveToGroup(by: offset) }
+        case .moveGroupLeft, .moveGroupRight: return when(state.isSplit) { workbench.moveGroup(by: command == .moveGroupRight ? 1 : -1) }
         default: return nil
         }
     }
@@ -64,15 +82,24 @@ extension AtlasStore {
 
     // MARK: The keyboard in a file
 
-    var activeTextView: FileTextView? {
-        (workbench.activeDocumentModel?.buffer?.view as? FileTextScrollView)?.textView
+    var activeTextView: FileTextView? { activeScroll?.textView }
+    /// The active file's text in the group in use (KB7: another group can show it too). The
+    /// last one: the view a new one replaces can still be there.
+    private var activeScroll: FileTextScrollView? {
+        let group = workbench.state.focusedID
+        return workbench.activeDocumentModel?.buffer?.views.compactMap { $0 as? FileTextScrollView }.last { $0.group == group }
     }
     /// Gives the active file's text the keyboard, once it is on screen: a tab's view is made
     /// (and its file perhaps read) after it became active. Given up when the user puts the
     /// keyboard elsewhere meanwhile, or after two seconds.
     func focusActiveText() {
-        guard let window = keys.window, let file = workbench.activeFile else { return }
+        guard let window = keys.window else { return }
         let before = window.firstResponder
+        guard let file = workbench.activeFile else {
+            // The map or a diff is in use: what is typed doesn't go to the file beside it.
+            if [.file, .find].contains(keys.focus(of: before)) { window.makeFirstResponder(nil) }
+            return
+        }
         Task { @MainActor [weak self, weak window, weak before] in
             for _ in 0..<40 {
                 // The tab's old text leaves the window first.
@@ -118,7 +145,7 @@ extension AtlasStore {
         // Nor between the halves of an emoji.
         if location < text.length { location = text.rangeOfComposedCharacterSequence(at: location).location }
         let range = NSRange(location: location, length: 0)
-        if let view = buffer.view as? FileTextScrollView { view.reveal(range) } else { model.selection = range }
+        if let activeScroll, activeScroll.buffer === buffer { activeScroll.reveal(range) } else { model.selection = range }
         focusActiveText()
     }
 

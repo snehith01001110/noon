@@ -23,6 +23,7 @@ struct ChangesScrollView: View {
     /// Anchors (a file's bar, a hunk's first row) on screen, by their place in `anchors`.
     @State private var visibleAnchors: Set<String> = []
     @State private var lastAnchor: String?
+    @State private var viewer = UUID()
     /// The scroll takes the keys while it has focus (given when it appears or is clicked).
     @FocusState private var focused: Bool
 
@@ -47,7 +48,7 @@ struct ChangesScrollView: View {
                 .padding(.bottom, AtlasTheme.Space.xxl)
             }
             .onChange(of: model.request) { _, request in
-                guard let request, request.sessionID == sessionID else { return }
+                guard let request, request.sessionID == sessionID, request.within.map({ id in files.contains { $0.id == id } }) != false else { return }
                 answer(request.target, proxy: proxy)
             }
             // ⌥↓ ⌥↑ change to change, ⌥⇧↓ ⌥⇧↑ file to file.
@@ -147,7 +148,7 @@ struct ChangesScrollView: View {
     // MARK: Where the scroll is
 
     private func shown(_ key: ReviewFileKey, _ isShown: Bool) {
-        model.setShown(key, isShown)
+        model.setShown(key, isShown, by: viewer)
         model.setCurrent(files.first { model.isShown(ReviewFileKey(sessionID: sessionID, fileID: $0.id)) }?.id, sessionID: sessionID)
     }
     private func anchorID(_ fileID: String, hunk: Int) -> String { "\(fileID)/h\(hunk)" }

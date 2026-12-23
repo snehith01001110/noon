@@ -15,14 +15,14 @@ func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
 }
 func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
 func doc(_ path: String, _ root: FilesRoot = .session("s0")) -> WorkbenchDocument { .file(root, fileID: id(path)) }
-private extension Optional {
+extension Optional {
     func unwrap(_ message: String) throws -> Wrapped {
         guard let self else { throw FixtureFailure(message: message) }
         return self
     }
 }
 
-@MainActor private func window(_ view: NSView, width: CGFloat, height: CGFloat) -> NSWindow {
+@MainActor func window(_ view: NSView, width: CGFloat, height: CGFloat) -> NSWindow {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .resizable],
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -31,7 +31,7 @@ private extension Optional {
     window.contentView!.layoutSubtreeIfNeeded()
     return window
 }
-@MainActor private func settle(_ view: NSView) {
+@MainActor func settle(_ view: NSView) {
     view.layoutSubtreeIfNeeded()
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     view.layoutSubtreeIfNeeded()
@@ -39,11 +39,11 @@ private extension Optional {
     if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: rep) }
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
 }
-@MainActor private func views<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+@MainActor func views<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
     (view as? T).map { [$0] } ?? [] + view.subviews.flatMap { views(type, in: $0) }
 }
 
-private func tabItems(_ model: WorkbenchModel) -> [DocumentTabItem] {
+func tabItems(_ model: WorkbenchModel) -> [DocumentTabItem] {
     MainActor.assumeIsolated {
         let titles = WorkbenchTabTitles.titles(model.state.files) { $0 == .project("p") ? "Project" : "Task" }
         return model.state.files.map { DocumentTabItem(document: $0, title: titles[$0]!, tooltip: $0.displayPath ?? "") }
@@ -322,14 +322,14 @@ func session(_ id: String) throws -> SessionRecord {
 
 // MARK: The hidden map
 
-@MainActor private final class FakeStore: ObservableObject { @Published var revision = 0 }
-@MainActor private final class MapRecorder {
+@MainActor final class FakeStore: ObservableObject { @Published var revision = 0 }
+@MainActor final class MapRecorder {
     var bodies = 0
     var appearances = 0
     var tokens: Set<UUID> = []
     func record(_ token: UUID) -> Int { bodies += 1; tokens.insert(token); return bodies }
 }
-private struct FakeMap: View {
+struct FakeMap: View {
     @ObservedObject var store: FakeStore
     let hidden: Bool
     let recorder: MapRecorder
@@ -1090,8 +1090,8 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
             try await reads(); try await outsideProjects()
             try await budget()
             try mapRequests()
-            try hiddenMap()
-            try saving()
+            try hiddenMap(); try saving()
+            try await splitReads(); try groupViews(); try groupClicks()
             try explorerSections()
             try explorerReveal()
             try await explorerPolling()

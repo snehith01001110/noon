@@ -40,6 +40,7 @@ final class SymbolLookupModel {
     func run(_ command: KeyCommand) {
         guard let store, let view = store.activeTextView, let key = store.workspace.workbench.activeFile else { NSSound.beep(); return }
         cancel()
+        opensBeside = command == .definitionToSide
         let buffer = view.buffer, selection = view.selectedRange()
         guard let name = view.editorText.name(at: selection) else { store.keys.say(SymbolText.noName); return }
         if command == .showReferences { references(name.name, in: key.root); return }
@@ -56,7 +57,9 @@ final class SymbolLookupModel {
             }
         }
     }
-    func cancel() { task?.cancel(); task = nil; peek?.close(); peek = nil }
+    func cancel() { task?.cancel(); task = nil; peek?.close(); peek = nil; opensBeside = false }
+    /// ⌘K F12: what is found opens beside the file it was asked in (KB7).
+    private var opensBeside = false
 
     /// The user typed, moved or went elsewhere meanwhile: they aren't taken away from it.
     private func stillAsked(_ question: Question) -> Bool {
@@ -147,7 +150,7 @@ final class SymbolLookupModel {
 
     private func show(_ places: [SymbolPlace], cut: Bool, for question: Question, peek: Bool) {
         guard let store, let first = places.first else { return }
-        if places.count == 1, question.isHere(first) { store.keys.say(SymbolText.here(question.name.name)); return }
+        if places.count == 1, !opensBeside, question.isHere(first) { store.keys.say(SymbolText.here(question.name.name)); return }
         if peek {
             guard let view = store.activeTextView else { return }
             let shown = DefinitionPeek(places: places, root: question.key.root, lookup: self)
@@ -164,7 +167,9 @@ final class SymbolLookupModel {
     func open(_ place: SymbolPlace, in root: FilesRoot) {
         guard let store, let raw = FilesNavigation.rawPath(fileID: place.fileID) else { return }
         let key = FilesKey(root: root, id: place.fileID)
-        if let range = place.range, store.workspace.workbench.activeFile == key, let scroll = store.activeTextView?.enclosingScrollView as? FileTextScrollView {
+        if opensBeside {
+            store.workspace.showFile(root: root, path: raw, line: place.line, name: place.name, beside: true)
+        } else if let range = place.range, store.workspace.workbench.activeFile == key, let scroll = store.activeTextView?.enclosingScrollView as? FileTextScrollView {
             scroll.reveal(range)
         } else {
             store.workspace.showFile(root: root, path: raw, line: place.line, name: place.name)

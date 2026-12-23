@@ -184,6 +184,9 @@ struct AtlasWorkspaceCommands: Commands {
             WindowCommandButton(command: .restoreWorkspace, actions: actions)
             WindowCommandButton(command: .resetLayout, actions: actions)
             Divider()
+            WindowCommandButton(command: .splitEditor, actions: actions)
+            WindowCommandButton(command: .toggleGroupLayout, actions: actions)
+            Divider()
             // ⌃Tab and ⌃⇧Tab do the same (the key router).
             WindowCommandButton(command: .nextTab, actions: actions)
             WindowCommandButton(command: .previousTab, actions: actions)

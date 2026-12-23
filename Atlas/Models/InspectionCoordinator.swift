@@ -135,9 +135,9 @@ final class InspectionCoordinator: ObservableObject {
     /// One per root, the Explorer's sections first (in their order).
     var selectedFiles: [FilesSelection] = []
     func filesSelection(_ root: FilesRoot) -> FilesSelection? { selectedFiles.first { $0.root == root } }
-    /// The document area's active file (WB1): read every 3 s while the center shows,
-    /// whatever the details pane shows. Inactive tabs aren't read.
-    var activeDocument: FilesKey?
+    /// The document area's files in sight (WB1; KB7: one a group, the active one first): read
+    /// every 3 s while the center shows, whatever the details pane shows. Other tabs aren't.
+    var shownDocuments: [FilesKey] = []
     var computer: String? // TL2: whose files outside every project it reads (`FilesRoot.computer`)
     /// What the document area's files may hold together (inactive ones go first).
     let documentByteLimit: Int
@@ -595,13 +595,13 @@ final class InspectionCoordinator: ObservableObject {
             if let nextDiff { reviews.prepareDiff(sessionID: nextDiff.sessionID, fileID: nextDiff.fileID) }
         }
         let nextFiles = wantedFiles()
-        let nextDocument = filesAvailable ? workspace.workbench.activeFile.flatMap { queueProjectID($0.root) != nil ? $0 : nil } : nil
-        if selectedFiles != nextFiles || activeDocument != nextDocument {
-            selectedFiles = nextFiles; activeDocument = nextDocument
+        let nextDocuments = filesAvailable ? workspace.workbench.shownFiles.filter { queueProjectID($0.root) != nil } : []
+        if selectedFiles != nextFiles || shownDocuments != nextDocuments {
+            selectedFiles = nextFiles; shownDocuments = nextDocuments
             queue.invalidate { !filesKeyWanted($0) }
             // A document shown again starts from its kept read while the next one comes.
-            if let key = nextDocument, workspace.workbench.existingDocument(key)?.content == nil,
-               let cached = files.document(key).content {
+            for key in nextDocuments where workspace.workbench.existingDocument(key)?.content == nil {
+                guard let cached = files.document(key).content else { continue }
                 workspace.workbench.receive(cached, for: key, highlighted: cached.highlights != nil)
             }
         }
@@ -748,7 +748,7 @@ final class InspectionCoordinator: ObservableObject {
     /// Whether the window's center (the document area) shows: not under Focus Details.
     var documentAreaVisible: Bool { workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent) }
     /// The document whose file is read every 3 s (fixtures).
-    var shownDocument: FilesKey? { activeDocument }
+    var shownDocument: FilesKey? { shownDocuments.first }
     /// Whether Files reads are scheduled, and for which roots and file (fixtures).
     var showsFiles: Bool { !selectedFiles.isEmpty }
     /// The roots whose folders are listed (the Explorer's sections read), in order.
@@ -843,10 +843,11 @@ final class InspectionCoordinator: ObservableObject {
                 schedule(.file(root: selection.root, fileID: fileID), projectID: projectID, priority: .selected, interval: 3, now: now)
             }
         }
-        // The active document every 3 s while the center shows it (WB1), asking for
+        // The documents in sight every 3 s while the center shows them (WB1), asking for
         // syntax spans only when it needs them (HL1): its first read, or after the file
         // changed; other polls stay plain reads.
-        if let document = activeDocument, presented, documentAreaVisible, let projectID = queueProjectID(document.root) {
+        for document in shownDocuments where presented && documentAreaVisible {
+            guard let projectID = queueProjectID(document.root) else { continue }
             let key: InspectionKey = documentWantsSpans(document)
                 ? .highlightedFile(root: document.root, fileID: document.id) : .file(root: document.root, fileID: document.id)
             schedule(key, projectID: projectID, priority: .selected, interval: 3, now: now)
@@ -1104,14 +1105,14 @@ final class InspectionCoordinator: ObservableObject {
             // A changed file's spans are due at once; a first read as `.file`'s (a failed one waits).
             let document = FilesKey(root: root, id: fileID)
             let shown = workspace.workbench.existingDocument(document)?.content != nil
-            missingSelected = activeDocument == document
+            missingSelected = shownDocuments.contains(document)
                 && (shown || (files.document(document).content == nil && files.document(document).error == nil))
         case .fileList(let root, let dir, let ignored):
             let snapshot = files.snapshot(root)
             missingSelected = snapshot.listingErrors[dir] == nil && snapshot.listings[dir]?.includeIgnored != ignored
         case .file(let root, let fileID):
             let document = FilesKey(root: root, id: fileID)
-            let documentMissing = activeDocument == document && files.document(document).content == nil && files.document(document).error == nil
+            let documentMissing = shownDocuments.contains(document) && files.document(document).content == nil && files.document(document).error == nil
             // Changes' File mode's own file, as before; it can't make a document's reads repeat.
             let tabMissing = tabWantsFile(root, fileID) && files.snapshot(root).content == nil && files.snapshot(root).contentError == nil
             missingSelected = documentMissing || tabMissing
@@ -1240,8 +1241,8 @@ final class InspectionCoordinator: ObservableObject {
                 let tooLarge = RuntimeFailure("This file is too large to show here.")
                 // One read serves the active document and Changes' File mode showing the same file.
                 let document = FilesKey(root: root, id: fileID)
-                if activeDocument == document {
-                    // The active one may push others out (`trimCaches`), never itself.
+                if shownDocuments.contains(document) {
+                    // One in sight may push others out (`trimCaches`), never itself.
                     if stored <= documentByteLimit - min(12288, documentByteLimit / 8) {
                         // The editor decides what a new read means for unsaved text (ED1).
                         if try files.publishDocument(value, key: document, cost: stored) { workspace.workbench.receive(value, for: document) }
@@ -1297,7 +1298,7 @@ final class InspectionCoordinator: ObservableObject {
                 if coordination[id] != value { coordination[id] = value }
             case .highlightedFile(let root, let fileID):
                 let document = FilesKey(root: root, id: fileID)
-                guard activeDocument == document else { break }
+                guard shownDocuments.contains(document) else { break }
                 let value = try reply.file?.get() ?? json.decode(FileContent.self)
                 let stored = cost / 3
                 if stored <= documentByteLimit - min(12288, documentByteLimit / 8) {
@@ -1516,7 +1517,7 @@ final class InspectionCoordinator: ObservableObject {
             if filesKeyWanted(key) { files.failListing(root: root, dirID: dir, error: RuntimeFailure(message)) }
         case .file(let root, let fileID):
             if tabWantsFile(root, fileID) { files.failFile(root: root, fileID: fileID, error: RuntimeFailure(message)) }
-            if activeDocument == FilesKey(root: root, id: fileID) { files.failDocument(key: FilesKey(root: root, id: fileID), error: RuntimeFailure(message)) }
+            if shownDocuments.contains(FilesKey(root: root, id: fileID)) { files.failDocument(key: FilesKey(root: root, id: fileID), error: RuntimeFailure(message)) }
         case .repository(let id):
             if projectIDs.contains(id) { repository.failStatus(projectID: id, error: message) }
         case .entityFiles(let request):
@@ -1548,7 +1549,7 @@ final class InspectionCoordinator: ObservableObject {
             // The document's read failed: as a poll's, and its spans aren't asked again
             // until the file changes (the text shows plain).
             let document = FilesKey(root: root, id: fileID)
-            if activeDocument == document {
+            if shownDocuments.contains(document) {
                 if let model = workspace.workbench.existingDocument(document), model.content != nil { model.readHighlightsFailed() }
                 else { files.failDocument(key: document, error: RuntimeFailure(message)) }
             }
@@ -1596,18 +1597,18 @@ final class InspectionCoordinator: ObservableObject {
             guard repository.snapshots.count > 8 || repository.statusCost > repositoryByteLimit else { break }
             repository.evictStatus(id)
         }
-        // The document area's inactive files past its budget, least recent first; the
-        // active one stays (WB1).
+        // The document area's files past its budget, least recent first; those in sight
+        // stay (WB1).
         var keptDocuments = workspace.workbench.retainedFiles
-        while files.documentCost > documentByteLimit, keptDocuments.count > 1 {
+        while files.documentCost > documentByteLimit, keptDocuments.count > max(1, shownDocuments.count) {
             keptDocuments.removeLast()
             files.retainDocuments(keptDocuments)
         }
         // Files data of roots not shown goes first (one may stay, under the budget), then
         // reviews; never an Explorer section's that is read, Changes' File mode's root
-        // or the active document's.
+        // or a document's in sight.
         let shownFiles = Set(selectedFiles.map(\.root))
-        let unshown = files.snapshots.keys.filter { !shownFiles.contains($0) && $0 != activeDocument?.root }
+        let unshown = files.snapshots.keys.filter { root in !shownFiles.contains(root) && !shownDocuments.contains { $0.root == root } }
         var kept = unshown.count
         for root in unshown.sorted(by: { $0.description < $1.description }) {
             guard kept > 1 || reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost })

@@ -9,8 +9,12 @@ import Foundation
 /// patch dropped from the cache is read again when its tab comes back.
 extension InspectionCoordinator {
     func schedulePatches(now: Date) {
-        guard isPresented(), documentAreaVisible, case .changes(let id, _) = workspace.workbench.active,
-              let session = sessions.first(where: { $0.id == id }), session.state != .preparing else { return }
+        guard isPresented(), documentAreaVisible else { return }
+        let shown = workspace.workbench.state.shown.compactMap { if case .changes(let id, _) = $0 { id } else { nil } }
+        for id in Set(shown).sorted() { schedulePatches(id, now: now) }
+    }
+    private func schedulePatches(_ id: String, now: Date) {
+        guard let session = sessions.first(where: { $0.id == id }), session.state != .preparing else { return }
         schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         guard reviews.snapshot(sessionID: id).changes != nil else { return }
         let entries = Dictionary(reviews.snapshot(sessionID: id).changes?.files.map { ($0.id, $0) } ?? [], uniquingKeysWith: { a, _ in a })
