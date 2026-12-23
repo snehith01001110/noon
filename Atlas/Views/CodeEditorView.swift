@@ -57,7 +57,7 @@ final class CodeEditorView: NSView {
         placeChanged()
     }
 
-    /// Placed once AppKit is done, still before the screen is drawn. It calls this while it
+    /// Placed once AppKit is done, normally before the screen is drawn. It calls this while it
     /// places the clip view and its scrollers; asking there which lines show lays text out,
     /// which, wrapped beside a scroller that takes room, changed the height, the scroller,
     /// the width and the text again without end.
