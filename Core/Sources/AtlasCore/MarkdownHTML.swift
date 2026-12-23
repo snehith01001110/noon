@@ -5,17 +5,20 @@ import Foundation
 /// and what it holds kept; comments, scripts and style sheets go whole. Nothing is run,
 /// and no attribute but `href`, `src`, `alt`, `width` and `align` is read.
 struct MarkdownHTML {
-    private var styles: [(tag: String, style: MarkdownInline.Style)] = []
+    /// Elements followed at once; past them an opening tag changes nothing.
+    private static let mostOpen = 64
+    private var styles: [(tag: String, style: MarkdownInline.Style)] = [] { didSet { style = styles.reduce(into: []) { $0.formUnion($1.style) } } }
     private var links: [String?] = []
     /// Open `div`, `p` and `center` elements, and whether each centres its text.
     private var aligned: [(tag: String, centered: Bool)] = []
 
-    var style: MarkdownInline.Style { styles.reduce(into: []) { $0.formUnion($1.style) } }
+    /// The open emphasis together, worked out when it changes and not for every piece of text.
+    private(set) var style: MarkdownInline.Style = []
     var link: String? { links.last ?? nil }
     var centered: Bool { aligned.contains { $0.centered } }
 
     /// Emphasis never outlives the Markdown block it was opened in.
-    mutating func endBlock() { styles = []; links = [] }
+    mutating func endBlock() { if !styles.isEmpty { styles = [] }; links = [] }
 
     private static let emphasis: [String: MarkdownInline.Style] = [
         "b": .bold, "strong": .bold, "i": .italic, "em": .italic, "code": .code, "kbd": .code, "samp": .code, "tt": .code,
@@ -42,13 +45,13 @@ struct MarkdownHTML {
     private mutating func apply(_ tag: Tag) -> MarkdownInline? {
         if let style = Self.emphasis[tag.name] {
             if tag.closing { if let at = styles.lastIndex(where: { $0.tag == tag.name }) { styles.remove(at: at) } }
-            else if !tag.empty { styles.append((tag.name, style)) }
+            else if !tag.empty, styles.count < Self.mostOpen { styles.append((tag.name, style)) }
             return nil
         }
         switch tag.name {
         case "br": return MarkdownInline("\u{2028}")
         case "a":
-            if tag.closing { _ = links.popLast() } else if !tag.empty { links.append(tag.attributes["href"]) }
+            if tag.closing { _ = links.popLast() } else if !tag.empty, links.count < Self.mostOpen { links.append(tag.attributes["href"]) }
             return nil
         case "img":
             guard !tag.closing, let source = tag.attributes["src"], !source.isEmpty else { return nil }
@@ -72,6 +75,7 @@ struct MarkdownHTML {
             text = []; marker = nil
         }
         for token in Self.tokens(raw) {
+            if Task.isCancelled { return [] }
             switch token {
             case .text(let words):
                 guard skipping == nil else { continue }
@@ -97,7 +101,7 @@ struct MarkdownHTML {
                 } else if Self.flowing.contains(tag.name) {
                     flush(self)
                     align(tag)
-                    if tag.name == "summary" { if tag.closing { closeStyle("summary") } else { styles.append(("summary", .bold)) } }
+                    if tag.name == "summary" { if tag.closing { closeStyle("summary") } else if styles.count < Self.mostOpen { styles.append(("summary", .bold)) } }
                 } else if tag.name == "td" || tag.name == "th" {
                     if tag.closing { text.append(MarkdownInline("  ")) }
                 } else if !(preformatted && tag.name == "code"), let piece = apply(tag) { text.append(piece) }
@@ -113,7 +117,7 @@ struct MarkdownHTML {
         // Elements whose end can be left out aren't followed past their block.
         if tag.closing {
             if let at = aligned.lastIndex(where: { $0.tag == tag.name }) { aligned.removeSubrange(at...) }
-        } else if !tag.empty, aligned.count < 64 {
+        } else if !tag.empty, aligned.count < Self.mostOpen {
             aligned.append((tag.name, tag.name == "center" || tag.attributes["align"]?.lowercased() == "center"))
         }
     }
@@ -153,25 +157,23 @@ struct MarkdownHTML {
             return nil
         }
         // Looked for once: a text full of unfinished comments isn't searched again and again.
-        var noComment = false, noEnd = false
+        var noComment = false, unfinished = 0
+        let lastEnd = source.lastIndex(of: ">") ?? -1
         while index < source.count {
             guard source[index] == "<", index + 1 < source.count else { index += 1; continue }
             let next = source[index + 1]
             if next == "!" || next == "?" {
                 let comment = index + 3 < source.count && source[index + 2] == "-" && source[index + 3] == "-"
-                if comment ? noComment : noEnd { index += 1; continue }
+                if comment ? noComment : index > lastEnd { index += 1; continue }
                 guard let end = comment ? find("-->", from: index + 4) : find(">", from: index + 1) else {
-                    if comment { noComment = true } else { noEnd = true }
+                    if comment { noComment = true }
                     index += 1; continue
                 }
                 text(index); index = end; start = end
                 continue
             }
-            guard next == "/" || isLetter(next), !noEnd else { index += 1; continue }
-            guard let (tag, end) = tag(source, at: index) else {
-                if !source[index...].contains(">") { noEnd = true }
-                index += 1; continue
-            }
+            guard next == "/" || isLetter(next), index < lastEnd, unfinished < 1000 else { index += 1; continue }
+            guard let (tag, end) = tag(source, at: index) else { unfinished += 1; index += 1; continue }
             text(index); result.append(.tag(tag)); index = end; start = end
         }
         text(source.count)
@@ -181,38 +183,44 @@ struct MarkdownHTML {
     private static func isLetter(_ scalar: Unicode.Scalar) -> Bool { scalar.isASCII && scalar.properties.isAlphabetic }
     private static func isSpace(_ scalar: Unicode.Scalar) -> Bool { scalar == " " || scalar == "\n" || scalar == "\t" || scalar == "\r" }
 
-    /// The tag at `<`, and the index after its `>`.
-    private static func tag(_ source: [Unicode.Scalar], at start: Int) -> (Tag, Int)? {
+    /// A longer tag is text, so that one never closed isn't read to the text's end from
+    /// every `<` in it.
+    private static let longestTag = 4096
+    /// The tag at `<`, and the index after its `>`. A `<` in it, outside quotes, means it
+    /// was never closed.
+    private static func tag(_ all: [Unicode.Scalar], at start: Int) -> (Tag, Int)? {
+        let source = all[..<min(all.count, start + longestTag)]
         var index = start + 1
         var tag = Tag(name: "")
         if source[index] == "/" { tag.closing = true; index += 1 }
         func word(_ stops: (Unicode.Scalar) -> Bool) -> String {
             var view = String.UnicodeScalarView()
-            while index < source.count, !isSpace(source[index]), !stops(source[index]) { view.append(source[index]); index += 1 }
+            while index < source.endIndex, !isSpace(source[index]), source[index] != "<", !stops(source[index]) { view.append(source[index]); index += 1 }
             return String(view)
         }
         tag.name = word { $0 == ">" || $0 == "/" }.lowercased()
         guard let first = tag.name.unicodeScalars.first, isLetter(first), tag.name.count <= 32 else { return nil }
-        while index < source.count {
+        while index < source.endIndex {
             if source[index] == ">" { return (tag, index + 1) }
-            if source[index] == "/" { tag.empty = index + 1 < source.count && source[index + 1] == ">"; index += 1; continue }
+            if source[index] == "<" { return nil }
+            if source[index] == "/" { tag.empty = index + 1 < source.endIndex && source[index + 1] == ">"; index += 1; continue }
             if isSpace(source[index]) { index += 1; continue }
             let name = word { $0 == "=" || $0 == ">" || $0 == "/" }.lowercased()
-            while index < source.count, isSpace(source[index]) { index += 1 }
-            guard index < source.count, source[index] == "=" else {
+            while index < source.endIndex, isSpace(source[index]) { index += 1 }
+            guard index < source.endIndex, source[index] == "=" else {
                 if name.isEmpty { index += 1 }
                 continue
             }
             index += 1
-            while index < source.count, isSpace(source[index]) { index += 1 }
-            guard index < source.count else { return nil }
+            while index < source.endIndex, isSpace(source[index]) { index += 1 }
+            guard index < source.endIndex else { return nil }
             var value = ""
             if source[index] == "\"" || source[index] == "'" {
                 let quote = source[index]
                 index += 1
                 var view = String.UnicodeScalarView()
-                while index < source.count, source[index] != quote { view.append(source[index]); index += 1 }
-                guard index < source.count else { return nil }
+                while index < source.endIndex, source[index] != quote { view.append(source[index]); index += 1 }
+                guard index < source.endIndex else { return nil }
                 index += 1
                 value = String(view)
             } else { value = word { $0 == ">" } }
@@ -254,12 +262,9 @@ struct MarkdownHTML {
         return result
     }
     private static func trimmed(_ text: [MarkdownInline]) -> [MarkdownInline] {
-        var text = text
-        func blank(_ piece: MarkdownInline?) -> Bool {
-            piece.map { $0.image == nil && $0.text.allSatisfy { $0 == " " || $0 == "\u{2028}" } } ?? false
-        }
-        while blank(text.first) { text.removeFirst() }
-        while blank(text.last) { text.removeLast() }
+        func blank(_ piece: MarkdownInline) -> Bool { piece.image == nil && piece.text.allSatisfy { $0 == " " || $0 == "\u{2028}" } }
+        guard let first = text.firstIndex(where: { !blank($0) }), let last = text.lastIndex(where: { !blank($0) }) else { return [] }
+        var text = Array(text[first...last])
         if let last = text.last, last.image == nil {
             text[text.count - 1].text = String(last.text.reversed().drop { $0 == " " }.reversed())
         }

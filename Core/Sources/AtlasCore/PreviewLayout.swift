@@ -134,6 +134,7 @@ public enum PreviewScroll {
 public enum PreviewWords {
     public static let tooLong = "This file is too long to preview."
     public static let partial = "Only part of this file could be read, so it has no preview."
+    public static let tooMuch = "There is too much in this file to preview."
     public static let badPicture = "This image can’t be drawn yet."
     public static func refused(_ link: String) -> String {
         "Noon doesn’t open this link: \(link.count > 120 ? String(link.prefix(120)) + "…" : link)"

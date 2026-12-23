@@ -221,6 +221,7 @@ final class DocumentModel: ObservableObject {
     private var revealedSerial = 0
     func show(line: Int, bytes: Range<Int>) {
         Self.reveals += 1
+        viewedLine = nil // the panes go to the place asked for, not back to the kept line
         revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals)
     }
     /// The request no view has shown yet.

@@ -36,6 +36,15 @@ func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
         window.isReleasedWhenClosed = false
         window.contentView = host
         document.load(Self.file(path, text, at: 1))
+        self.path = path
+        show()
+    }
+    private let path: String
+    /// What the window keeps for the source: where it says it was scrolled to.
+    private var position = CGPoint.zero
+    /// The tab as it is shown, the first time or again after another one.
+    func show() {
+        let path = path, document = document
         let actions = PreviewActions(read: { [weak self] key in
             let path = String(decoding: Data(base64Encoded: key.id)!, as: UTF8.self)
             self?.reads.append(path)
@@ -46,10 +55,18 @@ func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
         }, openWeb: { [weak self] in self?.web.append($0) })
         let view = NSHostingView(rootView: SplitPreview(document: document, kind: PreviewedText(path: path)!, fontSize: 12, actions: actions) { moved in
             FileTextEditor(document: document, buffer: document.buffer!, generation: document.generation, editable: true, fontSize: 12, wraps: true,
-                           position: .zero, onScroll: { _ in moved() }, reveal: document.pendingReveal)
+                           position: self.position, onScroll: { [weak self] in self?.position = $0; moved() }, reveal: document.pendingReveal)
         })
         view.frame = host.bounds; view.autoresizingMask = [.width, .height]
         host.addSubview(view)
+    }
+    /// Another tab in front, then this one again.
+    func switchTabs() async throws {
+        host.subviews.forEach { $0.removeFromSuperview() }
+        try await Task.sleep(for: .milliseconds(60))
+        show()
+        try await ready()
+        try await settle()
     }
     static func file(_ path: String, _ text: String, at: Int64) -> FileContent {
         FileContent(id: id(path), path: path, size: Int64(text.utf8.count), kind: .text, observedAt: at, content: text,
@@ -212,6 +229,97 @@ private func long(_ sections: Int) -> String {
     try await stage.wait("the preview is back") { stage.source == nil }
 }
 
+/// The line at the top is kept when another tab was in front, however often, and by a pane
+/// opened after it.
+@MainActor private func tabs() async throws {
+    let defaults = UserDefaults.standard
+    defer { for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey] { defaults.removeObject(forKey: key) } }
+    for choice in [PreviewChoice.preview, .both] {
+        defaults.set(choice.rawValue, forKey: PreviewLayout.wideKey)
+        let stage = Stage("A.md", long(200))
+        defer { stage.close() }
+        try await stage.ready()
+        let first = try stage.markdown
+        let line = Double(first.page.blocks[first.page.block(anchor: "section-84")!].lines.lowerBound)
+        first.scroll(toLine: line); first.onScroll?()
+        try await stage.settle()
+        for time in 1...3 {
+            try await stage.switchTabs()
+            let page = try stage.markdown
+            try check(abs(page.topLine - line) < 2, "\(choice), return \(time): the page is at \(page.topLine), not \(line)")
+            // As a real move of a point or two is reported.
+            page.contentView.scroll(to: NSPoint(x: 0, y: page.contentView.bounds.minY + 1)); try await stage.settle()
+            try check(abs((stage.document.viewedLine ?? 0) - line) < 2, "\(choice), return \(time): the kept line is \(String(describing: stage.document.viewedLine)), not \(line)")
+            if choice == .both { try check(abs(stage.source!.topLine - line) < 2, "return \(time): the source is at \(stage.source!.topLine), not \(line)") }
+        }
+        for next in [PreviewChoice.both, .source] where next != choice {
+            defaults.set(next.rawValue, forKey: PreviewLayout.wideKey)
+            try await stage.wait("the panes change") { (stage.source != nil) && (find(MarkdownPreviewView.self, in: stage.host) == nil) == (next == .source) }
+            try await stage.settle(); try await stage.settle()
+            try check(abs(stage.source!.topLine - line) < 2, "\(choice) to \(next): the source is at \(stage.source!.topLine), not \(line)")
+        }
+        // A search result still wins over the kept line, also in a tab shown again.
+        stage.document.show(line: 700, bytes: 0..<2)
+        try await stage.settle()
+        defaults.set("both", forKey: PreviewLayout.wideKey)
+        try await stage.switchTabs()
+        try check(abs(stage.source!.topLine - 700) < 40, "the result's line: \(stage.source!.topLine)")
+    }
+}
+
+/// A little text that would draw, or lay out, for minutes: refused or cut down, with the
+/// window answering all along.
+@MainActor private func hostile() async throws {
+    /// The longest the main thread was away while the panes got ready.
+    func stall(_ path: String, _ text: String, pictures: [String: FileContent] = [:], _ done: (Stage) -> Bool) async throws -> Duration {
+        let clock = ContinuousClock()
+        var worst = Duration.zero
+        let stage = Stage(path, text, pictures: pictures)
+        defer { stage.close() }
+        let end = clock.now + .seconds(40)
+        while !done(stage) {
+            try check(clock.now < end, "\(path) never got ready")
+            worst = max(worst, clock.measure { stage.host.layoutSubtreeIfNeeded() })
+            let slept = clock.now
+            try await Task.sleep(for: .milliseconds(5))
+            worst = max(worst, clock.now - slept)
+        }
+        if let view = find(MarkdownPreviewView.self, in: stage.host), let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            worst = max(worst, clock.measure { view.layoutSubtreeIfNeeded() })
+            worst = max(worst, clock.measure { view.cacheDisplay(in: view.bounds, to: rep) })
+            // The page's end needs all of it laid out.
+            let last = clock.measure { view.scrollToEnd(); view.cacheDisplay(in: view.bounds, to: rep) }
+            print("  its end", last)
+            worst = max(worst, last)
+        }
+        return worst
+    }
+    func drawn(_ stage: Stage) -> Bool { find(MarkdownPreviewView.self, in: stage.host).map { !$0.page.blocks.isEmpty && $0.window != nil } ?? false }
+    let bomb = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><defs><rect id='l0' width='1' height='1'/>"
+        + (1...9).map { n in "<g id='l\(n)'>" + String(repeating: "<use href='#l\(n - 1)'/>", count: 10) + "</g>" }.joined() + "</defs><use href='#l9'/></svg>"
+    let refused = await DecodedPicture.drawn(svg: bomb) == nil
+    try check(refused, "an SVG of a billion shapes is drawn")
+    let huge = await DecodedPicture.drawn(svg: "<svg xmlns='http://www.w3.org/2000/svg' width='1000000' height='500000'><rect width='9' height='9'/></svg>")
+    try check(huge?.image.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width == 4096, "a huge SVG")
+    let table = { (columns: Int, rows: Int) in "|" + String(repeating: "a|", count: columns) + "\n|" + String(repeating: "-|", count: columns) + "\n" + String(repeating: "|a|\n", count: rows) }
+    var texts: [(String, String, [String: FileContent])] = [
+        ("an SVG in a page", "# A\n\n![x](b.svg)\n", ["b.svg": Stage.file("b.svg", bomb, at: 1)]),
+        ("a wide table", table(200, 2000), [:]), ("a wider table", table(1000, 2), [:]), ("a long table", table(2, 80_000), [:]),
+        ("the largest table", table(40, 73), [:]), ("many tables", String(repeating: table(30, 98) + "\nText\n\n", count: 30), [:]),
+        ("links", String(repeating: "[a](b) ", count: 70_000), [:]), ("one paragraph", String(repeating: "word ", count: 100_000), [:]),
+        ("blocks", String(repeating: "- a\n", count: 19_000), [:]),
+    ]
+    let only = ProcessInfo.processInfo.environment["HOSTILE"]
+    if let only { texts = texts.filter { $0.0 == only } }
+    var slow: [String] = []
+    for (name, text, pictures) in texts {
+        let took = try await stall("A.md", text, pictures: pictures, drawn)
+        print("  \(name): the window waited \(took) at most")
+        if took > .seconds(2) { slow.append("\(name) held the window \(took)") }
+    }
+    try check(slow.isEmpty, slow.joined(separator: "; "))
+}
+
 @MainActor private func pictures() async throws {
     // Anything that fetches reaches this listener.
     let listener = try NWListener(using: .tcp, on: .any)
@@ -359,7 +467,7 @@ private func long(_ sections: Int) -> String {
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render" {
             do { let folder = URL(fileURLWithPath: CommandLine.arguments[2]); try await render(to: folder); try await renderViewers(to: folder); exit(0) } catch { print(error); exit(1) }
         }
-        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("pictures", pictures), ("cost", cost),
+        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("tabs", tabs), ("hostile", hostile), ("pictures", pictures), ("cost", cost),
                                                                     ("pdfs", pdfs), ("images", images)]
         var failed = false
         for (name, run) in cases where CommandLine.arguments.count == 1 || CommandLine.arguments.contains(name) {

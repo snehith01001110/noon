@@ -222,15 +222,23 @@ func picture(_ width: Int, _ height: Int, type: String = "public.png", frames: I
     func view() -> PictureScrollView? { find(PictureScrollView.self, in: stage.host) }
     stage.show(tab(large(1)))
     try await stage.wait("the picture") { view() != nil }
-    let shown = view()!
-    try check(shown.fits && abs(shown.magnification - shown.bounds.width / 3000) < 0.01 && model.reads == 1, "fitted at \(shown.magnification)")
+    let first = view()!
+    try check(first.fits && abs(first.magnification - first.bounds.width / 3000) < 0.01 && model.reads == 1, "fitted at \(first.magnification)")
     // Zoomed in on a place, then written again: the place stays.
-    shown.setZoom(2, at: NSPoint(x: 1500, y: 1000)); try await stage.settle()
-    let place = shown.place
+    first.setZoom(2, at: NSPoint(x: 1500, y: 1000)); try await stage.settle()
+    let place = first.place
     stage.bytes = FileBytes(data: picture(3000, 2000, type: "public.jpeg"), stamp: stamp(2))
     stage.update(tab(large(2)))
     try await stage.wait("the new version") { model.reads == 2 && model.bytes?.stamp == stamp(2) }
-    try check(shown.magnification == 2 && abs(shown.place.center.x - place.center.x) < 0.02, "\(shown.place), not \(place)")
+    try check(first.magnification == 2 && abs(first.place.center.x - place.center.x) < 0.02, "\(first.place), not \(place)")
+    // Another tab in front, three times: the same place at the same zoom.
+    for time in 1...3 {
+        stage.show(tab(large(2)))
+        try await stage.wait("the picture again") { view().map { $0.window != nil && $0.imageView.image != nil } ?? false }
+        let again = view()!.place
+        try check(again.zoom == 2 && abs(again.center.x - place.center.x) < 0.01 && abs(again.center.y - place.center.y) < 0.01, "return \(time): \(again), not \(place)")
+    }
+    let shown = view()!
     shown.fit(); try await stage.settle()
     stage.window.setContentSize(NSSize(width: 600, height: 700)); try await stage.settle()
     try check(abs(shown.magnification - 0.2) < 0.01, "the fit didn't follow the window: \(shown.magnification)")

@@ -55,9 +55,12 @@ final class PreviewModel: ObservableObject {
     }
 
     private func refresh(after delay: Duration) {
-        reading?.cancel()
+        // One text is read at a time: the one before is told to stop, and waited for.
+        let before = reading
+        before?.cancel()
         reading = Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
+            await before?.value
             guard !Task.isCancelled, let self else { return }
             await self.readText()
         }
@@ -69,22 +72,31 @@ final class PreviewModel: ObservableObject {
         // UTF-16 units first: counting bytes walks the text.
         let long = buffer.length > MarkdownPage.contentBytes || buffer.utf8Length > MarkdownPage.contentBytes
         let reason = part ? PreviewWords.partial : long ? PreviewWords.tooLong : nil
-        if unavailable != reason { unavailable = reason }
-        guard reason == nil else { page = nil; drawing = nil; return }
+        guard reason == nil else { refuse(reason); return }
         // A copy: the storage's own string changes under a reader.
         let text = String(decoding: Array(buffer.string.utf8), as: UTF8.self)
         reads += 1
         switch kind {
         case .markdown:
-            let next = await Task.detached(priority: .userInitiated) { MarkdownPage(markdown: text) }.value
+            let parsing = Task.detached(priority: .userInitiated) { MarkdownPage(markdown: text) }
+            let next = await withTaskCancellationHandler { await parsing.value } onCancel: { parsing.cancel() }
             guard !Task.isCancelled else { return }
+            guard !next.isTooMuch else { refuse(PreviewWords.tooMuch); return }
+            if unavailable != nil { unavailable = nil }
             if page != next { page = next }
             fetchPictures(next.images)
         case .svg:
-            let next = NSImage(data: Data(text.utf8))
+            let next = await DecodedPicture.drawn(svg: text)?.image
+            guard !Task.isCancelled else { return }
+            if unavailable != nil { unavailable = nil }
             if let next { drawing = next }
             if drawingFailed != (next == nil) { drawingFailed = next == nil }
         }
+    }
+
+    private func refuse(_ reason: String?) {
+        if unavailable != reason { unavailable = reason }
+        page = nil; drawing = nil
     }
 
     /// Reads the pictures not read yet, one at a time: the runtime reads files on two
@@ -125,7 +137,8 @@ final class PreviewModel: ObservableObject {
                     image = await Task.detached(priority: .userInitiated) {
                         Data(base64Encoded: base64).flatMap { DecodedPicture.decode($0, mostSide: 2048) }
                     }.value?.image
-                case .text where PreviewedText(path: file.path) == .svg && !file.truncated: image = file.content.flatMap { NSImage(data: Data($0.utf8)) }
+                case .text where PreviewedText(path: file.path) == .svg && !file.truncated:
+                    image = if let text = file.content { await DecodedPicture.drawn(svg: text, mostSide: 2048)?.image } else { nil }
                 default: image = nil
                 }
                 guard let image, image.size.width > 0, image.size.height > 0 else { return .missing }

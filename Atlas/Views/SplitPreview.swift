@@ -83,9 +83,9 @@ struct SplitPreview<Editor: View>: View {
                     if shown != .source { preview.frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
             }
-            .onChange(of: shown) { sync.panesChanged(revealing: document.isRevealing) }
+            .onChange(of: shown) { sync.placeSource() }
         }
-        .onAppear { sync.document = document; model.follow() }
+        .onAppear { sync.document = document; sync.placeSource(); model.follow() }
         .onDisappear { model.stop() }
         .onChange(of: document.generation) { model.follow() }
         .task(id: refused) {
@@ -171,8 +171,11 @@ final class PreviewSync {
     weak var document: DocumentModel?
     private weak var preview: MarkdownPreviewView?
     private var moving = false
-    /// The source was away, or the page moved without it: it goes to the kept line next.
-    private var sourceBehind = false
+    /// The source pane that is at the kept line. A new one (the tab or the pane shown
+    /// again) opens at a place of its own: it never leads before it was put there.
+    private weak var placed: FileTextScrollView?
+    /// Its width then: at another one its lines wrap elsewhere, and it goes back to the line.
+    private var placedWidth: CGFloat = 0
     private var source: FileTextScrollView? { document?.buffer?.view as? FileTextScrollView }
 
     func attach(_ view: MarkdownPreviewView) {
@@ -190,7 +193,10 @@ final class PreviewSync {
     func show(anchor: String) { preview?.scroll(toAnchor: anchor) }
 
     func sourceMoved() {
-        guard !moving, let source, !sourceBehind else { return }
+        guard !moving, let source else { return }
+        // With no kept line (a search result to show, a file not seen yet) it does lead.
+        guard isPlaced(source) || document?.viewedLine == nil else { placeSource(); return }
+        placed = source; placedWidth = source.contentSize.width
         document?.viewedLine = source.topLine
         moving = true
         if source.isAtEnd { preview?.scrollToEnd() } else { preview?.scroll(toLine: source.topLine) }
@@ -199,19 +205,23 @@ final class PreviewSync {
     private func previewMoved() {
         guard !moving, let preview else { return }
         document?.viewedLine = preview.topLine
-        guard let source else { sourceBehind = true; return }
+        guard let source, isPlaced(source) else { placeSource(); return }
         moving = true
         if preview.isAtEnd { source.scrollToEnd() } else { source.scroll(toLine: preview.topLine) }
         moving = false
     }
-    /// A pane appeared: it opens at the line the other one was at.
-    func panesChanged(revealing: Bool) {
-        guard sourceBehind else { return }
+    private func isPlaced(_ source: FileTextScrollView) -> Bool { source === placed && abs(source.contentSize.width - placedWidth) < 0.5 }
+    /// A pane appeared, or got another width: the source goes to the kept line, once it has a size.
+    func placeSource(tries: Int = 20) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let source else { return }
-            sourceBehind = false
-            guard !revealing, let line = document?.viewedLine else { return }
+            guard let self, let source, !isPlaced(source) else { return }
             source.layoutSubtreeIfNeeded()
+            guard source.window != nil, source.contentSize.height > 0 else {
+                if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.placeSource(tries: tries - 1) } }
+                return
+            }
+            placed = source; placedWidth = source.contentSize.width
+            guard let line = document?.viewedLine else { return }
             moving = true; source.scroll(toLine: line); moving = false
         }
     }
@@ -241,7 +251,8 @@ extension FileTextScrollView {
         guard let manager = textView.layoutManager, let container = textView.textContainer, manager.numberOfGlyphs > 0 else { return 1 }
         let y = contentView.bounds.minY
         if y <= 0 { return 1 }
-        let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: y - textView.textContainerOrigin.y), in: container)
+        // Not `glyphIndex(for:)`: with text above not laid out yet it names another line.
+        let glyph = manager.glyphRange(forBoundingRect: NSRect(x: 0, y: y - textView.textContainerOrigin.y, width: container.size.width, height: 1), in: container).location
         let line = textView.lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyph))
         guard let rect = textView.highlightRect(line: line) else { return Double(line) }
         return PreviewScroll.interpolate(Double(y), from: (Double(rect.minY), Double(rect.maxY)), to: (Double(line), Double(line + 1)))

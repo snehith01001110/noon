@@ -1,7 +1,7 @@
 #!/bin/bash
 # PV1–PV3: a Markdown or SVG file beside its preview, off screen: what the page draws, the
 # panes scrolling together, places kept through edits and rewrites, links and pictures
-# (nothing on the web is fetched), and what typing costs in a long file.
+# (nothing on the web is fetched), text made to stall the window, and what typing costs in a long file.
 # --render DIR writes the panes as pictures instead, from made-up text;
 # case names run those alone. PDFs and pictures: test_file_previews_viewers.swift.
 set -euo pipefail

@@ -111,6 +111,12 @@ struct MarkdownPageWriter {
             paragraph.lineHeightMultiple = 1.05
             return line(block, paragraph: paragraph, font: style.heading(level), indent: indent)
         case .code, .frontMatter:
+            let words = block.plainText
+            // A box is laid out whole before any of it shows: very long code has none.
+            if words.utf8.lazy.filter({ $0 == 10 }).prefix(2000).count == 2000 {
+                paragraph.paragraphSpacing = 0
+                return NSAttributedString(string: words + "\n", attributes: [.font: style.codeFont, .foregroundColor: NSColor(AtlasTheme.text), .paragraphStyle: paragraph])
+            }
             let box = NSTextBlock()
             // Without a width a text block is as narrow as its first letter.
             box.setContentWidth(100, type: .percentageValueType)
@@ -119,7 +125,7 @@ struct MarkdownPageWriter {
             box.setWidth(indent, type: .absoluteValueType, for: .margin, edge: .minX)
             paragraph.textBlocks = enclosing + [box]
             paragraph.headIndent = 0; paragraph.firstLineHeadIndent = 0; paragraph.paragraphSpacing = 0; paragraph.alignment = .left
-            let code = NSMutableAttributedString(string: block.plainText + "\n", attributes: [
+            let code = NSMutableAttributedString(string: words + "\n", attributes: [
                 .font: style.codeFont, .foregroundColor: NSColor(block.kind == .frontMatter ? AtlasTheme.muted : AtlasTheme.text), .paragraphStyle: paragraph])
             return code
         case .rule:

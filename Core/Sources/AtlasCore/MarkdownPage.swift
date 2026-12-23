@@ -86,16 +86,28 @@ public struct MarkdownPage: Equatable, Sendable {
     public let blocks: [MarkdownBlock]
     /// Text past this many UTF-8 bytes isn't drawn as a page.
     public static let contentBytes = 512 * 1024
+    /// What one page draws at most, so that laying it out never holds the window up: a page
+    /// past `mostBlocks` or `mostPieces` isn't drawn at all, a larger table is drawn as its
+    /// source, and a paragraph's pieces past `mostInParagraph` as plain text.
+    public static let mostBlocks = 20_000, mostPieces = 100_000, mostInParagraph = 2_000
+    public static let mostCells = 3_000, mostColumns = 40
+    /// Cells of all a page's tables; those after are drawn as their source.
+    public static let mostPageCells = 15_000
     /// Containers past this depth are drawn no deeper.
     public static let maximumDepth = 12
 
+    /// Too much to draw: the source shows alone.
+    public private(set) var isTooMuch = false
+
     public init(blocks: [MarkdownBlock]) { self.blocks = blocks }
 
-    /// Reads `markdown`; off the main thread for anything but a small text.
+    /// Reads `markdown`; off the main thread for anything but a small text. Cancelling the
+    /// task it runs in stops it early, with a page of no use.
     public init(markdown: String) {
         var builder = MarkdownPageBuilder()
         builder.read(markdown.replacingOccurrences(of: "\r\n", with: "\n"))
-        blocks = builder.blocks
+        isTooMuch = builder.blocks.count > Self.mostBlocks || builder.pieces > Self.mostPieces
+        blocks = isTooMuch ? [] : builder.blocks
     }
 
     /// The block a `#fragment` names.
@@ -119,6 +131,11 @@ public struct MarkdownPage: Equatable, Sendable {
 
 private struct MarkdownPageBuilder {
     var blocks: [MarkdownBlock] = []
+    /// Text pieces and table cells so far.
+    private(set) var pieces = 0
+    private var cells = 0
+    /// The text's lines, for a table drawn as its source.
+    private var sourceLines: [Substring] = []
     private var anchors: [String: Int] = [:]
     /// Lines before the text Foundation read (a YAML header's).
     private var offset = 0
@@ -128,6 +145,7 @@ private struct MarkdownPageBuilder {
 
     mutating func read(_ source: String) {
         let body = frontMatter(source)
+        sourceLines = source.split(separator: "\n", omittingEmptySubsequences: false)
         let options = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: false, interpretedSyntax: .full,
                                                               failurePolicy: .returnPartiallyParsedIfPossible,
                                                               appliesSourcePositionAttributes: true)
@@ -138,6 +156,8 @@ private struct MarkdownPageBuilder {
         }
         var open: Open?
         for run in parsed.runs {
+            // Nothing is read past what a page draws.
+            if Task.isCancelled || blocks.count > MarkdownPage.mostBlocks || pieces > MarkdownPage.mostPieces { return }
             let text = String(parsed[run.range].characters)
             let inline = run.inlinePresentationIntent ?? []
             let position = run.markdownSourcePosition
@@ -258,7 +278,14 @@ private struct MarkdownPageBuilder {
         if containers.count > MarkdownPage.maximumDepth { containers.removeSubrange(MarkdownPage.maximumDepth...) }
         var text = done.text
         var kind = MarkdownBlock.Kind.paragraph
-        if let table = done.table { kind = .table(table); text = [] } else {
+        if let table = done.table {
+            let columns = max(table.header.count, table.alignments.count), own = columns * (table.rows.count + 1)
+            if columns > MarkdownPage.mostColumns || own > MarkdownPage.mostCells || cells + own > MarkdownPage.mostPageCells {
+                kind = .code(language: nil)
+                let last = min(sourceLines.count, max(done.line, done.end))
+                text = [MarkdownInline(sourceLines[min(done.line - 1, last)..<last].joined(separator: "\n"))]
+            } else { kind = .table(table); text = []; cells += own; pieces += own }
+        } else {
             switch done.components.first?.kind {
             case .header(let level): kind = .heading(level: level, anchor: "")
             case .codeBlock(let hint):
@@ -284,6 +311,11 @@ private struct MarkdownPageBuilder {
 
     private mutating func append(_ block: MarkdownBlock) {
         var block = block
+        if block.text.count > MarkdownPage.mostInParagraph {
+            let rest = block.text[MarkdownPage.mostInParagraph...].map(\.text).joined()
+            block.text = Array(block.text[..<MarkdownPage.mostInParagraph]) + [MarkdownInline(rest)]
+        }
+        pieces += block.text.count
         if case .heading(let level, _) = block.kind {
             let base = helpAnchor(block.plainText)
             let count = anchors[base, default: 0]

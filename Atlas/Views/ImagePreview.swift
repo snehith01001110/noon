@@ -94,6 +94,8 @@ final class PictureScrollView: NSScrollView {
     weak var pane: PicturePaneModel?
     private(set) var fits = true
     private var shown: NSImage?
+    /// Where to go once the view has a size: before it, the place would be lost.
+    private var waiting: PicturePlace?
 
     init() {
         super.init(frame: .zero)
@@ -119,12 +121,25 @@ final class PictureScrollView: NSScrollView {
         imageView.image = picture.image
         imageView.animates = picture.animated
         imageView.frame = NSRect(origin: .zero, size: picture.pixels)
-        guard let place, let zoom = place.zoom else { fit(); return }
-        layoutSubtreeIfNeeded()
-        fits = false
-        setMagnification(zoom, centeredAt: NSPoint(x: place.center.x * picture.pixels.width, y: place.center.y * picture.pixels.height))
+        guard let place, place.zoom != nil else { waiting = nil; fit(); return }
+        fits = false; waiting = place
+        needsLayout = true
+        goToWaiting()
+    }
+    private func goToWaiting() {
+        guard let place = waiting, let zoom = place.zoom, bounds.width > 1, bounds.height > 1 else { return }
+        waiting = nil
+        tile()
+        let size = imageView.frame.size
+        // `setMagnification(_:centeredAt:)` holds that point where it is; it doesn't centre it.
+        magnification = zoom
+        let seen = contentView.bounds.size
+        contentView.scroll(to: contentView.constrainBoundsRect(NSRect(x: place.center.x * size.width - seen.width / 2,
+                                                                      y: place.center.y * size.height - seen.height / 2, width: seen.width, height: seen.height)).origin)
+        reflectScrolledClipView(contentView)
         tell()
     }
+    override func layout() { super.layout(); goToWaiting() }
     func close() {
         if shown != nil { model?.picturePlace = place }
         NotificationCenter.default.removeObserver(self)
@@ -132,13 +147,14 @@ final class PictureScrollView: NSScrollView {
     }
 
     var place: PicturePlace {
+        if let waiting { return waiting }
         let size = imageView.frame.size, visible = documentVisibleRect
         guard !fits, size.width > 0, size.height > 0 else { return PicturePlace() }
         return PicturePlace(zoom: magnification, center: CGPoint(x: visible.midX / size.width, y: visible.midY / size.height))
     }
     /// The whole picture; a small one at its own size.
     func fit() {
-        fits = true
+        fits = true; waiting = nil
         let size = imageView.frame.size
         if size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 {
             magnification = min(1, bounds.width / size.width, bounds.height / size.height)
@@ -146,7 +162,7 @@ final class PictureScrollView: NSScrollView {
         tell()
     }
     func setZoom(_ zoom: CGFloat, at point: NSPoint? = nil) {
-        fits = false
+        fits = false; waiting = nil
         setMagnification(min(maxMagnification, max(minMagnification, zoom)), centeredAt: point ?? NSPoint(x: documentVisibleRect.midX, y: documentVisibleRect.midY))
         tell()
     }

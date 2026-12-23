@@ -105,18 +105,51 @@ struct MarkdownPageTests {
         #expect(MarkdownHTML.decoded("&lt;a&gt; &#65;&#x42; &nope; & &#0;") == "<a> AB &nope; & &#0;")
     }
 
+    private static let hostile: [(name: String, text: String)] = [
+        ("quotes", String(repeating: ">", count: 100_000) + " a"), ("brackets", String(repeating: "[", count: 100_000)),
+        ("less than", String(repeating: "<", count: 200_000)), ("comments", String(repeating: "<!--", count: 50_000)),
+        ("tags", String(repeating: "<a ", count: 60_000)), ("divs", String(repeating: "<div>", count: 40_000)),
+        ("attributes", String(repeating: "<a href=\"", count: 40_000)), ("ampersands", "<p>" + String(repeating: "&", count: 200_000)),
+        ("deep list", (0..<400).map { String(repeating: "  ", count: $0) + "- a" }.joined(separator: "\n")),
+        // The review's: a quote never closed, open emphasis, line breaks, wide tables, links.
+        ("open quote", "<div>\n" + String(repeating: "<a ", count: 40_000) + "='>"),
+        ("open quotes", "<div>\n" + String(repeating: "<a ' b='", count: 15_000) + ">"),
+        ("bold in a block", "<div>\n" + String(repeating: "<b>a", count: 32_000)), ("bold", String(repeating: "<b>a", count: 32_000)),
+        ("breaks", String(repeating: "<br>", count: 32_000)), ("breaks in a block", "<div>\n" + String(repeating: "<br>", count: 32_000)),
+        ("links", String(repeating: "[a](b) ", count: 20_000)),
+        ("wide table", "|" + String(repeating: "a|", count: 1000) + "\n|" + String(repeating: "-|", count: 1000) + "\n" + String(repeating: "|a|\n", count: 25_000)),
+        ("headings", String(repeating: "# a\n", count: 30_000)), ("items", String(repeating: "- a\n", count: 30_000)),
+    ]
     /// Text an agent wrote can be anything: it neither crashes nor stalls the reader.
-    @Test func hostileTextIsReadQuickly() {
-        let inputs = [String(repeating: ">", count: 100_000) + " a", String(repeating: "[", count: 100_000), String(repeating: "<", count: 200_000),
-                      String(repeating: "<!--", count: 50_000), String(repeating: "<a ", count: 60_000), String(repeating: "<div>", count: 40_000),
-                      String(repeating: "<a href=\"", count: 40_000), "<p>" + String(repeating: "&", count: 200_000),
-                      (0..<400).map { String(repeating: "  ", count: $0) + "- a" }.joined(separator: "\n")]
-        for input in inputs {
+    /// One after another: side by side they would hold up the other suites.
+    @Test func hostileTextIsReadQuickly() async {
+        for (name, text) in Self.hostile {
             let start = ContinuousClock.now
-            let page = page(input)
-            #expect(ContinuousClock.now - start < .seconds(5), "\(input.prefix(12))")
+            let page = page(text)
+            let took = ContinuousClock.now - start
+            #expect(took < .seconds(5), "\(name) took \(took)")
+            #expect(page.blocks.count <= MarkdownPage.mostBlocks && page.blocks.allSatisfy { $0.text.count <= MarkdownPage.mostInParagraph + 1 })
             #expect(page.blocks.allSatisfy { $0.containers.count <= MarkdownPage.maximumDepth })
+            await Task.yield()
         }
+    }
+
+    @Test func aTableTooLargeToDrawIsItsSource() {
+        let table = "| a | b |\n|---|---|\n" + String(repeating: "| 1 | 2 |\n", count: 2000)
+        let page = page("Before\n\n" + table + "\nAfter")
+        #expect(page.blocks.map(\.kind) == [.paragraph, .code(language: nil), .paragraph])
+        #expect(page.blocks[1].plainText.hasPrefix("| a | b |\n|---|---|\n| 1 | 2 |") && page.blocks[1].plainText.hasSuffix("| 1 | 2 |"))
+        // Below a YAML header, too.
+        #expect(MarkdownPage(markdown: "---\nname: x\n---\n" + table).blocks[1].plainText.hasPrefix("| a | b |"))
+        #expect(MarkdownPage(markdown: String(repeating: "a\n\n", count: MarkdownPage.mostBlocks + 1)).isTooMuch)
+        #expect(!page.isTooMuch)
+    }
+
+    @Test func cancellingStopsTheReader() async {
+        let text = String(repeating: "- a\n", count: 60_000)
+        let task = Task.detached { MarkdownPage(markdown: text) }
+        task.cancel()
+        #expect(await task.value.blocks.count < 10)
     }
 
     /// Every word of this repository's own documents is drawn.

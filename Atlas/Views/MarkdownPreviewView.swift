@@ -49,7 +49,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         contentView.postsBoundsChangedNotifications = true
         moveObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: contentView, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.moving else { return }
+                guard let self, !self.moving, self.wantedLine == nil else { return }
                 self.onScroll?()
             }
         }
@@ -138,7 +138,8 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         guard let manager = textView.layoutManager, let container = textView.textContainer, !page.blocks.isEmpty, manager.numberOfGlyphs > 0 else { return 1 }
         let offset = contentView.bounds.minY
         if offset <= 0 { return 1 }
-        let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: offset - textView.textContainerOrigin.y), in: container)
+        // Not `glyphIndex(for:)`: with text above not laid out yet it names another line.
+        let glyph = manager.glyphRange(forBoundingRect: NSRect(x: 0, y: offset - textView.textContainerOrigin.y, width: container.size.width, height: 1), in: container).location
         guard var index = PreviewScroll.index(of: manager.characterIndexForGlyph(at: glyph), in: starts) else { return 1 }
         while index > 0, page.blocks[index - 1].lines.lowerBound == page.blocks[index].lines.lowerBound { index -= 1 }
         let span = span(index)
@@ -183,6 +184,15 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         return true
     }
 
+    /// The place is read before the text gets its new width, and gone back to in `layout`.
+    override func setFrameSize(_ size: NSSize) {
+        if size.width != frame.width, wantedLine == nil, !page.blocks.isEmpty, window != nil, textView.frame.width > 1 { wantedLine = topLine }
+        let was = moving
+        moving = true
+        super.setFrameSize(size)
+        moving = was
+        needsLayout = true
+    }
     override func layout() {
         let width = contentSize.width
         // A readable column, centred in a wide pane. The place is kept by its line.
