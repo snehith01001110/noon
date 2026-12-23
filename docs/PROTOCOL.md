@@ -1281,7 +1281,8 @@ Any other `atlas/…` branch, and whatever names another data folder, is left al
 
 **Strays (NL8).** At the same pace, while no task runs, whatever is in
 `<data>/workspaces` and is no task's (what agents write to `../`) is deleted once nothing
-in it changed for a day and no program uses it or runs from it (`workspace_strays.rs`). It
+in it changed for a day and no program uses it (its folder, an open or mapped file, the
+program itself; not the script an interpreter elsewhere runs; `workspace_strays.rs`). It
 is renamed away, looked at again and put back if somebody wrote to it or a task started
 meanwhile. These stay, with a line in `runtime.log`: one that holds a Git repository, and
 one named as a workspace is, unless this Noon deleted that task (metadata `removed_tasks`,

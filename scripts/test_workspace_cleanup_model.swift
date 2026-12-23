@@ -103,7 +103,7 @@ struct WorkspaceCleanupModelFixture {
                     let tasks = try await client.autoFreeStatus().tasks ?? []
                     let found = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
                     // The looks go on: those from before the files were written are replaced.
-                    if wanted.isSubset(of: found.keys), found[unmerged]?.commits == 1, found[dirty]?.files == 1, (found[merged]?.bytes ?? 0) >= 200_000 { return found }
+                    if wanted.isSubset(of: found.keys), found[unmerged]?.commits == 1, found[dirty]?.files == 1, found[merged]?.code == nil, (found[merged]?.bytes ?? 0) >= 200_000 { return found }
                     try check(ContinuousClock.now < deadline, "never listed as they are: \(found)")
                     try await Task.sleep(for: .milliseconds(100))
                 }

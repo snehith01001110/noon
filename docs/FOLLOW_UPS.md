@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From the reviews of NL7 to NL9 (December 23), minors: a stray that is a file, with
+  something new at its place while it is looked at, stays in `removing/checking-<name>` and
+  each start logs it; a dangling link in the workspaces folder never goes; a task deleted
+  while its project's folder was missing is noted without its branch's commit, so when the
+  folder is back the branch counts at any commit (filling it in at adoption closes it); a
+  script run from a stray by an interpreter elsewhere could be seen by its arguments
+  (`workspace_holders::first_argument`).
 - From the reviews of TL1 to TL3 (December 22), minors: a workspace whose `.git` link is
   gone is found by `files.locate` but `files.read` refuses it; no test says a task still
   `preparing` is left out; a `/System/Volumes/Data/…` spelling opens read-only, as outside
