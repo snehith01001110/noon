@@ -34,6 +34,8 @@ public enum EditorStructure {
     static let indentationSample = 2_000
     /// Blank lines looked past for the ones around them.
     static let blankScan = 500
+    /// Lines looked through, each way, for the ends of the caret's block.
+    static let guideScan = 512
     /// Lines looked back for the ones enclosing a line.
     static let enclosingScan = 20_000
     /// UTF-16 units looked through for a matching bracket, each way.
@@ -139,6 +141,21 @@ public enum EditorStructure {
         while low > 0, levels[low - 1] >= level { low -= 1 }
         while high + 1 < levels.count, levels[high + 1] >= level { high += 1 }
         return (level, (firstLine + low)...(firstLine + high))
+    }
+
+    /// The caret's guide with the whole block it runs down, looked for in the lines around
+    /// the caret: twice as many while the block goes on, up to `guideScan` each way.
+    public static func activeGuide(caretLine: Int, in text: NSString, starts: [Int], unit: Int) -> (level: Int, lines: ClosedRange<Int>)? {
+        guard caretLine >= 1, caretLine <= starts.count else { return nil }
+        var reach = 64
+        while true {
+            let first = max(1, caretLine - reach), last = min(starts.count, caretLine + reach)
+            let levels = guideLevels(lines: first...last, in: text, starts: starts, unit: unit)
+            guard let found = activeGuide(caretLine: caretLine, levels: levels, firstLine: first) else { return nil }
+            let goesOn = (found.lines.lowerBound == first && first > 1) || (found.lines.upperBound == last && last < starts.count)
+            if !goesOn || reach >= guideScan { return found }
+            reach *= 2
+        }
     }
 
     // MARK: Brackets

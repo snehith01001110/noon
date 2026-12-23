@@ -42,6 +42,18 @@ private func levels(_ text: String, unit: Int = 2) -> [Int] {
     #expect(EditorStructure.activeGuide(caretLine: 1, levels: [0, 0], firstLine: 1) == nil)
 }
 
+@Test func theCaretsBlockIsFoundWhole() throws {
+    let text = "a {\n" + String(repeating: "  b\n\n", count: 100) + "}\nz\n", lines = starts(text)
+    func guide(_ line: Int, in text: String, _ lines: [Int]) -> (level: Int, lines: ClosedRange<Int>)? {
+        EditorStructure.activeGuide(caretLine: line, in: text as NSString, starts: lines, unit: 2)
+    }
+    #expect(guide(1, in: text, lines)?.lines == 2...201 && guide(90, in: text, lines)?.lines == 2...201 && guide(203, in: text, lines) == nil)
+    // A block longer than is looked through ends where the looking did.
+    let long = "a {\n" + String(repeating: "  b\n", count: 5_000) + "}\n", many = starts(long)
+    let found = try #require(guide(2_500, in: long, many))
+    #expect(found.level == 1 && found.lines == (2_500 - EditorStructure.guideScan)...(2_500 + EditorStructure.guideScan))
+}
+
 @Test func bracketsMatchOutsideStringsAndComments() throws {
     let text = "f(a, [b], \")\") // )\n" as NSString
     // Without spans the string's bracket is taken; with them it is skipped.

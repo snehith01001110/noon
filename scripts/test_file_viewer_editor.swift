@@ -158,6 +158,25 @@ import SwiftUI
         try check(draw < .milliseconds(12) && move < .milliseconds(12), "the marks in \(name) cost \(draw) a draw and \(move) a caret move")
     }
 
+    // Marks are cleared where they were drawn, on screen or not (AppKit keeps what it
+    // drew), and the caret's block is known whole: after a scroll, and before a layout.
+    let tall = "a {\n" + String(repeating: "    f(1)\n", count: 300) + "}\n"
+    let block = EditorHarness(highlightedRead(tall, spans: []))
+    defer { block.close() }
+    let marks = block.scroll.textView.decorations, clip = block.scroll.contentView
+    block.scroll.textView.setSelectedRange(NSRange(location: (tall as NSString).range(of: "f(1)").location + 1, length: 0))
+    render(block)
+    let marked = try block.scroll.textView.highlightRect(line: 2).unwrap("no line 2")
+    try check(marks.activeGuide?.lines == 2...301, "the caret's block is \(String(describing: marks.activeGuide))")
+    layOut(block.scroll)
+    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 3_000)); block.scroll.reflectScrolledClipView(clip)
+    try check(!block.scroll.textView.visibleRect.intersects(marked), "line 2 is still on screen")
+    render(block)
+    let shownLine = try block.scroll.textView.lines(in: block.scroll.textView.visibleRect).unwrap("nothing shown").lowerBound + 3
+    block.scroll.textView.setSelectedRange(NSRange(location: block.scroll.textView.lineStarts[shownLine - 1], length: 0))
+    try check(marks.invalidated.contains(marked), "line 2's mark stays when it scrolls back: only \(marks.invalidated) is drawn again")
+    try check(marks.activeGuide?.lines == 2...301, "scrolled, the caret's block is \(String(describing: marks.activeGuide))")
+
     // The path over the file: a step's folder is the Explorer's; a shortened path has none.
     let steps = EditorBreadcrumbs.steps(path: "src/api/a.ts", fileID: id("src/api/a.ts"))
     try check(steps.map(\.name) == ["src", "api", "a.ts"] && steps.map(\.folderID) == FilesNavigation.parentDirIDs(of: id("src/api/a.ts")).map { $0 } + [nil],
@@ -171,6 +190,10 @@ import SwiftUI
 @MainActor func reopenedPlace() throws {
     let text = (1...122).map { "line \($0)" }.joined(separator: "\n") + "\n"
     for (width, height) in [(1100.0, 740.0), (520, 480), (900, 1200)] {
+        // Kept while the text bounced past its top, in a pane a few points high.
+        let bounced = FileTextScrollView(), small = window(bounced, width: 400, height: 40)
+        bounced.configure(text: text, fontSize: 12, wraps: false, position: CGPoint(x: 0, y: -90), onScroll: { _ in })
+        settle(bounced); small.close()
         let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("p.swift")))
         model.setWritesAvailable(true)
         model.load(highlightedRead(text, path: "p.swift", spans: []))

@@ -17,9 +17,16 @@ final class EditorDecorations {
     /// The text (`TextBuffer.generation`) the indentation was learned from.
     private weak var learned: TextBuffer?
     private var learnedGeneration = -1
-    /// The guides of the lines on screen when the caret last moved, and the caret's own.
-    private var shownLevels: (first: Int, levels: [Int])?
+    /// The caret's block: its guide and all its lines, on screen or not.
     private(set) var activeGuide: (level: Int, lines: ClosedRange<Int>)?
+    /// The guides around the caret when it last moved: an edit that changes them is
+    /// drawn again.
+    private var nearLevels: (first: Int, levels: [Int])?
+    /// Where the marks were drawn. They are cleared by place, also off screen: AppKit
+    /// keeps what it drew and doesn't ask again when it scrolls back.
+    private var drawnCaret = NSRect.zero, drawnBrackets = NSRect.zero
+    /// What the last caret move asked to be drawn again (fixtures).
+    private(set) var invalidated = NSRect.zero
     /// Guide segments the last draw made (fixtures).
     private(set) var guidesDrawn = 0
     /// The caret moved to another line (the gutter's number, the pinned lines).
@@ -35,7 +42,8 @@ final class EditorDecorations {
         guard learned !== buffer || learnedGeneration != buffer.generation else { return }
         learned = buffer; learnedGeneration = buffer.generation
         indentation = EditorStructure.indentation(of: text, starts: buffer.lines.starts)
-        caretLine = nil; brackets = []; shownLevels = nil; activeGuide = nil
+        caretLine = nil; brackets = []; nearLevels = nil; activeGuide = nil
+        drawnCaret = .zero; drawnBrackets = .zero
         caretMoved()
         view.needsDisplay = true
     }
@@ -44,40 +52,57 @@ final class EditorDecorations {
     func caretMoved() {
         // Never while the storage is mid-edit: this asks for layout.
         guard view.buffer.storage.editedMask.isEmpty else { return }
+        invalidated = .zero
         let selection = view.selectedRange(), length = view.buffer.length
-        let caret = min(selection.location, length)
+        let caret = min(selection.location, length), starts = view.lineStarts
         let line = EditorStructure.caretLine(at: caret, in: text, lines: view.buffer.lines).line
         let next = selection.length == 0 ? line : nil
         if next != caretLine {
-            for changed in [caretLine, next] { if let changed { invalidate(line: changed) } }
+            clear(&drawnCaret)
             caretLine = next
+            if let next { invalidate(line: next) }
             onCaretLine?()
         }
         let matched = selection.length == 0
             ? EditorStructure.matchingBrackets(at: caret, in: text, excluded: view.buffer.nonCode(in:)).map { [$0.0, $0.1] } ?? [] : []
         if matched != brackets {
-            for offset in brackets + matched { invalidate(line: view.lineNumber(atCharacter: min(offset, length))) }
+            clear(&drawnBrackets)
             brackets = matched
+            for offset in matched { invalidate(line: view.lineNumber(atCharacter: min(offset, length))) }
         }
-        // The guides on screen: redrawn when an edit indented something, or the caret
-        // entered another block.
-        guard let visible = view.lines(in: view.visibleRect) else { shownLevels = nil; activeGuide = nil; return }
-        let levels = self.levels(visible)
-        let active = EditorStructure.activeGuide(caretLine: line, levels: levels, firstLine: visible.lowerBound)
-        let edited = shownLevels.map { $0.first == visible.lowerBound && $0.levels != levels } ?? false
-        if edited || active?.level != activeGuide?.level || active?.lines != activeGuide?.lines { view.setNeedsDisplay(view.visibleRect) }
-        shownLevels = (visible.lowerBound, levels); activeGuide = active
+        let active = EditorStructure.activeGuide(caretLine: line, in: text, starts: starts, unit: indentation.columns)
+        if active?.level != activeGuide?.level || active?.lines != activeGuide?.lines {
+            activeGuide = active
+            redrawAll()
+        }
+        // An edit's indentation shows in the blank lines around it too.
+        let near = max(1, line - 40)...max(1, min(starts.count, line + 40))
+        guard near.upperBound <= starts.count else { nearLevels = nil; return }
+        let levels = self.levels(near)
+        if let old = nearLevels, old.first == near.lowerBound, old.levels != levels { redrawAll() }
+        nearLevels = (near.lowerBound, levels)
     }
 
     private func levels(_ lines: ClosedRange<Int>) -> [Int] {
         EditorStructure.guideLevels(lines: lines, in: text, starts: view.lineStarts, unit: indentation.columns)
     }
 
-    private func invalidate(line: Int) {
-        // A line off screen needs no layout: it is drawn when it comes into view.
-        guard let visible = view.lines(in: view.visibleRect), (visible.lowerBound...visible.upperBound + 1).contains(line), let band = band(line) else { return }
-        view.setNeedsDisplay(band)
+    /// Where a mark was drawn is drawn again without it.
+    private func clear(_ drawn: inout NSRect) {
+        if !drawn.isEmpty { view.setNeedsDisplay(drawn); invalidated = invalidated.union(drawn) }
+        drawn = .zero
     }
+
+    private func invalidate(line: Int) {
+        // Off screen its place isn't asked for (that would lay text out): what was drawn
+        // there before is stale, so everything is drawn again as it is shown.
+        guard let visible = view.lines(in: view.visibleRect), (visible.lowerBound...visible.upperBound + 1).contains(line), let band = band(line) else {
+            redrawAll(); return
+        }
+        view.setNeedsDisplay(band)
+        invalidated = invalidated.union(band)
+    }
+    private func redrawAll() { view.needsDisplay = true; invalidated = view.bounds }
 
     /// A line's band, the empty line after a last line break included.
     private func band(_ line: Int) -> NSRect? {
@@ -94,6 +119,7 @@ final class EditorDecorations {
         if let caretLine, let band = band(caretLine), band.intersects(rect) {
             NSColor(AtlasTheme.text).withAlphaComponent(0.055).setFill()
             band.fill()
+            drawnCaret = band
         }
         guard let visible = view.lines(in: rect) else { return }
         let levels = self.levels(visible)
@@ -120,6 +146,7 @@ final class EditorDecorations {
             let path = NSBezierPath(rect: box.insetBy(dx: 0.5, dy: 0.5))
             NSColor(AtlasTheme.text).withAlphaComponent(0.08).setFill(); path.fill()
             NSColor(AtlasTheme.muted).setStroke(); path.stroke()
+            drawnBrackets = drawnBrackets.union(box.insetBy(dx: -1, dy: -1))
         }
     }
 }

@@ -505,7 +505,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// what a jump to that line needs. Lines laid out before cost nothing again.
     func layOut(throughLine line: Int) {
         guard let manager = textView.layoutManager else { return }
-        let starts = buffer.lines.starts, last = line + Int(contentSize.height / 10)
+        let starts = buffer.lines.starts, last = max(1, line) + Int(max(0, contentSize.height) / 10)
         manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: last < starts.count ? starts[last] : buffer.length))
         textView.sizeToFit()
     }
@@ -517,7 +517,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         guard let manager = textView.layoutManager, buffer.length > 0 else { return }
         let starts = buffer.lines.starts
         // About as many lines as fit above `y`; twice as many while that was too few.
-        var lines = Int(y / 10) + 1
+        var lines = max(1, Int(max(0, y) / 10) + 1) // `y` can be above the text while it bounces
         while true {
             let end = lines < starts.count ? starts[lines] : buffer.length
             manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: end))
