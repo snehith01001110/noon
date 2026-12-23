@@ -124,6 +124,7 @@ mod upstream;
 mod repository;
 // SK1: the skills an agent offers, for the task box.
 mod skills;
+mod symbols;
 // FV1's `files.*` requests and FF1's search lane.
 mod files;
 // T1: the user's own terminals (`terminal.*`).
@@ -1639,6 +1640,12 @@ impl Server {
         }
         if request.method == "session.branch.status" {
             return self.branch_status(request);
+        }
+        if matches!(
+            request.method.as_str(),
+            "files.symbols" | "project.symbols.find"
+        ) {
+            return self.inspect_symbols(request);
         }
         if request.method == "files.highlight" {
             // HL0: spans for text the app holds; reads nothing.

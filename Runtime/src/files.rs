@@ -680,7 +680,7 @@ fn find_bonus(path: &[u8], name_start: usize, j: usize) -> i64 {
 /// `path`, ASCII case ignored; None when it isn't one. Each matched byte scores
 /// 16, plus [`find_bonus`], plus 24 when it directly follows the previous
 /// match; the path's length in bytes is subtracted.
-fn find_score(query: &[u8], path: &[u8]) -> Option<i64> {
+pub(crate) fn find_score(query: &[u8], path: &[u8]) -> Option<i64> {
     let (n, m) = (query.len(), path.len());
     // Reject quickly: the greedy first match.
     let mut first = Vec::with_capacity(n);

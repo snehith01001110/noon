@@ -382,6 +382,26 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.assertEqual(sorted(by_path()['src/tools.py']), [('Tool', 'removed'), ('added', 'added'), ('run', 'removed')])
         reply = changes()
         self.assertEqual((reply['status'], reply['pending'], reply['limited'], reply['truncated']), ('complete', [], [], False))
+        # KB4: by name, in the project and in the task's own files.
+        self.assertIn('symbols_find_v1', self.client.call('hello')['capabilities'])
+        def find(query, **more):
+            reply = self.client.call('project.symbols.find', {'id': self.project, 'query': query, **more})
+            self.assertEqual((reply['status'], reply['truncated']), ('complete', False))
+            return [(m['path'], m['line'], m['name'], m['kind']) for m in reply['matches']]
+        self.assertEqual(find('Tool', exact=True), [('src/tools.py', 1, 'Tool', 'class')])
+        self.assertEqual(find('helper', exact=True), [('src/tools.py', 5, 'helper', 'function')])
+        self.assertEqual(find('helper', exact=True, session=a['id'], near='src/app.py'), [('src/tools.py', 1, 'helper', 'function')])
+        self.assertEqual(find('Tool', exact=True, session=a['id']), [])
+        self.assertEqual(find('hlp', session=a['id']), [('src/tools.py', 1, 'helper', 'function')])
+        self.assertEqual(find('add', session=a['id']), [('src/tools.py', 4, 'added', 'function')])
+        match = self.client.call('project.symbols.find', {'id': self.project, 'query': 'Tool', 'exact': True})['matches'][0]
+        self.assertEqual(base64.b64decode(match['id']), b'src/tools.py')
+        for bad in ({'query': ''}, {'query': 'x', 'limit': 0}, {'query': 'x', 'limit': 1000}, {'query': 'x', 'more': 1}):
+            self.assertTrue(self.client.call('project.symbols.find', {'id': self.project, **bad}, error=True))
+        # And those of text the app holds, whatever the file on disk says.
+        text = self.client.call('files.symbols', {'path': 'src/tools.py', 'content': 'x = 1\nclass Tool:\n    def run(self):\n        pass\n'})
+        self.assertEqual(text, {'status': 'complete', 'symbols': [['Tool', 'class', 2, 4, None], ['run', 'function', 3, 4, 'Tool']]})
+        self.assertEqual(self.client.call('files.symbols', {'path': 'a.txt', 'content': 'x'}), {'status': 'unsupported', 'symbols': []})
 
 if __name__ == '__main__':
     unittest.main()

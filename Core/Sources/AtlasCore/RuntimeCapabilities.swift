@@ -85,4 +85,5 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case filesSearchV1 = "files_search_v1"
     case terminalsV1 = "terminals_v1"
     case filesLocateV1 = "files_locate_v1"
+    case symbolsFindV1 = "symbols_find_v1"
 }

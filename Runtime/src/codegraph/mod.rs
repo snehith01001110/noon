@@ -15,6 +15,7 @@ pub mod depends;
 pub mod export;
 pub mod extract;
 pub mod facts;
+pub mod find;
 pub mod ids;
 pub mod index_main;
 pub mod indexer;

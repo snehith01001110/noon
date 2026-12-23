@@ -27,7 +27,8 @@ pub const FILE_TIME: Duration = Duration::from_secs(2);
 /// The version of this extraction: a stored file's symbols are made again
 /// when it moves.
 /// 3 (CO6 review): containers, and JavaScript constructors.
-pub const VERSION: &str = "symbols-3";
+/// 4 (KB4): what the grammars' queries leave out (`JS_MORE` and the others).
+pub const VERSION: &str = "symbols-4";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Language {
@@ -69,6 +70,32 @@ const JAVA_TAGS: &str = r#"
 (enum_constant name: (identifier) @name) @definition.constant
 "#;
 
+/// KB4: definitions the grammars' own tags queries leave out: a file's
+/// top-level constants and variables, type aliases and enums.
+const JS_MORE: &str = r#"
+(program (lexical_declaration (variable_declarator name: (identifier) @name) @definition.constant))
+(program (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable))
+(program (export_statement (lexical_declaration (variable_declarator name: (identifier) @name) @definition.constant)))
+(program (export_statement (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)))
+"#;
+const TS_MORE: &str = r#"
+(type_alias_declaration name: (type_identifier) @name) @definition.type
+(enum_declaration name: (identifier) @name) @definition.enum
+(program (ambient_declaration (lexical_declaration (variable_declarator name: (identifier) @name) @definition.constant)))
+"#;
+const GO_MORE: &str = r#"
+(source_file (const_declaration (const_spec name: (identifier) @name) @definition.constant))
+(source_file (var_declaration (var_spec name: (identifier) @name) @definition.variable))
+(source_file (var_declaration (var_spec_list (var_spec name: (identifier) @name) @definition.variable)))
+"#;
+const RUST_MORE: &str = r#"
+(const_item name: (identifier) @name) @definition.constant
+(static_item name: (identifier) @name) @definition.constant
+"#;
+const SWIFT_MORE: &str = r#"
+(typealias_declaration name: (type_identifier) @name) @definition.type
+"#;
+
 impl Language {
     /// The language a path's extension names, if one has symbols.
     pub fn of(path: &[u8]) -> Option<Language> {
@@ -101,26 +128,25 @@ impl Language {
         }
     }
 
-    /// The tags query, without its doc-comment parts: TypeScript's extends
-    /// JavaScript's.
+    /// The tags query, without its doc-comment parts, and what it leaves out:
+    /// TypeScript's extends JavaScript's.
     fn tags(self) -> String {
-        let source = match self {
-            Language::JavaScript => tree_sitter_javascript::TAGS_QUERY.into(),
-            Language::TypeScript | Language::Tsx => {
-                format!(
-                    "{}\n{}",
-                    tree_sitter_javascript::TAGS_QUERY,
-                    tree_sitter_typescript::TAGS_QUERY
-                )
-            }
-            Language::Python => tree_sitter_python::TAGS_QUERY.into(),
-            Language::Go => tree_sitter_go::TAGS_QUERY.into(),
-            Language::Rust => tree_sitter_rust::TAGS_QUERY.into(),
-            Language::Swift => tree_sitter_swift::TAGS_QUERY.into(),
-            Language::Java => JAVA_TAGS.into(),
-            Language::Kotlin => KOTLIN_TAGS.into(),
+        let parts: &[&str] = match self {
+            Language::JavaScript => &[tree_sitter_javascript::TAGS_QUERY, JS_MORE],
+            Language::TypeScript | Language::Tsx => &[
+                tree_sitter_javascript::TAGS_QUERY,
+                tree_sitter_typescript::TAGS_QUERY,
+                JS_MORE,
+                TS_MORE,
+            ],
+            Language::Python => &[tree_sitter_python::TAGS_QUERY],
+            Language::Go => &[tree_sitter_go::TAGS_QUERY, GO_MORE],
+            Language::Rust => &[tree_sitter_rust::TAGS_QUERY, RUST_MORE],
+            Language::Swift => &[tree_sitter_swift::TAGS_QUERY, SWIFT_MORE],
+            Language::Java => &[JAVA_TAGS],
+            Language::Kotlin => &[KOTLIN_TAGS],
         };
-        without_docs(&source)
+        without_docs(&parts.join("\n"))
     }
 
     /// The compiled query, once a process, with only its definition patterns
@@ -334,10 +360,15 @@ fn container_of(node: Node<'_>, source: &[u8]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("."))
 }
 
-/// A kind another pattern can name more precisely for the same definition
-/// (Swift's and Rust's methods are also functions, Go's structs also types).
-fn generic(kind: &str) -> bool {
-    matches!(kind, "function" | "type")
+/// How precisely a kind names a definition two patterns match: a constant that
+/// holds a function is a function; Swift's and Rust's methods are also
+/// functions, Go's structs also types.
+fn precision(kind: &str) -> u8 {
+    match kind {
+        "constant" | "variable" => 0,
+        "function" | "type" => 1,
+        _ => 2,
+    }
 }
 
 /// A file's definitions in source order: none for a file too large, past the
@@ -425,7 +456,7 @@ fn extract(language: Language, source: &[u8], deadline: Instant) -> Definitions 
         };
         let node = declared(name, outer);
         if let Some(&i) = at.get(&(text.to_owned(), node.start_byte())) {
-            if generic(&found[i].0.kind) && !generic(kind) {
+            if precision(kind) > precision(&found[i].0.kind) {
                 found[i].0.kind = kind.to_owned();
             }
             continue;
@@ -619,6 +650,42 @@ mod tests {
                 .as_deref(),
             Some("C")
         );
+    }
+
+    #[test]
+    fn constants_type_aliases_and_enums_are_definitions_at_the_top() {
+        let kinds = |language, source: &str| -> Vec<String> {
+            names(language, source)
+                .into_iter()
+                .map(|(name, kind, _, _)| format!("{name} {kind}"))
+                .collect()
+        };
+        assert_eq!(
+            kinds(
+                Language::TypeScript,
+                "export type T = number;\nenum E { A }\nexport const c: T = 1, d = 2;\nvar v;\nconst f = () => {\n  const inner = 1;\n};\ndeclare const w: T;\nexport const g = function () {};\n",
+            ),
+            ["T type", "E enum", "c constant", "d constant", "v variable", "f function", "w constant", "g function"]
+        );
+        assert_eq!(
+            kinds(
+                Language::JavaScript,
+                "let a = {};\nexport var b;\nconst { c } = a;\n"
+            ),
+            ["a constant", "b variable"]
+        );
+        assert_eq!(
+            kinds(
+                Language::Go,
+                "package a\nconst C = 1\nvar V int\nconst (\n  D = 2\n)\nvar (\n  W = 2\n)\nfunc F() { const inner = 1 }\n",
+            ),
+            ["C constant", "V variable", "D constant", "W variable", "F function"]
+        );
+        assert_eq!(
+            kinds(Language::Rust, "const C: i32 = 1;\nstatic S: i32 = 1;\nstruct A;\nimpl A {\n    const K: i32 = 1;\n}\n"),
+            ["C constant", "S constant", "A class", "K constant"]
+        );
+        assert_eq!(kinds(Language::Swift, "typealias T = Int\n"), ["T type"]);
     }
 
     #[test]

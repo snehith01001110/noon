@@ -111,4 +111,6 @@ pub const ALL: &[&str] = &[
     crate::shells::CAPABILITY,
     // TL1: `files.locate`, and `files.read` of the `computer` root.
     crate::locate::CAPABILITY,
+    // KB4: `project.symbols.find` and `files.symbols`.
+    crate::codegraph::find::CAPABILITY,
 ];

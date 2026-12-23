@@ -26,6 +26,8 @@ pub(super) fn is_inspection(method: &str) -> bool {
             | "files.search.cancel"
             | "host.folders"
             | "files.highlight"
+            | "files.symbols"
+            | "project.symbols.find"
             | "project.architecture.files"
             | "project.map.files"
             | "project.map.live"
