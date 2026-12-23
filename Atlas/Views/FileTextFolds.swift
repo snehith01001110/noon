@@ -232,6 +232,12 @@ final class TextFolds {
         }
     }
 
+    /// Whether a line, with the breaks at both its ends, has hidden text in it or beside it.
+    func touches(lineOf range: NSRange) -> Bool {
+        guard let view else { return false }
+        let line = (view.string as NSString).lineRange(for: range), low = max(0, line.location - 3)
+        return !folds.hidden(in: NSRange(location: low, length: min(view.buffer.length, NSMaxRange(line) + 1) - low)).isEmpty
+    }
     /// What a key deletes from a cursor to where the text view would go: at a fold's edge
     /// only the line break there, which opens it. Never hidden text unseen.
     func reach(from: Int, to: Int) -> NSRange {

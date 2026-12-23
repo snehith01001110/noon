@@ -347,8 +347,10 @@ final class TextCursors {
         guard let view else { return false }
         let name = NSStringFromSelector(selector)
         // One cursor's own too where lines are folded: the text view would delete some of them
-        // unseen (a word can begin lines away).
-        if several == nil, view.isEditable, !view.hasMarkedText(), let deletion = Self.deletions[name], !view.buffer.folds.isEmpty {
+        // unseen (a word can begin lines away; the rest stay on their line, and macOS keeps
+        // what they delete for ⌃Y).
+        if several == nil, view.isEditable, !view.hasMarkedText(), let deletion = Self.deletions[name], !view.buffer.folds.isEmpty,
+           !Self.kills(deletion.move) || view.folds.touches(lineOf: view.selectedRange()) {
             delete(current, deletion.move, deletion.kind)
             return true
         }
@@ -402,8 +404,18 @@ final class TextCursors {
             for index in sorted.indices where sorted[index].isCaret { to[index] = EditorCursor(at: max(to[index].head, view.backspace(from: sorted[index].head))) }
         }
         let pieces = zip(sorted, to).map { cursor, place in cursor.isCaret ? view?.folds.reach(from: cursor.head, to: place.head) ?? cursor.range : cursor.range }
+        if Self.kills(move), let view, pieces.contains(where: { $0.length > 0 }) {
+            Self.keepForYank(pieces.map { (view.string as NSString).substring(with: $0) }.joined(separator: view.buffer.lineEnding))
+        }
         make(CursorEdit(cursors, pieces: pieces, texts: pieces.map { _ in "" }), kind, from: cursors)
     }
+    /// ⌃K, ⌘⌫ and the like: ⌃Y inserts what they deleted.
+    private static func kills(_ move: String) -> Bool { move.hasSuffix("OfLine:") || move.hasSuffix("OfParagraph:") }
+    /// macOS keeps one text for ⌃Y in the whole app, and only its own commands set it.
+    private static func keepForYank(_ text: String) {
+        killing.string = text; killing.selectAll(nil); killing.deleteToEndOfParagraph(nil)
+    }
+    private static let killing = NSTextView(frame: .zero)
     /// Where the text view's own command goes from each of these: a cursor moves as it
     /// would alone, through words, wrapped rows and letters of several characters.
     private func stepped(_ cursors: [EditorCursor], _ name: String, deleting: Bool = false) -> [EditorCursor] {

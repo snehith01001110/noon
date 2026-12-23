@@ -161,6 +161,22 @@ private let code = "struct A {\n    func one() {\n        if x {\n            y(
         let made = try after(block, folded: [2], body)
         try check(made == expected, "\(what) made \(made.debugDescription), not \(expected.debugDescription)")
     }
+    // ⌃Y brings back what ⌃K deleted, beside a fold, on it, and at several cursors.
+    let kill = "deleteToEndOfParagraph:"
+    for (what, expected, body) in [
+        ("⌃K, ⌃Y in another line", "a\nb {⋯\n}\nee¦\n", { $0.view.setSelectedRange(NSRange(location: 16, length: 0)); $0.run(kill); $0.run("yank:"); $0.run("yank:") }),
+        ("⌃K twice, ⌃Y", "a\nb {⋯\n}\ne\ne\n¦", { $0.view.setSelectedRange(NSRange(location: 16, length: 0)); $0.run(kill); $0.run(kill); $0.run("yank:"); $0.run("yank:") }),
+        ("⌃K on it, ⌃Y above", "a {¦\nb⋯\n}\ne\n", { $0.view.setSelectedRange(NSRange(location: 3, length: 0)); $0.run(kill); $0.view.setSelectedRange(NSRange(location: 1, length: 0)); $0.run("yank:") }),
+        ("⌘Delete after it, ⌃Y", "a\nb {⋯\n}¦\ne\n", { $0.view.setSelectedRange(NSRange(location: 15, length: 0)); $0.run("deleteToBeginningOfLine:"); $0.run("yank:") }),
+    ] as [(String, String, (Editing) throws -> Void)] {
+        let made = try after(block, folded: [2], body)
+        try check(made == expected, "\(what) made \(made.debugDescription), not \(expected.debugDescription)")
+    }
+    let both = try after("one 1\ntwo 2\n", folded: []) {
+        $0.view.setSelectedRange(NSRange(location: 3, length: 0)); _ = $0.press("⌥⌘↓"); $0.run(kill)
+        $0.run("cancelOperation:"); $0.view.setSelectedRange(NSRange(location: 0, length: 0)); $0.run("yank:")
+    }
+    try check(both == " 1\n 2¦one\ntwo\n", "⌃K at two cursors, ⌃Y made \(both.debugDescription)")
     // The same edits in a file with Windows line ends, which stay whole.
     let windows = block.replacingOccurrences(of: "\n", with: "\r\n"), end = 6, past = 18
     for (what, expected, body) in [
