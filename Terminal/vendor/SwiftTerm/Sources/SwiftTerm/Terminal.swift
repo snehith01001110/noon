@@ -1362,6 +1362,13 @@ open class Terminal {
     func handlePrint (_ data: ArraySlice<UInt8>)
     {
         let buffer = self.buffer
+        // Atlas: a link opens and closes between runs of text, never inside one. Without one,
+        // each character goes straight to the buffer, as before 1.21: going through the
+        // terminal again for each took a quarter of a busy page's time.
+        let linkIsOpen = activeHyperlink != nil
+        func insert(_ charData: CharData) {
+            if linkIsOpen { insertCharacter(charData) } else { buffer.insertCharacter(charData, resolvePayload: { nil }) }
+        }
 
         // Fast path: all-ASCII, no charset remapping, no pending partial UTF-8
         if charset == nil && readingBuffer.putbackBuffer.isEmpty {
@@ -1411,7 +1418,7 @@ open class Terminal {
                         // Every single mapping in the charset only takes one slot
                         chWidth = 1
                         let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
-                        insertCharacter(charData)
+                        insert(charData)
                         continue
                     }
                 }
@@ -1420,7 +1427,7 @@ open class Terminal {
                 chWidth = UnicodeUtil.columnWidth(rune: rune)
                 if chWidth > 0 {
                     let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
-                    insertCharacter(charData)
+                    insert(charData)
                 }
                 continue
             } else if readingBuffer.bytesLeft() >= (n-1) {
@@ -1449,7 +1456,7 @@ open class Terminal {
                     chWidth = UnicodeUtil.columnWidth(rune: rune)
                     if chWidth > 0 {
                         let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
-                        insertCharacter(charData)
+                        insert(charData)
                     }
                     continue
                 }
@@ -1605,7 +1612,7 @@ open class Terminal {
             //    emitChar (ch)
             //}
             let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
-            insertCharacter(charData)
+            insert(charData)
         }
         updateRange(borrowing: buffer, buffer.y)
         readingBuffer.done ()

@@ -46,9 +46,9 @@ struct TerminalOutputFuzzTests {
         // The parser is out of whatever sequence came last, and text shows again.
         view.feed(text: "\u{18}\u{1b}\\")
         view.getTerminal().resize(cols: 80, rows: 24)
-        view.feed(text: "\u{1b}cstill here")
-        // A reset in the full-screen view keeps the cursor's row, so on any row.
-        #expect(rows(view).contains { $0.hasPrefix("still here") }, "round \(round)")
+        // A reset in the full-screen view leaves the cursor where it was, hence CSI H.
+        view.feed(text: "\u{1b}c\u{1b}[Hstill here")
+        #expect(rows(view)[0].hasPrefix("still here"), "round \(round)")
     }
 }
 

@@ -83,6 +83,12 @@ labels the key "Hide Keyboard". Unset, the bar is upstream's. Noon for iPhone
 sets it; its other changes to the iOS view are in its own subclass
 (`noon-phone/NoonPhone/PhoneTerminalView.swift`).
 
+**Printing without a link:** upstream 1.21 looks for an open hyperlink at each
+character, through a closure that holds the terminal. `handlePrint` asks once for
+each run of text instead: 64 KiB of agent output took 2.25 ms instead of 1.6
+(`scripts/measure_terminal_path.sh`, whose bar is 2). `anOpenLinkCoversItsOwnText`
+covers links themselves.
+
 **No run-time exclusivity checks (SP1):** Atlas's `Package.swift` builds the
 library with `-enforce-exclusivity=unchecked` in every configuration (a build
 setting, not a source change). The checks were about a quarter of parsing a

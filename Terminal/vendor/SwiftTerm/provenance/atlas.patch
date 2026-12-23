@@ -491,10 +491,60 @@ index 0000000..25ba852
 +    public static let version = "v1.21.0"
 +}
 diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
-index a730b95..a325e5a 100644
+index a730b95..04c9596 100644
 --- a/Sources/SwiftTerm/Terminal.swift
 +++ b/Sources/SwiftTerm/Terminal.swift
-@@ -7209,6 +7209,8 @@ open class Terminal {
+@@ -1362,6 +1362,13 @@ open class Terminal {
+     func handlePrint (_ data: ArraySlice<UInt8>)
+     {
+         let buffer = self.buffer
++        // Atlas: a link opens and closes between runs of text, never inside one. Without one,
++        // each character goes straight to the buffer, as before 1.21: going through the
++        // terminal again for each took a quarter of a busy page's time.
++        let linkIsOpen = activeHyperlink != nil
++        func insert(_ charData: CharData) {
++            if linkIsOpen { insertCharacter(charData) } else { buffer.insertCharacter(charData, resolvePayload: { nil }) }
++        }
+ 
+         // Fast path: all-ASCII, no charset remapping, no pending partial UTF-8
+         if charset == nil && readingBuffer.putbackBuffer.isEmpty {
+@@ -1411,7 +1418,7 @@ open class Terminal {
+                         // Every single mapping in the charset only takes one slot
+                         chWidth = 1
+                         let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
+-                        insertCharacter(charData)
++                        insert(charData)
+                         continue
+                     }
+                 }
+@@ -1420,7 +1427,7 @@ open class Terminal {
+                 chWidth = UnicodeUtil.columnWidth(rune: rune)
+                 if chWidth > 0 {
+                     let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
+-                    insertCharacter(charData)
++                    insert(charData)
+                 }
+                 continue
+             } else if readingBuffer.bytesLeft() >= (n-1) {
+@@ -1449,7 +1456,7 @@ open class Terminal {
+                     chWidth = UnicodeUtil.columnWidth(rune: rune)
+                     if chWidth > 0 {
+                         let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
+-                        insertCharacter(charData)
++                        insert(charData)
+                     }
+                     continue
+                 }
+@@ -1605,7 +1612,7 @@ open class Terminal {
+             //    emitChar (ch)
+             //}
+             let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
+-            insertCharacter(charData)
++            insert(charData)
+         }
+         updateRange(borrowing: buffer, buffer.y)
+         readingBuffer.done ()
+@@ -7209,6 +7216,8 @@ open class Terminal {
          let range: Range<Int>
          let isExplicit: Bool
          let rowRanges: [RowRange]
@@ -503,7 +553,7 @@ index a730b95..a325e5a 100644
      }
  
      func bufferFromKind (kind: BufferKind) -> Buffer
-@@ -7383,6 +7385,7 @@ open class Terminal {
+@@ -7383,6 +7392,7 @@ open class Terminal {
              }
  
              var containsTarget = false
@@ -511,7 +561,7 @@ index a730b95..a325e5a 100644
              var rowStart: Int?
              var rowEnd: Int?
              var rowBounds: [Int: (start: Int, end: Int)] = [:]
-@@ -7403,6 +7406,7 @@ open class Terminal {
+@@ -7403,6 +7413,7 @@ open class Terminal {
                      rowEnd = max(rowEnd ?? cellEnd, cellEnd)
                      if lineMap.targetCol >= cell.col && lineMap.targetCol < cellEnd {
                          containsTarget = true
@@ -519,7 +569,7 @@ index a730b95..a325e5a 100644
                      }
                  }
              }
-@@ -7429,7 +7433,8 @@ open class Terminal {
+@@ -7429,7 +7440,8 @@ open class Terminal {
                  row: lineMap.targetRow,
                  range: rowStart..<rowEnd,
                  isExplicit: false,
@@ -529,7 +579,7 @@ index a730b95..a325e5a 100644
              )
          }
          return nil
-@@ -7497,10 +7502,24 @@ open class Terminal {
+@@ -7497,10 +7509,24 @@ open class Terminal {
          let noTrailingPunctuation = #"(?<![,.])"#
          let noTrailingColon = #"(?<!:)"#
          let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
@@ -558,7 +608,7 @@ index a730b95..a325e5a 100644
  
          // The body used to be `(?:IPV6|CHARS+SUFFIX?)+`: a `+` nested directly inside a `+`, so a
          // run of N body characters could be split across iterations in exponentially many ways.
-@@ -7524,18 +7543,19 @@ open class Terminal {
+@@ -7524,18 +7550,19 @@ open class Terminal {
              schemeURLToken + "+" +
              noTrailingPunctuation
  
@@ -581,7 +631,7 @@ index a730b95..a325e5a 100644
              anyPathSpaceSegments +
              noTrailingColon +
              trailingSpacesAtEOL +
-@@ -7545,9 +7565,13 @@ open class Terminal {
+@@ -7545,9 +7572,13 @@ open class Terminal {
          // We enforce the same intent by skipping any match preceded by '$'.
          let bareRelativePathPrefix = #"(?<!\w)[\w][\w\-.]*\/"#
          let bareRelativePathBranch =
