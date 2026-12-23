@@ -110,14 +110,15 @@ def as_archived_schema(directory):
 TERMINAL_VARIABLES = ('TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID')
 
 class Client:
-    def __init__(self, directory, env=None, terminal=None):
-        """`terminal`: Terminal's variables, for a test that needs a runtime with them."""
+    def __init__(self, directory, env=None, terminal=None, group=False):
+        """`terminal`: Terminal's variables, for a test that needs a runtime with them.
+        `group`: a process group of its own, for a test that signals all of it."""
         env = {k: v for k, v in (os.environ if env is None else env).items() if k not in TERMINAL_VARIABLES}
         env.update(terminal or {})
         # Finished workspaces are looked at from a minute after the start (WL3): not in the
         # middle of another suite's long test. test_auto_free.py sets its own.
         env.setdefault('ATLAS_TEST_AUTO_FREE_START_MS', '3600000')
-        self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=group)
         self.messages = queue.Queue()
         def receive():
             for line in self.process.stdout:
@@ -1566,6 +1567,79 @@ for line in sys.stdin:
         self.wait_state(identity,{'stopped','exited'})
         self.assertEqual(self.client.call('session.resume',{'id':identity})['resumes'],2)
         self.wait_state(identity,{'running'})
+    def resumable_claude(self):
+        """A running Claude Code stand-in that says how it was started: its task."""
+        fake = self.root/'fake-claude-lost'
+        fake.write_text('''#!/usr/bin/env python3
+import json, pathlib, subprocess, sys
+plugin = pathlib.Path(sys.argv[sys.argv.index('--plugin-dir')+1])
+resumed = '--resume' in sys.argv
+identity = sys.argv[sys.argv.index('--resume' if resumed else '--session-id')+1]
+hooks = json.loads((plugin/'hooks/hooks.json').read_text())['hooks']
+command = hooks['SessionStart'][0]['hooks'][0]['command']
+subprocess.run(command,shell=True,input=json.dumps({'hook_event_name':'SessionStart','session_id':identity,'source':'resume' if resumed else 'startup'}).encode(),check=True)
+print(('RESUMED:' if resumed else 'STARTED:')+identity, flush=True)
+for line in sys.stdin: pass
+''')
+        fake.chmod(0o700)
+        session = self.client.call('session.start', dict(id=str(uuid.uuid4()),project_id=self.project,title='resume me',provider='Claude Code',program=str(fake),args=[],integration='claude_hooks'))
+        self.wait_state(session['id'],{'running'})
+        self.wait_output(session['id'],b'STARTED:')
+        (Path(session['workspace'])/'work.txt').write_text('kept\n')
+        return session
+    def supervisors(self):
+        rows = subprocess.check_output(['/bin/ps','-axo','pid=,ppid=,command='], text=True, errors='replace').splitlines()
+        return [int(pid) for pid, parent, command in (row.split(None, 2) for row in rows)
+                if int(parent)==self.client.process.pid and command.endswith(' supervise')]
+    def assert_resumes(self, session):
+        identity = session['id']
+        resumed = self.client.call('session.resume',{'id':identity})
+        self.assertEqual((resumed['state'],resumed['resumes'],resumed['error']),('running',1,None))
+        self.wait_output(identity,b'RESUMED:'+identity.encode())
+        self.assertEqual((Path(session['workspace'])/'work.txt').read_text(),'kept\n')
+    def test_tasks_whose_terminals_end_with_noon_can_be_resumed(self):
+        """December 23: every process of Noon's group got SIGTERM. The runtime shut down in
+        order, but the supervisors were gone before they could say how their agents ended,
+        and each task was left as a failed launch that Resume refuses."""
+        self.client.close();self.client=Client(self.directory,group=True)
+        sessions = [self.resumable_claude() for _ in range(3)]
+        self.assertEqual(len(self.supervisors()),3)
+        os.killpg(self.client.process.pid,signal.SIGTERM);self.client.process.wait(timeout=12)
+        self.client.close();self.client=Client(self.directory)
+        for session in sessions:
+            ended = self.state(session['id'])
+            self.assertEqual((ended['state'],ended['agent_state']),('interrupted',None),ended)
+            self.assertTrue(ended['attention'])
+            self.assertRegex(ended['error'],'^Noon ')
+            self.assert_resumes(session)
+    def test_a_task_whose_supervisor_dies_can_be_resumed(self):
+        session = self.resumable_claude()
+        [supervisor] = self.supervisors()
+        os.kill(supervisor,signal.SIGKILL)
+        ended = self.wait_state(session['id'],{'interrupted','failed'})
+        self.assertEqual((ended['state'],ended['agent_state']),('interrupted',None),ended)
+        self.assertTrue(ended['attention'])
+        self.assert_resumes(session)
+    def test_a_task_an_earlier_version_left_failed_after_it_ran_can_be_resumed(self):
+        """What 0.6.0 and older left (`failed`) comes back at the next start; a launch that
+        really failed, whose agent never ran, stays failed."""
+        session = self.resumable_claude()
+        never,_ = self.launch('exit 0')
+        self.wait_state(never['id'],{'exited'})
+        self.client.close()
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db, db:
+            for identity, ran in ((session['id'],True),(never['id'],False)):
+                record = json.loads(db.execute('SELECT data FROM sessions WHERE id=?',(identity,)).fetchone()[0])
+                record.update(state='failed',exit_code=None,agent_state='review',attention=False,ended_at=1234,
+                              error='Terminal disconnected during shutdown; workspace retained.')
+                db.execute('UPDATE sessions SET data=? WHERE id=?',(json.dumps(record),identity))
+                if not ran: db.execute("DELETE FROM events WHERE session_id=? AND state='running'",(identity,))
+        self.client=Client(self.directory)
+        ended = self.state(session['id'])
+        self.assertEqual((ended['state'],ended['agent_state'],ended['ended_at'],ended['attention']),('interrupted',None,1234,False),ended)
+        kept = self.state(never['id'])
+        self.assertEqual((kept['state'],kept['error']),('failed','Terminal disconnected during shutdown; workspace retained.'))
+        self.assert_resumes(session)
     def test_claude_task_follows_its_agent_through_clear_and_resumes_there(self):
         # N11: `/clear` gives Claude Code a new session id in the same terminal.
         fake = self.root/'fake-claude-clear'
