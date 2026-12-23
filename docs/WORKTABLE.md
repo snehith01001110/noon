@@ -38,6 +38,12 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **A cleanup can't stop partway (NL0–NL2;** `e68ac6b4`…`3c481b4a`): one commit anywhere in
+  the repository used to leave a workspace half deleted for good (reproduced). A workspace
+  is now renamed away, looked at once more, then deleted, and an interruption finishes by
+  itself, also what 0.6.0 left (on the user's Mac `623d6ed0` and `e7599d1d`, at the first
+  Play). "Finish Interrupted Cleanup" is gone, and 4,000 lines with it. The review found
+  six ways to lose or strand work, all repaired. Not yet seen.
 - **⌘-click a file an agent names, and it opens in Noon (TL1–TL3;** `67bdb74c`…`463f002d`),
   at the user's request: in a tab, at its line, from a task's terminal or your own, also
   on an SSH host. The computer that holds the file says which one the text names
@@ -88,9 +94,7 @@ below pass. No readiness percentage or date.
   `708b7897`) is under it.
 - **A finished task leaves nothing behind (WL1–WL6;** `46fb7c6f`…`9bc97c0a`):
   no worktree limit; merged work goes once its agent has ended; Remove deletes a
-  task whole (PROTOCOL.md, "Removing a task"). One test,
-  `test_significant_source_path_whitespace…`, never passed on this Mac, as on
-  `main` before it.
+  task whole (PROTOCOL.md, "Removing a task").
 - **Both apps release from one GitHub page** (`a83da333`…, `0c633d3c`…):
   `scripts/release/pipeline.py` and `iphone.py` (RELEASE_PACKAGING.md). No real
   release has gone through either yet.
@@ -137,7 +141,12 @@ first launch is the user's. Earlier releases, each with its evidence in
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check.
 
-0. **The next releases, once the user has judged the live card and says go**
+- **First: the cleanup sprint** ([NOTHING_LEFT_SPRINT.md](NOTHING_LEFT_SPRINT.md);
+  [Opus 5.6, Opus 5.5 or Fable 5.2, high+]), NL3 next, in order. 0.7.0 waits for NL3–NL9
+  (the user's answer, December 22); NL10–NL13 follow it. `scripts/leftover_audit.py`
+  (read-only) lists what tasks left behind.
+
+0. **The next releases, after NL9, once the user has judged the live card and says go**
    (their answers, December 22): the Mac app 0.7.0 (build 12) first, then the
    iPhone app 0.1.0 (build 2) on TestFlight, internal testers only.
    1. Publish the privacy text (`build/NextRelease/privacy-page-draft.md` of the
@@ -147,14 +156,6 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
    2. Version, build and release notes on `main`; notes claim only what the user
       saw work. A draft through PH25 is in
       `build/NextRelease/release-notes-draft.md` of the main checkout.
-
-   **Decide before the Mac release: an automatic cleanup can stop partway**
-   (seen December 22 under Play, with agents landing). `623d6ed0`'s workspace
-   lost 1,134 of its 1,460 tracked files and `e7599d1d`'s none; both journals say
-   "Original Git reference/index/configuration evidence changed; retained", and
-   an interrupted freeing is left out of later looks. `623d6ed0`'s commits are on
-   `main`. The cause is inferred, not reproduced: Git's files changing while the
-   folder was deleted. Both workspaces are left as found.
    3. `pipeline.py start --rc 27 --version 0.7.0 --build 12`, the user's Approve;
       then `iphone.py start`, the user's Approve.
 
@@ -243,7 +244,8 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** the live card works on your iPhone; say go (Next, 0).
+- **The next release:** the live card works on your iPhone; say go once the cleanup
+  sprint's NL9 is in (Next, 0).
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.
@@ -326,6 +328,7 @@ ticket.
 
 On `main` since 0.6.0:
 
+- **Half-deleted workspaces (NL2):** "What an earlier version left half deleted".
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
@@ -456,9 +459,9 @@ Published, never checked by hand:
   text in an editor outside Noon that doesn't hold the file open isn't seen; a
   freed task can't be resumed; a host does this only once its helper updates.
 - **Workspace Cleanup:** no standing "N GB can be freed" notice; a workspace folder
-  deleted outside Atlas blocks Remove All Atlas Data until its task is removed;
-  after an interrupted cleanup, deleted ignored files don't come back, and a
-  folder that lost its `.git` link but holds other files must be emptied by hand.
+  deleted outside Atlas blocks Remove All Atlas Data until its task is removed; a
+  folder that lost its `.git` link but holds other files stays until Remove; one that
+  holds a repository in a tracked folder says only that Noon couldn't read it (NL4).
 - **Git filters (LFS):** files are read with filters off: other filters' files,
   and LFS files not yet checked, can show as changed; a merge of filtered files
   can't be checked or made (LF3); relocated `lfs.storage` keeps a workspace; past

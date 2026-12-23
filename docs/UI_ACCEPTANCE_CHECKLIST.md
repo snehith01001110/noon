@@ -659,6 +659,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   as they're merged, 1, 3 or 7 days, and Never. Quit Noon with a merged task's agent
   running and reopen: it can still be resumed. A workspace with an unsaved file in
   Noon, uncommitted or unmerged work, or a running agent stays.
+- [ ] **What an earlier version left half deleted (NL2, pending):** press Play with a
+  workspace 0.6.0 left half deleted (Workspace Cleanup said the cleanup was
+  interrupted): within a few minutes it is gone by itself, also with freeing set to
+  Never, and is listed under "Freed automatically". One that holds your work stays,
+  with the reason; Delete Task… takes it. No button says "Finish Interrupted Cleanup".
 - [ ] **Pull requests (PL12, pending):** on a repository with a GitHub (or GitLab)
   remote: Push Branch… shows the command, commit and `noon/<slug>-<id>` name;
   Push; Open Pull Request opens the compare page in the browser with the branch;
