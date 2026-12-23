@@ -54,4 +54,5 @@ test_auto_free.py
 test_finished_tasks.py
 test_workspace_loss.py
 test_leftovers.py
+test_nothing_left.py
 test_outside_merge.py

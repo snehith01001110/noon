@@ -85,6 +85,7 @@ class Audit:
         self.home, self.temporary = home and Path(home), [Path(t) for t in temporary]
         self.found = []
         self.tasks, self.cleanups, self.keys, self.removing, self.others = {}, {}, [], set(), set()
+        self.emptied, self.interrupted = set(), set()
         repositories = {os.path.realpath(p) for p in projects}
         if (self.data / 'atlas.sqlite3').exists():
             with database(self.data) as db:
@@ -98,6 +99,10 @@ class Audit:
                     self.keys.append(key)
                     if kind == 'workspace_cleanup':
                         self.cleanups[identity] = json.loads(value)['phase']
+                    elif kind == 'workspace_freed':
+                        self.emptied.add(identity)
+                    elif kind == 'workspace_interrupted':
+                        self.interrupted.add(identity)
                     elif kind == 'workspace_discard':
                         self.removing.add(identity)
         self.repositories = sorted(map(Path, repositories))
@@ -106,7 +111,8 @@ class Audit:
         self.found.append({'kind': kind, 'where': str(where), 'why': why})
 
     def freed(self, identity):
-        return self.cleanups.get(identity, {}).get('phase') == 'Completed'
+        # The second is how 0.6.0 and earlier noted it.
+        return identity in self.emptied or self.cleanups.get(identity, {}).get('phase') == 'Completed'
 
     def gone(self, identity):
         """Why nothing of this task should be left, or None while it may be."""
@@ -139,6 +145,10 @@ class Audit:
         for identity, phase in sorted(self.cleanups.items()):
             if phase.get('phase') != 'Completed':
                 self.add('unfinished cleanup', identity, phase.get('reason') or phase.get('phase'))
+        for item in entries(self.data / 'saving'):
+            self.add('unfinished save', item, 'the note of a save under way')
+        for identity in sorted(self.interrupted):
+            self.add('unfinished cleanup', identity, 'an earlier version stopped partway')
         for identity in sorted(self.removing):
             self.add('unfinished removal', identity, 'the user confirmed it')
         for identity, task in sorted(self.tasks.items()):
