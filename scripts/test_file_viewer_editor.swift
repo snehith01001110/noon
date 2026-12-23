@@ -140,10 +140,97 @@ import SwiftUI
     try check(looks.caretLine == 9 && editor.model.status.info?.position == "Ln 9, Col 5", "after typing: line \(String(describing: looks.caretLine)), \(editor.model.status.info?.position ?? "nothing")")
     print("PASS text is centred in its line with the gutter's number on its baseline, a tab is four columns; the caret's line, its block's guide and brackets outside strings are marked; the status bar follows the caret")
 
+    // What the marks cost: a caret move and a screen's draw, in a 2 MiB file and a 200 KB line.
+    for (name, big) in [("2 MiB", String(repeating: "func f() {\n    if (a[0]) { b(1) }\n\n    c()\n}\n", count: 44_000)),
+                        ("a 200 KB line", "{" + String(repeating: "a(b[1]);", count: 25_000) + "}\nlet x = 1\n")] {
+        let large = EditorHarness(highlightedRead(big, spans: []))
+        defer { large.close() }
+        let view = large.scroll.textView, marks = view.decorations, clock = ContinuousClock()
+        view.setSelectedRange(NSRange(location: 1, length: 0))
+        let rep = try view.bitmapImageRepForCachingDisplay(in: view.visibleRect).unwrap("no bitmap")
+        view.cacheDisplay(in: view.visibleRect, to: rep)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        let draw = clock.measure { for _ in 0..<20 { marks.draw(in: view.visibleRect) } } / 20
+        NSGraphicsContext.restoreGraphicsState()
+        let move = clock.measure { for _ in 0..<20 { marks.caretMoved() } } / 20
+        print("COST \(name): marks drawn in \(draw), a caret move \(move)")
+        try check(draw < .milliseconds(6) && move < .milliseconds(6), "the marks in \(name) cost \(draw) a draw and \(move) a caret move")
+    }
+
     // The path over the file: a step's folder is the Explorer's; a shortened path has none.
     let steps = EditorBreadcrumbs.steps(path: "src/api/a.ts", fileID: id("src/api/a.ts"))
     try check(steps.map(\.name) == ["src", "api", "a.ts"] && steps.map(\.folderID) == FilesNavigation.parentDirIDs(of: id("src/api/a.ts")).map { $0 } + [nil],
               "steps \(steps)")
     try check(EditorBreadcrumbs.steps(path: "~/a.ts", fileID: id("home/me/a.ts")).allSatisfy { $0.folderID == nil }, "a shortened path's step opens another folder")
     print("PASS each folder in the path over a file is the one the Explorer knows; a shortened path's aren't links")
+}
+
+/// A tab opened again shows the place it was left at, whatever size it opens in and in
+/// whichever order the text, the size and the drawing come.
+@MainActor func reopenedPlace() throws {
+    let text = (1...122).map { "line \($0)" }.joined(separator: "\n") + "\n"
+    for (width, height) in [(1100.0, 740.0), (520, 480), (900, 1200)] {
+        let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("p.swift")))
+        model.setWritesAvailable(true)
+        model.load(highlightedRead(text, path: "p.swift", spans: []))
+        let scroll = FileTextScrollView()
+        scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: CGPoint(x: 0, y: 620),
+                      selection: NSRange(location: 400, length: 0), onScroll: { _ in }, onSelection: { _ in })
+        let host = window(scroll, width: width, height: height)
+        defer { scroll.detach(); host.close() }
+        settle(scroll)
+        let view = scroll.textView, clip = scroll.contentView.bounds
+        let lines = view.lines(in: view.visibleRect)
+        let furthest = max(0, view.frame.height - clip.height)
+        try check(abs(clip.minY - min(620, furthest)) < 2, "\(width)x\(height) opened at \(clip.minY), not 620 (the text is \(view.frame.height) high)")
+        try check((lines?.count ?? 0) > 10, "\(width)x\(height) shows no text")
+    }
+    print("PASS a tab opened again is where it was left, in any size")
+}
+
+/// The gutter numbers each line once, with wrapping on and off.
+@MainActor func gutter() throws {
+    let scroll = FileTextScrollView()
+    let host = window(scroll)
+    defer { host.close() }
+    let ten = (1...10).map { "line \($0)" }.joined(separator: "\n") + "\n"
+    scroll.configure(text: ten, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    var labels = scroll.ruler.labels(in: scroll.ruler.bounds)
+    try check(labels.map(\.number) == Array(1...11), "gutter drew \(labels.map(\.number)) for 10 lines and the empty one after them (ED3)")
+    try check(scroll.textView.lineStarts.count == 10, "a trailing newline made an extra line")
+    // Numbers sit at their lines, in order down the gutter.
+    let ys = labels.map(\.rect.midY)
+    try check(ys == ys.sorted() || ys == ys.sorted(by: >), "gutter numbers out of order")
+    try check(scroll.ruler.ruleThickness >= 20, "gutter too narrow: \(scroll.ruler.ruleThickness)")
+
+    let long = String(repeating: "wrap me ", count: 60)
+    let five = ["one", long, "three", "", "five"].joined(separator: "\n")
+    scroll.configure(text: five, fontSize: 12, wraps: true, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    let wrappedFragments = lineFragments(scroll.textView)
+    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
+    try check(wrappedFragments > 5, "the long line didn't wrap (\(wrappedFragments) fragments)")
+    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "wrapped gutter drew \(labels.map(\.number))")
+    try check(scroll.textView.frame.width <= scroll.textWidth + 1, "wrapped text is wider than the view")
+    let rebuilds = scroll.rebuildCount
+    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
+    try check(lineFragments(scroll.textView) == 5, "unwrapped text still wraps")
+    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "unwrapped gutter drew \(labels.map(\.number))")
+    try check(scroll.textView.frame.width > scroll.textWidth, "unwrapped long line doesn't scroll sideways")
+    try check(scroll.rebuildCount == rebuilds, "toggling wrap rebuilt the text")
+    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    try check(scroll.rebuildCount == rebuilds, "an unchanged update rebuilt the text")
+    scroll.configure(text: five, fontSize: 14, wraps: false, position: .zero, onScroll: { _ in })
+    try check(scroll.rebuildCount == rebuilds + 1, "a new font size didn't rebuild the text")
+    // Line breaks the layout manager uses: CRLF is one, a lone CR is one.
+    try check(FileTextView.lineStarts("a\r\nb\rc\nd") == [0, 3, 5, 7], "line starts: \(FileTextView.lineStarts("a\r\nb\rc\nd"))")
+    try check(FileTextView.lineStarts("") == [0] && FileTextView.lineStarts("x\n") == [0], "empty or newline-ended text")
+    scroll.configure(text: "", fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1], "an empty file shows line 1")
+    print("PASS the gutter numbers each line once, wrapped or not, and text is rebuilt only for new content or font")
 }

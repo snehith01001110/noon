@@ -717,8 +717,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Tab. The tabs aren't reopened after quitting (files are).
 
 - [ ] **File viewer (FV2):** open a file from the Explorer or View File.
-  - A text file shows line numbers that stay on their lines with Wrap on and
-    off (Wrap is remembered after a relaunch); text selects and copies; ⌘F
+  - A text file shows line numbers that stay on their lines with Wrap Long
+    Lines on and off (it is remembered after a relaunch); text selects and copies; ⌘F
     with the file focused opens the find bar above it, and ⌘F elsewhere still
     opens Find in Workspace…; the text size follows ⌘= / ⌘−.
   - While an agent edits the open file, it updates within about 3 seconds
@@ -729,6 +729,20 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - No menu or button anywhere offers another editor (ED2). Reveal in Finder,
     Copy Path, Reveal in Explorer and, for a changed file, Show Changes (opens
     its diff) work.
+- [ ] **The editor's look (ED3, pending):** open a source file you know from VS Code.
+  - Over it is its path, folder › folder › file: a folder shows itself in the Explorer.
+    At the right: Show Changes for a changed file, Save while there is unsaved text, and
+    ⋯ with Copy Path, Copy Relative Path, Reveal in Finder, Reveal in Explorer and Wrap
+    Long Lines. A narrow window keeps the last folders and the name.
+  - The code goes edge to edge with roomier lines; the numbers sit on the editor's own
+    background, the caret's line is marked and its number is brighter.
+  - Indent guides run through blank lines, the caret's block brighter; a bracket at the
+    caret and its partner are boxed, not one inside a string or comment.
+  - The active tab joins the editor under an amber line; a tab's menu has Copy Path,
+    Reveal in Finder and Reveal in Explorer.
+  - The status bar shows line and column, how much is selected, indentation, encoding,
+    line endings and the language, and follows the caret without lag.
+  - Notices (changed on disk, read-only, a failed save) are thin bars over the code.
 - [ ] **Previews (ED2, pending):** open a PDF, a video, a font and a picture over
   4 MiB from the Explorer: each shows in its tab as Finder's Space bar shows it,
   with its size, Reveal in Finder and Copy Path under it. A PDF scrolls; a

@@ -422,16 +422,16 @@ without hooks can report process exits, but not response completion or input.
   projects, one section per project), then the workspace of each running
   task and of the selected task, named after its agent in its color. Click
   a section's name to open or close it; Noon shows up to six open sections
-  at once. Click a folder to open it, a file to open it in a tab, with line
-  numbers, ⌘F to find, and Wrap; you can edit it there (see Editing files). Pictures show as pictures. Files
+  at once. Click a folder to open it, a file to open it in a tab, with ⌘F to
+  find; you can edit it there (see Editing files). Pictures show as pictures. Files
   an agent changed carry their `git status` letters, and the lists update
   by themselves while agents work. The filter at the top finds loaded files
   by name; each section's ⋯ menu has Show Ignored Files, Refresh and
   Collapse All. The arrow keys move through the list; Return opens the
   file. Folders you open come back when you open Noon again.
 - **Reveal in Explorer** shows a file in the Explorer, its folders opened:
-  right-click a changed file in Changes or a tab, use the button beside a
-  file's path above the file, the icon beside a file in an agent's hover
+  right-click a changed file in Changes or a tab, use the ⋯ menu at the
+  end of a file's path, click a folder in that path, the icon beside a file in an agent's hover
   card, or Reveal beside a map system's source. ⌘3 shows the selected
   task's workspace.
 - **From the map to a file:** select a system on the map (or in the
@@ -494,6 +494,12 @@ without hooks can report process exits, but not response completion or input.
   unsaved changes. **⌘S** (File → Save, or Save above the file) saves the
   file; **⌥⌘S** (Save All) saves every file with unsaved changes. Noon never
   saves by itself.
+- **Around the text:** over it, the file's path (click a folder to see it in
+  the Explorer) and its actions, with **⋯** for Copy Path, Copy Relative
+  Path, Reveal in Finder and Wrap Long Lines. The line you are on is marked,
+  indent guides show the blocks, and the bracket at the caret is boxed with
+  its partner. The status bar at the window's foot has the line and column,
+  what is selected, the indentation, encoding, line endings and language.
 - **What saving does:** Noon writes exactly your text as UTF-8 and replaces
   the file in one step, so it is never half written. A byte order mark the
   file had is kept, and so are its line endings (a file with Windows CRLF

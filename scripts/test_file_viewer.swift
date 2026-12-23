@@ -43,57 +43,11 @@ func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     scroll.layout()
 }
 
-@MainActor private func lineFragments(_ text: FileTextView) -> Int {
+@MainActor func lineFragments(_ text: FileTextView) -> Int {
     guard let manager = text.layoutManager else { return 0 }
     var count = 0
     manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { _, _, _, _, _ in count += 1 }
     return count
-}
-
-/// The gutter numbers each line once, with wrapping on and off.
-@MainActor private func gutter() throws {
-    let scroll = FileTextScrollView()
-    let host = window(scroll)
-    defer { host.close() }
-    let ten = (1...10).map { "line \($0)" }.joined(separator: "\n") + "\n"
-    scroll.configure(text: ten, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    var labels = scroll.ruler.labels(in: scroll.ruler.bounds)
-    try check(labels.map(\.number) == Array(1...11), "gutter drew \(labels.map(\.number)) for 10 lines and the empty one after them (ED3)")
-    try check(scroll.textView.lineStarts.count == 10, "a trailing newline made an extra line")
-    // Numbers sit at their lines, in order down the gutter.
-    let ys = labels.map(\.rect.midY)
-    try check(ys == ys.sorted() || ys == ys.sorted(by: >), "gutter numbers out of order")
-    try check(scroll.ruler.ruleThickness >= 20, "gutter too narrow: \(scroll.ruler.ruleThickness)")
-
-    let long = String(repeating: "wrap me ", count: 60)
-    let five = ["one", long, "three", "", "five"].joined(separator: "\n")
-    scroll.configure(text: five, fontSize: 12, wraps: true, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    let wrappedFragments = lineFragments(scroll.textView)
-    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
-    try check(wrappedFragments > 5, "the long line didn't wrap (\(wrappedFragments) fragments)")
-    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "wrapped gutter drew \(labels.map(\.number))")
-    try check(scroll.textView.frame.width <= scroll.textWidth + 1, "wrapped text is wider than the view")
-    let rebuilds = scroll.rebuildCount
-    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
-    try check(lineFragments(scroll.textView) == 5, "unwrapped text still wraps")
-    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "unwrapped gutter drew \(labels.map(\.number))")
-    try check(scroll.textView.frame.width > scroll.textWidth, "unwrapped long line doesn't scroll sideways")
-    try check(scroll.rebuildCount == rebuilds, "toggling wrap rebuilt the text")
-    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    try check(scroll.rebuildCount == rebuilds, "an unchanged update rebuilt the text")
-    scroll.configure(text: five, fontSize: 14, wraps: false, position: .zero, onScroll: { _ in })
-    try check(scroll.rebuildCount == rebuilds + 1, "a new font size didn't rebuild the text")
-    // Line breaks the layout manager uses: CRLF is one, a lone CR is one.
-    try check(FileTextView.lineStarts("a\r\nb\rc\nd") == [0, 3, 5, 7], "line starts: \(FileTextView.lineStarts("a\r\nb\rc\nd"))")
-    try check(FileTextView.lineStarts("") == [0] && FileTextView.lineStarts("x\n") == [0], "empty or newline-ended text")
-    scroll.configure(text: "", fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1], "an empty file shows line 1")
-    print("PASS the gutter numbers each line once, wrapped or not, and text is rebuilt only for new content or font")
 }
 
 /// Highlighted lines are tinted across their whole band, wrapped fragments included.
@@ -1872,6 +1826,7 @@ private struct LineCosts {
             try hostedViewer()
             try previews()
             try editorLook()
+            try reopenedPlace()
             try drawsInsideItself()
             try displaysAndShowsColumnOne()
             try filesModel()

@@ -470,9 +470,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             revealed = true
         }
         if pendingRestore, contentSize.height > 0, contentSize.width > 0 {
-            if let manager = textView.layoutManager, let container = textView.textContainer {
-                manager.ensureLayout(forBoundingRect: NSRect(origin: desiredPosition, size: contentSize), in: container)
-            }
+            layOut(downTo: desiredPosition.y + contentSize.height)
             textView.sizeToFit()
             // Positions are kept from the text's left edge; the clip view starts left of
             // it by the gutter's inset, so restoring .zero shows column 1. (The top inset
@@ -484,6 +482,23 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         restoring = false
         // The result's place is where the tab comes back to.
         if revealed { savePosition() }
+    }
+
+    /// Lays the text out from its start to `y`, so the view is tall enough to scroll there:
+    /// asked only for the lines there, a layout that isn't contiguous left the view as tall
+    /// as the window, and a tab opened again far down showed nothing (ED3).
+    private func layOut(downTo y: CGFloat) {
+        guard let manager = textView.layoutManager, buffer.length > 0 else { return }
+        let starts = buffer.lines.starts
+        // About as many lines as fit above `y`; twice as many while that was too few.
+        var lines = Int(y / 10) + 1
+        while true {
+            let end = lines < starts.count ? starts[lines] : buffer.length
+            manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: end))
+            guard end < buffer.length,
+                  manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: end - 1), effectiveRange: nil).maxY < y else { return }
+            lines *= 2
+        }
     }
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {

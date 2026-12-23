@@ -37,7 +37,7 @@ public enum EditorStructure {
     /// Lines looked back for the ones enclosing a line.
     static let enclosingScan = 20_000
     /// UTF-16 units looked through for a matching bracket, each way.
-    static let bracketScan = 200_000
+    static let bracketScan = 60_000
 
     private static let tab: unichar = 9, space: unichar = 32
 

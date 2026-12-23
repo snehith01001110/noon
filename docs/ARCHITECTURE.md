@@ -896,6 +896,20 @@ coordinator sends one `files.highlight` for the buffer (at most one queued
 or in flight, at the queue's new `idle` priority behind every other read and
 outside its headroom); a reply for an older edit version is dropped.
 
+What the editor draws around the text (ED3) comes from the text alone:
+`EditorStructure` (Core, pure) finds the indentation, the indent guides, the
+matching bracket and the caret's line and column from the UTF-16 text and the
+buffer's line starts, every scan bounded, so moving the caret costs the same in
+a large file. `EditorDecorations` draws them from `FileTextView.drawBackground`,
+only for the lines being drawn, and reads the theme's colours as it draws; it is
+told of the caret after the selection, an edit or the spans change, never while
+the storage is processing an edit (it asks for layout). Brackets in strings and
+comments are skipped by the document's spans. Lines are at least 1.3 of the
+font's height, the text centred by the layout manager's delegate
+(`CenteredLines`); the gutter follows its baseline. `DocumentModel.status` is a
+small observable of its own, so a caret move redraws only the status bar's
+labels.
+
 ## The systems map
 
 `project.architecture.refresh` runs `atlas-runtime analyze`, a separate
