@@ -17,7 +17,11 @@ on:
         description: Go through every stage and upload nothing
         type: boolean
         default: false
+      tested:
+        description: A run that passed the Mac app's tests on the same files (iphone.py names it)
+        default: ''
 permissions:
+  actions: read
   contents: read
   statuses: read
 jobs:
@@ -51,7 +55,13 @@ jobs:
       - name: ${{ matrix.title }}
         env:
           PART: ${{ matrix.part }}
+          TESTED: ${{ inputs.tested }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # The Mac app's tests (runtime.yml) have these three too, the hour included.
+          case "$TESTED/$PART" in
+            ?*/interruptions|?*/versions|?*/soak) exec python3 scripts/release/tested_before.py "$TESTED" ;;
+          esac
           case "$PART" in
             app)
               scripts/test_phone_terminal.sh
