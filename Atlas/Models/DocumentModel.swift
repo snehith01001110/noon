@@ -21,6 +21,13 @@ protocol TextBufferView: AnyObject {
     func bufferSpansReplaced()
 }
 
+/// What a file's own viewer keeps with its document.
+@MainActor
+protocol DocumentViewerState: AnyObject {
+    /// The document's content is dropped: whatever can be read again goes too.
+    func release()
+}
+
 /// The text of one document (or of a read-only viewer): an `NSTextStorage` the text
 /// view lays out, its undo history, and where its lines start, kept up to date from
 /// each edit (`LineStartIndex.update`) rather than recomputed per keystroke.
@@ -230,7 +237,7 @@ final class DocumentModel: ObservableObject {
     var isRevealing: Bool { (revealRequest?.serial ?? 0) > chosenReveal }
     /// PV2, PV3: what a PDF's or a picture's tab keeps while it is open: the file's bytes,
     /// the page and the zoom.
-    var viewerState: AnyObject?
+    var viewerState: (any DocumentViewerState)?
     func previewChosen() { objectWillChange.send(); chosenReveal = revealRequest?.serial ?? 0 }
     private var cleanChangeCount = 0
     /// Reads observed before this (the runtime's clock) are older than what is shown.
@@ -411,6 +418,7 @@ final class DocumentModel: ObservableObject {
         guard !isDirty, !isBusy, content != nil else { return }
         content = nil; diskDigest = nil; diskStamp = nil
         buffer?.onEdit = nil; buffer = nil
+        viewerState?.release()
         conflict = nil; unconfirmed = []; saveState = .idle
         observedFloor = .min
         highlightedDigest = nil; highlightTimer?.cancel(); highlightDue = false

@@ -709,6 +709,23 @@ the active document is read (`files.read` every 3 s while the center shows,
 whatever the details pane shows); the 8 most recently active keep their
 content, others are read again when activated.
 
+A Markdown or SVG file shows beside its preview (PV1). `MarkdownPage` (AtlasCore)
+reads the text into blocks that keep their source lines, off the main thread and
+300 ms after the last key; `MarkdownPreviewView` draws them as one TextKit text,
+writing again only the blocks that changed, so an agent's rewrite keeps the reader's
+place. `PreviewSync` scrolls the panes together by source line. `PreviewLayout` decides
+which panes show, `PreviewReference` what a link or picture may name: a file of the
+same root, a heading, or the web or mail on a click. Pictures are read through
+`files.read`, one at a time; one on the web is never fetched, so opening a README
+contacts no server.
+
+A PDF (PV2) and an image over 4 MiB (PV3) come whole through `files.bytes`
+(`FileBytes.load`; a host too), again only when the polled stamp is another one.
+`WholeFileModel` keeps the bytes, the page and the zoom while the tab is open. PDFKit
+draws the PDF; its links follow the same rule and its forms can't be filled in. Pictures
+are decoded off the main thread at 8,192 px a side at most, and not at all past 500
+million pixels.
+
 A path ⌘-clicked in a terminal opens the same way (TL3). The app never looks at the
 path itself, because the file may be on a host: `TerminalPresentation` hands every
 link that isn't http(s) to its registry's `onOpenLink`;

@@ -48,6 +48,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `session.diff` | session `id`, opaque `file_id` from changes | Bounded text preview, binary/truncation flags, observation time |
 | `files.list` | `root` (`{"session": id}` or `{"project": id}`), `dir` (a file `id`, `""` for the root), optional `limit` (1–2000, default 2000), optional `include_ignored` (default false) | Negotiate `files_v1`. The entries one level under `dir`, folders first; see "Files (FV1)". Read-only, on the inspection slots |
 | `files.read` | `root`, `id`, optional `highlight` (default false; negotiate `files_highlight_v1`) | Negotiate `files_v1`. One file's text (up to 2 MiB), an image as base64 (up to 4 MiB), or its kind; never follows a link; see "Files (FV1)". With `highlight`, a text file of a known language also gets syntax spans; see "Highlighting (HL0)" |
+| `files.bytes` | `root` (also `"computer"`), `id`, `offset`, `limit` (1–4,194,304), optional `version` (an earlier piece's) | Negotiate `files_bytes_v1`. One piece of a file of up to 64 MiB, whatever it holds; see "A file in pieces (PV2)". Read-only, on the inspection slots |
 | `files.locate` | `base` (`{"session": id}`, `{"project": id}` or `{"terminal": id}`), `candidates` (1–16 paths in standard base64, up to 4,096 bytes each) | Negotiate `files_locate_v1`. Which file a reference printed in a terminal names: the first candidate that exists, as a root and an `id`; see "Files named in a terminal (TL1)". Read-only, on the inspection slots |
 | `files.highlight` | `language`, `content` (UTF-8 text) | Negotiate `files_highlight_v1` (and `frames_v2` to send more than 64 KiB). Syntax spans for text the app holds (an edited buffer); reads nothing; see "Highlighting (HL0)". On the inspection slots |
 | `files.find` | `root`, `query` (1–256 bytes), optional `limit` (1–50, default 20) | Negotiate `files_find_v1`. Go to File: the paths `files.list` would list whose bytes hold the query as a subsequence, best first; see "Entity files and Go to File (WB0)". Read-only, on the inspection slots |
@@ -292,6 +293,18 @@ Each candidate is absolute, under `~/` (the runtime account's home), or relative
 `root` is the innermost folder holding the file among every task's workspace (a task still `preparing` left out) and every project shown in Noon: `{"session": <id>}` or `{"project": <id>}`, with `id` relative to it as `files.read` takes it (`""` for the folder itself). A file under none of them has the root `"computer"`, with `id` relative to `/`. A path with a component named `.git` is refused in every root.
 
 **The `computer` root.** `files.read` also takes `"root": "computer"` (same capability): any file this account can read, by its `id` relative to `/`, with a project file's rules (no link followed in any component, only a regular file opened, the same size limits, nothing named `.git`) and the same reply, except that `path` is absolute. It's read-only: `files.list`, `files.find`, `files.search`, `files.write` and `terminal.open` refuse it with "Files outside your projects can only be read". A paired phone can't reach either: the app's phone bridge sends only a task's output, input and size.
+
+## A file in pieces (PV2)
+
+`files.bytes` (capability `files_bytes_v1`) gives the app a whole file it draws itself: a PDF, or an image past `files.read`'s 4 MiB. `root` and `id` are as for `files.read`, the `computer` root included, and its rules hold: no link followed in any component, only a regular file opened, nothing named `.git`, nothing written. Unlike `files.read` it says nothing about a link, a folder or a pipe: those are errors, as is an `offset` past the end or a `limit` outside 1 to 4 MiB.
+
+The reply is `{id, result, size, stamp, version, observed_at}`, and by `result`:
+
+- `piece`: also `offset` and `base64`, the bytes from `offset`, `limit` of them or up to the end;
+- `changed`: `version` was sent and the file is another one now, or it was written to while this piece was read. No bytes; the app starts again from 0;
+- `too_large`: over 64 MiB. No bytes.
+
+`version` is one word for the file's `stamp`; sending it with every later piece is what makes them pieces of one file. The app asks for one piece at a time, 1 MiB on this Mac and 256 KiB from a host, so that a key typed over the same SSH connection never waits behind much. It reads a file again only when the stamp its polls report is another one. A file that keeps changing is started again three times, then shown with a sentence instead.
 
 ## Editing files (ED0)
 

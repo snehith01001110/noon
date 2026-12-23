@@ -9,7 +9,7 @@ import PDFKit
 /// A file's whole bytes, read in pieces and only again when the polled file is another
 /// one, and where the reader was in it.
 @MainActor
-final class WholeFileModel: ObservableObject {
+final class WholeFileModel: ObservableObject, DocumentViewerState {
     typealias Read = (_ progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> FileBytes
 
     @Published private(set) var bytes: FileBytes?
@@ -37,6 +37,8 @@ final class WholeFileModel: ObservableObject {
         }
         if !Task.isCancelled { progress = nil }
     }
+    /// The bytes go; the page and zoom stay for when the tab is shown again.
+    func release() { bytes = nil; failure = nil }
     private func report(_ done: Int64, of size: Int64) {
         guard bytes == nil else { return }
         progress = size > 0 ? Double(done) / Double(size) : 1

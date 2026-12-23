@@ -146,6 +146,16 @@ func pdf(pages: Int, version: String) -> Data {
     try kept(pdf12.currentPlace, "after another tab")
     try check(model.reads == 2, "coming back read the file again")
 
+    // Its content dropped while others are used: read again, at the same place.
+    stage.show(Color.clear); try await stage.settle()
+    model.release()
+    try check(model.bytes == nil, "a released tab keeps its bytes")
+    stage.show(pdfTab(stage, model, 2))
+    try await stage.wait("the released tab is back") { view()?.document != nil }
+    pdf12 = view()!
+    try kept(pdf12.currentPlace, "after its bytes were dropped")
+    try check(model.reads == 3, "\(model.reads) reads after a release")
+
     // Find, through the whole file.
     pdf12.pane?.isFinding = true; try await stage.settle()
     pdf12.find("REPORT TWO")
