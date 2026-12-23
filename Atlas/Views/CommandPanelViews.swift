@@ -33,6 +33,9 @@ struct CommandPanelPresenter: ViewModifier {
         ((WorkbenchDocument.file(key.root, fileID: key.id).displayPath ?? "") as NSString).lastPathComponent
     }
 
+    /// Its file's tab closed under it (the task or project was removed): the panel goes too.
+    private var gone: some View { Color.clear.frame(width: 1, height: 1).onAppear { panels.close() } }
+
     @ViewBuilder private func view(_ panel: CommandPanels.Panel) -> some View {
         switch panel {
         case .palette:
@@ -42,12 +45,12 @@ struct CommandPanelPresenter: ViewModifier {
             if let model = store.workspace.workbench.existingDocument(key), let buffer = model.buffer {
                 GoToLinePanel(name: Self.name(key), lineCount: buffer.lines.lineCount, current: model.currentLine ?? 1,
                               choose: { place in panels.close { store.go(to: place, in: key) } }, close: { panels.close() })
-            }
+            } else { gone }
         case .language(let key):
             if let model = store.workspace.workbench.existingDocument(key) {
                 LanguagePanel(name: Self.name(key), chosen: model.chosenLanguage, current: model.buffer?.language ?? .plainText,
                               choose: { language in panels.close { model.choose(language); store.focusActiveText() } }, close: { panels.close() })
-            }
+            } else { gone }
         case .newFile(let new):
             NewFilePanel(new: new, scopes: places().scope, make: { path, root in await store.make(new, at: path, in: root) },
                          close: { panels.close() })
@@ -238,7 +241,8 @@ struct NewFilePanel: View {
         } leading: {
             if working { ProgressView().controlSize(.small) }
         } buttons: {
-            Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+            // The file being made can't be called back.
+            Button("Cancel", action: close).keyboardShortcut(.cancelAction).disabled(working)
             Button(isCopy ? "Save" : "Create", action: submit).keyboardShortcut(.defaultAction).buttonStyle(.atlasProminent)
                 .disabled(working || path.isEmpty)
         }

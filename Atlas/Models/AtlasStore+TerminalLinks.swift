@@ -57,11 +57,7 @@ import Foundation
         }
         switch found.kind {
         case .file:
-            workspace.showFile(root: place.root, path: place.rawPath)
-            if let line = reference.candidates[found.candidate].line {
-                let key = FilesKey(root: place.root, id: FilesNavigation.fileID(rawPath: place.rawPath))
-                workspace.workbench.document(key).show(line: line, bytes: 0..<0)
-            }
+            workspace.showFile(root: place.root, path: place.rawPath, line: reference.candidates[found.candidate].line)
             return nil
         case .dir:
             guard !place.root.isReadOnly else { return TerminalLinkText.folder(shortPath(found.path, root: place.root)) }

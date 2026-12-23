@@ -42,6 +42,7 @@ public struct LineAndColumn: Equatable, Sendable {
         // From the end, as in VS Code: -1 is the last line.
         if line < 0 { line = lineCount + 1 + line }
         self.line = min(max(1, line), max(1, lineCount))
-        column = max(1, (parts.count > 1 ? parts[1] : nil) ?? 1)
+        // No line is as long: adding a line's start to it can't overflow.
+        column = min(max(1, (parts.count > 1 ? parts[1] : nil) ?? 1), Int(Int32.max))
     }
 }

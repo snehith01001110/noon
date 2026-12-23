@@ -564,6 +564,11 @@ final class DocumentModel: ObservableObject {
         onSaved?()
     }
 
+    /// The file was gone and Save As made it again, with the text as it was after `edits`.
+    func madeAgain(digest: String, stamp: FileStamp?, size: Int64?, observedAt: Int64?, edits: Int) {
+        saved(digest: digest, stamp: stamp, size: size, observedAt: observedAt, changeCount: edits)
+    }
+
     /// Reload: the file as it is now replaces the text (the caller confirmed when dirty).
     @discardableResult
     func reload(using io: (any DocumentFileIO)?) async -> Bool {

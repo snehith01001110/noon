@@ -152,8 +152,12 @@ extension AtlasStore {
         source?.buffer?.commitMarkedText()
         let data = source.flatMap { model in model.buffer.map { model.format.bytes(of: $0.string) } } ?? Data()
         let edits = source?.buffer?.changeCount
-        if let problem = await workbench.create(key, data: data, executable: (source?.diskStamp?.mode ?? 0) & 0o111 != 0) { return problem }
+        // Under its own name (the file was deleted meanwhile): saved, and its tab stays.
+        let again = new.source == key
+        if again, source?.isBusy == true { return FileWriteText.busy }
+        if let problem = await workbench.create(key, data: data, executable: (source?.diskStamp?.mode ?? 0) & 0o111 != 0, edits: again ? edits : nil) { return problem }
         connection(for: root)?.inspections.refreshFiles(root: root)
+        if again { workbench.focusText(); return nil }
         let selection = source?.selection
         let index = new.source.flatMap { workbench.state.documents.firstIndex(of: .file($0.root, fileID: $0.id)) }
         guard let raw = FilesNavigation.rawPath(fileID: id) else { return nil }

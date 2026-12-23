@@ -32,6 +32,7 @@ private actor Disk: DocumentFileIO {
     func set(losesReply: Bool) { self.losesReply = losesReply }
     func text(_ path: String) -> String? { files[path].map { String(decoding: $0, as: UTF8.self) } }
     func put(_ path: String, _ text: String) { files[path] = Data(text.utf8) }
+    func remove(_ path: String) { files[path] = nil }
     private func path(_ id: String) -> String { String(decoding: Data(base64Encoded: id)!, as: UTF8.self) }
     func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?, timeout: TimeInterval) async throws -> FileWriteResult {
         clock += 1
@@ -153,8 +154,18 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
     // ⌃- and ⌃⇧-.
     try check(bench.going(27, "-", .control) && workbench.state.active == tab("src/long.ts") && bench.line == 300, "⌃- didn’t go back to line 300: \(String(describing: bench.line))")
     try check(bench.going(27, "-", .control) && bench.line == 120, "⌃- didn’t go back to line 120: \(String(describing: bench.line))")
+    // Where the file was first left, though nothing had moved there; and forward again.
+    try check(bench.going(27, "-", .control) && workbench.state.active == tab("src/long.ts") && bench.line == 1, "⌃- didn’t go back to line 1: \(String(describing: bench.line))")
+    try check(bench.going(27, "_", [.control, .shift]) && bench.line == 120, "⌃⇧- didn’t go to line 120: \(String(describing: bench.line))")
     try check(bench.going(27, "_", [.control, .shift]) && bench.line == 300, "⌃⇧- didn’t go forward: \(String(describing: bench.line))")
     try check(bench.going(27, "_", [.control, .shift]) && workbench.state.active == tab("b.py"), "⌃⇧- didn’t go to the other file")
+    // A search result there: one place, not two; Back is where the last file was left.
+    let count = workbench.trail.places.count
+    store.workspace.showFile(root: root, path: Array("src/long.ts".utf8), line: 60)
+    bench.show()
+    try check(bench.line == 60 && workbench.trail.places.count == count + 1, "a result made these places: \(workbench.trail.places)")
+    try check(bench.going(27, "-", .control) && workbench.state.active == tab("b.py"), "⌃- after a result didn’t go to the other file")
+    try check(LineAndColumn("2:9223372036854775807", lineCount: 400).map { store.go(to: $0, in: key("b.py")); return bench.line == 2 } == true, "a huge column")
     print("PASS Go to Line, Go Back and Go Forward, a file’s end and an emoji included")
 
     // ⇧⌘T: the last tab closed, where it was, at its line.
@@ -167,6 +178,23 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
     try await bench.load("src/long.ts"); bench.show()
     try check(bench.line == 250, "the reopened tab forgot its line: \(String(describing: bench.line))")
     try check(!workbench.canReopen, "there is still a closed tab to reopen")
+
+    // ⌘W with the keyboard elsewhere (a terminal) leaves it there; from the text it goes to the next one's.
+    for typing in [false, true] {
+        try await bench.open("b.py"); try await bench.open("src/long.ts")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
+        if !typing { bench.window.contentView?.addSubview(field); bench.window.makeFirstResponder(field) }
+        let before = bench.window.firstResponder
+        try check(workbench.textHasKeyboard() == typing, "the keyboard is \(typing ? "not " : "")in the text")
+        workbench.closeActive()
+        let next = FileTextScrollView(), model = workbench.activeDocumentModel!
+        next.frame = NSRect(x: 0, y: 0, width: 100, height: 100); bench.window.contentView?.addSubview(next)
+        next.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero, selection: model.selection, onScroll: { _ in }, onSelection: { _ in })
+        try await Task.sleep(for: .milliseconds(250))
+        try check(typing ? bench.window.firstResponder === next.textView : bench.window.firstResponder === before, "after ⌘W the keyboard is in \(String(describing: bench.window.firstResponder))")
+        next.detach()
+    }
+    try await bench.open("src/long.ts")
 
     // ⌘K ⌘W: every tab but the unsaved one, which is asked about as before.
     bench.window.makeFirstResponder((workbench.activeDocumentModel?.buffer?.view as? FileTextScrollView)?.textView)
@@ -325,6 +353,19 @@ private func uneven(_ path: String, _ count: Int) -> String {
     try check(store.paletteCommands().first?.command == .toggleLineComment, "the last command used isn’t first")
     store.panels.closed()
     try check(text() == "// one\ntwo\n", "closing again ran it again")
+    // SwiftUI says a sheet is gone while the window still has it: what opens another waits.
+    var attached = true
+    let shown = store.panels.sheetShown
+    store.panels.sheetShown = { attached }
+    store.panels.panel = .palette
+    store.panels.close { store.panels.open(.goToLine(key("a.ts"))) }
+    store.panels.closed()
+    try await Task.sleep(for: .milliseconds(100))
+    try check(store.panels.panel == nil, "a panel opened under the last one’s sheet")
+    attached = false
+    try await Task.sleep(for: .milliseconds(100))
+    guard case .goToLine? = store.panels.panel else { throw Failure(description: "the panel chosen in the palette didn’t open") }
+    store.panels.panel = nil; store.panels.sheetShown = shown
     try bench.sequence(1, "s", .command)
     try check(bench.opened == ["shortcuts"], "⌘K ⌘S didn’t open the shortcuts")
     // A file's own commands need a file.
@@ -451,6 +492,26 @@ private func uneven(_ path: String, _ count: Int) -> String {
     try check(problem == nil && text == "more new a\r\nb\r\n", "the file saved while typing: \(problem ?? String(describing: text))")
     try check(workbench.dirtyDocuments == [key("src/copy.ts")] && workbench.document(key("src/copy.ts")).buffer?.string.hasPrefix("meanwhile more") == true,
               "text typed while saving was lost")
+    await bench.disk.set(delay: nil)
+    // Deleted meanwhile, and saved under its own name: that tab stays, saved. Another open
+    // file's name, its text unsaved and its file deleted: refused.
+    for lost in [false, true] {
+        await bench.disk.put("gone.ts", "old\n"); try await bench.open("gone.ts"); type("mine ")
+        await bench.disk.remove("gone.ts"); await bench.disk.set(losesReply: lost)
+        problem = await make("gone.ts", source: "gone.ts"); text = await bench.disk.text("gone.ts")
+        try check(problem == nil && text == "mine old\n" && workbench.state.active == tab("gone.ts") && !workbench.dirtyDocuments.contains(key("gone.ts")),
+                  "Save As under its own name: \(problem ?? "") \(String(describing: text)), \(workbench.state.active)")
+        await bench.disk.set(losesReply: false)
+        type("more "); await workbench.save(key("gone.ts")); text = await bench.disk.text("gone.ts")
+        try check(text == "more mine old\n", "the next save wrote \(String(describing: text))")
+        workbench.closeNow(tab("gone.ts"))
+    }
+    await bench.disk.put("x.ts", "x\n"); try await bench.open("x.ts"); type("unsaved "); await bench.disk.remove("x.ts")
+    try await bench.open("z.ts")
+    problem = await make("x.ts", source: "z.ts"); text = await bench.disk.text("x.ts")
+    try check(problem == NewFileText.openUnsaved && text == nil && workbench.state.contains(tab("z.ts")), "Save As over unsaved text: \(problem ?? "done")")
+    problem = await make("x.ts"); text = await bench.disk.text("x.ts")
+    try check(problem == NewFileText.openUnsaved && text == nil, "New File over unsaved text: \(problem ?? "done")")
     print("PASS New File and Save As: never over a file, never losing text")
 }
 

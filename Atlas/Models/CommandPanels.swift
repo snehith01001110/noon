@@ -46,11 +46,17 @@ final class CommandPanels: ObservableObject {
     var places: () -> (scope: [GoToFileScope], preferred: FilesRoot?) = { ([], nil) }
 
     func close(then action: (() -> Void)? = nil) { next = action; panel = nil }
-    /// The sheet is gone.
+    /// SwiftUI calls this when the sheet starts to go: AppKit still has it on the window,
+    /// where no other panel can open, until its animation ends.
     func closed() {
-        let action = next
+        guard let action = next else { return }
         next = nil
-        action?()
+        run(action, until: .now + .seconds(3))
+    }
+    private func run(_ action: @escaping () -> Void, until end: ContinuousClock.Instant) {
+        guard sheetShown() else { action(); return }
+        guard .now < end else { NSSound.beep(); return }
+        Task { try? await Task.sleep(for: .milliseconds(20)); run(action, until: end) }
     }
     func noteUse(_ command: KeyCommand) {
         recent = Array(([command] + recent.filter { $0 != command }).prefix(Self.maximumRecent))

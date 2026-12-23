@@ -28,23 +28,42 @@ public struct WorkbenchTrail: Equatable, Sendable {
     public private(set) var places: [WorkbenchPlace] = []
     public private(set) var index = 0
     public private(set) var closed: [Closed] = []
+    /// The line the tab was asked to show, until its cursor moves: that move is the arrival,
+    /// and every other one is the user's own.
+    private var expected: Int?
     public init() {}
 
     public var current: WorkbenchPlace? { places.indices.contains(index) ? places[index] : nil }
     public var canGoBack: Bool { index > 0 && !places.isEmpty }
     public var canGoForward: Bool { index + 1 < places.count }
 
-    /// Another tab is active; `leaving` is the line the cursor was on in the one before.
-    public mutating func arrive(at document: WorkbenchDocument, leaving line: Int? = nil) {
-        if let current, current.document != document { note(line) }
+    /// Another tab is active, to show `line` of it if given (a search result);
+    /// `leaving` is the line the cursor was on in the one before.
+    public mutating func arrive(at document: WorkbenchDocument, line: Int? = nil, leaving: Int? = nil) {
         // Back and Forward arrive where they already are.
-        if current?.document != document { push(WorkbenchPlace(document)) }
+        guard current?.document != document else { return }
+        note(leaving)
+        push(WorkbenchPlace(document, line: line))
+        expected = line
+    }
+    /// The tab you are in is to show another line; `from` is the one its cursor is on, nil
+    /// while its text is being read.
+    public mutating func show(line: Int, in document: WorkbenchDocument, from: Int?) {
+        guard current?.document == document else { return }
+        if let from {
+            guard abs(line - from) > Self.nearby else { return }
+            note(from)
+            push(WorkbenchPlace(document, line: line))
+        } else { places[index].line = line }
+        expected = line
     }
     /// The cursor went from one line to another at once.
     public mutating func jump(in document: WorkbenchDocument, from: Int, to: Int) {
-        guard abs(to - from) > Self.nearby, let current, current.document == document else { return }
-        // Shown for the first time, or arriving where Back went.
-        if current.line.map({ abs($0 - to) <= Self.nearby }) ?? true { places[index].line = to; return }
+        guard current?.document == document else { return }
+        let arriving = expected.map { abs($0 - to) <= Self.nearby } ?? false
+        expected = nil
+        if arriving { places[index].line = to; return }
+        guard abs(to - from) > Self.nearby else { return }
         note(from)
         push(WorkbenchPlace(document, line: to))
     }
@@ -56,9 +75,10 @@ public struct WorkbenchTrail: Equatable, Sendable {
         guard places.indices.contains(index + offset) else { return nil }
         note(line)
         index += offset
+        expected = places[index].line
         return places[index]
     }
-    private mutating func note(_ line: Int?) { if let line { places[index].line = line } }
+    private mutating func note(_ line: Int?) { if let line, places.indices.contains(index) { places[index].line = line } }
     private mutating func push(_ place: WorkbenchPlace) {
         // Going somewhere new ends what was forward.
         if !places.isEmpty { places.removeSubrange((index + 1)...) }
@@ -88,5 +108,6 @@ public struct WorkbenchTrail: Equatable, Sendable {
         let before = places[...index].filter { !isGone($0.document) }.count
         places.removeAll { isGone($0.document) }
         index = max(0, min(before - 1, places.count - 1))
+        expected = nil
     }
 }

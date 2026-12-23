@@ -12,9 +12,9 @@ private func file(_ name: String, in project: String = "p") -> WorkbenchDocument
 @Test func goingBackAndForward() {
     var trail = WorkbenchTrail()
     trail.arrive(at: .map)
-    trail.arrive(at: file("a"))
+    trail.arrive(at: file("a"), line: 38)
     #expect(trail.canGoBack && !trail.canGoForward)
-    // Shown at a line for the first time: the same place. A short move is no place.
+    // Arriving at the line it was to show: the same place. A short move is no place.
     trail.jump(in: file("a"), from: 1, to: 40)
     trail.jump(in: file("a"), from: 40, to: 45)
     #expect(trail.places == [WorkbenchPlace(.map), WorkbenchPlace(file("a"), line: 40)])
@@ -37,6 +37,47 @@ private func file(_ name: String, in project: String = "p") -> WorkbenchDocument
     #expect(!trail.canGoForward && trail.places.last?.document == file("c") && trail.places.count == 4)
     for number in 0..<100 { trail.arrive(at: file("f\(number)")) }
     #expect(trail.places.count == WorkbenchTrail.maximumPlaces && trail.index == WorkbenchTrail.maximumPlaces - 1)
+}
+
+@Test func theUsersOwnFirstMoveIsNoArrival() {
+    var trail = WorkbenchTrail()
+    trail.arrive(at: .map)
+    // Opened at its start, the cursor put on line 5, then far away.
+    trail.arrive(at: file("a"))
+    trail.jump(in: file("a"), from: 1, to: 5)
+    trail.jump(in: file("a"), from: 5, to: 300)
+    #expect(trail.places == [WorkbenchPlace(.map), WorkbenchPlace(file("a"), line: 5), WorkbenchPlace(file("a"), line: 300)])
+    // Back in a tab by hand: where its cursor was.
+    trail.arrive(at: file("b"), leaving: 300)
+    trail.arrive(at: file("a"), leaving: 1)
+    trail.jump(in: file("a"), from: 300, to: 20)
+    #expect(trail.places.suffix(3).map(\.line) == [1, 300, 20])
+    #expect(trail.back(leaving: 20)?.line == 300)
+    // There, and moved on by itself before a jump back near it: a place of its own.
+    trail.jump(in: file("a"), from: 20, to: 300)
+    trail.jump(in: file("a"), from: 330, to: 302)
+    #expect(trail.places.suffix(2).map(\.line) == [330, 302] && !trail.canGoForward)
+}
+
+@Test func aResultInTheFileYouAreIn() {
+    var trail = WorkbenchTrail()
+    trail.arrive(at: file("a"))
+    trail.show(line: 200, in: file("a"), from: 40)
+    trail.jump(in: file("a"), from: 40, to: 200)
+    #expect(trail.places.map(\.line) == [40, 200])
+    // Close by: no place, and the next far move is the user's.
+    trail.show(line: 205, in: file("a"), from: 200)
+    trail.jump(in: file("a"), from: 200, to: 205)
+    trail.jump(in: file("a"), from: 205, to: 1)
+    #expect(trail.places.map(\.line) == [40, 205, 1])
+    // Still being read: only the last one asked for.
+    trail.arrive(at: file("b"), line: 70, leaving: 1)
+    trail.show(line: 90, in: file("b"), from: nil)
+    trail.jump(in: file("b"), from: 1, to: 90)
+    #expect(trail.places.map(\.line) == [40, 205, 1, 90])
+    trail.show(line: 3, in: file("c"), from: 1)
+    trail.jump(in: file("c"), from: 1, to: 80)
+    #expect(trail.places.count == 4)
 }
 
 @Test func reopeningClosedTabs() {

@@ -40,6 +40,7 @@ public enum NewFileText {
     public static let hint = "The folder must exist already."
     public static let saveAsHint = "The folder must exist already. This tab then shows the new file; the old file stays as it was last saved."
     public static let unavailable = "Noon can’t save files there now."
+    public static let openUnsaved = "This file is open with unsaved changes. Save or close it first, or choose another name."
     public static let uncertain = "Noon couldn’t confirm that the file was made. Look for it in the Explorer before trying again."
     /// The sentence for a refused new file.
     public static func refusal(_ result: FileWriteResult) -> String {

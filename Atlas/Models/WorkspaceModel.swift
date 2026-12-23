@@ -454,11 +454,13 @@ final class WorkspaceModel: ObservableObject {
     func closeTab(_ document: WorkbenchDocument) { workbench.close(document) }
     func showFile(sessionID: String, path: [UInt8]) { showFile(root: .session(sessionID), path: path) }
     func showFile(projectID: String, path: [UInt8]) { showFile(root: .project(projectID), path: path) }
-    func showFile(root: FilesRoot, path: [UInt8]) {
+    /// `line`: shown and, with `bytes` of it, selected.
+    func showFile(root: FilesRoot, path: [UInt8], line: Int? = nil, bytes: Range<Int> = 0..<0) {
         guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
         let fileID = FilesNavigation.fileID(rawPath: path)
         if !panes.mapVisible(hasSelection: hasDetailContent) { panes.restore() }
-        workbench.open(.file(root, fileID: fileID))
+        workbench.open(.file(root, fileID: fileID), line: line)
+        if let line, workbench.state.contains(.file(root, fileID: fileID)) { workbench.document(FilesKey(root: root, id: fileID)).show(line: line, bytes: bytes) }
         setSelectedPath(fileID, root: root)
     }
     /// MS8 review: the saved cameras of `scopes` dropped (a project that now opens

@@ -22,9 +22,7 @@ import Foundation
     /// Opens a result's file in a tab, with its first match on `line` selected.
     func openSearchResult(_ root: FilesRoot, _ file: FileSearchResult.File, _ line: FileSearchResult.Line?) {
         guard let raw = FilesNavigation.rawPath(fileID: file.id) else { return }
-        workspace.showFile(root: root, path: raw)
-        guard let line else { return }
-        workspace.workbench.document(FilesKey(root: root, id: file.id)).show(line: line.line, bytes: line.firstMatch ?? 0..<0)
+        workspace.showFile(root: root, path: raw, line: line?.line, bytes: line?.firstMatch ?? 0..<0)
     }
     func copySearchResultPath(_ root: FilesRoot, _ file: FileSearchResult.File) {
         guard let rootPath = fileSearch.result?.rootPath, let url = FilesNavigation.url(rootPath: rootPath, fileID: file.id) else { return }

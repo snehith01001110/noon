@@ -25,7 +25,13 @@ final class WorkbenchModel: ObservableObject {
     init(saves: CoalescingWriter) { self.saves = saves; trail.arrive(at: .map) }
 
     /// KB3: where the user has been, and the tabs they closed.
-    @Published private(set) var trail = WorkbenchTrail()
+    /// Published when what the menus say changes, not for each line noted: a view that
+    /// shows a search result notes it while it updates.
+    private(set) var trail = WorkbenchTrail() {
+        willSet {
+            if newValue.canGoBack != trail.canGoBack || newValue.canGoForward != trail.canGoForward || newValue.closed != trail.closed { objectWillChange.send() }
+        }
+    }
     /// The active file's text should have the keyboard: the user went to it (not a file
     /// opened by a click elsewhere, such as in the Explorer).
     var onFocusText: (() -> Void)?
@@ -154,7 +160,7 @@ final class WorkbenchModel: ObservableObject {
             // asks again; a refused save stays open with its reason.
             guard let model = models[key] else { return }
             if !model.isDirty { closeNow(document) }
-            else if model.saveState == .idle, state.contains(document) { activate(document); pendingClose = key }
+            else if model.saveState == .idle, state.contains(document) { apply { $0.activate(document) }; pendingClose = key }
         }
     }
     /// Closes without asking (Don't Save, or a clean document); the text is dropped.
@@ -200,11 +206,13 @@ final class WorkbenchModel: ObservableObject {
         onChange?()
     }
 
-    func open(_ document: WorkbenchDocument, activate: Bool = true) {
+    /// `line`: the one it is about to show, for Go Back.
+    func open(_ document: WorkbenchDocument, activate: Bool = true, line: Int? = nil) {
+        if let line, state.active == document { follow { $0.show(line: line, in: document, from: self.line(of: document)) } }
         // At the limit, a document with unsaved text is never the one closed.
         let dirty = dirtyDocuments
         var opened = true
-        apply { opened = $0.open(document, activate: activate, isDirty: { document in
+        apply(line: line) { opened = $0.open(document, activate: activate, isDirty: { document in
             guard case .file(let root, let id) = document else { return false }
             return dirty.contains(FilesKey(root: root, id: id))
         }) }
@@ -234,17 +242,24 @@ final class WorkbenchModel: ObservableObject {
     var eraseRefusal: String? { dirtyDocuments.isEmpty ? nil : FileWriteText.eraseUnsaved(dirtyDocuments.count) }
     func activate(_ document: WorkbenchDocument) { apply { $0.activate(document) }; focusText() }
     func focusText() { if activeFile != nil { onFocusText?() } }
+    /// Whether the keyboard is in the file's text or its find bar, or nowhere.
+    var textHasKeyboard: () -> Bool = { true }
     /// Closes a tab; one with unsaved text asks first (`pendingClose`).
     func close(_ document: WorkbenchDocument) {
         if case .file(let root, let id) = document, dirtyDocuments.contains(FilesKey(root: root, id: id)) {
-            activate(document)
+            apply { $0.activate(document) }
             pendingClose = FilesKey(root: root, id: id)
             return
         }
         closeNow(document)
     }
-    /// ⌘W: closes the active file (the map doesn't close).
-    func closeActive() { close(state.active); focusText() }
+    /// ⌘W: closes the active file (the map doesn't close). The next one's text gets the
+    /// keyboard only from this one's: someone typing to an agent goes on typing there.
+    func closeActive() {
+        let typing = textHasKeyboard()
+        close(state.active)
+        if typing { focusText() }
+    }
     /// Closes every file but this one; files with unsaved text stay open.
     func closeOthers(_ document: WorkbenchDocument) {
         let dirty = dirtyDocuments
@@ -271,8 +286,8 @@ final class WorkbenchModel: ObservableObject {
         show(place)
     }
     /// A place's tab (opened again if it was closed), at its line.
-    private func show(_ place: WorkbenchPlace) {
-        open(place.document)
+    private func show(_ place: WorkbenchPlace, arriving: Bool = false) {
+        open(place.document, line: arriving ? place.line : nil)
         guard state.active == place.document else { return }
         if let line = place.line, case .file(let root, let id) = place.document {
             document(FilesKey(root: root, id: id)).show(line: line, bytes: 0..<0)
@@ -285,7 +300,7 @@ final class WorkbenchModel: ObservableObject {
         var next = trail
         guard let closed = next.reopen(open: state.documents) else { return }
         trail = next
-        show(closed.place)
+        show(closed.place, arriving: true)
         move(closed.place.document, to: closed.index)
     }
     private func line(of document: WorkbenchDocument) -> Int? {
@@ -301,16 +316,21 @@ final class WorkbenchModel: ObservableObject {
     // MARK: New files (KB3)
 
     /// Creates a file that must not exist. Nil when it is there with this text; otherwise
-    /// a sentence saying why not.
-    func create(_ key: FilesKey, data: Data, executable: Bool = false) async -> String? {
+    /// a sentence saying why not. `edits`: the text is this file's own, open and deleted on
+    /// disk meanwhile, as it was after so many edits; it is then saved.
+    func create(_ key: FilesKey, data: Data, executable: Bool = false, edits: Int? = nil) async -> String? {
         guard let io, canWriteRoot?(key.root) ?? writesAvailable else { return NewFileText.unavailable }
+        guard edits != nil || !dirtyDocuments.contains(key) else { return NewFileText.openUnsaved }
         guard data.count <= FileWriteLimits.contentBytes else { return FileWriteText.tooLarge }
         let digest = TextFileFormat.digest(data)
         do {
             let result = try await io.writeFile(root: key.root, fileID: key.id, data: data, expectedDigest: nil, mode: executable ? 0o755 : 0o644,
                                                 timeout: FileWriteLimits.timeout)
             switch result.outcome {
-            case .written where result.digest == digest: onSaved?(key); return nil
+            case .written where result.digest == digest:
+                if let edits { models[key]?.madeAgain(digest: digest, stamp: result.stamp, size: result.size, observedAt: result.observedAt, edits: edits) }
+                else { onSaved?(key) }
+                return nil
             case .refused: return NewFileText.refusal(result)
             default: break
             }
@@ -321,7 +341,8 @@ final class WorkbenchModel: ObservableObject {
         } catch {}
         // The reply was lost: the file itself says whether it was made.
         guard let read = try? await io.readFile(root: key.root, fileID: key.id), read.digest == digest else { return NewFileText.uncertain }
-        onSaved?(key)
+        if let edits { models[key]?.madeAgain(digest: digest, stamp: read.stamp, size: read.size, observedAt: read.observedAt, edits: edits) }
+        else { onSaved?(key) }
         return nil
     }
     func move(_ document: WorkbenchDocument, to index: Int) { apply { $0.move(document, to: index) } }
@@ -393,7 +414,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// `remembering`: a tab that closes can be opened again (⇧⌘T).
-    private func apply(remembering: Bool = true, _ change: (inout WorkbenchState) -> Void) {
+    private func apply(remembering: Bool = true, line: Int? = nil, _ change: (inout WorkbenchState) -> Void) {
         var next = state
         change(&next)
         guard next != state else { return }
@@ -401,10 +422,10 @@ final class WorkbenchModel: ObservableObject {
         follow { trail in
             if remembering {
                 for (index, document) in before.documents.enumerated() where !next.contains(document) {
-                    trail.close(document, line: line(of: document), index: index)
+                    trail.close(document, line: self.line(of: document), index: index)
                 }
             }
-            if next.active != before.active { trail.arrive(at: next.active, leaving: leaving) }
+            if next.active != before.active { trail.arrive(at: next.active, line: line, leaving: leaving) }
         }
         state = next
         // A document no longer open drops its model (only clean ones ever close this way).
