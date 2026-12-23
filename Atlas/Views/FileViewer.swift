@@ -302,7 +302,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if wraps != self.wraps { setWraps(wraps) }
         if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
         let switching = buffer !== next
-        if switching { use(next) }
+        if switching { use(next); textView.find.reopen() }
         let revealing = reveal != nil
         guard switching || revealing || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
         // Never while an input method composes: its marked text lives in the storage.
@@ -350,6 +350,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// Gives a document's buffer back (the view is going away).
     func detach() {
         if buffer !== ownBuffer { use(ownBuffer) }
+        textView.find.stop()
         onScroll = nil; onSelection = nil
     }
 
@@ -456,8 +457,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             textView.sizeToFit()
             // Positions are kept from the text's left edge; the clip view starts left of
             // it by the gutter's inset, so restoring .zero shows column 1. (The top inset
-            // is the find bar's, only while it shows; positions ignore it.)
-            contentView.scroll(to: NSPoint(x: desiredPosition.x - contentView.contentInsets.left, y: desiredPosition.y))
+            // is the find bar's, only while it shows; positions ignore it, and the first
+            // line comes under it.)
+            contentView.scroll(to: NSPoint(x: desiredPosition.x - contentView.contentInsets.left,
+                                           y: desiredPosition.y <= 0 ? -contentView.contentInsets.top : desiredPosition.y))
             pendingRestore = false
         }
         reflectScrolledClipView(contentView)

@@ -300,11 +300,11 @@ private struct Key {
 
 /// KB2: the find bar through its keys and its field.
 @MainActor private func finding() throws {
-    FindBarModel.last = .init()
+    FindBarModel.reset()
     let text = "let one = 1\nlet two = One + one\n// one\n"
     let editing = try Editing(text)
     let bench = editing.bench, find = editing.view.find
-    defer { bench.window.close(); FindBarModel.last = .init() }
+    defer { bench.window.close(); FindBarModel.reset() }
     func settle() { RunLoop.current.run(until: Date().addingTimeInterval(FindBarModel.pause + 0.1)) }
     /// Types into the field as the keyboard would.
     func type(_ string: String) throws {
@@ -371,7 +371,9 @@ private struct Key {
     try check(bench.press("⌥Return") && bench.window.firstResponder === editing.view && editing.view.selections.count == 5, "⌥Return selected \(editing.view.selections)")
     // Esc closes from the text, and ⌘G still goes on; ⌘E takes the word at the cursor.
     editing.view.cancelOperation(nil)
-    try check(!find.isVisible && !bench.scroll.isFindBarVisible && find.result.matches.isEmpty, "Esc didn't close the bar")
+    // Again with no bar to close: nothing happens (NSTextView has no such method).
+    editing.view.cancelOperation(nil)
+    try check(!FindBarModel.isOpen && !find.isVisible && !bench.scroll.isFindBarVisible && find.result.matches.isEmpty, "Esc didn't close the bar")
     try check(!bench.press("⌥⌘C") && !bench.press("⌥Return"), "the closed bar's keys were taken")
     try check(editing.press("⌘E", at: 21) != "" && FindBarModel.last.query == "two", "⌘E took \(FindBarModel.last.query)")
     try check(editing.press("⌘G", at: 0).contains("let ‹two›") && !find.isVisible, "⌘G with the bar closed")
@@ -389,13 +391,118 @@ private struct Key {
     print("PASS the find bar finds as you type, goes round, switches, replaces in one undo step, follows edits and tabs, and its keys work from the text too")
 }
 
+/// What the review of KB2 found, each as it was reproduced.
+@MainActor private func findingWithCare() throws {
+    func open(_ text: String, _ query: String, regex: Bool = false, replacing: Bool = false) throws -> Editing {
+        FindBarModel.reset()
+        let editing = try Editing(text)
+        editing.view.setSelectedRange(NSRange(location: 0, length: 0))
+        _ = editing.press(replacing ? "⌥⌘F" : "⌘F")
+        if regex { editing.view.find.toggleRegex() }
+        editing.view.find.setQuery(query)
+        return editing
+    }
+    defer { FindBarModel.reset() }
+    // Nothing is replaced with what can't be seen: the second row opens first.
+    for key in ["⌘Return", "⇧⌘1"] {
+        let editing = try open("one one\n", "one"); defer { editing.bench.window.close() }
+        let find = editing.view.find
+        _ = editing.press("⌘G"); _ = editing.press(key)
+        try check(editing.buffer.string == "one one\n" && find.replaces && find.focused == .replacement, "\(key) without its row replaced: \(editing.shown)")
+        find.setReplacement("1"); _ = editing.press(key)
+        try check(editing.buffer.string == (key == "⌘Return" ? "1 1\n" : "one 1\n"), "\(key) then made \(editing.shown)")
+    }
+    // ⌘Z in the bar undoes the replacement, not the field's typing; typed in, it is the field's again.
+    do {
+        let editing = try open("one one\n", "one", replacing: true); defer { editing.bench.window.close() }
+        editing.view.find.setReplacement("two")
+        _ = editing.press("⌘Return")
+        try check(editing.bench.press("⌘Z") && editing.buffer.string == "one one\n", "⌘Z in the bar left \(editing.shown)")
+        try check(editing.bench.press("⇧⌘Z") && editing.buffer.string == "two two\n", "⇧⌘Z in the bar left \(editing.shown)")
+        try check(editing.bench.press("⌘Z"), "⌘Z again")
+        editing.view.find.setQuery("on")
+        try check(!editing.bench.press("⌘Z") && editing.buffer.string == "one one\n", "⌘Z after typing isn't the field's")
+    }
+    // The field's own undo is read back: what is searched for is what it shows.
+    do {
+        let editing = try open("one two\n", "one"); defer { editing.bench.window.close() }
+        let find = editing.view.find
+        guard let field = find.queryField, let editor = field.currentEditor() as? NSTextView else { throw FixtureFailure(message: "no field") }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        editor.allowsUndo = true
+        editor.selectAll(nil); editor.insertText("two", replacementRange: editor.selectedRange())
+        try check(find.search.query == "two", "typing: \(find.search.query)")
+        editor.undoManager?.undo()
+        try check(find.search.query == field.stringValue, "the field shows \(field.stringValue), \(find.search.query) is searched for")
+    }
+    // The selection is searched for as it is, also as an expression.
+    do {
+        let editing = try open("call(a.b)\ncallaxb\n", "x", regex: true); defer { editing.bench.window.close() }
+        editing.view.find.close()
+        editing.view.setSelectedRange(NSRange(location: 0, length: 9))
+        _ = editing.press("⌘E"); _ = editing.press("⌘G")
+        try check(editing.view.selectedRange() == NSRange(location: 0, length: 9), "⌘E with .* on went to \(editing.shown)")
+    }
+    // Replacing empty matches goes on to the next one; the last word's end too.
+    do {
+        let editing = try open("a\nb\nc", "$", regex: true, replacing: true); defer { editing.bench.window.close() }
+        editing.view.find.setReplacement(";")
+        editing.view.setSelectedRange(NSRange(location: 1, length: 0))
+        for _ in 0..<3 { _ = editing.press("⇧⌘1") }
+        try check(editing.buffer.string == "a;\nb;\nc;", "three times ⇧⌘1 on line ends: \(editing.shown)")
+    }
+    print("PASS replacing only in sight, undone from the bar, on past empty matches; ⌘E as it is written; Esc with nothing to close")
+}
+
+/// The bar lies over the text's top, and hides none of what was there.
+@MainActor private func barOverTheText() throws {
+    for wraps in [false, true] {
+        FindBarModel.reset()
+        defer { FindBarModel.reset() }
+        let editing = try Editing((1...400).map { "line \($0)" }.joined(separator: "\n")), scroll = editing.bench.scroll, view = editing.view
+        defer { editing.bench.window.close() }
+        if wraps {
+            scroll.attach(document: editing.buffer, editable: true, fontSize: 13, wraps: true, position: .zero,
+                          selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { _ in })
+        }
+        editing.bench.window.contentView?.layoutSubtreeIfNeeded()
+        // All of it laid out: far lines' places are estimates before.
+        view.layoutManager?.ensureLayout(for: view.textContainer!); view.sizeToFit()
+        /// How far a line's top is under the bar's bottom.
+        func room(_ line: Int) -> CGFloat {
+            let top = scroll.convert(view.highlightRect(line: line)!, from: view).minY
+            return top - (scroll.isFindBarVisible ? scroll.convert(scroll.findBarView!.bounds, from: scroll.findBarView!).maxY : 0)
+        }
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        for (step, rows) in [("⌘F", CGFloat(36)), ("⌥⌘F", 66)] {
+            _ = editing.press(step)
+            try check(scroll.findBarView?.frame.height == rows && room(1) >= 0, "\(step) at the top hides line 1 by \(-room(1)) (wraps: \(wraps))")
+        }
+        view.find.close()
+        try check(scroll.contentView.bounds.minY == 0, "closing left the text at \(scroll.contentView.bounds.minY)")
+        // In the middle: the text stays, unless the cursor's line would be covered.
+        view.setSelectedRange(NSRange(location: (view.string as NSString).range(of: "line 205").location, length: 0))
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: view.highlightRect(line: 200)!.minY)); scroll.reflectScrolledClipView(scroll.contentView)
+        let place = scroll.contentView.bounds.minY
+        _ = editing.bench.press("⌘F")
+        try check(scroll.contentView.bounds.minY == place && room(205) >= 0, "⌘F moved the text for nothing: \(place) to \(scroll.contentView.bounds.minY), line 205 \(room(205)) below the bar, line 200 \(room(200)) (wraps: \(wraps))")
+        view.find.close()
+        try check(scroll.contentView.bounds.minY == place, "closing moved the text")
+        view.setSelectedRange(NSRange(location: (view.string as NSString).range(of: "line 200").location, length: 0))
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: place)); scroll.reflectScrolledClipView(scroll.contentView)
+        _ = editing.bench.press("⌘F")
+        try check(room(200) >= 0, "⌘F covers the cursor's line by \(-room(200))")
+    }
+    print("PASS the bar covers neither a file's first lines nor the cursor's, and closing it moves nothing")
+}
+
 /// A 2 MiB file: how long a search, a keystroke with the bar open and drawing take.
 @MainActor private func findingInALargeFile() throws {
-    FindBarModel.last = .init()
+    FindBarModel.reset()
     let line = "    let value = compute(value, other: 12) // the value\n"
     let editing = try Editing(String(repeating: line, count: 2 * 1024 * 1024 / line.utf8.count))
     let find = editing.view.find
-    defer { editing.bench.window.close(); FindBarModel.last = .init() }
+    defer { editing.bench.window.close(); FindBarModel.reset() }
     let clock = ContinuousClock()
     let open = clock.measure { _ = editing.press("⌘F", at: 9) }
     try check(find.result.matches.count == TextFindPattern.limit && FindText.status(find) == "20,000+ matches", FindText.status(find))
@@ -414,7 +521,7 @@ private struct Key {
 @MainActor private func picture() throws {
     guard let path = ProcessInfo.processInfo.environment["KEY_BINDINGS_PICTURE"] else { return }
     let editing = try Editing("import Foundation\n\nstruct Greeter {\n    let name: String\n    func greet(name: String) -> String {\n        // The name is shown as typed.\n        \"Hello, \\(name)\"\n    }\n}\n")
-    defer { editing.bench.window.close(); FindBarModel.last = .init() }
+    defer { editing.bench.window.close(); FindBarModel.reset() }
     editing.bench.window.appearance = NSAppearance(named: .darkAqua)
     _ = editing.press("⌘F", at: 45)
     editing.view.find.setReplacement("title")
@@ -479,6 +586,8 @@ private struct Key {
             try editing()
             try wholeLinesOnThePasteboard()
             try finding()
+            try findingWithCare()
+            try barOverTheText()
             try findingInALargeFile()
             try picture()
         } catch {

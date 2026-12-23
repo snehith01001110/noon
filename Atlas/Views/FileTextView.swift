@@ -309,10 +309,20 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         if isEditable { _ = perform(.outdentLine) } else { super.insertBacktab(sender) }
     }
 
+    /// Where the selection starts: its first line's box, in the view's coordinates.
+    var selectionRect: NSRect? {
+        guard let manager = layoutManager else { return nil }
+        let start = selectedRange().location
+        guard start < buffer.length else { return manager.extraLineFragmentTextContainer == nil ? nil : manager.extraLineFragmentRect.offsetBy(dx: 0, dy: textContainerOrigin.y) }
+        let glyph = manager.glyphIndexForCharacter(at: start)
+        return manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: 0, dy: textContainerOrigin.y)
+    }
+
     /// KB2: the find bar above the text.
     private(set) lazy var find = FindBarModel(view: self)
-    /// Esc closes it from the text too.
+    /// Esc closes it from the text too. (NSTextView has no such method to call: AppKit asks
+    /// the next responder that has one.)
     override func cancelOperation(_ sender: Any?) {
-        if find.isVisible { find.close() } else { super.cancelOperation(sender) }
+        if find.isVisible { find.close() } else { nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender) }
     }
 }

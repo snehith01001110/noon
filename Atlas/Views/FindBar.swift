@@ -111,6 +111,7 @@ private struct FindField: NSViewRepresentable {
         view.placeholderString = field == .query ? "Find" : "Replace"
         view.setAccessibilityLabel(field == .query ? "Find" : "Replace")
         view.delegate = context.coordinator
+        context.coordinator.follow(view)
         view.onFocus = { [weak model] in model?.fieldFocused(field) }
         if field == .query { model.queryField = view } else { model.replacementField = view }
         // Tab goes between the two.
@@ -128,9 +129,21 @@ private struct FindField: NSViewRepresentable {
         let field: FindBarModel.Field
         init(model: FindBarModel, field: FindBarModel.Field) { self.model = model; self.field = field }
 
-        func controlTextDidChange(_ notification: Notification) {
-            guard let view = notification.object as? NSTextField, (view.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
-            if field == .query { model.setQuery(view.stringValue) } else { model.setReplacement(view.stringValue) }
+        private weak var view: NSTextField?
+        /// Undo in the field is no change to its delegate: what it left is read back.
+        func follow(_ view: NSTextField) {
+            self.view = view
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(self, selector: #selector(undone), name: name, object: nil)
+            }
+        }
+        @objc private func undone() { if view?.currentEditor() != nil { read() } }
+        func controlTextDidChange(_ notification: Notification) { read() }
+        private func read() {
+            guard let view, (view.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
+            let text = view.stringValue
+            guard text != (field == .query ? model.search.query : model.search.replacement) else { return }
+            if field == .query { model.setQuery(text) } else { model.setReplacement(text) }
         }
         func controlTextDidEndEditing(_ notification: Notification) { if model.focused == field { model.fieldFocused(nil) } }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

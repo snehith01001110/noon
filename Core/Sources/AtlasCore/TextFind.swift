@@ -14,7 +14,7 @@ public struct TextFindOptions: Equatable, Sendable {
 
 /// What was found, in order, and why it stopped early.
 public struct TextFindResult: Equatable, Sendable {
-    public enum Stop: Sendable { case tooMany, tooSlow }
+    public enum Stop: Sendable { case tooMany, tooSlow, tooComplex }
     public var matches: [NSRange]
     public var stopped: Stop?
     public init(matches: [NSRange] = [], stopped: Stop? = nil) { self.matches = matches; self.stopped = stopped }
@@ -98,7 +98,11 @@ public struct TextFindPattern: @unchecked Sendable {
                       _ body: (NSTextCheckingResult) -> Void) {
         let deadline = ContinuousClock.now + patience
         var count = 0, why: TextFindResult.Stop?
-        expression.enumerateMatches(in: text as String, options: [.reportProgress], range: NSRange(location: 0, length: text.length)) { match, _, stop in
+        expression.enumerateMatches(in: text as String, options: [.reportProgress, .reportCompletion], range: NSRange(location: 0, length: text.length)) { match, flags, stop in
+            // The engine gave up (its stack is limited): what comes after wasn't searched. It
+            // says so only at the end.
+            if flags.contains(.internalError) { why = .tooComplex }
+            if flags.contains(.completed) { return }
             if let match {
                 if count == limit { why = .tooMany; stop.pointee = true; return }
                 count += 1
@@ -125,7 +129,13 @@ public struct TextFindPattern: @unchecked Sendable {
         // Matched again where it is, seeing the text around it.
         let options: NSRegularExpression.MatchingOptions = [.anchored, .withTransparentBounds, .withoutAnchoringBounds]
         let rest = NSRange(location: range.location, length: text.length - range.location)
-        guard let match = expression.firstMatch(in: text as String, options: options, range: rest), match.range == range else { return nil }
+        var found = expression.firstMatch(in: text as String, options: options, range: rest)
+        if found == nil, rest.length == 0, range.location > 0 {
+            // Nothing is left to match in at the very end: from the character before.
+            let last = NSRange(location: range.location - 1, length: 1)
+            found = expression.matches(in: text as String, options: [.withTransparentBounds, .withoutAnchoringBounds], range: last).last
+        }
+        guard let match = found, match.range == range else { return nil }
         let new = replacement(for: match, in: text, template)
         return EditorEdit(changes: [TextChange(range, new)], selections: [NSRange(location: range.location + (new as NSString).length, length: 0)])
     }

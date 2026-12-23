@@ -180,6 +180,66 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
     print("PASS Reopen Closed Tab and Close All Tabs, which keeps unsaved text")
 }
 
+@MainActor private final class Tabs: ObservableObject { @Published var active: WorkbenchDocument = .map }
+private struct Deck: View {
+    @ObservedObject var tabs: Tabs
+    let models: [WorkbenchDocument: DocumentModel]
+    var body: some View {
+        DocumentDeck(active: tabs.active, map: { _ in Color.black }) { root, id in
+            if let model = models[.file(root, fileID: id)], let buffer = model.buffer {
+                FileTextEditor(document: model, buffer: buffer, generation: 0, editable: true, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+            }
+        }
+    }
+}
+/// Each tab has a text view of its own: the find bar goes along, and nothing stays behind.
+@MainActor private func barAcrossTabs(_ bench: Bench) async throws {
+    FindBarModel.reset(); defer { FindBarModel.reset() }
+    var models: [WorkbenchDocument: DocumentModel] = [:]
+    for path in ["one.ts", "two.ts"] {
+        await bench.disk.put(path, (1...200).map { "\(path) \($0)" }.joined(separator: "\n"))
+        let model = DocumentModel(key: key(path)); model.receive(try await bench.disk.readFile(root: root, fileID: key(path).id))
+        models[tab(path)] = model
+    }
+    let tabs = Tabs(); tabs.active = tab("one.ts")
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false; defer { window.close() }
+    let host = NSHostingView(rootView: Deck(tabs: tabs, models: models)); window.contentView = host
+    func scroll() async throws -> FileTextScrollView {
+        for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+        func find(_ view: NSView) -> FileTextScrollView? { view as? FileTextScrollView ?? view.subviews.lazy.compactMap(find).first }
+        guard let found = find(host) else { throw Failure(description: "the tab shows no text") }
+        return found
+    }
+    weak var before: FileTextView?
+    weak var model: FindBarModel?
+    do {
+        let first = try await scroll()
+        first.textView.find.show(replacing: true); first.textView.find.setQuery("ts 7")
+        before = first.textView; model = first.textView.find
+    }
+    tabs.active = tab("two.ts")
+    let second = try await scroll(), find = second.textView.find
+    try check(second.isFindBarVisible && find.isVisible && find.replaces && find.search.query == "ts 7" && find.result.matches.count == 11,
+              "the bar didn’t come along: \(second.isFindBarVisible), \(find.search.query), \(find.result.matches.count)")
+    try check(second.findBarView.map { $0.frame.width >= 690 && $0.frame.height == 66 } == true, "the bar is \(second.findBarView?.frame ?? .zero)")
+    try check((window.firstResponder as? NSView)?.isDescendant(of: second.findBarView!) != true, "the bar took the keyboard")
+    let line = second.convert(second.textView.highlightRect(line: 1)!, from: second.textView).minY
+    try check(line >= second.convert(second.findBarView!.bounds, from: second.findBarView!).maxY - 0.5, "the bar covers the new tab’s first line")
+    for _ in 0..<20 where before != nil || model != nil { try await Task.sleep(for: .milliseconds(100)) }
+    try check(before == nil && model == nil, "still in memory: the last tab’s text \(before != nil), its bar \(model != nil)")
+    // The map and back: still open. Closed there: closed in the next.
+    tabs.active = .map; try await Task.sleep(for: .milliseconds(100))
+    tabs.active = tab("one.ts")
+    let third = try await scroll()
+    try check(third.isFindBarVisible, "the bar was lost on the map")
+    third.textView.find.close()
+    tabs.active = tab("two.ts")
+    let last = try await scroll()
+    try check(!last.isFindBarVisible, "a closed bar came back")
+    print("PASS the find bar goes from tab to tab as it is, and leaves nothing behind")
+}
+
 @MainActor private func palette(_ bench: Bench) async throws {
     let store = bench.store
     await bench.disk.put("a.ts", "one\ntwo\n")
@@ -363,6 +423,7 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
         try await store.local.loadTools()
         let bench = Bench(store)
         try await going(bench)
+        try await barAcrossTabs(bench)
         try await palette(bench)
         try await panes(bench)
         try await languages(bench)

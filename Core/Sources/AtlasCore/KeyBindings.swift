@@ -124,7 +124,7 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     // Files.
     case goToFile, save, saveAll, closeTab, closeWindows, nextTab, previousTab, findInWorkspace, findInFiles, findInFile
     case replaceInFile, findNext, findPrevious, useSelectionForFind, selectAllMatches, replaceOne, replaceAll
-    case findCase, findWord, findRegex, toggleSearchDetails
+    case findCase, findWord, findRegex, toggleSearchDetails, undoReplace, redoReplace
     case newFile, saveAs, reopenClosedTab, closeAllTabs, goBack, goForward, copyPath, revealInFinder, showExplorer, showSourceControl
     case goToLine, changeLanguage
     // A file's text.
@@ -223,6 +223,9 @@ public enum KeyBindings {
         KeyBinding(.selectAllMatches, "Select All Matches", ["⌥Return"], in: .file, .find),
         KeyBinding(.replaceOne, "Replace", ["⇧⌘1"], in: .file, .find),
         KeyBinding(.replaceAll, "Replace All", ["⌘Return"], in: .find),
+        // In the bar right after replacing: the file's undo, not the field's.
+        KeyBinding(.undoReplace, "Undo Replace", ["⌘Z"], in: .find),
+        KeyBinding(.redoReplace, "Redo Replace", ["⇧⌘Z"], in: .find),
         KeyBinding(.findCase, "Match Case", ["⌥⌘C"], in: .file, .find, .search),
         KeyBinding(.findWord, "Match Whole Word", ["⌥⌘W"], in: .file, .find, .search),
         KeyBinding(.findRegex, "Use Regular Expression", ["⌥⌘R"], in: .file, .find, .search),

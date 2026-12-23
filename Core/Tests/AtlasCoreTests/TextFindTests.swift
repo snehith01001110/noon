@@ -77,3 +77,18 @@ private func found(_ query: String, _ text: String, caseSensitive: Bool = false,
     #expect(time < .seconds(5), "a slow expression took \(time)")
     #expect(stopped == .tooSlow || time < .milliseconds(200))
 }
+
+/// The engine's stack overflows: the search says so, and nothing is half replaced.
+@Test func anExpressionTooComplexSaysSo() throws {
+    let long = "/* a */ x\n/*" + String(repeating: "y", count: 512 * 1024) + "*/\n/* b */\n" as NSString
+    let pattern = try #require(try TextFindPattern(#"/\*(.|\n)*?\*/"#, TextFindOptions(regex: true)))
+    #expect(pattern.find(in: long).stopped == .tooComplex)
+    #expect(pattern.replaceAll(in: long, with: "", selections: []) == nil)
+}
+@Test func aWordsEndAtTheTextsEndIsReplaced() throws {
+    let text = "one two" as NSString
+    let pattern = try #require(try TextFindPattern(#"\b"#, TextFindOptions(regex: true)))
+    let last = try #require(pattern.find(in: text).matches.last)
+    #expect(last == NSRange(location: 7, length: 0))
+    #expect(pattern.replace(last, in: text, with: ";")?.changes.first?.text == ";")
+}

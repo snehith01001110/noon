@@ -23,6 +23,7 @@ extension FileTextView {
         case .findPrevious: find.step(-1)
         case .useSelectionForFind: find.useSelection()
         // The bar's own keys mean something else, or nothing, while it is closed.
+        case .undoReplace, .redoReplace: return find.undoReplace(redo: command == .redoReplace)
         case .selectAllMatches, .replaceOne, .replaceAll, .findCase, .findWord, .findRegex:
             guard find.isVisible else { return false }
             switch command {
