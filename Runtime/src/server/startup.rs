@@ -57,6 +57,9 @@ pub(super) fn open(dir: &Path) -> Result<(Database, Value)> {
     let unclean = !crate::database_check::take_clean_mark(dir);
     crate::workspace_discard::put_back_all(dir);
     let opened = Database::open_with(&dir.join("atlas.sqlite3"), unclean)?;
+    if let Err(error) = opened.0.forget_gone_tasks() {
+        diag!("clearing what is left of deleted tasks: {error:#}");
+    }
     if let Err(error) = crate::workspace_cleanup_journal::settle(&opened.0) {
         diag!("records of earlier cleanups weren't read: {error:#}");
     }

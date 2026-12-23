@@ -58,6 +58,18 @@ pub struct Seen {
     pub at: i64,
     /// A program was using it: when to look again, sooner than usual.
     pub again: Option<i64>,
+    /// NL5: what keeps it (`workspace_loss::Kept`, or "in_use", "no_commits"), and
+    /// what it holds that nothing else does; None when it couldn't be read.
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub commits: Option<u64>,
+    #[serde(default)]
+    pub files: Option<u64>,
+    /// Its branch's commit and its files, to tell whether they changed since the
+    /// user chose to keep them.
+    #[serde(default)]
+    pub holds: String,
 }
 
 /// One freed workspace, for Cleanup's "Freed automatically" (30 days).

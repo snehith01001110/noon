@@ -108,6 +108,7 @@ mod task_setups;
 // PL13: freeing merged workspaces without a click.
 mod auto_free;
 mod discard;
+mod finished;
 // ED0 and OG3: a task's watcher told what Noon writes.
 mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
@@ -339,6 +340,7 @@ impl Server {
             m if m.starts_with("session.after.") => self.after_request(request),
             "workspace.auto_free.get"
             | "workspace.auto_free.set"
+            | "workspace.auto_free.keep"
             | "workspace.auto_free.unsaved" => self.auto_free_request(request),
             // PL7: the user's own name for a task; empty clears it.
             "session.rename" => {

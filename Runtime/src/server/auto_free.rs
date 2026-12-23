@@ -21,8 +21,10 @@ pub(super) struct AutoFree {
     pub(super) asked: Option<Instant>,
     last_look: Option<Instant>,
     cursor: usize,
-    /// What the last look at each finished workspace found.
-    seen: HashMap<String, Seen>,
+    /// What the last look at each finished workspace found, kept in the metadata
+    /// too (`finished.rs`), so a restart knows it.
+    pub(super) seen: HashMap<String, Seen>,
+    pub(super) restored: bool,
     /// Workspaces with a file open and unsaved in Noon (the app says which).
     unsaved: HashSet<String>,
     /// The app has said which since this runtime started: nothing is freed before.
@@ -44,6 +46,7 @@ impl Default for AutoFree {
             asked: None,
             cursor: 0,
             seen: HashMap::new(),
+            restored: false,
             unsaved: HashSet::new(),
             unsaved_reported: false,
             running: None,
@@ -63,6 +66,8 @@ struct Mark {
     without_commits: bool,
     /// What its missing files say. A half-deleted one is finished off (NL2).
     made: Made,
+    /// A removed task without a folder: its records and branch are left.
+    bare: bool,
 }
 
 /// What a look found, from its worker.
@@ -72,10 +77,12 @@ pub(super) struct Looked {
     /// It may go now: the branch its work is in (None: a removed task's, which only
     /// has to hold nothing).
     free: Option<Option<String>>,
+    /// NL5: a removed task without a folder that holds nothing.
+    sweep: bool,
     error: Option<String>,
 }
 
-fn metadata(db: &crate::database::Database, key: &str) -> Result<Option<String>> {
+pub(super) fn metadata(db: &crate::database::Database, key: &str) -> Result<Option<String>> {
     Ok(db
         .0
         .query_row("SELECT value FROM metadata WHERE key=?1", [key], |r| {
@@ -83,7 +90,7 @@ fn metadata(db: &crate::database::Database, key: &str) -> Result<Option<String>>
         })
         .optional()?)
 }
-fn set_metadata(db: &crate::database::Database, key: &str, value: &str) -> Result<()> {
+pub(super) fn set_metadata(db: &crate::database::Database, key: &str, value: &str) -> Result<()> {
     db.0.execute(
         "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         [key, value],
@@ -138,16 +145,17 @@ impl Server {
     pub(super) fn auto_free_resume(&mut self) {
         self.auto_free.asked = None;
     }
-    /// A swept task that stays, and why (looked at again later).
+    /// A swept task that stays, and why: passing ("busy"), so looked at again later.
     pub(super) fn auto_free_kept(&mut self, id: &str, why: &str) {
-        self.auto_free.seen.insert(
-            id.to_owned(),
-            Seen {
-                at: auto_free::now(),
-                kept: Some(why.to_owned()),
-                ..Default::default()
-            },
-        );
+        self.kept_as(id, "busy", why);
+    }
+    fn kept_as(&mut self, id: &str, code: &str, why: &str) {
+        let mut seen = self.auto_free.seen.get(id).cloned().unwrap_or_default();
+        seen.at = auto_free::now();
+        seen.can_free = false;
+        seen.kept = Some(why.trim_start_matches("Kept: ").to_owned());
+        seen.code = Some(code.into());
+        self.remember_look(id, seen);
         self.auto_free.progress = true;
     }
     /// Tasks whose records are gone: nothing here names them either.
@@ -192,6 +200,7 @@ impl Server {
                     self.call_off();
                 }
             }
+            "workspace.auto_free.keep" => self.keep_finished(&request.params)?,
             "workspace.auto_free.unsaved" => {
                 let sessions = request.params["sessions"]
                     .as_array()
@@ -215,19 +224,8 @@ impl Server {
             .into_iter()
             .filter(|f| now - f.at < auto_free::FREED_DAYS * auto_free::DAY_MS)
             .collect();
-        let live: HashSet<String> = self
-            .db
-            .sessions()?
-            .into_iter()
-            .filter(|s| !s.archived)
-            .map(|s| s.id)
-            .collect();
-        let seen: Vec<(&String, &Seen)> = self
-            .auto_free
-            .seen
-            .iter()
-            .filter(|(id, _)| live.contains(*id))
-            .collect();
+        self.restore_looks()?;
+        let seen: Vec<(&String, &Seen)> = self.auto_free.seen.iter().collect();
         let when = self.auto_free_when();
         Ok(json!({
             "at_once": when == When::Merged,
@@ -240,6 +238,7 @@ impl Server {
             "finished": seen.len(),
             "can_free": seen.iter().filter(|(_, s)| s.can_free).count(),
             "kept": seen.iter().filter_map(|(id, s)| s.kept.as_ref().map(|k| json!({"session_id": id, "reason": k}))).collect::<Vec<_>>(),
+            "tasks": self.finished_tasks()?,
             "freed": freed,
         }))
     }
@@ -297,13 +296,14 @@ impl Server {
         }
         self.auto_free.last_look = Some(Instant::now());
         self.auto_free.progress = false;
+        self.restore_looks()?;
         let when = self.auto_free_when();
         let quit = self.quit_ended();
         let now = auto_free::now();
         // A workspace looked at lately waits (each look hashes its files), unless
         // it ended or was merged since, or its freeing is now due.
         let relook = relook();
-        let mut candidates: Vec<(Session, Option<Mark>, bool)> = Vec::new();
+        let mut candidates: Vec<(Session, Mark, bool)> = Vec::new();
         for s in sessions {
             if !matches!(
                 s.state.as_str(),
@@ -329,7 +329,14 @@ impl Server {
                     .iter()
                     .any(|copy| std::fs::symlink_metadata(&copy.workspace).is_ok());
                 if stale && !with_task && !copies && self.discards.idle() {
-                    candidates.push((s, None, true));
+                    let mark = Mark {
+                        seen_since: None,
+                        seen_head: None,
+                        without_commits: true,
+                        made: self.made(&s)?,
+                        bare: true,
+                    };
+                    candidates.push((s, mark, true));
                 }
                 continue;
             }
@@ -389,25 +396,42 @@ impl Server {
                     seen_head,
                     without_commits: noon_merged || s.archived || half || unfinished,
                     made,
+                    bare: false,
                 };
-                candidates.push((s, Some(mark), free));
+                candidates.push((s, mark, free));
             }
         }
         if candidates.is_empty() {
             return Ok(());
         }
+        // Those never looked at first, one soon after the other: the list of finished
+        // tasks says what each holds.
+        let new: HashSet<String> = candidates
+            .iter()
+            .filter(|(s, ..)| !self.auto_free.seen.contains_key(&s.id))
+            .map(|(s, ..)| s.id.clone())
+            .collect();
+        if !new.is_empty() {
+            candidates.retain(|(s, ..)| new.contains(&s.id));
+            self.auto_free.progress = new.len() > 1;
+        }
         candidates.sort_by(|a, b| a.0.id.cmp(&b.0.id));
         let chosen = self.auto_free.cursor % candidates.len();
         self.auto_free.cursor = self.auto_free.cursor.wrapping_add(1);
         let (session, mark, free) = candidates.swap_remove(chosen);
-        let Some(mark) = mark else {
-            self.auto_free.progress = true;
-            if let Err(error) = self.sweep(&session.id) {
-                self.auto_free_kept(&session.id, &format!("{error:#}"));
-            }
-            return Ok(());
-        };
-        let repository = crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
+        let repository =
+            match crate::repository_identity::load_record(&self.db.0, &session.project_id) {
+                Ok(repository) => repository,
+                Err(error) => {
+                    diag!("automatic freeing of {}: {error:#}", session.id);
+                    self.kept_as(
+                        &session.id,
+                        "unreadable",
+                        "Noon couldn't read which repository it belongs to",
+                    );
+                    return Ok(());
+                }
+            };
         let begun = crate::workspace_cleanup_journal::interrupted(&self.db.0, &session.id)?;
         let merged_into = match begun.and_then(|begun| begun.target) {
             None => crate::workspace_cleanup_preview::merged_into(&self.db.0, &session.id)?,
@@ -425,8 +449,14 @@ impl Server {
                 }))
                 .unwrap_or_else(|_| Looked {
                     session,
-                    seen: Seen::default(),
+                    seen: Seen {
+                        at: auto_free::now(),
+                        kept: Some("the look at it ended unexpectedly".into()),
+                        code: Some("unreadable".into()),
+                        ..Default::default()
+                    },
                     free: None,
+                    sweep: false,
                     error: Some("The look ended unexpectedly".into()),
                 });
                 let _ = tx.send(Message::AutoFree(Box::new(looked)));
@@ -440,6 +470,13 @@ impl Server {
         let id = looked.session.id.clone();
         if let Some(error) = &looked.error {
             diag!("automatic freeing of {id}: {error}");
+        }
+        // Removed or freed meanwhile: nothing is noted of it anymore.
+        if self.db.session(&id).is_err()
+            || crate::workspace_cleanup_journal::fully_removed(&self.db.0, &id)?
+        {
+            self.auto_free.seen.remove(&id);
+            return Ok(());
         }
         // The mark names the commit found merged: new commits (a resume's) start the
         // days again at their merge; a look refused or failed for a passing reason
@@ -456,7 +493,14 @@ impl Server {
             )?;
         }
         let (bytes, head) = (looked.seen.bytes, looked.seen.head.clone());
-        self.auto_free.seen.insert(id.clone(), looked.seen);
+        self.remember_look(&id, looked.seen);
+        if looked.sweep {
+            self.auto_free.progress = true;
+            if let Err(error) = self.sweep(&id) {
+                self.auto_free_kept(&id, &format!("{error:#}"));
+            }
+            return Ok(());
+        }
         let Some(target) = looked.free else {
             return Ok(());
         };
@@ -499,14 +543,18 @@ impl Server {
         };
         // Called off, it may still go when it's wanted again.
         let called_off = self.auto_free.called_off.load(Ordering::SeqCst);
-        if let Some(seen) = self.auto_free.seen.get_mut(id) {
+        if let Some(mut seen) = self.auto_free.seen.get(id).cloned() {
             seen.can_free = called_off;
             seen.kept = (!called_off).then(|| why.trim_start_matches("Kept: ").to_owned());
+            // Passing, and tried again: nothing for the user to decide.
+            seen.code = (!called_off).then(|| "busy".to_owned());
             if why.contains(crate::workspace_discard::IN_USE) {
+                seen.code = Some("in_use".into());
                 // The program may end at any time.
                 let soon = millis("ATLAS_TEST_AUTO_FREE_IN_USE_MS", 5 * 60 * 1000).as_millis();
                 seen.again = Some(auto_free::now() + soon as i64);
             }
+            self.remember_look(id, seen);
         }
     }
 
@@ -556,6 +604,20 @@ fn look(
         ..Default::default()
     };
     let deadline = Instant::now() + Duration::from_secs(120);
+    if mark.bare {
+        // Its project's branches don't matter when nothing is lost.
+        let loss =
+            crate::workspace_loss::look(&session, Some(&repository), data, mark.made, deadline);
+        if loss.is_ok_and(|loss| loss.nothing() && !loss.locked) {
+            return Looked {
+                session,
+                seen,
+                free: None,
+                sweep: true,
+                error: None,
+            };
+        }
+    }
     if mark.made == Made::HalfDeleted {
         crate::workspace_loss::restore_ignore_files(&session, &repository, data);
     }
@@ -572,10 +634,12 @@ fn look(
         Ok(standing) => standing,
         Err(error) => {
             seen.kept = Some(format!("{error:#}"));
+            seen.code = Some("unreadable".into());
             return Looked {
                 session,
                 seen,
                 free: None,
+                sweep: false,
                 error: Some(format!("{error:#}")),
             };
         }
@@ -585,7 +649,17 @@ fn look(
     let removed = (session.archived || mark.made == Made::Unfinished)
         && standing.loss.nothing()
         && !standing.loss.locked;
-    seen.kept = standing.kept.map(|kept| kept.why).filter(|_| !removed);
+    seen.commits = standing.loss.commits;
+    seen.files = standing
+        .loss
+        .changed
+        .zip(standing.loss.untracked)
+        .map(|(changed, untracked)| changed + untracked);
+    seen.holds = standing.loss.holds();
+    if let Some(kept) = standing.kept.filter(|_| !removed) {
+        seen.code = Some(kept.code.into());
+        seen.kept = Some(kept.why);
+    }
     if seen.kept.is_none() {
         seen.eligible = true;
         let head = standing.loss.head.clone();
@@ -597,6 +671,7 @@ fn look(
         if !mark.without_commits && head == session.base_commit {
             seen.kept =
                 Some("its task made no commits; remove the task when you're done with it".into());
+            seen.code = Some("no_commits".into());
         }
         seen.head = head;
     }
@@ -610,6 +685,7 @@ fn look(
         session,
         seen,
         free,
+        sweep: false,
         error: None,
     }
 }

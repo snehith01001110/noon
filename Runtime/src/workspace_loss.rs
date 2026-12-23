@@ -97,6 +97,13 @@ impl Loss {
             "commits": self.commits, "changed_files": self.changed,
             "untracked_files": self.untracked, "state": self.state})
     }
+    /// The branch's commit and the files: the same as long as nobody worked there,
+    /// whatever other branches do meanwhile.
+    pub fn holds(&self) -> String {
+        let mut parts = self.state.split(':');
+        let tip = parts.next().unwrap_or_default();
+        format!("{tip}:{}", parts.next_back().unwrap_or_default())
+    }
     /// The digest of its files, unless they couldn't be read.
     pub fn files(&self) -> Option<&str> {
         self.state

@@ -290,6 +290,14 @@ impl Server {
         )?)
     }
 
+    /// As above, for the whole task and not a freeing of its workspace.
+    pub(super) fn discard_confirmed(&self, id: &str) -> Result<bool> {
+        let intent = auto_free::metadata(&self.db, &format!("{INTENT}{id}"))?;
+        Ok(intent
+            .and_then(|raw| serde_json::from_str::<Intent>(&raw).ok())
+            .is_some_and(|intent| intent.free.is_none()))
+    }
+
     fn forget_intent(&self, id: &str) {
         if let Err(error) = self.db.0.execute(
             "DELETE FROM metadata WHERE key=?1",

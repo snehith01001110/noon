@@ -128,6 +128,23 @@ const OUTPUT_PAGE_CHUNKS: usize = 256;
 const OUTPUT_PAGE_BYTES: usize = 256 * 1024;
 mod wal;
 use wal::{has_retained_sidecars, validate_retained_wal};
+/// What the metadata keeps of one task, as `<name>:<task>`: gone with its record.
+const OF_A_TASK: [&str; 13] = [
+    "workspace_cleanup",
+    "workspace_freed",
+    "workspace_interrupted",
+    "worktree_identity",
+    "workspace_adoption",
+    "workspace_incomplete",
+    "workspace_reconciliation",
+    "workspace_discard",
+    "auto_free_merged",
+    "auto_free_look",
+    "auto_free_keep",
+    "branch_read",
+    "update_news",
+];
+
 impl Database {
     /// AC1: a read-only connection for the agents' facts (hooks, the MCP
     /// server), which run beside the runtime and must never write: no WAL,
@@ -469,19 +486,7 @@ impl Database {
         crate::presence::forget(tx, id)?;
         crate::outside::forget(tx, id)?;
         crate::messages::forget(tx, id)?;
-        for prefix in [
-            "workspace_cleanup",
-            "workspace_freed",
-            "workspace_interrupted",
-            "worktree_identity",
-            "workspace_adoption",
-            "workspace_incomplete",
-            "workspace_reconciliation",
-            "workspace_discard",
-            "auto_free_merged",
-            "branch_read",
-            "update_news",
-        ] {
+        for prefix in OF_A_TASK {
             tx.execute(
                 "DELETE FROM metadata WHERE key=?1",
                 [format!("{prefix}:{id}")],
@@ -524,6 +529,25 @@ impl Database {
                 ],
             )?;
         }
+        Ok(())
+    }
+
+    /// NL5: what earlier versions left in the metadata of tasks that are gone, or
+    /// of the looks at workspaces that were freed.
+    pub fn forget_gone_tasks(&self) -> Result<()> {
+        for prefix in OF_A_TASK {
+            self.0.execute(
+                "DELETE FROM metadata WHERE key >= ?1 || ':' AND key < ?1 || ';'
+                 AND substr(key, length(?1) + 2) NOT IN (SELECT id FROM sessions)",
+                [prefix],
+            )?;
+        }
+        self.0.execute(
+            "DELETE FROM metadata WHERE key >= 'auto_free_' AND key < 'auto_free`'
+             AND EXISTS(SELECT 1 FROM metadata freed
+                WHERE freed.key = 'workspace_freed' || substr(metadata.key, instr(metadata.key, ':')))",
+            [],
+        )?;
         Ok(())
     }
 

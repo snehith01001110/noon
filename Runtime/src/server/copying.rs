@@ -251,7 +251,7 @@ impl Server {
         self.fail(task, error)
     }
 
-    fn project_name(&self, project: &str) -> String {
+    pub(super) fn project_name(&self, project: &str) -> String {
         self.db
             .0
             .query_row("SELECT name FROM projects WHERE id=?1", [project], |r| {

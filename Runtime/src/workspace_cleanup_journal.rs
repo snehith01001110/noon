@@ -101,11 +101,13 @@ pub fn record_freed(tx: &Transaction, session_id: &str, note: Option<String>) ->
         &Freed { version: 1, note },
     )?;
     tx.execute(
-        "DELETE FROM metadata WHERE key IN (?1,?2,?3)",
+        "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5)",
         params![
             format!("{EARLIER}{session_id}"),
             format!("{INTERRUPTED}{session_id}"),
-            format!("auto_free_merged:{session_id}")
+            format!("auto_free_merged:{session_id}"),
+            format!("auto_free_look:{session_id}"),
+            format!("auto_free_keep:{session_id}")
         ],
     )?;
     Ok(())
