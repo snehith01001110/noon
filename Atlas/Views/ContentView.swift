@@ -55,7 +55,7 @@ struct ContentView: View {
                     WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
                 }
             } inspector: { inspector }
-            TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard)
+            TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard, workbench: store.workspace.workbench)
         }
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)

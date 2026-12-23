@@ -107,7 +107,7 @@ values (for `.env` files it reads the names only).
   share shows each one's subfolder), in name order: up to 120, the first by
   name among the first 200 files listed, then an "and N more" card that
   selects the folder (its details list every file). Click a file card for its details (path, its folder,
-  Open, Reveal in Explorer, Open in your editor, Copy Path, and the agents
+  Open, Reveal in Explorer, Copy Path, and the agents
   whose last read or edit was this file); double-click it, or press Return,
   to open it in a tab. An agent whose last touch is a file in the open folder
   stands on that file's card. The files are read when the folder opens (and

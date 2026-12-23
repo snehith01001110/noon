@@ -17,7 +17,12 @@ struct WorkbenchDocumentArea: View {
             DocumentTabBar(tabs: tabs, active: workbench.active, activate: workbench.activate, close: workbench.close,
                            closeOthers: workbench.closeOthers, reveal: store.inspections.filesAvailable ? { document in
                                if case .file(let root, let fileID) = document, !root.isReadOnly { store.workspace.revealInExplorer(root: root, fileID: fileID) }
-                           } : nil)
+                           } : nil, copyPath: { document in tabURL(document).map { root, url in { FileActions.copyPath(url, root: root, store: store) } } },
+                           revealInFinder: { document in
+                               tabURL(document).flatMap { root, url in
+                                   store.isLocalRoot(root) ? { FileActions.reveal(url, root: root, store: store) } : nil
+                               }
+                           })
             DocumentDeck(active: workbench.active) { hidden in
                 // SP3: the map holds its size, camera and scene while the panes resize.
                 WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden).modifier(PaneResizeHold())
@@ -48,6 +53,13 @@ struct WorkbenchDocumentArea: View {
         } message: {
             Text(closingDetached ? FileWriteText.detached : FileWriteText.closeDetail)
         }
+    }
+
+    /// A file tab's place on its computer.
+    private func tabURL(_ document: WorkbenchDocument) -> (FilesRoot, URL)? {
+        guard case .file(let root, let fileID) = document, let path = store.files(for: root).snapshot(root).rootPath ?? store.rootPath(root),
+              let url = FilesNavigation.url(rootPath: path, fileID: fileID) else { return nil }
+        return (root, url)
     }
 
     private var closingDetached: Bool { workbench.pendingClose.flatMap { workbench.existingDocument($0)?.detached } == true }
@@ -139,8 +151,8 @@ struct CommitDocumentView: View {
     }
 }
 
-/// One open file, read-only (today's viewer, WB1): its path, Open in, Reveal in Finder,
-/// Copy Path, Wrap and, when the task changed it, Show Changes. Read every 3 s while
+/// One open file: its path and actions over its text (ED3), Reveal in Finder, Copy
+/// Path, Wrap and, when the task changed it, Show Changes. Read every 3 s while
 /// active (`InspectionCoordinator`).
 struct DocumentView: View {
     @EnvironmentObject private var store: AtlasStore
@@ -182,7 +194,8 @@ struct FileViewerPane: View {
     /// The document being edited (ED1): its text comes from it, not from `content`.
     var document: DocumentModel? = nil
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
-    @State private var editors: [EditorOption] = []
+    @AppStorage(EditorExtras.minimapKey) private var minimap = true
+    @AppStorage(EditorExtras.stickyKey) private var sticky = true
 
     private var sessionID: String? { root.sessionID }
     /// The folder on disk: the listing's, else the task's workspace or the project's checkout.
@@ -204,32 +217,25 @@ struct FileViewerPane: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
-            if fileID != nil {
-                Text(shownPath)
-                    .font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                    .help(content?.path ?? entryPath ?? "") // UI5: the whole path
-                // Icons only when the titles don't fit (a narrow center).
-                ViewThatFits(in: .horizontal) {
-                    toolbar.labelStyle(.titleAndIcon)
-                    toolbar.labelStyle(.iconOnly)
-                }
+        VStack(spacing: AtlasTheme.Space.zero) {
+            if let fileID {
+                EditorHeader(path: shownPath, fileID: fileID,
+                             reveal: root.isReadOnly ? nil : { store.workspace.revealInExplorer(root: root, fileID: $0) }) { actions }
                 if let document {
                     let key = FilesKey(root: root, id: document.key.id)
                     DocumentEditorBody(document: document, error: error, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                        position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                       openTitle: store.isLocalRoot(root) ? "Open in \(primaryEditor.name)" : "Open in Terminal", open: { open(with: primaryEditor) })
+                                       place: place)
                         .id(key)
                 } else if let content {
                     let key = FilesKey(root: root, id: content.id)
                     FileContentView(content: content, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                     position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                    openTitle: store.isLocalRoot(root) ? "Open in \(primaryEditor.name)" : "Open in Terminal", open: { open(with: primaryEditor) })
+                                    place: place)
                         .id(key)
                 } else if let error {
-                    Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
-                        .foregroundStyle(AtlasTheme.failure).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
+                    EditorNotice(text: FilesText.error(error), icon: "exclamationmark.triangle", tone: AtlasTheme.failure)
+                    Spacer(minLength: AtlasTheme.Space.zero)
                 } else {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -237,66 +243,86 @@ struct FileViewerPane: View {
                 EmptyState(icon: "doc.text.magnifyingglass", title: "No file open", detail: FilesText.noFile)
             }
         }
-        .padding(AtlasTheme.Space.l).background(AtlasTheme.background)
-        .onAppear { editors = FileActions.launcher.candidates() }
+        .background(AtlasTheme.background)
     }
 
-    private var primaryEditor: EditorOption { editors.first ?? EditorLauncher.defaultApp }
+    /// What a file that isn't text needs: its place on this Mac, Reveal in Finder, Copy Path.
+    private var place: FilePlace {
+        guard let url else { return FilePlace() }
+        let local = store.isLocalRoot(root)
+        return FilePlace(url: local ? url : nil, reveal: local ? { FileActions.reveal(url, root: root, store: store) } : nil,
+                         copyPath: { FileActions.copyPath(url, root: root, store: store) })
+    }
 
-    private var toolbar: some View {
-        HStack(spacing: AtlasTheme.Space.m) {
-            if store.isLocalRoot(root) {
-            Menu {
-                ForEach(editors) { option in
-                    Button(option.name) { open(with: option) }
-                }
-            } label: {
-                Label("Open in \(primaryEditor.name)", systemImage: "arrow.up.forward.app")
-            } primaryAction: { open(with: primaryEditor) }
-                .menuStyle(.button).controlSize(.small).fixedSize()
-                .help("Open in \(primaryEditor.name)")
-            Button { if let url { FileActions.reveal(url, root: root, store: store) } } label: {
-                Label("Reveal in Finder", systemImage: "folder")
-            }.controlSize(.small).help("Reveal in Finder")
-            } else {
-                Button("Open in Terminal", systemImage: "terminal") { open(with: primaryEditor) }.controlSize(.small)
-            }
-            Button { if let url { FileActions.copyPath(url, root: root, store: store) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
-                .controlSize(.small).help("Copy the full path")
-            if !root.isReadOnly {
-                Button { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } } label: {
-                    Label("Reveal in Explorer", systemImage: "sidebar.left")
-                }.controlSize(.small).help("Reveal in Explorer")
-            }
-            Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
-                .toggleStyle(.button).controlSize(.small).help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
-                .disabled((document?.content ?? content)?.kind != .text)
-            if let document { DocumentSaveButton(document: document) }
-            Spacer(minLength: 0)
-            if let sessionID, let changesFileID {
-                Button("Show Changes") {
-                    // The task's Changes at this file, in the details pane (a copy's: its task's, XP9).
-                    let task = store.taskCopies.task(of: sessionID)
-                    store.workspace.setSelectedFile(changesFileID, sessionID: sessionID)
-                    store.workspace.showChanges(task: task, record: sessionID)
-                    store.workspace.setDetailTab(.changes, sessionID: task)
-                    if store.workspace.state.selection != .session(task) { store.workspace.select(.session(task)) }
-                    else if !store.workspace.detailsVisible { store.workspace.toggleDetails() }
-                }.controlSize(.small).help("Show this file’s diff")
+    /// The header's right end: Show Changes for a changed file, Save while there is unsaved
+    /// text, and everything else in one menu.
+    @ViewBuilder private var actions: some View {
+        if let sessionID, let changesFileID {
+            EditorHeaderButton(title: "Show Changes", symbol: "plusminus", help: "Show this file’s diff") {
+                // The task's Changes at this file, in the details pane (a copy's: its task's, XP9).
+                let task = store.taskCopies.task(of: sessionID)
+                store.workspace.setSelectedFile(changesFileID, sessionID: sessionID)
+                store.workspace.showChanges(task: task, record: sessionID)
+                store.workspace.setDetailTab(.changes, sessionID: task)
+                if store.workspace.state.selection != .session(task) { store.workspace.select(.session(task)) }
+                else if !store.workspace.detailsVisible { store.workspace.toggleDetails() }
             }
         }
-        .disabled(url == nil)
-    }
-
-    private func open(with option: EditorOption) {
-        guard let url else { return }
-        // At the editor's current line (ED1), where the editor can be told one.
-        FileActions.open(url, with: option, store: store, root: root, line: document?.currentLine)
-        editors = FileActions.launcher.candidates()
+        if let document { DocumentSaveButton(document: document) }
+        Menu {
+            Button("Copy Path") { if let url { FileActions.copyPath(url, root: root, store: store) } }.disabled(url == nil)
+            if !root.isReadOnly {
+                Button("Copy Relative Path") { FileActions.copy(content?.path ?? shownPath) }
+            }
+            Divider()
+            if store.isLocalRoot(root) {
+                Button("Reveal in Finder") { if let url { FileActions.reveal(url, root: root, store: store) } }.disabled(url == nil)
+            } else {
+                Button("Open in Terminal") {
+                    if let url { store.openTerminal(root: root, path: url.deletingLastPathComponent().path) }
+                }.disabled(url == nil)
+            }
+            if !root.isReadOnly {
+                Button("Reveal in Explorer") { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } }
+            }
+            Divider()
+            Group {
+                Toggle("Wrap Long Lines", isOn: $wraps)
+                Toggle("Minimap", isOn: $minimap)
+                Toggle("Sticky Scroll", isOn: $sticky)
+            }.disabled((document?.content ?? content)?.kind != .text)
+        } label: {
+            EditorHeaderIcon(symbol: "ellipsis")
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("More actions").accessibilityLabel("More actions")
     }
 }
 
-/// The toolbar's Save (⌘S): shown while the document has unsaved text.
+/// A thin bar over the code: what the user must know or decide about the file.
+struct EditorNotice<Actions: View>: View {
+    let text: String
+    let icon: String
+    var tone: Color = AtlasTheme.amber
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
+            Label(text, systemImage: icon).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(tone)
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).lineLimit(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: AtlasTheme.Space.s) { actions() }.controlSize(.small).fixedSize()
+        }
+        .padding(.horizontal, AtlasTheme.Space.xl).padding(.vertical, AtlasTheme.Space.s)
+        .background(AtlasTheme.panel)
+        .overlay(alignment: .bottom) { Rectangle().fill(AtlasTheme.line).frame(height: AtlasTheme.Space.hairline) }
+    }
+}
+extension EditorNotice where Actions == EmptyView {
+    init(text: String, icon: String, tone: Color = AtlasTheme.amber) { self.init(text: text, icon: icon, tone: tone) { EmptyView() } }
+}
+
+/// The header's Save (⌘S): shown while the document has unsaved text.
 private struct DocumentSaveButton: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
@@ -305,11 +331,11 @@ private struct DocumentSaveButton: View {
 
     var body: some View {
         if document.isDirty, !document.detached {
-            Button { Task { await store.workspace.workbench.save(document.key) } } label: {
-                Label("Save", systemImage: "square.and.arrow.down")
+            EditorHeaderButton(title: "Save", symbol: "square.and.arrow.down",
+                               help: document.writesAvailable ? "Save (⌘S)" : FileWriteText.unavailable) {
+                Task { await store.workspace.workbench.save(document.key) }
             }
-            .controlSize(.small).disabled(!document.canSave)
-            .help(document.writesAvailable ? "Save (⌘S)" : FileWriteText.unavailable)
+            .disabled(!document.canSave)
         }
     }
 }
@@ -328,14 +354,13 @@ struct DocumentEditorBody: View {
     let wraps: Bool
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
-    let openTitle: String
-    let open: () -> Void
+    let place: FilePlace
     @State private var confirmReload = false
 
     private var workbench: WorkbenchModel { store.workspace.workbench }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+        VStack(spacing: AtlasTheme.Space.zero) {
             notices
             if let content = document.content {
                 if content.kind == .text, let buffer = document.buffer {
@@ -345,12 +370,11 @@ struct DocumentEditorBody: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     FileContentView(content: content, fontSize: fontSize, wraps: wraps, position: position, onScroll: onScroll,
-                                    openTitle: openTitle, open: open)
+                                    place: place)
                 }
             } else if let error {
-                Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
-                    .foregroundStyle(AtlasTheme.failure).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                Spacer()
+                EditorNotice(text: FilesText.error(error), icon: "exclamationmark.triangle", tone: AtlasTheme.failure)
+                Spacer(minLength: AtlasTheme.Space.zero)
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -370,9 +394,9 @@ struct DocumentEditorBody: View {
         }
         if let content = document.content, content.kind == .text {
             if content.truncated {
-                notice("\(FilesText.tooLargeText) \(FileWriteText.readOnlyTruncated)", icon: "lock") { Button(openTitle, action: open) }
+                notice("\(FilesText.tooLargeText) \(FileWriteText.readOnlyTruncated)", icon: "lock")
             } else if content.lossy {
-                notice("\(FilesText.lossy) \(FileWriteText.readOnlyLossy)", icon: "lock") { Button(openTitle, action: open) }
+                notice("\(FilesText.lossy) \(FileWriteText.readOnlyLossy)", icon: "lock")
             }
         }
         if document.content != nil, let error {
@@ -399,9 +423,9 @@ struct DocumentEditorBody: View {
         switch document.saveState {
         case .idle: EmptyView()
         case .saving:
-            Label(FileWriteText.saving, systemImage: "arrow.down.doc").font(.caption).foregroundStyle(AtlasTheme.muted)
+            notice(FileWriteText.saving, icon: "arrow.down.doc", tone: AtlasTheme.muted)
         case .checking:
-            Label(FileWriteText.checking, systemImage: "magnifyingglass").font(.caption).foregroundStyle(AtlasTheme.muted)
+            notice(FileWriteText.checking, icon: "magnifyingglass", tone: AtlasTheme.muted)
         case .failed(let reason):
             notice(reason, icon: "exclamationmark.triangle") {
                 Button("Dismiss") { document.dismissFailure() }
@@ -417,12 +441,7 @@ struct DocumentEditorBody: View {
         notice(text, icon: icon, tone: tone) { EmptyView() }
     }
     private func notice<Actions: View>(_ text: String, icon: String, tone: Color = AtlasTheme.amber,
-                                       @ViewBuilder actions: () -> Actions) -> some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-            Label(text, systemImage: icon).font(.caption).foregroundStyle(tone)
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                .lineLimit(4)
-            HStack(spacing: AtlasTheme.Space.s) { actions() }.controlSize(.small)
-        }
+                                       @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        EditorNotice(text: text, icon: icon, tone: tone, actions: actions)
     }
 }

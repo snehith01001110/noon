@@ -732,28 +732,64 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   after quitting. While the agent edits the file the tab follows within a few
   seconds, also with another task selected. ⌥↓ ⌥↑ (Navigate → Next Change)
   move from change to change after clicking the diff; ⌥⇧↓ ⌥⇧↑ open the
-  next and previous changed file in the same tab. Open File and Open in
-  Editor in the tab's bar work; a file no longer changed says so with Close
+  next and previous changed file in the same tab. Open File in
+  the tab's bar works; a file no longer changed says so with Close
   Tab. The tabs aren't reopened after quitting (files are).
 
 - [ ] **File viewer (FV2):** open a file from the Explorer or View File.
-  - A text file shows line numbers that stay on their lines with Wrap on and
-    off (Wrap is remembered after a relaunch); text selects and copies; ⌘F
+  - A text file shows line numbers that stay on their lines with Wrap Long
+    Lines on and off (it is remembered after a relaunch); text selects and copies; ⌘F
     with the file focused opens the find bar above it, and ⌘F elsewhere still
     opens Find in Workspace…; the text size follows ⌘= / ⌘−.
   - While an agent edits the open file, it updates within about 3 seconds
     and keeps its scroll position.
   - A PNG shows scaled down to fit (never enlarged); a binary file says
-    "Binary file · <size>" with Open in…; a file over 2 MiB says only its
+    "Binary file · <size>" under its preview; a file over 2 MiB says only its
     first 2 MiB are shown; a link says where it points.
-  - Open in ▸ lists your installed editors (VS Code, Cursor, Zed, Xcode,
-    Sublime Text, BBEdit, Nova, TextEdit) and Default App; the button opens
-    the last one chosen. Reveal in Finder, Copy Path, Reveal in Explorer and,
-    for a changed file, Show Changes (opens its diff) work.
+  - No menu or button anywhere offers another editor (ED2). Reveal in Finder,
+    Copy Path, Reveal in Explorer and, for a changed file, Show Changes (opens
+    its diff) work.
+- [ ] **The editor's look (ED3, pending):** open a source file you know from VS Code.
+  - Over it is its path, folder › folder › file: a folder shows itself in the Explorer.
+    At the right: Show Changes for a changed file, Save while there is unsaved text, and
+    ⋯ with Copy Path, Copy Relative Path, Reveal in Finder, Reveal in Explorer and Wrap
+    Long Lines. A narrow window keeps the last folders and the name.
+  - The code goes edge to edge with roomier lines; the numbers sit on the editor's own
+    background, the caret's line is marked and its number is brighter.
+  - Indent guides run through blank lines, the caret's block brighter; a bracket at the
+    caret and its partner are boxed, not one inside a string or comment.
+  - The active tab joins the editor under an amber line; a tab's menu has Copy Path,
+    Reveal in Finder and Reveal in Explorer.
+  - The status bar shows line and column, how much is selected, indentation, encoding,
+    line endings and the language, and follows the caret without lag.
+  - Notices (changed on disk, read-only, a failed save) are thin bars over the code.
+- [ ] **JSON, Markdown, YAML and shell colours (ED6, pending):** open one of each, also
+  `.zshrc`: keys, strings, comments and keywords are coloured, and a Markdown file's
+  headings, bold, links and code; code in a fence stays plain. Their diffs too.
+- [ ] **Coloured file icons (ED5, pending):** the Explorer, tabs, the path over a file, Go
+  to File and Search show a small coloured mark by language (TS, JS, `{}`, `<>`, `#`, a
+  Swift bird, `M↓`, `$`, a lock…), readable at that size; folders and links as before; the
+  map's files stay plain.
+- [ ] **Minimap and sticky scroll (ED4, pending):** open a file of a few hundred lines.
+  - The minimap at the right shows it in small in its colours, the part on screen
+    marked; a click goes there, dragging the marked part scrolls without stutter, and
+    it follows typing within a moment. In a pane under 500 points it isn't there.
+  - Scrolled into a function, its line and the blocks around you stay at the top with
+    their numbers and colours; a click goes to that line; ↑ into them scrolls the
+    caret's line clear of them; ⌘F's bar stays above them.
+  - Each is switched off and on in the ⋯ menu and in Settings, for every open file.
+  - A file near 2 MiB scrolls and takes typing as before.
+- [ ] **Previews (ED2, pending):** open a PDF, a video, a font and a picture over
+  4 MiB from the Explorer: each shows in its tab as Finder's Space bar shows it,
+  with its size, Reveal in Finder and Copy Path under it. A PDF scrolls; a
+  video plays, and stops when its tab closes. Replace the PDF with another: the
+  tab follows within about 3 seconds, on the page you were at. Closing the window
+  stops a playing video. With a PDF and a video open, removing their finished task
+  isn't refused as in use by Noon. On an SSH host the tab says Noon can't show the
+  file.
 - [ ] **Changes' file menu (FV3, GH2):**
   - Right-clicking a changed file offers Open Diff, View File (a document tab at that
-    file in the center, WB1), Open in Editor (the editor last chosen in
-    Open in ▸), Reveal in Finder and Copy Path; a deleted file offers only
+    file in the center, WB1), Reveal in Finder and Copy Path; a deleted file offers only
     Copy Path.
 - [ ] **File links (FV3, WB1):** on the map, the agent card's "Also changed
   by …" file names are links: each opens that file of that task in a
@@ -831,7 +867,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     below. A leaf folder's details end at its files. A Worker or app's folder
     on a full map says the list includes files a system inside it owns.
   - Click a row: the file opens in a tab beside the map. Right-click: Open,
-    Reveal in Explorer, Open in <your editor>, Copy Path each work.
+    Reveal in Explorer, Copy Path each work.
   - A 340 pt details pane with long file names: rows truncate in the middle,
     nothing overflows; scrolling a 2,000-file folder stays smooth.
   - Select another system and back: no list is read while nothing changes
@@ -908,10 +944,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Close a tab with unsaved changes (×, ⌘W): Save / Don't Save / Cancel each
     do what they say. Quit with unsaved changes: Save All / Cancel / Discard
     Changes, before the running-tasks question.
-  - A file over 2 MiB, or with invalid UTF-8: read-only with a note and Open
-    in your editor. Changes' File preview can't be typed in.
-  - Open in VS Code (or Cursor, Zed, Xcode) with the cursor on line 40: the
-    editor opens at line 40.
+  - A file over 2 MiB, or with invalid UTF-8: read-only with a note. Changes' File preview can't be typed in.
   - Remove a task while one of its files has unsaved changes: the tab stays
     as "(deleted)", read-only; closing it asks Don't Save / Cancel.
   - Close → Save, then type before it finishes: the tab stays open and asks
@@ -960,7 +993,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     systems' cards and its port after opening (never cut, never across the
     file cards); some folders show those systems in a column beside the box.
   - Hover a file card: its outline lights; click it: its details show (name,
-    path, "In <folder>", Open, Reveal in Explorer, Open in <editor>, Copy
+    path, "In <folder>", Open, Reveal in Explorer, Copy
     Path, Agents here). Double-click or Return opens the file in a tab beside
     the map; ⌘[ (or Back) on the map returns to the scene above.
   - Dragging over file cards pans the map; zooming and fitting stay smooth

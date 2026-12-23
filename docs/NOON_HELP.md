@@ -428,23 +428,23 @@ without hooks can report process exits, but not response completion or input.
   projects, one section per project), then the workspace of each running
   task and of the selected task, named after its agent in its color. Click
   a section's name to open or close it; Noon shows up to six open sections
-  at once. Click a folder to open it, a file to open it in a tab, with line
-  numbers, ⌘F to find, and Wrap; you can edit it there (see Editing files). Pictures show as pictures. Files
+  at once. Click a folder to open it, a file to open it in a tab, with ⌘F to
+  find; you can edit it there (see Editing files). Pictures show as pictures. Files
   an agent changed carry their `git status` letters, and the lists update
   by themselves while agents work. The filter at the top finds loaded files
   by name; each section's ⋯ menu has Show Ignored Files, Refresh and
   Collapse All. The arrow keys move through the list; Return opens the
   file. Folders you open come back when you open Noon again.
 - **Reveal in Explorer** shows a file in the Explorer, its folders opened:
-  right-click a changed file in Changes or a tab, use the button beside a
-  file's path above the file, the icon beside a file in an agent's hover
+  right-click a changed file in Changes or a tab, use the ⋯ menu at the
+  end of a file's path, click a folder in that path, the icon beside a file in an agent's hover
   card, or Reveal beside a map system's source. ⌘3 shows the selected
   task's workspace.
 - **From the map to a file:** select a system on the map (or in the
   navigator) and its details list **Files (N)** under What it is: the files
   it stands for, 200 at a time (Load More shows the next 200). Click one to
-  open it in a tab; right-click for Open, Reveal in Explorer, Open in your
-  editor and Copy Path. A folder's list includes files that a system inside
+  open it in a tab; right-click for Open, Reveal in Explorer and Copy
+  Path. A folder's list includes files that a system inside
   it (a Worker, an app) owns on the map. The list is read when you select
   the system and isn't refreshed by itself: select it again for a fresh one.
 - **File cards:** a folder with no systems inside it opens like any system
@@ -478,21 +478,19 @@ without hooks can report process exits, but not response completion or input.
   include). Results don't follow later edits: press the arrow to search
   again. Searching never slows Changes or the map, and over SSH the search
   runs on the host.
-- **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
-  others you have installed); Noon remembers your choice. VS Code, Cursor,
-  Zed, Sublime Text and Xcode open it at the line where your cursor is in
-  Noon. Reveal in Finder and Copy Path are beside it.
+- **Reveal in Finder** and **Copy Path** are above an open file.
 - **In Changes**, switch a file's preview from **Diff** to **File** to see
   the whole file with its added lines in green and changed lines in amber.
-  Right-click a changed file to view it, open it in your editor, reveal it
-  or copy its path.
+  Right-click a changed file to view it, reveal it or copy its path.
 - **A project's files and Git:** the Explorer lists the project's folder;
   its **Repository** (branch, upstream, Fetch, Pull, Push, history) shows in
   the details pane when you click the project's name, and also with nothing
   selected (for the project you're focused on, or your only project). Hide
   Details (⇧⌘W) hides it.
 - Noon shows text files up to 2 MiB (the first 2 MiB of a larger one) and
-  pictures up to 4 MiB; other files open in another app.
+  pictures up to 4 MiB. Other files on this Mac (PDFs, videos, larger
+  pictures) are previewed in their tab by macOS's Quick Look, as in Finder;
+  on an SSH host Noon says what the file is.
 
 ## Editing files
 
@@ -502,6 +500,21 @@ without hooks can report process exits, but not response completion or input.
   unsaved changes. **⌘S** (File → Save, or Save above the file) saves the
   file; **⌥⌘S** (Save All) saves every file with unsaved changes. Noon never
   saves by itself.
+- **Around the text:** over it, the file's path (click a folder to see it in
+  the Explorer) and its actions, with **⋯** for Copy Path, Copy Relative
+  Path, Reveal in Finder and Wrap Long Lines. The line you are on is marked,
+  indent guides show the blocks, and the bracket at the caret is boxed with
+  its partner. The status bar at the window's foot has the line and column,
+  what is selected, the indentation, encoding, line endings and language.
+- **File icons** are coloured by language in the Explorer, the tabs, the path,
+  Go to File and Search. On the map they stay plain: colour there means an
+  agent.
+- **The minimap** at the right shows the whole file in small, with the part
+  on screen marked: click a place to go there, or drag the marked part. The
+  editor hides it when it is narrow. **Sticky scroll** keeps the lines you
+  are inside (a class, a function, a loop) at the top while you scroll;
+  click one to go to it. Both are in the ⋯ menu and in Settings →
+  Appearance → Files and changes.
 - **What saving does:** Noon writes exactly your text as UTF-8 and replaces
   the file in one step, so it is never half written. A byte order mark the
   file had is kept, and so are its line endings (a file with Windows CRLF
@@ -518,7 +531,7 @@ without hooks can report process exits, but not response completion or input.
   Changes like any change, but the map never counts it as the agent's edit.
 - **Changed on disk:** Noon reads the open file every few seconds. A file
   without unsaved changes simply follows what is on disk. If another program
-  (an agent, your editor) changes the file while you have unsaved changes,
+  (an agent, another editor) changes the file while you have unsaved changes,
   Noon keeps your text and says **Changed on disk** with **Reload** (shows
   the file as it is now; asks first, and your changes and their undo are
   lost) or **Keep Mine**. Saving over a changed file is refused with the
@@ -528,7 +541,7 @@ without hooks can report process exits, but not response completion or input.
   Noon reads the file back: if it holds your text, it is saved; otherwise
   Noon says so, keeps your text unsaved, and offers Check Again.
 - **Read-only files:** a file over 2 MiB, or with bytes that aren't valid
-  UTF-8, opens read-only with a note and Open in your editor; pictures and
+  UTF-8, opens read-only with a note; pictures and
   other files can't be edited in Noon. Changes' File preview is read-only.
 - **Closing and quitting:** closing a tab with unsaved changes (its ×, ⌘W)
   asks Save, Don't Save or Cancel; Close Other Tabs leaves such tabs open.
@@ -543,7 +556,8 @@ without hooks can report process exits, but not response completion or input.
   file at the very moment you saved, your text keeps the file's name and
   Noon tells you where the other version was kept beside it.
 - **Syntax colours:** Swift, JavaScript (with JSX), TypeScript, TSX, HTML,
-  CSS, Python, Go and Rust files are coloured by their file name's
+  CSS, Python, Go, Rust, JSON, Markdown, YAML and shell files are coloured by
+  their file name's
   extension: keywords red, strings green, comments grey, numbers and
   constants pink, functions yellow-green, types amber. Colours follow your typing:
   text you just changed shows plain for a moment, and the file is coloured
@@ -744,7 +758,7 @@ puts the old lines on the left and the new on the right; Noon remembers the
 choice. **⌥↓** and **⌥↑** go to the next and previous change, **⌥⇧↓** and
 **⌥⇧↑** open the next and previous changed file in the same tab (also in the
 Navigate menu). The tab's bar opens the whole file (**Open File**, a document
-tab) or opens it in your editor.
+tab).
 
 **Committing in Changes:** when the agent isn't working (it has stopped, or
 it's waiting for you), Changes shows a message field with **Stage All**,

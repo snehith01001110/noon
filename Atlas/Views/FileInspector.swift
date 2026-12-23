@@ -14,8 +14,6 @@ struct FileInspector: View {
     let projectID: String
     let entityID: String
     let path: [UInt8]
-    /// "Open in <editor>": the remembered editor, read once on appear.
-    @State private var editorName = "Editor"
     /// MS9: its connections in the code graph, read when shown on the whole map.
     @State private var edges: WholeMapFileEdges?
     @State private var edgesError: String?
@@ -67,9 +65,7 @@ struct FileInspector: View {
                             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: root, path: path) }
                         }
                         HStack(spacing: AtlasTheme.Space.s) {
-                            if store.isLocalRoot(root) {
-                                Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: root) } }.disabled(url == nil)
-                            } else {
+                            if !store.isLocalRoot(root) {
                                 Button("Open in Terminal") { if let url { store.openTerminal(root: root, path: url.deletingLastPathComponent().path) } }.disabled(url == nil)
                             }
                             Button("Copy Path") { if let url { FileActions.copyPath(url, root: root, store: store) } }.disabled(url == nil)
@@ -97,7 +93,6 @@ struct FileInspector: View {
             }
         }
         .background(AtlasTheme.sidebar)
-        .onAppear { editorName = FileActions.primaryEditor.name }
         .onExitCommand { store.workspace.hideDetails() }
         .task(id: edgesKey) { await loadEdges() }
     }

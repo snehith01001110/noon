@@ -1,8 +1,7 @@
 import Foundation
 
 // FV2: the Explorer's and documents' data (the Files tab's until WB2). Replies of the runtime's `files.list` and `files.read`
-// (FV1, docs/PROTOCOL.md "Files (FV1)"), the folder tree built from them, and the
-// editors a file can be opened in.
+// (FV1, docs/PROTOCOL.md "Files (FV1)"), and the folder tree built from them.
 
 /// What a Files listing browses: a task's workspace or a project's checkout (FV3), or
 /// (TL2) what holds a file outside both: its computer, by its host's id ("" for this
@@ -340,7 +339,8 @@ public enum HighlightLimits {
     /// Text past this many UTF-8 bytes gets no spans.
     public static let contentBytes = 512 * 1024
     /// The languages `files.highlight` takes.
-    public static let languages: Set<String> = ["javascript", "typescript", "tsx", "html", "css", "swift", "python", "go", "rust"]
+    public static let languages: Set<String> = ["javascript", "typescript", "tsx", "html", "css", "swift", "python", "go", "rust",
+                                                 "json", "markdown", "yaml", "shell"]
 }
 
 extension RuntimeClient {
@@ -688,101 +688,5 @@ public enum FilesNavigation {
             }
         }
         return URL(fileURLWithPath: path, isDirectory: false)
-    }
-}
-
-/// An editor a file can be opened in.
-public struct EditorOption: Identifiable, Equatable, Sendable {
-    /// The bundle identifier, or `EditorLauncher.defaultAppID` for the file's default app.
-    public let id: String
-    public let name: String
-    /// The application's location; nil for the default app.
-    public let applicationURL: URL?
-    public var isDefaultApp: Bool { id == EditorLauncher.defaultAppID }
-}
-
-/// Which installed editors "Open in" offers: the known ones found by bundle identifier,
-/// in a fixed order, with the remembered choice first, and the file's default app last
-/// (first when it was the remembered choice). Looking applications up is injected, so
-/// this is pure logic; the app passes `NSWorkspace.urlForApplication(withBundleIdentifier:)`.
-public struct EditorLauncher {
-    public static let preferenceKey = "atlas.preferredEditor"
-    public static let defaultAppID = "default"
-    public static let known: [(bundleID: String, name: String)] = [
-        ("com.microsoft.VSCode", "Visual Studio Code"),
-        ("com.todesktop.230313mzl4w4u92", "Cursor"),
-        ("dev.zed.Zed", "Zed"),
-        ("com.apple.dt.Xcode", "Xcode"),
-        ("com.sublimetext.4", "Sublime Text"),
-        ("com.barebones.bbedit", "BBEdit"),
-        ("com.panic.Nova", "Nova"),
-        ("com.apple.TextEdit", "TextEdit"),
-    ]
-    public static let defaultApp = EditorOption(id: defaultAppID, name: "Default App", applicationURL: nil)
-
-    private let lookup: (String) -> URL?
-    private let defaults: UserDefaults
-
-    public init(defaults: UserDefaults = .standard, lookup: @escaping (String) -> URL?) {
-        self.defaults = defaults; self.lookup = lookup
-    }
-
-    public var remembered: String? { defaults.string(forKey: Self.preferenceKey) }
-
-    public func candidates() -> [EditorOption] {
-        var found = Self.known.compactMap { app in
-            lookup(app.bundleID).map { EditorOption(id: app.bundleID, name: app.name, applicationURL: $0) }
-        }
-        found.append(Self.defaultApp)
-        if let remembered, let index = found.firstIndex(where: { $0.id == remembered }) {
-            found.insert(found.remove(at: index), at: 0)
-        }
-        return found
-    }
-
-    /// What the button opens with: the remembered editor when installed, else the first found.
-    public var primary: EditorOption { candidates().first ?? Self.defaultApp }
-
-    public func remember(_ option: EditorOption) { defaults.set(option.id, forKey: Self.preferenceKey) }
-
-    /// The command-line arguments that open `path` at a 1-based `line` in an editor
-    /// (ED1), for the editors whose command-line tool takes one; nil for the others,
-    /// which open the file plainly. VS Code and Cursor `-g path:line`, Zed and Sublime
-    /// Text `path:line`, Xcode (`xed`) `-l line path`.
-    public static func arguments(for bundleID: String, path: String, line: Int) -> [String]? {
-        guard line >= 1 else { return nil }
-        switch bundleID {
-        case "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92": return ["-g", "\(path):\(line)"]
-        case "dev.zed.Zed", "com.sublimetext.4": return ["\(path):\(line)"]
-        case "com.apple.dt.Xcode": return ["-l", String(line), path]
-        default: return nil
-        }
-    }
-
-    /// The editor's command-line tool, inside the application (or Xcode's `xed`), which
-    /// talks to a running copy of the editor; nil for an editor that has none Noon uses.
-    public static func commandLineTool(for bundleID: String, applicationURL: URL) -> URL? {
-        switch bundleID {
-        case "com.microsoft.VSCode": applicationURL.appendingPathComponent("Contents/Resources/app/bin/code")
-        case "com.todesktop.230313mzl4w4u92": applicationURL.appendingPathComponent("Contents/Resources/app/bin/cursor")
-        case "dev.zed.Zed": applicationURL.appendingPathComponent("Contents/MacOS/cli")
-        case "com.sublimetext.4": applicationURL.appendingPathComponent("Contents/SharedSupport/bin/subl")
-        case "com.apple.dt.Xcode": URL(fileURLWithPath: "/usr/bin/xed")
-        default: nil
-        }
-    }
-
-    /// How "Open in" opens a file at a line: the editor's tool with its arguments when
-    /// it has one (and it is executable), else the plain open (at the file's start).
-    public enum Invocation: Equatable, Sendable {
-        case open
-        case command(executable: URL, arguments: [String])
-    }
-    public static func invocation(for option: EditorOption, path: String, line: Int?,
-                                  isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> Invocation {
-        guard let line, let application = option.applicationURL,
-              let arguments = arguments(for: option.id, path: path, line: line),
-              let tool = commandLineTool(for: option.id, applicationURL: application), isExecutable(tool.path) else { return .open }
-        return .command(executable: tool, arguments: arguments)
     }
 }

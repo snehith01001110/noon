@@ -49,7 +49,7 @@ struct FileTreeView<RowMenu: View>: View {
                 // Deep folders indent at most 12 levels, so names keep room in a narrow sidebar.
                 if row.depth > 0 { Color.clear.frame(width: CGFloat(min(row.depth, 12)) * 10, height: 1) }
                 if entry.isDirectory { RowChevron(open: row.expanded) } else { Color.clear.frame(width: AtlasTheme.chevronWidth, height: 1) }
-                RowIcon(symbol: Self.icon(entry), height: .compact, color: entry.isDirectory ? AtlasTheme.link : AtlasTheme.muted)
+                FileTypeIcon(name: entry.name, kind: entry.kind)
                 Text(row.showsPath ? entry.path : entry.name).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -72,8 +72,6 @@ struct FileTreeView<RowMenu: View>: View {
         .accessibilityLabel(Self.accessibilityLabel(row))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
-
-    static func icon(_ entry: FileEntry) -> String { FileIcon.symbol(name: entry.name, kind: entry.kind) }
 
     private static func accessibilityLabel(_ row: FileTreeRow) -> String {
         var parts = [row.showsPath ? row.entry.path : row.entry.name]
@@ -106,7 +104,23 @@ struct FileTreeView<RowMenu: View>: View {
     }
 }
 
-/// A file's symbol by its kind and name (the Explorer, a system's Files, Go to File).
+/// A row's icon for a file or folder (the Explorer, Go to File, Search): a file's coloured
+/// mark (ED5), else its kind's symbol.
+struct FileTypeIcon: View {
+    let name: String
+    var kind: FileEntry.Kind = .file
+    var height: AtlasRowHeight = .compact
+
+    var body: some View {
+        if kind == .file {
+            FileMarkView(name: name, size: height.iconSize, width: height.iconWidth)
+        } else {
+            RowIcon(symbol: FileIcon.symbol(name: name, kind: kind), height: height, color: kind == .dir ? AtlasTheme.link : AtlasTheme.muted)
+        }
+    }
+}
+
+/// A file's plain symbol by its kind and name (the map and its cards; an inspector).
 enum FileIcon {
     static func symbol(name: String, kind: FileEntry.Kind) -> String {
         switch kind {

@@ -61,6 +61,7 @@ mod graph_coverage;
 mod graph_index;
 mod health;
 mod highlight;
+mod highlight_worker;
 mod hook_limit;
 mod host;
 mod host_remove;
@@ -150,6 +151,7 @@ fn main() {
         Some("merge-output") => merge::collect_output(),
         Some("codegraph") => codegraph::cli(),
         Some("index") => codegraph::index_main::run(),
+        Some("highlight") => highlight_worker::run(),
         Some("facts") => agents::facts::cli(),
         Some("mcp") => agents::mcp::cli(),
         Some("claude-event") => {

@@ -112,6 +112,8 @@ private struct UpdateSettings: View {
 private struct AppearanceSettings: View {
     let store: AtlasStore?
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
+    @AppStorage(EditorExtras.minimapKey) private var minimap = true
+    @AppStorage(EditorExtras.stickyKey) private var sticky = true
     @AppStorage("noon.changes.sideBySide") private var sideBySide = false
     @AppStorage(NotchFullScreen.settingKey) private var aroundCamera = false
     /// The store's (not observed here), for the theme section and the font's preview.
@@ -131,6 +133,14 @@ private struct AppearanceSettings: View {
             }
             Section("Files and changes") {
                 Toggle("Wrap long lines", isOn: $wraps)
+                Toggle(isOn: $minimap) {
+                    Text("Show the minimap")
+                    SettingNote("The whole file in small beside its text, when the pane is wide enough.")
+                }
+                Toggle(isOn: $sticky) {
+                    Text("Keep the enclosing lines at the top")
+                    SettingNote("Sticky scroll: the function and blocks you are in stay in view.")
+                }
                 Toggle(isOn: $sideBySide) {
                     Text("Show changes side by side")
                     SettingNote("When the pane is wide enough.")

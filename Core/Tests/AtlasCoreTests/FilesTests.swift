@@ -108,37 +108,6 @@ private func entry(_ path: String, dir: Bool = false) -> FileEntry {
     #expect(FilesNavigation.changesFileID(for: id("tracked.txt"), in: nil) == nil)
 }
 
-// MARK: Editors
-
-@Test func editorLauncherOrdersFoundEditorsWithTheRememberedOneFirst() throws {
-    let suite = "atlas.tests.editors.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let installed: [String: URL] = [
-        "com.apple.TextEdit": URL(fileURLWithPath: "/System/Applications/TextEdit.app"),
-        "dev.zed.Zed": URL(fileURLWithPath: "/Applications/Zed.app"),
-        "com.microsoft.VSCode": URL(fileURLWithPath: "/Applications/Visual Studio Code.app"),
-    ]
-    var looked: [String] = []
-    let launcher = EditorLauncher(defaults: defaults) { looked.append($0); return installed[$0] }
-    // The known order, missing editors skipped, Default App last.
-    #expect(launcher.candidates().map(\.id) == ["com.microsoft.VSCode", "dev.zed.Zed", "com.apple.TextEdit", "default"])
-    #expect(looked == EditorLauncher.known.map(\.bundleID))
-    #expect(launcher.primary.name == "Visual Studio Code" && launcher.primary.applicationURL == installed["com.microsoft.VSCode"])
-    // The remembered choice comes first.
-    launcher.remember(EditorOption(id: "com.apple.TextEdit", name: "TextEdit", applicationURL: nil))
-    #expect(defaults.string(forKey: EditorLauncher.preferenceKey) == "com.apple.TextEdit")
-    #expect(launcher.candidates().map(\.id) == ["com.apple.TextEdit", "com.microsoft.VSCode", "dev.zed.Zed", "default"])
-    launcher.remember(EditorLauncher.defaultApp)
-    #expect(launcher.primary.isDefaultApp && launcher.candidates().count == 4)
-    // A remembered editor that is no longer installed is skipped.
-    defaults.set("com.panic.Nova", forKey: EditorLauncher.preferenceKey)
-    #expect(launcher.primary.id == "com.microsoft.VSCode")
-    // Nothing installed: the default app.
-    let bare = EditorLauncher(defaults: defaults) { _ in nil }
-    #expect(bare.candidates() == [EditorLauncher.defaultApp] && bare.primary.isDefaultApp)
-}
-
 // MARK: Text and state
 
 @Test func filesTextSaysWhatTheViewerShows() {

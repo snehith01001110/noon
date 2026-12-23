@@ -6,16 +6,16 @@ import SwiftUI
 // FV2: the Files tab's viewer and data, off screen (no window is shown). The gutter's
 // numbers, wrapping, line tints, images, ⌘F, late replies and when Files reads run.
 
-private struct FixtureFailure: Error, CustomStringConvertible {
+struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
 }
-private func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
+func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
     if try !value() { throw FixtureFailure(message: message) }
 }
-private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
+func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
 
-private func window(_ view: NSView, width: CGFloat = 600, height: CGFloat = 900) -> NSWindow {
+func window(_ view: NSView, width: CGFloat = 600, height: CGFloat = 900) -> NSWindow {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .resizable],
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -24,17 +24,17 @@ private func window(_ view: NSView, width: CGFloat = 600, height: CGFloat = 900)
     window.contentView!.layoutSubtreeIfNeeded()
     return window
 }
-@MainActor private func settle(_ view: NSView) {
+@MainActor func settle(_ view: NSView) {
     view.layoutSubtreeIfNeeded()
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     view.layoutSubtreeIfNeeded()
 }
-private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     if let match = view as? T { return match }
     return view.subviews.lazy.compactMap { find(type, in: $0) }.first
 }
 
-@MainActor private func layOut(_ scroll: FileTextScrollView) {
+@MainActor func layOut(_ scroll: FileTextScrollView) {
     if let manager = scroll.textView.layoutManager, let container = scroll.textView.textContainer {
         manager.ensureLayout(for: container)
     }
@@ -43,57 +43,11 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     scroll.layout()
 }
 
-@MainActor private func lineFragments(_ text: FileTextView) -> Int {
+@MainActor func lineFragments(_ text: FileTextView) -> Int {
     guard let manager = text.layoutManager else { return 0 }
     var count = 0
     manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { _, _, _, _, _ in count += 1 }
     return count
-}
-
-/// The gutter numbers each line once, with wrapping on and off.
-@MainActor private func gutter() throws {
-    let scroll = FileTextScrollView()
-    let host = window(scroll)
-    defer { host.close() }
-    let ten = (1...10).map { "line \($0)" }.joined(separator: "\n") + "\n"
-    scroll.configure(text: ten, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    var labels = scroll.ruler.labels(in: scroll.ruler.bounds)
-    try check(labels.map(\.number) == Array(1...10), "gutter drew \(labels.map(\.number)) for 10 lines")
-    try check(scroll.textView.lineStarts.count == 10, "a trailing newline made an extra line")
-    // Numbers sit at their lines, in order down the gutter.
-    let ys = labels.map(\.rect.midY)
-    try check(ys == ys.sorted() || ys == ys.sorted(by: >), "gutter numbers out of order")
-    try check(scroll.ruler.ruleThickness >= 20, "gutter too narrow: \(scroll.ruler.ruleThickness)")
-
-    let long = String(repeating: "wrap me ", count: 60)
-    let five = ["one", long, "three", "", "five"].joined(separator: "\n")
-    scroll.configure(text: five, fontSize: 12, wraps: true, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    let wrappedFragments = lineFragments(scroll.textView)
-    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
-    try check(wrappedFragments > 5, "the long line didn't wrap (\(wrappedFragments) fragments)")
-    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "wrapped gutter drew \(labels.map(\.number))")
-    try check(scroll.textView.frame.width <= scroll.textWidth + 1, "wrapped text is wider than the view")
-    let rebuilds = scroll.rebuildCount
-    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
-    try check(lineFragments(scroll.textView) == 5, "unwrapped text still wraps")
-    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "unwrapped gutter drew \(labels.map(\.number))")
-    try check(scroll.textView.frame.width > scroll.textWidth, "unwrapped long line doesn't scroll sideways")
-    try check(scroll.rebuildCount == rebuilds, "toggling wrap rebuilt the text")
-    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    try check(scroll.rebuildCount == rebuilds, "an unchanged update rebuilt the text")
-    scroll.configure(text: five, fontSize: 14, wraps: false, position: .zero, onScroll: { _ in })
-    try check(scroll.rebuildCount == rebuilds + 1, "a new font size didn't rebuild the text")
-    // Line breaks the layout manager uses: CRLF is one, a lone CR is one.
-    try check(FileTextView.lineStarts("a\r\nb\rc\nd") == [0, 3, 5, 7], "line starts: \(FileTextView.lineStarts("a\r\nb\rc\nd"))")
-    try check(FileTextView.lineStarts("") == [0] && FileTextView.lineStarts("x\n") == [0], "empty or newline-ended text")
-    scroll.configure(text: "", fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
-    layOut(scroll)
-    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1], "an empty file shows line 1")
-    print("PASS the gutter numbers each line once, wrapped or not, and text is rebuilt only for new content or font")
 }
 
 /// Highlighted lines are tinted across their whole band, wrapped fragments included.
@@ -169,7 +123,8 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
         // The band drawn there is the visible line's tint.
         let band = try view.highlightRect(line: shown.lowerBound + 1).unwrap("no band")
         let scale = CGFloat(rep.pixelsWide) / visible.width
-        let pixel = rep.colorAt(x: Int((visible.width - 4) * scale), y: Int((band.midY - visible.minY) * scale))!.usingColorSpace(.sRGB)!
+        // Near the band's top: a long line's letters cross its middle at the right edge.
+        let pixel = rep.colorAt(x: Int((visible.width - 4) * scale), y: Int((band.minY + 2 - visible.minY) * scale))!.usingColorSpace(.sRGB)!
         let tint = (shown.lowerBound + 1).isMultiple(of: 2)
         try check(tint ? pixel.greenComponent > pixel.redComponent : pixel.redComponent > pixel.blueComponent,
                   "the visible highlighted line isn't tinted: \(pixel)")
@@ -185,7 +140,7 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     let png = rep.representation(using: .png, properties: [:])!
     let image = FileContent(id: id("a.png"), path: "a.png", size: Int64(png.count), kind: .image, observedAt: 1, base64: png.base64EncodedString())
     let imageHost = NSHostingView(rootView: FileContentView(content: image, fontSize: 12, wraps: false, position: .zero,
-                                                            onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 400, height: 300))
+                                                            onScroll: { _ in }).frame(width: 400, height: 300))
     let imageWindow = window(imageHost, width: 400, height: 300)
     settle(imageHost)
     let imageView = try find(FileImageView.self, in: imageHost).unwrap("no image view for an image file")
@@ -196,7 +151,7 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
 
     let binary = FileContent(id: id("b.bin"), path: "b.bin", size: 4096, kind: .binary, observedAt: 1)
     let binaryHost = NSHostingView(rootView: FileContentView(content: binary, fontSize: 12, wraps: false, position: .zero,
-                                                             onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 400, height: 300))
+                                                             onScroll: { _ in }).frame(width: 400, height: 300))
     let binaryWindow = window(binaryHost, width: 400, height: 300)
     settle(binaryHost)
     try check(find(FileTextView.self, in: binaryHost) == nil && find(FileImageView.self, in: binaryHost) == nil, "a binary file built a viewer")
@@ -205,14 +160,14 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     let text = FileContent(id: id("t.txt"), path: "t.txt", size: 12, kind: .text, observedAt: 1, content: "alpha\nbeta\ngamma\n", lineCount: 3)
     let textHost = NSHostingView(rootView: VStack {
         TextField("Elsewhere", text: .constant(""))
-        FileContentView(content: text, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in }, openTitle: "Open", open: {})
+        FileContentView(content: text, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
     }.frame(width: 500, height: 400))
     let textWindow = window(textHost, width: 500, height: 400)
     defer { textWindow.close() }
     settle(textHost)
     let textView = try find(FileTextView.self, in: textHost).unwrap("no text view for a text file")
     let scroll = try (textView.enclosingScrollView as? FileTextScrollView).unwrap("text view outside its scroll view")
-    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1, 2, 3], "hosted gutter")
+    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1, 2, 3, 4], "hosted gutter")
     let commandF = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: textWindow.windowNumber,
                                     context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)!
     textWindow.makeFirstResponder(nil)
@@ -594,7 +549,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     print("PASS 30,000-line diff: tints parsed off the main actor in \(elapsed) (with decoding), kept in \(publishTime), not again for an unchanged diff")
 }
 
-private extension Optional {
+extension Optional {
     func unwrap(_ message: String) throws -> Wrapped {
         guard let self else { throw FixtureFailure(message: message) }
         return self
@@ -613,8 +568,7 @@ private extension Optional {
         Color.blue.frame(width: 300)
         VStack(spacing: 0) {
             Color.red.frame(height: 200)
-            FileContentView(content: content, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in },
-                            openTitle: "Open", open: {})
+            FileContentView(content: content, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
         }.frame(width: 500)
     }
     let host = NSHostingView(rootView: root)
@@ -754,13 +708,13 @@ private actor FakeFileIO: DocumentFileIO {
 }
 
 /// A `files.read` reply for these bytes (whole, so with a digest).
-private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileContent {
+func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileContent {
     FileContent(id: id(path), path: path, size: Int64(data.count), kind: .text, observedAt: observedAt,
                 content: String(decoding: data, as: UTF8.self), digest: TextFileFormat.digest(data))
 }
 
 /// A document shown in an editor view as the app shows it.
-@MainActor private final class EditorHarness {
+@MainActor final class EditorHarness {
     let model: DocumentModel
     let scroll = FileTextScrollView()
     let host: NSWindow
@@ -1115,7 +1069,7 @@ private func packed(_ spans: [HighlightSpan]) -> String {
 
 /// A toy highlighter over UTF-8 bytes standing in for the runtime: `let`/`func`
 /// keywords, "strings", // comments, numbers and calls (`name(`), at byte offsets.
-private func toySpans(_ text: String, limit: Int = .max) -> [HighlightSpan] {
+func toySpans(_ text: String, limit: Int = .max) -> [HighlightSpan] {
     let bytes = Array(text.utf8)
     var spans: [HighlightSpan] = []
     var index = 0
@@ -1148,14 +1102,14 @@ private func toySpans(_ text: String, limit: Int = .max) -> [HighlightSpan] {
 }
 
 /// A whole-file read with HL0's spans (asked with `highlight`).
-private func highlightedRead(_ text: String, path: String = "a.swift", observedAt: Int64 = 2, spans: [HighlightSpan]? = nil) -> FileContent {
+func highlightedRead(_ text: String, path: String = "a.swift", observedAt: Int64 = 2, spans: [HighlightSpan]? = nil) -> FileContent {
     let data = Data(text.utf8)
     return FileContent(id: id(path), path: path, size: Int64(data.count), kind: .text, observedAt: observedAt, content: text,
                        digest: TextFileFormat.digest(data), language: "swift", highlights: spans ?? toySpans(text))
 }
 
 /// Draws what the editor shows (an off-screen window's `display()` draws nothing).
-@MainActor private func render(_ editor: EditorHarness) {
+@MainActor func render(_ editor: EditorHarness) {
     let view = editor.scroll.textView
     let rect = view.visibleRect
     guard !rect.isEmpty, let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return }
@@ -1870,6 +1824,10 @@ private struct LineCosts {
             try manyHighlights()
             try statusFromChanges()
             try hostedViewer()
+            try previews()
+            try editorLook()
+            try reopenedPlace()
+            try placeKept(); try shownScrollers(); try wrappedCaret(); try editorExtras()
             try drawsInsideItself()
             try displaysAndShowsColumnOne()
             try filesModel()

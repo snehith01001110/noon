@@ -843,8 +843,10 @@ Only Save, Save All, Overwrite and a confirmed close or quit write; a tab
 with unsaved text asks before closing, is never closed by the 20-tab limit or
 Close Others, survives a reconnect, and stays as a read-only "(deleted)" tab
 when its task or project is removed; `applicationShouldTerminate` asks about
-unsaved documents before the Git-write and running-task questions. Open in passes the cursor's line to
-editors with a command-line tool (`EditorLauncher.invocation`).
+unsaved documents before the Git-write and running-task questions. Noon hands a file to no
+other app (ED2): one it can't show as text or a picture is previewed in its tab by Quick Look
+(`FilePreview`, on this Mac only, after checking that the path is a regular file and not a
+link; read again when its stamp changes, closed with the tab).
 
 A pull request merged on GitHub is only in the remote until someone fetches, so
 `upstream_fetch` (scheduled by `server/upstream.rs`) fetches the project's
@@ -895,10 +897,19 @@ Syntax colouring (HL0) comes from the runtime too: `highlight.rs` runs each
 grammar's own highlights query (`tree_sitter::Query`, compiled once per
 language) over a fresh parse and turns the captures into sorted, disjoint
 byte spans of 14 classes, sent packed as one base64 string so the app's
-runtime queue frames and parses a reply cheaply. `files.read` adds them on request (`highlight`)
+runtime queue frames and parses a reply cheaply. Markdown takes two passes (ED6), its
+blocks and then their inline text, into the same captures. `files.read` adds them on request (`highlight`)
 for exact text up to 512 KiB, and `files.highlight` colours an edited
 buffer the app sends; both run on the inspection lane with a 2 s budget and
 at most 100,000 spans.
+
+The parsing runs in a child, `atlas-runtime highlight` (ED6, `highlight_worker.rs`):
+some text makes a grammar abort, overflow the parser's stack or run for minutes
+without looking at the clock, and in the runtime that would end every task. The
+worker takes one request after another over its pipes and keeps the compiled queries;
+at most two wait idle, for two minutes. The runtime kills one that hasn't answered in
+4 s, or when it shuts down; one ends by itself 5 s into a request and when its input
+closes. Text that kills its worker stays plain.
 
 The app draws them lazily (HL1). The active document's read asks for spans
 (`InspectionKey.highlightedFile`) only on its first read or after its digest
@@ -922,6 +933,34 @@ drawn whole, and the cost follows the runs, not the length. About 0.5 s after th
 coordinator sends one `files.highlight` for the buffer (at most one queued
 or in flight, at the queue's new `idle` priority behind every other read and
 outside its headroom); a reply for an older edit version is dropped.
+
+What the editor draws around the text (ED3) comes from the text alone:
+`EditorStructure` (Core, pure) finds the indentation, the indent guides, the
+matching bracket and the caret's line and column from the UTF-16 text and the
+buffer's line starts, every scan bounded, so moving the caret costs the same in
+a large file. `EditorDecorations` draws them from `FileTextView.drawBackground`,
+only for the lines being drawn, and reads the theme's colours as it draws; it is
+told of the caret after the selection, an edit or the spans change, never while
+the storage is processing an edit (it asks for layout). Brackets in strings and
+comments are skipped by the document's spans. Lines are at least 1.3 of the
+font's height, the text centred by the layout manager's delegate
+(`CenteredLines`); the gutter follows its baseline. `DocumentModel.status` is a
+small observable of its own, so a caret move redraws only the status bar's
+labels.
+
+`CodeEditorView` (ED4) holds that scroll view with the minimap beside it and the
+pinned lines over it; the scroll view tells it when the place, the text (or its
+colours) or the caret changes. A change of place is answered on the next turn of the
+main queue, never inside AppKit's own layout: asking which lines show lays text out,
+and beside a scroller that takes room that went round without end. The minimap draws tiles of 128 lines into bitmaps,
+only those shown, and again 150 ms after the text changes. The pinned lines are
+`EditorStructure.stickyLines`, found by indentation, so they need no parser.
+They cover text AppKit takes for visible, so the caret, a selection's moving end
+and a turned page are placed clear of them, and they sit under the find bar (which
+insets the clip view). A
+jump (either one's click, a tab reopened far down) lays the text out from its
+start to the line first: the layout isn't contiguous, and an estimated height
+leaves the view too short to scroll there.
 
 ## The systems map
 

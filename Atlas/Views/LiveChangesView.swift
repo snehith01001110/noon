@@ -193,7 +193,7 @@ struct SessionChangesContent: View {
 
     private func statusColor(_ code: String) -> Color { AtlasTheme.statusColor(code) }
 
-    /// View File (a document tab), Reveal in Explorer, Open in Editor, Reveal in Finder, Copy Path. A
+    /// View File (a document tab), Reveal in Explorer, Reveal in Finder, Copy Path. A
     /// file deleted in the workspace can only have its path copied.
     @ViewBuilder private func rowMenu(_ item: ChangedFile, kind: WorkspaceChanges.Section.Kind) -> some View {
         let exists = FilesNavigation.existsInWorkingTree(item)
@@ -206,9 +206,6 @@ struct SessionChangesContent: View {
             if let raw { store.workspace.revealInExplorer(root: .session(sessionID), path: raw) }
         }.disabled(!exists || raw == nil || !store.inspections(forSession: sessionID).filesAvailable)
         if store.isLocalRoot(.session(sessionID)) {
-        Button("Open in Editor", systemImage: "arrow.up.forward.app") {
-            if let url = url(item) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .session(sessionID)) }
-        }.disabled(!exists)
         Button("Reveal in Finder", systemImage: "folder") { if let url = url(item) { FileActions.reveal(url, root: .session(sessionID), store: store) } }
             .disabled(!exists)
         } else {
