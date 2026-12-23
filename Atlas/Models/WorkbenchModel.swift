@@ -68,6 +68,11 @@ final class WorkbenchModel: ObservableObject {
         guard let io else { throw RuntimeFailure("Noon isn’t connected.", code: "not_sent") }
         return try await io.readFile(root: key.root, fileID: key.id)
     }
+    /// PV2, PV3: an open PDF's or large picture's whole bytes.
+    func fileBytes(_ key: FilesKey, progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> FileBytes {
+        guard let io else { throw RuntimeFailure("Noon isn’t connected.", code: "not_sent") }
+        return try await io.fileBytes(root: key.root, fileID: key.id, progress: progress)
+    }
 
     /// The open file's model, made on first use.
     func document(_ key: FilesKey) -> DocumentModel {

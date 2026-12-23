@@ -236,6 +236,25 @@ private func long(_ sections: Int) -> String {
     try await stage.wait("the preview is back") { stage.source == nil }
 }
 
+/// Every place of a page reads as a line that never goes back, also in the space between
+/// two blocks, where there is no text.
+@MainActor private func gaps() async throws {
+    let stage = Stage("A.md", long(12), width: 760)
+    defer { stage.close() }
+    try await stage.ready()
+    let page = try stage.markdown
+    page.scrollToEnd()
+    let last = page.contentView.bounds.minY
+    var before = 0.0
+    for y in stride(from: 0, through: last, by: 1) {
+        page.contentView.scroll(to: NSPoint(x: 0, y: y))
+        let line = page.topLine
+        try check(line >= before - 0.001 && line < before + 8, "at \(y) of \(last) the top line is \(line) after \(before)")
+        before = line
+    }
+    try check(before > 150, "the end reads as line \(before)")
+}
+
 /// The line at the top is kept when another tab was in front, however often, and by a pane
 /// opened after it.
 @MainActor private func tabs() async throws {
@@ -534,7 +553,7 @@ func crash(_ kind: String) -> Never {
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render" {
             do { let folder = URL(fileURLWithPath: CommandLine.arguments[2]); try await render(to: folder); try await renderViewers(to: folder); exit(0) } catch { print(error); exit(1) }
         }
-        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("tabs", tabs), ("hostile", hostile), ("pictures", pictures), ("cost", cost),
+        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("gaps", gaps), ("tabs", tabs), ("hostile", hostile), ("pictures", pictures), ("cost", cost),
                                                                     ("pdfs", pdfs), ("images", images)]
         var failed = false
         for (name, run) in cases where CommandLine.arguments.count == 1 || CommandLine.arguments.contains(name) {

@@ -50,8 +50,20 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         moveObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: contentView, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.moving, self.wantedLine == nil else { return }
-                self.onScroll?()
+                self.moved()
             }
+        }
+    }
+    private var movePending = false
+    /// Told once AppKit is done: filling a gap in the layout above, it moves the page to keep
+    /// the same text in view, and in the middle of that the top reads as another line.
+    private func moved() {
+        guard !movePending else { return }
+        movePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            movePending = false
+            if wantedLine == nil { onScroll?() }
         }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -136,11 +148,18 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
     /// The source line at the top of the page (12.5: half way through line 12).
     var topLine: Double {
         guard let manager = textView.layoutManager, let container = textView.textContainer, !page.blocks.isEmpty, manager.numberOfGlyphs > 0 else { return 1 }
+        if contentView.bounds.minY <= 0 { return 1 }
+        // Asking lays text out, which can move the page: its own doing, not the user's.
+        let was = moving
+        moving = true
+        defer { moving = was }
+        // Not `glyphIndex(for:)`: with text above not laid out yet it names another line. The
+        // first text at the top or under it: between two blocks there is none.
+        let shown = contentView.bounds.offsetBy(dx: 0, dy: -textView.textContainerOrigin.y)
+        let glyphs = manager.glyphRange(forBoundingRect: NSRect(x: 0, y: shown.minY, width: container.size.width, height: max(1, shown.height)), in: container)
         let offset = contentView.bounds.minY
-        if offset <= 0 { return 1 }
-        // Not `glyphIndex(for:)`: with text above not laid out yet it names another line.
-        let glyph = manager.glyphRange(forBoundingRect: NSRect(x: 0, y: offset - textView.textContainerOrigin.y, width: container.size.width, height: 1), in: container).location
-        guard var index = PreviewScroll.index(of: manager.characterIndexForGlyph(at: glyph), in: starts) else { return 1 }
+        guard var index = glyphs.length > 0 ? PreviewScroll.index(of: manager.characterIndexForGlyph(at: glyphs.location), in: starts) : starts.count - 1 else { return 1 }
+        while index > 0, top(ofBlock: index) > offset { index -= 1 }
         while index > 0, page.blocks[index - 1].lines.lowerBound == page.blocks[index].lines.lowerBound { index -= 1 }
         let span = span(index)
         return PreviewScroll.interpolate(Double(offset), from: span.offsets, to: span.lines)

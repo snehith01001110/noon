@@ -140,6 +140,9 @@ struct SplitPreview<Editor: View>: View {
         refused = nil
         switch PreviewReference(link, in: file) {
         case .anchor(let anchor): sync.show(anchor: anchor)
+        // This very file: no other tab to open.
+        case .file(let path, let anchor, let line) where path == file:
+            if let line { document.show(line: line, bytes: 0..<0) } else if let anchor { sync.show(anchor: anchor) }
         case .file(let path, let anchor, let line):
             if path.isEmpty { refused = PreviewWords.refused(link) } else { actions.openFile(path, anchor, line) }
         case .web(let url): actions.openWeb(url)
@@ -252,8 +255,9 @@ extension FileTextScrollView {
         let y = contentView.bounds.minY
         if y <= 0 { return 1 }
         // Not `glyphIndex(for:)`: with text above not laid out yet it names another line.
-        let glyph = manager.glyphRange(forBoundingRect: NSRect(x: 0, y: y - textView.textContainerOrigin.y, width: container.size.width, height: 1), in: container).location
-        let line = textView.lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyph))
+        let glyphs = manager.glyphRange(forBoundingRect: NSRect(x: 0, y: y - textView.textContainerOrigin.y, width: container.size.width, height: max(1, contentSize.height)), in: container)
+        // Past the last line's text there is none.
+        let line = glyphs.length > 0 ? textView.lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyphs.location)) : textView.lineStarts.count
         guard let rect = textView.highlightRect(line: line) else { return Double(line) }
         return PreviewScroll.interpolate(Double(y), from: (Double(rect.minY), Double(rect.maxY)), to: (Double(line), Double(line + 1)))
     }

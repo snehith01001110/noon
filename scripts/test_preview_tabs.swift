@@ -1,0 +1,255 @@
+import AppKit
+import AtlasCore
+import PDFKit
+import SwiftUI
+import UserNotifications
+@testable import Atlas
+
+// PV1–PV3: see test_preview_tabs.sh. No window is shown.
+
+private struct TabFailure: Error, CustomStringConvertible { let description: String }
+private func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
+    if try !value() { throw TabFailure(description: message()) }
+}
+private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
+@MainActor private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+    if let match = view as? T { return match }
+    return view.subviews.lazy.compactMap { find(type, in: $0) }.first
+}
+
+@MainActor private final class NoNotifications: AgentNotificationDelivering {
+    func authorization() async -> UNAuthorizationStatus { .denied }
+    func requestAuthorization() async throws -> Bool { false }
+    func add(_ request: UNNotificationRequest) async throws {}
+    func remove(_ identifiers: [String]) {}
+}
+
+/// The runtime's part: whole files by path; one that isn't there fails as an old host does.
+private actor Files: DocumentFileIO {
+    var bytes: [String: FileBytes] = [:]
+    func set(_ path: String, _ data: Data, _ version: UInt64) { bytes[id(path)] = FileBytes(data: data, stamp: stamp(version)) }
+    func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?, timeout: TimeInterval) async throws -> FileWriteResult {
+        throw RuntimeFailure("not here")
+    }
+    func readFile(root: FilesRoot, fileID: String) async throws -> FileContent { throw RuntimeFailure("File not found; refresh the list") }
+    func fileBytes(root: FilesRoot, fileID: String, progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> FileBytes {
+        guard let found = bytes[fileID] else { throw RuntimeFailure(FileBytes.unavailable, code: "unavailable") }
+        return found
+    }
+}
+private func stamp(_ version: UInt64) -> FileStamp { FileStamp(dev: 1, ino: version, size: 1, mtime: [Int64(version), 0], ctime: [Int64(version), 0], mode: 0o100644) }
+
+private func pdf(pages: Int) -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let context = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &box, nil)!
+    for _ in 1...pages { context.beginPDFPage(nil); context.fill(CGRect(x: 60, y: 600, width: 200, height: 20)); context.endPDFPage() }
+    context.closePDF()
+    return data as Data
+}
+private func png(_ width: Int, _ height: Int) -> Data {
+    NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.representation(using: .png, properties: [:])!
+}
+private let page = (1...60).map { "## Part \($0)\n\n" + String(repeating: "Words of part \($0). ", count: 30) + "\n" }.joined(separator: "\n")
+
+/// The window's centre: the tab in front, as `DocumentView` draws it.
+private struct Front: View {
+    @ObservedObject var workbench: WorkbenchModel
+    let store: AtlasStore
+    var body: some View {
+        if case .file(let root, let fileID) = workbench.active {
+            DocumentView(root: root, fileID: fileID, files: store.files(for: root)).id(workbench.active)
+        }
+    }
+}
+
+@MainActor private final class Tabs {
+    let store: AtlasStore, files = Files(), window: NSWindow, host: NSView
+    let root = FilesRoot.project("p")
+    var workbench: WorkbenchModel { store.workspace.workbench }
+
+    init(store: AtlasStore, width: CGFloat) {
+        self.store = store
+        host = NSHostingView(rootView: Front(workbench: store.workspace.workbench, store: store).atlasStore(store))
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 700), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        workbench.canWriteRoot = { _ in true }
+        workbench.connectFiles(io: files, writable: true)
+    }
+    func key(_ path: String) -> FilesKey { FilesKey(root: root, id: id(path)) }
+    func document(_ path: String) -> DocumentModel { workbench.document(key(path)) }
+    private var read: [String: FileContent] = [:]
+    /// A tab opened, and what the poll then reads: always the file as it was last written,
+    /// for a tab not shown lately has dropped its text.
+    func open(_ path: String, _ content: FileContent? = nil) async throws {
+        store.workspace.showFile(root: root, path: Array(path.utf8))
+        try await write(path, content ?? read[path]!)
+    }
+    func write(_ path: String, _ content: FileContent) async throws {
+        read[path] = content
+        workbench.receive(content, for: key(path))
+        try await settle()
+    }
+    func text(_ path: String, _ text: String) -> FileContent {
+        FileContent(id: id(path), path: path, size: Int64(text.utf8.count), kind: .text, observedAt: 1, content: text, digest: TextFileFormat.digest(Data(text.utf8)))
+    }
+    func other(_ path: String, _ kind: FileContent.Kind, version: UInt64 = 1, base64: String? = nil) -> FileContent {
+        FileContent(id: id(path), path: path, size: 9_000_000, kind: kind, observedAt: Int64(version), base64: base64, stamp: stamp(version))
+    }
+    func view<T: NSView>(_ type: T.Type) -> T? { find(type, in: host) }
+    var shown: String {
+        [("source", view(FileTextScrollView.self) as NSView?), ("page", view(MarkdownPreviewView.self)), ("pdf", view(NoonPDFView.self)),
+         ("picture", view(PictureScrollView.self)), ("quick look", view(QuickLookContainer.self))].compactMap { $1 == nil ? nil : $0 }.joined(separator: "+")
+    }
+    var control: NSSegmentedControl? { view(NSSegmentedControl.self) }
+    func choose(_ segment: Int) async throws {
+        guard let control else { throw TabFailure(description: "no switch") }
+        control.selectedSegment = segment
+        control.sendAction(control.action, to: control.target)
+        try await settle()
+    }
+    func settle() async throws { for _ in 0..<6 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) } }
+    func wait(_ what: String, _ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(10)
+        while Date() < end { host.layoutSubtreeIfNeeded(); if done() { return }; try await Task.sleep(for: .milliseconds(10)) }
+        throw TabFailure(description: "never happened: \(what) (shown: \(shown))")
+    }
+    func pageReady() async throws { try await wait("the page is drawn") { view(MarkdownPreviewView.self).map { !$0.page.blocks.isEmpty } ?? false }; try await settle() }
+    func resize(_ width: CGFloat) async throws { window.setContentSize(NSSize(width: width, height: 700)); try await settle() }
+}
+
+@MainActor private func kinds(_ tabs: Tabs) async throws {
+    try await tabs.open("A.md", tabs.text("A.md", page))
+    try await tabs.pageReady()
+    try check(tabs.shown == "source+page" && tabs.control?.segmentCount == 3, "a Markdown file shows \(tabs.shown), \(tabs.control?.segmentCount ?? 0) choices")
+    try await tabs.open("a.swift", tabs.text("a.swift", "let a = 1\n"))
+    try check(tabs.shown == "source" && tabs.control == nil, "a Swift file shows \(tabs.shown)")
+    try await tabs.open("d.svg", tabs.text("d.svg", "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='40' height='20'/></svg>"))
+    try check(tabs.shown == "source" && tabs.control?.segmentCount == 3, "an SVG shows \(tabs.shown)")
+    await tabs.files.set("r.pdf", pdf(pages: 9), 1)
+    try await tabs.open("r.pdf", tabs.other("r.pdf", .binary))
+    try await tabs.wait("the PDF shows") { tabs.view(NoonPDFView.self)?.document?.pageCount == 9 }
+    try check(tabs.shown == "pdf" && tabs.control == nil, "a PDF shows \(tabs.shown)")
+    // One with no NUL byte is read as text, cut and lossy: a PDF all the same.
+    await tabs.files.set("t.PDF", pdf(pages: 2), 1)
+    try await tabs.open("t.PDF", tabs.text("t.PDF", "%PDF-1.4\n"))
+    try await tabs.wait("a PDF read as text shows") { tabs.view(NoonPDFView.self)?.document?.pageCount == 2 }
+    try await tabs.open("p.png", tabs.other("p.png", .image, base64: png(30, 20).base64EncodedString()))
+    try await tabs.wait("a picture shows") { tabs.shown == "picture" }
+    await tabs.files.set("big.png", png(300, 200), 1)
+    try await tabs.open("big.png", tabs.other("big.png", .tooLarge))
+    try await tabs.wait("a large picture shows") { tabs.shown == "picture" }
+    // A computer that can't send bytes, and a file with no viewer: what they are, in words.
+    try await tabs.open("old.pdf", tabs.other("old.pdf", .binary))
+    try await tabs.wait("a PDF that can't be read says so") { tabs.view(NoonPDFView.self) == nil && tabs.shown.isEmpty && tabs.document("old.pdf").viewerState != nil }
+    try await tabs.open("m.mp4", tabs.other("m.mp4", .binary))
+    try check(tabs.shown.isEmpty && tabs.document("m.mp4").viewerState == nil, "a film shows \(tabs.shown)")
+}
+
+@MainActor private func switches(_ tabs: Tabs) async throws {
+    try await tabs.open("A.md"); try await tabs.pageReady()
+    try await tabs.choose(0)
+    try check(tabs.shown == "source", "Source shows \(tabs.shown)")
+    try await tabs.choose(2)
+    try check(tabs.shown == "page", "Preview shows \(tabs.shown)")
+    // A search result shows its line whatever was chosen, until the user picks again.
+    let line = page.split(separator: "\n", omittingEmptySubsequences: false).firstIndex(of: "## Part 40")! + 1
+    tabs.document("A.md").show(line: line, bytes: 0..<4)
+    try await tabs.wait("the search result's line") {
+        guard let source = tabs.view(FileTextScrollView.self), let rect = source.textView.highlightRect(line: line) else { return false }
+        return source.contentView.bounds.intersects(rect)
+    }
+    try await tabs.choose(2)
+    try check(tabs.shown == "page", "Preview after a search result shows \(tabs.shown)")
+    try await tabs.choose(1)
+    // Narrow: Source | Preview, and side by side comes back with the room for it.
+    try await tabs.resize(600)
+    try check(tabs.control?.segmentCount == 2 && tabs.shown == "page", "600 pt show \(tabs.shown), \(tabs.control?.segmentCount ?? 0) choices")
+    try await tabs.choose(0)
+    try check(tabs.shown == "source", "a narrow Source shows \(tabs.shown)")
+    try await tabs.choose(1)
+    try await tabs.resize(1100)
+    try check(tabs.shown == "source+page", "1,100 pt again show \(tabs.shown)")
+}
+
+@MainActor private func links(_ tabs: Tabs) async throws {
+    try await tabs.open("A.md"); try await tabs.pageReady()
+    tabs.view(MarkdownPreviewView.self)!.onLink?("docs/B.md#part-30")
+    try await tabs.settle()
+    try check(tabs.workbench.activeFile == tabs.key("docs/B.md"), "a link leaves \(tabs.workbench.active) in front")
+    try await tabs.write("docs/B.md", tabs.text("docs/B.md", page))
+    try await tabs.pageReady()
+    let heading = page.split(separator: "\n", omittingEmptySubsequences: false).firstIndex(of: "## Part 30")! + 1
+    try await tabs.wait("the link's heading at the top") { abs(tabs.view(MarkdownPreviewView.self)!.topLine - Double(heading)) < 1.5 }
+    // A heading of the same file named with its path: no other tab, and the page goes there.
+    let open = tabs.workbench.state.files.count
+    tabs.view(MarkdownPreviewView.self)!.onLink?("B.md#part-3")
+    try await tabs.wait("a heading of this file") { tabs.view(MarkdownPreviewView.self)!.topLine < 20 }
+    try check(tabs.workbench.state.files.count == open, "a link to itself opened a tab")
+    // To a line of a file, from the root's own folder.
+    tabs.view(MarkdownPreviewView.self)!.onLink?("../A.md:200")
+    try await tabs.settle()
+    try check(tabs.workbench.activeFile == tabs.key("A.md") && tabs.document("A.md").isRevealing, "a line's link shows \(tabs.workbench.active)")
+    // From a PDF, by the same rules.
+    try check(tabs.store.workspace.followPreviewLink("file:///etc/passwd", in: tabs.key("r.pdf")) != nil, "a file: link of a PDF is followed")
+    try check(tabs.store.workspace.followPreviewLink("../../x", in: tabs.key("r.pdf")) != nil, "a link out of the root is followed")
+    try check(tabs.store.workspace.followPreviewLink("a.swift", in: tabs.key("r.pdf")) == nil && tabs.workbench.activeFile == tabs.key("a.swift"), "a PDF's link shows \(tabs.workbench.active)")
+}
+
+@MainActor private func kept(_ tabs: Tabs) async throws {
+    // The agent writes the PDF again: another stamp is read, and the page stays.
+    try await tabs.open("r.pdf")
+    try await tabs.wait("the PDF is back") { tabs.view(NoonPDFView.self)?.document?.pageCount == 9 }
+    var view = tabs.view(NoonPDFView.self)!
+    view.go(to: view.document!.page(at: 5)!)
+    try await tabs.settle()
+    await tabs.files.set("r.pdf", pdf(pages: 11), 2)
+    try await tabs.write("r.pdf", tabs.other("r.pdf", .binary, version: 2))
+    try await tabs.wait("the PDF written again shows") { tabs.view(NoonPDFView.self)?.document?.pageCount == 11 }
+    try await tabs.settle()
+    try check(tabs.view(NoonPDFView.self) === view && view.currentPlace?.page == 5, "written again it shows page \((view.currentPlace?.page ?? -1) + 1)")
+
+    // Unsaved text, the place in both panes and the PDF's page, across tabs.
+    try await tabs.open("A.md"); try await tabs.pageReady()
+    if tabs.shown != "source+page" { try await tabs.choose(1) }
+    let document = tabs.document("A.md")
+    let editor = tabs.view(FileTextScrollView.self)!
+    tabs.window.makeFirstResponder(editor.textView)
+    editor.textView.setSelectedRange(NSRange(location: 0, length: 0))
+    editor.textView.insertText("# Mine\n\n", replacementRange: NSRange(location: 0, length: 0))
+    try check(document.isDirty, "typing beside a preview isn't unsaved text")
+    try await tabs.wait("the page follows the typing") { tabs.view(MarkdownPreviewView.self)!.textView.string.hasPrefix("Mine") }
+    editor.scroll(toLine: 90)
+    try await tabs.settle()
+    try check(abs(tabs.view(MarkdownPreviewView.self)!.topLine - 90) < 4, "the source at 90 leaves the page at \(tabs.view(MarkdownPreviewView.self)!.topLine)")
+    try await tabs.open("r.pdf")
+    try await tabs.wait("the PDF's tab again") { tabs.view(NoonPDFView.self)?.document != nil }
+    view = tabs.view(NoonPDFView.self)!
+    try await tabs.settle()
+    try check(view.currentPlace?.page == 5, "its tab again shows page \((view.currentPlace?.page ?? -1) + 1)")
+    try await tabs.open("A.md"); try await tabs.pageReady()
+    try await tabs.wait("both panes at the line left") {
+        abs((tabs.view(FileTextScrollView.self)?.topLine ?? 0) - 90) < 1.5 && abs((tabs.view(MarkdownPreviewView.self)?.topLine ?? 0) - 90) < 4
+    }
+    try check(document.isDirty && document.buffer!.storage.string.hasPrefix("# Mine\n\n## Part 1"), "another tab lost unsaved text")
+}
+
+@main private struct PreviewTabs {
+    @MainActor static func main() async {
+        SVGDrawing.runIfAsked()
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        let suite = "noon-preview-tabs-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        defaults.register(defaults: [AgentNotificationService.enabledKey: false])
+        let tabs = Tabs(store: AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults)), width: 1100)
+        var failed = false
+        for (name, run) in [("each file its viewer", kinds), ("the switch and a search result", switches), ("links between tabs", links), ("places and unsaved text kept", kept)] {
+            do { try await run(tabs); print("PASS \(name)") } catch { failed = true; print("FAILED \(name): \(error)") }
+        }
+        for name in [suite, ProcessInfo.processInfo.processName] { UserDefaults.standard.removePersistentDomain(forName: name) }
+        UserDefaults.standard.synchronize()
+        exit(failed ? 1 : 0)
+    }
+}
