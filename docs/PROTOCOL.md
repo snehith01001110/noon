@@ -1259,11 +1259,22 @@ kept with its reason, can't be resumed, and goes with Remove.
 `tools.check`'s `git` reports `{"available": false, "reason": "git_too_old", "version",
 "minimum": "2.39"}` for an older Git (merges need `merge-tree --write-tree`, 2.38).
 
-When the task's project was removed and no Atlas workspace remains registered
-(`atlas-iso` state lists no worktree or lease and holds only `state.json`/`state.lock`),
-the runtime removes `<common>/atlas-iso` and `<common>/atlas-operation.lock` under the
-lock (CL3). `project.remove` does the same when nothing is registered. Waiters on the
-removed lock fail its identity check; a later Atlas recreates both.
+When a project's last workspace goes and none remains registered (`atlas-iso` state
+lists no worktree or lease and holds only `state.json`/`state.lock`), the runtime removes
+`<common>/atlas-iso` and `<common>/atlas-operation.lock` under the lock (CL3, NL7).
+`project.remove` does the same when nothing is registered. A waiter on the removed lock
+fails its identity check and takes the new file (`operation_lock`); the next task
+recreates both.
+
+**What no task answers for (NL7).** Once after the start and then every hour, while nothing
+works in a repository, each project's repository is looked through
+(`repository_leftovers.rs`). A worktree record or ISO entry of a workspace in this data
+folder, or an `atlas/<uuid>` branch that began at a commit, whose id is no task's, becomes
+an archived task titled by its last commit: it goes by itself if it holds nothing and is
+in `tasks` (below) if it does. A freed task's kept branch is tried again, `[branch
+"atlas/<uuid>"]` settings without a branch are dropped, and so are the two files above
+when nothing is registered. Left alone: whatever names another data folder, and a branch
+that began at a remote branch or is checked out elsewhere.
 
 ### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
 
@@ -1315,7 +1326,8 @@ null when a part couldn't be read. `code` is null for merged work that goes by i
 else what keeps it: a code of "What a workspace holds", `no_commits`, `in_use`, `busy` (a
 refusal that passes) or `stuck` (the same refusal for a day). `asks` is true when only the
 user can settle it: it isn't kept or being deleted, its code is none of the passing ones
-(`in_use`, `busy`), and it was removed or ended a day ago.
+(`in_use`, `busy`), and it was removed or ended a day ago; a look made before it was
+removed doesn't count.
 `workspace.auto_free.keep {id, keep}` leaves a task as it is and replies with the status;
 that lapses once its branch or the files it holds change. The looks survive a restart
 (`auto_free_look:<id>`), but nothing is deleted on one: it is looked at again. Metadata of

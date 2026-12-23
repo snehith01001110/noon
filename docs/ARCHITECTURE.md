@@ -854,7 +854,9 @@ following links (never creating a folder or crossing a volume), checks every
 name byte for byte (APFS ignores case), writes a `.noon-write-*` temporary
 file beside the original, flushes it, checks the open original again, and
 exchanges the two names atomically; the old file is removed only when it is
-exactly the one checked, else everything is swapped back. Just before the
+exactly the one checked, else everything is swapped back. The temporary file is
+noted in `<data>/saving` until the save ends, so the next start deletes one a killed
+runtime left, unless it holds another program's version (`save_notes.rs`). Just before the
 exchange, the task's supervisor is told the save is the user's
 (`Control::OwnWrite`), so its workspace watcher drops that edit and the map
 never credits it to the agent. Requests up to 4 MiB (`frames_v2`) carry the

@@ -56,6 +56,30 @@ class FinishedTasksTests(unittest.TestCase):
         self.assertEqual(self.status()['tasks'], [])
         self.assertEqual([k for k in self.metadata() if s['id'] in k or quiet['id'] in k], [])
 
+    def test_removing_a_project_asks_nothing_about_tasks_that_go(self):
+        # With the release's half an hour between two looks at a task.
+        slow = dict(ATLAS_TEST_AUTO_FREE_RELOOK_MS=str(30 * 60 * 1000)); idle, held = self.ended('idle'), self.ended('held'); self.work(held)
+        self.restart(3, **slow); self.row(idle, code='no_commits', asks=True); self.row(held, asks=True)
+        self.client.call('project.remove', {'id': self.project}); until = time.monotonic() + 20
+        self.assertEqual([t for t in self.status()['tasks'] if t['asks']], [])
+        while not self.gone(Path(idle['workspace']), 0) and time.monotonic() < until:
+            self.assertFalse(any(t['asks'] for t in self.status()['tasks'] if t['session_id'] == idle['id'])); time.sleep(.05)
+        self.row(held, asks=True, commits=1); self.assertEqual([t['session_id'] for t in self.status()['tasks']], [held['id']])
+
+    def test_a_removed_task_without_a_starting_commit_is_listed(self):
+        held, empty = self.ended('held'), self.ended('empty'); self.work(held)
+        for s in (held, empty): self.drop(s)
+        self.client.close()
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db, db:
+            db.execute("UPDATE sessions SET data=json_set(data,'$.base_commit',null,'$.resumes',1)")
+        self.restart(); self.row(held, removed=True, asks=True, commits=1); self.assertTrue(self.gone(Path(empty['workspace']))); self.delete(held)
+        self.assertEqual(self.status()['tasks'], [])
+
+    def test_a_freed_and_removed_task_leaves_nothing_and_holds_up_nobody(self):
+        first, dirty = self.merged(self.ended('first')), self.merged(self.ended('dirty')); note = Path(dirty['workspace']) / 'open.txt'; note.write_text('x')
+        self.restart(); self.assert_freed(first); self.row(dirty, code='workspace_dirty'); self.drop(first); note.unlink()
+        self.assert_freed(dirty); self.assertEqual([k for k in self.metadata() if first['id'] in k], [])
+
     def test_a_task_still_in_the_list_asks_after_a_day(self):
         s = self.ended('mine'); self.work(s); idle = self.ended('idle'); self.restart()
         self.row(s, asks=False, code='unmerged_commits', removed=False); self.row(idle, asks=False, code='no_commits')

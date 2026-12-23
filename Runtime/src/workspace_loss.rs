@@ -683,7 +683,13 @@ pub fn look(
             why = why.or(cleanup::unfinished(record).map(str::to_owned));
         }
         if *at != path || !there && made == Made::Whole {
-            let inside = files::short(at.strip_prefix(&path).unwrap_or(at));
+            let own = Path::new("its own workspace");
+            let inside = at.strip_prefix(&path).unwrap_or(at);
+            let inside = files::short(if inside.as_os_str().is_empty() {
+                own
+            } else {
+                inside
+            });
             if fs::symlink_metadata(at).is_ok_and(|meta| meta.is_dir()) {
                 // Its files are there, and Git can't tell what they are.
                 why.get_or_insert_with(|| {

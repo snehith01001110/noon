@@ -325,6 +325,14 @@ impl Server {
         let mut targets = Vec::new();
         for each in &ids {
             let session = self.db.session(each)?;
+            // Freed before: whoever uses what is left of its branch keeps it, and the
+            // records go all the same.
+            if matches!(reason, Reason::Swept)
+                && matches!(permission, Permission::Nothing)
+                && crate::workspace_cleanup_journal::fully_removed(&self.db.0, each)?
+            {
+                continue;
+            }
             targets.push(Target {
                 repository: crate::repository_identity::load_record(
                     &self.db.0,
@@ -438,7 +446,8 @@ impl Server {
                         .insert(id.clone(), Instant::now() + RETRY);
                     diag!("removing task {id}: its record stays for now: {error:#}");
                     if let Reason::Swept = reason {
-                        self.auto_free_kept(&id, "Its record couldn't be deleted");
+                        let why = "its record couldn't be deleted".to_owned();
+                        self.auto_free_refused(&id, Some(why));
                     }
                 }),
             Err(failure) => self.discard_failed(&id, &ids, &reason, failure),
@@ -536,7 +545,7 @@ impl Server {
         let error = failure.error;
         if let Reason::Swept = reason {
             // Holds work, is in use, or a passing failure: looked at again later.
-            self.auto_free_kept(id, &format!("{error:#}"));
+            self.auto_free_refused(id, Some(format!("{error:#}")));
             return Err(error);
         }
         diag!("removing task {id}: {error:#}");

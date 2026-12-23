@@ -163,6 +163,14 @@ pub fn is_inside(record: &Path, workspace: &Path) -> bool {
 /// Deletes one worktree record; nobody else's is touched.
 pub fn forget(record: &Path, deadline: Instant) -> Result<bool> {
     let worktrees = record.parent().context("A record without a folder")?;
+    // First, so that an interruption never leaves staged files that can't be compared
+    // with anything (`workspace_loss::staged`).
+    match fs::remove_file(record.join("index")) {
+        Err(error) if fs::symlink_metadata(record.join("index")).is_ok() => {
+            return Err(error.into())
+        }
+        _ => {}
+    }
     let removed = match iso_code::restricted::DirectoryIdentity::capture(worktrees) {
         Ok(identity) => files::remove_folder(
             &identity,

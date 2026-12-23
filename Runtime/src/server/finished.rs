@@ -85,6 +85,8 @@ impl Server {
                     .map(|(_, seen)| part(seen))
                     .sum::<Option<u64>>()
             };
+            // What was found before the user removed it waits for the next look.
+            let asks = |seen: &Seen| asks(seen) && (seen.removed || !task.archived);
             // What waits for the user comes before what passes.
             let why = members
                 .iter()

@@ -280,12 +280,13 @@ class TaskRemoveTests(unittest.TestCase):
         for s in (dirty, held):
             self.discard(s); self.assert_no_trace(s)
 
-    def pair(self, script):
-        """A task and its copy in a second project."""
-        other = self.root / 'other'; other.mkdir()
+    def pair(self, script, name='other', first=None):
+        """A task and its copy in a second project; `first` is whose id sorts first."""
+        other = self.root / name; other.mkdir()
         run = lambda where, *args: subprocess.check_output(['/usr/bin/git', '-C', str(where), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args]).decode()
         run(other, 'init', '-q', '-b', 'main'); run(other, 'commit', '-q', '--allow-empty', '-m', 'x')
         project = self.client.call('project.add', {'path': str(other)})['id']; ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        if first: ids.sort(reverse=first == 'copy')
         self.client.call('session.start', dict(id=ids[0], project_id=self.project, title='Both', provider='Shell', program='/bin/sh',
                                                args=['-c', script], also=[{'id': ids[1], 'project_id': project}]), timeout=60)
         return other, run, ids
@@ -329,11 +330,26 @@ class TaskRemoveTests(unittest.TestCase):
         self.assertNotIn(copy, run(other, 'for-each-ref') + run(other, 'worktree', 'list'))
 
     def test_a_removed_projects_task_does_not_ask_about_an_empty_copy(self):
+        # Whichever of the two is freed first.
+        pairs = [self.pair('true', name=f'other {first}', first=first) for first in ('task', 'copy')]
+        for _, _, (task, copy) in pairs: self.wait_state(task, {'exited'})
+        self.client.call('project.remove', {'id': self.project}); self.restart(); deadline = time.time() + 30
+        while any(self.rows({'id': each}) for _, _, ids in pairs for each in ids):
+            self.assertFalse(any(r['asks'] for r in self.client.call('workspace.auto_free.get', {})['tasks'])); self.assertLess(time.time(), deadline, 'a task stays'); time.sleep(.1)
+        for other, run, ids in pairs:
+            for each in ids: self.assertNotIn(each, run(other, 'for-each-ref') + run(other, 'worktree', 'list') + self.git('for-each-ref'))
+        self.assertEqual(self.client.call('workspace.auto_free.get', {})['tasks'], [])
+
+    def test_a_freed_copy_whose_branch_is_used_elsewhere_stops_nothing(self):
         other, run, (task, copy) = self.pair('true'); self.wait_state(task, {'exited'}); s = self.state(copy)
-        self.client.call('project.remove', {'id': self.project}); self.restart(); deadline = time.time() + 20
-        while Path(s['workspace']).exists() or copy in run(other, 'for-each-ref'):
-            self.assertFalse(any(r['asks'] for r in self.client.call('workspace.auto_free.get', {})['tasks'])); self.assertLess(time.time(), deadline); time.sleep(.1)
-        self.finished_row(task, lambda r: r is None); self.assertNotIn(copy, run(other, 'for-each-ref') + run(other, 'worktree', 'list'))
+        run(s['workspace'], 'commit', '-q', '--allow-empty', '-m', 'work'); run(other, 'merge', '-q', '--no-edit', s['branch'])
+        run(s['workspace'], 'switch', '-q', '--detach'); mine = self.root / 'mine'; run(other, 'worktree', 'add', '-q', mine, s['branch'])
+        self.restart(); deadline = time.time() + 20
+        while Path(s['workspace']).exists() or (self.directory / 'removing').exists(): self.assertLess(time.time(), deadline); time.sleep(.1)
+        time.sleep(.5); run(mine, 'commit', '-q', '--allow-empty', '-m', 'mine'); subprocess.run(['/bin/rm', '-rf', self.state(task)['workspace']], check=True)
+        self.client.call('project.remove', {'id': self.project}); self.restart()
+        while self.rows({'id': task}) or self.rows({'id': copy}): self.assertLess(time.time(), deadline + 20, 'the task stays'); time.sleep(.1)
+        self.assertIn('mine', run(mine, 'log', '--format=%s'))
 
 
 if __name__ == '__main__':

@@ -73,6 +73,9 @@ pub struct Seen {
     /// Why its freeing was refused, and since when it has been that.
     #[serde(default)]
     pub refused: Option<(String, i64)>,
+    /// The user had removed the task by then: what an earlier look found doesn't ask.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// One freed workspace, for Cleanup's "Freed automatically" (30 days).

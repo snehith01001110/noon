@@ -20,7 +20,8 @@ pub(super) struct AutoFree {
     /// The user is removing a task: looks and sweeps let them go first.
     pub(super) asked: Option<Instant>,
     last_look: Option<Instant>,
-    cursor: usize,
+    /// When each was last looked at in this runtime: the longest ago goes first.
+    tried: HashMap<String, Instant>,
     /// What the last look at each finished workspace found, kept in the metadata
     /// too (`finished.rs`), so a restart knows it.
     pub(super) seen: HashMap<String, Seen>,
@@ -44,7 +45,7 @@ impl Default for AutoFree {
             started: Instant::now(),
             last_look: None,
             asked: None,
-            cursor: 0,
+            tried: HashMap::new(),
             seen: HashMap::new(),
             restored: false,
             unsaved: HashSet::new(),
@@ -153,23 +154,29 @@ impl Server {
     pub(super) fn auto_free_resume(&mut self) {
         self.auto_free.asked = None;
     }
-    /// A swept task that stays, and why: passing ("busy"), so looked at again later.
-    pub(super) fn auto_free_kept(&mut self, id: &str, why: &str) {
-        self.kept_as(id, "busy", why);
-    }
     fn kept_as(&mut self, id: &str, code: &str, why: &str) {
         let mut seen = self.auto_free.seen.get(id).cloned().unwrap_or_default();
         seen.at = auto_free::now();
         seen.can_free = false;
         seen.kept = Some(why.trim_start_matches("Kept: ").to_owned());
         seen.code = Some(code.into());
+        seen.removed = self.db.session(id).is_ok_and(|s| self.is_removed(&s));
         self.remember_look(id, seen);
         self.auto_free.progress = true;
+    }
+    /// The user removed this task, or the task whose copy it is.
+    pub(super) fn is_removed(&self, session: &Session) -> bool {
+        let task = session.copy_of.as_ref();
+        session.archived
+            || task
+                .and_then(|task| self.db.session(task).ok())
+                .is_some_and(|task| task.archived)
     }
     /// Tasks whose records are gone: nothing here names them either.
     pub(super) fn auto_free_forget(&mut self, ids: &[String]) -> Result<()> {
         for id in ids {
             self.auto_free.seen.remove(id);
+            self.auto_free.tried.remove(id);
         }
         self.auto_free.progress = true;
         let mut listed = self.freed_list()?;
@@ -326,18 +333,17 @@ impl Server {
                 continue;
             }
             let seen = self.auto_free.seen.get(&s.id);
-            let stale =
-                seen.is_none_or(|seen| now >= seen.again.unwrap_or(seen.at.saturating_add(relook)));
+            // What was found before the user removed it says nothing about what stays now.
+            let removed = self.is_removed(&s);
+            let stale = seen.is_none_or(|seen| {
+                now >= seen.again.unwrap_or(seen.at.saturating_add(relook))
+                    || removed && !seen.removed
+            });
             let folder = std::fs::symlink_metadata(&s.workspace).is_ok();
             // WL5: a removed task with no folder (freed, never created, deleted by
             // hand) leaves no record, registration or branch, unless the branch
             // holds work. A copy goes with its task.
-            let removed_task = s
-                .copy_of
-                .as_ref()
-                .and_then(|task| self.db.session(task).ok())
-                .is_some_and(|task| task.archived);
-            if (s.archived || removed_task) && !folder {
+            if removed && !folder {
                 let with_task = s
                     .copy_of
                     .as_ref()
@@ -349,7 +355,13 @@ impl Server {
                 for copy in crate::copies::of(&self.db.0, &s.id)? {
                     copies |= !gone(&copy.id)?;
                 }
-                if with_task && gone(&s.id)? {
+                if gone(&s.id)? {
+                    // Freed already: its record goes with its last copy.
+                    if !with_task && !copies && self.discards.idle() {
+                        if let Err(error) = self.delete_task(&s.id) {
+                            diag!("removed task {}: its record stays for now: {error:#}", s.id);
+                        }
+                    }
                     continue;
                 }
                 if stale && self.discards.idle() {
@@ -371,7 +383,9 @@ impl Server {
             let half = status == Some("needs_attention");
             // NL4: a creation that failed may have left its branch without a folder.
             let made = self.made(&s)?;
-            let there = s.base_commit.is_some() && Path::new(&s.workspace).is_dir();
+            // A removed task of a version that didn't record where it started is judged by
+            // its commits and files as any other: nothing else would show it.
+            let there = (s.base_commit.is_some() || removed) && Path::new(&s.workspace).is_dir();
             if made == Made::Whole && !there || !half && status != Some("not_requested") {
                 continue;
             }
@@ -402,7 +416,6 @@ impl Server {
                 .and_then(|task| self.db.session(task).ok());
             let judged = task.as_ref().unwrap_or(&s);
             // What the user removed goes whatever the setting, if it holds nothing.
-            let removed = s.archived || judged.archived;
             let free = (removed
                 || half
                 || auto_free::due(
@@ -435,19 +448,21 @@ impl Server {
         }
         // Those never looked at first, one soon after the other: the list of finished
         // tasks says what each holds.
-        let new: HashSet<String> = candidates
+        // Then the one whose turn was the longest ago, so that none waits for ever.
+        let known = &self.auto_free;
+        let new = candidates
             .iter()
-            .filter(|(s, ..)| !self.auto_free.seen.contains_key(&s.id))
-            .map(|(s, ..)| s.id.clone())
-            .collect();
-        if !new.is_empty() {
-            candidates.retain(|(s, ..)| new.contains(&s.id));
-            self.auto_free.progress = new.len() > 1;
-        }
-        candidates.sort_by(|a, b| a.0.id.cmp(&b.0.id));
-        let chosen = self.auto_free.cursor % candidates.len();
-        self.auto_free.cursor = self.auto_free.cursor.wrapping_add(1);
-        let (session, mark, free) = candidates.swap_remove(chosen);
+            .filter(|(s, ..)| !known.seen.contains_key(&s.id));
+        let more = new.count() > 1;
+        candidates.sort_by_cached_key(|(s, ..)| {
+            let at = known.seen.get(&s.id).map(|seen| seen.at);
+            (known.tried.get(&s.id).copied(), at, s.id.clone())
+        });
+        self.auto_free.progress |= more;
+        let (session, mark, free) = candidates.swap_remove(0);
+        self.auto_free
+            .tried
+            .insert(session.id.clone(), Instant::now());
         let repository =
             match crate::repository_identity::load_record(&self.db.0, &session.project_id) {
                 Ok(repository) => repository,
@@ -470,6 +485,7 @@ impl Server {
         self.auto_free.called_off = Default::default();
         let data = self.dir.clone();
         let tx = self.tx.clone();
+        let removed = mark.removed;
         std::thread::Builder::new()
             .name("atlas-auto-free".into())
             .spawn(move || {
@@ -482,6 +498,7 @@ impl Server {
                         at: auto_free::now(),
                         kept: Some("the look at it ended unexpectedly".into()),
                         code: Some("unreadable".into()),
+                        removed,
                         ..Default::default()
                     },
                     free: None,
@@ -523,12 +540,15 @@ impl Server {
         }
         let (bytes, head) = (looked.seen.bytes, looked.seen.head.clone());
         let mut seen = looked.seen;
-        seen.refused = self.auto_free.seen.get(&id).and_then(|s| s.refused.clone());
+        // How long the same refusal has kept it, as long as looks say that it may go.
+        if looked.sweep || looked.free.is_some() {
+            seen.refused = self.auto_free.seen.get(&id).and_then(|s| s.refused.clone());
+        }
         self.remember_look(&id, seen);
         if looked.sweep {
             self.auto_free.progress = true;
             if let Err(error) = self.sweep(&id) {
-                self.auto_free_kept(&id, &format!("{error:#}"));
+                self.auto_free_refused(&id, Some(format!("{error:#}")));
             }
             return Ok(());
         }
@@ -566,7 +586,7 @@ impl Server {
         self.auto_free.running = None;
         self.auto_free_refused(id, refused);
     }
-    fn auto_free_refused(&mut self, id: &str, refused: Option<String>) {
+    pub(super) fn auto_free_refused(&mut self, id: &str, refused: Option<String>) {
         let Some(why) = refused else {
             self.auto_free.seen.remove(id);
             self.auto_free.progress = true;
@@ -645,6 +665,7 @@ fn look(
     let mut seen = Seen {
         at: auto_free::now(),
         merged_since: mark.seen_since,
+        removed: mark.removed,
         ..Default::default()
     };
     let deadline = Instant::now() + Duration::from_secs(120);

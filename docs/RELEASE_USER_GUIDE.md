@@ -579,8 +579,8 @@ Inside each project's own `.git`, Noon keeps:
   `atlas-operation.lock` file.
 
 Cleaning up a task's workspace removes its registration and, when merged, its
-branch. When no Noon workspace is left in a project and the project is
-removed, Noon removes its `atlas-iso` folder and lock as well.
+branch. When no Noon workspace is left in a project, Noon removes its `atlas-iso`
+folder and lock as well; the next task makes them again.
 
 While a task runs, its activity hooks use a short-lived folder in `/tmp`
 (`atlas-git-…`, `atlas-hooks-…`, `atlas-codex-…`); Noon removes it when the task
