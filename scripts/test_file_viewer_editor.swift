@@ -325,8 +325,8 @@ import SwiftUI
                 most = max(most, editor.placed - before)
                 try check(editor.placed - before <= 2, "\(lines) lines \(wide) wide at \(width): placed \(editor.placed - before) times at rest")
             }
-            scroll.textView.showFindBar(); settle(editor); queued()
-            scroll.isFindBarVisible = false; settle(editor); queued()
+            scroll.textView.find.show(); settle(editor); queued()
+            scroll.textView.find.close(); settle(editor); queued()
             scroll.detach(); host.close()
         }
     }
@@ -343,14 +343,14 @@ import SwiftUI
 
     // ⌘F's bar, over the text's top.
     CodeEditorView.scroll(scroll, toLine: 404, under: 0); rest()
-    view.showFindBar(); rest()
+    view.find.show(); rest()
     let bar = clip.contentInsets.top
     if bar > 0 {
         try check(!pinned.isHidden && pinned.frame.minY >= bar, "the pinned lines at \(pinned.frame) cover the find bar, \(bar) high")
         try check(pinned.lines == EditorStructure.stickyLines(topLine: try whole().first! - pinned.lines.count, in: view.string as NSString, starts: view.lineStarts),
                   "under the find bar \(pinned.lines) are pinned over \(try whole().first!)")
     } else { print("NOTE no find bar in an unshown window") }
-    scroll.isFindBarVisible = false; rest()
+    scroll.textView.find.close(); rest()
     try check(pinned.frame.minY == 0, "the find bar went, the pinned lines stay at \(pinned.frame)")
 
     // ↑ through nested code, then ⇧↑; a selection made on a covered line.

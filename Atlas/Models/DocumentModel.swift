@@ -490,7 +490,9 @@ final class DocumentModel: ObservableObject {
             buffer.language = chosenLanguage ?? FileLanguage(fileName: (read.path as NSString).lastPathComponent)
             let kept = selection
             buffer.load(TextFileFormat.displayText(text))
-            selection = NSRange(location: min(kept.location, buffer.length), length: 0)
+            let place = min(kept.location, buffer.length)
+            // What is still folded away stays so: the cursor goes to the line above it (KB6).
+            selection = NSRange(location: buffer.folds.hiding(place)?.location ?? place, length: 0)
             cleanChangeCount = buffer.changeCount
             indentation = EditorStructure.indentation(of: buffer.storage.string as NSString, starts: buffer.lines.starts)
         } else {

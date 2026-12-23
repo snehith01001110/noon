@@ -316,6 +316,8 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         folds.draw(in: dirtyRect) // over a selection
     }
 
+    /// KB5: the places of the rows looked at, while one thing is done (`keepingRows`).
+    var keptRows: [Int: RowPlaces]?
     /// KB1: what Expand Selection did, for Shrink Selection.
     var expansions: [(narrow: EditorCursors, wide: EditorCursors)] = []
 
@@ -324,11 +326,13 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         if copiesItself { writeSelections(to: .general) } else { super.copy(sender) }
     }
     override func cut(_ sender: Any?) {
+        finishComposing()
         guard isEditable, copiesItself else { return super.cut(sender) }
         writeSelections(to: .general)
         apply(editorText.cut(selections), named: "Cut")
     }
     override func paste(_ sender: Any?) {
+        finishComposing()
         guard let lines = wholeLines(on: .general) else {
             if cursors.several != nil, isEditable, let text = NSPasteboard.general.string(forType: .string) { return cursors.paste(text) }
             return super.paste(sender)

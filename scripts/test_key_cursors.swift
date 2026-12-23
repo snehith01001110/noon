@@ -177,6 +177,74 @@ private let nowhere = NSRange(location: NSNotFound, length: 0)
     print("PASS \(compared) moves and deletions: each cursor as it would alone, wrapped or not\(folded ? ", past folded lines" : "")")
 }
 
+/// From KB5's review: what is composed is outside the undo history, and only at one cursor.
+@MainActor private func composing() throws {
+    func mark(_ editing: Editing, _ text: String, over range: NSRange = nowhere) {
+        editing.view.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0), replacementRange: range)
+    }
+    /// The text view's own typing: one step to undo.
+    func correct(_ editing: Editing) {
+        let undo = editing.buffer.undoManager
+        undo.beginUndoGrouping(); defer { undo.endUndoGrouping() }
+        editing.view.insertText("Alpha", replacementRange: NSRange(location: 0, length: 5))
+    }
+    for (start, what, expected, body) in [
+        // Something else than a key, while "´" shows.
+        ("abc¦ def¦ ghi", "undo", "abc¦ def¦ ghi", { $0.type("Q"); mark($0, "´"); $0.buffer.undoManager.undo() }),
+        ("abc¦ def¦ ghi", "undo twice", "ab¦ de¦ ghi", { $0.run("deleteBackward:"); $0.type("Q"); mark($0, "´"); $0.buffer.undoManager.undo(); $0.type("R"); $0.buffer.undoManager.undo() }),
+        ("aaa¦ bbb¦", "redo", "aaaQ¦ bbbQ¦", { $0.type("Q"); $0.buffer.undoManager.undo(); mark($0, "´"); $0.buffer.undoManager.redo() }),
+        ("aaa¦ bbb¦", "paste", "aaa´PP¦ bbb´PP¦", { mark($0, "´"); $0.view.cursors.paste("PP") }),
+        ("aaa¦ bbb¦", "⌘/", "// aaa´¦ bbb´¦", { mark($0, "´"); _ = $0.view.perform(.toggleLineComment) }),
+        ("abc¦ def¦ ghi", "a click elsewhere", "abcQ´ defQ´ g¦hi", { editing in
+            editing.type("Q"); mark(editing, "´")
+            let rect = editing.view.caretRect(at: editing.place("g", after: true))!
+            editing.plainClick(NSPoint(x: rect.midX + 7, y: rect.midY))
+        }),
+        ("abc¦ def¦ ghi", "a selection from elsewhere", "abc´ def´ ‹ghi›", { mark($0, "´"); $0.view.setSelectedRange(NSRange(location: 9, length: 3)) }),
+        // Cursors that what is composed reaches are still there after it.
+        ("¦\n¦\n¦\n", "⌥E e", "é¦\né¦\né¦\n", { mark($0, "´"); $0.view.insertText("é", replacementRange: nowhere) }),
+        ("f(a¦)¦ x¦", "⌥E e side by side", "f(aé¦)é¦ xé¦", { mark($0, "´"); $0.view.insertText("é", replacementRange: nowhere) }),
+        ("ab¦\nab¦\nab¦", "signs that get fewer", "ab日本¦\nab日本¦\nab日本¦", { mark($0, "に"); mark($0, "にほ"); mark($0, "にほん"); mark($0, "日本"); $0.view.insertText("日本", replacementRange: nowhere) }),
+        // An accent chosen for the letter that is there, first shown and then taken.
+        ("abc¦ abc¦", "a held key", "abcè¦ abcè¦", { $0.type("e"); mark($0, "è", over: NSRange(location: 3, length: 1)); $0.view.insertText("è", replacementRange: nowhere) }),
+        ("abc¦ abc¦", "a held key, gone through", "abcé¦ abcé¦", { $0.type("e"); mark($0, "è", over: NSRange(location: 3, length: 1)); mark($0, "é", over: NSRange(location: 3, length: 1)); $0.view.insertText("é", replacementRange: NSRange(location: 3, length: 1)) }),
+        ("abc¦def abc¦def", "typing over what is composed", "abcé¦def abcé¦def", { mark($0, "´"); $0.view.insertText("é", replacementRange: NSRange(location: 3, length: 1)) }),
+        // A word corrected somewhere else is one word.
+        ("alpha beta¦\nalpha beta¦", "a correction", "Alpha beta¦\nalpha beta¦", { correct($0) }),
+        ("alpha beta¦\nalpha beta¦", "a correction while composing", "Alpha beta¦\nalpha beta¦", { mark($0, "´"); correct($0) }),
+        // Selections that touch are one cursor once they are typed over.
+        ("x‹foo›‹foo› y", "over selections that touch", "xé¦ y", { editing in editing.step { mark(editing, "´"); editing.view.insertText("é", replacementRange: nowhere) } }),
+    ] as [(String, String, String, (Editing) -> Void)] {
+        let editing = try Editing.marked(start)
+        defer { editing.close() }
+        let undo = editing.buffer.undoManager, string = editing.buffer.string
+        body(editing)
+        try check(editing.marks == expected && !editing.view.hasMarkedText() && !editing.view.cursors.isComposing, "\(what) in \(start.debugDescription) made \(editing.marks.debugDescription), not \(expected.debugDescription)")
+        let made = editing.buffer.string
+        while undo.canUndo { undo.undo() }
+        try check(editing.buffer.string == string, "\(what), all undone: \(editing.buffer.string.debugDescription)")
+        while undo.canRedo { undo.redo() }
+        if !what.hasPrefix("undo") { try check(editing.buffer.string == made, "\(what), all redone: \(editing.buffer.string.debugDescription)") }
+    }
+    // ⌫ takes what it would alone: in some scripts the last mark, not the letter.
+    for letter in ["กำ", "ที่", "कि", "שָּׁ", "e\u{301}", "👩‍👩‍👧", "한", "🇫🇷", "1️⃣", "é"] {
+        let several = try Editing(letter + " " + letter), alone = try Editing(letter)
+        defer { several.close(); alone.close() }
+        let length = (letter as NSString).length
+        several.view.select([NSRange(location: length, length: 0), NSRange(location: 2 * length + 1, length: 0)])
+        alone.view.setSelectedRange(NSRange(location: length, length: 0))
+        several.run("deleteBackward:"); alone.step { alone.view.deleteBackward(nil) }
+        try check(several.buffer.string == alone.buffer.string + " " + alone.buffer.string, "⌫ after \(letter) left \(several.buffer.string.debugDescription), alone \(alone.buffer.string.debugDescription)")
+    }
+    // ↓ with every cursor in one long line.
+    let long = String(repeating: "{\"key\": 12345}, ", count: 6_000), lines = try Editing(long + "\n" + long)
+    defer { lines.close() }
+    lines.view.select((0..<1_000).map { NSRange(location: $0 * 96, length: 0) })
+    let clock = ContinuousClock(), took = clock.measure { lines.run("moveDown:") }
+    try check(lines.view.selections.count == 1_000 && lines.view.selections[7].location == long.utf16.count + 1 + 7 * 96, "↓ in a long line went to \(lines.view.selections[7])")
+    try check(took < .seconds(2), "↓ at 1,000 cursors in one line took \(took)")
+}
+
 @MainActor private func inputMethods() throws {
     // ⌥E, then e: "´" shows at the main cursor, "é" comes to each.
     let editing = try Editing.marked("caf¦ resum¦ ‹x›")
@@ -208,6 +276,7 @@ private let nowhere = NSRange(location: NSNotFound, length: 0)
     editing.type("e")
     view.insertText("è", replacementRange: NSRange(location: view.selectedRange().location - 1, length: 1))
     try check(editing.marks == "-è¦café -è¦resumé é", "an accent chosen: \(editing.marks.debugDescription)")
+    try composing()
     print("PASS dead keys, input methods and held keys type at every cursor")
 }
 

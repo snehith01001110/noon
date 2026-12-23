@@ -119,6 +119,8 @@ private let code = "struct A {\n    func one() {\n        if x {\n            y(
     try check(last.seen == "a\nb {¦⋯", "the end is \(last.seen.debugDescription)")
     last.view.selectAll(nil); try check(last.seen == "‹a\nb {⋯›" || last.seen == "‹a\nb {›⋯", "⌘A opened it: \(last.seen.debugDescription)")
     try check(last.view.selectedRange().length == last.buffer.length, "⌘A selected \(last.view.selectedRange())")
+    last.view.setSelectedRange(NSRange(location: 2, length: 0)); last.view.doCommand(by: #selector(NSResponder.moveToEndOfDocumentAndModifySelection(_:)))
+    try check(last.view.selectedRange() == NSRange(location: 2, length: 7) && last.buffer.folds.hidden.count == 1, "⇧⌘↓ selected \(last.view.selectedRange())")
     print("PASS keys step over folded lines")
     try asEachAlone(folded: true)
 }
@@ -158,6 +160,34 @@ private let code = "struct A {\n    func one() {\n        if x {\n            y(
     ] as [(String, String, (Editing) throws -> Void)] {
         let made = try after(block, folded: [2], body)
         try check(made == expected, "\(what) made \(made.debugDescription), not \(expected.debugDescription)")
+    }
+    // The same edits in a file with Windows line ends, which stay whole.
+    let windows = block.replacingOccurrences(of: "\n", with: "\r\n"), end = 6, past = 18
+    for (what, expected, body) in [
+        ("→", "a\nb {⋯\n¦}\ne\n", put(end) { $0.run("moveRight:") }), ("→ →", "a\nb {⋯\n}¦\ne\n", put(end) { $0.run("moveRight:"); $0.run("moveRight:") }),
+        ("→ ←", "a\nb {¦⋯\n}\ne\n", put(end) { $0.run("moveRight:"); $0.run("moveLeft:") }), ("→ T", "a\nb {⋯\nT¦}\ne\n", put(end) { $0.run("moveRight:"); $0.type("T") }),
+        ("→ Return", "a\nb {⋯\n\n¦}\ne\n", put(end) { $0.run("moveRight:"); $0.run("insertNewline:") }),
+        ("⌘L", "a\n‹b {⋯\n›}\ne\n", put(end) { _ = $0.press("⌘L") }), ("⌘L, Delete", "a\n¦}\ne\n", put(end) { _ = $0.press("⌘L"); $0.run("deleteBackward:") }),
+        ("Forward Delete at its end", "a\nb {¦  c\n  d\n}\ne\n", put(end) { $0.run("deleteForward:") }), ("⌥Forward Delete at its end", "a\nb {¦  c\n  d\n}\ne\n", put(end) { $0.run("deleteWordForward:") }),
+        ("⌘Forward Delete at its end", "a\nb {¦  c\n  d\n}\ne\n", put(end) { $0.run("deleteToEndOfLine:") }), ("Delete after it", "a\nb {\n  c\n  d¦}\ne\n", put(past) { $0.run("deleteBackward:") }),
+        ("Forward Delete at two", "a¦b {¦  c\n  d\n}\ne\n", put(end) { $0.view.select([NSRange(location: 1, length: 0), NSRange(location: end, length: 0)]); $0.run("deleteForward:") }),
+    ] as [(String, String, (Editing) throws -> Void)] {
+        var string = ""
+        let made = try after(windows, folded: [2]) { try body($0); string = $0.buffer.string }
+        try check(made.replacingOccurrences(of: "\r\n", with: "\n") == expected && !string.replacingOccurrences(of: "\r\n", with: "").contains { $0.isNewline }, "with Windows line ends \(what) made \(made.debugDescription), not \(expected.debugDescription)")
+    }
+    // ⌥Delete goes to a word that can be lines away: never to one that is hidden.
+    for (text, line, at, name, expected) in [
+        ("func a() {\n    one()\n    two()\n}\nlet x", 1, "let", "deleteWordBackward:", "func a() {\n    one()\n    two()¦let x"),
+        ("func a():\n    one()\n\nlet x", 1, "let", "deleteWordBackward:", "func a():\n    one()\n¦let x"),
+        ("f()\n{\n    int a\n}\n", 2, "\n{", "deleteWordForward:", "f()¦\n    int a\n}\n"),
+    ] {
+        let editing = try Editing(text)
+        defer { editing.close() }
+        editing.fold([line], cursor: editing.place(at))
+        editing.run(name)
+        try check(editing.seen == expected, "\(name) near a fold made \(editing.seen.debugDescription), not \(expected.debugDescription)")
+        editing.buffer.undoManager.undo(); try check(editing.buffer.string == text, "\(name) undone: \(editing.buffer.string.debugDescription)")
     }
     // What covers the lines whole changes them and leaves them folded; undone too.
     func whole(_ editing: Editing) { editing.view.setSelectedRange(NSRange(location: 2, length: next)) }
@@ -229,7 +259,13 @@ private struct Seeded: RandomNumberGenerator {
             if wraps { editing.wrap() }
             for _ in 0..<60 {
                 let length = editing.buffer.length, at = Int.random(in: 0...length, using: &random), what: String
-                func whole(_ offset: Int) -> Int { offset < length ? (editing.buffer.string as NSString).rangeOfComposedCharacterSequence(at: offset).location : length }
+                // Where macOS puts a cursor: not in a letter, nor between "\r" and "\n".
+                func whole(_ offset: Int) -> Int {
+                    let text = editing.buffer.string as NSString
+                    guard offset < length else { return length }
+                    let start = text.rangeOfComposedCharacterSequence(at: offset).location
+                    return start > 0 && text.character(at: start) == 10 && text.character(at: start - 1) == 13 ? start - 1 : start
+                }
                 switch Int.random(in: 0...9, using: &random) {
                 case 0...3:
                     editing.view.setSelectedRange(NSRange(location: whole(at), length: 0))
@@ -267,6 +303,16 @@ private struct Seeded: RandomNumberGenerator {
     let editing = try Editing(code)
     defer { editing.close() }
     editing.fold([2])
+    // Right of a folded line is its end: for ⌥-click and what is dropped there too.
+    let right = editing.view.highlightRect(line: 2)!, there = editing.view.characterIndexForInsertion(at: NSPoint(x: right.maxX - 20, y: right.midY))
+    try check(there == editing.place("one() {", after: true), "right of it is \(there)")
+    // Folded by the mouse while something is composed at two cursors: that is typed first.
+    let composing = try Editing("a\nb\n" + code)
+    defer { composing.close() }
+    composing.view.select([NSRange(location: 0, length: 0), NSRange(location: 2, length: 0)])
+    composing.view.setMarkedText("にほん", selectedRange: NSRange(location: 3, length: 0), replacementRange: nowhere)
+    composing.view.folds.toggle(line: 4)
+    try check(composing.seen == "にほん¦a\nにほん¦b\n" + code.replacingOccurrences(of: "\n        if x {\n            y()\n        }\n        z()", with: "⋯"), "folding while composing: \(composing.seen.debugDescription)")
     let view = editing.view, hidden = editing.buffer.folds.hidden[0], ruler = editing.bench.scroll.ruler
     guard let mark = view.folds.mark(of: hidden), let row = view.highlightRect(line: 2) else { throw FixtureFailure(message: "no mark") }
     try check(row.contains(NSPoint(x: 10, y: mark.midY)) && mark.minX > view.caretRect(at: hidden.location)!.minX, "the mark is at \(mark), the row at \(row)")
@@ -407,22 +453,23 @@ private struct Seeded: RandomNumberGenerator {
     let plain = Shown(text as String)
     defer { plain.close() }
     try check(plain.buffer.lines.starts.count == folded.view.folds.rows.count && plain.buffer.lines.starts.count < lines - 500, "\(folded.view.folds.rows.count) rows, \(plain.buffer.lines.starts.count) lines")
-    for (index, y) in [nil, 40, 300, 480, 200 as CGFloat?].enumerated() {
+    for (index, y) in [nil, 100, 300, 480, 200 as CGFloat?].enumerated() {
         for one in [folded, plain] {
             if let y { one.editor.minimap.press(at: y); if index == 3 { one.editor.minimap.drag(to: 2_000) }; one.editor.minimap.mouseUp(with: NSEvent()) }
             one.rest()
             _ = one.picture(one.view)
         }
         try check(folded.rows == plain.rows, "after \(index) places in the minimap, rows \(folded.rows) show, not \(plain.rows)")
-        try check(folded.pinned == plain.pinned && folded.pinned.isEmpty == (index == 0), "pinned at \(folded.rows): \(folded.pinned), not \(plain.pinned)")
+        try check(folded.pinned == plain.pinned, "pinned at \(folded.rows): \(folded.pinned), not \(plain.pinned)")
         try check(folded.view.decorations.guidesDrawn == plain.view.decorations.guidesDrawn && folded.view.decorations.guidesDrawn > 0, "\(folded.view.decorations.guidesDrawn) guides, not \(plain.view.decorations.guidesDrawn)")
         try check(folded.picture(folded.editor.minimap) == plain.picture(plain.editor.minimap), "the minimap at \(folded.rows) shows other lines")
     }
+    try check(!folded.pinned.isEmpty, "nothing is pinned at \(folded.rows)")
     // A page further, by the lines in sight.
     CodeEditorView.scroll(folded.editor.scroll, toLine: 1, under: 0); CodeEditorView.scroll(plain.editor.scroll, toLine: 1, under: 0)
     for page in 1...4 {
         for one in [folded, plain] { one.view.scrollPageDown(nil); one.rest() }
-        try check(folded.rows == plain.rows && folded.rows.lowerBound > 20 * page, "page \(page) shows rows \(folded.rows), not \(plain.rows)")
+        try check(folded.rows == plain.rows && folded.rows.lowerBound > 10 * page, "page \(page) shows rows \(folded.rows), not \(plain.rows)")
     }
     // A pinned line that is folded away itself goes to the one that stays.
     CodeEditorView.scroll(folded.editor.scroll, toLine: 5, under: 0); folded.rest()

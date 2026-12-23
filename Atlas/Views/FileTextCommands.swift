@@ -22,6 +22,7 @@ extension FileTextView {
     /// A shortcut of the file's own: the key router asks while this view, or its find
     /// bar, has the keyboard.
     func perform(_ command: KeyCommand) -> Bool {
+        finishComposing()
         switch command {
         case .findInFile: find.show()
         case .replaceInFile: find.show(replacing: true)

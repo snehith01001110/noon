@@ -119,19 +119,20 @@ final class TextFolds {
 
     func perform(_ command: FoldCommand) {
         guard let view else { return }
+        // Nothing half typed is folded away; at several cursors it moves the lines.
+        view.buffer.commitMarkedText()
         let next = view.editorText.folds(folds, command, at: view.selections, regions: regions.all)
         guard next != folds else { NSSound.beep(); return }
         change(to: next)
     }
     /// The gutter's arrow: that line's, wherever the cursor is.
     func toggle(line: Int) {
+        view?.buffer.commitMarkedText()
         guard let view, let range = view.characterRange(ofLine: line), isFolded(line: line) || canFold(line: line) else { return }
         change(to: view.editorText.folds(folds, isFolded(line: line) ? .unfold : .toggle, at: [NSRange(location: range.location, length: 0)], regions: regions.all))
     }
     private func change(to next: EditorFolds) {
         guard let view, let scroll = view.enclosingScrollView as? FileTextScrollView else { return }
-        // Nothing half typed is folded away.
-        view.buffer.commitMarkedText()
         scroll.keepingPlace {
             view.buffer.folds.change(to: next)
             layOut()
@@ -193,19 +194,27 @@ final class TextFolds {
     static func motion(of selector: Selector) -> Motion? {
         let name = NSStringFromSelector(selector)
         guard name.hasPrefix("move") || name.hasPrefix("page") || name.hasPrefix("select") || name.hasPrefix("scroll") else { return nil }
-        let ahead = ["moveRight", "moveForward", "moveWordRight", "moveWordForward", "moveParagraphForward", "selectParagraph", "selectLine"]
+        let ahead = ["moveRight", "moveForward", "moveWordRight", "moveWordForward", "moveParagraphForward", "moveToEndOfDocument", "selectParagraph", "selectLine"]
         return ahead.contains(where: name.hasPrefix) ? .forward : .back
     }
     private func outside(_ offset: Int, _ motion: Motion) -> Int {
         guard let view, let hidden = folds.hiding(offset) else { return offset }
         // After it is the next line, unless the text ends there.
-        let end = NSMaxRange(hidden)
-        return motion == .forward && end < view.buffer.length ? min(view.buffer.length, NSMaxRange((view.string as NSString).rangeOfComposedCharacterSequence(at: end))) : hidden.location
+        return motion == .forward && NSMaxRange(hidden) < view.buffer.length ? lineAfter(NSMaxRange(hidden)) : hidden.location
+    }
+    /// Where the line after a place starts, past the whole of a "\r\n".
+    private func lineAfter(_ offset: Int) -> Int {
+        guard let view else { return offset }
+        let line = view.lineNumber(atCharacter: offset)
+        return line < view.lineStarts.count ? view.lineStarts[line] : view.buffer.length
     }
     func settled(_ ranges: [NSValue]) -> [NSValue] {
         guard let motion, motion != .through, !folds.isEmpty else { return ranges }
         return ranges.map { value in
-            let range = value.rangeValue, start = outside(range.location, motion), end = range.length == 0 ? start : outside(NSMaxRange(range), motion)
+            let range = value.rangeValue, start = outside(range.location, motion)
+            var end = range.length == 0 ? start : outside(NSMaxRange(range), motion)
+            // ⇧ to the end of a text that ends in a fold takes the fold with it.
+            if range.length > 0, motion == .forward, NSMaxRange(range) == view?.buffer.length { end = NSMaxRange(range) }
             return NSValue(range: NSRange(location: min(start, end), length: abs(end - start)))
         }
     }
@@ -216,15 +225,9 @@ final class TextFolds {
         guard let view else { return NSRange(location: from, length: 0) }
         var to = to
         if to > from, let hidden = folds.hidden(in: NSRange(location: from, length: to - from)).first {
-            to = min(to, from < hidden.location ? hidden.location : NSMaxRange((view.string as NSString).rangeOfComposedCharacterSequence(at: hidden.location)))
+            to = min(to, from < hidden.location ? hidden.location : lineAfter(hidden.location))
         } else if to < from, let hidden = folds.hidden(in: NSRange(location: to, length: from - to)).last { to = max(to, NSMaxRange(hidden)) }
         return NSRange(location: min(from, to), length: abs(to - from))
-    }
-    /// The cursor's line has lines folded under it, or right above it.
-    var areAtCursor: Bool {
-        guard let view, !folds.isEmpty else { return false }
-        let line = view.lineNumber(atCharacter: view.selectedRange().location)
-        return isFolded(line: line) || hides(line: line - 1)
     }
 
     // MARK: The mark after a folded line
