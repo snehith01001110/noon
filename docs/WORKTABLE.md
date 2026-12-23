@@ -38,6 +38,12 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **SwiftTerm 1.21.0 (DP1;** `9388e3e5`…`1eb79984`), which 0.7.0 waited for: the terminal
+  on both apps, with Noon's patch on top. Two things 1.21.0 changed were put back: the
+  keys a shell expects (Option-arrows, Page Up/Down, the number pad) and the speed of
+  printing (1.6 ms for 64 KiB; it had become 2.3, over the gate's 2). New tests press the
+  keys and feed random output. Reviewed: one major (keys with Shift), repaired and
+  confirmed. Not yet seen.
 - **Your own theme (TH1;** `883009d1`…): Settings → Appearance → Add Theme… takes a Zed
   theme file; the whole window and open terminals change at once, agents keep running
   (BRAND.md, "A user's theme"). The review found four majors (the phone's terminal size,
@@ -108,9 +114,6 @@ below pass. No readiness percentage or date.
   `/usr/local/bin/noon-push.before-pn2`), and the phone app is on the user's
   iPhone. An installed 0.6.0 sends nothing. PN1 (notifications themselves,
   `708b7897`) is under it.
-- **A finished task leaves nothing behind (WL1–WL6;** `46fb7c6f`…`9bc97c0a`):
-  no worktree limit; merged work goes once its agent has ended; Remove deletes a
-  task whole (PROTOCOL.md, "Removing a task").
 - **Both apps release from one GitHub page** (`a83da333`…, `0c633d3c`…):
   `scripts/release/pipeline.py` and `iphone.py` (RELEASE_PACKAGING.md). No real
   release has gone through either yet. **Faster since December 23** (`ba37e3b2`…), at the
@@ -160,6 +163,11 @@ first launch is the user's. Earlier releases, each with its evidence in
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check.
 
+- **After 0.7.0: the dependency sprint** ([DEPENDENCY_SPRINT.md](DEPENDENCY_SPRINT.md),
+  DP2–DP10, approved by the user December 23): fewer outside packages, a check that
+  notices when one goes bad, the rest easy to replace. First the test file DP1 left in
+  the main checkout's `build/DP1/`, then DP2. Yours when they come: pushing ISO (DP5),
+  installing the push server (DP8), judging the layout pictures (DP9).
 - **After 0.7.0: the rest of the cleanup sprint** ([NOTHING_LEFT_SPRINT.md](NOTHING_LEFT_SPRINT.md),
   NL10–NL13; [Opus 5.6, Opus 5.5 or Fable 5.2, high+]): the agents' own history goes with
   the task, a temporary folder per task, uninstalling and hosts, the old deleter out.
@@ -167,8 +175,7 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
-   Approve. **0.7.0 waits for the SwiftTerm update** another task is landing (the user's
-   decision, December 23); don't start a candidate before it is on `main`.
+   Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
    1. Then set build 13, add what landed since to the notes (RELEASE_USER_GUIDE.md,
       "0.7.0") and run `pipeline.py start --rc 28 --version 0.7.0 --build 13`.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
@@ -341,13 +348,14 @@ sprint files and commits keep them.
   two commits not on `main`): free or drop it if it's done with.
 - **P1.14c, removing the rest of the legacy graph** (the legacy area inspector;
   its types are shared with the canvas's connection filter).
-- **Rust pinning (P0.10):** pin Rust with `rust-toolchain.toml`? rustup would
-  download 1.94.1 before the next build, Play's included.
 
 ### Choices made for you on unreleased work
 
 Say if any should change.
 
+- **Terminal keys (DP1):** Option-Left/Right, Page Up/Down and the number pad do what they
+  did; Shift or Control with the arrows and function keys now reaches the program, and
+  text a program marks as blinking blinks.
 - **Themes:** Zed files only, dark only, kept on this Mac; `warning` is the accent, not the
   theme's own; agents' colours and the iPhone app don't change.
 - **Files named in a terminal:** ⌘-click, as web links work; files outside your projects
@@ -415,6 +423,8 @@ On `main` since 0.6.0:
 - **Cleanup (NL2–NL8), press Play:** "What an earlier version left half deleted", the rows
   under "Workspace Cleanup" ("The foot", "The list", "Show, Keep, Delete…", "Delete All",
   "A removed task's work", "Removing a project", "Stray files").
+- **The terminal (DP1),** press Play and build the iPhone app again: "The terminal on
+  SwiftTerm 1.21.0".
 - **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".

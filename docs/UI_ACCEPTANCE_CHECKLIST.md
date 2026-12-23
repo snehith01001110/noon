@@ -338,6 +338,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     cursor is in the terminal, typing works and the agent redraws when the
     panel is resized;
   - Task actions → Resume Agent does the same for a stopped task.
+- [ ] **The terminal on SwiftTerm 1.21.0 (DP1),** on the Mac and, built again, on the
+  iPhone: in Claude Code, Codex and a shell, output, colours, emoji and box drawing look
+  as before; scrolling, selecting, copying and ⌘-click on a web link work. At a shell,
+  Option-Left/Right move by a word, Page Up/Down scroll the history (with Shift too) and
+  the number pad types digits. In vim or less, Page Up/Down and Shift with the arrows
+  reach the program.
 - [ ] **⌘-click a file an agent names (TL3):** in a Claude Code and a Codex task, hold
   ⌘ over a path the agent printed, and click:
   - a file of the task's, with a line (`src/a.ts:42`): its tab opens at that line;
