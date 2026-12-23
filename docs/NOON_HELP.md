@@ -557,6 +557,27 @@ without hooks can report process exits, but not response completion or input.
     keyboard types a letter with ⌥ (ż on a Polish one), it types the letter.
   - **⌘K shortcuts** are two keys: press ⌘K, let go, then the second. The
     status bar shows that Noon waits for it; Esc cancels.
+- **Every shortcut and command:** Help → Keyboard Shortcuts (⌘K ⌘S) lists VS
+  Code's shortcuts for the Mac and what each does in Noon, and why some do
+  nothing, then Noon's own; search it by name or keys. The **command palette**
+  (⇧⌘P or F1) finds a command by its name and runs it: type part of it, or its
+  words' first letters. The ones you used last come first.
+- **Getting around:** ⌃G goes to a line (`12`, or `12:5` for a column). ⌃- goes
+  back to where you were, in this file or another, and ⌃⇧- forward again.
+  ⇧⌘T reopens the tab you closed last, ⌘K ⌘W closes every tab without unsaved
+  changes. ⇧⌘E shows the file in the Explorer, ⌃⇧G the selected task's Changes
+  (or the project's Repository), ⌘K P copies the file's path and ⌘K R shows it
+  in Finder.
+- **Zen Mode (⌘K Z)** puts away the sidebar, the details, the terminal panel and
+  the status bar, so only your tabs show. ⌘K Z again, or Esc twice, brings
+  them back. Agents go on working.
+- **New files:** File → New File… makes an empty file in a project or a running
+  task's workspace; type its path. File → Save As… (⇧⌘S) writes the open
+  file's text, unsaved changes included, to another name and shows that one in
+  the tab; the file you had open stays as it was last saved. Both need a folder
+  that exists, and neither replaces a file that is already there.
+- **Another language:** ⌘K M chooses how the open file is coloured and
+  commented, until its tab closes.
 - **Read-only files:** a file over 2 MiB, or with bytes that aren't valid
   UTF-8, opens read-only with a note and Open in your editor; pictures and
   other files can't be edited in Noon. Changes' File preview is read-only.
@@ -618,6 +639,12 @@ without hooks can report process exits, but not response completion or input.
   running while Noon is away and come back when it reconnects, until the
   host's helper stops (15 minutes after Noon left, with no task running).
   At most 16 run at once.
+
+- **Keys in a terminal:** ⌘↑ and ⌘↓ scroll a line, ⌘Home and ⌘End to the
+  start and the end. In a terminal of your own, ⌘K clears everything above the
+  line you are on; nothing is sent to the shell, and what was cleared can come
+  back when Noon opens again. An agent's terminal is never cleared. Every
+  other key, with ⌃, ⌥ or F1 to F12, goes to the program in the terminal.
 
 ## Noon for iPhone
 

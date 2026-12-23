@@ -1600,6 +1600,27 @@ each step should look like.
 - [ ] **The Search tab's switches (KB2):** with the keyboard in its field,
   ⌥⌘C, ⌥⌘W, ⌥⌘R and ⇧⌘J work and the results follow; elsewhere those keys do
   nothing.
+- [ ] **The command palette (KB3):** ⇧⌘P and F1 open it over the window; typing
+  narrows it, ↑ ↓ and Return choose, Esc closes. A chosen file command
+  (Toggle Line Comment) acts in the file you were in, with its cursor where it
+  was; the next time it is first. On the map it lists no file commands.
+- [ ] **Keyboard Shortcuts (KB3):** ⌘K ⌘S and Help → Keyboard Shortcuts open
+  one window; "cmd k z" finds Zen Mode; rows that do nothing say why.
+- [ ] **Going around (KB3):** ⌃G and a number go to the line, in the middle of
+  the view, with the cursor there. After going to a few far places in two
+  files, ⌃- goes back through them and ⌃⇧- forward, and typing goes into the
+  text each time. ⇧⌘T brings back a closed tab in its place, at its line.
+- [ ] **Zen Mode (KB3):** ⌘K Z leaves only the tabs and the file; the terminal
+  panel comes back afterwards. Esc Esc ends it from the text, not from a
+  terminal opened meanwhile (⌃\`), where Esc is the shell's.
+- [ ] **New File and Save As (KB3):** in a scratch project, File → New File…
+  makes one beside the open file, with the folder already typed; a name that
+  is taken and a missing folder are refused in words. Save As with unsaved
+  text: the tab shows the new file, the old one on disk is unchanged.
+- [ ] **⇧⌘E, ⌃⇧G, ⌘K P, ⌘K R and ⌘K M (KB3)** do what Help → Editing files says.
+- [ ] **A terminal's keys (KB3):** in your own terminal ⌘K leaves only the
+  prompt's line, with what you had typed; ⌘↑ ⌘↓ ⌘Home ⌘End scroll, in a
+  task's terminal too, where ⌘K does nothing.
 
 ## Workspace Cleanup
 
