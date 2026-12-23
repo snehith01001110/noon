@@ -135,22 +135,24 @@ index 72a8fbf..1cb6a8e 100644
          if !terminalView.textBlinkVisible && charData.attribute.style.contains(.blink) {
              return (colorVertices, [], [])
 diff --git a/Sources/SwiftTerm/KittyKeyboardEncoder.swift b/Sources/SwiftTerm/KittyKeyboardEncoder.swift
-index 101b12f..ff0a162 100644
+index 101b12f..e4e1c22 100644
 --- a/Sources/SwiftTerm/KittyKeyboardEncoder.swift
 +++ b/Sources/SwiftTerm/KittyKeyboardEncoder.swift
-@@ -620,6 +620,11 @@ struct KittyKeyboardEncoder {
+@@ -620,6 +620,13 @@ struct KittyKeyboardEncoder {
          guard modifiers.subtracting(legacyModifiers).isEmpty else { return nil }
          let modifier = modifiers.rawValue + 1
  
-+        // Atlas: Option-Left and -Right move by a word in a shell. zsh and bash bind only
-+        // ESC b and ESC f, which upstream sent until 1.21.
-+        if event.modifiers.subtracting([.capsLock, .numLock]) == .alt, key == .left || key == .right {
++        // Atlas: Option-Left and -Right move by a word in a shell, with Shift or without. zsh
++        // and bash bind only ESC b and ESC f, which upstream sent until 1.21, and type the
++        // end of what they don't know. Shift-Forward Delete deletes there for the same reason.
++        if modifiers.subtracting(.shift) == .alt, key == .left || key == .right {
 +            return key == .left ? EscapeSequences.emacsBack : EscapeSequences.emacsForward
 +        }
++        if modifiers == .shift, key == .delete { return EscapeSequences.cmdDelKey }
          if let keypad = legacyKeypadSequence(for: key, text: event.text,
                                               modifiers: modifiers) {
              return keypad
-@@ -792,7 +797,10 @@ struct KittyKeyboardEncoder {
+@@ -792,7 +799,10 @@ struct KittyKeyboardEncoder {
          default: return nil
          }
  
@@ -274,7 +276,7 @@ index d262817..2bcf10f 100644
              string: UnicodeUtil.textPresentationAdjusted (character),
              attributes: terminal?.getAttributedValue(ch.attribute,
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-index a46d02a..b33a846 100644
+index a46d02a..ade0dac 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
 @@ -1043,8 +1043,73 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
@@ -351,19 +353,25 @@ index a46d02a..b33a846 100644
      
      public override func cursorUpdate(with event: NSEvent)
      {
-@@ -1373,9 +1438,10 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -1373,10 +1438,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
             (!eventFlags.contains(.option) || optionAsMetaKey),
             let functionKey = kittyFunctionalKey(from: event) {
              let modifiers = kittyModifiers(from: event, includeOption: optionAsMetaKey)
-+            // Atlas: also with application cursor keys on (upstream sent the key then), so that
-+            // Page Up scrolls the terminal at any shell; a full-screen program still gets it.
-             let isUnmodifiedPageKey = (functionKey == .pageUp || functionKey == .pageDown)
-                 && modifiers.intersection([.shift, .alt, .ctrl]).isEmpty
+-            let isUnmodifiedPageKey = (functionKey == .pageUp || functionKey == .pageDown)
+-                && modifiers.intersection([.shift, .alt, .ctrl]).isEmpty
 -                && !terminal.applicationCursor
-             if isUnmodifiedPageKey {
+-            if isUnmodifiedPageKey {
++            // Atlas: Page Up scrolls the terminal at any shell, also with Shift and with
++            // application cursor keys on (upstream sent the key then). A full-screen program
++            // still gets it, with its Shift.
++            let scrollsOrPages = (functionKey == .pageUp || functionKey == .pageDown)
++                && modifiers.intersection([.alt, .ctrl]).isEmpty
++                && !(modifiers.contains(.shift) && terminal.isDisplayBufferAlternate)
++            if scrollsOrPages {
                  if functionKey == .pageUp {
                      pageUp()
-@@ -2289,7 +2355,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+                 } else {
+@@ -2289,7 +2357,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
      open func characterIndex(for point: NSPoint) -> Int {
          let local = convert(point, from: nil)
          let col = Int(local.x / cellDimension.width)
@@ -372,7 +380,7 @@ index a46d02a..b33a846 100644
          return row * terminal.cols + col
      }
      
-@@ -2567,7 +2633,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -2567,7 +2635,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          }
          let displayBuffer = terminal.displayBuffer
          let col = Int (point.x / cellDimension.width)
@@ -381,7 +389,7 @@ index a46d02a..b33a846 100644
          var colValue = min (max (0, col), terminal.cols-1)
          let bufferRow = row + displayBuffer.yDisp
          let maxRow = max (0, displayBuffer.lines.count - 1)
-@@ -2677,7 +2743,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -2677,7 +2745,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
              didDrag: false,
              clickCount: event.clickCount,
              pressWasSemanticEligible: false)
@@ -395,7 +403,7 @@ index a46d02a..b33a846 100644
              sharedMouseEvent(with: event)
              return
          }
-@@ -2715,10 +2786,14 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -2715,10 +2788,14 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
      }
      
      var didSelectionDrag: Bool = false
@@ -410,7 +418,7 @@ index a46d02a..b33a846 100644
              pointerPressSnapshot.pressWasSemanticEligible = false
          }
          stopSelectionAutoScrollTimer()
-@@ -2726,12 +2801,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -2726,12 +2803,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          lastSelectionDragPoint = nil
          let hit = calculateMouseHit(with: event).grid
          updateHoverLink(at: hit, commandOverride: commandActive || event.modifierFlags.contains(.command))
@@ -426,7 +434,7 @@ index a46d02a..b33a846 100644
              sharedMouseEvent(with: event)
              return
          }
-@@ -2783,10 +2858,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -2783,10 +2860,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
      }
      
      open override func mouseDragged(with event: NSEvent) {
@@ -441,7 +449,7 @@ index a46d02a..b33a846 100644
              if terminal.mouseMode.sendButtonTracking() {
                  let flags = encodeMouseEvent(with: event)
                  let screenRow = max (0, min (displayBuffer.rows - 1, hit.row - displayBuffer.yDisp))
-@@ -3002,6 +3080,16 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -3002,6 +3082,16 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          // jumped a full page on fast flicks — the cause of the visible line
          // "skipping" during fast scrolls. `scrollSensitivity` scales the delta.
          let scaledDelta = event.scrollingDeltaY * scrollSensitivity
@@ -458,7 +466,7 @@ index a46d02a..b33a846 100644
          let lines: Int
          if event.hasPreciseScrollingDeltas {
              scrollAccumulator += scaledDelta
-@@ -3020,7 +3108,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+@@ -3020,7 +3110,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          let scrollingUp = lines > 0
          let magnitude = abs(lines)
  
@@ -624,18 +632,24 @@ index 68b8261..fe46a08 100644
  
          // calculate aditional space we can give to keys we want to be bigger (all top level except function keys)
 diff --git a/Sources/SwiftTerm/iOS/iOSTerminalView.swift b/Sources/SwiftTerm/iOS/iOSTerminalView.swift
-index edff21e..9560932 100644
+index edff21e..bc19b30 100644
 --- a/Sources/SwiftTerm/iOS/iOSTerminalView.swift
 +++ b/Sources/SwiftTerm/iOS/iOSTerminalView.swift
-@@ -2704,9 +2704,10 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
+@@ -2704,10 +2704,13 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
                 let functionKey = kittyFunctionalKey(for: key.keyCode),
                 !isKittyModifierKey(functionKey) {
                  let modifiers = kittyModifiers(from: key, includeOption: optionAsMetaKey)
-+                // Atlas: also with application cursor keys on (upstream sent the key then), so that
-+                // Page Up scrolls the terminal at any shell; a full-screen program still gets it.
-                 let isUnmodifiedPageKey = (functionKey == .pageUp || functionKey == .pageDown)
-                     && modifiers.intersection([.shift, .alt, .ctrl]).isEmpty
+-                let isUnmodifiedPageKey = (functionKey == .pageUp || functionKey == .pageDown)
+-                    && modifiers.intersection([.shift, .alt, .ctrl]).isEmpty
 -                    && !terminal.applicationCursor
-                 if isUnmodifiedPageKey {
+-                if isUnmodifiedPageKey {
++                // Atlas: Page Up scrolls the terminal at any shell, also with Shift and with
++                // application cursor keys on (upstream sent the key then). A full-screen program
++                // still gets it, with its Shift.
++                let scrollsOrPages = (functionKey == .pageUp || functionKey == .pageDown)
++                    && modifiers.intersection([.alt, .ctrl]).isEmpty
++                    && !(modifiers.contains(.shift) && terminal.isDisplayBufferAlternate)
++                if scrollsOrPages {
                      if functionKey == .pageUp {
                          pageUp()
+                     } else {

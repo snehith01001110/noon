@@ -61,16 +61,19 @@ since the pattern can run over several words. The pattern for printed paths:
 `TerminalLinkTests.swift` covers it.
 
 **Keys:** upstream 1.21 sends Shift, Option and Control with an arrow or function
-key as xterm does, where it sent nothing before. Three things stay as they were,
-in both views:
+key as xterm does; before, most sent nothing or a bare `ESC`. What moved, scrolled or
+deleted at a shell stays as it was, in both views, since zsh and bash don't know the
+new sequences and type the end of them:
 
-- Option-Left and Option-Right send `ESC b` and `ESC f`, the only word moves zsh and
-  bash bind (upstream: `CSI 1;3D` and `C`). A program using the Kitty keyboard still
-  gets the key itself.
+- Option-Left and Option-Right, with Shift or without, send `ESC b` and `ESC f`, the
+  only word moves zsh and bash bind (upstream: `CSI 1;3D` and `C`). A program using the
+  Kitty keyboard still gets the key itself.
 - The number pad types its numbers, and its Enter a return, also after a shell asks
   for the application keypad, as oh-my-zsh does (xterm with Num Lock on).
-- Page Up and Page Down scroll the scrollback at any shell; a full-screen program
-  gets them (upstream sent the key once application cursor keys were on).
+- Page Up and Page Down, with Shift or without, scroll the scrollback at any shell; a
+  full-screen program gets them (upstream sent the key with Shift, or once application
+  cursor keys were on).
+- Shift-Forward Delete deletes.
 
 `TerminalKeyTests.swift` covers it.
 

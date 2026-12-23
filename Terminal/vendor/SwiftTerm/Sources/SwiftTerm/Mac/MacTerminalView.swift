@@ -1438,11 +1438,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
            (!eventFlags.contains(.option) || optionAsMetaKey),
            let functionKey = kittyFunctionalKey(from: event) {
             let modifiers = kittyModifiers(from: event, includeOption: optionAsMetaKey)
-            // Atlas: also with application cursor keys on (upstream sent the key then), so that
-            // Page Up scrolls the terminal at any shell; a full-screen program still gets it.
-            let isUnmodifiedPageKey = (functionKey == .pageUp || functionKey == .pageDown)
-                && modifiers.intersection([.shift, .alt, .ctrl]).isEmpty
-            if isUnmodifiedPageKey {
+            // Atlas: Page Up scrolls the terminal at any shell, also with Shift and with
+            // application cursor keys on (upstream sent the key then). A full-screen program
+            // still gets it, with its Shift.
+            let scrollsOrPages = (functionKey == .pageUp || functionKey == .pageDown)
+                && modifiers.intersection([.alt, .ctrl]).isEmpty
+                && !(modifiers.contains(.shift) && terminal.isDisplayBufferAlternate)
+            if scrollsOrPages {
                 if functionKey == .pageUp {
                     pageUp()
                 } else {

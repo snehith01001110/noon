@@ -90,6 +90,6 @@
     "LICENSE": "0dc6bdd99b652c675586854efcacd59de21e2679d64fcaa20424aeb951df6856"
   },
   "atlas_patch": "atlas.patch",
-  "atlas_patch_sha256": "b2b78cffa324b8b70a50e6e35371719888079125b54ec83773c1dd3e48fde4f2",
+  "atlas_patch_sha256": "eebb35f95f61c89a80e6c3361053fda8edb82705122ef9b72be262fdef6cbb6f",
   "upstream_manifest_sha256": "29ffcf9cba318f9644d11ba082616694e6fe7cff545d085a263b748a77b88457"
 }

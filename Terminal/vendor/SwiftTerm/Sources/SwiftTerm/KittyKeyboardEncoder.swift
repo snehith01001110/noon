@@ -620,11 +620,13 @@ struct KittyKeyboardEncoder {
         guard modifiers.subtracting(legacyModifiers).isEmpty else { return nil }
         let modifier = modifiers.rawValue + 1
 
-        // Atlas: Option-Left and -Right move by a word in a shell. zsh and bash bind only
-        // ESC b and ESC f, which upstream sent until 1.21.
-        if event.modifiers.subtracting([.capsLock, .numLock]) == .alt, key == .left || key == .right {
+        // Atlas: Option-Left and -Right move by a word in a shell, with Shift or without. zsh
+        // and bash bind only ESC b and ESC f, which upstream sent until 1.21, and type the
+        // end of what they don't know. Shift-Forward Delete deletes there for the same reason.
+        if modifiers.subtracting(.shift) == .alt, key == .left || key == .right {
             return key == .left ? EscapeSequences.emacsBack : EscapeSequences.emacsForward
         }
+        if modifiers == .shift, key == .delete { return EscapeSequences.cmdDelKey }
         if let keypad = legacyKeypadSequence(for: key, text: event.text,
                                              modifiers: modifiers) {
             return keypad
