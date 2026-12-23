@@ -437,8 +437,8 @@ without hooks can report process exits, but not response completion or input.
 - **From the map to a file:** select a system on the map (or in the
   navigator) and its details list **Files (N)** under What it is: the files
   it stands for, 200 at a time (Load More shows the next 200). Click one to
-  open it in a tab; right-click for Open, Reveal in Explorer, Open in your
-  editor and Copy Path. A folder's list includes files that a system inside
+  open it in a tab; right-click for Open, Reveal in Explorer and Copy
+  Path. A folder's list includes files that a system inside
   it (a Worker, an app) owns on the map. The list is read when you select
   the system and isn't refreshed by itself: select it again for a fresh one.
 - **File cards:** a folder with no systems inside it opens like any system
@@ -472,21 +472,19 @@ without hooks can report process exits, but not response completion or input.
   include). Results don't follow later edits: press the arrow to search
   again. Searching never slows Changes or the map, and over SSH the search
   runs on the host.
-- **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
-  others you have installed); Noon remembers your choice. VS Code, Cursor,
-  Zed, Sublime Text and Xcode open it at the line where your cursor is in
-  Noon. Reveal in Finder and Copy Path are beside it.
+- **Reveal in Finder** and **Copy Path** are above an open file.
 - **In Changes**, switch a file's preview from **Diff** to **File** to see
   the whole file with its added lines in green and changed lines in amber.
-  Right-click a changed file to view it, open it in your editor, reveal it
-  or copy its path.
+  Right-click a changed file to view it, reveal it or copy its path.
 - **A project's files and Git:** the Explorer lists the project's folder;
   its **Repository** (branch, upstream, Fetch, Pull, Push, history) shows in
   the details pane when you click the project's name, and also with nothing
   selected (for the project you're focused on, or your only project). Hide
   Details (⇧⌘W) hides it.
 - Noon shows text files up to 2 MiB (the first 2 MiB of a larger one) and
-  pictures up to 4 MiB; other files open in another app.
+  pictures up to 4 MiB. Other files on this Mac (PDFs, videos, larger
+  pictures) are previewed in their tab by macOS's Quick Look, as in Finder;
+  on an SSH host Noon says what the file is.
 
 ## Editing files
 
@@ -512,7 +510,7 @@ without hooks can report process exits, but not response completion or input.
   Changes like any change, but the map never counts it as the agent's edit.
 - **Changed on disk:** Noon reads the open file every few seconds. A file
   without unsaved changes simply follows what is on disk. If another program
-  (an agent, your editor) changes the file while you have unsaved changes,
+  (an agent, another editor) changes the file while you have unsaved changes,
   Noon keeps your text and says **Changed on disk** with **Reload** (shows
   the file as it is now; asks first, and your changes and their undo are
   lost) or **Keep Mine**. Saving over a changed file is refused with the
@@ -522,7 +520,7 @@ without hooks can report process exits, but not response completion or input.
   Noon reads the file back: if it holds your text, it is saved; otherwise
   Noon says so, keeps your text unsaved, and offers Check Again.
 - **Read-only files:** a file over 2 MiB, or with bytes that aren't valid
-  UTF-8, opens read-only with a note and Open in your editor; pictures and
+  UTF-8, opens read-only with a note; pictures and
   other files can't be edited in Noon. Changes' File preview is read-only.
 - **Closing and quitting:** closing a tab with unsaved changes (its ×, ⌘W)
   asks Save, Don't Save or Cancel; Close Other Tabs leaves such tabs open.
@@ -738,7 +736,7 @@ puts the old lines on the left and the new on the right; Noon remembers the
 choice. **⌥↓** and **⌥↑** go to the next and previous change, **⌥⇧↓** and
 **⌥⇧↑** open the next and previous changed file in the same tab (also in the
 Navigate menu). The tab's bar opens the whole file (**Open File**, a document
-tab) or opens it in your editor.
+tab).
 
 **Committing in Changes:** when the agent isn't working (it has stopped, or
 it's waiting for you), Changes shows a message field with **Stage All**,

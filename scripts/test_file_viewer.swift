@@ -185,7 +185,7 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     let png = rep.representation(using: .png, properties: [:])!
     let image = FileContent(id: id("a.png"), path: "a.png", size: Int64(png.count), kind: .image, observedAt: 1, base64: png.base64EncodedString())
     let imageHost = NSHostingView(rootView: FileContentView(content: image, fontSize: 12, wraps: false, position: .zero,
-                                                            onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 400, height: 300))
+                                                            onScroll: { _ in }).frame(width: 400, height: 300))
     let imageWindow = window(imageHost, width: 400, height: 300)
     settle(imageHost)
     let imageView = try find(FileImageView.self, in: imageHost).unwrap("no image view for an image file")
@@ -196,7 +196,7 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
 
     let binary = FileContent(id: id("b.bin"), path: "b.bin", size: 4096, kind: .binary, observedAt: 1)
     let binaryHost = NSHostingView(rootView: FileContentView(content: binary, fontSize: 12, wraps: false, position: .zero,
-                                                             onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 400, height: 300))
+                                                             onScroll: { _ in }).frame(width: 400, height: 300))
     let binaryWindow = window(binaryHost, width: 400, height: 300)
     settle(binaryHost)
     try check(find(FileTextView.self, in: binaryHost) == nil && find(FileImageView.self, in: binaryHost) == nil, "a binary file built a viewer")
@@ -205,7 +205,7 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     let text = FileContent(id: id("t.txt"), path: "t.txt", size: 12, kind: .text, observedAt: 1, content: "alpha\nbeta\ngamma\n", lineCount: 3)
     let textHost = NSHostingView(rootView: VStack {
         TextField("Elsewhere", text: .constant(""))
-        FileContentView(content: text, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in }, openTitle: "Open", open: {})
+        FileContentView(content: text, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
     }.frame(width: 500, height: 400))
     let textWindow = window(textHost, width: 500, height: 400)
     defer { textWindow.close() }
@@ -223,6 +223,59 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     try check(scroll.isFindBarVisible && textView.usesFindBar && textView.isIncrementalSearchingEnabled, "⌘F didn't show the find bar")
     try check(!textView.isEditable && textView.isSelectable, "the viewer is editable")
     print("PASS an image builds an NSImageView, a binary file no viewer, and ⌘F opens the find bar only while the text has focus")
+}
+
+/// ED2: a binary file (or an oversized picture) on this Mac is previewed by Quick Look
+/// in its tab; a host's, a missing one or a link says what it is. A file that changed is
+/// shown again, and closing the tab closes the preview.
+@MainActor private func previews() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-preview-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let pdf = folder.appendingPathComponent("a.pdf"), link = folder.appendingPathComponent("link.pdf")
+    let page = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 60))
+    try page.dataWithPDF(inside: page.bounds).write(to: pdf)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: pdf)
+    try check(FilePreview.isRegularFile(pdf) && !FilePreview.isRegularFile(link) && !FilePreview.isRegularFile(folder)
+              && !FilePreview.isRegularFile(folder.appendingPathComponent("gone.pdf")), "only a regular file is previewed")
+
+    func stamp(_ second: Int64) -> FileStamp { FileStamp(dev: 1, ino: 2, size: 900, mtime: [second, 0], ctime: [second, 0], mode: 0o644) }
+    func read(_ second: Int64, kind: FileContent.Kind = .binary) -> FileContent {
+        FileContent(id: id("a.pdf"), path: "a.pdf", size: 900, kind: kind, observedAt: second, stamp: stamp(second))
+    }
+    func view(_ content: FileContent, _ url: URL?) -> AnyView {
+        AnyView(FileContentView(content: content, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in },
+                                place: FilePlace(url: url)).frame(width: 400, height: 300))
+    }
+    let host = NSHostingView(rootView: view(read(1), pdf))
+    let shown = window(host, width: 400, height: 300)
+    defer { shown.close() }
+    func wait(_ message: String, _ condition: () -> Bool) throws {
+        let end = Date().addingTimeInterval(5)
+        while !condition() { try check(Date() < end, message); settle(host) }
+    }
+    try wait("a PDF built no preview") { find(QuickLookContainer.self, in: host)?.preview != nil }
+    let container = try find(QuickLookContainer.self, in: host).unwrap("no preview")
+    try check((container.preview?.previewItem as? NSURL) as URL? == pdf, "the preview shows another file")
+    // Written again at the same size: only the stamp differs.
+    host.rootView = view(read(2), pdf)
+    try wait("a changed file wasn't shown again") { find(QuickLookContainer.self, in: host)?.shown?.stamp == stamp(2) }
+    // An oversized picture is previewed too; without a place on this Mac nothing is.
+    host.rootView = view(read(2, kind: .tooLarge), pdf)
+    try wait("an oversized picture built no preview") { find(QuickLookContainer.self, in: host)?.preview != nil }
+    let last = try find(QuickLookContainer.self, in: host).unwrap("no preview")
+    host.rootView = view(read(3), nil)
+    try wait("a host's file was previewed") { find(QuickLookContainer.self, in: host) == nil }
+    try check(last.preview == nil && last.shown == nil, "leaving the file didn't close its preview")
+    host.rootView = view(read(4), link)
+    settle(host); settle(host)
+    try check(find(QuickLookContainer.self, in: host) == nil, "a link was followed into a preview")
+
+    // The document takes a previewed file's new stamp, though it has no digest.
+    let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("a.pdf")))
+    model.receive(read(1)); model.receive(read(2))
+    try check(model.content?.stamp == stamp(2) && !model.isDirty, "a changed binary file kept its old stamp")
+    print("PASS a PDF and an oversized picture on this Mac are previewed by Quick Look and shown again once changed; a host's file, a link and a missing file aren't; leaving closes the preview")
 }
 
 /// Late and stale replies never replace what is shown; unchanged ones publish nothing.
@@ -613,8 +666,7 @@ private extension Optional {
         Color.blue.frame(width: 300)
         VStack(spacing: 0) {
             Color.red.frame(height: 200)
-            FileContentView(content: content, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in },
-                            openTitle: "Open", open: {})
+            FileContentView(content: content, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
         }.frame(width: 500)
     }
     let host = NSHostingView(rootView: root)
@@ -1870,6 +1922,7 @@ private struct LineCosts {
             try manyHighlights()
             try statusFromChanges()
             try hostedViewer()
+            try previews()
             try drawsInsideItself()
             try displaysAndShowsColumnOne()
             try filesModel()

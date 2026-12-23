@@ -814,8 +814,10 @@ Only Save, Save All, Overwrite and a confirmed close or quit write; a tab
 with unsaved text asks before closing, is never closed by the 20-tab limit or
 Close Others, survives a reconnect, and stays as a read-only "(deleted)" tab
 when its task or project is removed; `applicationShouldTerminate` asks about
-unsaved documents before the Git-write and running-task questions. Open in passes the cursor's line to
-editors with a command-line tool (`EditorLauncher.invocation`).
+unsaved documents before the Git-write and running-task questions. Noon hands a file to no
+other app (ED2): one it can't show as text or a picture is previewed in its tab by Quick Look
+(`FilePreview`, on this Mac only, after checking that the path is a regular file and not a
+link; read again when its stamp changes, closed with the tab).
 
 A pull request merged on GitHub is only in the remote until someone fetches, so
 `upstream_fetch` (scheduled by `server/upstream.rs`) fetches the project's

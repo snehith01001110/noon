@@ -182,6 +182,8 @@ public enum FilesText {
     public static let emptyFolder = "This folder is empty."
     public static let tooLargeText = "Only the first 2 MB of this file is shown."
     public static let tooLargeImage = "This image is too large to show."
+    /// ED2: a binary file with no Quick Look preview here (on a host, or gone).
+    public static let noPreview = "Noon can’t show this file."
     public static let other = "Not a regular file"
     public static let folder = "This is a folder."
     public static let lossy = "Some characters can’t be shown and appear as �."
@@ -205,6 +207,9 @@ public enum FilesText {
     public static func binary(size bytes: Int64?) -> String {
         bytes.map { "Binary file · \(size($0))" } ?? "Binary file"
     }
+    public static func largeImage(size bytes: Int64?) -> String {
+        bytes.map { "Image · \(size($0))" } ?? "Image"
+    }
     public static func symlink(target: String) -> String { "Link to \(target)" }
     public static func truncatedListing(_ count: Int) -> String {
         "Showing the first \(count) \(count == 1 ? "entry" : "entries")"
@@ -223,7 +228,7 @@ public enum FileWriteText {
     public static let saving = "Saving…"
     public static let checking = "Checking the save…"
     public static let busy = "This workspace is busy. Save again in a moment."
-    public static let tooLarge = "Noon can save files up to 2 MB. Use another editor for this one."
+    public static let tooLarge = "Noon can save files up to 2 MB, and this one is larger now."
     public static let unavailable = "This version of Noon can’t save files. Reinstall Noon."
     /// A save whose reply never came, and a read afterwards that doesn't show the text.
     public static let uncertain = "Noon couldn’t confirm the save. Your text is kept; click Check Again or save again."

@@ -166,8 +166,7 @@ private struct SectionHost: View {
                 Text("What it is").font(.headline)
                 EntityFilesSection(model: coordinator.entityFiles, projectID: "p", publicationID: "pub", entityID: entityID, fileCount: 203,
                                    note: EntityFilesText.includesSystems,
-                                   actions: FileLookupActions.workspace(workspace, editorName: "An Editor With A Long Name",
-                                                                        openInEditor: { _, _ in }, copyPath: { _, _ in }),
+                                   actions: FileLookupActions.workspace(workspace, copyPath: { _, _ in }),
                                    show: { coordinator.showEntityFiles(projectID: "p", publicationID: "pub", entityID: entityID) },
                                    hide: { coordinator.hideEntityFiles(projectID: "p", publicationID: "pub", entityID: entityID) })
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -203,7 +202,7 @@ private struct SectionHost: View {
               "Load More sent \(String(describing: keys.last))")
     try check(coordinator.entityFiles.listing?.isComplete == true && coordinator.entityFiles.listing?.files.count == 203, "after Load More")
     // A row opens its tab (project root), Reveal shows it in the Explorer.
-    let actions = FileLookupActions.workspace(workspace, editorName: "Editor", openInEditor: { _, _ in }, copyPath: { _, _ in })
+    let actions = FileLookupActions.workspace(workspace, copyPath: { _, _ in })
     actions.open(.project("p"), id("src/f007.swift"))
     try check(workspace.workbench.active == .file(.project("p"), fileID: id("src/f007.swift")), "a row didn't open its tab: \(workspace.workbench.active)")
     actions.reveal(.project("p"), id("src/z1.swift"))

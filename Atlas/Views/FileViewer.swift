@@ -3,7 +3,7 @@ import AtlasCore
 import SwiftUI
 
 /// One file of a task's workspace, read-only (FV2): text with line numbers, find and
-/// wrapping, an image, or a sentence saying what the file is with "Open in …".
+/// wrapping, an image, a Quick Look preview (ED2), or a sentence saying what the file is.
 struct FileContentView: View {
     let content: FileContent
     let fontSize: CGFloat
@@ -11,8 +11,7 @@ struct FileContentView: View {
     var highlightedLines: [Int: LineHighlight] = [:]
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
-    let openTitle: String
-    let open: () -> Void
+    var place = FilePlace()
 
     var body: some View {
         switch content.kind {
@@ -26,12 +25,8 @@ struct FileContentView: View {
             }
         case .image:
             FileImageViewer(base64: content.base64 ?? "").frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .binary:
-            EmptyState(icon: "doc", title: FilesText.binary(size: content.size),
-                       detail: "Open it in another app to see it.",
-                       actionTitle: openTitle, action: open)
-        case .tooLarge:
-            EmptyState(icon: "photo", title: "Image too large", detail: FilesText.tooLargeImage, actionTitle: openTitle, action: open)
+        case .binary, .tooLarge:
+            FilePreview(content: content, place: place)
         case .symlink:
             EmptyState(icon: "arrow.up.right.square", title: "Link", detail: FilesText.symlink(target: content.target ?? "?"))
         case .dir:

@@ -197,7 +197,7 @@ final class DocumentModel: ObservableObject {
     private(set) var diskStamp: FileStamp?
     private(set) var format = TextFileFormat()
     private(set) var buffer: TextBuffer?
-    /// The text view's selection, for Open in at the current line and switching back.
+    /// The text view's selection, for the current line and switching back.
     var selection = NSRange(location: 0, length: 0)
     /// FF1: a place to show once (a search result): a line and bytes in it, counted as
     /// the runtime counts them. Each request has its own number, so the same place can
@@ -352,6 +352,8 @@ final class DocumentModel: ObservableObject {
         switch decision {
         case .keep:
             if let stamp = read.stamp { diskStamp = stamp }
+            // ED2: a previewed file has no digest, so only its stamp says it changed.
+            if [.binary, .tooLarge].contains(read.kind), read.stamp != current.stamp { content = read }
             // The file is back to what the buffer started from.
             if let conflict, !conflict.fromSave { self.conflict = nil; conflictHidden = false }
             if highlighted { takeReadSpans(read) }

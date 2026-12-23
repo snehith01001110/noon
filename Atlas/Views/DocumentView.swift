@@ -139,8 +139,8 @@ struct CommitDocumentView: View {
     }
 }
 
-/// One open file, read-only (today's viewer, WB1): its path, Open in, Reveal in Finder,
-/// Copy Path, Wrap and, when the task changed it, Show Changes. Read every 3 s while
+/// One open file, read-only (today's viewer, WB1): its path, Reveal in Finder, Copy
+/// Path, Wrap and, when the task changed it, Show Changes. Read every 3 s while
 /// active (`InspectionCoordinator`).
 struct DocumentView: View {
     @EnvironmentObject private var store: AtlasStore
@@ -182,7 +182,6 @@ struct FileViewerPane: View {
     /// The document being edited (ED1): its text comes from it, not from `content`.
     var document: DocumentModel? = nil
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
-    @State private var editors: [EditorOption] = []
 
     private var sessionID: String? { root.sessionID }
     /// The folder on disk: the listing's, else the task's workspace or the project's checkout.
@@ -218,13 +217,13 @@ struct FileViewerPane: View {
                     let key = FilesKey(root: root, id: document.key.id)
                     DocumentEditorBody(document: document, error: error, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                        position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                       openTitle: store.isLocalRoot(root) ? "Open in \(primaryEditor.name)" : "Open in Terminal", open: { open(with: primaryEditor) })
+                                       place: place)
                         .id(key)
                 } else if let content {
                     let key = FilesKey(root: root, id: content.id)
                     FileContentView(content: content, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                     position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                    openTitle: store.isLocalRoot(root) ? "Open in \(primaryEditor.name)" : "Open in Terminal", open: { open(with: primaryEditor) })
+                                    place: place)
                         .id(key)
                 } else if let error {
                     Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
@@ -238,28 +237,24 @@ struct FileViewerPane: View {
             }
         }
         .padding(AtlasTheme.Space.l).background(AtlasTheme.background)
-        .onAppear { editors = FileActions.launcher.candidates() }
     }
 
-    private var primaryEditor: EditorOption { editors.first ?? EditorLauncher.defaultApp }
+    /// What a file that isn't text needs: its place on this Mac, Reveal in Finder, Copy Path.
+    private var place: FilePlace {
+        guard let url else { return FilePlace() }
+        let local = store.isLocalRoot(root)
+        return FilePlace(url: local ? url : nil, reveal: local ? { FileActions.reveal(url, root: root, store: store) } : nil,
+                         copyPath: { FileActions.copyPath(url, root: root, store: store) })
+    }
 
     private var toolbar: some View {
         HStack(spacing: AtlasTheme.Space.m) {
             if store.isLocalRoot(root) {
-            Menu {
-                ForEach(editors) { option in
-                    Button(option.name) { open(with: option) }
-                }
-            } label: {
-                Label("Open in \(primaryEditor.name)", systemImage: "arrow.up.forward.app")
-            } primaryAction: { open(with: primaryEditor) }
-                .menuStyle(.button).controlSize(.small).fixedSize()
-                .help("Open in \(primaryEditor.name)")
             Button { if let url { FileActions.reveal(url, root: root, store: store) } } label: {
                 Label("Reveal in Finder", systemImage: "folder")
             }.controlSize(.small).help("Reveal in Finder")
             } else {
-                Button("Open in Terminal", systemImage: "terminal") { open(with: primaryEditor) }.controlSize(.small)
+                Button("Open in Terminal", systemImage: "terminal") { if let url { store.openTerminal(root: root, path: url.deletingLastPathComponent().path) } }.controlSize(.small)
             }
             Button { if let url { FileActions.copyPath(url, root: root, store: store) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
                 .controlSize(.small).help("Copy the full path")
@@ -286,13 +281,6 @@ struct FileViewerPane: View {
             }
         }
         .disabled(url == nil)
-    }
-
-    private func open(with option: EditorOption) {
-        guard let url else { return }
-        // At the editor's current line (ED1), where the editor can be told one.
-        FileActions.open(url, with: option, store: store, root: root, line: document?.currentLine)
-        editors = FileActions.launcher.candidates()
     }
 }
 
@@ -328,8 +316,7 @@ struct DocumentEditorBody: View {
     let wraps: Bool
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
-    let openTitle: String
-    let open: () -> Void
+    let place: FilePlace
     @State private var confirmReload = false
 
     private var workbench: WorkbenchModel { store.workspace.workbench }
@@ -345,7 +332,7 @@ struct DocumentEditorBody: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     FileContentView(content: content, fontSize: fontSize, wraps: wraps, position: position, onScroll: onScroll,
-                                    openTitle: openTitle, open: open)
+                                    place: place)
                 }
             } else if let error {
                 Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
@@ -370,9 +357,9 @@ struct DocumentEditorBody: View {
         }
         if let content = document.content, content.kind == .text {
             if content.truncated {
-                notice("\(FilesText.tooLargeText) \(FileWriteText.readOnlyTruncated)", icon: "lock") { Button(openTitle, action: open) }
+                notice("\(FilesText.tooLargeText) \(FileWriteText.readOnlyTruncated)", icon: "lock")
             } else if content.lossy {
-                notice("\(FilesText.lossy) \(FileWriteText.readOnlyLossy)", icon: "lock") { Button(openTitle, action: open) }
+                notice("\(FilesText.lossy) \(FileWriteText.readOnlyLossy)", icon: "lock")
             }
         }
         if document.content != nil, let error {
