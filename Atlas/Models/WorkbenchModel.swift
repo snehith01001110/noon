@@ -33,7 +33,8 @@ final class WorkbenchModel: ObservableObject {
         }
     }
     /// The active file's text should have the keyboard: the user went to it (not a file
-    /// opened by a click elsewhere, such as in the Explorer). Without one, no other's keeps it.
+    /// opened by a click elsewhere, such as in the Explorer). No other file's keeps it, also
+    /// when this one has none (the map, a picture) or isn't read yet.
     var onFocusText: (() -> Void)?
 
     var active: WorkbenchDocument { state.active }
@@ -170,8 +171,15 @@ final class WorkbenchModel: ObservableObject {
     /// `remembering`: Reopen Closed Tab brings it back.
     /// `group`: only there (KB7); the text goes with the last tab that shows it.
     func closeNow(_ document: WorkbenchDocument, in group: Int? = nil, remembering: Bool = true) {
-        apply(remembering: remembering) { $0.close(document, in: group) }
+        handingOn { apply(remembering: remembering) { $0.close(document, in: group) } }
         if case .file(let root, let id) = document, !state.contains(document) { dropModel(FilesKey(root: root, id: id)) }
+    }
+    /// What is in use once a tab closed gets the keyboard only from a text, or from nowhere:
+    /// someone typing to an agent goes on typing there.
+    private func handingOn(_ close: () -> Void) {
+        let typing = textHasKeyboard(), group = state.focusedID, document = state.active
+        close()
+        if typing, state.focusedID != group || state.active != document { focusText() }
     }
     private func dropModel(_ key: FilesKey) {
         models[key] = nil
@@ -258,28 +266,25 @@ final class WorkbenchModel: ObservableObject {
     func close(_ document: WorkbenchDocument, in group: Int?) {
         let staysOpen = group != nil && state.groups.contains { $0.id != group && $0.contains(document) }
         if !staysOpen, case .file(let root, let id) = document, dirtyDocuments.contains(FilesKey(root: root, id: id)) {
-            apply { $0.activate(document, in: group) }
+            handingOn { apply { $0.activate(document, in: group) } }
             pendingClose = FilesKey(root: root, id: id)
             return
         }
         closeNow(document, in: group)
     }
-    /// ⌘W: closes the active file (the map doesn't close). The next one's text gets the
-    /// keyboard only from this one's: someone typing to an agent goes on typing there.
-    func closeActive() {
-        let typing = textHasKeyboard()
-        close(state.active, in: state.focusedID)
-        if typing { focusText() }
-    }
+    /// ⌘W: closes the active file (the map doesn't close).
+    func closeActive() { close(state.active, in: state.focusedID) }
     /// Closes every tab of its group (or of all) but this one; files with unsaved text
     /// stay open.
     func closeOthers(_ document: WorkbenchDocument) { closeOthers(document, in: nil) }
     func closeOthers(_ document: WorkbenchDocument, in group: Int?) {
         let dirty = dirtyDocuments
-        apply { state in
-            for other in group.flatMap({ state.group($0)?.tabs }) ?? state.files where other != document {
-                if case .file(let root, let id) = other, dirty.contains(FilesKey(root: root, id: id)) { continue }
-                state.close(other, in: group)
+        handingOn {
+            apply { state in
+                for other in group.flatMap({ state.group($0)?.tabs }) ?? state.files where other != document {
+                    if case .file(let root, let id) = other, dirty.contains(FilesKey(root: root, id: id)) { continue }
+                    state.close(other, in: group)
+                }
             }
         }
     }

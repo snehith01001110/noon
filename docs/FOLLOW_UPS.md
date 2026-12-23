@@ -19,6 +19,10 @@ map tickets.
   - coming back to a tab of 2 MiB takes 0.15 to 0.35 s (everything above its line is laid out);
   - the Change Language panel stays open when its file goes away;
   - with several cursors, or a selection in each, the status bar tells of one.
+- From KB7's review (December 23), minors: with a file of 2 MiB in two editors, one of them
+  scrolled to its end, the first key typed takes about 0.3 s (again after a width change
+  when lines wrap); a tab behind another in its group comes back at the line number it was
+  left at, though lines were added above it in the other editor (its cursor does follow).
 - **Also failing on a busy Mac** (KB, December 23; both pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, and the Terminal suite's
   `aCommandClickReachesTheApp…`, once beside a build and two other suites.

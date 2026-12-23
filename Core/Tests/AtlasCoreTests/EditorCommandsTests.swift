@@ -300,3 +300,14 @@ private func loneBreaks(_ text: NSString) -> Int {
     }
     #expect(time < .seconds(10), "50,000 cursors took \(time)")
 }
+
+@Test func aSelectionMovesWithAnEditElsewhere() {
+    // "abcdef" with "cd" selected.
+    let selection = NSRange(location: 2, length: 2)
+    func after(_ location: Int, _ inserted: Int, replacing gone: Int = 0) -> NSRange {
+        selection.moved(byEdit: NSRange(location: location, length: inserted), delta: inserted - gone)
+    }
+    #expect(after(0, 3) == NSRange(location: 5, length: 2) && after(0, 0, replacing: 1) == NSRange(location: 1, length: 2))
+    #expect(after(5, 3) == selection && after(3, 2) == NSRange(location: 2, length: 4))
+    #expect(after(0, 1, replacing: 6) == NSRange(location: 1, length: 0) && after(3, 0, replacing: 2) == NSRange(location: 2, length: 1))
+}

@@ -16,13 +16,8 @@ struct OtherView {
     /// They move with the text.
     mutating func edited(_ range: NSRange, delta: Int) {
         guard place != nil || selection != nil else { return }
-        let end = NSMaxRange(range), before = end - delta
-        func moved(_ offset: Int) -> Int { offset < range.location ? offset : offset >= before ? offset + delta : min(offset, end) }
-        if let place { self.place?.character = moved(place.character) }
-        selection = selection?.map { range in
-            let start = moved(range.location)
-            return NSRange(location: start, length: max(0, moved(NSMaxRange(range)) - start))
-        }
+        if let place { self.place?.character = NSRange(location: place.character, length: 0).moved(byEdit: range, delta: delta).location }
+        selection = selection?.map { $0.moved(byEdit: range, delta: delta) }
     }
 }
 

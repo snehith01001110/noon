@@ -45,7 +45,8 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     /// The text colour; the view sets the theme's (`setStyle`).
     private(set) var color = NSColor.labelColor
     /// After each user edit (the model marks itself dirty).
-    var onEdit: (() -> Void)?
+    /// The range that is new, and how much longer the text is.
+    var onEdit: ((NSRange, Int) -> Void)?
     /// KB7: the views that show it, one in each part of the split editor; last the one with
     /// the keyboard, or that had it last.
     private var holders: [Holder] = []
@@ -196,7 +197,7 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
                 if let edit = byteIndex?.update(in: text, editedRange: exact, changeInLength: delta) { spans.apply(edit) }
                 else { spans = SyntaxSpanStore(); byteIndex = nil }
             }
-            if !loading { changeCount += 1; onEdit?() }
+            if !loading { changeCount += 1; onEdit?(exact, delta) }
             for view in views {
                 view.bufferLinesChanged()
                 if !loading { view.bufferEdited(exact, changeInLength: delta) }
@@ -545,11 +546,13 @@ final class DocumentModel: ObservableObject {
 
     private func makeBuffer() -> TextBuffer {
         let buffer = TextBuffer()
-        buffer.onEdit = { [weak self] in self?.edited() }
+        buffer.onEdit = { [weak self] in self?.edited($0, delta: $1) }
         self.buffer = buffer
         return buffer
     }
-    private func edited() {
+    private func edited(_ range: NSRange, delta: Int) {
+        // A tab behind another in its group: no view of it moves its cursor.
+        if !selections.isEmpty { selections = selections.mapValues { $0.moved(byEdit: range, delta: delta) } }
         if !isDirty { setDirty(true) }
         scheduleHighlight()
     }

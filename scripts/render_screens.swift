@@ -77,7 +77,7 @@ private struct Screen {
         SymbolPlace(fileID: retryFileID, path: "src/webhooks/retry.ts", name: "retry", kind: "function", line: 2),
         SymbolPlace(fileID: retryFileID, path: "src/webhooks/retry.ts", name: "RetryPolicy", kind: "class", line: 14),
         SymbolPlace(fileID: retryFileID, path: "src/webhooks/retry.ts", name: "nextRetry", kind: "method", line: 21, container: "RetryPolicy"),
-    ], title: "Go to Symbol", in: .project(projectAPI))
+    ], title: "Go to Symbol", note: nil, in: .project(projectAPI))
     return list
 }
 
@@ -510,6 +510,16 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
             let caret = (document.buffer!.storage.string as NSString).range(of: "(outcome.ok) {").location
             document.selection = NSRange(location: caret + 14, length: 0)
             store.files(for: key.root).setScrollPosition(CGPoint(x: 0, y: 620), for: key)
+        }, view: window),
+        // KB7: the map, a file and another beside it, the last in use.
+        Screen(name: "document-split", summary: "The split editor: the map, a file, and another in use", prepare: { store in
+            store.workspace.select(.none)
+            let workbench = store.workspace.workbench
+            for path in ["src/webhooks/retry.ts", "src/webhooks/worker.ts"] {
+                let document = WorkbenchDocument.file(.session(taskFinished), fileID: Data(path.utf8).base64EncodedString())
+                workbench.open(document)
+                if path.hasSuffix("retry.ts") { workbench.activate(.map); workbench.split(document); workbench.split() } else { workbench.closeOthers(document, in: workbench.state.focusedID) }
+            }
         }, view: window),
         // ED2: a file Noon can't show (made up, so Quick Look has nothing to show either).
         Screen(name: "document-preview", summary: "A PDF with no preview: what it is and Copy Path", prepare: { store in

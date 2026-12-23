@@ -50,18 +50,26 @@ import Foundation
             return group.id == workbench.state.focusedID ? "[\(names.joined(separator: " "))]" : names.joined(separator: " ")
         }.joined(separator: " | ")
     }
+    func hasText(_ group: WorkbenchGroup) -> Bool {
+        guard case .file(let root, let id) = group.active else { return false }
+        return workbench.existingDocument(FilesKey(root: root, id: id))?.content?.kind == .text
+    }
     /// The groups are these, each file in front has its text, and the keyboard is in the
     /// group in use's, or in none when that shows no file.
     func expect(_ wanted: String, _ step: String) throws {
         try check(groups() == wanted, "\(step): \(groups()), not \(wanted)")
         let shown = texts(), used = workbench.state.focusedID
-        try check(Set(shown.keys) == Set(workbench.state.groups.filter(\.active.isFile).map(\.id)), "\(step): the groups with a text are \(shown.keys.sorted())")
+        try check(Set(shown.keys) == Set(workbench.state.groups.filter(hasText).map(\.id)), "\(step): the groups with a text are \(shown.keys.sorted())")
         let responder = window.firstResponder
         if let text = shown[used] {
             try check(responder === text.textView && store.activeTextView === text.textView, "\(step): the keyboard is in \(String(describing: responder))")
         } else {
             try check(!shown.values.contains { responder === $0.textView } && store.activeTextView == nil, "\(step): the keyboard stayed in a file that isn’t in use")
         }
+    }
+    func expectNoKeyboard(_ wanted: String, _ step: String) throws {
+        try check(groups() == wanted, "\(step): \(groups()), not \(wanted)")
+        try check(!(window.firstResponder is FileTextView), "\(step): typing goes to a file that isn’t in use")
     }
     func picture(_ name: String) throws {
         guard let folder = ProcessInfo.processInfo.environment["NOON_GROUPS_PICTURE"], let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
@@ -118,6 +126,43 @@ import Foundation
     try picture("three")
     while workbench.state.isSplit { workbench.closeActive(); try await settle() }
     try expect("[map left*]", "one again")
+
+    // A picture has no text: what is typed doesn't go to the file beside it.
+    try await command(.splitEditor)
+    workbench.open(tab("logo.png")); workbench.document(key("logo.png")).receive(FileContent(id: key("logo.png").id, path: "logo.png", size: 4, kind: .binary, observedAt: 1))
+    try await settle()
+    try await press((40, "k", .command), (123, leftArrow, .command)); try expect("[map left*] | left logo.png*", "the file beside a picture")
+    try await press((40, "k", .command), (124, rightArrow, .command)); try expectNoKeyboard("map left* | [left logo.png*]", "a picture gone to")
+    workbench.enter(group: workbench.state.groups[0].id); try await settle(); try expect("[map left*] | left logo.png*", "back from the picture")
+    workbench.enter(group: workbench.state.groups[1].id); try await settle(); try expectNoKeyboard("map left* | [left logo.png*]", "a picture clicked")
+    workbench.close(tab("logo.png"), in: workbench.state.focusedID); try await settle(); try expect("map left* | [left*]", "the picture closed with its ×")
+    // The × of a group's only tab: the text that is left gets the keyboard. A tab that isn't
+    // in front closes without moving it.
+    workbench.open(tab("right.py")); try await bench.load("right.py"); workbench.focusText(); try await settle()
+    texts()[workbench.state.focusedID]!.textView.find.show(replacing: false); try await settle()
+    let bar = window.firstResponder
+    workbench.close(tab("src/left.swift"), in: workbench.state.focusedID); try await settle()
+    try check(bar != nil && !(bar is FileTextView) && window.firstResponder === bar, "a tab closed behind took the keyboard from the find bar: \(String(describing: window.firstResponder))")
+    texts()[workbench.state.focusedID]!.textView.find.close()
+    workbench.close(tab("right.py"), in: workbench.state.focusedID); try await settle(); try expect("[map left*]", "the × of a group’s only tab")
+
+    // A file that takes long to read gets the keyboard once it is there, and nobody meanwhile.
+    workbench.open(tab("right.py"), beside: true); workbench.focusText()
+    try await Task.sleep(for: .milliseconds(2_600)); try expectNoKeyboard("map left* | [right*]", "a file not read yet")
+    try await bench.load("right.py"); try await settle(); try expect("map left* | [right*]", "the file read at last")
+    workbench.closeActive(); try await settle(); try expect("[map left*]", "one before the last")
+
+    // A tab behind another keeps its cursor at its text while that is edited elsewhere.
+    let leftModel = workbench.document(key("src/left.swift"))
+    store.go(to: LineAndColumn("150", lineCount: 200)!, in: key("src/left.swift")); try await command(.splitEditor)
+    workbench.open(tab("right.py")); try await bench.load("right.py"); try await settle()
+    workbench.focusGroup(by: -1); try await settle()
+    texts()[workbench.state.focusedID]!.textView.insertText("1\n2\n3\n4\n5\n", replacementRange: NSRange(location: 0, length: 0))
+    workbench.focusGroup(by: 1); workbench.activate(tab("src/left.swift"), in: workbench.state.focusedID); try await settle()
+    let line = (leftModel.buffer!.storage.string as NSString).substring(with: (leftModel.buffer!.storage.string as NSString).lineRange(for: texts()[workbench.state.focusedID]!.textView.selectedRange()))
+    try check(line == "let left150 = 150\n", "the cursor of a tab behind another is on \(line)")
+    while workbench.state.isSplit { workbench.closeActive(); try await settle() }
+    workbench.closeNow(tab("right.py")); try await settle(); try expect("[map left*]", "one at last")
 
     // ⌘K F12 opens beside.
     store.workspace.showFile(root: root, path: Array("right.py".utf8), line: 150, name: "right", beside: true)

@@ -47,7 +47,7 @@ struct WorkspaceActionsPublisher: View {
                     guard files.indices.contains(next) else { return }
                     let current = WorkbenchDocument.changes(sessionID: sessionID, fileID: fileID)
                     workbench.open(.changes(sessionID: sessionID, fileID: files[next]))
-                    workbench.closeNow(current, remembering: false)
+                    workbench.closeNow(current, in: workbench.state.focusedID, remembering: false)
                 }
             }
         }

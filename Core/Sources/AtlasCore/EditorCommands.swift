@@ -596,6 +596,16 @@ struct OffsetWalk {
     }
 }
 
+public extension NSRange {
+    /// A selection after an edit elsewhere in the text: `range` is what is new, `delta` how
+    /// much longer the text is. What the edit replaced under it is no longer selected.
+    func moved(byEdit range: NSRange, delta: Int) -> NSRange {
+        let end = NSMaxRange(range), before = end - delta
+        func moved(_ offset: Int) -> Int { offset < range.location ? offset : offset >= before ? offset + delta : min(offset, end) }
+        let start = moved(location)
+        return NSRange(location: start, length: Swift.max(0, moved(NSMaxRange(self)) - start))
+    }
+}
 private extension NSRange {
     func moved(by delta: Int) -> NSRange { NSRange(location: location + delta, length: length) }
     func within(_ total: Int) -> NSRange {
