@@ -163,7 +163,7 @@ def answer(method, params):
         if params['root'] == 'computer':
             path = '/' + path
         coloured = params.get('highlight') and path.endswith('.ts')
-        return {**({'highlights': toy_spans(text), 'digest': hashlib.sha256(text.encode()).hexdigest()} if coloured else {}),
+        return {**({'highlights': toy_spans(text)} if coloured else {}), 'digest': hashlib.sha256(text.encode()).hexdigest(),
                 'id': file_id, 'path': path, 'size': len(text.encode()), 'kind': 'text', 'truncated': False,
                 'lossy': False, 'observed_at': 1794800600000, 'content': text, 'line_count': text.count('\n'),
                 'language': 'typescript' if path.endswith('.ts') else None, 'highlights_truncated': False}

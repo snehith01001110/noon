@@ -270,4 +270,31 @@ private func numbered(_ count: Int) -> String { (1...count).map { "line \($0)" }
     try places()
     try foldsAndFinding()
     try turns()
+    try colours()
+}
+
+/// Each view colours what it shows from the text's one set of spans, a later one too.
+@MainActor private func colours() throws {
+    let text = (1...60).map { "let line\($0) = 1\n" }.joined(), pair = Pair(text); defer { pair.window.close() }
+    var start = 0
+    pair.buffer.setSpans(text.split(separator: "\n").map { line in
+        defer { start += line.utf8.count + 1 }
+        return HighlightSpan(start: start, end: start + 3, kind: .keyword)
+    })
+    /// The lines whose first three characters alone are coloured, once drawn.
+    func coloured(_ group: Int) -> [Int] {
+        let view = pair.view(group), manager = view.layoutManager!
+        view.applyColours(in: view.colourRect.isEmpty ? view.bounds : view.colourRect)
+        return (1...5).filter { line in
+            var run = NSRange()
+            let first = pair.buffer.lines.starts[line - 1], within = NSRange(location: 0, length: pair.buffer.length)
+            return manager.temporaryAttribute(.foregroundColor, atCharacterIndex: first, longestEffectiveRange: &run, in: within) != nil && run == NSRange(location: first, length: 3)
+        }
+    }
+    try check(coloured(0) == [1, 2, 3, 4, 5] && coloured(1) == [1, 2, 3, 4, 5], "coloured are \(coloured(0)) and \(coloured(1))")
+    pair.type(0, "more ", at: " = 1\nlet line3")
+    try check(coloured(0) == [1, 2, 3, 4, 5] && coloured(1) == [1, 2, 3, 4, 5], "after typing in the left one, coloured are \(coloured(0)) and \(coloured(1))")
+    pair.close(1); pair.open(1)
+    try check(coloured(0) == [1, 2, 3, 4, 5] && coloured(1) == [1, 2, 3, 4, 5], "in one opened later, coloured are \(coloured(0)) and \(coloured(1))")
+    print("PASS two views of a text are both coloured, also one opened later")
 }
