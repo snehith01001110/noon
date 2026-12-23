@@ -329,7 +329,7 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
     #expect(WorkspaceCleanupItem(id: cleanupA, state: .running).section == .running)
     #expect(WorkspaceCleanupItem(id: cleanupA, state: .kept(kept)).section == .kept)
     #expect(WorkspaceCleanupItem(id: cleanupA, state: .requested(request: request, message: "")).section == .kept)
-    #expect(WorkspaceCleanupText.shortReason(.kept(kept)) == "Has uncommitted changes")
+    #expect(WorkspaceCleanupText.shortReason(.kept(kept)) == "Has uncommitted files")
 }
 
 @Test func removalOffersNameTheIgnoredFilesTheyDelete() throws {

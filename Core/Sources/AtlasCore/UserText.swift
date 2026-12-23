@@ -213,17 +213,12 @@ public enum WorkspaceCleanupText {
         case .kept(let preview):
             switch preview.reason {
             case "unmerged_commits": return "Has unmerged commits"
-            case "workspace_dirty": return "Has uncommitted changes"
-            case "untracked_content": return "Has uncommitted files"
-            case "disposable_uncertain": return "An ignored folder needs a look"
-            case "git_operation": return "A Git operation is in progress"
-            case "operation_busy": return "A merge is still finishing"
+            case "workspace_dirty": return "Has uncommitted files"
+            case "worktree_locked": return "You locked it"
+            case "mounted": return "A volume is mounted in it"
             case "target_invalid": return "Couldn’t find its branch"
-            case "cleanup_intent_present": return "An earlier cleanup didn’t finish"
-            case "content_uncertain": return "A tracked file is missing or changed"
-            case "lfs_checking": return "Still checking Git LFS files"
-            case "lfs_content_missing": return "Git LFS content is missing"
-            default: return preview.kind == .unavailable ? "Couldn’t check" : "Can’t be checked safely"
+            case "cleanup_intent_present": return "Being deleted"
+            default: return preview.kind == .unavailable ? "Couldn’t check" : "Needs a look"
             }
         }
     }
@@ -249,55 +244,38 @@ public enum WorkspaceCleanupText {
     }
 
     public static func explanation(_ preview: WorkspaceCleanupPreview) -> String {
-        explanation(kind: preview.kind, reason: preview.reason, target: preview.targetRef)
+        explanation(kind: preview.kind, reason: preview.reason, target: preview.targetRef, message: preview.message)
     }
 
-    public static func explanation(kind: WorkspaceCleanupPreview.Kind, reason: String, target: String) -> String {
+    /// Why it is kept, and the button that settles it (every kept row has Delete Task).
+    /// `message` is the runtime's own reason, in a sentence’s end.
+    public static func explanation(kind: WorkspaceCleanupPreview.Kind, reason: String, target: String, message: String = "") -> String {
         let branch = target.hasPrefix("refs/heads/") ? String(target.dropFirst(11)) : target
-        // Atlas locks each workspace it keeps, and a forced removal skips Git's own check
-        // for modified and untracked files, so only the safe sequence is suggested.
-        let yourself = " To remove it yourself, run “git worktree unlock”, then “git worktree remove” (without --force) on its folder."
         if kind == .ready {
             return "Its work is merged into \(branch), so its workspace isn’t needed anymore."
         }
+        let why = message.replacingOccurrences(of: "'", with: "’")
+        // "it has 2 uncommitted files"; a host's older runtime sends other words.
+        let counted = why.hasPrefix("it has ") || why.hasPrefix("a worktree inside it ") ? why : nil
         switch reason {
         case "unmerged_commits":
-            return "Kept: it has commits not merged into \(branch). Merge them, or check against the branch you merged into."
+            return "Kept: \(counted ?? "it has commits not merged into \(branch)"). Merge the task, or choose Delete Task to delete them."
         case "workspace_dirty":
-            return "Kept: it has uncommitted changes. Commit and merge them, or discard them, then check again."
-        case "disposable_uncertain":
-            return "Kept: an ignored folder in it holds a worktree of another repository, a mounted volume or too many files. Delete that folder yourself, then check again."
-        case "untracked_content":
-            return "Kept: it has new files or folders, such as build output. Commit or delete them, then check again."
-        case "filesystem_uncertain":
-            return "Kept: it has hard links or special files Noon can’t check." + yourself
-        case "content_uncertain":
-            return "Kept: a file is missing or its permissions changed. Restore or commit it, then check again."
-        case "git_operation":
-            return "Kept: a Git operation is in progress. Let it finish, then check again."
-        case "operation_busy":
-            return "Kept: a merge is still finishing. Check again when it’s done."
+            return "Kept: \(counted ?? "it has uncommitted files"). Commit them in Changes, or choose Delete Task to delete them."
+        case "worktree_locked":
+            return "Kept: \(why). Choose Delete Task to delete it anyway."
+        case "mounted":
+            return "Kept: \(why). Eject it, then choose Check Again."
+        case "unreadable":
+            return "Kept: \(why), so Noon can’t tell what would be lost. Choose Delete Task to delete it with whatever it holds."
         case "target_invalid":
             return "Noon couldn’t find that branch. Enter a local branch name, such as main."
         case "cleanup_intent_present":
-            return "An earlier cleanup of this workspace didn’t finish. Its remaining files are kept."
-        case "branch_uncertain":
-            return "Kept: its branch now points to another branch." + yourself
-        case "content_filter":
-            return "Kept: a file uses a Git filter Noon can’t check." + yourself
-        case "lfs_checking":
-            return "Kept for now: Noon is still checking its Git LFS files. Check again to continue."
-        case "lfs_content_missing":
-            return "Kept: a Git LFS file’s content isn’t stored in the repository and could be lost." + yourself
-        case "baseline_conflict":
-            return "Kept: its history was rewritten after Noon created it." + yourself
-        case "index_uncertain":
-            return "Kept: it uses Git features Noon can’t check, such as submodules or conflicts." + yourself
-        case "nested_repository":
-            return "Kept: it contains another Git repository." + yourself
-        case "retention_lock_uncertain":
-            return "Kept: Noon’s lock on it is missing or changed." + yourself
+            return why.isEmpty ? "Noon is deleting this workspace." : why
         default:
+            guard kind == .unavailable else {
+                return "Kept: Noon can’t tell what would be lost. Choose Delete Task to delete it with whatever it holds."
+            }
             return "Noon couldn’t check this workspace. " + (branch.isEmpty ? "Its folder may be missing."
                 : "Make sure its folder exists and “\(branch)” is a branch of this project.")
         }

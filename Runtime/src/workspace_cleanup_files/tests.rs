@@ -11,11 +11,11 @@ fn fixture() -> (tempfile::TempDir, PathBuf) {
 }
 /// As a removal does, once its folder is renamed away.
 fn remove(p: &Path) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    remove_discarded(p.parent().unwrap(), p.file_name().unwrap(), p, deadline).map(|_| ())
+    let deadline = Instant::now() + Duration::from_secs(20);
+    remove_discarded(p.parent().unwrap(), p.file_name().unwrap(), deadline)
 }
 #[test]
-fn disposable_folders_go_whole_without_following_links_or_crossing_into_repositories() {
+fn folders_go_whole_without_following_links() {
     use std::os::unix::fs::PermissionsExt;
     let (_t, p) = fixture();
     let outside = p.with_file_name("outside");
@@ -26,70 +26,47 @@ fn disposable_folders_go_whole_without_following_links_or_crossing_into_reposito
     fs::write(build.join("deep/er/out.o"), b"object").unwrap();
     symlink(&outside, build.join("link")).unwrap();
     fs::hard_link(outside.join("keep"), build.join("hard")).unwrap();
-    fs::create_dir(build.join("readonly")).unwrap();
-    fs::write(build.join("readonly/file"), b"x").unwrap();
-    fs::set_permissions(build.join("readonly"), fs::Permissions::from_mode(0o500)).unwrap();
-    fs::write(p.join(".DS_Store"), b"finder").unwrap();
-    let usage = measure(
-        &build,
-        Path::new("src/build"),
-        Instant::now() + Duration::from_secs(5),
-        true,
-    )
-    .unwrap();
-    assert_eq!(usage.entries, 7);
+    for (folder, mode) in [("readonly", 0o500), ("closed", 0o000)] {
+        fs::create_dir(build.join(folder)).unwrap();
+        fs::write(build.join(folder).join("file"), b"x").unwrap();
+        fs::set_permissions(build.join(folder), fs::Permissions::from_mode(mode)).unwrap();
+    }
     symlink(&outside, p.join("folder-link")).unwrap();
     symlink("nowhere", p.join("dangling")).unwrap();
+    // Repositories of their own, and worktrees, go with it.
+    fs::create_dir_all(p.join("vendor/lib/.git/objects")).unwrap();
+    fs::create_dir_all(p.join("vendor/tree")).unwrap();
+    fs::write(p.join("vendor/tree/.git"), "gitdir: /elsewhere\n").unwrap();
     remove(&p).unwrap();
     assert!(!p.exists());
     assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
+}
 
-    // WL2: repositories of their own go with the ignored folder holding them.
+#[test]
+fn a_very_deep_folder_goes_too() {
     let (_t, p) = fixture();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    for clone in ["vendor/lib", "vendor/.build/checkouts/pkg"] {
-        fs::create_dir_all(p.join(clone).join(".git/objects")).unwrap();
+    let mut dir = directory(&p).unwrap();
+    // Longer than any path that can be named at once.
+    for _ in 0..450 {
+        let made = unsafe { libc::mkdirat(dir.as_raw_fd(), c"nested".as_ptr(), 0o700) };
+        assert_eq!(made, 0);
+        dir = open_at(&dir, OsStr::new("nested"), true).unwrap();
     }
-    // And a worktree of one of them, absolute or relative.
-    for (folder, named) in [
-        (
-            "vendor/tree",
-            p.join("vendor/lib/.git/worktrees/tree")
-                .display()
-                .to_string(),
-        ),
-        ("vendor/near", "../lib/.git/worktrees/near".into()),
-    ] {
-        fs::create_dir_all(p.join(folder)).unwrap();
-        fs::write(p.join(folder).join(".git"), format!("gitdir: {named}\n")).unwrap();
-    }
-    measure(&p.join("vendor"), Path::new("vendor"), deadline, true).unwrap();
+    drop(dir);
     remove(&p).unwrap();
     assert!(!p.exists());
 }
 
 #[test]
-fn an_outside_repositorys_worktree_in_an_ignored_folder_is_never_deleted() {
-    for named in ["/elsewhere/repo/.git/worktrees/tree", "../../../repo/.git"] {
-        let (_t, p) = fixture();
-        fs::create_dir_all(p.join("vendor/tree")).unwrap();
-        fs::write(p.join("vendor/tree/work"), b"uncommitted").unwrap();
-        fs::write(
-            p.join("vendor/tree/.git"),
-            format!("gitdir: {named}\n").as_bytes(),
-        )
-        .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let refused = measure(&p.join("vendor"), Path::new("vendor"), deadline, true).unwrap_err();
-        assert!(
-            refused.downcast_ref::<Uncleanable>().is_some(),
-            "{refused:#}"
-        );
-        // Also when it appears after the check: its files stay.
-        assert!(remove(&p).is_err());
-        assert_eq!(
-            fs::read(p.join("vendor/tree/work")).unwrap(),
-            b"uncommitted"
-        );
-    }
+fn a_folder_is_measured_with_hard_links_once() {
+    let (_t, p) = fixture();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let before = measure(&p, deadline).unwrap();
+    assert_eq!(before.entries, 3);
+    fs::write(p.join("big"), vec![7; 1 << 20]).unwrap();
+    fs::hard_link(p.join("big"), p.join("again")).unwrap();
+    let after = measure(&p, deadline).unwrap();
+    assert_eq!(after.entries, 5);
+    let added = after.bytes - before.bytes;
+    assert!((1 << 20..3 << 19).contains(&added), "{added}");
 }

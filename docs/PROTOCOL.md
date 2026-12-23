@@ -1154,96 +1154,67 @@ reason and `cleanup_authorized:false`. Native recovery controls remain separate.
 
 ## Advisory workspace cleanup preview
 
-Negotiate `workspace_cleanup_preview_v1` before explicitly requesting
-`session.workspace.cleanup.preview {id,target_ref}`. Unknown parameters refuse.
-The exact historical stopped/exited/failed/interrupted Session must have no live
-runner/preparation or competing merge/recovery. The two-slot owned read-only pool
-keeps terminal input/Stop available. Core shares retained workspace admission:
-at most two actual requests, same-session exclusion, nonfatal local deadlines,
-and reservations retained until the actual response or connection closure.
-Unsupported capability or invalid target sends no request.
+`session.workspace.cleanup.preview {id, target_ref?}` (`workspace_cleanup_preview_v1`;
+`target_ref` may be left out with `workspace_cleanup_v2`) reads how one ended task's
+workspace stands, in an inspection slot. It changes nothing and authorizes nothing: the
+freeing judges again. Unknown parameters are refused.
 
-The bounded 32 KiB version 1 report contains `session_id`, original `workspace`,
-`branch`, immutable `base_commit`, observed `workspace_head`, exact `target_ref`
-and `target_commit`, `kind` (`ready`, `refused`, `unavailable`), `eligible`,
-`reason`, bounded `message`, and `observed_at`. Commit evidence may be null on a
-refusal/unavailable result. Ready requires all three exact commit OIDs and reason
-`clean_integrated_owned`. Every report has `mutation_performed:false` and
-`cleanup_authorized:false`; no preview value authorizes later removal.
+Without `target_ref` the branch is the one a Noon merge of this task completed into, else
+the project's checked-out branch, else `main` or `master`, never the task's own;
+`target_source` is `requested`, `merged_into`, `checked_out`, `default` or `unresolved`.
+A branch that is missing, symbolic, the task's own or not `refs/heads/…` is
+`target_invalid`.
 
-Require original registered repository/worktree bindings, exact Atlas owner/data
-and retained ISO Locked entry, actual original Git registration and exact Atlas
-retention lock reason. Both the target and workspace branch must be direct local
-refs; symbolic branch redirects, including local aliases to remote refs, refuse.
-Use original commit objects/ancestry, excluding Git replacement refs and legacy
-graft parent overrides. Compare owner execute permission with Git canonical index mode;
-other/group execute cannot replace missing owner permission, including when
-core.filemode hides the change. Prove exact clean tracked contents/index/modes, account for untracked/ignored and
-empty directories, retain creation ancestry and prove HEAD integrated into the
-explicit local target commit. Dirty, unmerged, symlink/shared/special/nested,
-submodule/sparse/index-flag, operation/lock, filter or missing/future/conflicting
-ownership evidence fails closed without adoption or repair.
+The reply (version 1, at most 32 KiB) has `session_id`, `workspace`, `branch`,
+`base_commit`, `workspace_head`, `target_ref`, `target_commit`, `kind`, `eligible`,
+`reason`, `message`, `observed_at`, and `mutation_performed` and `cleanup_authorized`,
+always false. `kind` is `ready` (reason `clean_integrated_owned`), `unavailable` (it
+couldn't be looked at; `message` is the error) or `refused`, with `message` in the end of
+a sentence ("it has 2 uncommitted files") and one of these reasons:
 
-Reads share a 30 second deadline and bounded diagnostics. The cleanup-only
-read-only SQLite connection interrupts virtual-machine work at that deadline or
-inspection cancellation, including corrupt-schema queries; its separate 2 second
-busy timeout bounds lock waits. No status/diff, filter,
-hook, optional index write, writable lock, journal, ISO metadata update, Finder
-metadata removal, unlock or removal runs. Named Git administrative identities are
-captured before direct-ref/commit resolution and compared after slow diagnostics.
-This includes each worktree administration directory's gitdir and commondir
-leaves and the registered root's .git pointer when the root is a linked worktree.
-Cleanup uses check-attr --all and refuses every emitted filter attribute other
-than `lfs`, including unconfigured, empty and reserved names. Negative -filter is
-indistinguishable from literal filter=unset and is retained for manual
-inspection; actual absence and explicit !filter reset remain eligible for the
-other clean checks. A tracked file whose attribute is `filter=lfs` (LF2) passes
-the raw-bytes check either by matching its index blob, or, when it doesn't,
-when that blob is a Git LFS pointer (as for `session.changes`), the regular
-file (opened without following links, the inventory's device and inode) has
-the pointer's size and SHA-256 (hashed without running Git LFS, cached per file
-stamp, stopping 5 s before the preview's deadline with reason `lfs_checking`
-and continuing at the next preview), and the object
-`<common-dir>/lfs/objects/<oid[0:2]>/<oid[2:4]>/<oid>` is a regular file with
-the same size and SHA-256 (checked the same way); otherwise the reason is `workspace_dirty` (no pointer, different
-content) or `lfs_content_missing` (not stored). The final attribute diagnostic
-must return the same filtered paths and values.
-Bounded active configuration origins, default system/global configuration and
-attribute filenames, local configuration/info attributes, and declared include
-paths (including empty/missing and conditional sources) are pinned. Include
-paths use Git path expansion and their origin directory for relative values; source
-topology is reread after the final attribute diagnostic. Git var pathname records
-lose exactly one framing LF; significant spaces, tabs and CR are preserved.
-Ambiguous LF-bearing attribute paths or inherited HOME/XDG_CONFIG_HOME paths
-are retained with unavailable evidence rather than pinning a different file.
-Configuration values are not included in reports. Unsupported source diagnostics fail closed;
-the final filesystem inventory follows all Git/filter/SQL reads, with no further
-Git command after that comparison. Changes make the observation unavailable or
-refused, with original history/output/baseline and all files retained. This is
-bounded current evidence, not an atomic guarantee against arbitrary later
-external changes; destructive confirmation/removal is a separate capability and
-reviewed operation, unavailable in this slice.
+| Reason | What keeps it |
+| --- | --- |
+| `workspace_dirty` | uncommitted or untracked files |
+| `unmerged_commits` | commits not in the target, or that only a worktree inside it has |
+| `unreadable` | what it holds can't be read; the message says what |
+| `worktree_locked` | the user's own `git worktree lock` |
+| `mounted` | another volume mounted in it |
+| `target_invalid` | no such branch |
+| `cleanup_intent_present` | it is being deleted, or an earlier version left it half deleted |
 
-### Full-trace preview (CL1, `workspace_cleanup_v2`)
+A runtime up to 0.6.0 sends other reasons. For display there are `workspace_bytes` (null
+when it isn't measured within 8 s) and, when ready, what goes with it: `disposable` (at
+most 64 `{path,bytes,entries,kind}`, largest first, `kind` `ignored` or `litter`),
+`disposable_omitted` and `disposable_bytes`.
 
-`target_ref` may be omitted. The runtime then checks against the branch an
-Atlas merge of this task completed into, else the project checkout's current
-branch, else `main` or `master`; `target_source` reports
-`requested|merged_into|checked_out|default`. Every report also carries
-`workspace_bytes` (allocated size, for display; null when unmeasured),
-`disposable` (at most 64 `{path,bytes,entries,kind}` sorted by size, `kind`
-`ignored|litter`), `disposable_omitted` and `disposable_bytes`.
+### What a workspace holds (NL4, `workspace_loss.rs`)
 
-Disposable entries are Git-ignored files and folders (`ls-files --others
---ignored --exclude-standard --directory`, outermost entry only), `.DS_Store`
-files and `.claude/settings.local.json`; empty untracked folders are admitted
-too. They no longer refuse. Everything else is unchanged: modified, staged and
-untracked (not ignored) files, unmerged commits, filters, links in the tracked
-tree and Git operations still refuse. A disposable folder holding a tracked
-file refuses (`index_uncertain`). A disposable folder holding another Git
-repository (outside `.build`, `SourcePackages` and `node_modules` caches), a mounted volume, more
-than 2,000,000 entries or more than 120 levels refuses with
-`disposable_uncertain`. Disposable folders are measured without following links.
+One judgement serves this preview, a freeing, the scheduler and Remove. It has no limit on
+files, bytes or depth, runs no filter or hook, and reads original commits only
+(replacement refs and grafts are off). A workspace holds work when it has:
+
+- changed, staged or untracked files, by Git's status, with `core.trustctime` and
+  `core.checkStat` at their defaults. Not counted: ignored files, `.DS_Store`,
+  `.claude/settings.local.json`, and Git LFS content that is also in the repository's Git
+  LFS storage (size and SHA-256 of both checked);
+- commits not in the target. A squash or rebase merge counts as merged when the task
+  changed something and merging it into the target would change nothing. Remove, and a
+  removed task's sweep, count commits on no other branch, remote branch or tag instead;
+- something Git's status doesn't show (`unreadable`): files marked assume-unchanged or
+  skip-worktree, an operation under way, submodules, a repository made in a folder with
+  tracked files, a folder that can't be read.
+
+**A worktree made inside it** (its `.git` file names a record of a repository outside the
+workspace, and that record names it back) is part of the workspace. Its files and the
+commits only it has count, a lock on it keeps it, and its record in that repository's
+`.git/worktrees` goes with the workspace; its branch stays. A record of the project's own
+repository counts even when its folder is already gone. A `.git` file whose record
+doesn't name it back is `unreadable`.
+
+**A creation that failed** (no starting commit was recorded and no agent printed anything)
+is compared with its commit through an index of Noon's own: files Git never wrote aren't
+missing, and Git's own locks don't count. If it holds nothing it is freed under the
+user's setting, with its record and branch; its task's record stays.
 
 ## Freeing a workspace (`workspace_cleanup_v2`)
 
@@ -1254,12 +1225,8 @@ request and a `target_ref` that is the task's own branch are refused; `expected_
 is only checked for its form, because the target may move on.
 
 NL1: it is deleted as a removed task's workspace is ("Removing a task"), judged once,
-under the project's operation lock: its HEAD is still `expected_head`; it holds no
-uncommitted, untracked or hidden file (Finder's `.DS_Store` and
-`.claude/settings.local.json` aside; Git LFS content also in the repository's Git LFS
-storage isn't a change), nor a repository made in a folder with tracked files; the user
-didn't lock the worktree with a reason of their own; and the task's branch and HEAD are
-ancestors of the target. Its folder is then renamed to `<data>/removing/checking-<id>` and
+under the project's operation lock: its HEAD is still `expected_head`, it holds no
+work ("What a workspace holds"), and the task's branch and HEAD are in the target. Its folder is then renamed to `<data>/removing/checking-<id>` and
 its files judged once more there. If anything was saved or committed meanwhile it is put
 back (at the next start, if the runtime was killed) and refused; what a program wrote at
 its old place meanwhile is put in it, as `written-during-cleanup-<uuid>`. Otherwise it is
@@ -1286,15 +1253,8 @@ setting, without counting the files that are missing as changes (missing
 `.gitignore` files are written back first, so build output stays ignored). One that holds work is
 kept with its reason, can't be resumed, and goes with Remove.
 
-PL25: the proof pins the configuration and attribute files Git reads by default,
-existing or not, from `git var GIT_CONFIG_SYSTEM`, `GIT_CONFIG_GLOBAL`,
-`GIT_ATTR_SYSTEM` and `GIT_ATTR_GLOBAL`; a Git without them (before 2.42: Debian
-12's 2.39) gets Noon's own superset instead: `/etc/gitconfig` and `/etc/gitattributes`,
-`<prefix>/etc/…` from `git --exec-path`, `~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`
-and `/attributes` (else `~/.config/git/…`), and `core.attributesFile` when set (a value
-holding a line break is refused, as before). `tools.check`'s `git` reports
-`{"available": false, "reason": "git_too_old", "version", "minimum": "2.39"}` for an
-older Git (merges need `merge-tree --write-tree`, 2.38).
+`tools.check`'s `git` reports `{"available": false, "reason": "git_too_old", "version",
+"minimum": "2.39"}` for an older Git (merges need `merge-tree --write-tree`, 2.38).
 
 When the task's project was removed and no Atlas workspace remains registered
 (`atlas-iso` state lists no worktree or lease and holds only `state.json`/`state.lock`),
@@ -1366,8 +1326,8 @@ workspace's folder, its registration in `.git/worktrees`, its ISO entry
 (`forget_owned`), its `atlas/<id>` branch with the branch's `[branch]` settings, and then
 the records, and replies `{id, removed: true, notes}` (a branch checked out elsewhere is
 kept and noted). It refuses, with nothing deleted, when the task runs, a state differs
-from the one given, a program still uses the workspace after 5 s, or an ignored folder holds a worktree
-of a repository outside it; `busy` means ask again. The confirmation is recorded first
+from the one given, a program still uses the workspace after 5 s, or another volume is
+mounted in it; `busy` means ask again. The confirmation is recorded first
 (`workspace_discard:<id>`). Under the project's operation lock the folder is renamed to
 `<data>/removing/<id>` before anything else, and its files are deleted there without the
 lock. An interrupted removal is finished at the next start, and every ten minutes; if its

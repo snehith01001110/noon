@@ -74,23 +74,22 @@ import Testing
     let target = "refs/heads/main"
     #expect(WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).hasPrefix("Its work is merged into main"))
     #expect(!WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).contains("does not authorize"))
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "unmerged_commits", target: target).contains("merged into main"))
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "workspace_dirty", target: target).contains("uncommitted changes"))
-    // Untracked folders may be the agent's uncommitted work: commit first, then delete the rest.
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "untracked_content", target: target).contains("Commit or delete them"))
-    let links = WorkspaceCleanupText.explanation(kind: .refused, reason: "filesystem_uncertain", target: target)
-    // A workspace holding links needs the manual step.
-    #expect(links.contains("links") && links.contains("git worktree unlock"))
-    // Atlas's lock makes a plain remove fail, and Git then suggests forcing; never suggest that.
-    let manual = WorkspaceCleanupText.explanation(kind: .refused, reason: "nested_repository", target: target)
-    #expect(manual.contains("git worktree unlock") && manual.contains("without --force"))
+    func kept(_ reason: String, _ message: String = "") -> String {
+        WorkspaceCleanupText.explanation(kind: .refused, reason: reason, target: target, message: message)
+    }
+    #expect(kept("unmerged_commits").contains("not merged into main"))
+    #expect(kept("workspace_dirty", "it has 2 uncommitted files").hasPrefix("Kept: it has 2 uncommitted files."))
+    #expect(kept("unreadable", "the folder tool in it is a repository of its own").contains("the folder tool in it is a repository of its own, so"))
+    // A host's older runtime says it in words that aren't for a sentence.
+    #expect(kept("workspace_dirty", "Workspace bytes differ from the saved index; retained").hasPrefix("Kept: it has uncommitted files."))
     // Not a refusal: the branch may not exist (a master repository) or the folder is gone.
     #expect(WorkspaceCleanupText.explanation(kind: .unavailable, reason: "evidence_unavailable", target: "refs/heads/main").contains("“main” is a branch"))
-    // Every refusal the runtime sends has its own explanation.
-    for reason in ["unmerged_commits", "workspace_dirty", "untracked_content", "content_uncertain", "git_operation", "operation_busy",
-                   "target_invalid", "cleanup_intent_present", "content_filter", "baseline_conflict", "index_uncertain",
-                   "filesystem_uncertain", "nested_repository", "retention_lock_uncertain", "branch_uncertain", "disposable_uncertain"] {
-        #expect(!WorkspaceCleanupText.explanation(kind: .refused, reason: reason, target: target).hasPrefix("Noon couldn’t check"), "\(reason)")
+    // NL4: whatever keeps a workspace, the sentence names a button, never a command to run.
+    for reason in ["unmerged_commits", "workspace_dirty", "worktree_locked", "mounted", "unreadable",
+                   "nested_repository", "filesystem_uncertain", "disposable_uncertain", "retention_lock_uncertain"] {
+        let text = kept(reason, "it has something")
+        #expect(text.hasPrefix("Kept: ") && !text.contains("git worktree") && !text.contains("Terminal"), "\(reason)")
+        #expect(text.contains("choose Delete Task") || text.contains("Choose Delete Task") || text.contains("choose Check Again"), "\(reason)")
     }
 }
 
@@ -107,9 +106,7 @@ import Testing
     #expect(WorkspaceCleanupText.counts(ready: 0, kept: 0, running: 0, checking: 0).isEmpty)
     // Beside its "Kept" label, a reason doesn't say "Kept" again.
     let kept = WorkspaceCleanupText.explanation(kind: .refused, reason: "unmerged_commits", target: "refs/heads/main")
-    #expect(WorkspaceCleanupText.withoutVerdict(kept) == "It has commits not merged into main. Merge them, or check against the branch you merged into.")
-    let lfs = WorkspaceCleanupText.explanation(kind: .refused, reason: "lfs_checking", target: "refs/heads/main")
-    #expect(WorkspaceCleanupText.withoutVerdict(lfs).hasPrefix("Noon is still checking"))
+    #expect(WorkspaceCleanupText.withoutVerdict(kept) == "It has commits not merged into main. Merge the task, or choose Delete Task to delete them.")
     let other = WorkspaceCleanupText.explanation(kind: .refused, reason: "target_invalid", target: "refs/heads/main")
     #expect(WorkspaceCleanupText.withoutVerdict(other) == other)
 }

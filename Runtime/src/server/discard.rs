@@ -8,7 +8,10 @@
 //! short before its folder went is forgotten, and looked at afresh.
 
 use super::*;
-use crate::workspace_discard::{self, Consent, Target, Wanted, INTENT};
+use crate::{
+    workspace_discard::{self, Consent, Target, Wanted, INTENT},
+    workspace_loss::{self, Made},
+};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
@@ -111,6 +114,24 @@ impl Server {
         Ok(())
     }
 
+    /// What a file missing from the task's workspace says.
+    pub(super) fn made(&self, session: &Session) -> Result<Made> {
+        if crate::workspace_cleanup_journal::interrupted(&self.db.0, &session.id)?.is_some() {
+            return Ok(Made::HalfDeleted);
+        }
+        // Without a starting commit its creation never finished, or it is a task of a
+        // version before that was recorded: then its agent ran, and printed something.
+        let ran: bool = session.base_commit.is_some()
+            || session.resumes > 0
+            || self.db.0.query_row(
+                "SELECT EXISTS(SELECT 1 FROM output WHERE session_id=?1)
+                    OR EXISTS(SELECT 1 FROM output_status WHERE session_id=?1)",
+                [&session.id],
+                |r| r.get(0),
+            )?;
+        Ok(if ran { Made::Whole } else { Made::Unfinished })
+    }
+
     /// What deleting the task and its copies would lose. Reads only.
     pub(super) fn discard_preview(&mut self, request: &Request) -> Result<()> {
         let id = field(&request.params, "id")?.to_owned();
@@ -123,20 +144,20 @@ impl Server {
             let session = self.db.session(id)?;
             let repository =
                 crate::repository_identity::load_record(&self.db.0, &session.project_id).ok();
-            let half = crate::workspace_cleanup_journal::interrupted(&self.db.0, id)?.is_some();
-            targets.push((session, repository, half));
+            let made = self.made(&session)?;
+            targets.push((session, repository, made));
         }
         let data = self.dir.clone();
         self.queue_inspection(request.id.clone(), move || {
             let deadline = Instant::now() + Duration::from_secs(25);
             let mut found = Vec::new();
-            for (session, repository, half) in &targets {
+            for (session, repository, made) in &targets {
                 let repository = repository.as_ref();
-                if let Some(repository) = repository.filter(|_| *half) {
-                    workspace_discard::restore_ignore_files(session, repository, &data);
+                if let Some(repository) = repository.filter(|_| *made == Made::HalfDeleted) {
+                    workspace_loss::restore_ignore_files(session, repository, &data);
                 }
                 found.push(
-                    workspace_discard::look(session, repository, &data, *half, deadline)?
+                    workspace_loss::look(session, repository, &data, *made, deadline)?
                         .json(session),
                 );
             }
@@ -328,7 +349,7 @@ impl Server {
                     Permission::Free(_, wanted) => wanted.clone(),
                     _ => None,
                 },
-                half: crate::workspace_cleanup_journal::interrupted(&self.db.0, each)?.is_some(),
+                made: self.made(&session)?,
                 retiring,
                 session,
             });
@@ -355,7 +376,8 @@ impl Server {
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(free) = free.as_mut().filter(|free| free.bytes.is_none()) {
-                        free.bytes = workspace_discard::size(&targets[0].session);
+                        free.bytes =
+                            workspace_loss::size(&targets[0].session, Duration::from_secs(120));
                     }
                     workspace_discard::discard(&targets, &data)
                 }))
@@ -488,7 +510,8 @@ impl Server {
         tx.commit()?;
         self.discards.retry.remove(id);
         self.forget_live_if_removed(id);
-        if free.by_itself {
+        // A failed creation without a folder took no space to tell of.
+        if free.by_itself && (session.base_commit.is_some() || free.bytes.is_some()) {
             self.auto_freed(&session, free.bytes)?;
         }
         // With a copy still kept the record stays, and the sweep takes both later.

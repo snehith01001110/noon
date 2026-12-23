@@ -1,14 +1,13 @@
-//! Deleting folders descriptor-relative: never through a symbolic link, across
-//! a mount, or into another repository's worktree. `workspace_discard` decides
-//! what goes, renames it away first and holds the locks.
+//! Deleting folders descriptor-relative: never through a symbolic link or across
+//! a mount, and whatever their size or depth. `workspace_discard` decides what
+//! goes, renames it away first and holds the locks.
 use crate::inspection::check_cancelled;
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use iso_code::restricted::DirectoryIdentity;
 use std::{
     collections::BTreeSet,
     ffi::{CStr, CString, OsStr, OsString},
     fs::File,
-    io::Read,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::MetadataExt,
@@ -17,11 +16,9 @@ use std::{
     path::{Component, Path, PathBuf},
     time::Instant,
 };
-/// Entries inside one disposable folder, and in one of its directories.
-pub(crate) const DISPOSABLE_LIMIT: u64 = 2_000_000;
-const DISPOSABLE_DEPTH: usize = 120;
-/// The longest link target read (PATH_MAX on macOS is 1,024, on Linux 4,096).
-const LINK_LIMIT: usize = 8192;
+/// Folders deeper than this are moved up before they are emptied: each level
+/// holds a file descriptor.
+const DEPTH: usize = 100;
 
 fn live(deadline: Instant) -> Result<()> {
     check_cancelled()?;
@@ -33,7 +30,7 @@ fn live(deadline: Instant) -> Result<()> {
 fn name(value: &OsStr) -> Result<CString> {
     Ok(CString::new(value.as_bytes())?)
 }
-fn open_at(parent: &File, leaf: &OsStr, directory: bool) -> Result<File> {
+pub(crate) fn open_at(parent: &File, leaf: &OsStr, directory: bool) -> Result<File> {
     let mut flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
     if directory {
         flags |= libc::O_DIRECTORY;
@@ -44,7 +41,7 @@ fn open_at(parent: &File, leaf: &OsStr, directory: bool) -> Result<File> {
     }
     Ok(unsafe { File::from_raw_fd(fd) })
 }
-fn directory(path: &Path) -> Result<File> {
+pub(crate) fn directory(path: &Path) -> Result<File> {
     if !path.is_absolute() {
         bail!("Cleanup directory must be absolute");
     }
@@ -76,7 +73,8 @@ impl Drop for DirectoryStream {
     }
 }
 use crate::platform::errno;
-fn children_up_to(file: &File, deadline: Instant, limit: usize) -> Result<Vec<OsString>> {
+/// What a folder holds, by name, and whether each is a folder itself.
+pub(crate) fn entries(file: &File, deadline: Instant) -> Result<Vec<(OsString, bool)>> {
     live(deadline)?;
     let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
     if fd < 0 {
@@ -113,10 +111,14 @@ fn children_up_to(file: &File, deadline: Instant, limit: usize) -> Result<Vec<Os
         if bytes.is_empty() || bytes.contains(&b'/') {
             bail!("Invalid cleanup directory entry");
         }
-        names.push(OsString::from_vec(bytes.to_vec()));
-        if names.len() > limit {
-            bail!("Cleanup entry limit exceeded; retained");
-        }
+        let name = OsString::from_vec(bytes.to_vec());
+        let folder = match unsafe { (*item).d_type } {
+            libc::DT_DIR => true,
+            // Some filesystems don't say.
+            libc::DT_UNKNOWN => lstat_at(file, &name).is_ok_and(|s| is_directory_mode(&s)),
+            _ => false,
+        };
+        names.push((name, folder));
     }
     names.sort();
     Ok(names)
@@ -142,48 +144,9 @@ fn is_directory_mode(st: &libc::stat) -> bool {
 fn allocated(st: &libc::stat) -> u64 {
     (st.st_blocks as u64).saturating_mul(512)
 }
-/// WL2: whether `folder` (workspace-relative, inside `workspace`) is a linked
-/// worktree or submodule checkout of a repository that lives outside the
-/// workspace: its `.git` is a file naming a Git directory elsewhere. Such a
-/// folder is that repository's, registered there and perhaps holding
-/// uncommitted work, so an ignored folder holding one is never deleted
-/// wholesale. A repository of its own (`.git` is a folder: a clone, a
-/// package-manager checkout, a test fixture) and a worktree of one inside the
-/// workspace are ignored content like any other. The path is compared as
-/// written: no link is followed.
-fn outside_worktree(dir: &File, workspace: &Path, folder: &Path) -> Result<bool> {
-    let stat = lstat_at(dir, OsStr::new(".git"))?;
-    if stat.st_mode & libc::S_IFMT != libc::S_IFREG {
-        return Ok(false);
-    }
-    let mut text = Vec::new();
-    open_at(dir, OsStr::new(".git"), false)?
-        .take(LINK_LIMIT as u64 + 16)
-        .read_to_end(&mut text)?;
-    let Some(named) = text.strip_prefix(b"gitdir: ") else {
-        return Ok(false);
-    };
-    let named = named.strip_suffix(b"\n").unwrap_or(named);
-    if named.len() > LINK_LIMIT {
-        return Ok(true);
-    }
-    let resolved = resolve(&workspace.join(folder), Path::new(OsStr::from_bytes(named)));
-    Ok(!resolved.starts_with(workspace) && !own_submodule(&resolved, workspace))
+pub(crate) fn device(file: &File) -> Result<u64> {
+    Ok(file.metadata()?.dev())
 }
-
-/// A submodule of the workspace itself: its repository is in the workspace's own
-/// registration (`…/worktrees/<task>/modules/…`; the task's id names no other).
-/// The cleanup's proof refuses these before it gets here.
-fn own_submodule(resolved: &Path, workspace: &Path) -> bool {
-    let Some(task) = workspace.file_name().map(OsStr::as_bytes) else {
-        return false;
-    };
-    let parts: Vec<&[u8]> = resolved.iter().map(OsStr::as_bytes).collect();
-    parts
-        .windows(3)
-        .any(|w| w[0] == b"worktrees" && w[1].starts_with(task) && w[2] == b"modules")
-}
-
 /// `named` as written from `base`, without following a link.
 pub(crate) fn resolve(base: &Path, named: &Path) -> PathBuf {
     let mut resolved = if named.is_absolute() {
@@ -212,130 +175,46 @@ pub(crate) struct Usage {
     pub entries: u64,
 }
 
-/// Measure `path` (a workspace or one of its disposable folders). With
-/// `disposable`, refuse what cleanup must not delete wholesale: a worktree of
-/// a repository outside the workspace (`outside_worktree`), a mount, or
-/// excessive depth. `relative` places `path` inside its workspace.
-pub(crate) fn measure(
-    path: &Path,
-    relative: &Path,
-    deadline: Instant,
-    disposable: bool,
-) -> Result<Usage> {
+/// Measure a folder, for display. What is on another volume isn't counted.
+pub(crate) fn measure(path: &Path, deadline: Instant) -> Result<Usage> {
     let root = directory(path)?;
-    let device = root.metadata()?.dev();
+    let device = device(&root)?;
     let mut usage = Usage::default();
     let mut linked = BTreeSet::new();
-    // `path` ends with `relative`: what precedes it is the workspace.
-    let workspace = path
-        .ancestors()
-        .nth(relative.components().count())
-        .context("Disposable folder lies outside its workspace")?;
-    measure_in(
-        &root,
-        workspace,
-        relative,
-        device,
-        deadline,
-        0,
-        disposable,
-        &mut usage,
-        &mut linked,
-    )?;
+    let mut left = vec![PathBuf::new()];
+    while let Some(folder) = left.pop() {
+        let dir = if folder.as_os_str().is_empty() {
+            root.try_clone()?
+        } else {
+            open_at(&root, folder.as_os_str(), true)?
+        };
+        for (leaf, _) in entries(&dir, deadline)? {
+            live(deadline)?;
+            let stat = lstat_at(&dir, &leaf)?;
+            usage.entries += 1;
+            if stat.st_dev as u64 != device {
+                continue;
+            }
+            if is_directory_mode(&stat) {
+                left.push(folder.join(&leaf));
+            } else if stat.st_nlink <= 1 || linked.insert((stat.st_dev as u64, stat.st_ino)) {
+                usage.bytes = usage.bytes.saturating_add(allocated(&stat));
+            }
+        }
+    }
     Ok(usage)
 }
 
-#[allow(clippy::too_many_arguments)] // Recursive walk state.
-fn measure_in(
-    dir: &File,
-    workspace: &Path,
-    relative: &Path,
-    device: u64,
-    deadline: Instant,
-    depth: usize,
-    disposable: bool,
-    usage: &mut Usage,
-    linked: &mut BTreeSet<(u64, u64)>,
-) -> Result<()> {
-    if depth > DISPOSABLE_DEPTH {
-        bail!(Uncleanable(
-            "A folder is nested too deeply for cleanup; retained".into()
-        ));
-    }
-    for leaf in children_up_to(dir, deadline, DISPOSABLE_LIMIT as usize)? {
-        live(deadline)?;
-        let path = relative.join(&leaf);
-        let stat = lstat_at(dir, &leaf)?;
-        usage.entries += 1;
-        if usage.entries > DISPOSABLE_LIMIT {
-            bail!(Uncleanable(format!(
-                "{} holds more than {DISPOSABLE_LIMIT} entries; retained",
-                relative.display()
-            )));
-        }
-        if disposable && leaf == ".git" && outside_worktree(dir, workspace, relative)? {
-            bail!(Uncleanable(format!(
-                "{} is a worktree of a repository outside this workspace; retained",
-                relative.display()
-            )));
-        }
-        if stat.st_dev as u64 != device {
-            if disposable {
-                bail!(Uncleanable(format!(
-                    "{} contains a mounted volume; retained",
-                    relative.display()
-                )));
-            }
-            continue;
-        }
-        if is_directory_mode(&stat) {
-            let child = open_at(dir, &leaf, true)?;
-            measure_in(
-                &child,
-                workspace,
-                &path,
-                device,
-                deadline,
-                depth + 1,
-                disposable,
-                usage,
-                linked,
-            )?;
-        } else if stat.st_nlink <= 1 || linked.insert((stat.st_dev as u64, stat.st_ino)) {
-            usage.bytes = usage.bytes.saturating_add(allocated(&stat));
-        }
-    }
-    Ok(())
-}
-
-/// A refusal reason for content cleanup must not delete wholesale.
-#[derive(Debug)]
-pub(crate) struct Uncleanable(pub String);
-impl std::fmt::Display for Uncleanable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for Uncleanable {}
-
-/// Remove everything inside `dir` (descriptor-relative, without following
-/// links or crossing mounts). `check` runs every 1,000 entries. Returns bytes.
-/// `scope` is the workspace and `dir`'s place in it, for a disposable folder:
-/// a worktree of a repository outside the workspace stops the removal
-/// (`outside_worktree`). Without it (Noon's own registration folder) any
-/// `.git` does.
+/// Remove everything inside `dir`, whose device is `device` (descriptor-relative,
+/// without following links or crossing mounts). What is nested deeper than `DEPTH`
+/// is moved to `top`, where the caller finds it.
 fn empty_folder(
     dir: &File,
+    top: &File,
     device: u64,
     deadline: Instant,
     depth: usize,
-    scope: Option<(&Path, &Path)>,
-    count: &mut u64,
-    check: &mut dyn FnMut() -> Result<()>,
-) -> Result<u64> {
-    if depth > DISPOSABLE_DEPTH {
-        bail!("Disposable folder is nested too deeply; remaining files retained");
-    }
+) -> Result<()> {
     // Some build tools leave read-only folders; entries can only be removed
     // from a writable one. Only folders this user owns are changed.
     let metadata = dir.metadata()?;
@@ -346,55 +225,52 @@ fn empty_folder(
     {
         return Err(std::io::Error::last_os_error().into());
     }
-    let mut removed = 0;
-    for leaf in children_up_to(dir, deadline, DISPOSABLE_LIMIT as usize)? {
+    for (leaf, _) in entries(dir, deadline)? {
         live(deadline)?;
-        if leaf == ".git"
-            && match scope {
-                None => true,
-                Some((workspace, folder)) => outside_worktree(dir, workspace, folder)?,
-            }
-        {
-            bail!(
-                "A worktree of another repository appeared in a disposable folder; remaining files retained"
-            );
-        }
         let stat = lstat_at(dir, &leaf)?;
         if stat.st_dev as u64 != device {
             bail!("Cleanup refuses filesystem mount boundaries; remaining files retained");
         }
         let folder = is_directory_mode(&stat);
+        if folder && depth >= DEPTH {
+            let up = OsString::from(format!("deep-{}", uuid::Uuid::new_v4()));
+            let moved = unsafe {
+                libc::renameat(
+                    dir.as_raw_fd(),
+                    name(&leaf)?.as_ptr(),
+                    top.as_raw_fd(),
+                    name(&up)?.as_ptr(),
+                )
+            };
+            if moved != 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            continue;
+        }
         if folder {
+            // One nobody may read or enter is still this user's to delete.
+            if stat.st_mode & 0o500 != 0o500 && stat.st_uid == unsafe { libc::getuid() } {
+                unsafe { libc::fchmodat(dir.as_raw_fd(), name(&leaf)?.as_ptr(), 0o700, 0) };
+            }
             let child = open_at(dir, &leaf, true)?;
             let opened = child.metadata()?;
             if opened.dev() != stat.st_dev as u64 || opened.ino() != stat.st_ino {
-                bail!("Disposable folder changed during cleanup; remaining files retained");
+                bail!("A folder changed during cleanup; remaining files retained");
             }
-            let inner = scope.map(|(workspace, folder)| (workspace, folder.join(&leaf)));
-            removed += empty_folder(
-                &child,
-                device,
-                deadline,
-                depth + 1,
-                inner
-                    .as_ref()
-                    .map(|(workspace, folder)| (*workspace, folder.as_path())),
-                count,
-                check,
-            )?;
-        } else {
-            removed += allocated(&stat);
+            empty_folder(&child, top, device, deadline, depth + 1)?;
         }
         let flags = if folder { libc::AT_REMOVEDIR } else { 0 };
         if unsafe { libc::unlinkat(dir.as_raw_fd(), name(&leaf)?.as_ptr(), flags) } != 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        *count += 1;
-        if (*count).is_multiple_of(1000) {
-            check()?;
-        }
     }
-    Ok(removed)
+    Ok(())
+}
+fn empty(dir: &File, device: u64, deadline: Instant) -> Result<()> {
+    while !entries(dir, deadline)?.is_empty() {
+        empty_folder(dir, dir, device, deadline, 0)?;
+    }
+    Ok(())
 }
 
 /// Remove an Atlas-owned administrative folder (a task's worktree
@@ -426,16 +302,7 @@ pub(crate) fn remove_folder(
         bail!("Registration is not an original folder; retained");
     }
     let child = open_at(&directory_file, leaf, true)?;
-    let mut count = 0;
-    empty_folder(
-        &child,
-        parent.device,
-        deadline,
-        0,
-        None,
-        &mut count,
-        &mut || Ok(()),
-    )?;
+    empty(&child, parent.device, deadline)?;
     if unsafe {
         libc::unlinkat(
             directory_file.as_raw_fd(),
@@ -450,80 +317,22 @@ pub(crate) fn remove_folder(
     Ok(true)
 }
 
-/// WL4: refuses a workspace holding, in any folder, a worktree of a repository
-/// outside it (`outside_worktree`) or a mount. Its own `.git` is its own.
-pub(crate) fn holds_no_outside_worktree(workspace: &Path, deadline: Instant) -> Result<()> {
-    let root = directory(workspace)?;
-    let device = root.metadata()?.dev();
-    for leaf in children_up_to(&root, deadline, DISPOSABLE_LIMIT as usize)? {
-        let stat = lstat_at(&root, &leaf)?;
-        if !is_directory_mode(&stat) {
-            continue;
-        }
-        if stat.st_dev as u64 != device {
-            bail!(Uncleanable(format!(
-                "{} is a mounted volume; nothing was deleted",
-                Path::new(&leaf).display()
-            )));
-        }
-        measure_in(
-            &open_at(&root, &leaf, true)?,
-            workspace,
-            Path::new(&leaf),
-            device,
-            deadline,
-            1,
-            true,
-            &mut Usage::default(),
-            &mut BTreeSet::new(),
-        )?;
-    }
-    Ok(())
-}
-
-fn not_found(error: &anyhow::Error) -> bool {
+pub(crate) fn not_found(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<std::io::Error>()
         .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
-/// WL4: deletes a workspace already renamed to `trash/leaf`; `original` is
-/// where it was, which is what the worktrees inside it still name.
-pub(crate) fn remove_discarded(
-    trash: &Path,
-    leaf: &OsStr,
-    original: &Path,
-    deadline: Instant,
-) -> Result<()> {
+/// WL4: deletes a workspace already renamed to `trash/leaf`, with whatever it
+/// holds: that was judged before and after the rename.
+pub(crate) fn remove_discarded(trash: &Path, leaf: &OsStr, deadline: Instant) -> Result<()> {
     let parent = directory(trash)?;
     let device = parent.metadata()?.dev();
     let stat = lstat_at(&parent, leaf)?;
     if !is_directory_mode(&stat) || stat.st_dev as u64 != device {
         bail!("Not a workspace folder; kept");
     }
-    let child = open_at(&parent, leaf, true)?;
-    // Its own link to the repository, whose registration is already gone.
-    match lstat_at(&child, OsStr::new(".git")) {
-        Ok(stat) if stat.st_mode & libc::S_IFMT == libc::S_IFREG => {
-            if unsafe { libc::unlinkat(child.as_raw_fd(), name(OsStr::new(".git"))?.as_ptr(), 0) }
-                != 0
-            {
-                return Err(std::io::Error::last_os_error().into());
-            }
-        }
-        Ok(_) => {}
-        Err(error) if not_found(&error) => {}
-        Err(error) => return Err(error),
-    }
-    empty_folder(
-        &child,
-        device,
-        deadline,
-        0,
-        Some((original, Path::new(""))),
-        &mut 0,
-        &mut || Ok(()),
-    )?;
+    empty(&open_at(&parent, leaf, true)?, device, deadline)?;
     if unsafe { libc::unlinkat(parent.as_raw_fd(), name(leaf)?.as_ptr(), libc::AT_REMOVEDIR) } != 0
     {
         return Err(std::io::Error::last_os_error().into());

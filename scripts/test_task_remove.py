@@ -190,7 +190,7 @@ class TaskRemoveTests(unittest.TestCase):
         self.assertTrue(self.client.call('session.discard', {'id': s['id'], 'confirmed': False, 'states': states}, error=True))
         self.discard(s); self.assert_no_trace(s)
 
-    def test_a_workspace_in_use_or_holding_another_repositorys_worktree_is_kept(self):
+    def test_a_workspace_in_use_is_kept_and_another_repositorys_worktree_is_counted(self):
         running, _ = self.launch('sleep 600'); self.wait_state(running['id'], {'running'})
         self.assertIn('Stop the task', self.client.call('session.discard.preview', {'id': running['id']}, error=True))
         self.client.call('session.stop', {'id': running['id']})
@@ -205,10 +205,12 @@ class TaskRemoveTests(unittest.TestCase):
         subprocess.run(['/usr/bin/git', '-C', str(outside), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
         tree = p / 'build/tree'; subprocess.run(['/usr/bin/git', '-C', str(outside), 'worktree', 'add', '-q', str(tree)], check=True)
         (tree / 'work').write_text('uncommitted elsewhere')
-        self.assertIn('build/tree', self.discard(s, error=True))
+        # NL4: its work is counted, nothing goes that wasn't, and its record goes with it.
+        found = self.look(s); self.assertEqual((found['changed_files'], found['untracked_files'], found['commits']), (0, 1, 0))
+        (tree / 'more').write_text('since'); self.assertIn('changed since', self.discard(s, {s['id']: found['state']}, error=True))
         self.assertEqual((tree / 'work').read_text(), 'uncommitted elsewhere')
-        subprocess.run(['/usr/bin/git', '-C', str(outside), 'worktree', 'remove', '--force', str(tree)], check=True)
-        self.discard(s); self.assert_no_trace(s)
+        self.discard(s); self.assert_no_trace(s); self.assertFalse((outside / '.git/worktrees').exists())
+        self.assertEqual(subprocess.run(['/usr/bin/git', '-C', str(outside), 'log', '--oneline'], capture_output=True, text=True, check=True).stdout.count('\n'), 1)
 
     def test_what_a_stopped_task_ran_may_still_be_ending(self):
         s = self.ended('true'); states = {s['id']: self.look(s)['state']}

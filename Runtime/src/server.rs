@@ -1414,12 +1414,6 @@ impl Server {
             if let Some(target) = &params.target_ref {
                 protocol::nonempty(target, "target ref", 255)?;
             }
-            let files = self
-                .reconciliation_database
-                .as_ref()
-                .map_err(|error| anyhow::anyhow!("{error}"))?
-                .clone();
-            files.validate_connection(&self.db.0)?;
             let session = self.db.session(&params.id)?;
             if self.runners.contains_key(&params.id)
                 || !matches!(
@@ -1437,15 +1431,21 @@ impl Server {
             }
             let repository =
                 crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
+            let status = crate::workspace_cleanup_journal::status(&self.db.0, &session.id)?;
+            let asked = crate::workspace_cleanup_preview::Asked {
+                made: self.made(&session)?,
+                merged_into: crate::workspace_cleanup_preview::merged_into(
+                    &self.db.0,
+                    &session.id,
+                )?,
+                target: params.target_ref,
+                pending: status["message"].as_str().map(str::to_owned),
+                repository,
+                session,
+            };
             let data = self.dir.clone();
             return self.queue_inspection(request.id.clone(), move || {
-                crate::workspace_cleanup_preview::preview(
-                    session,
-                    repository,
-                    &data,
-                    files,
-                    params.target_ref,
-                )
+                crate::workspace_cleanup_preview::preview(asked, &data)
             });
         }
         if matches!(

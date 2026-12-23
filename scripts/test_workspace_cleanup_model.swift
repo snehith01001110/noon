@@ -115,7 +115,7 @@ struct WorkspaceCleanupModelFixture {
                       "merged workspaces are ready: \(String(describing: state(merged))), \(String(describing: state(empty)))")
             try check(model.item(unmerged)?.section == .kept && WorkspaceCleanupText.shortReason(state(unmerged)!) == "Has unmerged commits",
                       "an unmerged workspace is kept with its reason: \(String(describing: state(unmerged)))")
-            try check(model.item(dirty)?.section == .kept && WorkspaceCleanupText.shortReason(state(dirty)!) == "Has uncommitted changes",
+            try check(model.item(dirty)?.section == .kept && WorkspaceCleanupText.shortReason(state(dirty)!) == "Has uncommitted files",
                       "a dirty workspace is kept with its reason: \(String(describing: state(dirty)))")
             try check(model.item(running)?.section == .running, "a running task is kept")
             try check(model.summary.count == 2 && (model.item(merged)?.bytes ?? 0) >= 200_000,

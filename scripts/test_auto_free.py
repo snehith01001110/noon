@@ -211,7 +211,7 @@ class AutoFreeTests(unittest.TestCase):
     def kind(self, s):
         return self.client.call('session.workspace.cleanup.status', {'id': s['id']})['kind']
 
-    def assert_freed(self, s, seconds=30):
+    def assert_freed(self, s, seconds=30, state='exited'):
         """Its folder, registration, ISO entry, branch and files being deleted are gone;
         its record stays."""
         until = time.monotonic() + seconds
@@ -221,7 +221,7 @@ class AutoFreeTests(unittest.TestCase):
         self.assertFalse(Path(s['workspace']).exists()); self.assertFalse((self.directory / 'removing').exists())
         for where in (self.git('worktree', 'list', '--porcelain'), self.git('for-each-ref'), (self.repo / '.git/atlas-iso/state.json').read_text()):
             self.assertNotIn(s['id'], where)
-        self.assertEqual(self.state(s['id'])['state'], 'exited')
+        self.assertEqual(self.state(s['id'])['state'], state)
 
     def test_a_read_only_folder_stops_nothing(self):
         s = self.ended('true'); p = Path(s['workspace'])
@@ -356,7 +356,70 @@ class AutoFreeTests(unittest.TestCase):
         for args in (['init', '-q'], ['add', '.'], ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-qm', 'inner']):
             subprocess.run(['/usr/bin/git', '-C', str(p / 'tool'), *args], check=True)
         self.assertEqual(self.wgit(s, 'status', '--porcelain'), '')  # Git says nothing of it
-        self.restart(); self.reason(s, "couldn't read"); self.assertTrue((p / 'tool/.git').exists())
+        self.restart(); self.reason(s, 'the folder tool in it is a repository of its own'); self.assertTrue((p / 'tool/.git').exists())
+
+    def nested(self, s, folder='target/wip/base', *more):
+        """As tempo's agent did: a worktree of the same repository in an ignored folder."""
+        (self.repo / '.git/info/exclude').write_text('target/\nbuild/\n'); tree = Path(s['workspace']) / folder
+        self.wgit(s, 'worktree', 'add', '-q', *(more or ('--detach',)), str(tree)); return tree
+
+    def test_a_worktree_made_inside_goes_with_its_workspace(self):
+        s = self.ended('true'); tree = self.nested(s); other = self.nested(s, 'made', '-b', 'side'); self.merged(s)
+        self.assertEqual(self.git('worktree', 'list').count(str(s['workspace'])), 3); (tree / 'edited.txt').write_text('only here\n')
+        self.restart(); self.reason(s, '1 uncommitted file'); (tree / 'edited.txt').unlink(); (other / 'edited.txt').write_text('only here\n')
+        self.reason(s, '1 uncommitted file'); (other / 'edited.txt').unlink()
+        self.assert_freed(s); self.assertFalse((self.repo / '.git/worktrees').exists()); self.assertIn('refs/heads/side', self.git('for-each-ref'))
+
+    def test_a_commit_only_a_worktree_inside_has_is_work(self):
+        s = self.ended('true'); tree = self.nested(s); self.merged(s); inner = lambda *a: subprocess.run(['/usr/bin/git', '-C', str(tree), *a], check=True)
+        (tree / 'only.txt').write_text('only here\n'); inner('add', 'only.txt'); inner('commit', '-qm', 'detached')
+        self.restart(); self.reason(s, 'a worktree inside it has commits'); self.assertTrue(tree.exists())
+        # Its folder deleted by hand, the commit is still only in its record.
+        subprocess.run(['/bin/rm', '-r', str(tree)], check=True); self.reason(s, 'a worktree inside it has commits'); time.sleep(1); self.assertTrue(Path(s['workspace']).exists())
+        self.git('branch', 'rescued', (self.repo / '.git/worktrees/base/HEAD').read_text().strip()); self.assert_freed(s); self.assertFalse((self.repo / '.git/worktrees').exists())
+
+    def test_a_file_saved_in_a_worktree_inside_at_the_last_moment_is_kept(self):
+        s = self.ended('true'); tree = self.nested(s); self.merged(s)
+        self.restart(ATLAS_TEST_AUTO_FREE_HOLD_LAST=s['id']); held = self.held(); (tree / 'saved.txt').write_text('mine\n'); held.unlink()
+        self.reason(s, 'uncommitted file'); self.assertEqual((tree / 'saved.txt').read_text(), 'mine\n'); self.assertEqual(self.git('worktree', 'list').count(str(s['workspace'])), 2)
+
+    def test_a_squash_or_rebase_merge_counts(self):
+        squashed, rebased, moved, reverted = (self.ended('true') for _ in range(4))
+        for s in (squashed, rebased, moved, reverted):
+            for n in (1, 2):
+                (Path(s['workspace']) / f'{s["id"][:8]}.txt').write_text(f'{n}\n'); self.wgit(s, 'add', '.'); self.wgit(s, 'commit', '-qm', f'step {n}')
+        self.git('merge', '-q', '--squash', squashed['branch']); self.git('commit', '-qm', 'squashed')
+        self.git('cherry-pick', f'{rebased["base_commit"]}..{rebased["branch"]}')
+        # Merged, then changed on main: its lines aren't there as they were, so Noon can't tell.
+        self.git('merge', '-q', '--squash', moved['branch']); self.git('commit', '-qm', 'squashed'); (self.repo / f'{moved["id"][:8]}.txt').write_text('else\n'); self.git('commit', '-qam', 'else')
+        # Undone by the agent itself: merged nowhere.
+        self.wgit(reverted, 'rm', '-q', f'{reverted["id"][:8]}.txt'); self.wgit(reverted, 'commit', '-qm', 'undone')
+        self.restart(); self.assert_freed(squashed); self.assert_freed(rebased)
+        for s in (moved, reverted): self.reason(s, 'not merged into main'); self.assertTrue(Path(s['workspace']).exists())
+
+    def unfinished(self, change):
+        """As a runtime killed while Git wrote the workspace of a new task: no agent ran in it."""
+        for n in range(40): (self.repo / f'f{n}.txt').write_text(f'{n}\n')
+        self.git('add', '.'); self.git('commit', '-qm', 'files'); s = self.ended('true'); p = Path(s['workspace']); record = self.repo / '.git/worktrees' / s['id']
+        self.client.process.kill(); self.client.process.wait()
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db:
+            data = json.loads(db.execute('SELECT data FROM sessions WHERE id=?', (s['id'],)).fetchone()[0]) | {'state': 'failed', 'base_commit': None, 'error': 'killed'}
+            db.execute('UPDATE sessions SET data=? WHERE id=?', (json.dumps(data), s['id'])); db.execute('DELETE FROM output WHERE session_id=?', (s['id'],)); db.commit()
+        for n in range(20, 40): (p / f'f{n}.txt').unlink()
+        (record / 'index').rename(record / 'index.lock'); (record / 'locked').write_text('initializing'); change(p)
+        return s
+
+    def test_a_creation_that_failed_leaves_nothing(self):
+        s = self.unfinished(lambda p: None); self.restart(); self.assert_freed(s, state='failed')
+
+    def test_a_file_put_into_a_failed_creation_is_work(self):
+        s = self.unfinished(lambda p: (p / 'mine.txt').write_text('mine\n')); self.restart()
+        self.reason(s, '1 uncommitted file'); self.assertTrue((Path(s['workspace']) / 'mine.txt').exists())
+
+    def test_a_deep_ignored_folder_keeps_nothing(self):
+        s = self.merged(self.ended('true')); (self.repo / '.git/info/exclude').write_text('build/\n'); deep = Path(s['workspace']) / 'build'
+        for _ in range(8): deep = deep / '/'.join(['d'] * 20); deep.mkdir(parents=True)
+        self.restart(); self.assert_freed(s)
 
     def test_a_tasks_own_branch_is_not_where_it_is_merged(self):
         s = self.ended('true'); p = Path(s['workspace']); (p / 'work.txt').write_text('work\n')

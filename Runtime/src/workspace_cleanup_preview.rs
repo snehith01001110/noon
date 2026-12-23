@@ -1,51 +1,26 @@
-//! Advisory cleanup eligibility only. No locks, journal, index writes or removal.
-//!
-//! CL1: with full-trace cleanup (request version 2, and every advisory
-//! preview), Git-ignored files and folders, `.DS_Store` files, Claude Code's
-//! `.claude/settings.local.json` and empty folders no longer refuse cleanup.
-//! They are listed with their sizes and removed with the workspace.
-//! Uncommitted, staged and untracked (not ignored) files still refuse it.
+//! Workspace Cleanup's look at one workspace: how it stands (`workspace_loss`, the
+//! judgement that deletes it) in the words the app reads, with its size and the
+//! ignored files that go with it. Reads only. Also what that judgement knows of
+//! tools' litter, Git LFS and unfinished Git operations.
 use crate::{
     database::Session,
-    inspection::check_cancelled,
     integration,
-    repository_identity::{self, Repository},
+    repository_identity::Repository,
     review::GitReader,
-    workspace_lifecycle,
-    workspace_reconciliation::{equal, session, DatabaseFiles},
+    workspace_cleanup_files::{self as files, Usage},
+    workspace_loss::{self as loss, Kept, Made},
 };
-use anyhow::{bail, Context, Result};
-use iso_code::restricted::{OwnerIntent, OwnerRecord, OWNER_KEY};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use anyhow::{bail, Result};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     fs,
-    io::Read,
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt},
-    },
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-#[derive(Debug)]
-struct Refusal(&'static str, &'static str);
-impl std::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.1)
-    }
-}
-impl std::error::Error for Refusal {}
-fn refuse(reason: &'static str, message: &'static str) -> anyhow::Error {
-    Refusal(reason, message).into()
-}
-
-// File identity/stat inventory detects evidence changing during diagnostics.
-// Raw no-filter blob hashes below independently check index-cached contents.
-type Stat = (u64, u64, u64, u32, i64, i64, i64, i64);
-type Inventory = BTreeMap<PathBuf, Stat>;
 /// Listed disposable entries, at most; the rest are counted.
 const DISPOSABLE_LISTED: usize = 64;
 /// Files that tools write into every checkout, never work: Finder's folder
@@ -55,74 +30,6 @@ pub(crate) fn litter(path: &Path) -> bool {
         || path == Path::new(".claude/settings.local.json")
 }
 
-fn stat(m: &fs::Metadata) -> Stat {
-    (
-        m.dev(),
-        m.ino(),
-        m.len(),
-        m.mode(),
-        m.mtime(),
-        m.mtime_nsec(),
-        m.ctime(),
-        m.ctime_nsec(),
-    )
-}
-/// LF2: tracked files whose bytes differ from their index blob only because
-/// Git LFS put the content in place of its pointer. Each must hold exactly the
-/// content its pointer names (size and SHA-256, checked without running Git
-/// LFS), and the repository's own Git LFS storage must hold an identical copy
-/// (checked the same way), so removing the workspace loses nothing. The hashing stops 5 s
-/// before the preview's deadline and continues at the next check.
-fn lfs_content_kept(
-    workspace: &GitReader,
-    common: &Path,
-    checkout: &Path,
-    before: &Inventory,
-    files: &[(&PathBuf, &String)],
-    deadline: Instant,
-) -> Result<()> {
-    if files.is_empty() {
-        return Ok(());
-    }
-    let pointers =
-        workspace.lfs_pointer_blobs(files.iter().map(|(_, oid)| (*oid).clone()).collect())?;
-    let hashing = deadline
-        .checked_sub(Duration::from_secs(5))
-        .unwrap_or(deadline);
-    for (path, oid) in files {
-        let pointer = pointers.get(*oid).ok_or_else(|| {
-            refuse(
-                "workspace_dirty",
-                "Workspace bytes differ from the saved index or require content conversion; retained",
-            )
-        })?;
-        let mut file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(checkout.join(path))?;
-        let metadata = file.metadata()?;
-        let seen = before
-            .get(*path)
-            .context("Tracked file is absent; retained")?;
-        if !metadata.is_file() || (metadata.dev(), metadata.ino()) != (seen.0, seen.1) {
-            bail!("{} changed during the check; refresh", path.display());
-        }
-        let key = (checkout.to_owned(), path.as_os_str().as_bytes().to_vec());
-        if !lfs_holds(&mut file, key, pointer, hashing)? {
-            return Err(refuse(
-                "workspace_dirty",
-                "A Git LFS file differs from its committed content; retained",
-            ));
-        }
-        if !lfs_stored(common, pointer, hashing)? {
-            return Err(refuse(
-                "lfs_content_missing",
-                "A Git LFS file's content isn't in the repository's Git LFS storage; retained",
-            ));
-        }
-    }
-    Ok(())
-}
 /// Whether the repository's LFS storage holds the pointer's content, checked as
 /// strictly as the file: it is what remains.
 fn lfs_stored(common: &Path, pointer: &crate::lfs::Pointer, deadline: Instant) -> Result<bool> {
@@ -138,7 +45,7 @@ fn lfs_stored(common: &Path, pointer: &crate::lfs::Pointer, deadline: Instant) -
         .open(&stored)
     {
         Ok(mut copy) if copy.metadata()?.is_file() => {
-            lfs_holds(&mut copy, (stored, Vec::new()), pointer, deadline)
+            crate::lfs::matches(&mut copy, (stored, Vec::new()), pointer, deadline)
         }
         _ => Ok(false),
     }
@@ -180,7 +87,7 @@ pub(crate) fn lfs_unchanged(
             .open(checkout.join(<std::ffi::OsStr as OsStrExt>::from_bytes(&path)))?;
         let key = (named.to_owned(), path.clone());
         if file.metadata()?.is_file()
-            && lfs_holds(&mut file, key, pointer, deadline)?
+            && crate::lfs::matches(&mut file, key, pointer, deadline)?
             && lfs_stored(common, pointer, deadline)?
         {
             same.insert(path);
@@ -188,220 +95,18 @@ pub(crate) fn lfs_unchanged(
     }
     Ok(same)
 }
-/// Whether `file` holds the pointer's content; running out of time is a refusal
-/// to check again (the hashing continues where it stopped).
-fn lfs_holds(
-    file: &mut fs::File,
-    key: (PathBuf, Vec<u8>),
-    pointer: &crate::lfs::Pointer,
-    deadline: Instant,
-) -> Result<bool> {
-    match crate::lfs::matches(file, key, pointer, deadline) {
-        Err(_) if Instant::now() >= deadline => Err(refuse(
-            "lfs_checking",
-            "Git LFS files are still being checked; check again to continue",
-        )),
-        other => other,
-    }
-}
-fn link_mode(mode: u32) -> bool {
-    mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFLNK)
-}
-/// WL2: every tracked link still names exactly the path its blob holds. Only the
-/// links themselves are read; what they name is never opened.
-fn links_kept(
-    workspace: &GitReader,
-    checkout: &Path,
-    links: &[PathBuf],
-    tracked: &BTreeMap<PathBuf, String>,
-) -> Result<()> {
-    for batch in links.chunks(256) {
-        check_cancelled()?;
-        let oids: Vec<&str> = batch.iter().map(|p| tracked[p].as_str()).collect();
-        // A target is at most a few KiB; anything larger isn't a link's blob.
-        let output = workspace.cat_file_batch("--batch", &oids, batch.len() * 8 * 1024)?;
-        let mut rest = &output[..];
-        for path in batch {
-            let named = fs::read_link(checkout.join(path))?;
-            let named = named.as_os_str().as_bytes();
-            let mut expected = format!("{} blob {}\n", tracked[path], named.len()).into_bytes();
-            expected.extend_from_slice(named);
-            expected.push(b'\n');
-            rest = rest.strip_prefix(&expected[..]).ok_or_else(|| {
-                refuse(
-                    "workspace_dirty",
-                    "A tracked link names another path than the saved index; retained",
-                )
-            })?;
-        }
-        if !rest.is_empty() {
-            bail!("Unexpected Git object output; retained");
-        }
-    }
-    Ok(())
-}
 /// Why Noon's own worktrees are locked (`git worktree lock`'s reason).
 pub(crate) const RETAINED: &[u8] = b"Atlas workspace: retain until explicitly reviewed\n";
-fn retention_lock(git_dir: &Path) -> Result<()> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(git_dir.join("locked"))?;
-    let meta = file.metadata()?;
-    if !meta.is_file() || meta.nlink() != 1 || meta.len() > 128 {
-        return Err(refuse(
-            "retention_lock_uncertain",
-            "The original Noon retention lock is unavailable; retained",
-        ));
-    }
-    let mut bytes = Vec::new();
-    file.take(129).read_to_end(&mut bytes)?;
-    if bytes != RETAINED {
-        return Err(refuse(
-            "retention_lock_uncertain",
-            "Git lock reason differs from Noon retention; manual lock retained",
-        ));
-    }
-    Ok(())
-}
-mod sources;
-use sources::configuration_paths;
 
-fn administrative_evidence(
-    common: &Path,
-    workspace_git: &Path,
-    root_git: &Path,
-    root: &Path,
-    target: &str,
-    branch: &str,
-    configuration: &BTreeSet<PathBuf>,
-) -> Result<BTreeMap<PathBuf, Option<Stat>>> {
-    let mut paths = BTreeSet::from([
-        common.to_owned(),
-        common.join("packed-refs"),
-        common.join("packed-refs.lock"),
-        common.join("config"),
-        common.join("config.worktree"),
-        common.join("info/attributes"),
-        // A registered root may itself be a linked worktree. Its .git pointer
-        // and both administrative pointers must survive the final diagnostics.
-        root.join(".git"),
-    ]);
-    paths.extend(configuration.iter().cloned());
-    for dir in [workspace_git, root_git] {
-        paths.insert(dir.to_owned());
-        for name in [
-            "HEAD",
-            "gitdir",
-            "commondir",
-            "index",
-            "locked",
-            "HEAD.lock",
-            "index.lock",
-            "config",
-            "config.worktree",
-            "info/attributes",
-        ] {
-            paths.insert(dir.join(name));
-        }
+/// Work that neither `git status` nor a branch shows, in a worktree's record: a Git
+/// operation under way (it may hold an autostash), or submodules, whose repositories
+/// are kept there and go with it. In a sentence's end.
+pub(crate) fn unfinished(record: &Path) -> Option<&'static str> {
+    let there = |name: &str| fs::symlink_metadata(record.join(name)).is_ok();
+    if there("modules") {
+        return Some("submodules were set up in it");
     }
-    for name in [target.to_owned(), format!("refs/heads/{branch}")] {
-        let mut relative = PathBuf::new();
-        for component in Path::new(&name).components() {
-            if !matches!(component, std::path::Component::Normal(_)) {
-                bail!("Invalid exact ref evidence; retained");
-            }
-            relative.push(component);
-            paths.insert(common.join(&relative));
-        }
-        let mut lock = common.join(relative).into_os_string();
-        lock.push(".lock");
-        paths.insert(PathBuf::from(lock));
-    }
-    let mut evidence = BTreeMap::new();
-    for path in paths {
-        check_cancelled()?;
-        let value = match fs::symlink_metadata(&path) {
-            Ok(_) if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(".lock")) => return Err(refuse("git_operation", "A Git reference or administrative lock is present; retained")),
-            Ok(m) if m.is_dir() || m.is_file() && m.nlink() == 1 => Some(stat(&m)),
-            Ok(_) => bail!("Git administrative evidence is not an original regular file or directory; retained"),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.into()),
-        };
-        evidence.insert(path, value);
-    }
-    Ok(evidence)
-}
-const INVENTORY_LIMIT: usize = 200_000;
-const INVENTORY_NAMES: usize = 32 * 1024 * 1024;
-/// Every entry outside `disposable` folders; a disposable entry itself is
-/// recorded but neither descended into nor refused for its type.
-fn inventory(path: &Path, deadline: Instant, disposable: &BTreeSet<PathBuf>) -> Result<Inventory> {
-    let mut result = BTreeMap::new();
-    let mut pending = vec![path.to_owned()];
-    let mut name_bytes = 0;
-    while let Some(dir) = pending.pop() {
-        check_cancelled()?;
-        if Instant::now() >= deadline
-            || result.len() > INVENTORY_LIMIT
-            || name_bytes > INVENTORY_NAMES
-        {
-            bail!("Cleanup inventory exceeds its bounded inspection budget; retained");
-        }
-        for item in fs::read_dir(dir)? {
-            check_cancelled()?;
-            if Instant::now() >= deadline
-                || result.len() >= INVENTORY_LIMIT
-                || name_bytes > INVENTORY_NAMES
-            {
-                bail!("Cleanup inventory exceeds its bounded inspection budget; retained");
-            }
-            let p = item?.path();
-            let relative = p.strip_prefix(path)?.to_owned();
-            let m = fs::symlink_metadata(&p)?;
-            if disposable.contains(&relative) {
-                name_bytes += relative.as_os_str().len();
-                result.insert(relative, stat(&m));
-                continue;
-            }
-            // WL2: a link is recorded as itself and judged like a file: tracked
-            // and unchanged, or uncommitted work.
-            if !(m.is_file() || m.is_dir() || m.is_symlink()) || !m.is_dir() && m.nlink() != 1 {
-                return Err(refuse(
-                    "filesystem_uncertain",
-                    "Special or shared file evidence requires manual inspection; retained",
-                ));
-            }
-            name_bytes += relative.as_os_str().len();
-            result.insert(relative, stat(&m));
-            if m.is_dir() {
-                if p.join(".git").symlink_metadata().is_ok() {
-                    return Err(refuse(
-                        "nested_repository",
-                        "A nested repository is retained; cleanup is unavailable",
-                    ));
-                }
-                pending.push(p);
-            }
-        }
-    }
-    Ok(result)
-}
-
-/// `operations` of the task's own registration, which also keeps its submodules'
-/// repositories: they would go with it. The project's own `modules` say nothing
-/// about this workspace (Git keeps them after a submodule is removed).
-pub(crate) fn own_operations(registration: &Path) -> Result<()> {
-    if fs::symlink_metadata(registration.join("modules")).is_ok() {
-        return Err(refuse(
-            "index_uncertain",
-            "Submodules were set up in this workspace; retained",
-        ));
-    }
-    operations(registration)
-}
-fn operations(git_dir: &Path) -> Result<()> {
-    for name in [
+    [
         "MERGE_HEAD",
         "MERGE_AUTOSTASH",
         "CHERRY_PICK_HEAD",
@@ -412,43 +117,171 @@ fn operations(git_dir: &Path) -> Result<()> {
         "BISECT_LOG",
         "index.lock",
         "HEAD.lock",
-    ] {
-        match fs::symlink_metadata(git_dir.join(name)) {
-            Ok(_) => {
-                return Err(refuse(
-                    "git_operation",
-                    "Git operation or lock evidence is present; retained",
-                ))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
+    ]
+    .into_iter()
+    .any(there)
+    .then_some("a Git operation in it isn't finished")
+}
+
+/// What to look at, read on the control loop.
+pub struct Asked {
+    pub session: Session,
+    pub repository: Repository,
+    pub made: Made,
+    /// The branch to check against; without it the one the task was merged into, else
+    /// the project's checked-out branch, else main or master.
+    pub target: Option<String>,
+    pub merged_into: Option<String>,
+    /// Why nothing is to be looked at: it is being deleted already.
+    pub pending: Option<String>,
+}
+
+pub fn preview(asked: Asked, data: &Path) -> Result<Value> {
+    let session = &asked.session;
+    let mut report = json!({"version":1,"session_id":session.id,"workspace":session.workspace,
+        "branch":session.branch,"base_commit":session.base_commit,"target_ref":asked.target,
+        "target_source":if asked.target.is_some() {"requested"} else {"unresolved"},
+        "workspace_head":null,"target_commit":null,"kind":"unavailable","eligible":false,
+        "reason":"evidence_unavailable","message":"","workspace_bytes":null,
+        "disposable":[],"disposable_omitted":0,"disposable_bytes":0,
+        "mutation_performed":false,"cleanup_authorized":false,"observed_at":crate::protocol::now()});
+    match look(&asked, data, &mut report) {
+        Ok(None) => {
+            report["kind"] = json!("ready");
+            report["eligible"] = json!(true);
+            report["reason"] = json!("clean_integrated_owned");
+            report["message"] = json!("Its work is merged; nothing else is in it.");
+        }
+        Ok(Some(kept)) => {
+            report["kind"] = json!("refused");
+            report["reason"] = json!(kept.code);
+            report["message"] = json!(kept.why.chars().take(2048).collect::<String>());
+        }
+        Err(error) => {
+            report["message"] = json!(format!("{error:#}").chars().take(2048).collect::<String>());
         }
     }
-    Ok(())
+    // For the user to read; what can't be measured in a moment has no size.
+    report["workspace_bytes"] = json!(loss::size(session, Duration::from_secs(8)));
+    if report["kind"] == "ready" {
+        disposable(session, &mut report);
+    }
+    crate::graph::bounded(report, 32 * 1024)
 }
 
-fn bound_sqlite_reads(conn: &Connection, deadline: Instant) -> Result<()> {
-    // A busy timeout bounds lock waits, not SQLite's own virtual machine.
-    // Keep every query on this read-only worker connection within the same
-    // inspection deadline and cancellation scope, including corrupt schemas.
-    conn.progress_handler(
-        1000,
-        Some(move || Instant::now() >= deadline || check_cancelled().is_err()),
-    )?;
-    Ok(())
-}
-
-/// Advisory eligibility. Without `target`, the branch the task was merged
-/// into is used, else the project's checked-out branch, else main or master.
-pub fn preview(
-    expected: Session,
-    repository: Repository,
-    data: &Path,
-    files: DatabaseFiles,
-    target: Option<String>,
-) -> Result<Value> {
+/// How it stands; None when it may go.
+fn look(asked: &Asked, data: &Path, report: &mut Value) -> Result<Option<Kept>> {
+    let session = &asked.session;
+    let kept = |code, why: &str| {
+        Ok(Some(Kept {
+            code,
+            why: why.into(),
+        }))
+    };
+    if let Some(why) = &asked.pending {
+        return kept("cleanup_intent_present", why);
+    }
     let deadline = Instant::now() + Duration::from_secs(30);
-    preview_inner(expected, repository, data, files, target, deadline)
+    asked.repository.validate_directories()?;
+    let root = loss::project(&asked.repository, deadline)?;
+    let own = format!("refs/heads/{}", session.branch);
+    let (target, source) = match &asked.target {
+        Some(target) => (target.clone(), "requested"),
+        None => target(&root, asked.merged_into.as_deref(), &own)?,
+    };
+    report["target_ref"] = json!(target);
+    report["target_source"] = json!(source);
+    let exact = target != own
+        && target.starts_with("refs/heads/")
+        && integration::target_ref(&target)? == target
+        && !root.status_bytes(&["check-ref-format", &target], 4096)?.0;
+    // A symbolic branch would lend another ref's commits.
+    let direct = exact
+        && root
+            .status_bytes(&["symbolic-ref", "--quiet", &target], 4096)?
+            .0;
+    let Some(commit) = direct
+        .then(|| integration::commit(&root, &target))
+        .transpose()?
+        .flatten()
+    else {
+        return kept(
+            "target_invalid",
+            "that isn't a local branch its work could be merged into",
+        );
+    };
+    report["target_commit"] = json!(commit);
+    let repository = Some(&asked.repository);
+    let loss = loss::look(session, repository, data, asked.made, deadline)?;
+    report["workspace_head"] = json!(loss.head);
+    loss.unmerged(&root, &target)
+}
+
+/// The ignored files and folders that go with it, largest first, as far as they are
+/// measured in a moment.
+fn disposable(session: &Session, report: &mut Value) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let workspace = Path::new(&session.workspace);
+    let list = |args: &[&str]| -> Result<Vec<PathBuf>> {
+        let listed = GitReader::until(workspace, deadline)?.bytes(args)?;
+        Ok(listed
+            .split(|b| *b == 0)
+            .filter_map(|name| std::str::from_utf8(name).ok())
+            .map(|name| PathBuf::from(name.trim_end_matches('/')))
+            .filter(|name| !name.as_os_str().is_empty())
+            .collect())
+    };
+    let ignored = [
+        "ls-files",
+        "-z",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+    ];
+    let untracked = ["ls-files", "-z", "--others", "--exclude-standard"];
+    let mut found: BTreeSet<PathBuf> = list(&ignored).unwrap_or_default().into_iter().collect();
+    found.extend(
+        list(&untracked)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| litter(p)),
+    );
+    let mut listed: Vec<(PathBuf, Usage)> = Vec::new();
+    let mut omitted = 0;
+    let folders = found.clone();
+    for path in found {
+        // In a folder listed whole.
+        if path.ancestors().skip(1).any(|up| folders.contains(up)) {
+            continue;
+        }
+        let at = workspace.join(&path);
+        let usage = match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.is_dir() => files::measure(&at, deadline).ok(),
+            Ok(meta) => Some(Usage {
+                bytes: meta.len(),
+                entries: 0,
+            }),
+            Err(_) => None,
+        };
+        match usage {
+            Some(usage) => listed.push((path, usage)),
+            None => omitted += 1,
+        }
+    }
+    listed.sort_by(|a, b| b.1.bytes.cmp(&a.1.bytes).then_with(|| a.0.cmp(&b.0)));
+    omitted += listed.len().saturating_sub(DISPOSABLE_LISTED);
+    let bytes: u64 = listed.iter().map(|(_, usage)| usage.bytes).sum();
+    report["disposable_omitted"] = json!(omitted);
+    report["disposable_bytes"] = json!(bytes);
+    report["disposable"] = listed
+        .iter()
+        .take(DISPOSABLE_LISTED)
+        .map(|(path, usage)| {
+            json!({"path":path.to_string_lossy(),"bytes":usage.bytes,"entries":usage.entries,
+                "kind":if litter(path) {"litter"} else {"ignored"}})
+        })
+        .collect();
 }
 
 /// The branch a cleanup checks against when none was named: where Noon merged
@@ -485,10 +318,7 @@ pub(crate) fn target(
             return Ok((name.to_owned(), "default"));
         }
     }
-    Err(refuse(
-        "target_invalid",
-        "No local branch to check this workspace against; name one",
-    ))
+    bail!("the project has no branch to check its work against")
 }
 /// The branch Noon last merged this task into.
 pub(crate) fn merged_into(conn: &Connection, session_id: &str) -> Result<Option<String>> {
@@ -501,579 +331,3 @@ pub(crate) fn merged_into(conn: &Connection, session_id: &str) -> Result<Option<
         )
         .optional()?)
 }
-
-fn preview_inner(
-    expected: Session,
-    repository: Repository,
-    data: &Path,
-    files: DatabaseFiles,
-    requested_target: Option<String>,
-    deadline: Instant,
-) -> Result<Value> {
-    let mut report = json!({"version":1,"session_id":expected.id,"workspace":expected.workspace,
-        "branch":expected.branch,"base_commit":expected.base_commit,"target_ref":requested_target,
-        "target_source":if requested_target.is_some() {"requested"} else {"unresolved"},
-        "workspace_head":null,"target_commit":null,"kind":"unavailable","eligible":false,
-        "reason":"evidence_unavailable","message":"Workspace evidence is unavailable; retained",
-        "workspace_bytes":null,"disposable":[],"disposable_omitted":0,"disposable_bytes":0,
-        "mutation_performed":false,"cleanup_authorized":false,"observed_at":crate::protocol::now()});
-    let checked: Result<()> = (|| {
-        check_cancelled()?;
-        files.validate_files()?;
-        let conn = Connection::open_with_flags(
-            data.join("atlas.sqlite3"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        )?;
-        bound_sqlite_reads(&conn, deadline)?;
-        files.validate_connection(&conn)?;
-        DatabaseFiles::preserve_sidecars(&conn)?;
-        conn.busy_timeout(Duration::from_secs(2))?;
-        let (current, original_session) = session(&conn, &expected)?;
-        // Size for display only, whatever the outcome; never authority.
-        if let Ok(usage) = crate::workspace_cleanup_files::measure(
-            Path::new(&current.workspace),
-            Path::new(""),
-            deadline,
-            false,
-        ) {
-            report["workspace_bytes"] = json!(usage.bytes);
-        }
-        if current.base_commit != expected.base_commit
-            || current.state != expected.state
-            || current.archived != expected.archived
-        {
-            bail!("Session baseline or lifecycle changed during preview; retained");
-        }
-        if !equal(
-            &repository_identity::load_record(&conn, &current.project_id)?,
-            &repository,
-        )? {
-            bail!("Original project proof changed; retained");
-        }
-        let conflicts: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM integrations WHERE state IN ('requested','merging'))",
-            [],
-            |r| r.get(0),
-        )?;
-        if conflicts {
-            return Err(refuse(
-                "operation_busy",
-                "An integration operation is unfinished; retained",
-            ));
-        }
-        if crate::workspace_cleanup_journal::status(&conn, &current.id)?["kind"] != "not_requested"
-        {
-            return Err(refuse(
-                "cleanup_intent_present",
-                "This workspace is being deleted, or an earlier cleanup of it stopped partway; retained",
-            ));
-        }
-        repository.validate_until(deadline)?;
-        let binding = workspace_lifecycle::binding(&conn, &current.id)?.context(
-            "Original historical workspace proof is required; no current occupant was adopted",
-        )?;
-        if !binding.agrees(
-            Path::new(&current.workspace),
-            &format!("refs/heads/{}", current.branch),
-        ) {
-            bail!("Historical workspace proof contradicts the session; retained");
-        }
-        binding.validate_locked_until(&repository, deadline)?;
-        let intent = OwnerIntent::capture(
-            &current.id,
-            &current.project_id,
-            data,
-            repository.root(),
-            repository.common(),
-        )?;
-        let entry = iso_code::restricted::retained_entry(&intent)?
-            .context("Original retained ISO metadata is unavailable")?;
-        let owner: OwnerRecord = serde_json::from_value(
-            entry
-                .extra
-                .get(OWNER_KEY)
-                .context("Original Noon owner is required")?
-                .clone(),
-        )?;
-        owner.validate_metadata()?;
-        owner.intent.validate()?;
-        let mut comparable = intent.clone();
-        comparable.extra = owner.intent.extra.clone();
-        // RID1: the same directories by path and inode, whatever the device number.
-        if !owner.intent.same_owner(&comparable)
-            || entry.state != iso_code::types::WorktreeState::Locked
-            || entry.path != current.workspace
-            || entry.branch != current.branch
-            || owner.base_commit != entry.base_commit
-            || current.base_commit.as_deref() != Some(&owner.base_commit)
-        {
-            bail!("Original owner, data, branch, baseline or Locked lifecycle disagrees; retained");
-        }
-        let root = GitReader::original_objects_until(repository.root(), deadline)?;
-        let workspace = GitReader::original_objects_until(Path::new(&current.workspace), deadline)?;
-        let mut configuration = configuration_paths(&root)?;
-        configuration.extend(configuration_paths(&workspace)?);
-        let target = match requested_target {
-            Some(target) => target,
-            None => {
-                let (target, source) = target(
-                    &root,
-                    merged_into(&conn, &current.id)?.as_deref(),
-                    &format!("refs/heads/{}", current.branch),
-                )?;
-                report["target_ref"] = json!(target);
-                report["target_source"] = json!(source);
-                target
-            }
-        };
-        if target == format!("refs/heads/{}", current.branch) {
-            return Err(refuse(
-                "target_invalid",
-                "A task's work is never merged into its own branch; name the branch it was merged into",
-            ));
-        }
-        if !target.starts_with("refs/heads/") || integration::target_ref(&target)? != target {
-            return Err(refuse(
-                "target_invalid",
-                "Cleanup preview requires an exact local branch ref",
-            ));
-        }
-        root.bytes(&["check-ref-format", &target])?;
-        own_operations(binding.git_dir())?;
-        let root_git_dir = PathBuf::from(root.text(&["rev-parse", "--absolute-git-dir"])?);
-        let root_git_identity = fs::symlink_metadata(&root_git_dir)?;
-        if !root_git_identity.is_dir() {
-            bail!("Root Git directory identity is unavailable; retained");
-        }
-        operations(&root_git_dir)?;
-        operations(repository.common())?;
-        let administrative_before = administrative_evidence(
-            repository.common(),
-            binding.git_dir(),
-            &root_git_dir,
-            repository.root(),
-            &target,
-            &current.branch,
-            &configuration,
-        )?;
-        retention_lock(binding.git_dir())?;
-        // Snapshot the named leaves before resolving their commits. Symbolic
-        // branches can redirect into remote refs or unsnapshotted destinations;
-        // refuse them rather than borrowing that destination's authority.
-        for (reference, reason) in [
-            (target.clone(), "target_invalid"),
-            (format!("refs/heads/{}", current.branch), "branch_uncertain"),
-        ] {
-            let (direct, output, truncated) =
-                root.status_bytes(&["symbolic-ref", "--quiet", &reference], 4096)?;
-            if !direct || !output.is_empty() || truncated {
-                return Err(refuse(
-                    reason,
-                    "Cleanup requires direct local branch refs; symbolic branches are retained",
-                ));
-            }
-        }
-        let target_commit = integration::commit(&root, &target)?
-            .context("The exact local target branch is unavailable")?;
-        let head = workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])?;
-        crate::review::validate_oid(&head)?;
-        report["workspace_head"] = json!(head);
-        report["target_commit"] = json!(target_commit);
-        // LF2: Git LFS files are checked against their pointers below; any other
-        // filter needs manual inspection.
-        let filtered = workspace.filter_attributes()?;
-        if filtered.values().any(|value| value != b"lfs") {
-            return Err(refuse("content_filter", "Tracked content has a filter attribute; cleanup requires manual inspection without executing it"));
-        }
-        // Ignored entries (a whole ignored folder is one entry) and litter.
-        let mut disposable = BTreeSet::new();
-        let parse = |raw: Vec<u8>| -> Result<Vec<PathBuf>> {
-            raw.split(|b| *b == 0)
-                .filter(|x| !x.is_empty())
-                .map(|record| {
-                    let text = std::str::from_utf8(record)
-                        .context("Non-UTF8 ignored path needs manual inspection")?;
-                    let path = PathBuf::from(text.trim_end_matches('/'));
-                    if path.as_os_str().is_empty()
-                        || path
-                            .components()
-                            .any(|c| !matches!(c, std::path::Component::Normal(_)))
-                        || path == Path::new(".git")
-                    {
-                        bail!("Invalid ignored path evidence; retained");
-                    }
-                    Ok(path)
-                })
-                .collect()
-        };
-        disposable.extend(parse(workspace.bytes(&[
-            "ls-files",
-            "-z",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--directory",
-        ])?)?);
-        disposable.extend(
-            parse(workspace.bytes(&["ls-files", "-z", "--others", "--exclude-standard"])?)?
-                .into_iter()
-                .filter(|path| litter(path)),
-        );
-        // Git may list an ignored folder and a file inside it; the folder
-        // is removed as a whole, so only the outermost entry is kept.
-        let outer = disposable.clone();
-        disposable.retain(|path| !path.ancestors().skip(1).any(|a| outer.contains(a)));
-        let before = inventory(Path::new(&current.workspace), deadline, &disposable)?;
-        // Do not run status/diff on workspace contents: a new filter can be
-        // configured after GitReader snapshots its overrides. Compare the exact
-        // index to HEAD and raw no-filter bytes instead, with all filesystem
-        // entries accounted for (including ignored and empty directories).
-        let tree = workspace.bytes(&["ls-tree", "-r", "-z", "--full-tree", &head])?;
-        let mut head_files = BTreeMap::new();
-        for record in tree.split(|b| *b == 0).filter(|x| !x.is_empty()) {
-            let (fields, path) = std::str::from_utf8(record)?
-                .split_once('\t')
-                .context("Invalid HEAD tree evidence")?;
-            let parts: Vec<_> = fields.split(' ').collect();
-            if parts.len() != 3
-                || !matches!(parts[0], "100644" | "100755" | "120000")
-                || parts[1] != "blob"
-            {
-                return Err(refuse(
-                    "index_uncertain",
-                    "Submodule or nonstandard HEAD tree is retained",
-                ));
-            }
-            crate::review::validate_oid(parts[2])?;
-            if head_files
-                .insert(
-                    PathBuf::from(path),
-                    (parts[0].to_owned(), parts[2].to_owned()),
-                )
-                .is_some()
-            {
-                bail!("Ambiguous HEAD tree evidence; retained");
-            }
-        }
-        let flags = workspace.bytes(&["ls-files", "-v", "-z"])?;
-        if flags
-            .split(|b| *b == 0)
-            .filter(|x| !x.is_empty())
-            .any(|x| !x.starts_with(b"H "))
-        {
-            return Err(refuse(
-                "index_uncertain",
-                "Skipped, assumed or nonstandard index evidence requires manual inspection",
-            ));
-        }
-        let raw = workspace.bytes(&["ls-files", "--stage", "-z"])?;
-        let mut tracked = BTreeMap::new();
-        let mut links = Vec::new();
-        for record in raw.split(|b| *b == 0).filter(|x| !x.is_empty()) {
-            let record = std::str::from_utf8(record)
-                .context("Non-UTF8 tracked path needs manual inspection")?;
-            let (fields, path) = record
-                .split_once('\t')
-                .context("Invalid tracked path evidence")?;
-            let parts: Vec<_> = fields.split(' ').collect();
-            if parts.len() != 3
-                || !matches!(parts[0], "100644" | "100755" | "120000")
-                || parts[2] != "0"
-            {
-                return Err(refuse(
-                    "index_uncertain",
-                    "Submodule, conflicted or nonstandard index evidence is retained",
-                ));
-            }
-            crate::review::validate_oid(parts[1])?;
-            let p = PathBuf::from(path);
-            if head_files.get(&p) != Some(&(parts[0].to_owned(), parts[1].to_owned())) {
-                return Err(refuse(
-                    "workspace_dirty",
-                    "Staged work differs from the exact HEAD tree; retained",
-                ));
-            }
-            let observed = before.get(&p).context("Tracked file is absent; retained")?;
-            // WL2: a tracked link must still be a link, and a tracked file a file.
-            let link = parts[0] == "120000";
-            if link != link_mode(observed.3) {
-                return Err(refuse(
-                    "workspace_dirty",
-                    "A tracked file became a link, or a link a file; retained",
-                ));
-            }
-            // Git records the owner's execute bit as the canonical executable
-            // mode. Group/other execute bits cannot substitute for that bit.
-            // A link's own permissions mean nothing.
-            let owner_executable = observed.3 & 0o100 != 0;
-            if !link
-                && (owner_executable != (parts[0] == "100755")
-                    || (!owner_executable && observed.3 & 0o011 != 0))
-            {
-                return Err(refuse(
-                    "content_uncertain",
-                    "Workspace executable mode differs from the saved index; retained",
-                ));
-            }
-            if p.is_absolute()
-                || p.components()
-                    .any(|c| !matches!(c, std::path::Component::Normal(_)))
-                || tracked.insert(p, parts[1].to_owned()).is_some()
-            {
-                bail!("Invalid or ambiguous tracked path; retained");
-            }
-            if link {
-                links.push(PathBuf::from(path));
-            }
-        }
-        if tracked.len() != head_files.len() {
-            return Err(refuse(
-                "workspace_dirty",
-                "Staged deletions differ from the exact HEAD tree; retained",
-            ));
-        }
-        // Disposable entries never hold tracked work.
-        for path in &disposable {
-            if tracked.keys().any(|t| t.starts_with(path)) {
-                return Err(refuse(
-                    "index_uncertain",
-                    "An ignored folder holds a tracked file; retained",
-                ));
-            }
-        }
-        // Git status omits empty directories. Refuse any inventory entry outside
-        // the exact tracked tree, except the original linked-worktree .git file.
-        // Full-trace cleanup also admits disposable entries and folders.
-        for (path, (_, _, _, mode, _, _, _, _)) in &before {
-            if path == Path::new(".git")
-                && mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFREG)
-            {
-                continue;
-            }
-            if disposable.contains(path)
-                || mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR)
-            {
-                continue;
-            }
-            if mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR) {
-                if tracked.keys().any(|p| p.starts_with(path)) {
-                    continue;
-                }
-            } else if tracked.contains_key(path) {
-                continue;
-            }
-            return Err(refuse(if mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR) { "untracked_content" } else { "workspace_dirty" }, "An untracked file or directory is retained, including ignored and empty directories"));
-        }
-        if tracked.keys().any(|p| !before.contains_key(p)) {
-            return Err(refuse(
-                "content_uncertain",
-                "A tracked file is missing from the original checkout; retained",
-            ));
-        }
-        let mut listed = Vec::new();
-        let mut disposable_bytes = 0u64;
-        for path in &disposable {
-            let (_, _, len, mode, _, _, _, _) = before
-                .get(path)
-                .with_context(|| format!("{} changed during the check; refresh", path.display()))?;
-            let usage = if mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR) {
-                crate::workspace_cleanup_files::measure(
-                    &Path::new(&current.workspace).join(path),
-                    path,
-                    deadline,
-                    true,
-                )
-                .map_err(|error| match error
-                    .downcast_ref::<crate::workspace_cleanup_files::Uncleanable>(
-                ) {
-                    Some(reason) => anyhow::Error::new(Refusal(
-                        "disposable_uncertain",
-                        Box::leak(reason.0.clone().into_boxed_str()),
-                    )),
-                    None => error,
-                })?
-            } else {
-                crate::workspace_cleanup_files::Usage {
-                    bytes: *len,
-                    entries: 0,
-                }
-            };
-            disposable_bytes = disposable_bytes.saturating_add(usage.bytes);
-            listed.push((path.clone(), usage, litter(path)));
-        }
-        listed.sort_by(|a, b| b.1.bytes.cmp(&a.1.bytes).then_with(|| a.0.cmp(&b.0)));
-        report["disposable_omitted"] = json!(listed.len().saturating_sub(DISPOSABLE_LISTED));
-        report["disposable"] = Value::Array(
-            listed
-                .iter()
-                .take(DISPOSABLE_LISTED)
-                .map(|(path, usage, litter)| {
-                    json!({"path":path.to_string_lossy(),"bytes":usage.bytes,
-                        "entries":usage.entries,"kind":if *litter {"litter"} else {"ignored"}})
-                })
-                .collect(),
-        );
-        report["disposable_bytes"] = json!(disposable_bytes);
-        links_kept(&workspace, Path::new(&current.workspace), &links, &tracked)?;
-        // `hash-object` follows links, so those were compared above.
-        let links: BTreeSet<_> = links.into_iter().collect();
-        let paths: Vec<_> = tracked.keys().filter(|p| !links.contains(*p)).collect();
-        let mut lfs = Vec::new();
-        for batch in paths.chunks(64) {
-            let mut args = vec!["hash-object".to_owned(), "--no-filters".into(), "--".into()];
-            args.extend(batch.iter().map(|p| format!("./{}", p.to_str().unwrap())));
-            let args: Vec<_> = args.iter().map(String::as_str).collect();
-            let hashes = workspace.text(&args)?;
-            let values: Vec<_> = hashes.lines().collect();
-            if values.len() != batch.len() {
-                return Err(refuse("workspace_dirty", "Workspace bytes differ from the saved index or require content conversion; retained"));
-            }
-            for (path, hash) in batch.iter().zip(values) {
-                if tracked[*path] == hash {
-                    continue;
-                }
-                // Git LFS replaced its pointer with the content: checked below.
-                if !filtered.contains_key(path.as_os_str().as_bytes()) {
-                    return Err(refuse("workspace_dirty", "Workspace bytes differ from the saved index or require content conversion; retained"));
-                }
-                lfs.push((*path, &tracked[*path]));
-            }
-        }
-        lfs_content_kept(
-            &workspace,
-            repository.common(),
-            Path::new(&current.workspace),
-            &before,
-            &lfs,
-            deadline,
-        )?;
-        let (unmerged, _, truncated) = root.status_bytes(
-            &["merge-base", "--is-ancestor", &head, &target_commit],
-            4096,
-        )?;
-        if truncated {
-            bail!("Unexpected ancestry result; retained");
-        }
-        if unmerged {
-            return Err(refuse(
-                "unmerged_commits",
-                "The exact workspace HEAD is not integrated into the named target commit; retained",
-            ));
-        }
-        let (invalid_base, _, truncated) = workspace.status_bytes(
-            &["merge-base", "--is-ancestor", &owner.base_commit, &head],
-            4096,
-        )?;
-        if invalid_base || truncated {
-            return Err(refuse(
-                "baseline_conflict",
-                "Workspace HEAD no longer retains its original creation ancestry; retained",
-            ));
-        }
-        if workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != head
-            || integration::commit(&root, &target)?.as_deref() != Some(&target_commit)
-            || workspace.bytes(&["ls-files", "--stage", "-z"])? != raw
-            || workspace.bytes(&["ls-files", "-v", "-z"])? != flags
-        {
-            bail!("Workspace files, HEAD or target changed during preview; refresh");
-        }
-        binding.validate_locked_until(&repository, deadline)?;
-        if Path::new(&root.text(&["rev-parse", "--absolute-git-dir"])?) != root_git_dir {
-            bail!("Root Git directory changed during preview; retained");
-        }
-        if GitReader::original_objects_until(Path::new(&current.workspace), deadline)?
-            .filter_attributes()?
-            != filtered
-        {
-            return Err(refuse(
-                "content_filter",
-                "Tracked content has a filter attribute during preview; retained",
-            ));
-        }
-        let mut final_configuration = configuration_paths(&root)?;
-        final_configuration.extend(configuration_paths(&workspace)?);
-        if final_configuration != configuration {
-            bail!("Git configuration or attribute source paths changed; refresh");
-        }
-        owner.intent.validate()?;
-        if !equal(
-            &iso_code::restricted::retained_entry(&intent)?,
-            &Some(entry),
-        )? || !equal(&session(&conn, &expected)?.1, &original_session)?
-            || !equal(
-                &repository_identity::load_record(&conn, &current.project_id)?,
-                &repository,
-            )?
-            || !equal(
-                &workspace_lifecycle::binding(&conn, &current.id)?,
-                &Some(binding.clone()),
-            )?
-        {
-            bail!("Original durable evidence changed during preview; refresh");
-        }
-        files.validate_connection(&conn)?;
-        if conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM integrations WHERE state IN ('requested','merging'))",
-            [],
-            |r| r.get::<_, bool>(0),
-        )? || crate::workspace_cleanup_journal::status(&conn, &current.id)?["kind"]
-            != "not_requested"
-        {
-            bail!("An integration or cleanup operation began during preview; retained");
-        }
-        own_operations(binding.git_dir())?;
-        operations(&root_git_dir)?;
-        operations(repository.common())?;
-        if inventory(Path::new(&current.workspace), deadline, &disposable)? != before
-            || administrative_evidence(
-                repository.common(),
-                binding.git_dir(),
-                &root_git_dir,
-                repository.root(),
-                &target,
-                &current.branch,
-                &configuration,
-            )? != administrative_before
-        {
-            bail!("Workspace files or original Git reference/index evidence changed during final diagnostics; refresh");
-        }
-        repository.validate_directories()?;
-        binding.validate_directories()?;
-        let final_root_git_identity = fs::symlink_metadata(&root_git_dir)?;
-        if !final_root_git_identity.is_dir()
-            || (final_root_git_identity.dev(), final_root_git_identity.ino())
-                != (root_git_identity.dev(), root_git_identity.ino())
-        {
-            bail!("Root Git directory identity changed during preview; retained");
-        }
-        // These cheap operation checks follow all potentially slow Git/SQL
-        // diagnostics. A new operation during any diagnostic stays ineligible.
-        own_operations(binding.git_dir())?;
-        operations(&root_git_dir)?;
-        operations(repository.common())?;
-        check_cancelled()?;
-        if Instant::now() >= deadline {
-            bail!("Cleanup preview exceeded its inspection deadline; retained");
-        }
-        report["kind"] = json!("ready");
-        report["eligible"] = json!(true);
-        report["reason"] = json!("clean_integrated_owned");
-        report["message"] = json!(if disposable.is_empty() {
-            "The original stopped workspace is clean and its exact HEAD is integrated into the named local target commit. This advisory preview does not authorize removal."
-        } else {
-            "The original stopped workspace is clean and its exact HEAD is integrated into the named local target commit. Its ignored and settings files are listed and are removed with it. This advisory preview does not authorize removal."
-        });
-        Ok(())
-    })();
-    if let Err(error) = checked {
-        if let Some(Refusal(reason, _)) = error.downcast_ref::<Refusal>() {
-            report["kind"] = json!("refused");
-            report["reason"] = json!(reason);
-        }
-        report["message"] = json!(format!("{error:#}").chars().take(2048).collect::<String>());
-    }
-    crate::graph::bounded(report, 32 * 1024)
-}
-
-#[cfg(test)]
-mod tests;

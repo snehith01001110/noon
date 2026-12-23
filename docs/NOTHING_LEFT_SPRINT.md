@@ -24,6 +24,11 @@ NL1–NL9.
   what 0.6.0 left half deleted is finished by itself. The review found five ways it could
   delete or keep the wrong thing; each has a test that fails without its repair. The old
   deleter, its proof and its journal are already out, which was most of NL13.
+- NL3: Noon's own programs never keep a workspace, one in use is tried again after five
+  minutes, and Remove waits for what the task ran to end.
+- NL4: one judgement of what a workspace holds (PROTOCOL.md, "What a workspace holds"),
+  without budgets. It covers worktrees of any repository made inside a workspace, not
+  only the project's own as planned: refusing the others would have kept them for ever.
 
 ## What was wrong (`304e7a57`)
 

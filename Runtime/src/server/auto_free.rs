@@ -1,12 +1,13 @@
 //! PL13: the scheduler for freeing merged workspaces (`crate::auto_free` has the
 //! rules). One finished workspace looked at a minute, never in the runtime's first
 //! minute, never while anything starts, merges, cleans, writes or operates on a
-//! repository. The look only reads (`workspace_discard::standing`). With the user's
+//! repository. The look only reads (`workspace_loss::standing`). With the user's
 //! setting on and every rule met, the workspace goes as a removed task's does
 //! (`free_by_itself`), judged again under the project's lock.
 
 use super::*;
 use crate::auto_free::{self, Freed, Seen, When};
+use crate::workspace_loss::Made;
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -60,8 +61,8 @@ struct Mark {
     /// A task without commits of its own still counts: Noon merged it, or the
     /// user removed it.
     without_commits: bool,
-    /// NL2: an earlier version deleted part of it, and this finishes that.
-    half: bool,
+    /// What its missing files say. A half-deleted one is finished off (NL2).
+    made: Made,
 }
 
 /// What a look found, from its worker.
@@ -335,12 +336,13 @@ impl Server {
             let status = crate::workspace_cleanup_journal::status(&self.db.0, &s.id);
             let status = status.as_ref().ok().and_then(|c| c["kind"].as_str());
             let half = status == Some("needs_attention");
-            if s.base_commit.is_none()
-                || !half && !Path::new(&s.workspace).is_dir()
-                || !half && status != Some("not_requested")
-            {
+            // NL4: a creation that failed may have left its branch without a folder.
+            let made = self.made(&s)?;
+            let there = s.base_commit.is_some() && Path::new(&s.workspace).is_dir();
+            if made == Made::Whole && !there || !half && status != Some("not_requested") {
                 continue;
             }
+            let unfinished = made == Made::Unfinished;
             // The latest Noon merge, and the look that first found it merged since it
             // last wasn't (a resumed task with new commits starts again); the later
             // counts. OG1: a merge seen outside Noon counts for the days, but only
@@ -357,7 +359,9 @@ impl Server {
                 .and_then(|m| m.split_once(' '))
                 .and_then(|(at, head)| Some((at.parse::<i64>().ok()?, head.to_owned())))
                 .map_or((None, None), |(at, head)| (Some(at), Some(head)));
-            let merged_since = merged_at.max(seen_since);
+            let merged_since = merged_at
+                .max(seen_since)
+                .max(s.ended_at.filter(|_| unfinished));
             // A copy ends, and can be resumed, with its task.
             let task = s
                 .copy_of
@@ -383,8 +387,8 @@ impl Server {
                 let mark = Mark {
                     seen_since,
                     seen_head,
-                    without_commits: noon_merged || s.archived || half,
-                    half,
+                    without_commits: noon_merged || s.archived || half || unfinished,
+                    made,
                 };
                 candidates.push((s, Some(mark), free));
             }
@@ -552,18 +556,18 @@ fn look(
         ..Default::default()
     };
     let deadline = Instant::now() + Duration::from_secs(120);
-    if mark.half {
-        crate::workspace_discard::restore_ignore_files(&session, &repository, data);
+    if mark.made == Made::HalfDeleted {
+        crate::workspace_loss::restore_ignore_files(&session, &repository, data);
     }
-    let standing = crate::workspace_discard::standing(
+    let standing = crate::workspace_loss::standing(
         &session,
         &repository,
         data,
         merged_into.as_deref(),
-        mark.half,
+        mark.made,
         deadline,
     );
-    seen.bytes = crate::workspace_discard::size(&session);
+    seen.bytes = crate::workspace_loss::size(&session, Duration::from_secs(120));
     let standing = match standing {
         Ok(standing) => standing,
         Err(error) => {
@@ -577,8 +581,11 @@ fn look(
         }
     };
     // What the user removed goes once it holds nothing, wherever its commits are.
-    let removed = session.archived && standing.loss.nothing() && !standing.loss.locked;
-    seen.kept = standing.kept.filter(|_| !removed);
+    // So does what a failed creation left.
+    let removed = (session.archived || mark.made == Made::Unfinished)
+        && standing.loss.nothing()
+        && !standing.loss.locked;
+    seen.kept = standing.kept.map(|kept| kept.why).filter(|_| !removed);
     if seen.kept.is_none() {
         seen.eligible = true;
         let head = standing.loss.head.clone();

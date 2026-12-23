@@ -282,57 +282,6 @@ impl GitReader {
         let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
         self.paths_use_disabled_filter(paths, None)
     }
-    /// Every tracked path with a `filter` attribute, and its value. Cleanup
-    /// retains every filter but Git LFS's. `--all` distinguishes absent
-    /// attributes from literal "unspecified"; "unset" remains ambiguous with a
-    /// negative attribute and is conservatively retained as well.
-    pub fn filter_attributes(&self) -> Result<BTreeMap<Vec<u8>, Vec<u8>>> {
-        let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
-        if paths.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let names = paths
-            .strip_suffix(&[0])
-            .context("Incomplete tracked attribute paths")?
-            .split(|b| *b == 0)
-            .collect::<BTreeSet<_>>();
-        let (output, truncated) = self.command_with_config(
-            &["check-attr", "-z", "--stdin", "--all"],
-            LIST_LIMIT,
-            false,
-            self.preserve_config,
-            Some(paths.clone()),
-        )?;
-        if truncated {
-            bail!("Git attributes exceed the inspection limit");
-        }
-        let mut filtered = BTreeMap::new();
-        if output.is_empty() {
-            return Ok(filtered);
-        }
-        let fields = output
-            .strip_suffix(&[0])
-            .context("Incomplete Git attribute response")?
-            .split(|b| *b == 0)
-            .collect::<Vec<_>>();
-        if fields.len() % 3 != 0 {
-            bail!("Incomplete Git attribute records");
-        }
-        let mut seen = BTreeSet::new();
-        for record in fields.chunks_exact(3) {
-            crate::inspection::check_cancelled()?;
-            if !names.contains(record[0])
-                || record[1].is_empty()
-                || !seen.insert((record[0], record[1]))
-            {
-                bail!("Mismatched Git attribute response");
-            }
-            if record[1] == b"filter" {
-                filtered.insert(record[0].to_vec(), record[2].to_vec());
-            }
-        }
-        Ok(filtered)
-    }
     /// NUL-terminated raw paths; attributes come from `source` when given.
     pub fn paths_use_disabled_filter(&self, paths: Vec<u8>, source: Option<&str>) -> Result<bool> {
         if self.disabled_filters.is_empty() || paths.is_empty() {
@@ -434,7 +383,7 @@ impl GitReader {
     /// OS2: a private temporary index holding commit `source`'s tree, for Git
     /// without `check-attr --source`. Only the temporary file is written; the
     /// folder goes when the result is dropped.
-    fn tree_index(&self, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
+    pub(crate) fn tree_index(&self, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
         if source.is_empty() || !source.bytes().all(|b| b.is_ascii_hexdigit()) {
             bail!("Git attributes can only be read from a commit ID");
         }
