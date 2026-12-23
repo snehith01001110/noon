@@ -47,8 +47,8 @@ below pass. No readiness percentage or date.
 - **Your own theme (TH1;** `883009d1`…): Settings → Appearance → Add Theme… takes a Zed
   theme file; the whole window and open terminals change at once, agents keep running
   (BRAND.md, "A user's theme"). The review found four majors (the phone's terminal size,
-  the keyboard, the composer's project, a sheet opened meanwhile), all repaired. Landed
-  after 0.7.0's notes were written: they don't name it yet. Not yet seen.
+  the keyboard, the composer's project, a sheet opened meanwhile), all repaired. Not yet
+  seen.
 - **Codex 0.180.0 can start chats again** (`fb575d98`, `02435608`, `b7378fc8`).
   Noon probes foreground flag acceptance directly and accepts the longer feature list.
   Rust Codex tests (27), disposable Codex activity suite (19 passed, historical
@@ -176,8 +176,8 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   1. Then set build 13, add what landed since to the notes (RELEASE_USER_GUIDE.md,
-      "0.7.0") and run `pipeline.py start --rc 28 --version 0.7.0 --build 13`.
+   1. Build 13 and its notes are on `main`; RC28 starts from there (December 23):
+      `pipeline.py status --rc 28`, and `resume` after a failure.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
       Mac app's three long tests. The user declared Device ID in App Store Connect.
    3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
