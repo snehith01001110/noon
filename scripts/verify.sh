@@ -238,6 +238,8 @@ if runs app; then
   step bash scripts/test_agent_notifications.sh
   mac_step bash scripts/test_file_viewer.sh
   step bash scripts/test_search_reveal.sh
+  # TH1: another theme leaves an open file's unsaved text, selection and undo alone.
+  step bash scripts/test_theme_change.sh
   step bash scripts/test_workbench.sh
   # SP3: a divider drag re-runs neither the window nor the panes; the map holds until rest.
   step bash scripts/test_panes.sh
