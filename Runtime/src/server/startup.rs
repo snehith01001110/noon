@@ -55,6 +55,7 @@ impl Timer {
 /// (`database_check`), and what the check took.
 pub(super) fn open(dir: &Path) -> Result<(Database, Value)> {
     let unclean = !crate::database_check::take_clean_mark(dir);
+    crate::workspace_discard::put_back_all(dir);
     let opened = Database::open_with(&dir.join("atlas.sqlite3"), unclean)?;
     if let Err(error) = crate::workspace_cleanup_journal::settle(&opened.0) {
         diag!("records of earlier cleanups weren't read: {error:#}");

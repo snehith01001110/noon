@@ -25,7 +25,7 @@ const LFS_SECONDS: Duration = Duration::from_secs(2);
 
 pub struct GitReader {
     pub root: PathBuf,
-    overrides: Vec<OsString>,
+    pub overrides: Vec<OsString>,
     disabled_filters: BTreeSet<String>,
     preserve_config: bool,
     original_objects: bool,

@@ -285,6 +285,52 @@ class AutoFreeTests(unittest.TestCase):
         said = self.client.call('session.workspace.cleanup.status', {'id': s['id']})
         self.assertEqual(said['kind'], 'removed'); self.assertIn('nowhere else', said['message']); self.assertIn(s['branch'], self.git('for-each-ref'))
 
+    def reason(self, s, contains, seconds=20):
+        until = time.monotonic() + seconds; said = None
+        while time.monotonic() < until:
+            said = {k['session_id']: k['reason'] for k in self.status()['kept']}.get(s['id'])
+            if said and contains in said: return
+            time.sleep(.05)
+        self.fail(f'{contains!r} was never the reason: {said!r}, {self.status()}')
+
+    def test_a_file_saved_or_committed_right_before_the_folder_goes_is_kept(self):
+        # After everything was judged, before the rename: the last moment there is.
+        for commit in (False, True):
+            s = self.merged(self.ended('true')); p = Path(s['workspace'])
+            self.restart(ATLAS_TEST_AUTO_FREE_HOLD_LAST=s['id']); held = self.held()
+            (p / 'saved.txt').write_text('mine\n')
+            if commit: self.wgit(s, 'add', 'saved.txt'); self.wgit(s, 'commit', '-qm', 'late')
+            held.unlink(); self.reason(s, 'not merged' if commit else 'uncommitted file')
+            self.assertEqual((p / 'saved.txt').read_text(), 'mine\n'); self.assertFalse((self.directory / 'removing').exists())
+            self.assertIn(str(p), self.git('worktree', 'list', '--porcelain')); self.assertEqual(self.wgit(s, 'rev-parse', '--show-toplevel'), str(p.resolve()))
+
+    def test_a_folder_a_killed_runtime_was_still_judging_comes_back(self):
+        self.client.call('workspace.auto_free.set', {'days': 0})
+        s = self.merged(self.ended('true')); p = Path(s['workspace']); (p / 'saved.txt').write_text('mine\n')
+        self.client.process.kill(); self.client.process.wait()
+        (self.directory / 'removing').mkdir(); p.rename(self.directory / 'removing' / ('checking-' + s['id']))
+        self.restart(); self.assertEqual((p / 'saved.txt').read_text(), 'mine\n'); self.assertFalse((self.directory / 'removing').exists())
+
+    def test_a_repository_made_in_a_tracked_folder_is_work(self):
+        s = self.ended('true'); p = Path(s['workspace']); (p / 'tool/src').mkdir(parents=True); (p / 'tool/src/a.txt').write_text('a\n')
+        self.wgit(s, 'add', 'tool'); self.merged(s)
+        for args in (['init', '-q'], ['add', '.'], ['-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-qm', 'inner']):
+            subprocess.run(['/usr/bin/git', '-C', str(p / 'tool'), *args], check=True)
+        self.assertEqual(self.wgit(s, 'status', '--porcelain'), '')  # Git says nothing of it
+        self.restart(); self.reason(s, "couldn't read"); self.assertTrue((p / 'tool/.git').exists())
+
+    def test_a_tasks_own_branch_is_not_where_it_is_merged(self):
+        s = self.ended('true'); p = Path(s['workspace']); (p / 'work.txt').write_text('work\n')
+        self.wgit(s, 'add', 'work.txt'); self.wgit(s, 'commit', '-qm', 'unmerged')
+        self.git('checkout', '-q', '--ignore-other-worktrees', s['branch'])
+        self.restart(); self.reason(s, 'not merged into main'); self.assertTrue(p.exists())
+
+    def test_a_worktree_the_user_locked_is_kept(self):
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
+        self.git('worktree', 'unlock', str(p)); self.git('worktree', 'lock', '--reason', 'keep, mine', str(p))
+        self.restart(); self.reason(s, 'you locked it'); self.assertTrue(p.exists())
+        self.git('worktree', 'unlock', str(p)); self.assert_freed(s)
+
     def test_new_commits_after_a_merge_start_the_days_again(self):
         s = self.merged(self.ended('true')); p = Path(s['workspace'])
         self.client.call('workspace.auto_free.set', {'days': 3})

@@ -20,6 +20,10 @@ NL1–NL9.
   69 GB of them in the workspaces folder. Two more projects than the review had seen
   carry Noon's files with no workspace left, and each freed or deleted task leaves an
   `auto_free_merged:` setting (NL5).
+- NL1 and NL2: one engine deletes workspaces (PROTOCOL.md, "Freeing a workspace"), and
+  what 0.6.0 left half deleted is finished by itself. The review found five ways it could
+  delete or keep the wrong thing; each has a test that fails without its repair. The old
+  deleter, its proof and its journal are already out, which was most of NL13.
 
 ## What was wrong (`304e7a57`)
 

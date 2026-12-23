@@ -145,11 +145,13 @@ fn lfs_stored(common: &Path, pointer: &crate::lfs::Pointer, deadline: Instant) -
 }
 /// NL1: the files Git calls changed only because Git LFS put the content in
 /// place of its pointer (filters are off here), with that content stored in the
-/// repository: nothing is lost with them. A changed mode is a change.
+/// repository: nothing is lost with them. A changed mode is a change. `named`
+/// is the workspace's own path, wherever its files are now.
 pub(crate) fn lfs_unchanged(
     workspace: &GitReader,
     common: &Path,
     checkout: &Path,
+    named: &Path,
     deadline: Instant,
 ) -> Result<BTreeSet<Vec<u8>>> {
     let raw = workspace.bytes(&["diff-files", "--raw", "--no-abbrev", "-z"])?;
@@ -176,7 +178,7 @@ pub(crate) fn lfs_unchanged(
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(checkout.join(<std::ffi::OsStr as OsStrExt>::from_bytes(&path)))?;
-        let key = (checkout.to_owned(), path.clone());
+        let key = (named.to_owned(), path.clone());
         if file.metadata()?.is_file()
             && lfs_holds(&mut file, key, pointer, deadline)?
             && lfs_stored(common, pointer, deadline)?
@@ -238,6 +240,8 @@ fn links_kept(
     }
     Ok(())
 }
+/// Why Noon's own worktrees are locked (`git worktree lock`'s reason).
+pub(crate) const RETAINED: &[u8] = b"Atlas workspace: retain until explicitly reviewed\n";
 fn retention_lock(git_dir: &Path) -> Result<()> {
     let file = fs::OpenOptions::new()
         .read(true)
@@ -252,7 +256,7 @@ fn retention_lock(git_dir: &Path) -> Result<()> {
     }
     let mut bytes = Vec::new();
     file.take(129).read_to_end(&mut bytes)?;
-    if bytes != b"Atlas workspace: retain until explicitly reviewed\n" {
+    if bytes != RETAINED {
         return Err(refuse(
             "retention_lock_uncertain",
             "Git lock reason differs from Noon retention; manual lock retained",
@@ -449,12 +453,15 @@ pub fn preview(
 
 /// The branch a cleanup checks against when none was named: where Noon merged
 /// the task, while that is still a branch, else the one checked out, else main.
+/// Never `own`, the task's branch: the project may have that one checked out.
 pub(crate) fn target(
     root: &GitReader,
     merged_into: Option<&str>,
+    own: &str,
 ) -> Result<(String, &'static str)> {
     if let Some(target) = merged_into {
-        if target.starts_with("refs/heads/")
+        if target != own
+            && target.starts_with("refs/heads/")
             && integration::target_ref(target)? == target
             && integration::commit(root, target)?.is_some()
         {
@@ -465,7 +472,8 @@ pub(crate) fn target(
         root.status_bytes(&["symbolic-ref", "--quiet", "HEAD"], 4096)?;
     if !detached && !truncated {
         let head = std::str::from_utf8(&head)?.trim_end_matches('\n');
-        if head.starts_with("refs/heads/")
+        if head != own
+            && head.starts_with("refs/heads/")
             && integration::target_ref(head)? == head
             && integration::commit(root, head)?.is_some()
         {
@@ -608,7 +616,11 @@ fn preview_inner(
         let target = match requested_target {
             Some(target) => target,
             None => {
-                let (target, source) = target(&root, merged_into(&conn, &current.id)?.as_deref())?;
+                let (target, source) = target(
+                    &root,
+                    merged_into(&conn, &current.id)?.as_deref(),
+                    &format!("refs/heads/{}", current.branch),
+                )?;
                 report["target_ref"] = json!(target);
                 report["target_source"] = json!(source);
                 target

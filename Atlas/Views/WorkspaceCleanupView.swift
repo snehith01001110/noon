@@ -473,7 +473,6 @@ struct WorkspaceCleanupView: View {
         Task { await model.cleanAll(selected, client: client) }
     }
 
-    /// CL8: finishing an interrupted cleanup is confirmed on its own.
     /// An interrupted cleanup deleted nothing yet; retrying is confirmed on its own.
     private func confirmRetry(_ item: WorkspaceCleanupItem) {
         guard let client else { return }

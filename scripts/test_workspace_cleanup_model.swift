@@ -149,25 +149,30 @@ struct WorkspaceCleanupModelFixture {
             try check(model.item(unmerged)?.isReady == true, "a merged workspace is ready after Check Again: \(String(describing: state(unmerged)))")
             print("check again: the fixed workspaces are ready")
 
-            // 4. Free all, while one check is stale: `empty` was checked before main moved, so the
-            // runtime refuses it and deletes nothing; the others go, and the notice says both.
+            // 4. Free all, while one check is stale: `empty` got a file since its check, so the
+            // runtime refuses it and deletes nothing (main moving on alone refuses nothing, NL1);
+            // the others go, and the notice says both.
+            let late = folder(empty).appendingPathComponent("late.txt")
+            try "mine\n".write(to: late, atomically: true, encoding: .utf8)
             let selected = model.cleanable
             try check(Set(selected.map(\.id)) == [empty, dirty, unmerged], "Free would clean the three ready ones: \(selected.map(\.id))")
             await model.cleanAll(selected, client: client)
             try check(!exists(dirty) && !exists(unmerged), "the freshly checked workspaces are deleted")
             try check(exists(empty), "the stale one keeps its folder")
             if case .failed(let message)? = state(empty) {
-                try check(message.contains("changed since confirmation"), "the refusal says why: \(message)")
+                try check(message.contains("1 uncommitted file"), "the refusal says why: \(message)")
             } else {
                 throw Failure(description: "the stale workspace needs another check: \(String(describing: state(empty)))")
             }
             try check(WorkspaceCleanupText.shortReason(state(empty)!) == "Needs another check", "its row says to check it again")
-            try check(model.notice == "Freed under 1 KB from 2 workspaces. Couldn’t clean up 1 workspace.",
+            try check(model.notice?.hasPrefix("Freed ") == true
+                      && model.notice?.hasSuffix(" from 2 workspaces. Couldn’t clean up 1 workspace.") == true,
                       "the notice says what was freed and what wasn't: \(model.notice ?? "nil")")
             try check(model.item(empty)?.section == .kept, "it moves out of Ready to free")
             print("free all: \(model.notice ?? "")")
 
-            // 5. Check Again, then Free: the refused one goes too.
+            // 5. Its file gone, Check Again, then Free: the refused one goes too.
+            try FileManager.default.removeItem(at: late)
             await model.check(empty, target: nil, client: client)
             try check(model.item(empty)?.isReady == true, "checked again, it is ready: \(String(describing: state(empty)))")
             await model.cleanAll([model.item(empty)!], client: client)

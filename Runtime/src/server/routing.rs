@@ -8,7 +8,6 @@ pub(super) fn is_inspection(method: &str) -> bool {
             | "session.discard.preview"
             | "session.workspace.cleanup.preview"
             | "session.workspace.cleanup.commit"
-            | "session.workspace.cleanup.finish"
             | "session.workspace.reconcile"
             | "session.workspace.adopt"
             | "session.workspace.record_incomplete"

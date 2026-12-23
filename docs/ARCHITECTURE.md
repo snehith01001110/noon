@@ -137,10 +137,8 @@ schema fails closed and is never replaced with an empty store.
     `OwnerIntent::same_owner`), and so do Atlas's checks of a task's owner
     intent against its project's binding and its stored owner (resume,
     cleanup preview and commit, reconciliation, adoption).
-  - Cleanup's journal fingerprints a path by inode (and digest), and a
-    restore checks that each folder is on the workspace root's volume as
-    opened now, so a cleanup recorded or interrupted before a restart is
-    finished after it.
+  - A cleanup interrupted before a restart is finished after it: its record
+    holds no volume number.
 - **A folder becomes a project** (FD1, FD2): `project.inspect` says
   whether a chosen folder is a repository (then `project.add` takes its
   root), a repository with no commits, a plain folder, or one Noon refuses

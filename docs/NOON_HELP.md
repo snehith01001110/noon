@@ -877,8 +877,9 @@ tab offers **Free This Workspace…**, which opens the same window on that task.
   it checked out, its `atlas/…` branch. **There is no recovery copy.** Move
   any ignored file you want to keep out of the workspace first.
 - **What keeps a workspace:** uncommitted, staged or untracked (not ignored)
-  files, unmerged commits, and, inside an ignored folder, a worktree of
-  another repository. The reason is shown. **Delete Task…** beside a kept one
+  files, unmerged commits, a repository made in a folder with tracked files,
+  a lock you put on it with `git worktree lock`, and, inside an ignored
+  folder, a worktree of another repository. The reason is shown. **Delete Task…** beside a kept one
   deletes it anyway, after saying which work would be lost.
 - **Before you confirm:** close any editors or terminals using those
   workspaces; the confirmation asks you to tick that they are closed.

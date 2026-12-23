@@ -132,6 +132,9 @@ impl Server {
             let mut found = Vec::new();
             for (session, repository, half) in &targets {
                 let repository = repository.as_ref();
+                if let Some(repository) = repository.filter(|_| *half) {
+                    workspace_discard::restore_ignore_files(session, repository, &data);
+                }
                 found.push(
                     workspace_discard::look(session, repository, &data, *half, deadline)?
                         .json(session),

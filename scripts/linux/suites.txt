@@ -32,6 +32,8 @@ test_task_instructions.py
 test_runtime_log.py
 test_task_context.py
 test_workspace_cleanup_commit.py
+test_workspace_cleanup_finish.py
+test_repository_renumbering.py
 test_private_tmp.py
 test_graph.py
 test_js_graph.py

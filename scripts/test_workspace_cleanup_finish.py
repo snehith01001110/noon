@@ -67,6 +67,19 @@ class FinishCleanupTests(auto.AutoFreeTests):
         self.assertEqual(self.records(), [])
         self.assertEqual({f['session_id'] for f in self.status()['freed']}, {s['id'] for s, _ in tasks})
 
+    def test_build_output_whose_ignore_file_noon_deleted_is_not_work(self):
+        # The old deletion took a root .gitignore before the folders it names.
+        tasks = []
+        for mine in (False, True):
+            s = self.ended('true'); p = Path(s['workspace']); (p / '.gitignore').write_text('target/\n'); (p / 'work.txt').write_text(s['id'])
+            self.wgit(s, 'add', '.'); self.wgit(s, 'commit', '-qm', 'files'); self.git('merge', '-q', '--no-edit', s['branch'])
+            (p / 'target').mkdir(); (p / 'target/a.o').write_text('x'); (p / '.gitignore').unlink(); (p / 'work.txt').unlink()
+            if mine: (p / 'new.txt').write_text('mine\n')
+            tasks.append((s, STOPPED[1])); self.git('rm', '-q', '.gitignore', 'work.txt'); self.git('commit', '-qm', 'next')
+        self.journal(tasks); self.assert_freed(tasks[0][0])
+        self.assertEqual(self.kept_because(tasks[1][0]), 'it has 1 uncommitted file')
+        self.assertEqual((Path(tasks[1][0]['workspace']) / 'new.txt').read_text(), 'mine\n')
+
     def test_one_that_holds_work_is_kept_and_noons_deletions_are_not_counted(self):
         edited, committed = self.task(), self.task()
         self.half(edited); (Path(edited['workspace']) / FILES[3]).write_text('mine\n'); (Path(edited['workspace']) / 'new.txt').write_text('mine\n')

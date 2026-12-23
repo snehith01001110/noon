@@ -176,9 +176,9 @@ class LongInstructionsWorkspaceTests(unittest.TestCase):
             workspace=session['workspace'], branch=session['branch'], base_commit=session['base_commit'],
             expected_head=preview['workspace_head'], target_ref=preview['target_ref'],
             expected_target=preview['target_commit']))
-        self.assertEqual((answer['kind'], answer['branch_deleted']), ('removed', True), answer)
+        self.assertEqual(answer['kind'], 'removed', answer)
+        self.assertNotIn(session['branch'], self.git('for-each-ref'))
         self.assertFalse(Path(session['workspace']).exists())
-        self.assertGreater(self.stored('workspace_cleanup:' + record['id']), 128 * 1024, 'the journal copies the record')
         self.assertEqual(self.client.call('session.workspace.cleanup.status', {'id': record['id']})['kind'], 'removed')
         self.client.call('session.delete', {'id': record['id']})
         self.assertFalse(any(s['id'] == record['id'] for s in self.client.call('snapshot')['sessions']))

@@ -541,6 +541,9 @@ fn look(
         ..Default::default()
     };
     let deadline = Instant::now() + Duration::from_secs(120);
+    if mark.half {
+        crate::workspace_discard::restore_ignore_files(&session, &repository, data);
+    }
     let standing = crate::workspace_discard::standing(
         &session,
         &repository,
@@ -563,7 +566,7 @@ fn look(
         }
     };
     // What the user removed goes once it holds nothing, wherever its commits are.
-    let removed = session.archived && standing.loss.nothing();
+    let removed = session.archived && standing.loss.nothing() && !standing.loss.locked;
     seen.kept = standing.kept.filter(|_| !removed);
     if seen.kept.is_none() {
         seen.eligible = true;

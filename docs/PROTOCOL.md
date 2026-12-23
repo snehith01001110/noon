@@ -1267,7 +1267,8 @@ that stopped partway stayed so. At its start the runtime converts such a journal
 (`workspace_cleanup:<id>`): a finished one becomes `workspace_freed`, one that had
 deleted nothing is forgotten, any other becomes `workspace_interrupted:<id>
 {version,target}` (`needs_attention`). The scheduler below frees those whatever the
-setting, without counting the files that are missing as changes. One that holds work is
+setting, without counting the files that are missing as changes (missing
+`.gitignore` files are written back first, so build output stays ignored). One that holds work is
 kept with its reason, can't be resumed, and goes with Remove.
 
 PL25: the proof pins the configuration and attribute files Git reads by default,

@@ -16,7 +16,9 @@
 //!
 //! The folder is renamed into `<data>/removing` first, which is what decides:
 //! before it nothing has changed; after it every step can be repeated, and a
-//! large folder is deleted there without holding the project's lock.
+//! large folder is deleted there without holding the project's lock. A file saved
+//! while it was being judged is caught there too: it is judged once more under a
+//! name no program knows, and put back if anything differs.
 use crate::{
     database::Session,
     repository_identity::Repository,
@@ -57,6 +59,8 @@ pub struct Loss {
     tip: Option<String>,
     /// The checkout's own commit.
     pub head: Option<String>,
+    /// The user locked the worktree themselves (`git worktree lock`).
+    pub locked: bool,
     /// The branch couldn't be read: whether it is there isn't known.
     unread: bool,
     /// `<branch commit>:<commits>:<digest of HEAD and which files>`, "?" for
@@ -145,26 +149,140 @@ fn hidden_work(registration: &Path) -> bool {
 
 /// Files Git was told not to look at (`--assume-unchanged`, `--skip-worktree`)
 /// that are there, so an edit of one doesn't show in its status, and
-/// repositories committed as links, whose own commits only they hold. A sparse
+/// repositories whose own commits only they hold: committed as links, or made
+/// in a folder with tracked files, where the status doesn't show them. A sparse
 /// checkout's absent files hide nothing.
 fn hidden_files(checkout: &GitReader, path: &Path) -> Result<bool> {
     let (_, bytes, truncated) =
         checkout.status_bytes(&["ls-files", "-v", "-s", "-z"], INDEX_LIMIT)?;
+    let mut folders = std::collections::BTreeSet::new();
     Ok(truncated
         || bytes.split(|b| *b == 0).any(|record| {
             // "<flag> <mode> <object> <stage>\t<path>"
             let Some(tab) = record.iter().position(|b| *b == b'\t') else {
                 return !record.is_empty();
             };
-            let file = path.join(<std::ffi::OsStr as OsStrExt>::from_bytes(
+            let name = Path::new(<std::ffi::OsStr as OsStrExt>::from_bytes(
                 &record[tab + 1..],
             ));
+            for folder in name.ancestors().skip(1) {
+                if folder.as_os_str().is_empty() || !folders.insert(folder.to_owned()) {
+                    break;
+                }
+                if fs::symlink_metadata(path.join(folder).join(".git")).is_ok() {
+                    return true;
+                }
+            }
+            let file = path.join(name);
             if record[2..].starts_with(b"160000") {
                 return fs::symlink_metadata(file.join(".git")).is_ok();
             }
             (record[0] == b'S' || record[0].is_ascii_lowercase())
                 && fs::symlink_metadata(file).is_ok()
         }))
+}
+
+/// A lock that isn't Noon's own: the user said to keep this worktree.
+fn locked_by_user(registration: &Path) -> bool {
+    match fs::read(registration.join("locked")) {
+        Ok(reason) => reason != crate::workspace_cleanup_preview::RETAINED,
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// What Git says of the files in `folder`, the workspace `named`; None when it
+/// can't tell everything. Stored Git LFS content isn't a change, nor, with
+/// `half`, a file that is gone.
+fn files_status(
+    checkout: &GitReader,
+    common: &Path,
+    folder: &Path,
+    named: &Path,
+    half: bool,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    if hidden_files(checkout, folder).ok()? {
+        return None;
+    }
+    let (_, bytes, truncated) = checkout
+        .status_bytes(
+            &[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--no-renames",
+                "--ignore-submodules=none",
+            ],
+            STATUS_LIMIT,
+        )
+        .ok()?;
+    if truncated {
+        return None;
+    }
+    let modified = bytes.split(|b| *b == 0).any(|r| r.starts_with(b" M"));
+    if !modified && !half {
+        return Some(bytes);
+    }
+    let same = if modified {
+        crate::workspace_cleanup_preview::lfs_unchanged(checkout, common, folder, named, deadline)
+            .ok()?
+    } else {
+        Default::default()
+    };
+    let mut left = Vec::new();
+    for record in bytes.split(|b| *b == 0).filter(|r| r.len() > 3) {
+        if !(record.starts_with(b" M") && same.contains(&record[3..])
+            || half && record.starts_with(b" D"))
+        {
+            left.extend_from_slice(record);
+            left.push(0);
+        }
+    }
+    Some(left)
+}
+
+fn digest(folder: bool, head: Option<&str>, status: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    for part in [
+        folder.to_string().as_bytes(),
+        head.unwrap_or("-").as_bytes(),
+        status,
+    ] {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part);
+    }
+    format!("{:x}", hash.finalize())
+}
+
+/// NL2: the `.gitignore` files an earlier version deleted from a half-deleted
+/// workspace, written back from its index: without them its build output reads
+/// as the user's files. Best effort; nothing that is there is replaced.
+pub fn restore_ignore_files(session: &Session, repository: &Repository, data: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let restored = own_path(session, data).and_then(|path| {
+        if emptied(&path) || !folder_exists(&path)? {
+            return Ok(());
+        }
+        let checkout = GitReader::until(&path, deadline)?;
+        verify_identity(&checkout, repository.common())?;
+        let deleted = checkout.bytes(&["ls-files", "--deleted", "-z"])?;
+        let ignores: Vec<&std::ffi::OsStr> = deleted
+            .split(|b| *b == 0)
+            .map(<std::ffi::OsStr as OsStrExt>::from_bytes)
+            .filter(|name| Path::new(name).file_name() == Some(".gitignore".as_ref()))
+            .collect();
+        for some in ignores.chunks(64) {
+            let mut args: Vec<&std::ffi::OsStr> =
+                ["checkout-index", "-q", "--"].map(AsRef::as_ref).to_vec();
+            args.extend(some);
+            checkout.os_bytes(&args)?;
+        }
+        Ok(())
+    });
+    if let Err(error) = restored {
+        diag!("half-deleted workspace {}: {error:#}", session.id);
+    }
 }
 
 /// Whether a half-deleted folder has only what no one made as work: nothing,
@@ -248,46 +366,7 @@ pub fn look(
     });
     let status = if folder {
         checkout.as_ref().filter(|_| !hidden).and_then(|checkout| {
-            if hidden_files(checkout, &path).ok()? {
-                return None;
-            }
-            let (_, bytes, truncated) = checkout
-                .status_bytes(
-                    &[
-                        "status",
-                        "--porcelain=v1",
-                        "-z",
-                        "--untracked-files=all",
-                        "--no-renames",
-                        "--ignore-submodules=none",
-                    ],
-                    STATUS_LIMIT,
-                )
-                .ok()?;
-            if truncated {
-                return None;
-            }
-            let modified = bytes.split(|b| *b == 0).any(|r| r.starts_with(b" M"));
-            if !modified && !half {
-                return Some(bytes);
-            }
-            let same = if modified {
-                let common = repository?.common();
-                crate::workspace_cleanup_preview::lfs_unchanged(checkout, common, &path, deadline)
-                    .ok()?
-            } else {
-                Default::default()
-            };
-            let mut left = Vec::new();
-            for record in bytes.split(|b| *b == 0).filter(|r| r.len() > 3) {
-                if !(record.starts_with(b" M") && same.contains(&record[3..])
-                    || half && record.starts_with(b" D"))
-                {
-                    left.extend_from_slice(record);
-                    left.push(0);
-                }
-            }
-            Some(left)
+            files_status(checkout, repository?.common(), &path, &path, half, deadline)
         })
     } else {
         Some(Vec::new())
@@ -306,18 +385,10 @@ pub fn look(
         }
         (changed, untracked)
     });
-    let digest = status.as_deref().map(|status| {
-        let mut hash = Sha256::new();
-        for part in [
-            folder.to_string().as_bytes(),
-            head.as_deref().unwrap_or("-").as_bytes(),
-            status,
-        ] {
-            hash.update((part.len() as u64).to_le_bytes());
-            hash.update(part);
-        }
-        format!("{:x}", hash.finalize())
-    });
+    let digest = status
+        .as_deref()
+        .map(|status| digest(folder, head.as_deref(), status));
+    let locked = matches!(&registered, Some(Ok(found)) if found.iter().any(|r| locked_by_user(r)));
     let state = [
         tip.clone().unwrap_or_else(|| "-".into()),
         commits.map_or("?".into(), |n| n.to_string()),
@@ -333,6 +404,7 @@ pub fn look(
         unread,
         tip,
         head,
+        locked,
     })
 }
 
@@ -388,7 +460,11 @@ pub fn standing(
 ) -> Result<Standing> {
     repository.validate_directories()?;
     let root = GitReader::original_objects_until(repository.root(), deadline)?;
-    let (target, _) = crate::workspace_cleanup_preview::target(&root, merged_into)?;
+    let (target, _) = crate::workspace_cleanup_preview::target(
+        &root,
+        merged_into,
+        &format!("refs/heads/{}", session.branch),
+    )?;
     let loss = look(session, Some(repository), data, half, deadline)?;
     let kept = unmerged(&root, &loss, &target)?;
     Ok(Standing { loss, target, kept })
@@ -396,6 +472,9 @@ pub fn standing(
 
 /// Why this work isn't all in `target`; None when it is.
 fn unmerged(root: &GitReader, loss: &Loss, target: &str) -> Result<Option<String>> {
+    if loss.locked {
+        return Ok(Some(LOCKED.into()));
+    }
     let (Some(changed), Some(untracked), Some(_)) = (loss.changed, loss.untracked, loss.commits)
     else {
         return Ok(Some(
@@ -422,6 +501,8 @@ fn unmerged(root: &GitReader, loss: &Loss, target: &str) -> Result<Option<String
     Ok(None)
 }
 
+const LOCKED: &str = "you locked it with git worktree lock";
+
 /// The workspace's size on disk, for the user; None when it can't be measured.
 pub fn size(session: &Session) -> Option<u64> {
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -434,6 +515,23 @@ pub fn size(session: &Session) -> Option<u64> {
 fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
     let session = &target.session;
     let path = own_path(session, data)?;
+    // The slow checks first: what decides is read last, right before the rename.
+    let folder = folder_exists(&path)?;
+    if folder {
+        files::holds_no_outside_worktree(&path, deadline)?;
+    }
+    if folder && target.unused {
+        let using = crate::workspace_holders::using(&path, 4)
+            .context("Noon couldn't tell which programs use this workspace; nothing was deleted")?;
+        if !using.is_empty() {
+            let names: Vec<String> = using.iter().map(|(p, n)| format!("{n} ({p})")).collect();
+            let names = names.join(", ");
+            if matches!(target.consent, Consent::Merged { .. }) {
+                bail!("Kept: it is in use by {names}");
+            }
+            bail!("This task's workspace is in use by {names}. Quit it, then remove the task again. Nothing was deleted.");
+        }
+    }
     let loss = look(
         session,
         target.repository.as_ref(),
@@ -444,12 +542,16 @@ fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
     match &target.consent {
         Consent::Told(expected) if loss.nothing() || confirmed(expected, &loss) => {}
         Consent::Told(_) => bail!("This task's work changed since you were asked; nothing was deleted. Remove it again to see what it holds now."),
+        Consent::Nothing if loss.locked => bail!("Kept: {LOCKED}"),
         Consent::Nothing if loss.nothing() => {}
         Consent::Nothing => bail!("{KEPT}"),
         // Its folder went before an interruption: only the bookkeeping is left,
         // and a branch that holds work now is kept (`one`).
         Consent::Merged { .. } if !loss.folder => {}
         Consent::Merged { into, head } => {
+            if *into == format!("refs/heads/{}", session.branch) {
+                bail!("Kept: a task's branch is never merged into itself");
+            }
             if head.is_some() && *head != loss.head {
                 bail!("Kept: its commits changed since it was checked; refresh");
             }
@@ -459,21 +561,6 @@ fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
             if let Some(why) = unmerged(&root, &loss, into)? {
                 bail!("Kept: {why}");
             }
-        }
-    }
-    if loss.folder {
-        files::holds_no_outside_worktree(&path, deadline)?;
-    }
-    if loss.folder && target.unused {
-        let using = crate::workspace_holders::using(&path, 4)
-            .context("Noon couldn't tell which programs use this workspace; nothing was deleted")?;
-        if !using.is_empty() {
-            let names: Vec<String> = using.iter().map(|(p, n)| format!("{n} ({p})")).collect();
-            let names = names.join(", ");
-            if matches!(target.consent, Consent::Merged { .. }) {
-                bail!("Kept: it is in use by {names}");
-            }
-            bail!("This task's workspace is in use by {names}. Quit it, then remove the task again. Nothing was deleted.");
         }
     }
     Ok(loss)
@@ -528,6 +615,95 @@ pub fn discard(targets: &[Target], data: &Path) -> std::result::Result<Vec<Strin
     }
 }
 
+/// A folder renamed away and not judged again yet: `removing/checking-<task>`,
+/// which `empty_trash` never deletes.
+const ASIDE: &str = "checking-";
+
+/// The workspace's reader and its registration, for `still`.
+fn reader_of(
+    repository: &Repository,
+    path: &Path,
+    deadline: Instant,
+) -> Option<(GitReader, PathBuf)> {
+    let registration = registrations(repository, path).ok()?.into_iter().next()?;
+    let reader = GitReader::until(path, deadline).ok()?.whole_deadline();
+    Some((reader, registration))
+}
+
+/// `reader` for a worktree whose folder was renamed to `folder`. Its Git folder
+/// is named, so Git doesn't write the new place into it.
+fn renamed(mut reader: GitReader, folder: &Path, git_dir: &Path) -> GitReader {
+    for (option, path) in [("--git-dir", git_dir), ("--work-tree", folder)] {
+        reader.overrides.push(option.into());
+        reader.overrides.push(path.into());
+    }
+    reader.root = folder.to_owned();
+    reader
+}
+
+/// Refuses when the folder, now at `aside`, isn't what was judged. What couldn't
+/// be read then (the user confirmed that) isn't compared.
+fn still(
+    target: &Target,
+    loss: &Loss,
+    repository: Option<&Repository>,
+    reader: Option<(GitReader, PathBuf)>,
+    aside: &Path,
+    deadline: Instant,
+) -> Result<()> {
+    let judged = loss.state.rsplit(':').next().unwrap_or("?");
+    if judged == "?" || target.half && emptied(aside) {
+        return Ok(());
+    }
+    let now = repository
+        .zip(reader)
+        .and_then(|(repository, (reader, registration))| {
+            let reader = renamed(reader, aside, &registration);
+            let named = Path::new(&target.session.workspace);
+            let common = repository.common();
+            let status = files_status(&reader, common, aside, named, target.half, deadline)?;
+            let head = commit(&reader, "HEAD").ok()?;
+            Some(digest(true, head.as_deref(), &status))
+        });
+    if now.as_deref() != Some(judged) {
+        bail!("Kept: its files changed while Noon was about to delete it; nothing was deleted");
+    }
+    Ok(())
+}
+
+/// Puts a folder that was renamed away and not judged back where it was.
+fn put_back(data: &Path, id: &str) -> Result<()> {
+    let aside = trash(data).join(format!("{ASIDE}{id}"));
+    if fs::symlink_metadata(&aside).is_err() {
+        return Ok(());
+    }
+    let path = data.join("workspaces").join(id);
+    fs::rename(&aside, &path).with_context(|| {
+        format!(
+            "Something else is at {}; this workspace is kept in {}",
+            path.display(),
+            aside.display()
+        )
+    })?;
+    let _ = fs::remove_dir(trash(data));
+    Ok(())
+}
+
+/// At the start: what a runtime killed between a rename and its judgement left.
+pub fn put_back_all(data: &Path) {
+    for item in fs::read_dir(trash(data)).into_iter().flatten().flatten() {
+        let name = item.file_name();
+        let Some(id) = name.to_str().and_then(|name| name.strip_prefix(ASIDE)) else {
+            continue;
+        };
+        if uuid::Uuid::parse_str(id).is_ok() {
+            if let Err(error) = put_back(data, id) {
+                diag!("{error:#}");
+            }
+        }
+    }
+}
+
 fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>> {
     let Target {
         session,
@@ -538,6 +714,9 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         ..
     } = target;
     let path = own_path(session, data)?;
+    if !folder_exists(&path)? {
+        put_back(data, &session.id)?;
+    }
     let repository = present(repository.as_ref());
     // Held through the bookkeeping, so no creation, merge or cleanup of this
     // project sees half of it.
@@ -550,14 +729,22 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         bail!("Kept: its freeing was called off");
     }
     if loss.folder {
+        let reader = repository.and_then(|r| reader_of(r, &path, deadline));
         let trash = trash(data);
         fs::create_dir_all(&trash)?;
+        let aside = trash.join(format!("{ASIDE}{}", session.id));
+        fs::rename(&path, &aside)
+            .with_context(|| format!("{} couldn't be deleted", path.display()))?;
         let mut to = trash.join(&session.id);
         if fs::symlink_metadata(&to).is_ok() {
             to = trash.join(format!("{}.{}", session.id, uuid::Uuid::new_v4()));
         }
-        fs::rename(&path, &to)
-            .with_context(|| format!("{} couldn't be deleted", path.display()))?;
+        let gone = still(target, &loss, repository, reader, &aside, deadline)
+            .and_then(|()| Ok(fs::rename(&aside, &to)?));
+        if let Err(error) = gone {
+            put_back(data, &session.id)?;
+            return Err(error);
+        }
         *begun = true;
     }
     let (Some(repository), Some(lock)) = (repository, lock) else {
