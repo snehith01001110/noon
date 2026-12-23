@@ -384,6 +384,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     private func use(_ next: TextBuffer) {
         guard let manager = textView.layoutManager else { return }
+        // For a moment the view is empty and at its top: not the place to come back to.
+        let was = restoring
+        restoring = true
+        defer { restoring = was }
         if buffer.view === self { buffer.view = nil }
         buffer.storage.removeLayoutManager(manager)
         next.storage.addLayoutManager(manager)
