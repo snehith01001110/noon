@@ -240,6 +240,25 @@ impl Class {
             Self::Embedded => 13,
         }
     }
+    pub fn from_code(code: u8) -> Option<Self> {
+        const ALL: [Class; 14] = [
+            Class::Keyword,
+            Class::String,
+            Class::Comment,
+            Class::Number,
+            Class::Function,
+            Class::Type,
+            Class::Constant,
+            Class::Property,
+            Class::Punctuation,
+            Class::Operator,
+            Class::Tag,
+            Class::Attribute,
+            Class::Variable,
+            Class::Embedded,
+        ];
+        ALL.get(code as usize).copied()
+    }
     /// The class's name in docs/PROTOCOL.md (tests and measurements).
     #[cfg(test)]
     pub fn name(self) -> &'static str {
@@ -356,28 +375,24 @@ impl Highlights {
     /// string the app frames and parses cheaply, instead of 100,000 arrays.
     pub fn spans_base64(&self) -> String {
         let mut packed = Vec::with_capacity(self.spans.len() * SPAN_BYTES);
+        self.pack(&mut packed);
+        STANDARD.encode(packed)
+    }
+    pub fn pack(&self, packed: &mut Vec<u8>) {
         for (start, end, class) in &self.spans {
             // Text is at most 512 KiB, so offsets fit a u32.
             packed.extend_from_slice(&(*start as u32).to_le_bytes());
             packed.extend_from_slice(&(*end as u32).to_le_bytes());
             packed.push(class.code());
         }
-        STANDARD.encode(packed)
     }
 }
 
-/// `text`'s spans, within the 2 s budget, stopping early when the
-/// inspection is cancelled (runtime shutdown).
+/// `text`'s spans, within the 2 s budget where the parser looks at the clock. Only for
+/// the worker (`highlight_worker`), which survives what a hostile text does to it.
 pub fn highlight(language: Language, text: &[u8]) -> Result<Highlights, &'static str> {
     let deadline = Instant::now() + TIME_BUDGET;
-    let calls = Cell::new(0u32);
-    let stop = || {
-        let n = calls.get().wrapping_add(1);
-        calls.set(n);
-        Instant::now() >= deadline
-            || (n.is_multiple_of(64) && crate::inspection::check_cancelled().is_err())
-    };
-    highlight_until(language, text, &stop)
+    highlight_until(language, text, &|| Instant::now() >= deadline)
 }
 
 /// `highlight`, stopping (no spans, truncated) once `stop` says so.
@@ -534,6 +549,10 @@ impl Pass<'_> {
             let node = cursor.node();
             let inline = matches!(node.kind(), "inline" | "pipe_table_cell");
             if inline && !node.byte_range().is_empty() {
+                // A short text ends before the parser looks at the clock itself.
+                if (self.stop)() {
+                    return Ok(false);
+                }
                 let ranges = inline_ranges(node);
                 if !ranges.is_empty()
                     && self

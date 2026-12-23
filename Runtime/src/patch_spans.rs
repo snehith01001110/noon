@@ -6,7 +6,7 @@
 //! new side's. Hunks are fragments of a file, so a construct opened outside them (a
 //! comment begun above a hunk) can colour wrongly; nothing else changes.
 
-use crate::highlight::{self, Class, Highlights, Language};
+use crate::highlight::{Class, Highlights, Language};
 
 /// One patch line's content (after its `+`, `-` or space) on one side.
 struct Segment {
@@ -41,7 +41,7 @@ impl Side {
 pub fn spans(path: &[u8], patch: &str) -> Option<Highlights> {
     let language = Language::of_path(path)?;
     Some(spans_with(patch, |text| {
-        highlight::highlight(language, text).unwrap_or_else(|_| Highlights::incomplete())
+        crate::highlight_worker::highlight(language, text)
     }))
 }
 

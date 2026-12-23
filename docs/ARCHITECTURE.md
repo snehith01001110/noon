@@ -874,6 +874,14 @@ for exact text up to 512 KiB, and `files.highlight` colours an edited
 buffer the app sends; both run on the inspection lane with a 2 s budget and
 at most 100,000 spans.
 
+The parsing runs in a child, `atlas-runtime highlight` (ED6, `highlight_worker.rs`):
+some text makes a grammar abort, overflow the parser's stack or run for minutes
+without looking at the clock, and in the runtime that would end every task. The
+worker takes one request after another over its pipes and keeps the compiled queries;
+at most two wait idle, for two minutes. The runtime kills one that hasn't answered in
+4 s, or when it shuts down; one ends by itself 5 s into a request and when its input
+closes. Text that kills its worker stays plain.
+
 The app draws them lazily (HL1). The active document's read asks for spans
 (`InspectionKey.highlightedFile`) only on its first read or after its digest
 changed; other polls stay plain. The spans live on the document's
