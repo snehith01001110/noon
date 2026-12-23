@@ -83,7 +83,7 @@ import Testing
                         #expect(row.noonElsewhere.contains(binding.command), "\(row.title) isn’t built, but \(chord) is \(binding.command)")
                     }
                 }
-            case .system:
+            case .system, .editMenu:
                 for chord in row.chords { #expect(!KeyBindings.all.contains { $0.chords.contains(chord) && $0.contexts != [.terminal] }) }
             }
         }
@@ -94,8 +94,6 @@ private extension VSCodeShortcut {
     /// Keys whose window meaning is Noon's while a file's will be VS Code's.
     var noonElsewhere: Set<KeyCommand> {
         switch keys {
-        case "⌘Return / ⇧⌘Return": [.focusDetails]
-        case "⌘] / ⌘[": [.mapBack]
         case "⌥⌘↑": [.previousTask]
         case "⌥⌘↓": [.nextTask]
         default: []

@@ -1563,6 +1563,18 @@ each step should look like.
 - [ ] **Another keyboard layout (KB0):** with a layout of yours that isn't
   US, the shortcuts work with the letters printed on the keys, and ⇧⌘] ⇧⌘[
   switch tabs with the keys at the US brackets' place.
+- [ ] **Editing lines (KB1):** in a scratch file, each key under Help →
+  Editing files → Shortcuts does what it says, and one ⌘Z undoes it and puts
+  the cursor back. ⌘C on a line with nothing selected, then ⌘V on another
+  line, puts the whole line above that one.
+- [ ] **Two-key shortcuts (KB1):** after ⌘K the status bar says that Noon is
+  waiting for the next key; ⌘C then comments the line. Esc, a click or five
+  seconds end the wait, and a wrong second key is named in the status bar and
+  types nothing.
+- [ ] **Tab moves focus (KB1):** after ⌃⇧M the status bar says so and Tab
+  leaves the text; ⌃⇧M again and Tab types a tab.
+- [ ] **⌥Z (KB1)** wraps and unwraps the file, and the toolbar's or the
+  menu's Wrap follows.
 
 ## Workspace Cleanup
 

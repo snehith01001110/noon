@@ -277,14 +277,35 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         super.draw(dirtyRect)
     }
 
-    /// A shortcut of the file's own (KB0): the key router asks while this view, or its
-    /// find bar, has the keyboard.
-    func perform(_ command: KeyCommand) -> Bool {
-        switch command {
-        case .findInFile: showFindBar()
-        default: return false
+    /// KB1: what Expand Selection did, for Shrink Selection.
+    var expansions: [(narrow: NSRange, wide: NSRange)] = []
+
+    // The Edit menu's items work with nothing selected: on the whole line.
+    override func copy(_ sender: Any?) {
+        if copiesItself { writeSelections(to: .general) } else { super.copy(sender) }
+    }
+    override func cut(_ sender: Any?) {
+        guard isEditable, copiesItself else { return super.cut(sender) }
+        writeSelections(to: .general)
+        apply(editorText.cut(selections), named: "Cut")
+    }
+    override func paste(_ sender: Any?) {
+        guard let lines = wholeLines(on: .general) else { return super.paste(sender) }
+        apply(editorText.insertWholeLines(lines, selections), named: "Paste")
+    }
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)) where copiesItself: true
+        case #selector(cut(_:)) where copiesItself: isEditable
+        default: super.validateUserInterfaceItem(item)
         }
-        return true
+    }
+    /// Tab indents the lines when several are selected, and ⇧Tab takes a level away.
+    override func insertTab(_ sender: Any?) {
+        if isEditable, editorText.coversLines(selections) { _ = perform(.indentLine) } else { super.insertTab(sender) }
+    }
+    override func insertBacktab(_ sender: Any?) {
+        if isEditable { _ = perform(.outdentLine) } else { super.insertBacktab(sender) }
     }
 
     func showFindBar() {

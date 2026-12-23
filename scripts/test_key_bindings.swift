@@ -149,6 +149,150 @@ private struct Key {
     print("PASS other windows and input methods keep their keys")
 }
 
+/// A document in the bench's editor, as its tab has it.
+@MainActor private final class Editing {
+    let bench = Bench()
+    let buffer = TextBuffer()
+    var view: FileTextView { bench.scroll.textView }
+
+    init(_ text: String, language: FileLanguage = .swift, editable: Bool = true) throws {
+        buffer.load(text)
+        buffer.language = language
+        buffer.lineEnding = TextFileFormat.detect(text).lineEnding.rawValue
+        bench.scroll.attach(document: buffer, editable: editable, fontSize: 12, wraps: false, position: .zero,
+                            selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { _ in })
+        bench.window.contentView?.layoutSubtreeIfNeeded()
+        try check(bench.window.makeFirstResponder(view), "the text refused focus")
+        // One undo step per key, as each event is on its own in the app.
+        buffer.undoManager.groupsByEvent = false
+    }
+    /// Presses a key at a place and says what the text and selection became.
+    func press(_ key: String, at location: Int, length: Int = 0) -> String {
+        view.setSelectedRange(NSRange(location: location, length: length))
+        return press(key)
+    }
+    func press(_ keys: String) -> String {
+        for key in keys.split(separator: " ") { _ = bench.press(String(key)) }
+        return shown
+    }
+    /// The text with "|" for the cursor and "‹…›" for a selection.
+    var shown: String {
+        let text = NSMutableString(string: buffer.string), range = view.selectedRange()
+        if range.length == 0 { text.insert("|", at: range.location) } else {
+            text.insert("›", at: NSMaxRange(range)); text.insert("‹", at: range.location)
+        }
+        return text as String
+    }
+}
+
+@MainActor private func editing() throws {
+    // Each shortcut on "one / two / three" with the cursor in "two".
+    let text = "one\n    two\nthree\n"
+    for (key, expected) in [
+        ("⌥↓", "one\nthree\n    t|wo\n"), ("⌥↑", "    t|wo\none\nthree\n"),
+        ("⌥⇧↓", "one\n    two\n    t|wo\nthree\n"), ("⌥⇧↑", "one\n    t|wo\n    two\nthree\n"),
+        ("⇧⌘K", "one\nthree|\n"), ("⌘Return", "one\n    two\n    |\nthree\n"), ("⇧⌘Return", "one\n    |\n    two\nthree\n"),
+        ("⌘]", "one\n        t|wo\nthree\n"), ("⌘[", "one\nt|wo\nthree\n"), ("⌘/", "one\n    // t|wo\nthree\n"),
+        ("⌘K ⌘C", "one\n    // t|wo\nthree\n"), ("⌥⇧A", "one\n    t/* | */wo\nthree\n"), ("⌘L", "one\n‹    two\n›three\n"),
+        ("Home", "one\n    |two\nthree\n"), ("Home Home", "one\n|    two\nthree\n"), ("End", "one\n    two|\nthree\n"),
+        ("⇧End", "one\n    t‹wo›\nthree\n"), ("⌃⇧⌘→", "one\n    ‹two›\nthree\n"), ("⌃⇧⌘→ ⌃⇧⌘→ ⌃⇧⌘←", "one\n    ‹two›\nthree\n"),
+        ("⌃⇧⌘→ ⌃⇧⌘←", "one\n    t|wo\nthree\n"),
+    ] {
+        let editing = try Editing(text)
+        defer { editing.bench.window.close() }
+        let after = editing.press(key, at: 9)
+        try check(after == expected, "\(key) made \(after.debugDescription), not \(expected.debugDescription)")
+        try check(editing.bench.ran.isEmpty, "\(key) also ran \(editing.bench.ran)")
+        try check(editing.buffer.lines == LineStartIndex(editing.buffer.string), "\(key) left the line index behind")
+        guard editing.buffer.string != text else { continue }
+        // One undo step, and the cursor back where it was.
+        try check(editing.buffer.changeCount > 0, "\(key) didn't mark the document changed")
+        editing.buffer.undoManager.undo()
+        try check(editing.shown == "one\n    t|wo\nthree\n", "undoing \(key) made \(editing.shown.debugDescription)")
+        try check(!editing.buffer.undoManager.canUndo, "\(key) was more than one undo step")
+        editing.buffer.undoManager.redo()
+        try check(editing.buffer.string == expected.filter { !"|‹›".contains($0) }, "redoing \(key) made \(editing.buffer.string.debugDescription)")
+    }
+    let crlf = try Editing("a\r\nb  \r\n")
+    defer { crlf.bench.window.close() }
+    try check(crlf.press("⌘Return", at: 0) == "a\r\n|\r\nb  \r\n", "a new line in a CRLF file")
+    try check(crlf.press("⌘K ⌘X") == "a\r\n|\r\nb\r\n", "trimming a CRLF file")
+    try check(crlf.press("⌥↓", at: 0) == "\r\n|a\r\nb\r\n", "moving a line of a CRLF file")
+
+    // Tab over several lines, brackets, HTML's comments.
+    let lines = try Editing("f {\n  a\n  b\n}\n")
+    defer { lines.bench.window.close() }
+    lines.view.setSelectedRange(NSRange(location: 4, length: 7))
+    lines.view.insertTab(nil)
+    try check(lines.shown == "f {\n‹    a\n    b›\n}\n", "Tab over lines made \(lines.shown.debugDescription)")
+    lines.view.insertBacktab(nil)
+    try check(lines.shown == "f {\n‹  a\n  b›\n}\n", "⇧Tab over lines made \(lines.shown.debugDescription)")
+    try check(lines.press("⇧⌘\\", at: 2) == "f {\n  a\n  b\n|}\n", "the matching bracket")
+    let html = try Editing("<p>\n", language: .html)
+    defer { html.bench.window.close() }
+    try check(html.press("⌘/", at: 3) == "<!-- <p>| -->\n", "an HTML comment")
+
+    // A file that can't be edited keeps its text, and the window gets its key back.
+    let read = try Editing(text, editable: false)
+    defer { read.bench.window.close() }
+    for key in ["⌥↓", "⇧⌘K", "⌘]", "⌘/", "⌥⇧A", "⌘K ⌘C"] { _ = read.press(key, at: 9) }
+    try check(read.buffer.string == text, "a read-only file was edited")
+    try check(!read.bench.press("⌘["), "⌘[ in a read-only file didn't go on to the menu")
+    try check(read.press("⌘L", at: 9) == "one\n‹    two\n›three\n", "selecting a line of a read-only file")
+    print("PASS each editing key does what VS Code's does, as one undo step that brings the cursor back; CRLF and read-only files keep theirs")
+}
+
+@MainActor private func wholeLinesOnThePasteboard() throws {
+    let editing = try Editing("one\n  two\nthree")
+    defer { editing.bench.window.close() }
+    // A pasteboard of the test's own: the user's isn't touched.
+    let board = NSPasteboard(name: NSPasteboard.Name("dev.thenoonlight.atlas.test-\(getpid())"))
+    defer { board.releaseGlobally() }
+    let view = editing.view
+    view.setSelectedRange(NSRange(location: 7, length: 0))
+    try check(view.copiesItself, "copying with nothing selected is off")
+    view.writeSelections(to: board)
+    try check(board.string(forType: .string) == "  two\n", "copied \(board.string(forType: .string) ?? "nothing")")
+    view.setSelectedRange(NSRange(location: 1, length: 0))
+    let lines = view.wholeLines(on: board)
+    try check(lines == "  two\n", "the lines weren't recognised")
+    view.apply(view.editorText.insertWholeLines(lines!, view.selections), named: "Paste")
+    try check(editing.shown == "  two\no|ne\n  two\nthree", "pasted \(editing.shown.debugDescription)")
+    view.setSelectedRange(NSRange(location: 0, length: 3))
+    try check(view.wholeLines(on: board) == nil && !view.copiesItself, "a selection is replaced, not kept")
+    let item = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    view.setSelectedRange(NSRange(location: 0, length: 0))
+    try check(view.validateUserInterfaceItem(item), "Copy is off with nothing selected")
+    print("PASS Copy and Cut take the whole line with nothing selected, and Paste puts it above")
+}
+
+@MainActor private func sequences() throws {
+    let editing = try Editing("a\n")
+    let bench = editing.bench
+    defer { bench.window.close() }
+    try check(bench.press("⌘K") && bench.router.note == "⌘K pressed. Waiting for the next key…", "⌘K's note is \(bench.router.note ?? "missing")")
+    try check(bench.press("⌘K", isRepeat: true) && bench.router.prefix != nil, "⌘K held down ended its own sequence")
+    try check(bench.press("⌘Q") && bench.router.note == "⌘K ⌘Q isn’t a shortcut.", "an unknown second key said \(bench.router.note ?? "nothing")")
+    try check(bench.router.prefix == nil && !bench.press("⌘Q"), "the key after an unknown sequence was taken")
+    try check(bench.press("⌘K") && bench.press("Esc") && bench.router.note == nil && bench.router.prefix == nil, "Esc didn't end a sequence")
+    // A click, another window or a terminal ends it too.
+    _ = bench.press("⌘K")
+    let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: bench.window.windowNumber,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    try check(!bench.router.handle(click) && bench.router.prefix == nil, "a click didn't end a sequence")
+    _ = bench.press("⌘K")
+    try check(bench.window.makeFirstResponder(bench.terminal), "the terminal refused focus")
+    try check(!bench.press("⌃C") && !bench.press("a") && bench.router.prefix == nil, "a terminal lost the key after ⌘K")
+    try check(!bench.press("⌘K") && bench.router.prefix == nil, "⌘K in a terminal began a sequence")
+
+    // ⌃⇧M: Tab moves on.
+    try check(bench.window.makeFirstResponder(editing.view), "the text refused focus")
+    try check(!bench.press("Tab"), "Tab was taken from the text")
+    try check(bench.press("⌃⇧M") && bench.router.tabMovesFocus && bench.press("Tab") && editing.buffer.string == "a\n", "Tab didn't move on")
+    try check(bench.window.makeFirstResponder(editing.view) && bench.press("⌃⇧M") && !bench.press("Tab"), "⌃⇧M again didn't give Tab back")
+    print("PASS ⌘K waits for its next key and says so; Esc, a click and a terminal end it; ⌃⇧M switches what Tab does")
+}
+
 /// A key at the same place on another keyboard: the router reads what it types first.
 @MainActor private func layouts() throws {
     let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
@@ -190,6 +334,9 @@ private struct Key {
             try focusDecides()
             try otherWindows()
             try layouts()
+            try sequences()
+            try editing()
+            try wholeLinesOnThePasteboard()
         } catch {
             print("FAIL \(error)")
             exit(1)

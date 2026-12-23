@@ -9,6 +9,8 @@ public struct VSCodeShortcut: Equatable, Sendable {
     public enum Outcome: Equatable, Sendable {
         /// Noon does the same with the same keys.
         case works([KeyCommand])
+        /// The Edit menu's own item, which a file's text answers so.
+        case editMenu
         /// macOS does it, as in every app; Noon binds nothing.
         case system
         /// The keys do something of Noon's own.
@@ -64,26 +66,26 @@ public enum VSCodeSheet {
             Row("Keyboard Shortcuts", ["⌘K ⌘S"], .planned("KB3")),
         ]),
         ("Basic editing", [
-            Row("Cut line (empty selection)", ["⌘X"], .planned("KB1")),
-            Row("Copy line (empty selection)", ["⌘C"], .planned("KB1")),
-            Row("Move line down/up", ["⌥↓", "⌥↑"], .planned("KB1")),
-            Row("Copy line down/up", ["⌥⇧↓", "⌥⇧↑"], .planned("KB1")),
-            Row("Delete line", ["⇧⌘K"], .planned("KB1")),
-            Row("Insert line below/above", ["⌘Return", "⇧⌘Return"], .planned("KB1")),
-            Row("Jump to matching bracket", ["⇧⌘\\"], .planned("KB1")),
-            Row("Indent/outdent line", ["⌘]", "⌘["], .planned("KB1")),
-            Row("Go to beginning/end of line", ["Home", "End"], .planned("KB1")),
+            Row("Cut line (empty selection)", ["⌘X"], .editMenu),
+            Row("Copy line (empty selection)", ["⌘C"], .editMenu),
+            Row("Move line down/up", ["⌥↓", "⌥↑"], .works([.moveLineDown, .moveLineUp])),
+            Row("Copy line down/up", ["⌥⇧↓", "⌥⇧↑"], .works([.copyLineDown, .copyLineUp])),
+            Row("Delete line", ["⇧⌘K"], .works([.deleteLine])),
+            Row("Insert line below/above", ["⌘Return", "⇧⌘Return"], .works([.insertLineBelow, .insertLineAbove])),
+            Row("Jump to matching bracket", ["⇧⌘\\"], .works([.jumpToBracket])),
+            Row("Indent/outdent line", ["⌘]", "⌘["], .works([.indentLine, .outdentLine])),
+            Row("Go to beginning/end of line", ["Home", "End"], .works([.lineStart, .lineEnd])),
             Row("Go to beginning/end of file", ["⌘↑", "⌘↓"], .system),
-            Row("Scroll line up/down", ["⌃PageUp", "⌃PageDown"], .planned("KB1")),
-            Row("Scroll page up/down", ["⌘PageUp", "⌘PageDown"], .planned("KB1")),
+            Row("Scroll line up/down", ["⌃PageUp", "⌃PageDown"], .works([.scrollLineUp, .scrollLineDown])),
+            Row("Scroll page up/down", ["⌘PageUp", "⌘PageDown"], .works([.scrollPageUp, .scrollPageDown])),
             Row("Fold/unfold region", ["⌥⌘[", "⌥⌘]"], .planned("KB6")),
             Row("Fold/unfold all subregions", ["⌘K ⌘[", "⌘K ⌘]"], .planned("KB6")),
             Row("Fold/unfold all regions", ["⌘K ⌘0", "⌘K ⌘J"], .planned("KB6")),
-            Row("Add line comment", ["⌘K ⌘C"], .planned("KB1")),
-            Row("Remove line comment", ["⌘K ⌘U"], .planned("KB1")),
-            Row("Toggle line comment", ["⌘/"], .planned("KB1")),
-            Row("Toggle block comment", ["⌥⇧A"], .planned("KB1")),
-            Row("Toggle word wrap", ["⌥Z"], .planned("KB1")),
+            Row("Add line comment", ["⌘K ⌘C"], .works([.addLineComment])),
+            Row("Remove line comment", ["⌘K ⌘U"], .works([.removeLineComment])),
+            Row("Toggle line comment", ["⌘/"], .works([.toggleLineComment])),
+            Row("Toggle block comment", ["⌥⇧A"], .works([.toggleBlockComment])),
+            Row("Toggle word wrap", ["⌥Z"], .works([.toggleWrap])),
         ]),
         ("Multi-cursor and selection", [
             Row("Insert cursor", mouse: "⌥-click", .planned("KB5")),
@@ -91,10 +93,10 @@ public enum VSCodeSheet {
             Row("Insert cursor below", ["⌥⌘↓"], .planned("KB5")),
             Row("Undo last cursor operation", ["⌘U"], .planned("KB5")),
             Row("Insert cursor at end of each line selected", ["⌥⇧I"], .planned("KB5")),
-            Row("Select current line", ["⌘L"], .planned("KB1")),
+            Row("Select current line", ["⌘L"], .works([.selectLine])),
             Row("Select all occurrences of current selection", ["⇧⌘L"], .planned("KB5")),
             Row("Select all occurrences of current word", ["⌘F2"], .planned("KB5")),
-            Row("Expand/shrink selection", ["⌃⇧⌘→", "⌃⇧⌘←"], .planned("KB1")),
+            Row("Expand/shrink selection", ["⌃⇧⌘→", "⌃⇧⌘←"], .works([.expandSelection, .shrinkSelection])),
             Row("Column (box) selection", mouse: "⌥⇧-drag", .planned("KB5")),
             Row("Column (box) selection up/down", ["⌥⇧⌘↑", "⌥⇧⌘↓"], .planned("KB5")),
             Row("Column (box) selection left/right", ["⌥⇧⌘←", "⌥⇧⌘→"], .planned("KB5")),
@@ -120,7 +122,7 @@ public enum VSCodeSheet {
             Row("Quick Fix", ["⌘."], .unavailable(.languageServer)),
             Row("Show References", ["⇧F12"], .planned("KB4")),
             Row("Rename Symbol", ["F2"], .unavailable(.languageServer)),
-            Row("Trim trailing whitespace", ["⌘K ⌘X"], .planned("KB1")),
+            Row("Trim trailing whitespace", ["⌘K ⌘X"], .works([.trimWhitespace])),
             Row("Change file language", ["⌘K M"], .planned("KB3")),
         ]),
         ("Navigation", [
@@ -132,7 +134,7 @@ public enum VSCodeSheet {
             Row("Go to next/previous error or warning", ["F8", "⇧F8"], .unavailable(.problems)),
             Row("Navigate editor group history", ["⌃⇧Tab"], .works([.previousTab])),
             Row("Go back/forward", ["⌃-", "⌃⇧-"], .planned("KB3")),
-            Row("Toggle Tab moves focus", ["⌃⇧M"], .planned("KB1")),
+            Row("Toggle Tab moves focus", ["⌃⇧M"], .works([.toggleTabFocus])),
         ]),
         ("Editor management", [
             Row("Close editor", ["⌘W"], .works([.closeTab])),

@@ -35,6 +35,10 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     private(set) var generation = 0
     /// What Return types: the file's own line break (ED1 keeps CRLF files CRLF).
     var lineEnding = "\n"
+    /// What the file is written in (KB1: how it writes comments).
+    var language = FileLanguage.plainText
+    /// How the file was indented when it was read: indenting lines doesn't change it.
+    private(set) var indentation = EditorIndentation.spaces(EditorStructure.tabColumns)
     private(set) var font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     /// PL21: the user's line height.
     private(set) var paragraph = NSParagraphStyle.default
@@ -78,6 +82,7 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
         storage.setAttributedString(NSAttributedString(string: text, attributes: attributes))
         loading = false
         undoManager.removeAllActions()
+        indentation = EditorStructure.indentation(of: storage.string as NSString, starts: lines.starts)
         generation += 1
     }
 
@@ -382,6 +387,7 @@ final class DocumentModel: ObservableObject {
             format = TextFileFormat.detect(text)
             let buffer = self.buffer ?? makeBuffer()
             buffer.lineEnding = format.lineEnding.rawValue
+            buffer.language = FileLanguage(fileName: (read.path as NSString).lastPathComponent)
             let kept = selection
             buffer.load(TextFileFormat.displayText(text))
             selection = NSRange(location: min(kept.location, buffer.length), length: 0)

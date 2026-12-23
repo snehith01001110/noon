@@ -521,8 +521,24 @@ without hooks can report process exits, but not response completion or input.
 - **If a save's answer is lost** (the task service is busy or restarted),
   Noon reads the file back: if it holds your text, it is saved; otherwise
   Noon says so, keeps your text unsaved, and offers Check Again.
-- **Shortcuts:** ⌘F finds in the file while you type in it; anywhere else it
-  is Find in Workspace. **⌘B** (or ⌘0) shows and hides the sidebar.
+- **Shortcuts** are VS Code's. While you type in a file they act on the file;
+  anywhere else the same keys keep the meaning the menus show (⌘F finds in the
+  file, or in the workspace). **⌘B** (or ⌘0) shows and hides the sidebar.
+  - **Lines:** ⌥↑ ⌥↓ move them, ⌥⇧↑ ⌥⇧↓ copy them, ⇧⌘K deletes them, ⌘Return
+    and ⇧⌘Return add one below or above, ⌘] and ⌘[ (or Tab and ⇧Tab with
+    several lines selected) indent and outdent, ⌘L selects. With nothing
+    selected, ⌘X and ⌘C take the whole line, and ⌘V puts it back above the
+    line you are on.
+  - **Comments:** ⌘/ switches the lines' comments, ⌘K ⌘C adds and ⌘K ⌘U
+    removes them, ⌥⇧A makes a block comment.
+  - **Moving and selecting:** Home and End go to the line's ends, ⇧⌘\ to the
+    matching bracket; ⌃⇧⌘→ and ⌃⇧⌘← grow and shrink the selection (word,
+    brackets, lines); ⌃PageUp ⌃PageDown and ⌘PageUp ⌘PageDown scroll without
+    moving the cursor.
+  - **Also:** ⌘K ⌘X trims spaces at the lines' ends, ⌥Z wraps long lines, and
+    ⌃⇧M makes Tab go to the next control instead of typing a tab.
+  - **⌘K shortcuts** are two keys: press ⌘K, let go, then the second. The
+    status bar shows that Noon waits for it; Esc cancels.
 - **Read-only files:** a file over 2 MiB, or with bytes that aren't valid
   UTF-8, opens read-only with a note and Open in your editor; pictures and
   other files can't be edited in Noon. Changes' File preview is read-only.

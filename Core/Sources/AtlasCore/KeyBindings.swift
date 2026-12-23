@@ -123,6 +123,11 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case addProject, newTask, nextTask, previousTask, taskTerminal, taskChanges, revealTask, attention, allAgents, projectRepository
     // Files.
     case goToFile, save, saveAll, closeTab, closeWindows, nextTab, previousTab, findInWorkspace, findInFiles, findInFile
+    // A file's text.
+    case copyLineDown, copyLineUp, moveLineDown, moveLineUp, deleteLine, insertLineBelow, insertLineAbove, indentLine, outdentLine
+    case toggleLineComment, addLineComment, removeLineComment, toggleBlockComment, trimWhitespace
+    case jumpToBracket, selectLine, expandSelection, shrinkSelection, lineStart, lineEnd, selectToLineStart, selectToLineEnd
+    case scrollLineUp, scrollLineDown, scrollPageUp, scrollPageDown, toggleWrap, toggleTabFocus
     // The window.
     case toggleSidebar, toggleDetails, focusDetails, mapBack, biggerText, smallerText, toggleTerminal, newTerminal, settings, help
 }
@@ -190,6 +195,35 @@ public enum KeyBindings {
         KeyBinding(.findInWorkspace, "Find in Workspace…", ["⌘F"], menu: true),
         KeyBinding(.findInFiles, "Find in Files…", ["⇧⌘F"], menu: true),
         KeyBinding(.findInFile, "Find", ["⌘F"], in: .file, .find),
+        // A file's text (KB1).
+        KeyBinding(.moveLineDown, "Move Line Down", ["⌥↓"], in: .file),
+        KeyBinding(.moveLineUp, "Move Line Up", ["⌥↑"], in: .file),
+        KeyBinding(.copyLineDown, "Copy Line Down", ["⌥⇧↓"], in: .file),
+        KeyBinding(.copyLineUp, "Copy Line Up", ["⌥⇧↑"], in: .file),
+        KeyBinding(.deleteLine, "Delete Line", ["⇧⌘K"], in: .file),
+        KeyBinding(.insertLineBelow, "Insert Line Below", ["⌘Return"], in: .file),
+        KeyBinding(.insertLineAbove, "Insert Line Above", ["⇧⌘Return"], in: .file),
+        KeyBinding(.indentLine, "Indent Line", ["⌘]"], in: .file),
+        KeyBinding(.outdentLine, "Outdent Line", ["⌘["], in: .file),
+        KeyBinding(.toggleLineComment, "Toggle Line Comment", ["⌘/"], in: .file),
+        KeyBinding(.addLineComment, "Add Line Comment", ["⌘K ⌘C"], in: .file),
+        KeyBinding(.removeLineComment, "Remove Line Comment", ["⌘K ⌘U"], in: .file),
+        KeyBinding(.toggleBlockComment, "Toggle Block Comment", ["⌥⇧A"], in: .file),
+        KeyBinding(.trimWhitespace, "Trim Trailing Whitespace", ["⌘K ⌘X"], in: .file),
+        KeyBinding(.jumpToBracket, "Go to Matching Bracket", ["⇧⌘\\"], in: .file),
+        KeyBinding(.selectLine, "Select Line", ["⌘L"], in: .file),
+        KeyBinding(.expandSelection, "Expand Selection", ["⌃⇧⌘→"], in: .file),
+        KeyBinding(.shrinkSelection, "Shrink Selection", ["⌃⇧⌘←"], in: .file),
+        KeyBinding(.lineStart, "Go to Start of Line", ["Home"], in: .file),
+        KeyBinding(.lineEnd, "Go to End of Line", ["End"], in: .file),
+        KeyBinding(.selectToLineStart, "Select to Start of Line", ["⇧Home"], in: .file),
+        KeyBinding(.selectToLineEnd, "Select to End of Line", ["⇧End"], in: .file),
+        KeyBinding(.scrollLineUp, "Scroll Line Up", ["⌃PageUp"], in: .file),
+        KeyBinding(.scrollLineDown, "Scroll Line Down", ["⌃PageDown"], in: .file),
+        KeyBinding(.scrollPageUp, "Scroll Page Up", ["⌘PageUp"], in: .file),
+        KeyBinding(.scrollPageDown, "Scroll Page Down", ["⌘PageDown"], in: .file),
+        KeyBinding(.toggleWrap, "Wrap Long Lines", ["⌥Z"], in: .file),
+        KeyBinding(.toggleTabFocus, "Tab Moves Focus", ["⌃⇧M"], in: .file),
 
         KeyBinding(.toggleSidebar, "Show or Hide Project Navigator", ["⌘B", "⌘0"], menu: true),
         KeyBinding(.toggleDetails, "Show or Hide Details", ["⇧⌘W"], menu: true),

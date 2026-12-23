@@ -1,0 +1,184 @@
+import AppKit
+import AtlasCore
+
+// KB1: the shortcuts of a file's text, as VS Code has them. What each changes is worked
+// out in Core (EditorCommands.swift); here it becomes one undo step in the text view. In
+// a file that can't be edited the editing keys are left alone.
+
+extension FileTextView {
+    /// The text as the commands read it.
+    var editorText: EditorText {
+        EditorText(buffer.storage.string as NSString, lines: buffer.lines, lineEnding: buffer.lineEnding,
+                   excluded: { [buffer] range in MainActor.assumeIsolated { buffer.nonCode(in: range) } })
+    }
+    var selections: [NSRange] { selectedRanges.map(\.rangeValue) }
+
+    /// A shortcut of the file's own: the key router asks while this view, or its find
+    /// bar, has the keyboard.
+    func perform(_ command: KeyCommand) -> Bool {
+        switch command {
+        case .findInFile: showFindBar()
+        case .toggleWrap:
+            let key = "atlas.fileViewerWraps" // user-text: internal
+            UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
+        case .selectLine: select(editorText.selectLines(selections))
+        case .expandSelection: expandSelection()
+        case .shrinkSelection: shrinkSelection()
+        case .jumpToBracket:
+            guard let place = editorText.bracketJump(selectedRange().location) else { NSSound.beep(); break }
+            select([NSRange(location: place, length: 0)])
+        case .lineStart: moveHome()
+        case .lineEnd: moveToEndOfLine(nil)
+        case .selectToLineStart: moveToBeginningOfLineAndModifySelection(nil)
+        case .selectToLineEnd: moveToEndOfLineAndModifySelection(nil)
+        case .scrollLineUp: scroll(lines: -1)
+        case .scrollLineDown: scroll(lines: 1)
+        case .scrollPageUp: scrollPage(-1)
+        case .scrollPageDown: scrollPage(1)
+        default: return isEditable && edit(command)
+        }
+        return true
+    }
+
+    /// The commands that change the text; false for one that isn't.
+    private func edit(_ command: KeyCommand) -> Bool {
+        let text = editorText, selections = selections
+        switch command {
+        case .deleteLine: apply(text.deleteLines(selections), named: "Delete Line")
+        case .copyLineDown: apply(text.copyLines(selections, down: true), named: "Copy Line")
+        case .copyLineUp: apply(text.copyLines(selections, down: false), named: "Copy Line")
+        case .moveLineDown: apply(text.moveLines(selections, down: true), named: "Move Line")
+        case .moveLineUp: apply(text.moveLines(selections, down: false), named: "Move Line")
+        case .insertLineBelow: apply(text.insertLine(selections, below: true), named: "Insert Line")
+        case .insertLineAbove: apply(text.insertLine(selections, below: false), named: "Insert Line")
+        case .indentLine: apply(text.indentLines(selections, by: buffer.indentation), named: "Indent")
+        case .outdentLine: apply(text.indentLines(selections, by: buffer.indentation, outdent: true), named: "Outdent")
+        case .toggleLineComment, .addLineComment, .removeLineComment:
+            guard let syntax = buffer.language.comments else { NSSound.beep(); break }
+            let action: EditorText.CommentAction = command == .addLineComment ? .add : command == .removeLineComment ? .remove : .toggle
+            apply(text.lineComments(selections, syntax: syntax, action), named: "Comment")
+        case .toggleBlockComment:
+            guard let syntax = buffer.language.comments, syntax.blockOpen != nil else { NSSound.beep(); break }
+            apply(text.blockComments(selections, syntax: syntax), named: "Comment")
+        case .trimWhitespace: apply(text.trimTrailingWhitespace(selections), named: "Trim Trailing Whitespace")
+        default: return false
+        }
+        return true
+    }
+
+    /// Makes an edit as one undo step; undoing it brings the selections back too.
+    func apply(_ edit: EditorEdit?, named name: String) {
+        guard isEditable, let edit, let storage = textStorage else { return }
+        let parts = edit.replacements
+        breakUndoCoalescing()
+        let undo = undoManager
+        undo?.beginUndoGrouping()
+        defer { undo?.endUndoGrouping(); breakUndoCoalescing() }
+        // Before the text's own: undone after it.
+        let before = selections
+        undo?.registerUndo(withTarget: buffer) { buffer in
+            MainActor.assumeIsolated { (buffer.view as? FileTextScrollView)?.textView.select(before) }
+        }
+        guard shouldChangeText(inRanges: parts.map { NSValue(range: $0.range) }, replacementStrings: parts.map(\.text)) else { return }
+        storage.beginEditing()
+        for part in parts.reversed() {
+            storage.replaceCharacters(in: part.range, with: NSAttributedString(string: part.text, attributes: buffer.attributes))
+        }
+        storage.endEditing()
+        didChangeText()
+        undo?.setActionName(name)
+        select(edit.selections)
+    }
+
+    /// Selects ranges (within the text) and shows the first.
+    func select(_ ranges: [NSRange]) {
+        let length = buffer.length
+        let inside = ranges.map { range -> NSRange in
+            let start = min(max(0, range.location), length)
+            return NSRange(location: start, length: min(max(0, range.length), length - start))
+        }
+        guard let first = inside.first else { return }
+        setSelectedRanges(inside.map { NSValue(range: $0) }, affinity: .downstream, stillSelecting: false)
+        scrollRangeToVisible(first)
+    }
+
+    // MARK: Selection
+
+    private func expandSelection() {
+        let current = selectedRange(), next = editorText.expanded(current)
+        guard next != current else { return }
+        if expansions.last?.wide != current { expansions = [] }
+        expansions.append((current, next))
+        setSelectedRange(next)
+    }
+    /// Back through what Expand Selection did, while the selection is still its last.
+    private func shrinkSelection() {
+        guard let last = expansions.last, last.wide == selectedRange() else { expansions = []; return }
+        expansions.removeLast()
+        select([last.narrow])
+    }
+
+    /// To the line's text, or its very start from there; on a wrapped line's later rows,
+    /// to the row's start.
+    private func moveHome() {
+        let from = selectedRange().location, text = editorText
+        moveToBeginningOfLine(nil)
+        let start = text.lineStart(at: from)
+        if selectedRange().location == start || from == start { select([NSRange(location: text.home(from), length: 0)]) }
+    }
+
+    // MARK: Scrolling, the cursor staying where it is
+
+    private func scroll(lines: CGFloat) {
+        let height = layoutManager?.defaultLineHeight(for: buffer.font) ?? buffer.font.pointSize * 1.2
+        scroll(by: lines * max(height, buffer.paragraph.minimumLineHeight))
+    }
+    private func scrollPage(_ pages: CGFloat) {
+        guard let scroll = enclosingScrollView else { return }
+        self.scroll(by: pages * max(20, scroll.contentView.bounds.height - scroll.verticalPageScroll))
+    }
+    private func scroll(by distance: CGFloat) {
+        guard let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView
+        var bounds = clip.bounds
+        bounds.origin.y += distance
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    // MARK: Cut, Copy and Paste with nothing selected
+
+    /// Marks text copied as whole lines: pasted above the cursor's line, not in it.
+    static let wholeLines = NSPasteboard.PasteboardType("dev.thenoonlight.atlas.whole-lines")
+    /// Several selections, or none: ours. One selection is the text view's.
+    var copiesItself: Bool { buffer.length > 0 && (selections.count > 1 || selectedRange().length == 0) }
+
+    func writeSelections(to pasteboard: NSPasteboard) {
+        let copied = editorText.copied(selections)
+        pasteboard.clearContents()
+        pasteboard.setString(copied.text, forType: .string)
+        if copied.wholeLines { pasteboard.setString("", forType: Self.wholeLines) }
+    }
+    /// Lines copied whole, when they go above the cursor's line.
+    func wholeLines(on pasteboard: NSPasteboard) -> String? {
+        guard isEditable, selections.allSatisfy({ $0.length == 0 }), pasteboard.types?.contains(Self.wholeLines) == true else { return nil }
+        return pasteboard.string(forType: .string)
+    }
+}
+
+extension TextBuffer {
+    /// The parts of `range` that are strings or comments, in order (none without spans).
+    func nonCode(in range: NSRange) -> [NSRange] {
+        guard !spans.isEmpty, range.length > 0 else { return [] }
+        let text = storage.string as NSString
+        var range = range
+        // Never from inside a surrogate pair: bytes are counted from its start.
+        if range.location > 0, UTF16.isTrailSurrogate(text.character(at: range.location)) { range.location -= 1; range.length += 1 }
+        guard let byte = byteOffset(ofUnit: range.location) else { return [] }
+        var found: [NSRange] = []
+        _ = SyntaxSpanMapping.ranges(in: text, range: range, byteStart: byte, spans: spans) { part, kind in
+            if kind == .string || kind == .comment { found.append(part) }
+        }
+        return found
+    }
+}

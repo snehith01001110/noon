@@ -13,6 +13,6 @@ swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directo
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkbenchModel.swift Atlas/Models/DocumentModel.swift \
     Atlas/Models/SessionReviewModel.swift Atlas/Models/ChangesPatchModel.swift Atlas/Models/FilesModel.swift Atlas/Models/InspectionQueue.swift \
     Atlas/Models/InspectionCoordinator*.swift Atlas/Models/FileLookupModels.swift Atlas/Models/RepositoryModel.swift Atlas/Models/KeyRouter.swift \
-    Atlas/Views/AtlasTheme.swift Atlas/Views/FileViewer.swift Atlas/Views/FileTextView.swift \
+    Atlas/Views/AtlasTheme.swift Atlas/Views/FileViewer.swift Atlas/Views/FileTextView.swift Atlas/Views/FileTextCommands.swift \
     scripts/test_key_bindings.swift -o "$task_directory/key-bindings-fixture"
 "$task_directory/key-bindings-fixture"

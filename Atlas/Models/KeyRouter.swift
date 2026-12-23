@@ -21,6 +21,9 @@ final class KeyRouter: ObservableObject {
     /// Whether the sidebar's Search tab has the keyboard.
     var searchHasFocus: @MainActor () -> Bool = { false }
 
+    /// ⌃⇧M: in a file, Tab goes to the next control instead of typing one.
+    @Published private(set) var tabMovesFocus = false
+
     /// How long a sequence waits for its next key, and how long a note stays.
     static let patience: TimeInterval = 5
     private(set) var prefix: KeyStroke?
@@ -51,6 +54,10 @@ final class KeyRouter: ObservableObject {
             }
             return true
         }
+        if tabMovesFocus, focus == .file, let press = presses.first, press.key == .tab, press.modifiers.isSubset(of: .shift) {
+            if press.modifiers.isEmpty { window.selectNextKeyView(nil) } else { window.selectPreviousKeyView(nil) }
+            return true
+        }
         switch KeyBindings.match(presses, focus: focus) {
         case .none:
             return false
@@ -66,7 +73,8 @@ final class KeyRouter: ObservableObject {
     }
 
     private func run(_ binding: KeyBinding, _ responder: NSResponder?) -> Bool {
-        binding.contexts.contains(.file) ? Self.target(of: responder)?.perform(binding.command) ?? false : perform(binding.command)
+        if binding.command == .toggleTabFocus { tabMovesFocus.toggle(); return true }
+        return binding.contexts.contains(.file) ? Self.target(of: responder)?.perform(binding.command) ?? false : perform(binding.command)
     }
 
     /// Bigger Text's other keys work in every window (Settings shows the size).
@@ -195,6 +203,7 @@ final class KeyRouter: ObservableObject {
 /// What the status bar says about a sequence.
 enum KeyText {
     static func waiting(_ prefix: KeyStroke) -> String { "\(prefix) pressed. Waiting for the next key…" }
+    static let tabMovesFocus = "Tab moves focus (\(KeyBindings.keys(.toggleTabFocus)) to type tabs)"
     static func unknown(_ prefix: KeyStroke, _ press: KeyStroke) -> String { "\(prefix) \(press) isn’t a shortcut." }
 }
 
@@ -202,7 +211,7 @@ enum KeyText {
 struct KeySequenceNote: View {
     @ObservedObject var router: KeyRouter
     var body: some View {
-        if let note = router.note {
+        if let note = router.note ?? (router.tabMovesFocus ? KeyText.tabMovesFocus : nil) {
             Text(note).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
         }
     }

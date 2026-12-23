@@ -388,6 +388,24 @@ public struct EditorText {
         return edit(changes, selections)
     }
 
+    // MARK: Whole lines on the pasteboard, and Tab
+
+    /// Pasting lines that were copied whole: above the line each cursor is on.
+    public func insertWholeLines(_ lines: String, _ selections: [NSRange]) -> EditorEdit? {
+        var done = -1
+        let changes: [TextChange] = selections.compactMap { selection in
+            let line = line(at: selection.location)
+            guard line > done else { return nil }
+            done = line
+            return TextChange(NSRange(location: start(line), length: 0), lines)
+        }
+        return edit(changes, selections)
+    }
+    /// A selection reaches over a line's break: Tab indents instead of replacing it.
+    public func coversLines(_ selections: [NSRange]) -> Bool {
+        selections.contains { line(at: $0.location) != line(at: NSMaxRange($0)) }
+    }
+
     // MARK: Selecting and moving
 
     /// ⌘L: the whole lines, and one more each time.
@@ -397,6 +415,8 @@ public struct EditorText {
             return NSRange(location: from, length: to - from)
         })
     }
+
+    public func lineStart(at offset: Int) -> Int { start(line(at: offset)) }
 
     /// Where Home goes: the line's first character that isn't blank, or its very start
     /// from there.
