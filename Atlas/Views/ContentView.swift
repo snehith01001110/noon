@@ -3,10 +3,10 @@ import AtlasCore
 import SwiftUI
 
 struct ContentView: View {
-    /// The composer's text, kept while the Tasks list is hidden (not read here).
-    @State private var composerText = ComposerText()
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var store: AtlasStore
+    /// The composer's text, kept while the Tasks list is hidden (not read here).
+    private var composerText: ComposerText { store.composerText }
     /// SP4b: the window observes the store's own properties, the workspace and the
     /// workbench (none publishes while idle); what the inspections, Changes, files and
     /// the map publish redraws only the parts that read them (NavigatorRails.swift).
@@ -16,9 +16,11 @@ struct ContentView: View {
     /// Go to File (⌘P, WB3).
     @State private var showGoToFile = false
     @State private var agentQuery = ""
-    @State private var agentProjectID: String?
+    private var agentProjectID: String? {
+        get { composerText.taskFilter }
+        nonmutating set { composerText.taskFilter = newValue }
+    }
     @State private var projectRemoval: AtlasProject?
-    @State private var quickProjectSelection: UUID?
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
     @State private var launchDraft: TaskDraft?
@@ -58,7 +60,6 @@ struct ContentView: View {
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)
         .sheet(item: $store.feedbackRequest) { FeedbackSheet(request: $0) }
-        .task { await store.offerCrashReports() }
         .onReceive(store.guide.$suggestion) { suggestion in
             guard let suggestion else { return }
             composerText.text = suggestion; composerText.focusRequest += 1
@@ -361,7 +362,7 @@ struct ContentView: View {
                 }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.l)
             }.guideAnchor(.taskList)
             QuickTaskComposer(draft: composerText, projectID: quickProjectID, projects: realProjects,
-                              selectProject: { quickProjectSelection = $0; agentProjectID = nil })
+                              selectProject: { composerText.projectID = $0; agentProjectID = nil })
                 .guideAnchor(.composer)
         }
     }
@@ -392,7 +393,7 @@ struct ContentView: View {
     }
     private var quickProjectID: UUID? {
         if let project = taskProject { return project.id }
-        if let id = quickProjectSelection, realProjects.contains(where: { $0.id == id }) { return id }
+        if let id = composerText.projectID, realProjects.contains(where: { $0.id == id }) { return id }
         if let id = store.workspace.state.canvasScope.only, let project = realProjects.first(where: { $0.id.uuidString.lowercased() == id }) { return project.id }
         return realProjects.count == 1 ? realProjects.first?.id : nil
     }
@@ -438,10 +439,17 @@ struct ContentView: View {
     private var attentionInbox: some View { AttentionInboxView().atlasStore(store) }
 }
 
-/// The composer's text. It outlives the composer (the Tasks list can be hidden) and is
-/// observed only where it is read, so a keystroke redraws the composer, not the window.
+/// The composer's text and where it goes. It outlives the composer (the Tasks list can be
+/// hidden, a theme builds the window again) and each property is observed only where it is
+/// read, so a keystroke redraws the composer, not the window.
 @Observable final class ComposerText {
     var text = ""
+    /// The project chosen for the next task, and the one the Tasks list is narrowed to,
+    /// which comes first.
+    var projectID: UUID?
+    var taskFilter: String?
+    /// XP9: the remembered "Also works in" turned off for this task (a click on its chip).
+    var alsoOff = false
     /// Changing it focuses the composer (a suggestion was picked).
     var focusRequest = 0
 }
@@ -461,8 +469,6 @@ private struct QuickTaskComposer: View {
     /// The text starts where the chips' symbols do (row padding + chip padding).
     private static let editorInset = NSSize(width: AtlasTheme.Space.l + 1, height: AtlasTheme.Space.m + 2)
     @State private var focused = false
-    /// XP9: the remembered "Also works in" turned off for this task (a click on its chip).
-    @State private var alsoOff = false
     /// SK3: the agent's skills suggested while a name is typed.
     @StateObject private var skills = AgentSkillsModel()
 
@@ -486,15 +492,15 @@ private struct QuickTaskComposer: View {
     @ViewBuilder private var alsoChip: some View {
         let names = also.map(\.name)
         if !names.isEmpty {
-            Button { alsoOff.toggle() } label: {
+            Button { draft.alsoOff.toggle() } label: {
                 Text(TaskCopiesText.chip(names)).font(.system(size: AtlasTheme.TextSize.caption)).lineLimit(1).truncationMode(.tail)
-                    .strikethrough(alsoOff).foregroundStyle(alsoOff ? AtlasTheme.muted : AtlasTheme.text)
+                    .strikethrough(draft.alsoOff).foregroundStyle(draft.alsoOff ? AtlasTheme.muted : AtlasTheme.text)
                     .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
                     .background(AtlasTheme.raised, in: Capsule())
             }
             .buttonStyle(.plain).frame(maxWidth: 140, alignment: .leading)
-            .help(alsoOff ? "Also work in \(names.joined(separator: ", "))" : TaskCopiesText.help)
-            .accessibilityLabel("\(TaskCopiesText.alsoWorksIn) \(names.joined(separator: ", "))\(alsoOff ? ", off for this task" : "")")
+            .help(draft.alsoOff ? "Also work in \(names.joined(separator: ", "))" : TaskCopiesText.help)
+            .accessibilityLabel("\(TaskCopiesText.alsoWorksIn) \(names.joined(separator: ", "))\(draft.alsoOff ? ", off for this task" : "")")
         }
     }
     private var canSendQuickTask: Bool {
@@ -506,10 +512,10 @@ private struct QuickTaskComposer: View {
     private func sendQuickTask() {
         guard canSendQuickTask else { return }
         let submitted = draft.text
-        store.runTask(agent: agent, title: submitted, projectID: projectID, also: alsoOff ? [] : also.map(\.id)) {
+        store.runTask(agent: agent, title: submitted, projectID: projectID, also: draft.alsoOff ? [] : also.map(\.id)) {
             if draft.text == submitted { draft.text = "" }
         }
-        alsoOff = false
+        draft.alsoOff = false
     }
     private var placeholder: String {
         if projects.isEmpty { return "Add a project to start a task" }

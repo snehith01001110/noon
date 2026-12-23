@@ -465,7 +465,7 @@ fn capability_probes_fail_closed_and_bound_time_and_output() {
         std::fs::write(&fake, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
     };
-    let known = "case \"$1\" in --version) echo 'codex-cli 0.160.0';; --help) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
+    let known = "case \"$1\" in --version) echo 'codex-cli 0.160.0';; --no-daemon) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
     write(known);
     assert!(supported(&fake));
     write(&known.replace("0.160.0", "0.162.1"));
@@ -626,7 +626,7 @@ fn review_capability_budget_is_shared_independent_of_test_scheduling() {
                 );
                 let expected_args: &[&str] = [
                     &["--version"][..],
-                    &["--help"][..],
+                    &["--no-daemon", "--help"][..],
                     &["features", "list"][..],
                 ][calls];
                 assert_eq!(args, expected_args);
@@ -638,7 +638,7 @@ fn review_capability_budget_is_shared_independent_of_test_scheduling() {
                 Some(
                     match args {
                         ["--version"] => "codex-cli 0.160.0",
-                        ["--help"] => "--no-daemon --config [PROMPT]",
+                        ["--no-daemon", "--help"] => "--config [PROMPT]",
                         ["features", "list"] => "hooks stable true",
                         _ => unreachable!(),
                     }
@@ -672,7 +672,7 @@ fn terminal_contract_revalidates_identity_between_probes_and_before_admission() 
                 Some(
                     match args {
                         ["--version"] => "codex-cli 0.162.0",
-                        ["--help"] => "--no-daemon [PROMPT]",
+                        ["--no-daemon", "--help"] => "[PROMPT]",
                         _ => panic!("terminal support must not probe hooks"),
                     }
                     .into(),
@@ -695,7 +695,7 @@ fn terminal_contract_accepts_newer_versions_that_keep_the_options() {
                 Some(
                     match args {
                         ["--version"] => version,
-                        ["--help"] => help,
+                        ["--no-daemon", "--help"] => help,
                         _ => panic!("terminal support must not probe hooks"),
                     }
                     .into(),
@@ -703,7 +703,7 @@ fn terminal_contract_accepts_newer_versions_that_keep_the_options() {
             },
         )
     };
-    let help = "Usage: codex [OPTIONS] [PROMPT]\n      --no-daemon";
+    let help = "Usage: codex [OPTIONS] [PROMPT]";
     for version in [
         "codex-cli 0.160.0",
         "codex-cli 0.161.0",
@@ -719,7 +719,7 @@ fn terminal_contract_accepts_newer_versions_that_keep_the_options() {
         Err(TerminalRefusal::Older("0.159.9".into()))
     );
     assert_eq!(
-        check("codex-cli 0.163.0", "Usage: codex [OPTIONS] [PROMPT]"),
+        check("codex-cli 0.163.0", "Usage: codex [OPTIONS]"),
         Err(TerminalRefusal::MissingOptions("0.163.0".into()))
     );
     for unreadable in [
@@ -748,7 +748,7 @@ fn terminal_contract_accepts_newer_versions_that_keep_the_options() {
 fn review_capability_stages_share_one_total_deadline() {
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("codex");
-    let known = "case \"$1\" in --version) /bin/sleep 0.2; echo 'codex-cli 0.160.0';; --help) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
+    let known = "case \"$1\" in --version) /bin/sleep 0.2; echo 'codex-cli 0.160.0';; --no-daemon) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
     // Logical slow-success budget coverage is above. The real-process
     // success control does not spend most of its budget sleeping.
     let prompt = known.replace("/bin/sleep 0.2; ", "");

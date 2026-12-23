@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 import pipeline
+import ready
 from pipeline import Stop, output
 
 PROJECT = 'noon-phone/NoonPhone.xcodeproj'
@@ -85,6 +86,7 @@ class IPhoneRelease(pipeline.Release):
     before, after = ['archive'], ['upload']
     page_file = 'iphone.yml'
     name = 'Noon for iPhone'
+    checks = ready.TESTS
 
     def __init__(self, build):
         super().__init__(build)
@@ -168,14 +170,14 @@ class IPhoneRelease(pipeline.Release):
         return builds
 
     def start(self, rehearsal, fail):
-        output('git', 'fetch', '-q', 'origin', 'main', cwd=self.main)
-        commit = output('git', 'rev-parse', 'FETCH_HEAD', cwd=self.main)
+        commit = self.latest_main()
         named = pipeline.project_versions(output('git', 'show', f'{commit}:{PROJECT}/project.pbxproj', cwd=self.main))
         version, build = next_build(named, [] if rehearsal else self.uploaded())
         if not rehearsal:
             if output('git', 'rev-parse', 'main', cwd=self.main) != commit:
                 raise Stop('the local main and origin\'s main differ')
             self.use(build)
+            self.check_ready()
         if self.state:
             raise Stop(f'{self.out.name} was started already: use resume --build {self.rc}')
         source = Path.home() / 'Developer' / f'atlas-iphone{self.rc}'
@@ -183,7 +185,7 @@ class IPhoneRelease(pipeline.Release):
             raise Stop(f'{source} exists already')
         self.out.mkdir(parents=True, exist_ok=True)
         self.state = {'version': version, 'build': build, 'commit': commit, 'run': None, 'rehearsal': rehearsal,
-                      'fail': fail, 'source': str(source), 'done': {}}
+                      'tested': self.tested(commit), 'fail': fail, 'source': str(source), 'done': {}}
         if not rehearsal:
             output('git', 'worktree', 'add', '-q', '--detach', str(source), commit, cwd=self.main)
         self.save()

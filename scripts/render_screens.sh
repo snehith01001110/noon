@@ -1,6 +1,6 @@
 #!/bin/bash
 # PL0: the window's screens, drawn off screen from made-up data.
-# Usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility]
+# Usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility] [--theme FILE]
 # Writes DIR/<screen>-<width>x<height>.png and DIR/report.json (default build/PL0/screens).
 # Links the objects of a private Debug build: $ATLAS_PRIVATE_BUILD, else build/PrivateDebug
 # (built here when missing, never Play's or build/Current). No app is launched, nothing is
@@ -8,6 +8,8 @@
 # (scripts/render_screens_runtime.py) answering from scripts/fixtures/screens/.
 # --check exits 1 when a screen fails to draw, is blank or takes over 10 s.
 # --accessibility draws as under Increase Contrast and Reduce Transparency (PL18).
+# --theme draws in a Zed theme file's colours (scripts/fixtures/themes/blueprint.json shows
+# what doesn't follow the theme).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=build/PL0/screens
@@ -15,9 +17,9 @@ args=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) out="$2"; shift 2 ;;
-        --only) args+=("$1" "$2"); shift 2 ;;
+        --only|--theme) args+=("$1" "$2"); shift 2 ;;
         --check|--accessibility) args+=("$1"); shift ;;
-        *) echo "usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility]" >&2; exit 2 ;;
+        *) echo "usage: scripts/render_screens.sh [--out DIR] [--only a,b] [--check] [--accessibility] [--theme FILE]" >&2; exit 2 ;;
     esac
 done
 build="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}"
