@@ -349,7 +349,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     /// Gives a document's buffer back (the view is going away).
     func detach() {
-        // First: emptying the view scrolls it, and the document's place is saved already.
+        // First: emptying the view scrolls it.
         onScroll = nil; onSelection = nil
         if buffer !== ownBuffer { use(ownBuffer) }
         textView.find.stop()
@@ -357,6 +357,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     private func use(_ next: TextBuffer) {
         guard let manager = textView.layoutManager else { return }
+        keepPlace()
         if buffer.view === self { buffer.view = nil }
         buffer.storage.removeLayoutManager(manager)
         next.storage.addLayoutManager(manager)
@@ -392,10 +393,22 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// The model is about to replace the text: keep where the user was.
     func bufferWillReload() {
         guard buffer !== ownBuffer else { return }
+        keepPlace()
         reloadSelection = textView.selectedRange()
         let origin = contentView.bounds.origin
         desiredPosition = CGPoint(x: origin.x + contentView.contentInsets.left, y: origin.y)
         pendingRestore = true
+    }
+
+    /// Notes the document's place in its text. By line: heights are estimates until all
+    /// that is above is laid out, so the same height is another line in the next view.
+    private func keepPlace() {
+        guard buffer !== ownBuffer, !pendingRestore, buffer.length > 0, contentSize.height > 0,
+              let manager = textView.layoutManager, let container = textView.textContainer else { return }
+        let top = contentView.bounds.minY
+        let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: max(0, top - textView.textContainerOrigin.y)), in: container)
+        let line = buffer.lines.lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyph))
+        buffer.place = textView.highlightRect(line: line).map { (line, top - $0.minY) }
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? {
@@ -452,16 +465,25 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             revealed = true
         }
         if pendingRestore, contentSize.height > 0, contentSize.width > 0 {
+            var place = desiredPosition
             if let manager = textView.layoutManager, let container = textView.textContainer {
-                manager.ensureLayout(forBoundingRect: NSRect(origin: desiredPosition, size: contentSize), in: container)
+                if buffer !== ownBuffer, let kept = buffer.place {
+                    // Everything above it laid out, as for a search result (`centre`).
+                    let line = min(kept.line, buffer.lines.lineCount), start = buffer.lines.starts[line - 1]
+                    manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(buffer.length, start + 1)))
+                    if let rect = textView.highlightRect(line: line) { place.y = rect.minY + (line == kept.line ? kept.offset : 0) }
+                }
+                manager.ensureLayout(forBoundingRect: NSRect(origin: place, size: contentSize), in: container)
             }
             textView.sizeToFit()
+            // Not past the end of a text that is shorter now.
+            let top = -contentView.contentInsets.top
+            place.y = min(place.y, max(top, textView.frame.height - contentSize.height))
             // Positions are kept from the text's left edge; the clip view starts left of
             // it by the gutter's inset, so restoring .zero shows column 1. (The top inset
             // is the find bar's, only while it shows; positions ignore it, and the first
             // line comes under it.)
-            contentView.scroll(to: NSPoint(x: desiredPosition.x - contentView.contentInsets.left,
-                                           y: desiredPosition.y <= 0 ? -contentView.contentInsets.top : desiredPosition.y))
+            contentView.scroll(to: NSPoint(x: place.x - contentView.contentInsets.left, y: place.y <= 0 ? top : place.y))
             pendingRestore = false
         }
         reflectScrolledClipView(contentView)

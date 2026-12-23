@@ -183,6 +183,7 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
 @MainActor private final class Tabs: ObservableObject {
     @Published var active: WorkbenchDocument = .map
     var positions: [WorkbenchDocument: CGPoint] = [:]
+    var wraps = false
 }
 private struct Deck: View {
     @ObservedObject var tabs: Tabs
@@ -191,18 +192,23 @@ private struct Deck: View {
         DocumentDeck(active: tabs.active, map: { _ in Color.black }) { root, id in
             if let model = models[.file(root, fileID: id)], let buffer = model.buffer {
                 let tab = WorkbenchDocument.file(root, fileID: id)
-                FileTextEditor(document: model, buffer: buffer, generation: 0, editable: true, fontSize: 12, wraps: false,
+                FileTextEditor(document: model, buffer: buffer, generation: 0, editable: true, fontSize: 12, wraps: tabs.wraps,
                                position: tabs.positions[tab] ?? .zero, onScroll: { tabs.positions[tab] = $0 })
             }
         }
     }
+}
+/// Lines of many lengths, some far wider than the window, and emoji: the heights the layout
+/// guesses for the lines it hasn't reached are wrong.
+private func uneven(_ path: String, _ count: Int) -> String {
+    (1...count).map { "\(path) \($0)" + ($0 % 9 == 0 ? String(repeating: " and more of it", count: 14) : $0 % 7 == 0 ? " 🧭" : "") }.joined(separator: "\n")
 }
 /// Each tab has a text view of its own: the find bar goes along, and nothing stays behind.
 @MainActor private func barAcrossTabs(_ bench: Bench) async throws {
     FindBarModel.reset(); defer { FindBarModel.reset() }
     var models: [WorkbenchDocument: DocumentModel] = [:]
     for path in ["one.ts", "two.ts"] {
-        await bench.disk.put(path, (1...200).map { "\(path) \($0)" }.joined(separator: "\n"))
+        await bench.disk.put(path, uneven(path, 200))
         let model = DocumentModel(key: key(path)); model.receive(try await bench.disk.readFile(root: root, fileID: key(path).id))
         models[tab(path)] = model
     }
@@ -242,14 +248,7 @@ private struct Deck: View {
     tabs.active = tab("two.ts")
     let last = try await scroll()
     try check(!last.isFindBarVisible, "a closed bar came back")
-    // A place in a file is kept while another tab shows.
-    last.contentView.scroll(to: NSPoint(x: last.contentView.bounds.minX, y: 900)); last.reflectScrolledClipView(last.contentView)
-    let place = tabs.positions[tab("two.ts")]
-    tabs.active = tab("one.ts"); _ = try await scroll()
-    try check(place?.y == 900 && tabs.positions[tab("two.ts")] == place, "leaving a tab saved \(String(describing: tabs.positions[tab("two.ts")])), not \(String(describing: place))")
-    tabs.active = tab("two.ts")
-    let back = try await scroll().contentView.bounds.minY
-    try check(back == 900, "the tab came back at \(back)")
+    try await places(tabs, models[tab("two.ts")]!, scroll)
     // A result in the first lines of another file, with the bar open: in sight.
     let shown = try await scroll()
     shown.textView.find.show(replacing: true)
@@ -261,6 +260,47 @@ private struct Deck: View {
         tabs.active = tab("two.ts"); _ = try await scroll()
     }
     print("PASS the find bar goes from tab to tab as it is and covers no search result; each tab keeps its place")
+}
+
+/// A tab comes back at the line it was left at, wrapped too; and at the end of a text that
+/// is shorter by then, whether it was shown or not.
+@MainActor private func places(_ tabs: Tabs, _ model: DocumentModel, _ scroll: () async throws -> FileTextScrollView) async throws {
+    /// The first line in sight, and how far it is above the view's top.
+    func top(_ view: FileTextScrollView) -> (line: Int, offset: CGFloat) {
+        let text = view.textView, y = view.contentView.bounds.minY
+        let glyph = text.layoutManager!.glyphIndex(for: NSPoint(x: 0, y: y - text.textContainerOrigin.y), in: text.textContainer!)
+        let line = text.buffer.lines.lineNumber(atCharacter: text.layoutManager!.characterIndexForGlyph(at: glyph))
+        return (line, y - text.highlightRect(line: line)!.minY)
+    }
+    func away(_ meanwhile: () -> Void = {}) async throws -> FileTextScrollView {
+        tabs.active = tab("one.ts"); _ = try await scroll()
+        meanwhile()
+        tabs.active = tab("two.ts")
+        return try await scroll()
+    }
+    let buffer = model.buffer!
+    for wraps in [false, true] {
+        tabs.wraps = wraps
+        buffer.load(uneven("two.ts", 2_000))
+        for steps in [3, 40, 90] {
+            let view = try await away(), clip = view.contentView
+            // As a wheel goes: the lines on the way are laid out one screen at a time.
+            for _ in 0..<steps { clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + 97)); view.reflectScrolledClipView(clip); view.displayIfNeeded() }
+            let left = top(view), back = top(try await away())
+            try check(left.line > steps && back == left, "left at line \(left), back at \(back) (wraps: \(wraps))")
+        }
+        for shown in [false, true] {
+            buffer.load(uneven("two.ts", 2_000))
+            model.show(line: 1_500, bytes: 0..<0)
+            var view = try await away()
+            try check(top(view).line > 1_000, "the result shows line \(top(view))")
+            let shorten = { buffer.load(uneven("two.ts", 40)) }
+            if shown { shorten(); tabs.objectWillChange.send(); view = try await scroll() } else { view = try await away(shorten) }
+            let last = view.textView.highlightRect(line: 40)!, sight = view.contentView.bounds
+            try check(sight.minY < last.minY && last.maxY <= sight.maxY + 1, "a shorter text’s end is at \(last), \(sight) in sight (shown: \(shown), wraps: \(wraps))")
+        }
+    }
+    tabs.wraps = false
 }
 
 @MainActor private func palette(_ bench: Bench) async throws {

@@ -11,8 +11,8 @@ map tickets.
 
 - From the reviews of KB1 and KB2 (December 23), minors: ⌘/ on a CSS or HTML line that ends
   in a comment only beeps; where ⌥Z is a dead key (German – Standard and others) it still
-  switches wrapping; with Wrap off, a file left far down after a long jump can come back a few
-  lines away (3478 pt to 3970 in the reviewer's probe, cause not traced).
+  switches wrapping; Changes' File preview still keeps its place as a height, so it
+  can come back at another line (a tab keeps the line, `TextBuffer.place`).
 - **Also failing on a busy Mac** (KB, December 23; both pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, and the Terminal suite's
   `aCommandClickReachesTheApp…`, once beside a build and two other suites.

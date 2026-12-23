@@ -48,6 +48,9 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     var onEdit: (() -> Void)?
     /// The text view showing this buffer, if any.
     weak var view: (any TextBufferView)?
+    /// The line at the top of the last view that showed it, and how far into that line the
+    /// view began: where the next one starts.
+    var place: (line: Int, offset: CGFloat)?
     private var loading = false
 
     // HL1: syntax colours. The spans (bytes of the text's UTF-8) move with each edit;
