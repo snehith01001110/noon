@@ -27,6 +27,7 @@ public struct FilePiece: Decodable, Equatable, Sendable {
 public struct FileBytes: Equatable, Sendable {
     public let data: Data
     public let stamp: FileStamp?
+    public init(data: Data, stamp: FileStamp?) { self.data = data; self.stamp = stamp }
 
     /// `FILE_LIMIT` of the runtime's `file_bytes.rs`.
     public static let limit: Int64 = 64 * 1024 * 1024

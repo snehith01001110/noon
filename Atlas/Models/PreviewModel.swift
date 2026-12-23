@@ -118,12 +118,17 @@ final class PreviewModel: ObservableObject {
         for _ in 0..<8 {
             do {
                 let file = try await read(key)
-                let data: Data? = switch file.kind {
-                case .image: file.base64.flatMap { Data(base64Encoded: $0) }
-                case .text where PreviewedText(path: file.path) == .svg && !file.truncated: file.content.map { Data($0.utf8) }
-                default: nil
+                let image: NSImage?
+                switch file.kind {
+                case .image:
+                    let base64 = file.base64 ?? ""
+                    image = await Task.detached(priority: .userInitiated) {
+                        Data(base64Encoded: base64).flatMap { DecodedPicture.decode($0, mostSide: 2048) }
+                    }.value?.image
+                case .text where PreviewedText(path: file.path) == .svg && !file.truncated: image = file.content.flatMap { NSImage(data: Data($0.utf8)) }
+                default: image = nil
                 }
-                guard let data, let image = NSImage(data: data), image.size.width > 0, image.size.height > 0 else { return .missing }
+                guard let image, image.size.width > 0, image.size.height > 0 else { return .missing }
                 return .drawn(image)
             } catch let failure as RuntimeFailure where failure.code == "busy" {
                 try? await Task.sleep(for: .milliseconds(250))

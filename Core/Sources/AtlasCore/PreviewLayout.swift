@@ -138,6 +138,14 @@ public enum PreviewWords {
     public static func refused(_ link: String) -> String {
         "Noon doesn’t open this link: \(link.count > 120 ? String(link.prefix(120)) + "…" : link)"
     }
+    public static let badPDF = "macOS can’t open this file as a PDF."
+    public static func page(_ page: Int, of pages: Int) -> String { "Page \(page) of \(pages)" }
+    public static func matches(_ match: Int, of matches: Int, query: String) -> String {
+        query.isEmpty ? "" : matches == 0 ? "No matches" : "\(match) of \(matches)"
+    }
+    public static func picture(width: Int, height: Int, bytes: Int64?) -> String {
+        "\(width) × \(height)" + (bytes.map { " · " + FilesText.size($0) } ?? "")
+    }
     public static func title(_ choice: PreviewChoice) -> String {
         switch choice {
         case .source: "Source"

@@ -228,6 +228,9 @@ final class DocumentModel: ObservableObject {
     /// The last place to show when the user last picked a pane: a newer one shows the source.
     private var chosenReveal = 0
     var isRevealing: Bool { (revealRequest?.serial ?? 0) > chosenReveal }
+    /// PV2, PV3: what a PDF's or a picture's tab keeps while it is open: the file's bytes,
+    /// the page and the zoom.
+    var viewerState: AnyObject?
     func previewChosen() { objectWillChange.send(); chosenReveal = revealRequest?.serial ?? 0 }
     private var cleanChangeCount = 0
     /// Reads observed before this (the runtime's clock) are older than what is shown.

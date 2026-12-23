@@ -5,15 +5,15 @@ import SwiftUI
 
 // PV1: see test_file_previews.sh. No window is shown.
 
-private struct FixtureFailure: Error, CustomStringConvertible {
+struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
 }
-private func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
+func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
     if try !value() { throw FixtureFailure(message: message()) }
 }
 private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
-private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     if let match = view as? T { return match }
     return view.subviews.lazy.compactMap { find(type, in: $0) }.first
 }
@@ -272,14 +272,16 @@ private func long(_ sections: Int) -> String {
     let clock = ContinuousClock()
     let middle = (source.textView.string as NSString).range(of: "Words of section 550 ").location
     source.textView.setSelectedRange(NSRange(location: middle, length: 0))
-    let key = clock.measure { for _ in 0..<20 { source.textView.insertText("z", replacementRange: source.textView.selectedRange()) } } / 20
+    // Medians: one step held up by another program says nothing of the panes.
+    func median(_ steps: Int, _ step: (Int) -> Void) -> Duration { (1...steps).map { n in clock.measure { step(n) } }.sorted()[steps / 2] }
+    let key = median(20) { _ in source.textView.insertText("z", replacementRange: source.textView.selectedRange()) }
     try await stage.wait("the edit shows", seconds: 30) { view.textView.string.contains("zzzzzzzzzzzzzzzzzzzz") }
     try check(view.lastWritten < 3000, "an edit wrote \(view.lastWritten) characters again")
     let page = view.page
     var blocks = page.blocks
     blocks[3000].text = [MarkdownInline("changed")]; blocks[3000].kind = .paragraph
     let update = clock.measure { view.show(MarkdownPage(blocks: blocks), pictures: [:], style: MarkdownPageStyle(fontSize: 12)); view.layoutSubtreeIfNeeded() }
-    let scroll = clock.measure { for n in 1...50 { source.scroll(toLine: Double(n * 200)) } } / 50
+    let scroll = median(50) { source.scroll(toLine: Double($0 * 200)) }
     let end = clock.measure { view.scrollToEnd() }
     let again = clock.measure { view.scrollToEnd() }
     print("a \(stage.document.buffer!.utf8Length / 1024) KB file: a key \(key), the page's update \(update), a scroll step \(scroll), its end \(end), then \(again)")
@@ -355,11 +357,12 @@ private func long(_ sections: Int) -> String {
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey, "atlas.previewSplit"] { UserDefaults.standard.removeObject(forKey: key) }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render" {
-            do { try await render(to: URL(fileURLWithPath: CommandLine.arguments[2])); exit(0) } catch { print(error); exit(1) }
+            do { let folder = URL(fileURLWithPath: CommandLine.arguments[2]); try await render(to: folder); try await renderViewers(to: folder); exit(0) } catch { print(error); exit(1) }
         }
-        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("pictures", pictures), ("cost", cost)]
+        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("pictures", pictures), ("cost", cost),
+                                                                    ("pdfs", pdfs), ("images", images)]
         var failed = false
-        for (name, run) in cases {
+        for (name, run) in cases where CommandLine.arguments.count == 1 || CommandLine.arguments.contains(name) {
             do { try await run(); print("ok \(name)") } catch { failed = true; print("FAILED \(name): \(error)") }
         }
         exit(failed ? 1 : 0)
