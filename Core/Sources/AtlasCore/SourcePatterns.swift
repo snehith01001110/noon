@@ -139,7 +139,7 @@ public enum SourcePatterns: CaseIterable, Sendable {
     func local(_ name: String) -> String {
         let n = "(\(NSRegularExpression.escapedPattern(for: name)))"
         // What stands before another one on the line: `let a = f(x), b = 2`.
-        let others = #"(?:[^\n;(){}]|\([^()\n]*\)|\{[^{}\n]*\}){1,400}?,[ \t]*"#
+        let others = #"(?:[^\n;(){}]|\([^()\n]*\)|\{[^{}\n]*\}){1,160}?,[ \t]*"#
         // `a, b.c, (d` before one that is given a value with them; after `;` or `if …:` too.
         let targets = #"(?:^|;|^[ \t]*(?:if|elif|else|for|while|try|except|finally|with)\b[^\n]*?:)[ \t]*(?:[\w.\[\]]+[ \t]*=[ \t]*)*[(\[]?(?:[*(]*[@\w.]+\)?[ \t]*,[ \t]*)*[*(]*"# + n + #"\)?[ \t]*(?:,[^=\n]*)?[)\]]?[ \t]*="#
         let more: [String] = switch self {

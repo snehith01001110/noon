@@ -285,6 +285,67 @@ func namesSaidInOtherWays(_ language: FileLanguage, _ functions: [[Int]], _ text
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
 
+/// Code in strings, brackets and names that aren't code, Python's parentheses.
+@Test(arguments: [
+    (FileLanguage.typeScript, [], "const Button = styled.button`\n  color: ${({ «theme» }) => the¦me.color};\n`"),
+    (.typeScript, [], "const list = `<ul>${items.map((«item») => `<li>${ite¦m.name}</li>`).join('')}</ul>`"),
+    (.typeScript, [], "const list = `${items.map((item) => {\n  const «total» = item.a\n  return tota¦l\n})}`"),
+    (.typeScript, [[2, 2]], "const link = (on) => `<p>${\n  on\n    ? `https://a.b \"`\n    : ''\n}</p>`\nfunction go(«id») { return read(i¦d) }"),
+    (.swift, [[1, 3]], "func go() {\n    print(\"\\(items.map { «item» in ite¦m.name })\")\n}"),
+    (.swift, [[1, 3]], "func go(«item»: Item) {\n    print(#\"\\(item) \" \\#(ite¦m.name)\"#)\n}"),
+    (.ruby, [], "def go(items)\n  \"#{items.map { |«item»| ite¦m.name }}\"\nend"),
+    (.dart, [], "final all = '${items.map((«item») => ite¦m.name)}';"),
+    (.cSharp, [], "class A {\n    string Go() { return $\"{{ {items.Select(«item» => ite¦m.Name)} }}\"; }\n}"),
+    (.python, [], "def go(items):\n    return f\"{{ {', '.join(item.name for «item» in items if ite¦m)} }}\""),
+    (.rust, [[2, 2]], "const A: &str = r#\"{\"packages\": [\"a/*\"]}\"#;\nfn go(«path»: &str) { use_it(pat¦h); }"),
+    (.rust, [[3, 3]], "const A: &str = \"one {\n  two (\";\nfn go(«path»: &str) { use_it(pat¦h); }"),
+    (.cpp, [], "const char *a = R\"x({ \" )x\";\nvoid go(int «path») { use(pat¦h); }"),
+    (.cSharp, [], "class A {\n    string a = @\"c:\\\";\n    void Go(string «path») { Use(pat¦h); }\n}"),
+    (.typeScriptReact, [[2, 2]], "const Text = () => <code>src/**</code>\nfunction Go({ «id» }) { return <b>{i¦d}</b> }"),
+    (.typeScriptReact, [[1, 4]], "function Go({ «id» }) {\n  const a = <p>See https://a.b/{x}</p>\n  return <b>{i¦d}</b>\n}"),
+    (.swift, [[1, 4]], "func go() {\n    let «start» = \"(\"\n    text.contains(star¦t)\n}"),
+    (.python, [], "def go():\n    start = 0\n    «start» = '('\n    text.find(star¦t)"),
+    (.python, [], "def go():\n    «pattern» = re.compile(r\"\\((.*)\")\n    patte¦rn.match(text)"),
+    (.python, [], "def go():\n    «start» = 1  # (see below\n    text.find(sta¦rt)"),
+    (.go, [[1, 4]], "func go() {\n\t«start» := '['\n\tuse(star¦t)\n}"),
+    (.kotlin, [[1, 4]], "fun go() {\n    val «start» = \"(\"\n    use(star¦t)\n}"),
+    (.ruby, [], "def go\n  «start» = /\\(/\n  use(star¦t)\nend"),
+    (.python, [], "def go(«name»):\n    name = f\"a {nam¦e}\""),
+    (.python, [], "def go(rows):\n    for i, (key, «value») in enumerate(rows):\n        use(val¦ue)"),
+    (.python, [], "def go(rows):\n    for («key», value) in rows:\n        use(ke¦y)"),
+    (.python, [], "def go(rows):\n    (key, «value») = rows\n    use(val¦ue)"),
+    (.python, [], "def go(«value», rows):\n    call(key, value=1)\n    use(\n        rows,\n        value=2)\n    use(val¦ue)"),
+    (.python, [], "def go(«row», rows):\n    names = [row.name for row in rows]\n    use(ro¦w)"),
+    (.python, [], "def go(«row», rows):\n    names = {row: 1 for row in rows}\n    use(ro¦w)"),
+    (.typeScript, [[1, 5]], "function go() {\n  const { «data» } = useNew()\n  // const { data } = useOld()\n  return dat¦a.id\n}"),
+    (.swift, [[1, 5]], "func go() {\n    let («first», second) = a()\n    // let (first, second) = b()\n    use(firs¦t)\n}"),
+    (.go, [[1, 5]], "func go(«done» int) {\n\tif done := func() bool { return true }(); done {\n\t}\n\tuse(don¦e)\n}"),
+    (.go, [[1, 4]], "func go() {\n\tif «done» := func() bool { return true }(); done {\n\t\tuse(don¦e)\n\t}\n}"),
+    (.typeScript, [], "function go(«ids»: Id[]): Promise<{ done: Map<Id, string>; left: Id[] }> {\n  return read(id¦s)\n}"),
+    (.typeScript, [], "function go(«id»: Id, a) {\n  return a ? url(id) : { i¦d }\n}"),
+    (.python, [], "def go(rows):\n    for «item», options in rows:\n        def make(\n            *args: Any,\n            item: Callable[..., Any] = item,\n        ) -> Any:\n            return 1\n        use(ite¦m)"),
+    (.python, [], "def go(«options»):\n    def make(\n        options: dict[str, Any] = opt¦ions,\n    ):\n        return 1"),
+    (.ruby, [], "item.class_eval(<<-EOC, __FILE__)\n  def to_feed(«feed», current)\n    fe¦ed.add(current)\n  end\nEOC"),
+    (.ruby, [], "def go(«name»)\n  item.class_eval(<<-EOC, __FILE__)\n    def to_#{na¦me}(feed)\n    end\n  EOC\nend"),
+    (.ruby, [], "feed = 1\ndef go(«name»)\n  a = <<-EOC\n    name = 1\n  EOC\n  use(na¦me)\nend"),
+    (.rust, [[1, 4]], "fn go() {\n    write(r#\"\nfn go(«id»: Id) { use_it(i¦d) }\n\"#);\n}"),
+    (.ruby, [], "def go(«name»)\n  a = find($', 1)\n  b = %( it's #1 (of 2)\n  use(na¦me)\nend"),
+    (.ruby, [], "def go(«name»)\n  b = %(it's #1 (of 2))\n  use(na¦me)\nend"),
+    (.swift, [[4, 6]], "/* For example:\n   func go(id: Int) {}\n*/\nfunc go(«id»: Int) {\n    use(i¦d)\n}"),
+] as [(FileLanguage, [[Int]], String)])
+func namesAroundStringsAndComments(_ language: FileLanguage, _ functions: [[Int]], _ text: String) {
+    let m = marked(text), name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
+    #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
+}
+
+/// Thousands of functions on one line, as in a minified file.
+@Test func aLongLineOfFunctions() {
+    let text = String(repeating: "(c)=>c,", count: 2_500) + "(d)=>c", editing = EditorText(text as NSString, lines: LineStartIndex(text))
+    let clock = ContinuousClock(), took = clock.measure { _ = editing.localDefinition(of: editing.name(at: NSRange(location: editing.length - 1, length: 0))!, language: .javaScript, outline: outline(.javaScript, [])) }
+    #expect(took < .seconds(2))
+}
+
 /// At the top of a file the outline's own symbols come first: what it lists isn't looked for.
 @Test func whatTheOutlineLists() {
     let m = marked("const «name» = 1\nuse(na¦me)"), name = m.text.name(at: NSRange(location: m.cursor, length: 0))!

@@ -11,10 +11,21 @@ extension EditorText {
     public func localDefinition(of name: SourceName, language: FileLanguage, outline: FileSymbols) -> NSRange? {
         guard name.access == .plain, let patterns = SourcePatterns(language) else { return nil }
         let lookup = LocalLookup(text: self, name: name, patterns: patterns, brackets: SourceBrackets(text, NSRange(location: 0, length: name.range.location), patterns))
+        // Code in a text of several lines has its own names first; `#{…}` in it has the file's.
+        if let start = lookup.brackets.openString, let found = definition(of: name, language: language, inStringFrom: start) { return found }
         // The file's own, unless only the text has it: taken apart, a loop's, one in an `if`.
         let isListed = outline.symbols.contains { $0.name == name.name && $0.container == nil }
         if [.python, .ruby, .lua].contains(patterns) { return lookup.byIndents(isListed: isListed) }
         return lookup.byBraces(functions: outline.functions(holding: line(at: name.range.location) + 1), outlined: outline.isSupported, isListed: isListed)
+    }
+    private func definition(of name: SourceName, language: FileLanguage, inStringFrom start: Int) -> NSRange? {
+        let first = self.start(line(at: start) + 1), last = contentEnd(line(at: name.range.location)), row = self.start(line(at: name.range.location))
+        guard first <= name.range.location, last - first < 200_000, name.range.location - row < 2_000 else { return nil }
+        let before = text.substring(with: NSRange(location: row, length: name.range.location - row))
+        guard before.range(of: #"[#$]\{[^}]*$"#, options: .regularExpression) == nil else { return nil }
+        let inner = text.substring(with: NSRange(location: first, length: last - first)), editing = EditorText(inner as NSString, lines: LineStartIndex(inner))
+        guard let own = editing.name(at: NSRange(location: name.range.location - first, length: 0)) else { return nil }
+        return editing.localDefinition(of: own, language: language, outline: FileSymbols(symbols: [], isSupported: false)).map { NSRange(location: $0.location + first, length: $0.length) }
     }
     /// The same anywhere in the text: the nearest above the cursor, else the first below.
     public func anyDefinition(of name: SourceName, language: FileLanguage) -> NSRange? {
@@ -33,7 +44,9 @@ private struct LocalLookup {
     private var string: NSString { text.text }
     private var cursor: Int { name.range.location }
     /// Up to the end of the cursor's line: whether that defines something is told by all of it.
-    private var end: Int { text.contentEnd(text.line(at: cursor)) }
+    private var end: Int { lineEnd(cursor) }
+    /// Not all of a long line: a minified file is one.
+    private func lineEnd(_ offset: Int) -> Int { min(offset + 2_000, text.contentEnd(text.line(at: offset))) }
 
     // MARK: Outwards
 
@@ -52,7 +65,7 @@ private struct LocalLookup {
             if let found = parameters(after: body.start) ?? nearest(from: body.start, to: to, defining: !(outlined && body.isType)) { return found }
             // A type's: only where they are its members' too.
             if !body.isType || patterns == .jvm || patterns == .cSharp, let found = parameter(in: body.header) { return found }
-            to = text.contentEnd(text.line(at: body.start))
+            to = lineEnd(body.start)
         }
         return parameters(after: -1) ?? nearest(from: 0, to: to, defining: !isListed)
     }
@@ -69,8 +82,10 @@ private struct LocalLookup {
             // Python's methods don't see what their class defines, and the outline has the rest.
             let isDefining = patterns != .python || kind == .function || (kind == .type && scope == enclosing.first) || (scope == nil && !isListed)
             let own = isDefining ? variables(from: from, to: to).last { found in
-                // An argument's name isn't one: `call(user=user)`; `call(user := read())` is.
-                guard patterns != .python || !brackets.isInParentheses(found.name.location) || around(found.name).after == 0x3A, let at = indents.line(at: found.name.location) else { return false }
+                guard let at = indents.line(at: found.name.location) else { return false }
+                // An argument's name isn't one, `call(user=user)`, nor a comprehension's after
+                // it; `call(user := read())` is.
+                if patterns == .python, indents.isInBrackets(found.name.location), !isWalrus(found.name), !isTarget(found.name, from: indents.start(at)) { return false }
                 return indents.innermost(around: at) == scope
             } : nil
             let inPlace = closures(from: from, to: to).last { closure in
@@ -80,7 +95,7 @@ private struct LocalLookup {
             }
             if let found = [own?.name, inPlace?.name].compactMap({ $0 }).max(by: { $0.location < $1.location }) { return found }
             if kind == .function, let found = parameter(ofFunctionAt: from) { return found }
-            to = text.contentEnd(text.line(at: from))
+            to = lineEnd(from)
         }
         return nil
     }
@@ -94,6 +109,21 @@ private struct LocalLookup {
         return [own?.name, inPlace?.name, arrow.flatMap { parameter(in: [$0.group]) }].compactMap { $0 }.max { $0.location < $1.location }
     }
 
+    /// `name := …`, not `name: Type`.
+    private func isWalrus(_ range: NSRange) -> Bool {
+        let rest = NSRange(location: NSMaxRange(range), length: min(20, text.length - NSMaxRange(range)))
+        return string.range(of: #"^\s*:="#, options: .regularExpression, range: rest).location != NSNotFound
+    }
+    /// Whether a name in Python's parentheses is given a value with others: `(key, name) = …`,
+    /// `for index, (key, name) in …`.
+    private func isTarget(_ range: NSRange, from start: Int) -> Bool {
+        guard range.location - start < 2_000 else { return false }
+        let before = string.substring(with: NSRange(location: start, length: range.location - start))
+        let after = string.substring(with: NSRange(location: NSMaxRange(range), length: min(400, text.length - NSMaxRange(range))))
+        let names = #"(?:[\w.*]+(?:\[[^\]\n]*\])?\s*,\s*|[(\[]\s*|[)\]]\s*,\s*)*\*?$"#
+        if before.range(of: #"(?:^|;|:)\s*(?:async\s+)?for\s+"# + names + #"|\bas\s+"# + names, options: .regularExpression) != nil { return true }
+        return before.range(of: #"(?:^|;)\s*"# + names, options: .regularExpression) != nil && after.range(of: #"^[\w\s.,*()\[\]]*=(?!=)"#, options: .regularExpression) != nil
+    }
     /// Python's `[item.name for item in items]`, around the cursor from the inside out: the
     /// loop is after what uses it.
     private func loopInBrackets(from start: Int) -> NSRange? {
@@ -134,6 +164,8 @@ private struct LocalLookup {
         var at = max(definition.end, NSMaxRange(definition.name)), depth = 0, isValue = false, last: unichar = 0
         guard at < cursor, cursor - at < 4_000 else { return false }
         while at < cursor {
+            // Not the brackets in a string or a comment.
+            if let after = brackets.afterSkipped(at) { at = max(after, at + 1); last = 0x22; continue }
             let unit = string.character(at: at), next = string.character(at: at + 1)
             switch unit {
             case 0x28, 0x5B: depth += 1
@@ -160,10 +192,11 @@ private struct LocalLookup {
         var found: [Definition] = []
         matches(pattern, range) { match in
             let start = NSMaxRange(match.range)
-            guard start <= cursor else { return }
+            guard start <= cursor, !brackets.isSkipped(match.range.location) else { return }
             // Each bracket: whether what follows in it is a default, up to the next comma.
             var open: [Bool] = [], at = start, names: [NSRange] = []
             repeat {
+                if let after = brackets.afterSkipped(at) { at = max(after, at + 1); continue }
                 switch string.character(at: at) {
                 case 0x7B, 0x5B, 0x28: open.append(open.last ?? false)
                 case 0x7D, 0x5D, 0x29: open.removeLast()
@@ -245,7 +278,7 @@ private struct LocalLookup {
         if patterns == .script, let isTaken = isTakenApart(range, from: whole.location) { return isTaken }
         // A function's result: `(item): item is Name => …`, `(id): Name => …`.
         if patterns == .script {
-            let line = text.start(text.line(at: range.location)), start = string.substring(with: NSRange(location: line, length: range.location - line))
+            let line = max(range.location - 400, text.start(text.line(at: range.location))), start = string.substring(with: NSRange(location: line, length: range.location - line))
             if start.range(of: #"(?:\bis\s+|^(?:[^?]|\?[:.?])*\)\s*:[^(){};=]*)$"#, options: .regularExpression) != nil { return false }
             // `item =>`, or one in the parentheses.
             let isAlone = string.range(of: #"^\s*=>"#, options: .regularExpression, range: NSRange(location: NSMaxRange(range), length: min(80, text.length - NSMaxRange(range)))).location != NSNotFound
@@ -346,10 +379,10 @@ private struct LocalLookup {
     }
     private func startsLine(_ range: NSRange) -> Bool {
         let line = text.start(text.line(at: range.location))
-        return string.substring(with: NSRange(location: line, length: range.location - line)).allSatisfy(\.isWhitespace)
+        return range.location - line < 400 && string.substring(with: NSRange(location: line, length: range.location - line)).allSatisfy(\.isWhitespace)
     }
     private func word(before offset: Int) -> String {
-        let line = text.start(text.line(at: offset))
+        let line = max(offset - 400, text.start(text.line(at: offset)))
         return string.substring(with: NSRange(location: line, length: offset - line)).split { !$0.isLetter }.last.map(String.init) ?? ""
     }
     /// What stands beside a name, blanks left out, and the word after it.
@@ -374,7 +407,8 @@ private struct LocalLookup {
         // name: Type (Swift's may have a label before it).
         case .python:
             // A default of the same name: `key=key`.
-            if after == 0x3D, NSMaxRange(range) < cursor, cursor - NSMaxRange(range) < 4, string.substring(with: NSRange(location: NSMaxRange(range), length: cursor - NSMaxRange(range))).allSatisfy({ $0 == "=" || $0 == " " }) { return false }
+            // `key: dict[str, int] = key` too.
+            if NSMaxRange(range) < cursor, cursor - NSMaxRange(range) < 200, string.range(of: #"^(?:[^,()\[\n]|\[[^\]\n]*\])*=\s*$"#, options: .regularExpression, range: NSRange(location: NSMaxRange(range), length: cursor - NSMaxRange(range))).location != NSNotFound { return false }
             return (after == 0x3A || [0x29, 0x2C, 0x3D].contains(after)) && [0x28, 0x2C, 0x2A].contains(before)
         // Not a type's: `Pair<[Name]>`, `{ … } & Name`, `? Name : Other`.
         case .script: return first && before != 0x26 && (last || after == 0x3A || after == 0x3F) && !((before == 0x5B || after == 0x5D) && isInAngles(range)) || (after == 0x3A && before != 0x3F && !first)
