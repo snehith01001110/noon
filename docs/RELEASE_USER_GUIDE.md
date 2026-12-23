@@ -92,8 +92,12 @@ still works, without the new features.
   indentation and language in the status bar.
 - **A minimap, and sticky scroll,** which keeps the enclosing lines at the top.
   Both are on; switch them off in Settings → Appearance.
-- **PDFs, images, videos and other files that aren't text** are previewed in
-  their tab, for projects on this Mac.
+- **Markdown and SVG files open beside their preview,** which follows what you
+  type. The two sides scroll together, and links open in tabs. Show both, the
+  source or the preview.
+- **PDFs and images open in Noon,** also on a computer over SSH, with zoom, and
+  you stay on your page when an agent writes a PDF again. Videos and other files
+  are previewed in their tab, for projects on this Mac.
 - **Coloured file icons,** and colours for JSON, Markdown, YAML and shell files.
 - **"Open in Visual Studio Code" is gone,** and so are the buttons for other
   editors. Reveal in Finder and Copy Path stay.
