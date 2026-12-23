@@ -312,10 +312,15 @@ public struct EditorText {
             let from = indentEnd(group.lines.lowerBound)
             var to = contentEnd(group.lines.upperBound)
             while to > from, Self.isBlank(text.character(at: to - 1)) { to -= 1 }
-            let commented = to - from >= openSize + closeSize && has(open, at: from) && has(close, at: to - closeSize)
+            let within = NSRange(location: from, length: to - from)
+            // One comment around it all: the first closing mark is the last thing.
+            let closing = text.range(of: close, options: .literal, range: NSRange(location: min(to, from + openSize), length: max(0, to - from - openSize)))
+            let commented = has(open, at: from) && closing.location != NSNotFound && NSMaxRange(closing) == to
+            // Comments among the lines: these languages have none inside another.
+            let holdsComments = !commented && [open, close].contains { text.range(of: $0, options: .literal, range: within).location != NSNotFound }
             if commented, action != .add {
                 changes += removal(open: from, openSize: openSize, close: to - closeSize, closeSize: closeSize)
-            } else if !commented, action != .remove {
+            } else if !commented, !holdsComments, action != .remove {
                 changes += wrapping(from, to, open: open, close: close)
             }
         }
@@ -392,6 +397,7 @@ public struct EditorText {
 
     /// Pasting lines that were copied whole: above the line each cursor is on.
     public func insertWholeLines(_ lines: String, _ selections: [NSRange]) -> EditorEdit? {
+        let lines = withOwnBreaks(lines)
         var done = -1
         let changes: [TextChange] = selections.compactMap { selection in
             let line = line(at: selection.location)
@@ -400,6 +406,12 @@ public struct EditorText {
             return TextChange(NSRange(location: start(line), length: 0), lines)
         }
         return edit(changes, selections)
+    }
+    /// Text from elsewhere with this file's line breaks.
+    func withOwnBreaks(_ string: String) -> String {
+        guard string.utf16.contains(0x0D) || lineEnding != "\n" else { return string }
+        let plain = string.replacingOccurrences(of: "\r\n", with: "\n", options: .literal).replacingOccurrences(of: "\r", with: "\n", options: .literal)
+        return lineEnding == "\n" ? plain : plain.replacingOccurrences(of: "\n", with: lineEnding, options: .literal)
     }
     /// A selection reaches over a line's break: Tab indents instead of replacing it.
     public func coversLines(_ selections: [NSRange]) -> Bool {

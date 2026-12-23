@@ -148,6 +148,7 @@ final class KeyRouter: ObservableObject {
             add(character, modifiers)
         }
         let base = printable(event.characters(byApplyingModifiers: []))
+        if typesLetter(printable(event.characters), base: base, modifiers) { return [] }
         add(base, modifiers)
         let typed = printable(event.charactersIgnoringModifiers)
         if modifiers.contains(.shift) {
@@ -171,6 +172,12 @@ final class KeyRouter: ObservableObject {
         // A French keyboard's digits need ⇧: ⌘ with the key that types "à" is ⌘0.
         let digit = place.isNumber && modifiers == .command && base.map { !$0.isASCII && !$0.isNumber } == true
         return bracket || digit || base.map(isForeign) == true ? [KeyStroke(.character(place), modifiers)] : []
+    }
+    /// ⌥ with this key types a letter of the keyboard's own language (a Polish keyboard's
+    /// ⌥Z is "ż"): that is text, not a shortcut. A US keyboard's Ω and Å are nobody's.
+    static func typesLetter(_ typed: Character?, base: Character?, _ modifiers: KeyStroke.Modifiers) -> Bool {
+        guard modifiers.contains(.option), modifiers.isDisjoint(with: [.command, .control]), let typed, typed.isLetter else { return false }
+        return typed != base && !"ωå".contains(typed)
     }
     /// A sign this keyboard types only with ⌥, in a shortcut that has no ⌥: a German
     /// keyboard's ⌥⌘5 is ⌘[. Only the brackets and the backslash, which shortcuts use.

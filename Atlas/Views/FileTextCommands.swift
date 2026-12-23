@@ -56,7 +56,9 @@ extension FileTextView {
         case .toggleLineComment, .addLineComment, .removeLineComment:
             guard let syntax = buffer.language.comments else { NSSound.beep(); break }
             let action: EditorText.CommentAction = command == .addLineComment ? .add : command == .removeLineComment ? .remove : .toggle
-            apply(text.lineComments(selections, syntax: syntax, action), named: "Comment")
+            let edit = text.lineComments(selections, syntax: syntax, action)
+            if edit == nil { NSSound.beep() }
+            apply(edit, named: "Comment")
         case .toggleBlockComment:
             guard let syntax = buffer.language.comments, syntax.blockOpen != nil else { NSSound.beep(); break }
             apply(text.blockComments(selections, syntax: syntax), named: "Comment")
@@ -74,11 +76,9 @@ extension FileTextView {
         let undo = undoManager
         undo?.beginUndoGrouping()
         defer { undo?.endUndoGrouping(); breakUndoCoalescing() }
-        // Before the text's own: undone after it.
-        let before = selections
-        undo?.registerUndo(withTarget: buffer) { buffer in
-            MainActor.assumeIsolated { (buffer.view as? FileTextScrollView)?.textView.select(before) }
-        }
+        // Undo steps run backwards: this one, made before the text's, runs after it when
+        // undoing, and the one made after the text's runs after it when redoing.
+        undo?.selectAgain(selections, undoing: true, in: buffer)
         guard shouldChangeText(inRanges: parts.map { NSValue(range: $0.range) }, replacementStrings: parts.map(\.text)) else { return }
         storage.beginEditing()
         for part in parts.reversed() {
@@ -86,6 +86,7 @@ extension FileTextView {
         }
         storage.endEditing()
         didChangeText()
+        undo?.selectAgain(edit.selections, undoing: false, in: buffer)
         undo?.setActionName(name)
         select(edit.selections)
     }
@@ -163,6 +164,19 @@ extension FileTextView {
     func wholeLines(on pasteboard: NSPasteboard) -> String? {
         guard isEditable, selections.allSatisfy({ $0.length == 0 }), pasteboard.types?.contains(Self.wholeLines) == true else { return nil }
         return pasteboard.string(forType: .string)
+    }
+}
+
+extension UndoManager {
+    /// A step that selects ranges, when undoing or when redoing; it makes itself again each
+    /// time, so the selection comes back however often the edit is undone and redone.
+    @MainActor func selectAgain(_ ranges: [NSRange], undoing: Bool, in buffer: TextBuffer) {
+        registerUndo(withTarget: buffer) { [unowned self] buffer in
+            MainActor.assumeIsolated {
+                self.selectAgain(ranges, undoing: undoing, in: buffer)
+                if self.isUndoing == undoing { (buffer.view as? FileTextScrollView)?.textView.select(ranges) }
+            }
+        }
     }
 }
 

@@ -74,6 +74,11 @@ private let slashes = FileLanguage.swift.comments!
     expect("‹ab›c ‹d›", "|c |") { $0.cut($1) }
 }
 
+@Test func pastedLinesTakeTheFilesBreaks() {
+    expect("a|\r\nb\r\n", "x\r\ny\r\na|\r\nb\r\n", ending: "\r\n") { $0.insertWholeLines("x\ny\n", $1) }
+    expect("a|\nb\n", "x\ny\na|\nb\n") { $0.insertWholeLines("x\r\ny\r\n", $1) }
+}
+
 @Test func copyingLinesUpAndDown() {
     expect("a|b\nc", "ab\na|b\nc") { $0.copyLines($1, down: true) }
     expect("a|b\nc", "a|b\nab\nc") { $0.copyLines($1, down: false) }
@@ -131,6 +136,13 @@ private let slashes = FileLanguage.swift.comments!
     expect("  <p>|", "  <!-- <p>| -->") { $0.lineComments($1, syntax: html) }
     expect("  ‹<p>›", "  <!-- ‹<p>› -->") { $0.lineComments($1, syntax: html) }
     expect("  <!-- <p>| -->", "  <p>|") { $0.lineComments($1, syntax: html) }
+    let css = FileLanguage.css.comments!
+    for text in ["‹/* a */\n.x { }\n/* b */›", "/* a */ color: red; /* b */|"] {
+        expect(text, nil, "two comments aren't one") { $0.lineComments($1, syntax: css) }
+        expect(text, nil) { $0.lineComments($1, syntax: css, .remove) }
+        expect(text, nil, "and none goes around another") { $0.lineComments($1, syntax: css, .add) }
+    }
+    expect("‹/* a\n.x { }\nb */›", "‹a\n.x { }\nb›") { $0.lineComments($1, syntax: css) }
     expect("x = 1|", "# x = 1|") { $0.lineComments($1, syntax: FileLanguage.python.comments!) }
 }
 

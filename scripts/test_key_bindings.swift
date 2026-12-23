@@ -211,7 +211,12 @@ private struct Key {
         try check(editing.shown == "one\n    t|wo\nthree\n", "undoing \(key) made \(editing.shown.debugDescription)")
         try check(!editing.buffer.undoManager.canUndo, "\(key) was more than one undo step")
         editing.buffer.undoManager.redo()
-        try check(editing.buffer.string == expected.filter { !"|‹›".contains($0) }, "redoing \(key) made \(editing.buffer.string.debugDescription)")
+        // And again both ways, the cursor each time where it was.
+        try check(editing.shown == expected, "redoing \(key) made \(editing.shown.debugDescription)")
+        editing.buffer.undoManager.undo()
+        try check(editing.shown == "one\n    t|wo\nthree\n", "undoing \(key) again made \(editing.shown.debugDescription)")
+        editing.buffer.undoManager.redo()
+        try check(editing.shown == expected, "redoing \(key) again made \(editing.shown.debugDescription)")
     }
     let crlf = try Editing("a\r\nb  \r\n")
     defer { crlf.bench.window.close() }
@@ -318,6 +323,9 @@ private struct Key {
     try check(KeyRouter.places(for: 29, base: "à", flags: .control).isEmpty && KeyRouter.places(for: 27, base: "ß", flags: .command).isEmpty, "⌃à, ⌘ß")
     try check(KeyRouter.signWithOption("[", [.command, .option]) == KeyStroke("⌘["), "⌥⌘5 on a German keyboard")
     try check(KeyRouter.signWithOption("-", [.command, .option]) == nil && KeyRouter.signWithOption("“", [.command, .option]) == nil, "⌥'s other signs")
+    try check(KeyRouter.typesLetter("ż", base: "z", .option) && KeyRouter.typesLetter("ą", base: "a", [.option, .shift]), "a Polish letter was a shortcut")
+    try check(!KeyRouter.typesLetter("ω", base: "z", .option) && !KeyRouter.typesLetter("å", base: "a", [.option, .shift])
+              && !KeyRouter.typesLetter("ż", base: "z", [.option, .command]) && !KeyRouter.typesLetter("÷", base: "/", .option), "⌥Z on a US keyboard")
     try check(KeyRouter.places(for: 1, base: "ы", flags: .command) == [KeyStroke("⌘S")!], "⌘S on a Russian keyboard")
     try check(KeyRouter.places(for: 44, base: "z", flags: .command).isEmpty, "a moved Latin key")
     // ⇧⌘] by its place, whatever the shifted bracket types here.
