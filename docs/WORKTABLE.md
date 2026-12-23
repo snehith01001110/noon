@@ -24,7 +24,7 @@ below pass. No readiness percentage or date.
 | Hardware / OS | Apple Silicon only; macOS 14 (Sonoma) or later from the next release (the user's decision, November 2; 0.1.0 and 0.1.1 need 27.0). Tested on 27.0.1; 14 and 15 are tested by the user on a second Mac before a release claims them. Future macOS versions are maintained as they ship, never claimed in advance. Intel is deferred. The public launch claims macOS 27 only (the user's decision, November 14). |
 | Hosts | Linux x86_64/aarch64 over SSH in the next release; macOS and Windows hosts unsupported. Manual SSH/real-agent acceptance pending. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
-| Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
+| Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while it accepts the foreground launch flag and advertises prompt input, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
 | Cleanup | The user's decisions, December 22: a finished task's workspace is deleted as soon as its work is merged and its agent has ended, ignored files with it; Remove deletes a task whole, after saying which work would be lost; nothing is left on the computer. There is no recovery copy. Uncommitted, untracked, unmerged, unsaved or in-use work is never deleted without that question. |
 | Distribution | Signed, notarized direct download from noon-releases. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. The source is public at github.com/snehith01001110/noon (renamed from `atlas`, November 30). |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
@@ -38,6 +38,12 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **Codex 0.180.0 can start chats again** (`fb575d98`, `02435608`, `b7378fc8`).
+  Noon probes foreground flag acceptance directly and accepts the longer feature list.
+  Rust Codex tests (27), disposable Codex activity suite (19 passed, historical
+  archive case skipped), installed 0.180.0 discovery with the bundled runtime, and
+  private Debug build exited 0. Fresh reviews found no blockers or majors.
+  GPT-6. Hands-on chat acceptance is pending.
 - **Nothing is left behind (NL0–NL9;** `e68ac6b4`…; PROTOCOL.md, "Removing a task" on):
   every cleanup goes one way: the workspace is renamed away, looked at once more, then
   deleted, and an interruption finishes by itself, also what 0.6.0 left. Noon never waits
