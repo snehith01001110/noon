@@ -108,7 +108,10 @@ below pass. No readiness percentage or date.
   task whole (PROTOCOL.md, "Removing a task").
 - **Both apps release from one GitHub page** (`a83da333`…, `0c633d3c`…):
   `scripts/release/pipeline.py` and `iphone.py` (RELEASE_PACKAGING.md). No real
-  release has gone through either yet.
+  release has gone through either yet. **Faster since December 23** (`ba37e3b2`…), at the
+  user's request: `pipeline.py prepare` tests `main` ahead of time and a release of the
+  same files reuses what passed; the Mac is checked first (`ready.py`); the soak waits for
+  a quiet Mac. The page's job order was tried on GitHub in six cases.
 - **Noon for iPhone (PH15–PH24;** `8f0d1313`…`0699900c`): one terminal size for
   both screens (PH15), and the
   reliability sprint (PH16–PH24): versions needn't
@@ -157,16 +160,19 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
   the task, a temporary folder per task, uninstalling and hosts, the old deleter out.
   `scripts/leftover_audit.py` (read-only) lists what tasks left behind.
 
-0. **The next releases, now.** The user gave the go for the Mac app 0.7.0 (build 12) and
-   for publishing the privacy text first (their answers, December 22, evening), without
-   asking again. Then the iPhone app 0.1.0 (build 2) on TestFlight, internal testers only,
-   which needs its own yes.
-   1. Publish the privacy text (written December 23, checked against the code) and see it
-      live. **Device ID** is declared in `PrivacyInfo.xcprivacy` and TESTFLIGHT.md; App
-      Store Connect needs the same answer before the iPhone upload.
-   2. The version, build and notes are on `main` (RELEASE_USER_GUIDE.md, "0.7.0").
-   3. `pipeline.py start --rc 27 --version 0.7.0 --build 12`, the user's Approve;
-      then `iphone.py start` with their yes, and their Approve.
+0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
+   internal testers only: the user said yes to both (December 23), each with their own
+   Approve. **0.7.0 waits for the SwiftTerm update** another task is landing (the user's
+   decision, December 23); don't start a candidate before it is on `main`.
+   1. Then set build 13, add what landed since to the notes (RELEASE_USER_GUIDE.md,
+      "0.7.0") and run `pipeline.py start --rc 28 --version 0.7.0 --build 13`.
+   2. Once it's published, `iphone.py start` before anything else lands: it then takes the
+      Mac app's three long tests. The user declared Device ID in App Store Connect.
+   3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
+      because Apple's container service was off (now checked and started), then passed,
+      as did the regression and GitHub's tests. Its soak failed (overlay p95 16 s against
+      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23. If
+      RC28's fails on a quiet Mac, it's the runtime: look there first.
 
    The iPhone rehearsal passed; the Mac's (RC900) failed in two phone tests,
    which pass in GitHub's run 51140345231 on `f84ec6be`. The candidate's Linux
@@ -309,9 +315,11 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready (Next, 0).
-  The iPhone app's upload after it needs its own yes, and Device ID declared in App Store
-  Connect (App Functionality, not linked, not tracking).
+- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready, then the
+  iPhone app's upload (Next, 0).
+- **May agents run `pipeline.py prepare` without asking?** It only tests, about 75 minutes on
+  this Mac, and makes the next release quick; AGENTS.md asks for your word before anything
+  that starts `pipeline.py`.
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.
