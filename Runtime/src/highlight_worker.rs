@@ -31,6 +31,8 @@ const LOOK: Duration = Duration::from_millis(25);
 const KEPT: usize = 2;
 /// The parser's recursion on deep text; reserved, not used, by ordinary text.
 const STACK: usize = 512 * 1024 * 1024;
+/// A worker some text made larger than this ends once it has answered.
+const MEMORY: u64 = 256 * 1024 * 1024;
 /// The first byte of a request and of an answer. An update can replace the program
 /// under a running runtime: a worker that speaks otherwise colours nothing.
 const FORMAT: u8 = 1;
@@ -286,5 +288,18 @@ fn serve() -> Result<()> {
         output.write_all(&answer)?;
         output.flush()?;
         unsafe { libc::alarm(0) };
+        if peak_memory() > MEMORY {
+            return Ok(());
+        }
     }
+}
+
+/// The most memory this process has held, in bytes.
+fn peak_memory() -> u64 {
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 {
+        return 0;
+    }
+    // macOS counts bytes, Linux KiB.
+    usage.ru_maxrss as u64 * if cfg!(target_os = "macos") { 1 } else { 1024 }
 }
