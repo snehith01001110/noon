@@ -12,10 +12,9 @@ struct AtlasApp: App {
 
     var body: some Scene {
         Window("Noon", id: "atlas") {
-            ContentView()
-                // Another theme: every view is built again in its colours. Terminals, open
-                // files, the map's place and the composer's text are the store's, and stay.
-                .id(store.themes.current)
+            // Another theme: every view is built again in its colours. Terminals, open files,
+            // the map's place and what the composer holds are the store's, and stay.
+            ThemedContents(theme: store.themes.current) { ContentView() }
                 .atlasStore(store)
                 .task { await store.offerCrashReports() }
                 // SP7: the window's one clock for the pulses, trails and relative times.
@@ -88,7 +87,7 @@ struct AtlasApp: App {
             AtlasWorkspaceCommands()
         }
         // PL15: Help, drawn from the bundled Markdown.
-        Window("Noon Help", id: HelpModel.windowID) { HelpWindow(model: .shared).id(store.themes.current) }
+        Window("Noon Help", id: HelpModel.windowID) { ThemedContents(theme: store.themes.current) { HelpWindow(model: .shared) } }
             .defaultSize(width: 980, height: 680)
         // AC4: Noon → Settings… (⌘,).
         Settings {

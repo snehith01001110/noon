@@ -60,7 +60,7 @@ public struct ManagedTerminal: NSViewRepresentable {
 public final class TerminalHostView: NSView {
     private(set) var presentation: TerminalPresentation?
     private var pendingFocus: UInt64?
-    private var consumedFocus: UInt64?
+    private(set) var consumedFocus: UInt64?
     /// PH15: the terminal was just put on screen here, by the user choosing its task; a
     /// phone's size gives way at the next layout.
     private var openedHere = false
@@ -172,6 +172,7 @@ public final class TerminalHostView: NSView {
         lastSizeChange = 0
         reportedColumns = nil
         openedHere = true
+        if let before = value.takeHostMemory() { consumedFocus = before.consumedFocus; openedHere = !before.phoneHadSize }
         needsLayout = true
         updateLatestButton()
         updatePhoneNotice()

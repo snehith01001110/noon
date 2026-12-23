@@ -187,6 +187,26 @@ enum AtlasTheme {
     }
 }
 
+/// A window's contents, made again when the theme changes. In two steps: the old ones leave
+/// first, then the new ones come. With `.id(theme)` SwiftUI does it the other way round, and
+/// a view that leaves (a task's row, a diff) would take off the store's "on screen" lists
+/// what its replacement had just put there. Set on the next turn of the main queue: within
+/// one update SwiftUI would see no change and keep the old contents.
+struct ThemedContents<Content: View>: View {
+    let theme: ThemePalette
+    @ViewBuilder let content: () -> Content
+    @State private var shown: ThemePalette
+    init(theme: ThemePalette, @ViewBuilder content: @escaping () -> Content) {
+        self.theme = theme; self.content = content; _shown = State(initialValue: theme)
+    }
+    var body: some View {
+        ZStack {
+            if shown == theme { content() } else { AtlasTheme.background }
+        }
+        .onChange(of: theme) { _, theme in DispatchQueue.main.async { shown = theme } }
+    }
+}
+
 /// PL19: the one status pill: its text in its colour on a faint capsule of it.
 struct StatusBadge: View {
     let text: String

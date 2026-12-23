@@ -67,9 +67,53 @@ private func check(_ value: @autoclosure () throws -> Bool, _ message: String) t
     print("PASS an open file with unsaved text takes another theme's colours and keeps its text, selection and undo")
 }
 
+@MainActor private final class Shown: ObservableObject {
+    @Published var theme = ThemePalette.noonlight
+    /// What the store's "on screen" lists hold: a view puts its name in and takes it out.
+    var rows: Set<String> = []
+    var log: [String] = []
+}
+private struct Row: View {
+    let shown: Shown, theme: String
+    var body: some View {
+        Text("row").onAppear { shown.rows.insert("a"); shown.log.append("+" + theme) }
+            .onDisappear { shown.rows.remove("a"); shown.log.append("-" + theme) }
+    }
+}
+private struct Contents: View {
+    @ObservedObject var shown: Shown
+    var body: some View {
+        ThemedContents(theme: shown.theme) { Row(shown: shown, theme: shown.theme.name) }.frame(width: 200, height: 100)
+    }
+}
+/// The old contents leave before the new ones come, so what they shared stays right.
+@MainActor private func order(_ blueprint: ThemePalette) throws {
+    let shown = Shown()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false; defer { window.close() }
+    let host = NSHostingView(rootView: Contents(shown: shown)); window.contentView = host
+    func settle() { for _ in 0..<5 { host.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.05)) } }
+    settle()
+    let first = ThemePalette.noonlight.name, second = blueprint.name
+    try check(shown.log == ["+" + first], "the contents didn't come once: \(shown.log)")
+    shown.theme = blueprint; settle()
+    try check(shown.log == ["+" + first, "-" + first, "+" + second], "the contents weren't made again, old ones first: \(shown.log)")
+    try check(shown.rows == ["a"], "a row on screen isn't listed as shown")
+    // There and back at once, and two changes a turn apart: the last theme shows.
+    shown.theme = .noonlight; shown.theme = blueprint; settle()
+    try check(shown.rows == ["a"], "a row is lost after a change taken back")
+    shown.theme = .noonlight; RunLoop.current.run(until: Date().addingTimeInterval(0.001)); shown.theme = blueprint; settle()
+    shown.theme = .noonlight; settle()
+    try check(shown.rows == ["a"] && shown.log.last == "+" + first, "the last theme doesn't show: \(shown.log)")
+    print("PASS a window's contents are made again for a theme, the old ones leaving first")
+}
+
 @main private struct ThemeChange {
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        do { try run() } catch { print("FAIL \(error)"); exit(1) }
+        do {
+            try run()
+            try order(ThemePalette.read(contentsOf: URL(fileURLWithPath: "scripts/fixtures/themes/blueprint.json"))[0])
+        } catch { print("FAIL \(error)"); exit(1) }
     }
 }

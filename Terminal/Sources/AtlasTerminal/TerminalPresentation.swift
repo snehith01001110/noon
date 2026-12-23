@@ -197,6 +197,18 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         })
     }
 
+    /// What a host that is about to be replaced (`expectNewHost`) knew: the last request for
+    /// the keyboard it answered, and whether a phone had the terminal's size.
+    struct HostMemory { let consumedFocus: UInt64?; let phoneHadSize: Bool }
+    private var hostMemory: HostMemory?
+    /// The view this terminal is in is made again without the user opening the task: the
+    /// next host must neither take the keyboard nor the size from a phone for it.
+    /// (Asked twice before that host comes, the first answer stands.)
+    func expectNewHost() {
+        if let host { hostMemory = HostMemory(consumedFocus: host.consumedFocus, phoneHadSize: phoneSize != nil) }
+    }
+    func takeHostMemory() -> HostMemory? { defer { hostMemory = nil }; return hostMemory }
+
     var isAttached: Bool { host != nil }
     var canEvict: Bool { !state.isActive && host == nil && !submittingInput && inputReplies == 0 && outputTask == nil }
     /// Whether a PTY size is still waiting to be sent.
@@ -250,7 +262,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         pendingSize = nil
         oldHost.remove(self)
         host = nil
-        onSize(.hidden)
+        // Its next view is on the way: hidden only if none comes, or a phone watching would
+        // get the size and lose it again, two resizes for the agent.
+        if hostMemory != nil {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.hostMemory != nil, self.host == nil, !self.disposed else { return }
+                self.hostMemory = nil; self.onSize(.hidden)
+            }
+        } else { onSize(.hidden) }
         if idle { onIdle() }
     }
 

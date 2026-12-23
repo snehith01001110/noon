@@ -25,7 +25,7 @@ struct ThemeSection: View {
                     Button("Add Theme…") { choosingFile = true }
                 }
             } label: {
-                SettingNote(sheetOpen ? "Close the sheet in Noon’s window to change the theme." : "Add a dark theme from a Zed theme file.")
+                SettingNote(sheetOpen ? Self.closeSheet : "Add a dark theme from a Zed theme file.")
             }
             if let problem { Text(problem).font(.caption).foregroundStyle(AtlasTheme.failure) }
         }
@@ -41,6 +41,7 @@ struct ThemeSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification).receive(on: DispatchQueue.main)) { _ in sheetOpen = Self.windowHasSheet }
     }
 
+    private static let closeSheet = "Close the sheet in Noon’s window to change the theme."
     /// A sheet other than a file panel (Add Theme's own is one).
     private static var windowHasSheet: Bool {
         NSApp.windows.contains { window in window.attachedSheet.map { !($0 is NSSavePanel) } ?? false }
@@ -51,8 +52,9 @@ struct ThemeSection: View {
     private func add(_ url: URL) async {
         do {
             let read = try await Task.detached { try ThemePalette.read(contentsOf: url) }.value
-            problem = nil
-            store.themes.add(read)
+            // One may have opened while the file was being chosen.
+            if Self.windowHasSheet { problem = Self.closeSheet; return }
+            change { $0.add(read) }
         } catch { problem = error.localizedDescription }
     }
 }
