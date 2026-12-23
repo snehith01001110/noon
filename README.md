@@ -62,9 +62,9 @@ and 15 is still pending. Intel support is deferred.
 - **Review and merge.** The Changes tab reads like `git status` against the
   project's branch. A merge check runs on its own, and Merge… runs a real
   `git merge --no-ff` with your hooks.
-- **Cleanup.** Workspace Cleanup shows how much space finished tasks use and
-  frees it with one confirmation. Running, unmerged and uncommitted work is
-  refused. Remove All Noon Data uninstalls everything Noon created.
+- **Cleanup.** A finished task's workspace is deleted by itself once its work is
+  merged. Noon asks before it deletes work that isn't anywhere else, in one list:
+  Workspace Cleanup. Remove All Noon Data uninstalls everything Noon created.
 
 Gemini CLI, OpenCode and custom commands can run as plain terminals.
 

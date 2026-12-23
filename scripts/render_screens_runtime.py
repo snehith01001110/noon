@@ -177,20 +177,6 @@ def answer(method, params):
         return {'status': 'none'}
     if method == 'session.workspace.cleanup.status':
         return {'version': 1, 'session_id': params['id'], 'kind': 'not_requested'}
-    if method == 'session.workspace.cleanup.preview':
-        # From the fixture's "_cleanup": {session id: {kind, reason, message, bytes}}.
-        sid = params['id']
-        session = next(s for s in fixture['snapshot']['sessions'] if s['id'] == sid)
-        found = fixture.get('_cleanup', {}).get(sid) or {'kind': 'refused', 'reason': 'running', 'message': 'The task is running.'}
-        ready = found['kind'] == 'ready'
-        head = '7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d'
-        return {'version': 1, 'session_id': sid, 'target_ref': 'refs/heads/main', 'target_source': 'project_branch',
-                'mutation_performed': False, 'cleanup_authorized': False, 'kind': found['kind'], 'eligible': ready,
-                'workspace': session['workspace'], 'branch': session['branch'], 'reason': found['reason'],
-                'message': found['message'], 'observed_at': 1794800600000, 'base_commit': session['base_commit'],
-                'workspace_head': head, 'target_commit': head, 'workspace_bytes': found.get('bytes', 0),
-                'disposable': found.get('disposable', []), 'disposable_omitted': 0,
-                'disposable_bytes': sum(d['bytes'] for d in found.get('disposable', []))}
     mapped = map_answer(method, params)
     if mapped is not None:
         return mapped

@@ -23,8 +23,23 @@ import Foundation
     private var unsaved: [String] = []
     private var owner: ((String) -> RuntimeConnection?)?
 
-    var finishedBytes: UInt64 { statuses.values.reduce(0) { $0 + $1.finishedBytes } }
-    var canFree: Int { statuses.values.reduce(0) { $0 + $1.canFree } }
+    /// NL6: every computer's finished tasks whose workspaces are still there.
+    var tasks: [FinishedTask] { statuses.values.flatMap { $0.tasks ?? [] } }
+    /// The connected computers whose runtime can't list them yet.
+    func older(_ connections: [RuntimeConnection]) -> [String] {
+        connections.compactMap(\.endpoint.hostID).filter { statuses[$0].map { $0.tasks == nil } ?? false }
+    }
+    /// The tasks freed by themselves: nothing offers their files anymore.
+    var onFreed: (Set<String>) -> Void = { _ in }
+    func keep(_ task: FinishedTask, connection: RuntimeConnection?) {
+        guard let connection, let client = connection.client else { return }
+        Task { if let status = try? await client.keepFinishedTask(sessionID: task.id, keep: true) { took(status, from: key(connection)) } }
+    }
+    private func took(_ status: AutoFreeStatus, from key: String) {
+        guard statuses[key] != status else { return }
+        statuses[key] = status
+        onFreed(Set(status.freed.map(\.sessionID)))
+    }
     var freed: [AutoFreeStatus.Freed] { statuses.values.flatMap(\.freed).sorted { $0.at > $1.at } }
 
     /// Reads every connected computer's status now and each minute.
@@ -71,7 +86,7 @@ import Foundation
                     guard let changed = try? await client.setAutoFree(choice, on: status) else { return }
                     status = changed
                 }
-                if statuses[key] != status { statuses[key] = status }
+                took(status, from: key)
                 applied[key] = ObjectIdentifier(client)
                 sendUnsaved(connection)
             }

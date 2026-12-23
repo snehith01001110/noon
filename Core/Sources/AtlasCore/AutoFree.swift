@@ -22,13 +22,15 @@ public struct AutoFreeStatus: Decodable, Equatable, Sendable {
         enum CodingKeys: String, CodingKey { case title, bytes, at; case sessionID = "session_id", projectID = "project_id" }
     }
     public let freed: [Freed]
+    /// NL5: every finished task whose workspace is still there. Nil from an older runtime.
+    public let tasks: [FinishedTask]?
     enum CodingKeys: String, CodingKey {
-        case days, finished, kept, freed
+        case days, finished, kept, freed, tasks
         case finishedBytes = "finished_bytes", canFree = "can_free", atOnce = "at_once"
     }
-    public init(days: Int?, atOnce: Bool? = nil, finishedBytes: UInt64, finished: Int, canFree: Int, kept: [Kept], freed: [Freed]) {
+    public init(days: Int?, atOnce: Bool? = nil, finishedBytes: UInt64, finished: Int, canFree: Int, kept: [Kept], freed: [Freed], tasks: [FinishedTask]? = nil) {
         self.days = days; self.atOnce = atOnce; self.finishedBytes = finishedBytes; self.finished = finished; self.canFree = canFree
-        self.kept = kept; self.freed = freed
+        self.kept = kept; self.freed = freed; self.tasks = tasks
     }
 }
 
@@ -69,11 +71,6 @@ public enum AutoFreeChoice: Hashable, Sendable {
 }
 
 public enum AutoFreeText {
-    /// "12.4 GB in finished workspaces · 3 can be freed".
-    public static func foot(bytes: UInt64, canFree: Int) -> String {
-        let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
-        return "\(size) in finished workspaces" + (canFree > 0 ? " · \(canFree) can be freed" : "")
-    }
     public static func title(_ choice: AutoFreeChoice) -> String {
         switch choice {
         case .atOnce: "As soon as they’re merged"

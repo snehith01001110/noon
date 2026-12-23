@@ -274,62 +274,10 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
     }
 }
 
-@Test func cleanupItemsFollowRecordedStatusAndSummarizeWhatOneConfirmationCleans() throws {
-    let request: JSONValue = .object(["version": .number(2)])
-    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("not_requested")])) == nil)
-    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("removed"), "message": .string("Gone.")])) == .removed("Gone."))
-    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("finishing"), "message": .string("m"), "request": request])) == .resumable(request: request, message: "m"))
-    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("needs_attention"), "message": .string("x")])) == .attention("x"))
-    // NL2: one an older version left half deleted, or one being deleted, only says so.
-    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("finishing"), "message": .string("m")])) == .attention("m"))
-    #expect(WorkspaceCleanupItem(id: "a", state: .attention("x")).section == .kept)
-    #expect(WorkspaceCleanupSummary([WorkspaceCleanupItem(id: "a", state: .attention("x"))]).count == 0)
-    // Requested: nothing was deleted yet, so it is never part of a batch.
-    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("requested"), "message": .string("r"), "request": request])) == .requested(request: request, message: "r"))
-    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("files_removed"), "message": .string("v1")])) == .attention("v1"))
+@Test func onlyRefusalsMadeBeforeAnythingHappenedAreRepeated() {
     #expect(RuntimeFailure("x", code: "busy").safeToRepeat && RuntimeFailure("x", code: "not_sent").safeToRepeat)
     #expect(!RuntimeFailure("Two workspace requests are still pending", code: nil).safeToRepeat && !RuntimeFailure("x", code: "local_timeout").safeToRepeat)
-    var fields = cleanupFields(); fields["workspace_bytes"] = .number(3000); fields["disposable_bytes"] = .number(1000)
-    let ready = try WorkspaceCleanupPreview(response: .object(fields), sessionID: cleanupA, targetRef: cleanupTarget)
-    var keptFields = cleanupFields(cleanupB); keptFields["kind"] = .string("refused"); keptFields["eligible"] = .bool(false); keptFields["reason"] = .string("unmerged_commits")
-    let kept = try WorkspaceCleanupPreview(response: .object(keptFields), sessionID: cleanupB, targetRef: cleanupTarget)
-    let summary = WorkspaceCleanupSummary([
-        WorkspaceCleanupItem(id: cleanupA, state: .ready(ready), bytes: 3000),
-        WorkspaceCleanupItem(id: cleanupB, state: .kept(kept), bytes: 9000),
-        WorkspaceCleanupItem(id: cleanupC, state: .resumable(request: request, message: "")),
-        WorkspaceCleanupItem(id: UUID().uuidString, state: .requested(request: request, message: "")),
-        WorkspaceCleanupItem(id: UUID().uuidString, state: .needsSetup(.adopt)),
-        WorkspaceCleanupItem(id: UUID().uuidString, state: .running)])
-    #expect(summary.count == 2 && summary.bytes == 3000 && summary.ignoredBytes == 1000 && summary.needsSetup == 1)
-    #expect(summary.unknownSizes == 0 && summary.sizeText == WorkspaceCleanupFormat.size(3000))
-    let unmeasured = WorkspaceCleanupSummary([WorkspaceCleanupItem(id: cleanupA, state: .ready(ready), bytes: 3000),
-                                              WorkspaceCleanupItem(id: cleanupB, state: .ready(try WorkspaceCleanupPreview(response: .object(cleanupFields(cleanupB)), sessionID: cleanupB, targetRef: cleanupTarget)))])
-    #expect(unmeasured.unknownSizes == 1 && unmeasured.sizeText.hasPrefix("at least"))
     #expect(WorkspaceCleanupFormat.size(10) == "under 1 KB" && !WorkspaceCleanupFormat.size(1_700_000_000).isEmpty)
-}
-
-@Test func onlyReadyAndUnfinishedWorkspacesAreListedAsFreeable() throws {
-    let request: JSONValue = .object(["version": .number(2)])
-    let ready = try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)
-    var keptFields = cleanupFields(cleanupB); keptFields["kind"] = .string("refused"); keptFields["eligible"] = .bool(false)
-    keptFields["reason"] = .string("workspace_dirty")
-    let kept = try WorkspaceCleanupPreview(response: .object(keptFields), sessionID: cleanupB, targetRef: cleanupTarget)
-    let states: [WorkspaceCleanupItem.State] = [.checking, .running, .ready(ready), .kept(kept), .needsSetup(.adopt),
-        .resumable(request: request, message: ""), .requested(request: request, message: ""), .cleaning,
-        .removed("x"), .attention("x"), .failed("x")]
-    for state in states {
-        let item = WorkspaceCleanupItem(id: cleanupA, state: state)
-        // What the one button cleans is exactly what the summary counts.
-        let counted = WorkspaceCleanupSummary([item]).count == 1
-        #expect(counted == (item.isReady || item.isResumable), "\(state)")
-        if counted { #expect(item.section == .freeable, "\(state)") }
-        if item.section == .freeable { #expect(counted || state == .cleaning, "\(state)") }
-        #expect(item.isReady == (WorkspaceCleanupText.shortReason(state) == nil), "\(state)")
-    }
-    #expect(WorkspaceCleanupItem(id: cleanupA, state: .running).section == .running)
-    #expect(WorkspaceCleanupItem(id: cleanupA, state: .kept(kept)).section == .kept)
-    #expect(WorkspaceCleanupItem(id: cleanupA, state: .requested(request: request, message: "")).section == .kept)
-    #expect(WorkspaceCleanupText.shortReason(.kept(kept)) == "Has uncommitted files")
 }
 
 @Test func removalOffersNameTheIgnoredFilesTheyDelete() throws {

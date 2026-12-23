@@ -532,11 +532,7 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
         Screen(name: "skill-suggestions", summary: "Skills suggested in the task box", size: CGSize(width: 380, height: 300), prepare: { _ in },
                view: { _ in AnyView(skillSuggestions()) }),
         Screen(name: "cleanup", summary: "Workspace Cleanup", size: CGSize(width: 900, height: 600), prepare: { _ in },
-               view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
-        // A kept workspace selected: its reason and Check Again.
-        Screen(name: "cleanup-kept", summary: "Workspace Cleanup, a kept workspace selected", size: CGSize(width: 900, height: 600),
-               prepare: { store in store.workspaceCleanupSelection = "00000000-0000-4000-8000-000000000005" },
-               view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
+               view: { store in AnyView(WorkspaceCleanupView(finished: store.autoFree).atlasSheet()) }),
         Screen(name: "settings", summary: "Settings, General", size: CGSize(width: 520, height: 420), prepare: { _ in },
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store)) }),
         Screen(name: "settings-appearance", summary: "Settings, Appearance", size: CGSize(width: 520, height: 420), prepare: { _ in },

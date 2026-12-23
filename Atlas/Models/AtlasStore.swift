@@ -55,9 +55,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     var addHostProjectHostID: HostID?
     lazy var hostServices = HostServices(store: self)
     @Published var showWorkspaceCleanup = false
-    /// The task Workspace Cleanup opens on, when opened from that task.
-    @Published var workspaceCleanupSelection: String?
-    /// Tasks whose workspace Workspace Cleanup removed: their Changes stop offering to free it.
+    /// Tasks whose workspaces are gone.
     @Published var cleanedWorkspaces: Set<String> = [] {
         // The Explorer never lists a removed workspace (WB2).
         didSet { workspace.setCleanedWorkspaces(cleanedWorkspaces) }
@@ -643,70 +641,14 @@ final class AtlasStore: ObservableObject, TickPublishing {
     func removeProject(_ project: AtlasProject) {
         guard !project.isDemo else { return }
         let projectID = project.id.uuidString.lowercased()
-        let finished = liveSessions.filter { $0.projectID == projectID && !$0.state.isActive }
         perform(.project(projectID)) { client in
-            if await client.supportsTaskRemoval() {
-                try await self.removeProject(projectID, finished: finished.count, client: client)
+            // A host's older runtime: its tasks' workspaces wait for its update.
+            guard await client.supportsTaskRemoval() else {
+                _ = try await client.request("project.remove", params: .object(["id": .string(projectID)]))
+                if self.selectedProjectID == project.id { self.selectedProjectID = AtlasProject.demo.id }
                 return
             }
-            // CL3: offer to clean up the project's finished, merged workspaces too.
-            var ready: [WorkspaceCleanupPreview] = []
-            var unchecked = 0
-            if !finished.isEmpty, await client.supportsFullWorkspaceCleanup() {
-                let checking = WorkspaceCheckSheet(count: finished.count)
-                checking.present()
-                for session in finished {
-                    if checking.skipped { unchecked += 1; continue }
-                    let status = await checking.run { try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(session.id)])) }
-                    if checking.skipped { unchecked += 1; continue }
-                    guard status?["kind"].string == "not_requested" else { continue }
-                    let preview = await checking.run { try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30) }
-                    if checking.skipped { unchecked += 1; continue }
-                    // A workspace holding unsaved text in Noon is kept (ED1).
-                    if let preview, preview.eligible, self.workspace.workbench.cleanupRefusal(sessionID: session.id) == nil { ready.append(preview) }
-                }
-                checking.dismiss()
-            }
-            var clean = false
-            if !ready.isEmpty {
-                let summary = WorkspaceCleanupSummary(ready.map { WorkspaceCleanupItem(id: $0.sessionID, state: .ready($0)) })
-                let kept = finished.count - ready.count - unchecked
-                let alert = NSAlert()
-                alert.messageText = "Also clean up \(ready.count) finished workspace\(ready.count == 1 ? "" : "s")?"
-                alert.informativeText = "Their work is merged. Deleting them frees \(summary.sizeText) and removes their branches."
-                    + (WorkspaceCleanupFormat.ignoredList(ready).map { " Ignored files are deleted too: \($0)." } ?? "")
-                    + " This can’t be undone."
-                    + (kept > 0 ? " \(kept) other workspace\(kept == 1 ? " has" : "s have") unmerged changes and \(kept == 1 ? "is" : "are") kept." : "")
-                    + (unchecked > 0 ? " \(unchecked) workspace\(unchecked == 1 ? " wasn’t" : "s weren’t") checked." : "")
-                    + (kept + unchecked > 0 ? " See File → Workspace Cleanup." : "")
-                // The safe choice is the default; cleaning needs the acknowledgement.
-                alert.addButton(withTitle: "Remove Only")
-                let cleanButton = alert.addButton(withTitle: "Clean Up and Remove")
-                cleanButton.hasDestructiveAction = true
-                alert.addButton(withTitle: "Cancel")
-                let acknowledgement = AlertAcknowledgement(alert: alert, enabling: cleanButton,
-                    title: "Editors and terminals using these workspaces are closed")
-                switch await AlertSheet.ask(alert) {
-                case .alertFirstButtonReturn: clean = false
-                case .alertSecondButtonReturn: clean = acknowledgement.checked
-                default: return
-                }
-            }
-            var failures: [String] = []
-            if clean {
-                for preview in ready {
-                    do {
-                        let result = try await client.commitWorkspaceCleanup(request: try workspaceCleanupRequest(preview), externalWritersClosed: true,
-                                                                             timeout: WorkspaceCleanupFormat.commitTimeout)
-                        if result["kind"].string == "needs_attention" { failures.append(result["message"].string ?? "") }
-                    } catch { failures.append(error.localizedDescription) }
-                }
-            }
-            _ = try await client.request("project.remove", params: .object(["id": .string(projectID)]))
-            if self.selectedProjectID == project.id { self.selectedProjectID = AtlasProject.demo.id }
-            if !failures.isEmpty {
-                self.runtimeError = "Couldn’t clean up \(Plural.count(failures.count, "workspace")). See File → Workspace Cleanup."
-            }
+            try await self.removeProject(projectID, name: project.name, client: client)
         }
     }
     func removeDraft(_ id: UUID) {
@@ -902,7 +844,7 @@ final class WorkspaceCheckSheet {
 
     init(count: Int) {
         alert.messageText = "Checking \(count) finished workspace\(count == 1 ? "" : "s")…"
-        alert.informativeText = "Noon is checking whether their work is merged."
+        alert.informativeText = "Noon is checking what work they hold."
         alert.addButton(withTitle: "Skip")
         let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
         spinner.style = .spinning

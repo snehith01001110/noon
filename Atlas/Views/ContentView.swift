@@ -167,7 +167,7 @@ struct ContentView: View {
             taskRenameText = id.flatMap { id in store.liveSessions.first { $0.id == id }?.userTitle } ?? ""
         }
         .sheet(isPresented: $store.showAddHostProject, onDismiss: { store.addHostProjectHostID = nil }) { AddHostProjectSheet(store: store) }
-        .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().atlasStore(store).atlasSheet() }
+        .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView(finished: store.autoFree).atlasStore(store).atlasSheet() }
         .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().atlasStore(store).atlasSheet() }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().atlasStore(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).atlasStore(store).atlasSheet() }
@@ -269,7 +269,6 @@ struct ContentView: View {
             case .explorer: explorerRail
             case .search: searchRail
             }
-            // PL13: finished workspaces' total, and the one-time choice.
             FinishedWorkspacesFoot(model: store.autoFree)
         }.background(AtlasTheme.sidebar)
     }

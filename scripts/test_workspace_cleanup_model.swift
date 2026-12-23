@@ -1,11 +1,10 @@
 import AtlasCore
 import Foundation
 
-// Workspace Cleanup's model (Atlas/Models/WorkspaceCleanupModel.swift) against a real
-// runtime in a disposable repository: what the window lists, Free on one workspace,
-// Free on every ready one, a Free the runtime refuses (the project's branch moved after
-// the check), and Check Again after the user fixes a kept workspace. Each deletion is
-// checked on disk and in Git; nothing kept loses a file.
+// Deleting finished tasks (Atlas/Models/WorkspaceCleanupModel.swift, NL6) against a real
+// runtime in a disposable repository: one question names what each holds, a Cancel deletes
+// nothing, Delete All deletes each with its work and branch, a task changed after the
+// question or holding unsaved text is kept and said, and Keep stops the asking.
 
 private struct Failure: Error, CustomStringConvertible { let description: String }
 private func check(_ value: Bool, _ message: @autoclosure () -> String) throws {
@@ -97,216 +96,57 @@ struct WorkspaceCleanupModelFixture {
             try git(folder(unmerged), ["add", "unmerged.txt"]); try git(folder(unmerged), ["commit", "-qm", "unmerged work"])
             try Data("changed\n".utf8).write(to: folder(dirty).appendingPathComponent("README.md"))
 
-            let model = WorkspaceCleanupModel()
-            func settle() async throws {
-                let deadline = ContinuousClock.now.advanced(by: .seconds(90))
-                while model.checking || model.working {
-                    try check(ContinuousClock.now < deadline, "checks never finished: \(model.items.map(\.state))")
-                    try await Task.sleep(for: .milliseconds(50))
-                }
-            }
-            func state(_ id: String) -> WorkspaceCleanupItem.State? { model.item(id)?.state }
-
-            // 1. Opening the window: each workspace in its section, with its size or reason.
-            model.load(sessions: Array(sessions.values), client: client)
-            try check(state(running) == .running && state(merged) == .checking, "loading lists running tasks apart and checks the rest")
-            try await settle()
-            try check(model.item(merged)?.isReady == true && model.item(empty)?.isReady == true,
-                      "merged workspaces are ready: \(String(describing: state(merged))), \(String(describing: state(empty)))")
-            try check(model.item(unmerged)?.section == .kept && WorkspaceCleanupText.shortReason(state(unmerged)!) == "Has unmerged commits",
-                      "an unmerged workspace is kept with its reason: \(String(describing: state(unmerged)))")
-            try check(model.item(dirty)?.section == .kept && WorkspaceCleanupText.shortReason(state(dirty)!) == "Has uncommitted files",
-                      "a dirty workspace is kept with its reason: \(String(describing: state(dirty)))")
-            try check(model.item(running)?.section == .running, "a running task is kept")
-            try check(model.summary.count == 2 && (model.item(merged)?.bytes ?? 0) >= 200_000,
-                      "the summary counts the two ready workspaces and measures the build output: \(model.summary)")
-            if case .ready(let preview)? = state(merged) {
-                try check(preview.disposable.contains { $0.path == "build" }, "the ignored build folder is listed as deleted with it")
-            }
-            try check(Set(model.cleanable.map(\.id)) == [merged, empty], "Free would clean exactly the ready ones")
-            print("listing: 2 ready, 2 kept with reasons, 1 running")
-
-            // 2. Free This Workspace: only the selected one goes, with its branch and build output.
-            await model.cleanAll([model.item(merged)!], client: client)
-            try check(state(merged).map { if case .removed = $0 { true } else { false } } == true, "the freed workspace is removed: \(String(describing: state(merged)))")
-            try check(!exists(merged), "its folder is deleted")
-            try check(!(try branches()).contains(sessions[merged]!.branch), "its merged branch is deleted")
-            try check(exists(empty) && model.item(empty)?.isReady == true, "the other ready workspace is untouched")
-            try check(exists(unmerged) && exists(dirty) && exists(running), "kept and running workspaces keep their folders")
-            try check(model.notice?.hasPrefix("Freed ") == true && model.notice?.contains("from 1 workspace.") == true,
-                      "the notice says what was freed: \(model.notice ?? "nil")")
-            try check(model.deletable == [merged], "a freed task's history can be deleted")
-            try check(FileManager.default.fileExists(atPath: repo.appendingPathComponent("merged.txt").path), "the merged work stays in the project")
-            print("free one: \(model.notice ?? "")")
-
-            // 3. Check Again after fixing: merging the commits (main moves) and discarding the
-            // change make both ready.
-            try git(repo, ["merge", "-q", "--no-edit", "--no-ff", sessions[unmerged]!.branch])
-            try git(folder(dirty), ["checkout", "--", "README.md"])
-            await model.check(dirty, target: nil, client: client)
-            try check(model.item(dirty)?.isReady == true, "a fixed workspace is ready after Check Again: \(String(describing: state(dirty)))")
-            await model.check(unmerged, target: nil, client: client)
-            try check(model.item(unmerged)?.isReady == true, "a merged workspace is ready after Check Again: \(String(describing: state(unmerged)))")
-            print("check again: the fixed workspaces are ready")
-
-            // 4. Free all, while one check is stale: `empty` got a file since its check, so the
-            // runtime refuses it and deletes nothing (main moving on alone refuses nothing, NL1);
-            // the others go, and the notice says both.
-            let late = folder(empty).appendingPathComponent("late.txt")
-            try "mine\n".write(to: late, atomically: true, encoding: .utf8)
-            let selected = model.cleanable
-            try check(Set(selected.map(\.id)) == [empty, dirty, unmerged], "Free would clean the three ready ones: \(selected.map(\.id))")
-            await model.cleanAll(selected, client: client)
-            try check(!exists(dirty) && !exists(unmerged), "the freshly checked workspaces are deleted")
-            try check(exists(empty), "the stale one keeps its folder")
-            if case .failed(let message)? = state(empty) {
-                try check(message.contains("1 uncommitted file"), "the refusal says why: \(message)")
-            } else {
-                throw Failure(description: "the stale workspace needs another check: \(String(describing: state(empty)))")
-            }
-            try check(WorkspaceCleanupText.shortReason(state(empty)!) == "Needs another check", "its row says to check it again")
-            try check(model.notice?.hasPrefix("Freed ") == true
-                      && model.notice?.hasSuffix(" from 2 workspaces. Couldn’t clean up 1 workspace.") == true,
-                      "the notice says what was freed and what wasn't: \(model.notice ?? "nil")")
-            try check(model.item(empty)?.section == .kept, "it moves out of Ready to free")
-            print("free all: \(model.notice ?? "")")
-
-            // 5. Its file gone, Check Again, then Free: the refused one goes too.
-            try FileManager.default.removeItem(at: late)
-            await model.check(empty, target: nil, client: client)
-            try check(model.item(empty)?.isReady == true, "checked again, it is ready: \(String(describing: state(empty)))")
-            await model.cleanAll([model.item(empty)!], client: client)
-            try check(!exists(empty) && model.summary.count == 0, "nothing is left to free")
-            try check(!(try branches()).contains("atlas/" + empty), "its branch is deleted")
-            try check(exists(running) && state(running) == .running, "the running task's workspace is never touched")
-            try check(Set(model.deletable) == [merged, empty, dirty, unmerged], "every cleaned task's history can be deleted")
-
-            // 6. Delete History removes the cleaned tasks' records; reopening lists only the running task.
-            await model.deleteHistory(model.deletable, client: client)
-            try check(model.notice == "Deleted the history of 4 tasks.", "the notice says how many: \(model.notice ?? "nil")")
-            let remaining = try await client.snapshot().sessions.map(\.id)
-            try check(remaining == [running], "only the running task's record is left: \(remaining)")
-            model.load(sessions: try await client.snapshot().sessions, client: client)
-            try await settle()
-            try check(model.items.map(\.id) == [running] && model.summary.count == 0, "reopened, only the running task is listed")
-            try check(FileManager.default.fileExists(atPath: repo.appendingPathComponent("unmerged.txt").path)
-                      && (try git(repo, ["status", "--porcelain"])).isEmpty, "the project has all merged work and nothing else changed")
-            try git(repo, ["fsck", "--no-progress"])
-            print("delete history and reopen: only the running task is left")
-
-            // 7. Free while the window is still checking and both inspection slots are taken
-            // (in the app: Changes, the map): the Free needs none and finishes, the checks wait
-            // for one, and no row ends "Needs another check". Two reads of another project hold the slots: its config includes
-            // a FIFO, so each read's Git blocks until the runtime's 5 s limit, and is sent again.
-            let repo2 = root.appendingPathComponent("repo2")
-            try FileManager.default.createDirectory(at: repo2, withIntermediateDirectories: true)
-            try git(repo2, ["init", "-q", "-b", "main"])
-            try git(repo2, ["-c", "user.email=atlas-tests@example.invalid", "-c", "user.name=Atlas Tests", "commit", "-q", "--allow-empty", "-m", "creation"])
-            let project2 = try await client.request("project.add", params: .object(["path": .string(repo2.path)]))["id"].string ?? ""
-            func startIn(_ project: String, _ title: String) async throws -> SessionRecord {
-                let id = UUID().uuidString.lowercased()
-                _ = try await client.request("session.start", params: .object([
-                    "id": .string(id), "project_id": .string(project), "title": .string(title),
-                    "provider": .string("Shell"), "program": .string("/bin/sh"), "args": .array([.string("-c"), .string("printf held")])]))
-                return try await waitFor(id, [.exited])
-            }
-            var holders: [SessionRecord] = []
-            for number in 1...2 {
-                let holder = try await startIn(project2, "Holder \(number)")
-                // A change makes its Changes read run Git.
-                try Data("held\n".utf8).write(to: URL(fileURLWithPath: holder.workspace).appendingPathComponent("held.txt"))
-                holders.append(holder)
-            }
-            // The runtime's own first work on the new project (its map) uses the slots too: wait it out.
-            var free = 0
-            let quietBy = ContinuousClock.now.advanced(by: .seconds(60))
-            while free < 5 {
-                try check(ContinuousClock.now < quietBy, "the runtime never left its slots free")
-                do { _ = try await client.request("session.changes", params: .object(["id": .string(holders[0].id)]), timeout: 30); free += 1 }
-                catch { free = 0 }
-                try await Task.sleep(for: .milliseconds(200))
-            }
-            let config2 = repo2.appendingPathComponent(".git/config"), fifo = root.appendingPathComponent("hold")
-            try check(mkfifo(fifo.path, 0o600) == 0, "FIFO creation failed")
-            let originalConfig = try Data(contentsOf: config2)
-            var blockingConfig = originalConfig; blockingConfig.append(Data("\n[include]\n\tpath = \(fifo.path)\n".utf8))
-
-            @MainActor final class Holder { var running = true; var since: ContinuousClock.Instant? }
-            var passed = false
-            for attempt in 1...3 where !passed {
-                var rest: [SessionRecord] = []
-                for number in 0..<8 { rest.append(try await startIn(project, "Checked while busy \(attempt).\(number)")) }
-                // Created last, so checked first (the list is newest first).
-                let target = try await startIn(project, "Freed while busy \(attempt)")
-                let busyModel = WorkspaceCleanupModel()
-                busyModel.load(sessions: rest + [target], client: client)
-                let readyBy = ContinuousClock.now.advanced(by: .seconds(15))
-                while busyModel.item(target.id)?.isReady != true {
-                    try check(ContinuousClock.now < readyBy, "the first workspace was never checked: \(String(describing: busyModel.item(target.id)?.state))")
-                    try await Task.sleep(for: .milliseconds(5))
-                }
-                try blockingConfig.write(to: config2)
-                let holding = holders.map { _ in Holder() }
-                // A failing check below stops the holders too (they'd loop until the process exits).
-                defer { for state in holding { state.running = false } }
-                let cycles = zip(holders, holding).map { holder, state in
-                    Task { @MainActor in
-                        while state.running {
-                            state.since = .now
-                            do { _ = try await client.request("session.changes", params: .object(["id": .string(holder.id)]), timeout: 60) }
-                            catch let error as RuntimeFailure where error.safeToRepeat { state.since = nil; try? await Task.sleep(for: .milliseconds(2)) }
-                            catch {}
-                            state.since = nil
-                        }
-                    }
-                }
-                let heldBy = ContinuousClock.now.advanced(by: .seconds(15))
-                while !holding.allSatisfy({ $0.since.map { ContinuousClock.now - $0 > .milliseconds(150) } ?? false }) {
-                    try check(ContinuousClock.now < heldBy, "couldn't take both inspection slots")
-                    try await Task.sleep(for: .milliseconds(5))
-                }
-                let overlapped = rest.filter { busyModel.item($0.id)?.state == .checking }.count
-                let started = ContinuousClock.now
-                let freeing = Task { @MainActor in await busyModel.cleanAll([busyModel.item(target.id)!], client: client) }
-                // NL1: a Free needs no inspection slot. Less than the 10 s a check waits for one.
-                let freeBy = ContinuousClock.now.advanced(by: .seconds(8))
-                while !busyModel.working, ContinuousClock.now < freeBy { try await Task.sleep(for: .milliseconds(1)) }
-                while busyModel.working, ContinuousClock.now < freeBy { try await Task.sleep(for: .milliseconds(20)) }
-                let freedWhileHeld = !busyModel.working
-                // Release: the reads end, then the checks go on.
-                for state in holding { state.running = false }
-                try originalConfig.write(to: config2)
-                for _ in 0..<10 {
-                    let descriptor = open(fifo.path, O_WRONLY | O_NONBLOCK)
-                    if descriptor >= 0 { close(descriptor) }
+            // The runtime's own looks list them; nothing is freed (the app never said what is unsaved).
+            func listed(_ wanted: Set<String>) async throws -> [String: FinishedTask] {
+                let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+                while true {
+                    let tasks = try await client.autoFreeStatus().tasks ?? []
+                    let found = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+                    // The looks go on: those from before the files were written are replaced.
+                    if wanted.isSubset(of: found.keys), found[unmerged]?.commits == 1, found[dirty]?.files == 1, (found[merged]?.bytes ?? 0) >= 200_000 { return found }
+                    try check(ContinuousClock.now < deadline, "never listed as they are: \(found)")
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                await freeing.value
-                for cycle in cycles { await cycle.value }
-                let waited = ContinuousClock.now - started
-                let settleBy = ContinuousClock.now.advanced(by: .seconds(90))
-                while busyModel.checking || busyModel.working {
-                    try check(ContinuousClock.now < settleBy, "checks never finished: \(busyModel.items.map(\.state))")
-                    try await Task.sleep(for: .milliseconds(50))
-                }
-                try check(busyModel.item(target.id).map { if case .removed = $0.state { true } else { false } } == true,
-                          "the busy Free removed its workspace: \(String(describing: busyModel.item(target.id)?.state))")
-                try check(!FileManager.default.fileExists(atPath: target.workspace), "its folder is deleted")
-                try check(busyModel.notice?.hasPrefix("Freed ") == true && busyModel.notice?.hasSuffix("from 1 workspace.") == true,
-                          "the notice reports one freed workspace: \(busyModel.notice ?? "nil")")
-                let notReady = rest.filter { busyModel.item($0.id)?.isReady != true }
-                try check(notReady.isEmpty, "every other workspace is ready, none needs another check: \(notReady.map { busyModel.item($0.id)?.state as Any })")
-                busyModel.stop()
-                if freedWhileHeld && overlapped > 0 {
-                    passed = true
-                    print("free while busy: freed with both slots held (\(waited.components.seconds) s); \(overlapped) checks waited, then all ready")
-                } else {
-                    print("free while busy, attempt \(attempt): the Free waited for a slot or no check was left (\(overlapped)); again")
-                }
             }
-            try check(passed, "a Free never finished while both slots were held with checks left")
+            let tasks = try await listed([merged, empty, unmerged, dirty])
+            try check(tasks[running] == nil, "a running task isn't listed")
+            try check(tasks[merged]?.code == nil && (tasks[merged]?.bytes ?? 0) >= 200_000, "the merged one may go, measured: \(tasks)")
+            try check(tasks[unmerged]?.commits == 1 && tasks[dirty]?.files == 1 && tasks[empty]?.code == "no_commits", "each says what it holds: \(tasks)")
 
-            model.stop()
+            let model = WorkspaceCleanupModel()
+            func chosen(_ ids: String...) -> [WorkspaceCleanupModel.Chosen] { ids.map { .init(id: $0, title: sessions[$0]!.title, bytes: tasks[$0]?.bytes ?? 0) } }
+            // Cancel deletes nothing.
+            var asked = 0
+            let none = await model.run(chosen(unmerged, dirty), client: { _ in client }) { found in
+                asked += 1
+                return !(found.count == 2 && found[0].1.commits == 1 && found[1].1.files == 1)
+            }
+            try check(asked == 1 && none.isEmpty && exists(unmerged) && exists(dirty) && model.notice == nil && !model.working, "one question, and Cancel deletes nothing")
+
+            // Kept because Noon holds unsaved text for it, or because it changed after the question; the rest goes.
+            model.refusal = { $0 == empty ? "It has unsaved changes in Noon." : nil }
+            let deleted = await model.run(chosen(empty, unmerged, dirty), client: { _ in client }) { found in
+                try? Data("later\n".utf8).write(to: folder(dirty).appendingPathComponent("later.txt"))
+                return found.map(\.0.id) == [unmerged, dirty]
+            }
+            try check(deleted == [unmerged] && !exists(unmerged) && exists(dirty) && exists(empty), "only what was confirmed is deleted: \(deleted)")
+            try check(FileManager.default.fileExists(atPath: folder(dirty).appendingPathComponent("later.txt").path), "the later file is kept")
+            try check(model.notice?.hasPrefix("Deleted 1 task") == true && model.notice?.contains("2 couldn’t be deleted: “Merged, no commits”") == true, "the notice says so: \(model.notice ?? "nil")")
+            try check(try !branches().contains(unmerged) && branches().contains(dirty), "its branch went with it")
+
+            // Keep: nothing asks about it until somebody works there.
+            let kept = try await client.keepFinishedTask(sessionID: dirty, keep: true).tasks?.first { $0.id == dirty }
+            try check(kept?.asks == false, "a kept task isn't asked about: \(String(describing: kept))")
+
+            // Delete All, a merged one included; a task whose computer is away is said.
+            model.refusal = { _ in nil }
+            let rest = await model.run(chosen(merged, empty, dirty), client: { $0.id == empty ? nil : client }) { _ in true }
+            try check(Set(rest) == [merged, dirty] && !exists(merged) && !exists(dirty) && exists(empty), "the others are deleted: \(rest)")
+            try check(model.notice?.contains("isn’t connected") == true, "a task that can't be reached is said: \(model.notice ?? "nil")")
+            try check(FileManager.default.fileExists(atPath: repo.appendingPathComponent("merged.txt").path), "merged work stays in the project")
+            let left = try await client.snapshot().sessions.map(\.id)
+            try check(Set(left) == [empty, running], "their records are gone: \(left)")
+
             _ = try? await client.request("session.stop", params: .object(["id": .string(running)]))
             try await client.shutdown()
         } catch {

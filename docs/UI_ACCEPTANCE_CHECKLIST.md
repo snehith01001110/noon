@@ -663,7 +663,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   workspace 0.6.0 left half deleted (Workspace Cleanup said the cleanup was
   interrupted): within a few minutes it is gone by itself, also with freeing set to
   Never, and is listed under "Freed automatically". One that holds your work stays,
-  with the reason; Delete Task… takes it. No button says "Finish Interrupted Cleanup".
+  with the reason; Delete… takes it. No button says "Finish Interrupted Cleanup".
 - [ ] **Pull requests (PL12, pending):** on a repository with a GitHub (or GitLab)
   remote: Push Branch… shows the command, commit and `noon/<slug>-<id>` name;
   Push; Open Pull Request opens the compare page in the browser with the branch;
@@ -1068,7 +1068,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Cleanup with Git LFS (LF2):** in that repository, merge a task
   that changed only ordinary files while its workspace holds the LFS files'
   content (Git LFS installed when the task started, or `git lfs pull` in
-  it): Workspace Cleanup lists it under "Ready to free" and frees it; the
+  it): its workspace goes by itself; the
   project still has the files' content (`git lfs ls-files`, the files
   open). A task whose LFS file was edited and not committed is kept as
   having uncommitted changes.
@@ -1117,9 +1117,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **A task in several projects (XP9):** start a task in A that also
   works in B (New Task, "Also works in"); one row ("also in B") and one
   token; the token moves to B's tiles without the amber flag; B's changed
-  files light; Changes switches between A and B; merge B then A; clean B's
-  copy in Workspace Cleanup; resume the task (its card says B's copy was
-  removed); delete the task. The composer's chip shows the remembered
+  files light; Changes switches between A and B; merge B then A: both
+  workspaces go by themselves; delete the task. The composer's chip shows the remembered
   projects and a click leaves them off for one task.
 - [ ] **What a task with copies is told (XP10):** a Claude Code task in A
   that also works in B: the task's activity (its card's or Coordination
@@ -1553,54 +1552,35 @@ each step should look like.
 
 ## Workspace Cleanup
 
-- [ ] **At a glance:** one sentence under the title says what a workspace is;
-  the summary bar shows one number ("32.5 GB can be freed"), the counts
-  ("2 ready · 1 kept · 4 running") and one **Free …** button that works without
-  ticking anything first. Nothing hides in a … menu.
-- [ ] **The list:** "Ready to free" (largest first, a green check and the
-  size) and "Kept" (a lock and, in amber, why: unmerged commits, uncommitted
-  changes…). No row keeps spinning once its check is done. Running tasks
-  aren't listed; a line below says how many are still running. Removed tasks
-  aren't listed.
-- [ ] **Details:** a selected workspace shows its state ("Ready to free",
-  "Kept") with its project and size, its one action beside its name, and one
-  sentence saying why. A ready one lists what is deleted (its folder, the
-  files Git ignores with their sizes, its merged branch) and what stays (the
-  project and its commits, the task's history). The folder path, the branch it
-  was checked against and "Check against another branch" are under Details.
-- [ ] **Free one, Check Again:** **Free This Workspace…** frees only the
-  selected one (its confirmation names it). Commit, merge or discard a kept
-  workspace's work, then **Check Again**: it moves to "Ready to free".
-- [ ] **Free:** the confirmation names the size, the tasks and build output, and its
-  Delete Workspaces button stays disabled until "Editors and terminals using
-  these folders are closed" (the checkbox under the message) is ticked, then
-  becomes clickable. Afterwards the window reports the space
-  freed; in the project, `git worktree list` and `git branch` no longer show
-  those tasks. Kept ones keep their files. With the window open, merge another
-  task and then Free: the workspaces checked before the merge aren't deleted,
-  the window says how many weren't cleaned up, and Check Again then frees them.
-- [ ] **Older tasks and history:** with tasks from an older Noon, a line above
-  the list offers Check Older Tasks…, which asks once, then checks them; Delete
-  History of N Cleaned Tasks… (bottom left) removes them after confirmation.
-- [ ] **After a merge:** with the task stopped, the Changes tab's merge result
-  shows "Free This Workspace…"; it opens the window on that task.
+- [ ] **The foot (NL6, pending):** with nothing to decide, the sidebar has no foot. A
+  removed task that holds work, or one that ended a day ago with unmerged work, makes it
+  say "1 finished task needs your decision · <size>"; it opens Workspace Cleanup.
+- [ ] **The list (NL6, pending):** it opens at once, checking nothing. "Needs your
+  decision" comes first, largest first, each with its project, what it holds and its
+  size; "Other finished tasks" says why each is still there. Removed tasks have a badge.
+  Running tasks aren't listed.
+- [ ] **Show, Keep, Delete… (NL6, pending):** Show opens the task. Keep moves it down
+  with a "Kept" badge, and the foot no longer counts it, until something in it changes.
+  Delete… names the commits and files that aren't anywhere else, and Return cancels; then
+  the row, folder, branch and worktree are gone.
+- [ ] **Delete All (NL6, pending):** one question names the tasks; afterwards the
+  window says how much was deleted, and what couldn't be, with the reason.
+- [ ] **A removed task's work (NL5, pending):** a task that was removed by an earlier
+  version and holds work is in the list after the first Play, also after a restart.
 - [ ] **Removing a task (WL4):** a merged one asks once (Remove); one with commits or
   uncommitted files says how many and that they're nowhere else, Return cancels and
   Delete deletes. Afterwards nothing of it is left: no row, folder, branch or worktree.
   Do it for a running task, one with "Also works in" copies, one whose folder you
   deleted in Finder, and with a terminal open in its workspace (refused, named).
-- [ ] **A kept row (WL4):** in Workspace Cleanup, Delete Task… beside a kept workspace
-  asks the same way, and the row goes.
-- [ ] **Removing a project** with merged finished tasks offers "Clean Up and
-  Remove"; afterwards its `.git` has no `atlas-iso` or `atlas-operation.lock`
-  once no workspace is left. While the finished workspaces are checked (and
-  while a single task's is, under Remove), a plain sheet says "Checking N
-  finished workspaces…" with a spinner and Skip. Skip stops checking at once
-  (never a crash): if some workspaces were already found ready, the cleanup
-  offer says how many weren't checked; otherwise the project is removed as
-  confirmed.
-- [ ] **Remove All Noon Data…** (Noon menu): with a running or kept task it
-  lists them and changes nothing; otherwise it removes everything and quits.
+- [ ] **Removing a project (NL5, pending):** with finished tasks that hold no work it
+  asks once, and they go with it. If one holds work, a second question says how much:
+  Remove and Keep Work leaves it in Workspace Cleanup, Remove and Delete Work deletes it,
+  Cancel changes nothing. While tasks are checked a plain sheet shows a spinner and Skip;
+  what was skipped is kept. Afterwards its `.git` has no `atlas-iso` or
+  `atlas-operation.lock` once no workspace is left.
+- [ ] **Remove All Noon Data…** (Noon menu): with a running task it says so and
+  changes nothing. Tasks that hold work are listed, and the button works only once
+  "Delete that work too" is ticked; then one question, everything goes and Noon quits.
   Try it only with disposable projects and a private data folder.
 
 ## Resilience

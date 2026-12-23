@@ -814,34 +814,6 @@
   "src/webhooks/retry.ts": "diff --git a/src/webhooks/retry.ts b/src/webhooks/retry.ts\nindex 3b18e51..a9c4f02 100644\n--- a/src/webhooks/retry.ts\n+++ b/src/webhooks/retry.ts\n@@ -1,24 +1,46 @@\n-import { sleep } from \"../util/sleep\";\n+import { nextDelay } from \"./backoff\";\n import type { Delivery, DeliveryResult } from \"./types\";\n \n-const MAX_ATTEMPTS = 3;\n+/** How many times a delivery is tried before it is given up. */\n+export const MAX_ATTEMPTS = 8;\n \n export async function deliver(delivery: Delivery): Promise<DeliveryResult> {\n-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {\n-    const response = await post(delivery);\n-    if (response.ok) return { ok: true, attempts: attempt };\n-    await sleep(1000);\n+  let attempt = 0;\n+  while (attempt < MAX_ATTEMPTS) {\n+    attempt += 1;\n+    const response = await post(delivery);\n+    if (response.ok) {\n+      return { ok: true, attempts: attempt };\n+    }\n+    if (!isRetryable(response.status)) {\n+      return { ok: false, attempts: attempt, status: response.status };\n+    }\n+    await wait(nextDelay(attempt, delivery.id));\n   }\n-  return { ok: false, attempts: MAX_ATTEMPTS };\n+  return { ok: false, attempts: attempt, gaveUp: true };\n+}\n+\n+/** 408, 429 and 5xx are worth another try; other answers are final. */\n+export function isRetryable(status: number): boolean {\n+  return status === 408 || status === 429 || status >= 500;\n }\n",
   "docs/webhooks/README.md": "diff --git a/docs/webhooks/README.md b/docs/webhooks/README.md\nindex 51c2a8e..0d4e771 100644\n--- a/docs/webhooks/README.md\n+++ b/docs/webhooks/README.md\n@@ -3,7 +3,9 @@ Webhooks\n Noon's sample service sends a webhook for each order event.\n \n-Deliveries are tried three times.\n+Deliveries are tried up to eight times, with a growing delay between\n+tries (see [retries](retries.md)).\n+\n Each request carries a signature header.\n \n ## Events\n@@ -58,6 +60,13 @@ Webhooks\n | `order.paid` | A payment cleared |\n | `order.refunded` | A refund was issued |\n \n+## Retries\n+\n+A delivery that times out or answers 5xx is tried again. After the last try\n+it moves to the dead-letter queue, where it can be sent again by hand.\n+\n+See [retries](retries.md) for the delays.\n+\n ## Signing\n \n Every request is signed with the endpoint's secret.\n"
  },
- "_cleanup": {
-  "00000000-0000-4000-8000-000000000006": {
-   "kind": "ready",
-   "reason": "clean_integrated_owned",
-   "message": "Its work is in main.",
-   "bytes": 1843200000,
-   "disposable": [
-    {
-     "path": "node_modules",
-     "bytes": 1610000000,
-     "entries": 48211,
-     "kind": "dependency"
-    },
-    {
-     "path": "target",
-     "bytes": 220000000,
-     "entries": 3120,
-     "kind": "build"
-    }
-   ]
-  },
-  "00000000-0000-4000-8000-000000000005": {
-   "kind": "refused",
-   "reason": "unmerged_commits",
-   "message": "Its 2 commits aren't in main yet.",
-   "bytes": 312000000
-  }
- },
  "project.task_setup.get": {
   "_by": "id",
   "values": {},
@@ -888,7 +860,129 @@
   "finished": 5,
   "can_free": 3,
   "kept": [],
-  "freed": []
+  "freed": [
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000b1",
+    "title": "Speed up the nightly export",
+    "project_id": "p",
+    "bytes": 1220000000,
+    "at": 1794790000000
+   }
+  ],
+  "tasks": [
+   {
+    "session_id": "00000000-0000-4000-8000-000000000005",
+    "title": "Write docs for the webhook retries",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": false,
+    "deleting": false,
+    "bytes": 312000000,
+    "commits": 2,
+    "files": 0,
+    "code": "unmerged_commits",
+    "reason": "it has commits not merged into main",
+    "kept": false,
+    "asks": false,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-000000000006",
+    "title": "Rename the billing module",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": false,
+    "deleting": false,
+    "bytes": 1843200000,
+    "commits": 0,
+    "files": 0,
+    "code": null,
+    "reason": null,
+    "kept": false,
+    "asks": false,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a1",
+    "title": "Try the new search index",
+    "project_id": "p",
+    "project": "search-service",
+    "removed": true,
+    "deleting": false,
+    "bytes": 38200000000,
+    "commits": 0,
+    "files": 1,
+    "code": "workspace_dirty",
+    "reason": "it has 1 uncommitted file",
+    "kept": false,
+    "asks": true,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a2",
+    "title": "Compare two queue libraries for the order events and write up which one to use",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": true,
+    "deleting": false,
+    "bytes": 2210000000,
+    "commits": 3,
+    "files": 4,
+    "code": "workspace_dirty",
+    "reason": "it has 4 uncommitted files",
+    "kept": false,
+    "asks": true,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a3",
+    "title": "Prototype dark receipts",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": false,
+    "deleting": false,
+    "bytes": 640000000,
+    "commits": 0,
+    "files": 0,
+    "code": "no_commits",
+    "reason": "its task made no commits; remove the task when you're done with it",
+    "kept": false,
+    "asks": true,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a4",
+    "title": "Benchmark image resizing",
+    "project_id": "p",
+    "project": "media",
+    "removed": false,
+    "deleting": false,
+    "bytes": 905000000,
+    "commits": 1,
+    "files": 0,
+    "code": "unmerged_commits",
+    "reason": "it has commits not merged into main",
+    "kept": true,
+    "asks": false,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a5",
+    "title": "Delete the old importer",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": true,
+    "deleting": true,
+    "bytes": 0,
+    "commits": 0,
+    "files": 0,
+    "code": null,
+    "reason": null,
+    "kept": false,
+    "asks": false,
+    "ended_at": 1794800600000
+   }
+  ]
  },
  "workspace.auto_free.unsaved": {
   "days": null,
@@ -896,7 +990,129 @@
   "finished": 5,
   "can_free": 3,
   "kept": [],
-  "freed": []
+  "freed": [
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000b1",
+    "title": "Speed up the nightly export",
+    "project_id": "p",
+    "bytes": 1220000000,
+    "at": 1794790000000
+   }
+  ],
+  "tasks": [
+   {
+    "session_id": "00000000-0000-4000-8000-000000000005",
+    "title": "Write docs for the webhook retries",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": false,
+    "deleting": false,
+    "bytes": 312000000,
+    "commits": 2,
+    "files": 0,
+    "code": "unmerged_commits",
+    "reason": "it has commits not merged into main",
+    "kept": false,
+    "asks": false,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-000000000006",
+    "title": "Rename the billing module",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": false,
+    "deleting": false,
+    "bytes": 1843200000,
+    "commits": 0,
+    "files": 0,
+    "code": null,
+    "reason": null,
+    "kept": false,
+    "asks": false,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a1",
+    "title": "Try the new search index",
+    "project_id": "p",
+    "project": "search-service",
+    "removed": true,
+    "deleting": false,
+    "bytes": 38200000000,
+    "commits": 0,
+    "files": 1,
+    "code": "workspace_dirty",
+    "reason": "it has 1 uncommitted file",
+    "kept": false,
+    "asks": true,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a2",
+    "title": "Compare two queue libraries for the order events and write up which one to use",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": true,
+    "deleting": false,
+    "bytes": 2210000000,
+    "commits": 3,
+    "files": 4,
+    "code": "workspace_dirty",
+    "reason": "it has 4 uncommitted files",
+    "kept": false,
+    "asks": true,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a3",
+    "title": "Prototype dark receipts",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": false,
+    "deleting": false,
+    "bytes": 640000000,
+    "commits": 0,
+    "files": 0,
+    "code": "no_commits",
+    "reason": "its task made no commits; remove the task when you're done with it",
+    "kept": false,
+    "asks": true,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a4",
+    "title": "Benchmark image resizing",
+    "project_id": "p",
+    "project": "media",
+    "removed": false,
+    "deleting": false,
+    "bytes": 905000000,
+    "commits": 1,
+    "files": 0,
+    "code": "unmerged_commits",
+    "reason": "it has commits not merged into main",
+    "kept": true,
+    "asks": false,
+    "ended_at": 1794800600000
+   },
+   {
+    "session_id": "00000000-0000-4000-8000-0000000000a5",
+    "title": "Delete the old importer",
+    "project_id": "p",
+    "project": "shop-web",
+    "removed": true,
+    "deleting": true,
+    "bytes": 0,
+    "commits": 0,
+    "files": 0,
+    "code": null,
+    "reason": null,
+    "kept": false,
+    "asks": false,
+    "ended_at": 1794800600000
+   }
+  ]
  },
   "_search": [["docs/webhooks/README.md", null], ["src/webhooks/queue.ts", ["import { deliver } from \"./retry\";", "", "/** Deliveries waiting for their next attempt, soonest first. */", "export function schedule(delivery: Delivery, attempt: number) {", "  queue.push({ delivery, attempt, at: Date.now() + nextDelay(attempt, delivery.id) });", "}"]], ["src/webhooks/retry.ts", null], ["tests/webhooks/retry.test.ts", ["test(\"gives up after MAX_ATTEMPTS\", async () => {", "  const result = await deliver(failing);", "  expect(result.attempts).toBe(MAX_ATTEMPTS);", "});"]]],
   "_terminals": [{"id": "term-1", "root": {"project": "f0466c34-c3d9-4295-9d38-04c3cf415f9c"}, "folder": "/Users/demo/noon", "program": "/bin/zsh", "pid": 4242, "title": "zsh · noon", "created_at": 1794800600000, "ended": false, "exit_code": null}],

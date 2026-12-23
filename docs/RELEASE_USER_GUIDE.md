@@ -545,38 +545,19 @@ changed when they aren't, uncommitted files
 can't be counted, a merge whose changed files use the filter can't be
 checked or made (use your own Git tools), and cleanup keeps the workspace
 unless its only filtered files are Git LFS files holding exactly their
-content, with that content also in the repository's Git LFS storage. Removing a task hides it while keeping its history; if its
-work is merged, Noon offers to delete its workspace too. Removing a project
-offers the same for its finished, merged tasks. Projects with only inactive
-tasks can be removed without deleting their source.
+content, with that content also in the repository's Git LFS storage. Removing a task
+deletes it whole: its workspace, branch and history, after saying which work isn't
+anywhere else. Removing a project deletes its finished tasks the same way and never
+changes its source; if some hold work, Noon asks whether to delete or keep it.
 
-File → Workspace Cleanup shows how much space finished tasks' workspaces take
-and frees it with one button. It checks each finished workspace against the
-branch its work went into (the branch Noon merged it into, else the project's
-checked-out branch, else main or master) and lists it under "Ready to free" or
-"Kept", with the reason. Running tasks are never listed or touched. One
-confirmation cleans up every workspace that can be freed; it names them and asks
-you to tick that editors and terminals using those folders are closed. A selected
-workspace shows what freeing it deletes and what stays, with "Free This
-Workspace…" for that one alone, or "Check Again" when it is kept. After a merge, the
-Changes tab offers "Free This Workspace…", which opens the same window. Cleaning up a workspace
-deletes its files, including files Git ignores such as build output and
-`node_modules` (listed with their sizes first), Finder's `.DS_Store` files and
-Claude Code's `.claude/settings.local.json`. It then removes the task's Git
-registration and, when its work is merged into another branch and nothing
-else has it checked out, its `atlas/…` branch. Close external editors and
-terminals using the workspace until cleanup finishes. There is no recovery
-copy. Uncommitted, staged or untracked (not ignored) files, unmerged commits,
-tracked symbolic links and another Git repository inside an ignored folder
-keep a workspace, with the reason shown. Tasks from older Noon versions need
-one confirmed "Check Older Tasks" step first (the window offers it above the list). An interrupted cleanup
-finishes by itself, also one that an earlier version of Noon left half done, unless that
-workspace holds work: then it is kept with the reason, and removing the task deletes it.
-After cleanup,
-a task's history can be deleted for good from the same window ("Delete History of N Cleaned Tasks…").
+A finished task's workspace is deleted by itself once its work is merged and its agent
+has ended, with the files Git ignores in it. What only you can decide is listed in File →
+Workspace Cleanup, and the foot of the sidebar says when something is there: each task
+with what it holds and its size, and Show, Keep or Delete…, or Delete All after one
+question. There is no recovery copy. Running tasks are never touched. A deletion that is
+interrupted finishes by itself, also one that an earlier version of Noon left half done.
 
-Gemini/OpenCode are experimental. Automatic cleanup, recovery
-copies, provider conversation attachment, verified test reporting and execution
+Gemini/OpenCode are experimental. Recovery copies, provider conversation attachment, verified test reporting and execution
 after Noon fully quits are deferred. Help → What the Map Understands explains
 how to read the systems map, what it reads, its limits, and what it says when a
 map is partial.
@@ -589,9 +570,8 @@ operation records, maps and agent names in local application data
 (`~/Library/Application Support/dev.thenoonlight.atlas`). Workspace files are
 local Git worktrees there; they share the source repository's object store.
 Time Machine skips the workspaces and the map's caches; a workspace's
-uncommitted changes are therefore not in your backups. Removing a task keeps
-its record until you delete its history after cleanup. Removing a project
-deletes its map.
+uncommitted changes are therefore not in your backups. Removing a task deletes
+its record and history. Removing a project deletes its map.
 
 Inside each project's own `.git`, Noon keeps:
 - for each task, an `atlas/<task>` branch and a locked worktree registration;

@@ -1209,8 +1209,8 @@ files, bytes or depth, runs no filter or hook, and reads original commits only
 workspace, and that record names it back) is part of the workspace. Its files and the
 commits only it has count, a lock on it keeps it, and its record in that repository's
 `.git/worktrees` goes with the workspace; its branch stays. A record of the project's own
-repository counts even when its folder is already gone, with what is staged in it; one
-moved out of the workspace with `mv` loses that record (`git worktree move` keeps it). A
+repository, the workspace's own included, counts even when its folder is already gone, with
+what is staged in it; one moved out of the workspace with `mv` loses that record (`git worktree move` keeps it). A
 `.git` file whose record doesn't name it back, or that is missing or unreadable, is
 `unreadable`.
 
@@ -1268,7 +1268,8 @@ removed lock fail its identity check; a later Atlas recreates both.
 ### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
 
 `workspace.auto_free.get` replies `{at_once, days, finished_bytes, finished, can_free,
-kept: [{session_id, reason}], freed: [{session_id, title, project_id, bytes, at}]}`.
+kept: [{session_id, reason}], freed: [{session_id, title, project_id, bytes, at}],
+tasks: […]}` (`tasks`: "Finished tasks that are still here", below).
 `at_once: true` (the default, WL3) frees merged work as soon as its agent has ended;
 otherwise `days` is 0 for never, or 1, 3 or 7. Set with `workspace.auto_free.set
 {at_once: true}` or `{days}`; a runtime without `at_once` in its reply takes only
@@ -1301,9 +1302,24 @@ listed for 30 days (`auto_freed`).
 removed) is freed the same way whatever the setting, with or without commits of its own,
 and its record is deleted with it. One whose folder is already gone, or was never
 created, is removed as `session.discard` does when nothing would be lost; one that holds
-work stays, for Workspace Cleanup. Debug builds shorten the pace
+work stays, for Workspace Cleanup. Its copies go first, each looked at by itself. Debug builds shorten the pace
 (`ATLAS_TEST_AUTO_FREE_START_MS`, `ATLAS_TEST_AUTO_FREE_EVERY_MS`,
 `ATLAS_TEST_AUTO_FREE_RELOOK_MS`) and move the clock (`ATLAS_TEST_NOW_OFFSET_MS`).
+
+**Finished tasks that are still here (NL5).** `tasks` in the status lists every finished
+task whose workspace, or whose branch once removed, is left: `{session_id, title,
+project_id, project, removed, deleting, bytes, commits, files, code, reason, kept, asks,
+ended_at}`, one row a task with its copies counted in. `removed`: the user removed it, or
+its project, and nothing else shows it. `commits` and `files` are what is nowhere else,
+null when a part couldn't be read. `code` is null for merged work that goes by itself,
+else what keeps it: a code of "What a workspace holds", `no_commits`, `in_use`, `busy` (a
+refusal that passes) or `stuck` (the same refusal for a day). `asks` is true when only the
+user can settle it: it isn't kept or being deleted, its code is none of the passing ones
+(`in_use`, `busy`), and it was removed or ended a day ago.
+`workspace.auto_free.keep {id, keep}` leaves a task as it is and replies with the status;
+that lapses once its branch or the files it holds change. The looks survive a restart
+(`auto_free_look:<id>`), but nothing is deleted on one: it is looked at again. Metadata of
+tasks that no longer exist is cleared at each start.
 
 ## Task deletion and erasing Atlas's data (CL5, CL6)
 
@@ -1322,8 +1338,8 @@ other branch, remote branch or tag (one that only a stash still reaches counts);
 is null when it can't be read or Git's status wouldn't show the work: files marked
 assume-unchanged or skip-worktree, an operation under way, submodules (their repositories
 go with the registration), a missing project. Neither Finder's nor Claude's own files
-count. `state` is opaque; the counts are part of it, so more commits to lose than were
-shown refuse. Automatic freeing pauses for a minute after a preview.
+count. `state` is opaque; the counts are part of it, and what is staged where the folder
+is gone, so more to lose than was shown refuses. Automatic freeing pauses for a minute after a preview.
 
 `session.discard {id, confirmed: true, states: {<session_id>: <state>}}` deletes each
 workspace's folder, its registration in `.git/worktrees`, its ISO entry

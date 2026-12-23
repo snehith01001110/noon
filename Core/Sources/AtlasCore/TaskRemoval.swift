@@ -53,9 +53,6 @@ public enum TaskRemovalText {
     public static func removed(_ name: String) -> String { "“\(name)” was removed" }
     public static func stillStopping(_ name: String) -> String { "“\(name)” is still stopping, so nothing was deleted. Remove it again once it has stopped." }
     public static let stopping = "It stops now. If it has work that isn’t merged, Noon asks before deleting it."
-    public static func project(finished: Int) -> String {
-        "Your project folder stays as it is. Noon deletes the workspaces of its \(Plural.count(finished, "finished task")) once they hold no work of their own; the others stay in File → Workspace Cleanup until you delete them."
-    }
 }
 
 extension RuntimeClient {

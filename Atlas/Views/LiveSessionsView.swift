@@ -118,10 +118,10 @@ struct LaunchSessionView: View {
     }
 }
 
-/// Atlas → Remove All Atlas Data (CL6): cleans every workspace, takes Atlas's
-/// folder and lock out of each repository's .git, then deletes Atlas's data
-/// and preferences and quits. The runtime decides what blocks it
-/// (`atlas.erase {check:true}`); nothing is cleaned while anything does.
+/// Atlas → Remove All Atlas Data (CL6): deletes every task with its workspace, takes
+/// Atlas's folder and lock out of each repository's .git, then deletes Atlas's data
+/// and preferences and quits. NL6: tasks that hold work are named, and go too once
+/// the user ticks that; nothing is deleted before the last question.
 struct RemoveAtlasDataView: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
@@ -129,126 +129,113 @@ struct RemoveAtlasDataView: View {
     @Environment(\.dismiss) private var dismiss
     private var connection: RuntimeConnection { store.local }
     @StateObject private var model = WorkspaceCleanupModel()
-    @State private var editorsClosed = false
-    @State private var pendingErase: [WorkspaceCleanupItem]?
+    /// What each task holds; nil until they are read.
+    @State private var found: [(WorkspaceCleanupModel.Chosen, TaskLoss)]?
+    @State private var unread: [(title: String, why: String)] = []
+    @State private var deleteWork = false
+    @State private var confirming = false
     @State private var erasing = false
     @State private var problem: String?
-    /// Tasks the runtime says still have a workspace or Git bookkeeping, with
-    /// whether their folder is gone; nil until the runtime answered.
-    @State private var pending: [(id: String, folderMissing: Bool)]?
 
-    /// The runtime's pending tasks that this window can't clean now.
-    private var blocking: [(id: String, reason: String)] {
-        guard let pending else { return [] }
-        return pending.compactMap { entry in
-            let state = model.item(entry.id)?.state
-            switch state {
-            case .ready?, .resumable?: return nil
-            default:
-                return (entry.id, entry.folderMissing
-                        ? "its folder was deleted outside Noon"
-                        : reason(state))
-            }
-        }
-    }
-    private var checking: Bool { pending == nil || model.checking }
+    private var holding: [(WorkspaceCleanupModel.Chosen, TaskLoss)] { (found ?? []).filter { !$0.1.nothing } }
+    private var bytes: UInt64 { (found ?? []).reduce(0) { $0 + $1.0.bytes } }
 
     var body: some View {
         AtlasSheetLayout("Remove All Noon Data") {
-            Text("Removes all task workspaces, merged task branches, maps, and Noon’s records and settings. Your projects and their commits aren’t changed. Noon quits when done.")
+            Text("Removes all tasks with their workspaces and branches, maps, and Noon’s records and settings. Your projects and their commits aren’t changed. Noon quits when done.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Claude Code and Codex keep their own history.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            if checking {
-                ProgressView(model.items.isEmpty ? "Checking workspaces…" : "Checking \(Plural.count(model.items.count, "workspace"))…").controlSize(.small)
-            } else if !blocking.isEmpty {
-                Text("\(blocking.count) task\(blocking.count == 1 ? " blocks" : "s block") removal:").font(.headline)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                        ForEach(blocking, id: \.id) { entry in
-                            Text("• " + (store.record(entry.id)?.headline ?? "Task") + " — " + entry.reason)
-                                .lineLimit(3)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 160)
-                Text("Nothing was removed. Stop running tasks, then merge or discard their work in Workspace Cleanup.")
-                    .font(.callout).foregroundStyle(AtlasTheme.muted)
-            } else {
-                Toggle("Editors and terminals in Noon’s workspaces are closed", isOn: $editorsClosed).disabled(erasing)
+            if !unread.isEmpty {
+                lines("\(Plural.count(unread.count, "task")) can’t be deleted now:", unread.map { ($0.title, AtlasIssue($0.why).message) })
+                Button("Check Again") { refresh() }.disabled(model.working || erasing)
+            } else if !holding.isEmpty {
+                lines("\(Plural.count(holding.count, "task")) \(holding.count == 1 ? "has" : "have") work that isn’t anywhere else:", holding.map { task, loss in
+                    (task.title, (FinishedTasksText.work(commits: loss.commits, files: loss.files) ?? "") + (loss.unknown ? " (couldn’t be fully read)" : ""))
+                })
+                Toggle("Delete that work too", isOn: $deleteWork).disabled(erasing)
             }
             if let progress = model.progress { ProgressView(progress).controlSize(.small) }
             if let unsaved = store.workspace.workbench.eraseRefusal {
                 Text(unsaved).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
-            if let problem { Text(problem).foregroundStyle(AtlasTheme.danger).textSelection(.enabled) }
-        } leading: {
-            if !blocking.isEmpty {
-                Button("Open Workspace Cleanup") { dismiss(); store.showWorkspaceCleanup = true }
-            }
+            if let problem { Text(problem).foregroundStyle(AtlasTheme.danger).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
         } buttons: {
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
-            Button("Remove All Data and Quit…", role: .destructive) { pendingErase = model.cleanable }
-                .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || !connection.ready
+            Button("Remove All Data and Quit…", role: .destructive) { confirming = true }
+                .disabled(found == nil || !unread.isEmpty || erasing || model.working || !holding.isEmpty && !deleteWork || !connection.ready
                           || store.workspace.workbench.eraseRefusal != nil)
         }
         .frame(width: 620)
         .interactiveDismissDisabled(erasing)
         .onAppear { refresh() }
-        .onDisappear { model.stop() }
-        .onChange(of: model.summary) { _, _ in editorsClosed = false }
-        .alert("Remove all Noon data and quit?", isPresented: Binding(get: { pendingErase != nil }, set: { if !$0 { pendingErase = nil } }),
-               presenting: pendingErase) { selected in
-            Button("Remove and Quit", role: .destructive) { Task { await erase(selected) } }
+        .alert("Remove all Noon data and quit?", isPresented: $confirming) {
+            Button("Remove and Quit", role: .destructive) { Task { await erase() } }
             Button("Cancel", role: .cancel) { }
-        } message: { selected in
-            Text((selected.isEmpty ? "All of Noon’s records and settings will be deleted."
-                  : "\(selected.count) workspace\(selected.count == 1 ? "" : "s") (\(WorkspaceCleanupSummary(selected).sizeText)) will be cleaned up, and all of Noon’s records and settings deleted.")
+        } message: {
+            let count = found?.count ?? 0
+            Text((count == 0 ? "All of Noon’s records and settings will be deleted."
+                  : "\(Plural.count(count, "task"))\(bytes > 0 ? " (\(WorkspaceCleanupFormat.size(bytes)))" : ""), \(holding.isEmpty ? "" : "with the work listed, ")and all of Noon’s records and settings will be deleted.")
                  + " You can’t undo this.")
         }
     }
 
+    private func lines(_ title: String, _ rows: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+            Text(title).font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { Text("• \($0.element.0): \($0.element.1)").lineLimit(3) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 160)
+        }
+    }
+
+    /// Which tasks still have a workspace (the runtime says), and what each holds.
     private func refresh() {
-        pending = nil
+        found = nil; unread = []; problem = nil; deleteWork = false
         let workbench = store.workspace.workbench
         model.refusal = { [weak workbench] in workbench?.cleanupRefusal(sessionID: $0) }
-        model.load(sessions: connection.sessions, client: connection.ready ? connection.client : nil)
         guard let client = (connection.ready ? connection.client : nil) else { return }
         Task {
             do {
                 let check = try await client.request("atlas.erase", params: .object(["check": .bool(true)]), timeout: 60)
                 guard case .array(let rows) = check["pending"] else { throw RuntimeFailure("This version of Noon can’t do this. Reinstall Noon.") }
-                pending = rows.compactMap { row in row["id"].string.map { ($0, row["folder_missing"] == .bool(true)) } }
+                // A copy in another project goes with its task.
+                var ids: [String] = []
+                for id in rows.compactMap(\.["id"].string) {
+                    let task = connection.sessions.first { $0.id == id }?.copyOf ?? id
+                    if !ids.contains(task) { ids.append(task) }
+                }
+                let sizes = store.autoFree.tasks
+                let read = await model.losses(ids.map { id in
+                    .init(id: id, title: store.record(id)?.headline ?? "Task", bytes: sizes.first { $0.id == id }?.bytes ?? 0, copies: store.copies(ofTask: id))
+                }, client: { _ in client })
+                found = read.found; unread = read.failed
             } catch {
                 problem = AtlasIssue(error.localizedDescription).message
             }
         }
     }
 
-    private func reason(_ state: WorkspaceCleanupItem.State?) -> String {
-        switch state {
-        case .running?: "still running"
-        case .kept(let preview)?: WorkspaceCleanupText.explanation(preview)
-        case .needsSetup?: "from an older version of Noon; check it in Workspace Cleanup"
-        case .requested?: "a cleanup stopped; retry it in Workspace Cleanup"
-        case .removed?: "partly cleaned up by an older version of Noon"
-        case .attention(let message)?, .failed(let message)?: message
-        default: "not checked yet"
-        }
-    }
-
-    private func erase(_ selected: [WorkspaceCleanupItem]) async {
-        guard let client = (connection.ready ? connection.client : nil) else { return }
+    private func erase() async {
+        guard let client = (connection.ready ? connection.client : nil), let found else { return }
         // Its quit doesn't ask about unsaved files (ED1): checked before anything is removed.
         if let unsaved = store.workspace.workbench.eraseRefusal { problem = unsaved; return }
         erasing = true; problem = nil
-        await model.cleanAll(selected, client: client)
+        defer { erasing = false }
+        let outcome = await model.delete(found) { _ in client }
+        guard outcome.failed.isEmpty else {
+            refresh()
+            problem = FinishedTasksText.outcome(deleted: outcome.deleted.count, bytes: outcome.bytes, failed: outcome.failed)
+            return
+        }
         do {
             let result = try await client.request("atlas.erase", params: .object([:]), timeout: 120)
             guard result["erased"] == .bool(true) else {
-                var left = 0
-                if case .array(let rows) = result["blocking"] { left = rows.count }
-                problem = (model.notice.map { $0 + " " } ?? "") + "Noon’s data wasn’t removed: \(left) task\(left == 1 ? " still has" : "s still have") a workspace. See below."
-                erasing = false; refresh(); return
+                refresh()
+                problem = "Noon’s data wasn’t removed: a task still has a workspace."
+                return
             }
             if case .array(let kept) = result["repositories_kept"], !kept.isEmpty {
                 let alert = NSAlert()
@@ -260,10 +247,8 @@ struct RemoveAtlasDataView: View {
             }
             await store.eraseAllDataAndQuit()
             problem = "Noon’s data couldn’t be removed."
-            erasing = false
         } catch {
             problem = AtlasIssue(error.localizedDescription).message
-            erasing = false
         }
     }
 }

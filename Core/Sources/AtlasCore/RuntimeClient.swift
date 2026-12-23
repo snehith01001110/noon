@@ -74,7 +74,6 @@ public final class RuntimeClient: @unchecked Sendable {
     private var cleanupPreviewAvailable = false
     private var cleanupAvailable = false
     private var fullCleanupAvailable = false
-    private var taskDeletionAvailable = false
     private var taskRemovalAvailable = false
     private var handshakeGeneration: UInt64 = 0
     // ID -> normalized session UUID. Keep the reservation after local timeout
@@ -310,7 +309,7 @@ public final class RuntimeClient: @unchecked Sendable {
         cleanupPreviewAvailable = false
         cleanupAvailable = false
         fullCleanupAvailable = false
-        taskDeletionAvailable = false; taskRemovalAvailable = false
+        taskRemovalAvailable = false
         for continuation in waiting { continuation.resume(throwing: error) }
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
@@ -563,7 +562,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = false
         cleanupAvailable = false
         fullCleanupAvailable = false
-        taskDeletionAvailable = false; taskRemovalAvailable = false
+        taskRemovalAvailable = false
                 continuation.resume(returning: handshakeGeneration)
             }
         }
@@ -607,7 +606,6 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
                 fullCleanupAvailable = advertised.contains("workspace_cleanup_v2")
-                taskDeletionAvailable = advertised.contains("session_delete_v1")
                 taskRemovalAvailable = advertised.contains(RuntimeCapability.sessionDiscardV1.rawValue)
                 filesAvailable = advertised.contains("files_v1")
                 filesFindAvailable = advertised.contains("files_find_v1")
@@ -661,12 +659,6 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsWorkspaceCleanup() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: cleanupAvailable) }
-        }
-    }
-    /// Permanent deletion of a cleaned-up task's record and history (CL5).
-    public func supportsTaskDeletion() async -> Bool {
-        await withCheckedContinuation { continuation in
-            queue.async { [self] in continuation.resume(returning: taskDeletionAvailable) }
         }
     }
     /// Removing a task deletes everything it left (WL4).

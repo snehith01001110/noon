@@ -29,6 +29,9 @@ NL1–NL9.
 - NL4: one judgement of what a workspace holds (PROTOCOL.md, "What a workspace holds"),
   without budgets. It covers worktrees of any repository made inside a workspace, not
   only the project's own as planned: refusing the others would have kept them for ever.
+- NL5 and NL6: Workspace Cleanup lists every finished task that is still here, removed ones
+  too, with Show, Keep, Delete and Delete All (PROTOCOL.md, "Finished tasks that are still
+  here"). It opens from the sidebar's foot, which is only there when something waits.
 
 ## What was wrong (`304e7a57`)
 

@@ -32,6 +32,9 @@ import Foundation
         actions.startWaitingNow = { [weak self] in self?.startWaitingNow($0) }
         actions.cancelWaiting = { [weak self] in self?.cancelWaiting($0) }
         // PL13: each computer's freeing status, and which workspaces hold unsaved files.
+        autoFree.onFreed = { [weak self] freed in
+            if let self, !freed.isSubset(of: self.cleanedWorkspaces) { self.cleanedWorkspaces.formUnion(freed) }
+        }
         autoFree.start { [weak self] in self?.connections ?? [] }
         if autoFreeUnsaved == nil {
             autoFreeUnsaved = workspace.workbench.$dirtyDocuments.sink { [weak self] dirty in

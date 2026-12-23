@@ -42,19 +42,67 @@ extension AtlasStore {
         return true
     }
 
+    /// The one question before finished tasks are deleted (Workspace Cleanup).
+    func confirmDeleting(_ found: [(WorkspaceCleanupModel.Chosen, TaskLoss)]) async -> Bool {
+        let question = FinishedTasksText.question(found.map { ($0.0.title, $0.1) }, bytes: found.reduce(0) { $0 + $1.0.bytes })
+        let alert = NSAlert()
+        alert.messageText = question.title
+        alert.informativeText = question.message
+        let confirm = alert.addButton(withTitle: question.button), cancel = alert.addButton(withTitle: "Cancel")
+        if !found.allSatisfy(\.1.nothing) {
+            alert.alertStyle = .critical
+            confirm.hasDestructiveAction = true
+            confirm.keyEquivalent = ""
+            cancel.keyEquivalent = "\r"
+        }
+        return await AlertSheet.ask(alert) == .alertFirstButtonReturn
+    }
+    /// A task's copies in other projects.
+    func copies(ofTask id: String) -> [String] {
+        connection(forSession: id)?.sessions.filter { $0.copyOf == id }.map(\.id) ?? []
+    }
+
     /// The runtime deletes the finished tasks' workspaces that hold no work by itself,
-    /// once the project is removed.
-    func removeProject(_ projectID: String, finished: Int, client: RuntimeClient) async throws {
-        if finished > 0 {
+    /// once the project is removed. NL5: those that hold some are named first, and go
+    /// with it if the user says so.
+    func removeProject(_ projectID: String, name: String, client: RuntimeClient) async throws {
+        let tasks = liveSessions.filter { $0.projectID == projectID && $0.copyOf == nil }
+        guard !tasks.contains(where: \.state.isActive) else { throw RuntimeFailure("This project has running tasks. Stop or remove them before removing the project.") }
+        var holding: [(WorkspaceCleanupModel.Chosen, TaskLoss)] = [], unchecked = 0
+        if !tasks.isEmpty {
+            let checking = WorkspaceCheckSheet(count: tasks.count)
+            checking.present()
+            for task in tasks {
+                let loss = checking.skipped ? nil : await checking.run { try? await client.previewTaskRemoval(sessionID: task.id) }
+                guard let loss else { unchecked += 1; continue }
+                if loss.nothing { continue }
+                let bytes = autoFree.tasks.first { $0.id == task.id }?.bytes ?? 0
+                holding.append((.init(id: task.id, title: task.headline, bytes: bytes, copies: copies(ofTask: task.id)), loss))
+            }
+            checking.dismiss()
+        }
+        var kept: String?
+        if !holding.isEmpty {
             let alert = NSAlert()
-            alert.messageText = "Remove this project from Noon?"
-            alert.informativeText = TaskRemovalText.project(finished: finished)
-            alert.addButton(withTitle: "Remove")
+            alert.messageText = "Also delete the work in its finished tasks?"
+            alert.informativeText = FinishedTasksText.project(name, losses: holding.map(\.1), unchecked: unchecked, bytes: holding.reduce(0) { $0 + $1.0.bytes })
+            alert.addButton(withTitle: "Remove and Keep Work")
+            alert.addButton(withTitle: "Remove and Delete Work").hasDestructiveAction = true
             alert.addButton(withTitle: "Cancel")
-            guard await AlertSheet.ask(alert) == .alertFirstButtonReturn else { return }
+            switch await AlertSheet.ask(alert) {
+            case .alertFirstButtonReturn: break
+            case .alertSecondButtonReturn:
+                let model = WorkspaceCleanupModel()
+                model.refusal = { [weak self] in self?.workspace.workbench.cleanupRefusal(sessionID: $0) }
+                let outcome = await model.delete(holding) { _ in client }
+                if !outcome.failed.isEmpty { kept = FinishedTasksText.outcome(deleted: 0, bytes: 0, failed: outcome.failed) }
+            default: return
+            }
         }
         _ = try await client.request("project.remove", params: .object(["id": .string(projectID)]))
         if selectedProjectID.uuidString.lowercased() == projectID { selectedProjectID = AtlasProject.demo.id }
+        autoFree.refresh(connections)
+        if let kept { runtimeError = kept + " See File → Workspace Cleanup." }
     }
 
     /// A host whose runtime can't delete a task whole yet: the task leaves the list, and

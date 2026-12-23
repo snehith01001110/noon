@@ -443,14 +443,6 @@ private struct MergeAttemptView: View {
             if attempt.state == .completed, attempt.treeMatchesPreflight == false {
                 Label("A hook changed the merged files.", systemImage: "info.circle").foregroundStyle(AtlasTheme.muted)
             }
-            // Merged and stopped: its workspace can likely go. Workspace Cleanup
-            // checks it and asks first; nothing is deleted from here.
-            if attempt.state == .completed, let session = store.record(attempt.sessionID), !session.state.isActive,
-               !store.cleanedWorkspaces.contains(session.id) {
-                Button("Free This Workspace…") {
-                    store.workspaceCleanupSelection = session.id; store.showWorkspaceCleanup = true
-                }.controlSize(.small)
-            }
             // GP4: merged into the project's branch, which is now ahead of its upstream:
             // offer Push (Merge itself never pushes).
             if attempt.state == .completed, let session = store.record(attempt.sessionID) {

@@ -1,24 +1,22 @@
 import AtlasCore
 import SwiftUI
 
-/// PL13: the navigator's foot: "12.4 GB in finished workspaces · 3 can be freed"
-/// (opens Workspace Cleanup).
+/// NL6: the navigator's foot, only while a finished task needs the user's decision:
+/// "3 finished tasks need your decision · 38 GB" (opens Workspace Cleanup).
 struct FinishedWorkspacesFoot: View {
     @EnvironmentObject private var store: AtlasStore
     @ObservedObject var model: AutoFreeModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-            if model.finishedBytes > 0 {
-                Button { store.showWorkspaceCleanup = true } label: {
-                    Label(AutoFreeText.foot(bytes: model.finishedBytes, canFree: model.canFree), systemImage: "externaldrive")
-                        .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).help("Open Workspace Cleanup")
+        if let text = FinishedTasksText.foot(model.tasks) {
+            Button { store.showWorkspaceCleanup = true } label: {
+                Label(text, systemImage: "externaldrive")
+                    .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.amber)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
+            .buttonStyle(.plain).help("Open Workspace Cleanup")
+            .padding(.horizontal, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
         }
-        .padding(.horizontal, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
     }
 }
 
