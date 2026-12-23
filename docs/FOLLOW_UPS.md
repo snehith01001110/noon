@@ -12,7 +12,13 @@ map tickets.
 - From the reviews of KB1 and KB2 (December 23), minors: ⌘/ on a CSS or HTML line that ends
   in a comment only beeps; where ⌥Z is a dead key (German – Standard and others) it still
   switches wrapping; Changes' File preview still keeps its place as a height, so it
-  can come back at another line (a tab keeps the line, `TextBuffer.place`).
+  can come back at another line (a tab keeps the line, `ScrollPlace`).
+- From the reviews of KB3 to KB6 (December 23), minors:
+  - `EditorFolds.applying` is quadratic: with a whole file folded, ⌘A then ⌘] takes 0.3 s at
+    2,500 folds and 1 s at 5,000; a key on the line of one fold of 30,000 lines takes 0.2 s;
+  - coming back to a tab of 2 MiB takes 0.15 to 0.35 s (everything above its line is laid out);
+  - the Change Language panel stays open when its file goes away;
+  - with several cursors, or a selection in each, the status bar tells of one.
 - **Also failing on a busy Mac** (KB, December 23; both pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, and the Terminal suite's
   `aCommandClickReachesTheApp…`, once beside a build and two other suites.
