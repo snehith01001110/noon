@@ -81,6 +81,18 @@ class LeftoversTests(unittest.TestCase):
         self.until(lambda: self.gone(Path(s['workspace'])) and f'workspace_freed:{s["id"]}' in self.metadata(), 'not freed')
         self.assertIn(s['branch'], self.git('for-each-ref'))
 
+    def test_strays_in_the_workspaces_folder_go_after_a_day_without_tasks(self):
+        s = self.ended('here'); at = self.directory / 'workspaces'; old = at / str(uuid.uuid4()); quick = dict(ATLAS_TEST_LEFTOVERS_EVERY_MS='200')
+        def stray():
+            for p in (at / 'target/debug', old / 'build', at / 'clone'): p.mkdir(parents=True)
+            (at / 'target/debug/app').write_text('x'); (at / 'suite.log').write_text('x'); subprocess.run(['git', 'init', '-q', at / 'clone'], check=True)
+        self.restart(2, **quick); busy, _ = self.launch('exec sleep 600'); self.wait_state(busy['id'], {'running'}); stray()
+        names = lambda: sorted(p.name for p in at.iterdir()); before = names(); time.sleep(2); self.assertEqual(names(), before)
+        self.client.call('session.stop', {'id': busy['id']})
+        self.until(lambda: names() == sorted(['clone', s['id'], busy['id']]) and not (self.directory / 'removing').exists(), 'strays stay')
+        # Not yet a day old.
+        self.restart(**quick); (at / 'suite.log').write_text('x'); time.sleep(1.5); self.assertTrue((at / 'suite.log').exists())
+
     def test_an_interrupted_saves_file_goes_at_the_next_start(self):
         s = self.ended('save'); folder = Path(s['workspace']); names = [folder / f'.noon-write-{n}' for n in ('half', 'theirs')]
         self.client.close(); notes = self.directory / 'saving'; notes.mkdir(); new = hashlib.sha256(b'new').hexdigest()

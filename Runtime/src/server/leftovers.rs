@@ -12,6 +12,9 @@ pub(super) struct Leftovers {
     /// When each project was last looked through, in this runtime.
     looked: HashMap<String, Instant>,
     running: bool,
+    /// NL8: when the workspaces folder was last looked through for what is no task's.
+    strays_looked: Option<Instant>,
+    strays: Option<std::thread::JoinHandle<bool>>,
 }
 
 pub(super) struct Settled {
@@ -82,6 +85,45 @@ impl Server {
             })?;
         self.leftovers.running = true;
         Ok(true)
+    }
+
+    /// NL8: `crate::workspace_strays`, once after the start and every hour, while no task
+    /// runs. What it renames away is deleted as a removed task's files are.
+    pub(super) fn strays_tick(&mut self) -> Result<()> {
+        if let Some(looked) = self.leftovers.strays.take_if(|thread| thread.is_finished()) {
+            if looked.join().unwrap_or(false) {
+                self.discards.look_again();
+            }
+        }
+        let every =
+            super::auto_free::millis("ATLAS_TEST_LEFTOVERS_EVERY_MS", EVERY.as_millis() as u64);
+        if self.leftovers.strays.is_some()
+            || !self.runners.is_empty()
+            || !self.discards.idle()
+            || self
+                .leftovers
+                .strays_looked
+                .is_some_and(|at| at.elapsed() < every)
+        {
+            return Ok(());
+        }
+        self.leftovers.strays_looked = Some(Instant::now());
+        let tasks = self.db.sessions()?.into_iter().map(|s| s.id).collect();
+        let (data, now) = (self.dir.clone(), crate::auto_free::now());
+        self.leftovers.strays = Some(
+            std::thread::Builder::new()
+                .name("atlas-strays".into())
+                .spawn(move || {
+                    let deadline = Instant::now() + Duration::from_secs(120);
+                    crate::workspace_strays::sweep(&data, &tasks, now, deadline).unwrap_or_else(
+                        |error| {
+                            diag!("looking through the workspaces folder: {error:#}");
+                            false
+                        },
+                    )
+                })?,
+        );
+        Ok(())
     }
 
     pub(super) fn leftovers_done(&mut self, done: Settled) -> Result<()> {

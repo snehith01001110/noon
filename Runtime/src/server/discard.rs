@@ -81,6 +81,10 @@ impl Discards {
     pub(super) fn idle(&self) -> bool {
         self.running.is_empty()
     }
+    /// There is something new in `<data>/removing`.
+    pub(super) fn look_again(&mut self) {
+        self.emptied = false;
+    }
 }
 
 const RETRY: Duration = Duration::from_secs(10 * 60);

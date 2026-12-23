@@ -310,6 +310,7 @@ impl Server {
             return Ok(());
         }
         self.auto_free.last_look = Some(Instant::now());
+        self.strays_tick()?;
         // First what no task answers for, a project at a time (NL7).
         if self.leftovers_tick()? {
             self.auto_free.progress = true;

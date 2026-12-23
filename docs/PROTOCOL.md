@@ -1276,6 +1276,11 @@ in `tasks` (below) if it does. A freed task's kept branch is tried again, `[bran
 when nothing is registered. Left alone: whatever names another data folder, and a branch
 that began at a remote branch or is checked out elsewhere.
 
+**Strays (NL8).** At the same pace, while no task runs, whatever is in
+`<data>/workspaces` and is no task's (what agents write to `../`) is deleted once nothing
+in it changed for a day and no program uses it (`workspace_strays.rs`). One that holds a
+Git repository stays, with a line in `runtime.log`.
+
 ### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
 
 `workspace.auto_free.get` replies `{at_once, days, finished_bytes, finished, can_free,

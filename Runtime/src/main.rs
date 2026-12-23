@@ -125,6 +125,7 @@ mod workspace_lifecycle;
 mod workspace_loss;
 mod workspace_nested;
 mod workspace_reconciliation;
+mod workspace_strays;
 mod workspace_watch;
 
 fn main() {

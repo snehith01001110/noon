@@ -1578,6 +1578,9 @@ each step should look like.
   Cancel changes nothing. While tasks are checked a plain sheet shows a spinner and Skip;
   a skipped one's work is kept, and it says so before anything goes. Afterwards its `.git` has no `atlas-iso` or
   `atlas-operation.lock` once no workspace is left.
+- [ ] **Stray files (NL8, pending):** what agents left beside their workspaces
+  (`target`, `pa0-at-commit`, `suite-at-commit.log` in Noon's `workspaces` folder on
+  this Mac) is gone within the hour once no task runs.
 - [ ] **Remove All Noon Data…** (Noon menu): with a running task it says so and
   changes nothing. Tasks that hold work are listed, and the button works only once
   "Delete that work too" is ticked; then one question, everything goes and Noon quits.

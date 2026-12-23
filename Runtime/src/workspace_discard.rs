@@ -40,7 +40,7 @@ use std::{
 /// The metadata key of a confirmed removal that hasn't finished.
 pub const INTENT: &str = "workspace_discard:";
 
-fn trash(data: &Path) -> PathBuf {
+pub fn trash(data: &Path) -> PathBuf {
     data.join("removing")
 }
 
@@ -441,7 +441,12 @@ pub fn empty_trash(data: &Path) {
             continue;
         }
         let deadline = Instant::now() + Duration::from_secs(60 * 60);
-        if let Err(error) = files::remove_discarded(&trash, &name, deadline) {
+        // A stray (NL8) can be a file or a link.
+        let gone = match item.file_type() {
+            Ok(kind) if !kind.is_dir() => fs::remove_file(item.path()).map_err(Into::into),
+            _ => files::remove_discarded(&trash, &name, deadline).map(|_| ()),
+        };
+        if let Err(error) = gone {
             diag!("deleting a removed task's files ({id}): {error:#}");
         }
     }
