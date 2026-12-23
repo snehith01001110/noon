@@ -125,6 +125,8 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case goToFile, save, saveAll, closeTab, closeWindows, nextTab, previousTab, findInWorkspace, findInFiles, findInFile
     case replaceInFile, findNext, findPrevious, useSelectionForFind, selectAllMatches, replaceOne, replaceAll
     case findCase, findWord, findRegex, toggleSearchDetails
+    case newFile, saveAs, reopenClosedTab, closeAllTabs, goBack, goForward, copyPath, revealInFinder, showExplorer, showSourceControl
+    case goToLine, changeLanguage
     // A file's text.
     case copyLineDown, copyLineUp, moveLineDown, moveLineUp, deleteLine, insertLineBelow, insertLineAbove, indentLine, outdentLine
     case toggleLineComment, addLineComment, removeLineComment, toggleBlockComment, trimWhitespace
@@ -132,6 +134,10 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case scrollLineUp, scrollLineDown, scrollPageUp, scrollPageDown, toggleWrap, toggleTabFocus
     // The window.
     case toggleSidebar, toggleDetails, focusDetails, mapBack, biggerText, smallerText, toggleTerminal, newTerminal, settings, help
+    case commandPalette, keyboardShortcuts, zenMode
+    case focusMap, restoreWorkspace, resetLayout, fitMap, mapCoverage, openSystem, defaultTextSize, projectFiles
+    // A terminal.
+    case terminalLineUp, terminalLineDown, terminalTop, terminalBottom, clearTerminal
 }
 
 /// A view that runs shortcuts of its own while it has the keyboard (a file's text).
@@ -194,6 +200,18 @@ public enum KeyBindings {
         KeyBinding(.closeWindows, "Close All", ["⌥⌘W"], menu: true),
         KeyBinding(.nextTab, "Show Next Tab", ["⇧⌘]", "⌃Tab"], menu: true),
         KeyBinding(.previousTab, "Show Previous Tab", ["⇧⌘[", "⌃⇧Tab"], menu: true),
+        KeyBinding(.newFile, "New File…", [], menu: true),
+        KeyBinding(.saveAs, "Save As…", ["⇧⌘S"], menu: true),
+        KeyBinding(.reopenClosedTab, "Reopen Closed Tab", ["⇧⌘T"], menu: true),
+        KeyBinding(.closeAllTabs, "Close All Tabs", ["⌘K ⌘W"]),
+        KeyBinding(.goBack, "Go Back", ["⌃-"], menu: true),
+        KeyBinding(.goForward, "Go Forward", ["⌃⇧-"], menu: true),
+        KeyBinding(.copyPath, "Copy Path of This File", ["⌘K P"]),
+        KeyBinding(.revealInFinder, "Reveal This File in Finder", ["⌘K R"]),
+        KeyBinding(.showExplorer, "Show Explorer", ["⇧⌘E"], menu: true),
+        KeyBinding(.showSourceControl, "Show Changes or Repository", ["⌃⇧G"]),
+        KeyBinding(.goToLine, "Go to Line…", ["⌃G"], in: .file),
+        KeyBinding(.changeLanguage, "Change Language…", ["⌘K M"], in: .file),
         KeyBinding(.findInWorkspace, "Find in Workspace…", ["⌘F"], menu: true),
         KeyBinding(.findInFiles, "Find in Files…", ["⇧⌘F"], menu: true),
         KeyBinding(.findInFile, "Find", ["⌘F"], in: .file, .find),
@@ -249,10 +267,38 @@ public enum KeyBindings {
         KeyBinding(.newTerminal, "New Terminal", ["⌃⇧`"], menu: true),
         KeyBinding(.settings, "Settings…", ["⌘,"], menu: true),
         KeyBinding(.help, "Noon Help", ["⌘?"], menu: true),
+        KeyBinding(.commandPalette, "Command Palette…", ["⇧⌘P", "F1"], menu: true),
+        KeyBinding(.keyboardShortcuts, "Keyboard Shortcuts", ["⌘K ⌘S"]),
+        KeyBinding(.zenMode, "Zen Mode", ["⌘K Z"]),
+        KeyBinding(.focusMap, "Focus Map", [], menu: true),
+        KeyBinding(.restoreWorkspace, "Restore Workspace", [], menu: true),
+        KeyBinding(.resetLayout, "Reset Layout", [], menu: true),
+        KeyBinding(.fitMap, "Fit Map", [], menu: true),
+        KeyBinding(.mapCoverage, "Map Coverage", [], menu: true),
+        KeyBinding(.openSystem, "Open Selected System", [], menu: true),
+        KeyBinding(.defaultTextSize, "Default Text Size", [], menu: true),
+        KeyBinding(.projectFiles, "Browse Project Files", [], menu: true),
+
+        // A terminal's own. ⌘ keys: no shell reads them.
+        KeyBinding(.terminalLineUp, "Scroll Terminal Up", ["⌘↑"], in: .terminal),
+        KeyBinding(.terminalLineDown, "Scroll Terminal Down", ["⌘↓"], in: .terminal),
+        KeyBinding(.terminalTop, "Scroll Terminal to Top", ["⌘Home"], in: .terminal),
+        KeyBinding(.terminalBottom, "Scroll Terminal to Bottom", ["⌘End"], in: .terminal),
+        KeyBinding(.clearTerminal, "Clear Terminal", ["⌘K"], in: .terminal),
     ]
 
     private static let byCommand = Dictionary(uniqueKeysWithValues: all.map { ($0.command, $0) })
     public static func binding(_ command: KeyCommand) -> KeyBinding { byCommand[command]! }
+
+    /// The commands the palette lists: the window's and a file's, without cursor movements
+    /// and the open find bar's own.
+    public static let palette: [KeyBinding] = {
+        let left: Set<KeyCommand> = [
+            .commandPalette, .lineStart, .lineEnd, .selectToLineStart, .selectToLineEnd, .scrollLineUp, .scrollLineDown, .scrollPageUp, .scrollPageDown,
+            .selectAllMatches, .replaceOne, .replaceAll, .findCase, .findWord, .findRegex,
+        ]
+        return all.filter { !left.contains($0.command) && !Set($0.contexts).isDisjoint(with: [.window, .file]) }
+    }()
     /// A command's shown keys, for a tooltip: "⌘S".
     public static func keys(_ command: KeyCommand) -> String { binding(command).shown?.description ?? "" }
 

@@ -3,7 +3,11 @@ import Foundation
 /// The sidebar's tabs: Projects, Tasks (`agents`), and the Explorer's files (WB2).
 /// Saved by name, so the presentation file's keys are unchanged.
 public enum WorkspaceNavigatorTab: String, Codable, Sendable { case projects, agents, explorer, search }
-public enum WorkspaceFocusMode: Equatable, Sendable { case workspace, map, details }
+public enum WorkspaceFocusMode: Equatable, Sendable {
+    case workspace, map, details
+    /// KB3: Zen Mode: only the documents, the window's bars and panels put away.
+    case zen
+}
 
 /// Ordinary presentation preferences contain no selected identities or process state.
 public struct WorkspacePresentationPreferences: Equatable, Sendable {
@@ -44,6 +48,7 @@ public struct WorkspacePaneState: Equatable, Sendable {
     }
     public func mapVisible(hasSelection: Bool) -> Bool { focusMode != .details || !hasSelection }
     public mutating func focusMap() { focusMode = .map }
+    public mutating func focusDocuments() { focusMode = .zen }
     public mutating func focusDetails(hasSelection: Bool) { if hasSelection { focusMode = .details } }
     public mutating func restore() { focusMode = .workspace }
     /// PL18: the sidebar as shown. In a narrow window (`WorkspacePaneWidths.isNarrow`)
@@ -69,7 +74,7 @@ public struct WorkspacePaneState: Equatable, Sendable {
     public mutating func hideDetails() { restore(); preferences.detailsVisible = false }
     public mutating func revealDetails() {
         if focusMode == .details { return }
-        if focusMode == .map { restore() }
+        if focusMode == .map || focusMode == .zen { restore() }
         preferences.detailsVisible = true
     }
     public mutating func reconcile(hasSelection: Bool) {

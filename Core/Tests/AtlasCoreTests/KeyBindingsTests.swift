@@ -23,7 +23,7 @@ import Testing
         #expect(!binding.title.isEmpty)
         #expect(Set(binding.chords).count == binding.chords.count, "\(binding.command) lists a key twice")
         // A menu item holds one key press, and applies in the whole window.
-        if binding.inMenu { #expect(binding.contexts == [.window] && binding.shown?.isSequence == false) }
+        if binding.inMenu { #expect(binding.contexts == [.window] && binding.shown?.isSequence != true) }
     }
 }
 
