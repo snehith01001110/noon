@@ -349,9 +349,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     /// Gives a document's buffer back (the view is going away).
     func detach() {
+        // First: emptying the view scrolls it, and the document's place is saved already.
+        onScroll = nil; onSelection = nil
         if buffer !== ownBuffer { use(ownBuffer) }
         textView.find.stop()
-        onScroll = nil; onSelection = nil
     }
 
     private func use(_ next: TextBuffer) {
@@ -486,9 +487,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         var rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
         rect.origin.x += textView.textContainerInset.width
         rect.origin.y += textView.textContainerInset.height
-        let visible = contentSize
+        // The find bar lies over the top: the middle of what it leaves free.
+        let visible = contentSize, covered = contentView.contentInsets.top
         let x = rect.maxX + 40 > visible.width ? rect.minX - 80 : 0
-        let y = min(max(0, rect.midY - visible.height / 2), max(0, textView.frame.height - visible.height))
+        let y = max(-covered, min(rect.midY - (visible.height + covered) / 2, textView.frame.height - visible.height))
         contentView.scroll(to: NSPoint(x: max(0, x) - contentView.contentInsets.left, y: y))
         DispatchQueue.main.async { [weak self] in self?.textView.showFindIndicator(for: range) }
     }

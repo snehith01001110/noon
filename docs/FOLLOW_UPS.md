@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From the reviews of KB1 and KB2 (December 23), minors: ⌘/ on a CSS or HTML line that ends
+  in a comment only beeps; where ⌥Z is a dead key (German – Standard and others) it still
+  switches wrapping; with Wrap off, a file left far down after a long jump can come back a few
+  lines away (3478 pt to 3970 in the reviewer's probe, cause not traced).
+- **Also failing on a busy Mac** (KB, December 23; both pass alone): `test_file_viewer.sh`'s
+  millisecond limits, on old and new code alike, and the Terminal suite's
+  `aCommandClickReachesTheApp…`, once beside a build and two other suites.
 - From the review of `pipeline.py prepare` (December 23), minors: a commit made in its kept
   folder and then left by checking out another one isn't noticed when the folder goes; a
   `prepare` killed while Git makes that folder needs `git worktree unlock` first; `prepare`

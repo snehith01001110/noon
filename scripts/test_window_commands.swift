@@ -180,14 +180,19 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
     print("PASS Reopen Closed Tab and Close All Tabs, which keeps unsaved text")
 }
 
-@MainActor private final class Tabs: ObservableObject { @Published var active: WorkbenchDocument = .map }
+@MainActor private final class Tabs: ObservableObject {
+    @Published var active: WorkbenchDocument = .map
+    var positions: [WorkbenchDocument: CGPoint] = [:]
+}
 private struct Deck: View {
     @ObservedObject var tabs: Tabs
     let models: [WorkbenchDocument: DocumentModel]
     var body: some View {
         DocumentDeck(active: tabs.active, map: { _ in Color.black }) { root, id in
             if let model = models[.file(root, fileID: id)], let buffer = model.buffer {
-                FileTextEditor(document: model, buffer: buffer, generation: 0, editable: true, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+                let tab = WorkbenchDocument.file(root, fileID: id)
+                FileTextEditor(document: model, buffer: buffer, generation: 0, editable: true, fontSize: 12, wraps: false,
+                               position: tabs.positions[tab] ?? .zero, onScroll: { tabs.positions[tab] = $0 })
             }
         }
     }
@@ -237,7 +242,25 @@ private struct Deck: View {
     tabs.active = tab("two.ts")
     let last = try await scroll()
     try check(!last.isFindBarVisible, "a closed bar came back")
-    print("PASS the find bar goes from tab to tab as it is, and leaves nothing behind")
+    // A place in a file is kept while another tab shows.
+    last.contentView.scroll(to: NSPoint(x: last.contentView.bounds.minX, y: 900)); last.reflectScrolledClipView(last.contentView)
+    let place = tabs.positions[tab("two.ts")]
+    tabs.active = tab("one.ts"); _ = try await scroll()
+    try check(place?.y == 900 && tabs.positions[tab("two.ts")] == place, "leaving a tab saved \(String(describing: tabs.positions[tab("two.ts")])), not \(String(describing: place))")
+    tabs.active = tab("two.ts")
+    let back = try await scroll().contentView.bounds.minY
+    try check(back == 900, "the tab came back at \(back)")
+    // A result in the first lines of another file, with the bar open: in sight.
+    let shown = try await scroll()
+    shown.textView.find.show(replacing: true)
+    for wanted in [1, 4, 100, 200] {
+        models[tab("one.ts")]!.show(line: wanted, bytes: 0..<3)
+        tabs.active = tab("one.ts")
+        let result = try await scroll(), top = result.convert(result.textView.highlightRect(line: wanted)!, from: result.textView)
+        try check(top.minY >= 66 && top.maxY <= result.bounds.maxY, "the result on line \(wanted) is at \(top), under the bar or out of sight")
+        tabs.active = tab("two.ts"); _ = try await scroll()
+    }
+    print("PASS the find bar goes from tab to tab as it is and covers no search result; each tab keeps its place")
 }
 
 @MainActor private func palette(_ bench: Bench) async throws {
