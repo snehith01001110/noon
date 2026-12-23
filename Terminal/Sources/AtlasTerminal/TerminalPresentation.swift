@@ -135,6 +135,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
+    /// TL3: a clicked link that isn't a web address.
+    var onOpenLink: @MainActor (TerminalLink) -> Void = { _ in }
+    var openWebAddress: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     private(set) var outputTask: Task<Void, Never>?
     /// SP1: a chunk being handed to the transport, and chunks awaiting their answer.
     private var submittingInput = false
@@ -623,7 +626,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     }
     public func clipboardRead(source: TerminalView) -> Data? { nil }
     public func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-        guard host?.isVisibleHost == true, let url = URL(string: link), ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
-        NSWorkspace.shared.open(url)
+        guard host?.isVisibleHost == true else { return }
+        if let url = URL(string: link), ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+            openWebAddress(url)
+        } else {
+            onOpenLink(TerminalLink(text: link, clicked: params[TerminalView.linkOffsetKey].flatMap(Int.init), terminalID: sessionID, say: { [weak self] in self?.host?.say($0) }))
+        }
     }
 }

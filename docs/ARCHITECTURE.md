@@ -709,6 +709,19 @@ the active document is read (`files.read` every 3 s while the center shows,
 whatever the details pane shows); the 8 most recently active keep their
 content, others are read again when activated.
 
+A path ⌘-clicked in a terminal opens the same way (TL3). The app never looks at the
+path itself, because the file may be on a host: `TerminalPresentation` hands every
+link that isn't http(s) to its registry's `onOpenLink`;
+`TerminalFileReference` (AtlasCore) reads the text as up to 16 guesses that cover the
+clicked character, the longest first; the runtime of the terminal's own computer says which one exists and in which
+root (`files.locate`, PROTOCOL.md); `AtlasStore+TerminalLinks.swift` shows it. The
+text is the agent's, so it is only looked up and shown: nothing is run and no other
+app opens it. The last click wins, and a click that opens nothing says why in a note
+over that terminal, not in an alert. A file in no task or project has the root
+`FilesRoot.computer` (TL2): its document is read-only (`DocumentModel` refuses in one
+place), has no Explorer section, search or terminal, and isn't saved in
+`workbench-v1.json`, which an older Noon would refuse whole.
+
 The map reaches files (WB3): a system's inspector lists "Files (N)" from
 `project.architecture.files`, a page of 200 at a time with the map's
 publication (every later page carries the first page's publication and its

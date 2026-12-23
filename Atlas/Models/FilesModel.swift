@@ -184,6 +184,7 @@ final class FilesModel: ObservableObject {
             switch $0 {
             case .session(let id): sessionIDs.contains(id)
             case .project(let id): projectIDs.contains(id)
+            case .computer: true
             }
         }
         if documents.keys.contains(where: { !kept($0.root) }) { documents = documents.filter { kept($0.key.root) } }

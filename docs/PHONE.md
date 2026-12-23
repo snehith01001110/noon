@@ -355,7 +355,7 @@ that can't be read costs that row, not the list.
 | Mac | `paired` | | PH9: from the gateway, the code was accepted; the phone dials with its key alone from now on. |
 | Mac | `welcome` | `version`, `mac`, optional `features` | The phone is paired and greeted. |
 | Mac | `tasks` | `tasks` | The Agents list's tasks, sent whenever they change (checked each second). Waiting first, then working, then running, then ended. |
-| Mac | `output` | `id`, base64 `data`, optional `n`, `seq`, `plus`, `redraw`, `fresh` | What the terminal printed, at most 32 KiB a message (0.6.0: 256 KiB). PH19, to a phone that names `flow`: its number, where it ends (the runtime's `seq`, and `plus` bytes of the chunk after it), `redraw` while the agent has yet to draw again what was skipped, and `fresh` when the screen must be cleared first, because what `open` asked to go on from is gone. Empty when nothing is new: the terminal is live. |
+| Mac | `output` | `id`, base64 `data`, optional `n`, `seq`, `plus`, `redraw`, `fresh`, `more` | What the terminal printed, at most 32 KiB a message (0.6.0: 256 KiB). PH19, to a phone that names `flow`: its number, where it ends (the runtime's `seq`, and `plus` bytes of the chunk after it), `redraw` while the agent has yet to draw again what was skipped, and `fresh` when the screen must be cleared first, because what `open` asked to go on from is gone. Empty when nothing is new: the terminal is live. PH26: `more` while further output is there already; the first without it, after `open`, ends the history. |
 | Mac | `size` | `id`, `cols`, `rows`, `yours` | PH15: the size the open task's terminal has now, and whether it's this phone's; sent when either changes. |
 | Mac | `ended` | `id`, optional `message` | The task ended or is gone from Noon. (0.6.0 also said it when the terminal couldn't be read once.) |
 | Mac | `interrupted` | `id`, optional `message` | PH18, to a phone that names it: the task's terminal can't be read right now, and why; Noon keeps trying. Without `message`: it's over, and the output goes on where it was. |
@@ -400,6 +400,27 @@ be read is applied once it can be.
 With Noon 0.6.0 on the Mac, `ended` with a reason while the list has the task
 running counts as an interruption, and nothing is claimed about typing except
 what its `error` says.
+
+### Opening a task in one step (PH26)
+
+A task's history, and what the agent draws again for the phone's size, aren't seen going
+by (`TerminalSession` has the rules, `TerminalStage` the cover):
+
+- **One size.** The terminal is opened once the screen gave the view its size and that
+  held still for 0.1 s; a later size (the keyboard, turning, the text's size) is told
+  once it held still for 0.15 s. The bar that says the connection is down lies over the
+  terminal, so it changes no size.
+- **A cover until it's ready:** nothing, with a spinner after 0.4 s, or, for a task that
+  was on screen before (back in the app, or after a lost link), its last picture. The
+  terminal is fed under it, history and all.
+- **It goes** once the history is through (`more`) and nothing came for 0.3 s, which gives
+  the agent time to draw again; 1.2 s after the history however much still comes; 5 s
+  after the first output on a network too slow for the history, the rest of which then
+  scrolls by; 5 s after opening when nothing comes at all (the task's computer is away);
+  and at once when something is typed, an arrow key too. It takes the touches: a tap would
+  reach a screen nobody sees.
+- **A Mac from before PH26** doesn't say `more`: the first output counts as the end of
+  the history, so a long one may still scroll after 1.2 s.
 
 ### A slow network (PH19)
 
@@ -576,11 +597,15 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
 - **The card's life** (`PhoneCardPlan`): the open app starts one, without the
   tasks' names until the Mac writes it (whether they show is the Mac's setting); closed, the Mac
   starts one once agents have worked for 20 s, or with the first news (iOS 17.2 or later). It follows
-  what you do on the Mac (PN3): when who needs you changes (one asks, you answer one or open
-  one that finished) it changes urgently, at once or 5 s after the last change, without a sound, and is sent
-  once more 30 s later, as Apple tries a silent change once. Anything else changes it at
+  what you do on the Mac (PN3): when who needs you, ended or works changes (one asks, you answer
+  one or open one that finished; from PN5 also another agent that begins or stops) it changes
+  urgently, at once or 5 s after the last change, without a sound, and is sent
+  again 30 s, 2 and 5 minutes later, as Apple tries a silent change once and doesn't say whether
+  the phone got it; so is the Mac's first word on a card, and the first one after a push that failed. Anything else (a new title) changes it at
   most every 5 s; and it's sent at least every 10 minutes
-  (past 20 the phone says "Not updated lately"). It ends 10 minutes after every
+  (past 20 the phone says "Not updated lately"). A phone that connects gets it again at once
+  (PN5), whatever it missed. Each push of a card is a line in the Mac's `Logs/runtime.log`: whether
+  it was urgent, the counts and Apple's answer; no task, phone or key. It ends 10 minutes after every
   agent is done (or the last news), and a new one replaces it after Apple's limit of 8 hours. Swiped
   away, it doesn't return until the agents were all done and work again. iOS also takes it
   away with an update of the app: `install` then names another installation (left out once
@@ -675,12 +700,13 @@ itself.
   macOS's login items): a socket made again, when a stuck or silent gateway is started again,
   the login item's states.
 - `TerminalSessionTests` (NoonPhoneKit, PH22; stand-ins for the emulator and the
-  Mac): when the Terminal screen opens, whose size it shows, what is sent.
+  Mac): when the Terminal screen opens, whose size it shows, when it's shown (PH26), what is
+  sent.
 - `scripts/build_phone_app.sh` (PH22, in `verify.sh app`): the iPhone app and its
   extensions build for the simulator.
 - `scripts/test_phone_terminal.sh` (in `verify.sh app`, under a minute): the
   Terminal screen's view in an iOS simulator process, no app launched: what
-  scrolling sends an agent, a flick's place kept, Hide Keyboard.
+  scrolling sends an agent, a flick's place kept, Hide Keyboard, the cover (PH26).
 - `scripts/test_phone_versions.sh` (PH16, in `verify.sh app`; under a minute
   once 0.6.0's code is built in `build/phone-versions`): `PhoneProbeTests` with
   0.6.0's phone code against this Mac side, and this phone against 0.6.0's Mac

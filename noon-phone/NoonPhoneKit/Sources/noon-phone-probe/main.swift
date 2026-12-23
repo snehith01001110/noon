@@ -116,7 +116,7 @@ Task {
                     case let .tasks(tasks):
                         say("tasks \(tasks.count)")
                         for task in tasks { say("task \(task.id) \(task.status) | \(task.title)") }
-                    case let .output(id, data, n, _, _):
+                    case let .output(id, data, n, _, _, _):
                         if let n { send(.got(n: n)) }
                         if echoing { echoed(data); break }
                         say("output \(id) \(data.count) \(String(decoding: data, as: UTF8.self).debugDescription)")

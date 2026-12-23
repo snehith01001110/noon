@@ -131,6 +131,8 @@ def answer(method, params):
         file_id = params['id']
         path = base64.b64decode(file_id.removeprefix('untracked:')).decode()
         text = new_text(path)
+        if params['root'] == 'computer':
+            path = '/' + path
         return {'id': file_id, 'path': path, 'size': len(text.encode()), 'kind': 'text', 'truncated': False,
                 'lossy': False, 'observed_at': 1794800600000, 'content': text, 'line_count': text.count('\n'),
                 'language': 'typescript' if path.endswith('.ts') else None, 'highlights_truncated': False}

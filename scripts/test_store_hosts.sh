@@ -9,13 +9,13 @@ trap 'rm -rf "$fixture_dir"' EXIT
 products="$ATLAS_PRIVATE_BUILD/Build/Products/Debug"
 objects="$ATLAS_PRIVATE_BUILD/Build/Intermediates.noindex/atlas.build/Debug/atlas.build/Objects-normal/arm64"
 cat > "$fixture_dir/relay.py" <<'PY'
-import json,sys
+import base64,json,sys
 from pathlib import Path
 root,name,identity=sys.argv[1:]; calls=Path(root)/(name+'-calls')
 for line in sys.stdin:
     q=json.loads(line);method=q['method']
     with calls.open('a') as f:f.write(method+'\n')
-    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1','project_setup_v1']+(['session_rename_v1'] if name=='local' else []),'host':{'home':'/remote/fixture'}}
+    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1','project_setup_v1']+(['session_rename_v1','files_locate_v1'] if name=='local' else []),'host':{'home':'/remote/fixture'}}
     elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False,'agent_state':'working'}]+([{'id':'00000000-0000-0000-0000-0000000000c0','project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/copy','branch':'atlas/copy','state':'running','created_at':1,'attention':False,'copy_of':identity}] if name=='remote' else [])}
     # Each computer finds Claude Code at its own path (the task box's agent check).
     elif method=='providers':result=[{'name':'Claude Code','program':'/'+name+'/bin/claude','capabilities':['terminal','input','resize','interrupt','initial_prompt','observed_attention'],'structured_attention':True,'resume':False}]
@@ -46,6 +46,25 @@ for line in sys.stdin:
         selected=path.endswith('/repo')
         result={'path':path,'folders':[] if selected else [{'name':'repo','path':path+'/repo','git_repository':True,'symlink':False,'readable':True}],'truncated':False,'git_repository':selected}
     elif method=='files.find':result={'root_path':'/fixture/'+name,'matches':[],'scanned':0}
+    # TL3: what a reference ⌘-clicked in a terminal names (test_store_links.swift).
+    elif method=='files.locate':
+        names=[base64.b64decode(c).decode() for c in q['params']['candidates']]
+        with (Path(root)/(name+'-locates')).open('a') as f:f.write(json.dumps([q['params']['base'],names])+'\n')
+        here={'session':identity}
+        known={'src/a.ts':(here,'src/a.ts','file'),'src':(here,'src','dir'),'src/b.ts':(here,'src/b.ts','file'),
+               '/Users/ada/.claude/plan.md':('computer','Users/ada/.claude/plan.md','file'),'/etc/ssh':('computer','etc/ssh','dir'),
+               '/dev/null':('computer','dev/null','other'),'/Users/ada/other/x.md':({'project':'unlisted'},'x.md','file')}
+        busy=Path(root)/'locate-busy'
+        if busy.exists():
+            busy.unlink();print(json.dumps({'version':1,'id':q['id'],'error':{'code':'busy','message':'Busy'}}),flush=True);continue
+        if '.git/config' in names:
+            print(json.dumps({'version':1,'id':q['id'],'error':{'code':'invalid_params','message':'Files inside .git are not shown'}}),flush=True);continue
+        hit=next((i for i,n in enumerate(names) if n.rstrip('/') in known),None)
+        found=None
+        if hit is not None:
+            r,path,kind=known[names[hit].rstrip('/')]
+            found={'candidate':hit,'root':r,'id':base64.b64encode(path.encode()).decode(),'kind':kind,'path':names[hit] if names[hit].startswith('/') else '/remote/workspace/'+path}
+        result={'found':found,'observed_at':1}
     elif method=='project.architecture.refresh':result={'job':{'state':'idle','generation':0}}
     elif method=='agents.identities.set':
         (Path(root)/(name+'-names')).write_text(json.dumps(q['params']['agents']))
@@ -68,7 +87,7 @@ for object in "$objects"/*.o; do
 done
 swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
   -I "$products" -F "$products" -framework Sparkle -framework Metal -framework QuartzCore \
-  -Xlinker -rpath -Xlinker "$products" scripts/test_store_hosts.swift \
+  -Xlinker -rpath -Xlinker "$products" scripts/test_store_hosts.swift scripts/test_store_links.swift \
   "${app_objects[@]}" \
   "$products/AtlasCore.o" "$products/AtlasTerminal.o" "$products/SwiftTerm.o" -o "$fixture_dir/store-hosts"
 ATLAS_PRIVATE_REMOTE="$products/Noon.app/Contents/Resources/remote" "$fixture_dir/store-hosts" "$fixture_dir"

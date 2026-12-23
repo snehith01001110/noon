@@ -138,6 +138,8 @@ struct ExplorerRail: View {
                 color = agent.map { AtlasTheme.agentColor(slot: $0.slot) }
                 statuses = connection?.reviews.snapshot(sessionID: id).fileStatuses ?? .empty
                 preparing = session?.state == .preparing
+            case .computer: // never a section
+                title = ""; help = ""; color = nil; statuses = .empty
             }
             let open = workspace.isExplorerSectionOpen(section)
             let state: ExplorerSectionItem.State = !available ? .unavailable : preparing ? .preparing : read.contains(root) ? .tree : .notRead
@@ -171,12 +173,7 @@ struct ExplorerRail: View {
     }
     /// A listed entry's location on disk: its listing's root, else the task's workspace or the project's folder.
     private func explorerURL(_ root: FilesRoot, _ entry: FileEntry) -> URL? {
-        let rootPath: String? = store.connection(for: root)?.files.snapshot(root).rootPath ?? {
-            switch root {
-            case .session(let id): return store.record(id)?.workspace
-            case .project(let id): return realProjects.first { $0.id.uuidString.lowercased() == id }?.path
-            }
-        }()
+        let rootPath = store.connection(for: root)?.files.snapshot(root).rootPath ?? store.rootPath(root)
         return rootPath.flatMap { FilesNavigation.url(rootPath: $0, fileID: entry.id) }
     }
 }

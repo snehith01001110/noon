@@ -131,13 +131,14 @@ struct RepositoryOperation {
     /// Some while it runs.
     thread: Option<std::thread::JoinHandle<()>>,
 }
-/// What a `files.*` request reads or writes: a task's workspace or a
-/// project's checkout.
+/// What a `files.*` request reads or writes: a task's workspace, a project's
+/// checkout, or (TL1, only `files.read`) any file of this computer.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 enum FilesRoot {
     Session(String),
     Project(String),
+    Computer,
 }
 /// A save running on a worker of its own (ED0, `files.write`).
 struct FileWrite {
@@ -1105,6 +1106,7 @@ impl Server {
         let (key_root, session_id) = match &p.root {
             FilesRoot::Session(id) => (format!("session:{id}"), Some(id.clone())),
             FilesRoot::Project(id) => (format!("project:{id}"), None),
+            FilesRoot::Computer => bail!(files::READ_ONLY_ROOT),
         };
         // One save per file: APFS ignores case, so `A.txt` and `a.txt` are one.
         let key = format!(
@@ -1622,7 +1624,7 @@ impl Server {
         }
         if matches!(
             request.method.as_str(),
-            "files.list" | "files.read" | "files.find"
+            "files.list" | "files.read" | "files.find" | "files.locate"
         ) {
             return self.inspect_files(request);
         }

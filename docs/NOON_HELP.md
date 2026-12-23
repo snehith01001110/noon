@@ -568,6 +568,13 @@ without hooks can report process exits, but not response completion or input.
   keeps its tab and says how it ended. Drag the line above the panel to
   resize it (double-click for the default); the chevron hides it. The
   status bar counts the terminals running.
+- **Open a file an agent names:** hold ⌘ over a path in a task's terminal or your
+  own (`src/app.ts:42`, `~/notes/plan.md`, a full path) and click it. It opens in a
+  tab in Noon, at the line if one is given; a folder shows in the Explorer. A file
+  outside your projects opens read-only, and its tab isn't reopened after you quit.
+  If nothing has that name, a note at the terminal's foot says so. A name with no
+  folder (`app.ts`) isn't a link; find it with Go to File (⌘P). Web addresses open
+  in your browser, as before. On an SSH host the file is the host's.
 - **Your terminals aren't tasks.** No agent runs in them, Noon doesn't watch
   them for the map, and they aren't merged or cleaned up. While a terminal
   open in a task's workspace runs, that workspace isn't freed (Free says to

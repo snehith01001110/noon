@@ -486,6 +486,11 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
             store.workspace.select(.none)
             store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("src/webhooks/retry.ts".utf8).base64EncodedString()))
         }, view: window),
+        // TL2: a file outside every project, named in a terminal: read-only, its whole path.
+        Screen(name: "document-outside", summary: "A file outside every project, read-only", prepare: { store in
+            store.workspace.select(.none)
+            store.workspace.showFile(root: .computer(""), path: Array("Users/ada/.claude/plans/webhook-retries.ts".utf8))
+        }, view: window),
         // FF1: Find in Files: the sidebar's results, and one opened at its match.
         Screen(name: "search", summary: "Find in Files: results by file, one open at its match", prepare: { store in
             store.workspace.select(.none); store.workspace.showSearch()

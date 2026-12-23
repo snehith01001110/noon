@@ -234,6 +234,7 @@ final class WorkspaceModel: ObservableObject {
     /// when more than six would be open), expands the folders above the file, selects it
     /// and scrolls to it. Without a file, to the section itself (⌘3).
     func revealInExplorer(root: FilesRoot, fileID: String? = nil) {
+        guard !root.isReadOnly else { return } // outside every project: no section (TL2)
         if !explorerSections.contains(where: { $0.root == root }) { explorerRevealed = root }
         guard explorerSections.contains(where: { $0.root == root }) else { return }
         var overrides = explorerOverrides
@@ -549,6 +550,7 @@ final class WorkspaceModel: ObservableObject {
             switch $0 {
             case .session(let id): sessionIDs.contains(id) || copyIDs.contains(id)
             case .project(let id): projectIDs.contains(id)
+            case .computer: false
             }
         }
         if explorerOverrides.keys.contains(where: { !kept($0) }) { explorerOverrides = explorerOverrides.filter { kept($0.key) } }

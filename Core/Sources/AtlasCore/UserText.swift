@@ -354,6 +354,8 @@ public enum FileWriteText {
     public static let unavailable = "This version of Noon can’t save files. Reinstall Noon."
     /// A save whose reply never came, and a read afterwards that doesn't show the text.
     public static let uncertain = "Noon couldn’t confirm the save. Your text is kept; click Check Again or save again."
+    /// TL2: a file outside every project and task.
+    public static let outsideProjects = "Outside your projects. Read-only."
     public static let finishTyping = "Finish typing, then save."
     // Changed on disk.
     public static let changedOnDiskTitle = "Changed on disk"
@@ -459,6 +461,20 @@ public enum EntityFilesText {
     }
     /// Try Again starts from the first page after these.
     public static func restarts(code: String?) -> Bool { code == "stale_publication" || code == "invalid_cursor" }
+}
+
+/// TL3: a file reference ⌘-clicked in a terminal that opened nothing.
+public enum TerminalLinkText {
+    public static func missing(_ path: String) -> String { "No file at \(shortened(path))" }
+    public static func folder(_ path: String) -> String { "\(shortened(path)) is a folder outside your projects" }
+    public static func special(_ path: String) -> String { "\(shortened(path)) isn’t a file Noon can show" }
+    public static func notConnected(host: String?) -> String {
+        host.map { "Reconnecting to \($0)…" } ?? "Noon isn’t connected. Click Reconnect."
+    }
+    public static func unavailable(host: String?) -> String {
+        host.map { "Files open from here once Noon’s helper on \($0) updates" } ?? "This version of Noon can’t open files from a terminal. Reinstall Noon."
+    }
+    static func shortened(_ path: String) -> String { path.count <= 120 ? path : path.prefix(50) + "…" + path.suffix(69) }
 }
 
 /// Go to File (WB3, ⌘P, `files.find`).

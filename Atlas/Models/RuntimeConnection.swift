@@ -48,6 +48,8 @@ import Foundation
     private(set) var startAfterAvailable = false
     /// FF1: the runtime searches files' text (`files_search_v1`).
     private(set) var fileSearchAvailable = false
+    /// TL3: the runtime says which file a terminal's text names (`files_locate_v1`).
+    private(set) var fileLocateAvailable = false
     /// T1: the runtime runs the user's own terminals (`terminals_v1`).
     private(set) var terminalsAvailable = false
     private(set) var filesWritable = false
@@ -65,6 +67,7 @@ import Foundation
         self.endpoint = endpoint; self.directory = directory; self.workspace = workspace
         inspections = InspectionCoordinator(workspace: workspace, reviews: reviews, legacyGraphsOnDemand: true, files: files)
         inspections.updatesWorkspaceAvailability = false
+        inspections.computer = endpoint.hostID ?? ""
         commits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
     }
     func start(client: RuntimeClient) {
@@ -96,6 +99,7 @@ import Foundation
                     autoFreeAvailable = capabilities.contains(.string("auto_free_v1"))
                     startAfterAvailable = capabilities.contains(.string("start_after_v1"))
                     fileSearchAvailable = capabilities.contains(.string("files_search_v1"))
+                    fileLocateAvailable = capabilities.contains(.string("files_locate_v1"))
                     terminalsAvailable = capabilities.contains(.string("terminals_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()

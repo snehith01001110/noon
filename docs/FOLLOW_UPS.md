@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From the reviews of TL1 to TL3 (December 22), minors: a workspace whose `.git` link is
+  gone is found by `files.locate` but `files.read` refuses it; no test says a task still
+  `preparing` is left out; a `/System/Volumes/Data/…` spelling opens read-only, as outside
+  every project; a folder with many spaces, no extension and long prose after it can miss
+  the 16 guesses; some lines of thousands of characters without a space (`//é` or `.a`
+  repeated) take the link search 1 to 3 s under ⌘, about as upstream does (searching only
+  near the pointer would bound it).
 - **Tests that fail on a busy Mac** (WL, December 22; the same on `main`): the padded
   cases of `test_workspace_cleanup_preview.py` (30 s Git deadline), above all
   `test_significant_source_path_whitespace…`, `test_workspace_cleanup_full.py`'s 5,000

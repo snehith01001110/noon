@@ -279,6 +279,7 @@ final class WorkbenchModel: ObservableObject {
             switch $0 {
             case .session(let id): sessionIDs.contains(id)
             case .project(let id): projectIDs.contains(id)
+            case .computer: true
             }
         }
         if revealedExpanded.keys.contains(where: { !kept($0) }) { revealedExpanded = revealedExpanded.filter { kept($0.key) } }
@@ -295,6 +296,12 @@ final class WorkbenchModel: ObservableObject {
         apply { $0.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs, keeping: keeping) }
         // `apply` already told the coordinator when the tabs changed.
         if detachedChanged, state == before { onChange?() }
+    }
+
+    /// TL2: a removed computer's files outside every project close with it (they are
+    /// read-only, so none holds unsaved text).
+    func closeFiles(of root: FilesRoot) {
+        apply { state in for document in state.files where document.owner == root { state.close(document) } }
     }
 
     /// Reset Layout: the current tabs may replace an unreadable saved file.

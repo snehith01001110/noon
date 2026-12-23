@@ -67,7 +67,7 @@ import Foundation
         workspace.update(projectIDs: projectIDs, sessions: sessions, projectOrder: records.map { $0.id.uuidString.lowercased() },
                          complete: connections.allSatisfy { $0.snapshot != nil }, copies: split.copies)
         let known: (FilesRoot) -> Bool = { root in
-            switch root { case .project(let id): projectIDs.contains(id); case .session(let id): started.contains(id) }
+            switch root { case .project(let id): projectIDs.contains(id); case .session(let id): started.contains(id); case .computer: false }
         }
         fileLookup.retain(known)
         fileSearch.retain(known)

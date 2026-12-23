@@ -1,8 +1,8 @@
 import SwiftTerm
 import UIKit
 
-// scripts/test_phone_terminal.sh: the iPhone app's PhoneTerminalView, fed what agents
-// print, in a simulator process with no app, window or picture.
+// scripts/test_phone_terminal.sh: the iPhone app's PhoneTerminalView and
+// TerminalStage, fed what agents print, in a simulator process with no app, window or picture.
 
 @MainActor final class Sent: NSObject, @preconcurrency TerminalViewDelegate {
     var bytes = ""
@@ -99,6 +99,27 @@ import UIKit
         bar.perform(NSSelectorFromString(action), with: key)
     }
     check("pressing it hides the keyboard, no function keys", pressed == 1 && view.inputView == nil)
+
+    // PH26: the stage a task opens in. The size it was made with is nobody's.
+    (view, row) = terminal()
+    let stage = TerminalStage(terminal: view, background: .black)
+    var grids: [Int] = []
+    stage.onLayout = { grids.append(view.getTerminal().rows) }
+    stage.hold(true)
+    stage.layoutIfNeeded()
+    check("it has no size before the screen gives one", !stage.isLaidOut && grids.isEmpty)
+    stage.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+    stage.layoutIfNeeded()
+    let rows = Int(700 / row)
+    check("laid out, the terminal has its grid already", stage.isLaidOut && grids.last == rows, "\(grids), \(rows)")
+    let middle = CGPoint(x: 195, y: 350)
+    let covered = stage.hitTest(middle, with: nil)
+    check("the cover is over it and takes a touch", stage.isHeld && covered.map { !$0.isDescendant(of: view) } == true)
+    view.feed(text: (0..<300).map { "line \($0)\r\n" }.joined())
+    stage.hold(false)
+    let shown = stage.hitTest(middle, with: nil)
+    check("shown, a touch reaches the terminal", !stage.isHeld && shown?.isDescendant(of: view) == true)
+    check("at its end", abs(view.contentOffset.y - bottom()) < row, "\(view.contentOffset.y) of \(bottom())")
 }
 
 MainActor.assumeIsolated {

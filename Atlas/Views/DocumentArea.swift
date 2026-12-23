@@ -44,7 +44,8 @@ struct DocumentTabBar: View {
                         ForEach(tabs) { tab in
                             DocumentTabView(tab: tab, active: tab.document == active, activate: { activate(tab.document) },
                                             close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
-                                            hasOthers: tabs.count > 1, reveal: reveal.map { reveal in { reveal(tab.document) } })
+                                            hasOthers: tabs.count > 1,
+                                            reveal: tab.document.root?.isReadOnly == true ? nil : reveal.map { reveal in { reveal(tab.document) } })
                                 .id(tab.document)
                             Rectangle().fill(AtlasTheme.line).frame(width: 1)
                         }

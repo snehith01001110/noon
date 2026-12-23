@@ -30,7 +30,7 @@ import XCTest
         /// The phone draws what's there, and the Mac hears of it.
         @MainActor func pass(_ relay: PhoneRelay) {
             while let next = lock.withLock({ toPhone.first.flatMap { $0.at <= .now ? toPhone.removeFirst() : nil } }) {
-                guard case let .output(_, data, n, end, _) = next.message else { continue }
+                guard case let .output(_, data, n, end, _, _) = next.message else { continue }
                 drawn.append(data)
                 self.end = end
                 arrivals.append(.now)

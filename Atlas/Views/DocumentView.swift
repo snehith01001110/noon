@@ -16,7 +16,7 @@ struct WorkbenchDocumentArea: View {
         VStack(spacing: AtlasTheme.Space.zero) {
             DocumentTabBar(tabs: tabs, active: workbench.active, activate: workbench.activate, close: workbench.close,
                            closeOthers: workbench.closeOthers, reveal: store.inspections.filesAvailable ? { document in
-                               if case .file(let root, let fileID) = document { store.workspace.revealInExplorer(root: root, fileID: fileID) }
+                               if case .file(let root, let fileID) = document, !root.isReadOnly { store.workspace.revealInExplorer(root: root, fileID: fileID) }
                            } : nil)
             DocumentDeck(active: workbench.active) { hidden in
                 // SP3: the map holds its size, camera and scene while the panes resize.
@@ -97,6 +97,7 @@ struct WorkbenchDocumentArea: View {
         switch root {
         case .session(let id): store.agentName(id).map { TaskInstructions.shortened($0, to: 24) } ?? "Task"
         case .project(let id): store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Project"
+        case .computer(let id): store.computerName(id)
         }
     }
     private func tooltip(_ document: WorkbenchDocument) -> String {
@@ -107,6 +108,8 @@ struct WorkbenchDocumentArea: View {
             return "\(path)\nTask: \(store.agentName(id) ?? "a task")"
         case .project:
             return "\(path)\nProject: \(rootLabel(root))"
+        case .computer:
+            return "\(path)\nOutside your projects, on \(rootLabel(root))"
         }
     }
 }
@@ -185,10 +188,11 @@ struct FileViewerPane: View {
     /// The folder on disk: the listing's, else the task's workspace or the project's checkout.
     private var rootPath: String? {
         if let path = files.snapshot(root).rootPath { return path }
-        switch root {
-        case .session(let id): return store.record(id)?.workspace
-        case .project(let id): return store.projects.first { $0.id.uuidString.lowercased() == id }?.path
-        }
+        return store.rootPath(root)
+    }
+    /// The path line: the file's in its root; outside every project its absolute path.
+    private var shownPath: String {
+        store.shortPath(content?.path ?? entryPath ?? fileID.flatMap { WorkbenchDocument.file(root, fileID: $0).displayPath } ?? "", root: root)
     }
     private var url: URL? {
         guard let fileID, let rootPath else { return nil }
@@ -201,8 +205,8 @@ struct FileViewerPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
-            if let fileID {
-                Text(content?.path ?? entryPath ?? FilesNavigation.rawPath(fileID: fileID).map { String(decoding: $0, as: UTF8.self) } ?? "")
+            if fileID != nil {
+                Text(shownPath)
                     .font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     .help(content?.path ?? entryPath ?? "") // UI5: the whole path
                 // Icons only when the titles don't fit (a narrow center).
@@ -259,9 +263,11 @@ struct FileViewerPane: View {
             }
             Button { if let url { FileActions.copyPath(url, root: root, store: store) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
                 .controlSize(.small).help("Copy the full path")
-            Button { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } } label: {
-                Label("Reveal in Explorer", systemImage: "sidebar.left")
-            }.controlSize(.small).help("Reveal in Explorer")
+            if !root.isReadOnly {
+                Button { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } } label: {
+                    Label("Reveal in Explorer", systemImage: "sidebar.left")
+                }.controlSize(.small).help("Reveal in Explorer")
+            }
             Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
                 .toggleStyle(.button).controlSize(.small).help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
                 .disabled((document?.content ?? content)?.kind != .text)
@@ -358,6 +364,9 @@ struct DocumentEditorBody: View {
     @ViewBuilder private var notices: some View {
         if document.detached {
             notice(FileWriteText.detached, icon: "trash", tone: AtlasTheme.muted)
+        }
+        if document.key.root.isReadOnly {
+            notice(FileWriteText.outsideProjects, icon: "lock", tone: AtlasTheme.muted)
         }
         if let content = document.content, content.kind == .text {
             if content.truncated {

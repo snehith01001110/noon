@@ -82,6 +82,7 @@ impl Server {
                 let root = match &p.root {
                     FilesRoot::Session(id) => json!({ "session": id }),
                     FilesRoot::Project(id) => json!({ "project": id }),
+                    FilesRoot::Computer => bail!(super::files::READ_ONLY_ROOT),
                 };
                 let folder = match self.ready_root(p.root)? {
                     crate::files::Root::Session { session, .. } => {

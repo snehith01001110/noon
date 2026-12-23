@@ -138,6 +138,7 @@ final class InspectionCoordinator: ObservableObject {
     /// The document area's active file (WB1): read every 3 s while the center shows,
     /// whatever the details pane shows. Inactive tabs aren't read.
     var activeDocument: FilesKey?
+    var computer: String? // TL2: whose files outside every project it reads (`FilesRoot.computer`)
     /// What the document area's files may hold together (inactive ones go first).
     let documentByteLimit: Int
     /// Each project's repository status and operations (GP4). Views observe it
@@ -540,6 +541,7 @@ final class InspectionCoordinator: ObservableObject {
             switch root {
             case .project(let id): projectIDs.contains(id)
             case .session(let id): sessionIDs.contains(id)
+            case .computer: false
             }
         }
         if graphs.keys.contains(where: { !projectIDs.contains($0) }) {

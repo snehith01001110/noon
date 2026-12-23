@@ -329,7 +329,10 @@ final class DocumentModel: ObservableObject {
         return buffer.lines.lineNumber(atCharacter: min(max(0, selection.location), buffer.length))
     }
 
-    func setWritesAvailable(_ available: Bool) { if writesAvailable != available { writesAvailable = available } }
+    func setWritesAvailable(_ available: Bool) {
+        let available = available && !key.root.isReadOnly
+        if writesAvailable != available { writesAvailable = available }
+    }
     func setDetached(_ detached: Bool) { if self.detached != detached { self.detached = detached } }
 
     // MARK: Reads

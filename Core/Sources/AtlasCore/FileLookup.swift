@@ -203,7 +203,8 @@ public enum GoToFileList {
     public static func rows(query: String, root: FilesRoot?, matches: [FileFindMatch], recents: [WorkbenchDocument],
                             limit: Int = limit) -> [Row] {
         if query.trimmingCharacters(in: .whitespaces).isEmpty {
-            return recents.prefix(limit).compactMap { document in
+            // Not a file outside every project (TL2): no scope here to name or reveal it.
+            return recents.lazy.filter { $0.root?.isReadOnly != true }.prefix(limit).compactMap { document in
                 guard case .file(let root, let fileID) = document, let path = document.displayPath else { return nil }
                 return Row(root: root, fileID: fileID, path: path, recent: true)
             }

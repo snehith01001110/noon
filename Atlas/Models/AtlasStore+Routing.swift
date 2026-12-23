@@ -59,12 +59,17 @@ import Foundation
             switch id.root {
             case .session(let id): if let found = connection(forSession: id) { return found }
             case .project(let id): if let found = connection(forProject: id) { return found }
+            case .computer: if let found = connection(for: id.root) { return found }
             }
         }
         return connection(forProject: selectedProjectID.uuidString.lowercased()) ?? local
     }
     func connection(for root: FilesRoot) -> RuntimeConnection? {
-        switch root { case .project(let id): connection(forProject: id); case .session(let id): connection(forSession: id) }
+        switch root {
+        case .project(let id): connection(forProject: id)
+        case .session(let id): connection(forSession: id)
+        case .computer(let id): connections.first { ($0.endpoint.hostID ?? "") == id }
+        }
     }
     func reviews(forSession id: String) -> SessionReviewModel { (connection(forSession: id) ?? unavailable).reviews }
     func files(for root: FilesRoot) -> FilesModel { (connection(for: root) ?? unavailable).files }

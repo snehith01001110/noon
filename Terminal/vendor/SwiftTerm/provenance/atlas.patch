@@ -61,7 +61,26 @@
              let renderCodePoint = character.unicodeScalars.count == 1
                  ? character.unicodeScalars.first!.value : UInt32(ch.code)
  
-@@ -2018,7 +2023,9 @@
+@@ -1202,6 +1207,8 @@
+         }
+     }
+ 
++    public static var linkOffsetKey: String { "atlas-offset" }
++
+     func linkForClick(at position: Position, hasCommandModifier: Bool) -> (link: String, params: [String:String])?
+     {
+         let mode: Terminal.LinkLookupMode = implicitLinkCouldBeVisible(hasCommandModifier: hasCommandModifier)
+@@ -1218,7 +1225,8 @@
+            let (url, params) = urlAndParamsFrom(payload: payload) {
+             return (url, params)
+         }
+-        return (match.text, [:])
++        // Atlas: where in the text the click was; the pattern can run over several words.
++        return (match.text, match.offset.map { [Self.linkOffsetKey: String($0)] } ?? [:])
+     }
+     
+     /// Returns the selection range for the specified row, if any.
+@@ -2018,7 +2026,9 @@
  #if os(macOS)
          // Fills gaps at the end with the default terminal background
          let box = CGRect (x: 0, y: 0, width: bounds.width, height: bounds.height.truncatingRemainder(dividingBy: cellHeight))
@@ -72,7 +91,7 @@
              nativeBackgroundColor.setFill()
              context.fill ([box])
          }
-@@ -2270,7 +2277,7 @@
+@@ -2270,7 +2280,7 @@
          let lineOrigin = CGPoint(x: 0, y: offset)
          #else
          let offset = (cellDimension.height * (CGFloat(buffer.y-(buffer.yDisp-buffer.yBase)+1)))
@@ -81,7 +100,7 @@
          #endif
          let charUnderCursor = buffer.lines [vy][buffer.x]
          // Span the caret across the full character so a block cursor covers a
-@@ -2470,6 +2477,16 @@
+@@ -2470,6 +2480,16 @@
          resetManualScrollOffsetWithinRow()
  #endif
          updateUserScrollingState(for: targetRow, in: displayBuffer)
@@ -127,7 +146,7 @@
              attributes: terminal?.getAttributedValue(ch.attribute, usingFg: caretColor, andBg: caretTextColor ?? terminal?.nativeForegroundColor ?? NSColor.black))
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -1023,10 +1023,75 @@
+@@ -1023,9 +1023,74 @@
          }
  #endif
          guard let currentContext = getCurrentGraphicsContext() else {
@@ -166,7 +185,7 @@
 +#endif
 +        let displayBuffer = terminal.displayBuffer
 +        return displayBuffer.yDisp < displayBuffer.lines.count - displayBuffer.rows ? smoothScrollOffset : 0
-     }
++    }
 +
 +    /// Rows move with the content while offset, so any partial invalidation
 +    /// (selection, link hover, output) repaints the whole view.
@@ -199,10 +218,9 @@
 +            updateCursorPosition()
 +            super.setNeedsDisplay(bounds)
 +        }
-+    }
+     }
      
      public override func cursorUpdate(with event: NSEvent)
-     {
 @@ -2187,7 +2252,7 @@
      open func characterIndex(for point: NSPoint) -> Int {
          let local = convert(point, from: nil)
@@ -221,7 +239,66 @@
          var colValue = min (max (0, col), terminal.cols-1)
          let bufferRow = row + displayBuffer.yDisp
          let maxRow = max (0, displayBuffer.lines.count - 1)
-@@ -2899,6 +2964,16 @@
+@@ -2575,7 +2640,12 @@
+             didDrag: false,
+             clickCount: event.clickCount,
+             pressWasSemanticEligible: false)
+-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonPress() {
++        // Atlas: a press on a link is the terminal's, so the program never gets part of the click.
++        let pressed = calculateMouseHit(with: event).grid
++        updateHoverLink(at: pressed, commandOverride: commandActive || event.modifierFlags.contains(.command))
++        pressedAt = event.locationInWindow
++        pressedLink = linkForClick(at: pressed, hasCommandModifier: event.modifierFlags.contains(.command))?.link
++        if pressedLink == nil && allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonPress() {
+             sharedMouseEvent(with: event)
+             return
+         }
+@@ -2613,10 +2683,14 @@
+     }
+     
+     var didSelectionDrag: Bool = false
++    /// Atlas: the link the button went down on, when a click opens it.
++    private var pressedLink: String?
++    private var pressedAt = CGPoint.zero
+     
+     open override func mouseUp(with event: NSEvent) {
+         defer {
+             didSelectionDrag = false
++            pressedLink = nil
+             pointerPressSnapshot.pressWasSemanticEligible = false
+         }
+         stopSelectionAutoScrollTimer()
+@@ -2624,11 +2698,12 @@
+         lastSelectionDragPoint = nil
+         let hit = calculateMouseHit(with: event).grid
+         updateHoverLink(at: hit, commandOverride: commandActive || event.modifierFlags.contains(.command))
+-        if let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
++        if let pressedLink, !didSelectionDrag,
++           let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)), result.link == pressedLink {
+             terminalDelegate?.requestOpenLink(source: self, link: result.link, params: result.params)
+             return
+         }
+-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonRelease() {
++        if pressedLink == nil && allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode.sendButtonRelease() {
+             sharedMouseEvent(with: event)
+             return
+         }
+@@ -2680,10 +2755,13 @@
+     }
+     
+     open override func mouseDragged(with event: NSEvent) {
++        // Atlas: a hand that moves a little still clicks the link.
++        if pressedLink != nil && !didSelectionDrag
++            && hypot(event.locationInWindow.x - pressedAt.x, event.locationInWindow.y - pressedAt.y) < 4 { return }
+         let displayBuffer = terminal.displayBuffer
+         let mouseHit = calculateMouseHit(with: event)
+         let hit = mouseHit.grid
+-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) {
++        if pressedLink == nil && allowMouseReporting && !shiftBypassesMouseReporting(for: event) {
+             if terminal.mouseMode.sendButtonTracking() {
+                 let flags = encodeMouseEvent(with: event)
+                 let screenRow = max (0, min (displayBuffer.rows - 1, hit.row - displayBuffer.yDisp))
+@@ -2899,6 +2977,16 @@
          // jumped a full page on fast flicks — the cause of the visible line
          // "skipping" during fast scrolls. `scrollSensitivity` scales the delta.
          let scaledDelta = event.scrollingDeltaY * scrollSensitivity
@@ -238,7 +315,7 @@
          let lines: Int
          if event.hasPreciseScrollingDeltas {
              scrollAccumulator += scaledDelta
-@@ -2917,7 +2992,7 @@
+@@ -2917,7 +3005,7 @@
          let scrollingUp = lines > 0
          let magnitude = abs(lines)
  
@@ -364,3 +441,107 @@
          rightViews.append (keyboardButton)
  
          // calculate aditional space we can give to keys we want to be bigger (all top level except function keys)
+--- a/Sources/SwiftTerm/Terminal.swift
++++ b/Sources/SwiftTerm/Terminal.swift
+@@ -7073,6 +7073,8 @@
+         let range: Range<Int>
+         let isExplicit: Bool
+         let rowRanges: [RowRange]
++        /// Atlas: the character of `text` at the location asked; nil for an explicit link.
++        var offset: Int? = nil
+     }
+ 
+     func bufferFromKind (kind: BufferKind) -> Buffer
+@@ -7247,6 +7249,7 @@
+             }
+ 
+             var containsTarget = false
++            var targetOffset: Int?
+             var rowStart: Int?
+             var rowEnd: Int?
+             var rowBounds: [Int: (start: Int, end: Int)] = [:]
+@@ -7267,6 +7270,7 @@
+                     rowEnd = max(rowEnd ?? cellEnd, cellEnd)
+                     if lineMap.targetCol >= cell.col && lineMap.targetCol < cellEnd {
+                         containsTarget = true
++                        targetOffset = targetOffset ?? idx - startOffset
+                     }
+                 }
+             }
+@@ -7293,7 +7297,8 @@
+                 row: lineMap.targetRow,
+                 range: rowStart..<rowEnd,
+                 isExplicit: false,
+-                rowRanges: rowRanges
++                rowRanges: rowRanges,
++                offset: targetOffset
+             )
+         }
+         return nil
+@@ -7361,10 +7366,24 @@
+         let noTrailingPunctuation = #"(?<![,.])"#
+         let noTrailingColon = #"(?<!:)"#
+         let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
+-        let dottedPathLookahead = #"(?=[\w\-.~:\/?#@!$&*+;=%]*\.)"#
+-        let nonDottedPathLookahead = #"(?![\w\-.~:\/?#@!$&*+;=%]*\.)"#
+-        let dottedPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]*[\/.])*"#
+-        let anyPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]+)*"#
++        // Atlas: a path character with what may follow it in brackets: a folder's or file's
++        // own ("app/[id]/page.tsx", "(group)/", "[[...slug]]") or a compiler's "(12,3)". One
++        // token an iteration, as in the URL branch, and atomic: "(1)" fits two of the forms, so
++        // "f(1)f(1)…" would otherwise be tried in 2^N ways.
++        let bracketed = #"(?>\[\[?[\w.\-]+\]\]?|\(\d{1,9}(?:,\d{1,9})?\)|\([\w.\-]+\)(?=[\w\/]))"#
++        let pathToken = "(?:" + pathChars + bracketed + "?)"
++        let firstBracketedFolder = "(?:" + bracketed + #"(?=\/))?"#
++        let dottedPathLookahead = "(?=" + pathToken + #"*\.)"#
++        let nonDottedPathLookahead = "(?!" + pathToken + #"*\.)"#
++        // Atlas: a word that can't go on with the path before it: another path's start, or
++        // the shell's "&&".
++        let anotherWord = #"(?!\w+:\/\/|\/|~\/|\.{1,2}\/|&&)"#
++        // Atlas: a path goes on over a space with the whole next word (upstream's ended at that
++        // word's last "/" or ".", losing "rs:42"), and not once it has an extension, so two
++        // files side by side stay two links.
++        let afterExtension = #"(?<!\.\w{1,10}(?:[:#]L?\d{1,9}){0,2}(?:-L?\d{1,9})?)(?<!\.\w{1,10}\(\d{1,9}(?:,\d{1,9})?\))"#
++        let dottedPathSpaceSegments = "(?:(?<!:)" + afterExtension + " " + anotherWord + "(?=" + pathToken + #"*[\/.])"# + pathToken + "+)*"
++        let anyPathSpaceSegments = "(?:(?<!:) " + anotherWord + pathToken + "+)*"
+ 
+         // The body used to be `(?:IPV6|CHARS+SUFFIX?)+`: a `+` nested directly inside a `+`, so a
+         // run of N body characters could be split across iterations in exponentially many ways.
+@@ -7388,18 +7407,19 @@
+             schemeURLToken + "+" +
+             noTrailingPunctuation
+ 
+-        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
++        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:(?<!\w)(?<!\w\/)(?:[\w][\w\-.]*\/)+)?(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
+         let rootedOrRelativePathBranch =
+             rootedOrRelativePathPrefix +
++            firstBracketedFolder +
+             "(?:" +
+             dottedPathLookahead +
+-            pathChars + "+" +
++            pathToken + "+" +
+             dottedPathSpaceSegments +
+             noTrailingColon +
+             trailingSpacesAtEOL +
+             "|" +
+             nonDottedPathLookahead +
+-            pathChars + "+" +
++            pathToken + "+" +
+             anyPathSpaceSegments +
+             noTrailingColon +
+             trailingSpacesAtEOL +
+@@ -7409,9 +7429,13 @@
+         // We enforce the same intent by skipping any match preceded by '$'.
+         let bareRelativePathPrefix = #"(?<!\w)[\w][\w\-.]*\/"#
+         let bareRelativePathBranch =
++            // Atlas: only where such a path can start, not at every character of a long word or
++            // every folder of a long path (here and in the "$" prefix above).
++            #"(?<!\w)(?<!\w\/)(?=[\w][\w\-.]*\/)"# +
+             dottedPathLookahead +
+             bareRelativePathPrefix +
+-            pathChars + "+" +
++            firstBracketedFolder +
++            pathToken + "+" +
+             dottedPathSpaceSegments +
+             noTrailingColon +
+             trailingSpacesAtEOL

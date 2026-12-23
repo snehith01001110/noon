@@ -247,3 +247,34 @@ private func workbenchDirectory() throws -> URL {
     #expect(fitted.documents == state.documents && fitted.explorerExpanded.count < huge.explorerExpanded.count)
     #expect(try Data(contentsOf: storage.fileURL).count <= WorkbenchStorage.byteLimit)
 }
+
+// TL2: a file outside every project and task.
+@Test func workbenchComputerFilesAreAbsoluteReadOnlyAndNeverSaved() throws {
+    let outside = doc("Users/ada/.claude/plans/plan.md", .computer("")), inside = doc("a.txt")
+    #expect(outside.displayPath == "/Users/ada/.claude/plans/plan.md" && inside.displayPath == "a.txt")
+    #expect(FilesRoot.computer("").isReadOnly && FilesRoot.computer("h").isReadOnly)
+    #expect(!FilesRoot.session("s").isReadOnly && !FilesRoot.project("p").isReadOnly)
+    #expect(FilesRoot.computer("h").param == .string("computer"))
+    // Two computers' files are two documents; a snapshot's changes close neither.
+    var state = WorkbenchState()
+    state.open(inside); state.open(outside); state.open(doc("etc/hosts", .computer("h")))
+    state.reconcile(projectIDs: [], sessionIDs: ["s"])
+    #expect(state.files.count == 3)
+    // An older Noon would refuse a file naming such a root, and lose every tab.
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tl2-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let storage = WorkbenchStorage(dataDirectory: folder)
+    try storage.save(state)
+    let text = try String(contentsOf: storage.fileURL, encoding: .utf8)
+    #expect(!text.contains("computer"))
+    let loaded = try storage.load()
+    #expect(loaded.documents == [.map, inside] && loaded.active == .map)
+    #expect(FilesRoot(storageKey: FilesRoot.computer("h").description) == nil)
+}
+
+@Test func workbenchTitlesTellAComputersFileFromAProjects() {
+    let here = doc("notes/plan.md", .project("p")), there = doc("tmp/plan.md", .computer(""))
+    let titles = WorkbenchTabTitles.titles([here, there]) { $0.isReadOnly ? "This Mac" : "Project" }
+    #expect(titles[here]?.qualifier == "notes" && titles[there]?.qualifier == "tmp")
+}

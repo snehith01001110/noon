@@ -93,6 +93,7 @@ public actor RuntimeDirectory {
         switch root {
         case .project(let id): try client(forProject: id)
         case .session(let id): try client(forSession: id)
+        case .computer(let id): try client(for: id.isEmpty ? .local : .host(id))
         }
     }
     /// Removing a host is explicit, and requires all its projects and active

@@ -18,7 +18,7 @@ final class PhoneProtocolTests: XCTestCase {
             .input(id: "a", data: Data("y".utf8), n: 7), .typed(id: "a", n: 7, problem: nil), .typed(id: "a", n: 8, problem: "gone"),
             .interrupted(id: "a", message: "away"), .interrupted(id: "a", message: nil), .typed(id: "a", n: 8, problem: "gone", unsure: true),
             .open(id: "a", cols: 44, rows: 30, take: false, after: .init(seq: 1 << 40, plus: 3, redraw: true)), .got(n: 12),
-            .output(id: "a", data: Data(), n: 3, end: .init(seq: 9), fresh: true),
+            .output(id: "a", data: Data(), n: 3, end: .init(seq: 9), fresh: true), .output(id: "a", data: Data("x".utf8), more: true),
         ]
         for message in messages {
             let line = message.encoded()
@@ -444,7 +444,7 @@ private final class Outbox: @unchecked Sendable {
         outbox.messages.compactMap {
             switch $0 {
             // An empty one only says the terminal is live (PH19).
-            case let .output(_, data, _, _, _): data.isEmpty ? nil : String(decoding: data, as: UTF8.self)
+            case let .output(_, data, _, _, _, _): data.isEmpty ? nil : String(decoding: data, as: UTF8.self)
             case let .interrupted(_, message): message.map { "interrupted: \($0)" } ?? "over"
             case let .ended(_, message): "ended: \(message ?? "")"
             case let .typed(_, n, problem, unsure): "typed \(n)\(problem.map { ": \($0)" } ?? "")\(unsure ? " (unsure)" : "")"

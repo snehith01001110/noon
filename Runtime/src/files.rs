@@ -858,7 +858,7 @@ pub fn read(root: Root, id: &str, highlight: bool) -> Result<Value> {
 /// cut, not lossy) of at most 512 KiB; otherwise there are none and
 /// `highlights_truncated` is true. Offsets are into the file's bytes, which
 /// are `content`'s UTF-8 (a byte-order mark included).
-fn add_highlights(reply: &mut Value, raw: &[u8]) {
+pub(crate) fn add_highlights(reply: &mut Value, raw: &[u8]) {
     use crate::highlight::{self, Highlights, Language};
     let Some(language) = Language::of_path(raw) else {
         return;
@@ -893,7 +893,7 @@ pub fn highlight(language: &str, content: &str) -> Result<Value> {
     }))
 }
 
-fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
+pub(crate) fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
     let not_found = |error: anyhow::Error| {
         if is_not_found(&error) {
             anyhow::anyhow!(NOT_FOUND)
