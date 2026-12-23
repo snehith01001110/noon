@@ -166,25 +166,48 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     static let inputRetryDelay: Duration = .milliseconds(100)
     private struct Size: Equatable { let columns: Int; let rows: Int }
 
-    /// A colour of the noonlight theme (docs/BRAND.md).
-    static func noonlight(_ hex: UInt32, alpha: CGFloat = 1) -> NSColor {
-        NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: alpha)
-    }
-    /// The emulator's background, also behind it in its host: the theme's terminal.background.
-    /// PL18: the pane's own background (one colour for terminal and pane).
-    static let backgroundColor = noonlight(0x0f0e0c)
+    /// The emulator's background, also behind it in its host. PL18: the pane's own
+    /// background (one colour for terminal and pane).
+    static var backgroundColor: NSColor { ThemePalette.color(ThemePalette.current.background) }
     /// The caret, and the letter under a block caret.
-    static let caretColor = noonlight(0xd8a657)
-    static let caretTextColor = backgroundColor
+    static var caretColor: NSColor { ThemePalette.color(ThemePalette.current.caret) }
+    static var caretTextColor: NSColor { backgroundColor }
     /// Selected text. SwiftTerm draws it in one colour, black by default.
-    static let selectionBackground = noonlight(0x3a2b16)
-    static let selectionForeground = noonlight(0xebdbb2)
-    /// The theme's terminal.ansi colours, 0–15. Bright black is the theme's dim foreground,
-    /// as its own (#665c54) is too faint for the grey text agents print.
-    static let ansiColors: [UInt32] = [
-        0x1d2021, 0xea6962, 0xa9b665, 0xd8a657, 0x7daea3, 0xd3869b, 0x89b482, 0xd4be98,
-        0x928374, 0xfb4934, 0xb8bb26, 0xfabd2f, 0x83a598, 0xd3869b, 0x8ec07c, 0xfbf1c7,
-    ]
+    static var selectionBackground: NSColor { ThemePalette.color(ThemePalette.current.terminalSelection) }
+    static var selectionForeground: NSColor { ThemePalette.color(ThemePalette.current.text) }
+    /// The small views over a terminal: their text, quieter text and fill.
+    static func textColor(alpha: CGFloat = 1) -> NSColor { ThemePalette.color(ThemePalette.current.text, alpha: alpha) }
+    static var mutedColor: NSColor { ThemePalette.color(ThemePalette.current.muted) }
+    static func raisedColor(alpha: CGFloat) -> NSColor { ThemePalette.color(ThemePalette.current.raised, alpha: alpha) }
+
+    /// Draws the emulator in the theme's colours: as it is made, and when the user picks
+    /// another theme. Its text, size and process are left alone.
+    func applyTheme() {
+        guard !disposed else { return }
+        terminalView.nativeBackgroundColor = Self.backgroundColor
+        terminalView.nativeForegroundColor = ThemePalette.color(ThemePalette.current.terminalText)
+        terminalView.caretColor = Self.caretColor
+        terminalView.caretTextColor = Self.caretTextColor
+        terminalView.selectedTextBackgroundColor = Self.selectionBackground
+        terminalView.selectedTextForegroundColor = Self.selectionForeground
+        // Last: it drops every colour the view has kept, and draws again. True-color
+        // provider output stays provider-owned.
+        terminalView.installColors(ThemePalette.current.ansi.map {
+            SwiftTerm.Color(red8: UInt16($0 >> 16 & 255), green8: UInt16($0 >> 8 & 255), blue8: UInt16($0 & 255))
+        })
+    }
+
+    /// What a host that is about to be replaced (`expectNewHost`) knew: the last request for
+    /// the keyboard it answered.
+    struct HostMemory { let consumedFocus: UInt64? }
+    private var hostMemory: HostMemory?
+    /// The view this terminal is in is made again without the user opening the task: the
+    /// next host must neither take the keyboard nor the size from a phone for it.
+    /// (Asked twice before that host comes, the first answer stands.)
+    func expectNewHost() {
+        if let host { hostMemory = HostMemory(consumedFocus: host.consumedFocus) }
+    }
+    func takeHostMemory() -> HostMemory? { defer { hostMemory = nil }; return hostMemory }
 
     var isAttached: Bool { host != nil }
     var canEvict: Bool { !state.isActive && host == nil && !submittingInput && inputReplies == 0 && outputTask == nil }
@@ -197,16 +220,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         self.onError = onError; self.onIdle = onIdle
         terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
         super.init()
-        terminalView.nativeBackgroundColor = Self.backgroundColor
-        terminalView.nativeForegroundColor = Self.noonlight(0xd4be98)
-        terminalView.caretColor = Self.caretColor
-        terminalView.caretTextColor = Self.caretTextColor
-        terminalView.selectedTextBackgroundColor = Self.selectionBackground
-        terminalView.selectedTextForegroundColor = Self.selectionForeground
-        // True-color provider output stays provider-owned.
-        terminalView.installColors(Self.ansiColors.map {
-            SwiftTerm.Color(red8: UInt16($0 >> 16 & 255), green8: UInt16($0 >> 8 & 255), blue8: UInt16($0 & 255))
-        })
+        applyTheme()
         // About 20 MiB per wide terminal, kept for every running task (10,000 lines was ~41 MiB).
         terminalView.changeScrollback(5_000)
         terminalView.terminalDelegate = self
@@ -248,7 +262,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         pendingSize = nil
         oldHost.remove(self)
         host = nil
-        onSize(.hidden)
+        // Its next view is on the way: hidden only if none comes, or a phone watching would
+        // get the size and lose it again, two resizes for the agent.
+        if hostMemory != nil {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.hostMemory != nil, self.host == nil, !self.disposed else { return }
+                self.hostMemory = nil; self.onSize(.hidden)
+            }
+        } else { onSize(.hidden) }
         if idle { onIdle() }
     }
 

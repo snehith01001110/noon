@@ -2,33 +2,73 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// The noonlight theme (docs/BRAND.md). The comment on each token names its theme key.
+/// The window's look (docs/BRAND.md). The comment on each colour names its theme key.
 ///
 /// One meaning per colour (UI3): amber is what waits on the user (a question, an
 /// approval, attention, a warning, a modified file) and the primary action; red
 /// (`failure`) is what failed; a list's selection is a neutral fill
 /// (`selection`), and only the map outlines its selected frame or tile in amber;
 /// aqua is an agent at work and a link; agents are never amber or red.
+///
+/// The colours are the user's theme's (Settings → Appearance; `ThemePalette` has noonlight's
+/// values and how a Zed theme file is read): each is read where it is drawn, never kept in a
+/// stored property, and a change of theme builds the windows again (`AtlasStore.themes`).
 enum AtlasTheme {
+    /// One theme's colours, made once.
+    private struct Colors {
+        let background, sidebar, panel, raised, text, muted, line, success, danger, selection: Color
+        let amber, ember, controlTint, link: Color
+        let syntax: [NSColor?]
+        init(_ theme: ThemePalette) {
+            background = hex(theme.background); sidebar = hex(theme.sidebar); panel = hex(theme.panel); raised = hex(theme.raised)
+            text = hex(theme.text); muted = contrasting(theme.muted, 1, increased: theme.mutedStrong, 1)
+            line = contrasting(theme.text, 0.16, increased: theme.text, 0.4)
+            selection = contrasting(theme.text, 0.11, increased: theme.text, 0.22)
+            success = hex(theme.success); danger = hex(theme.danger); link = hex(theme.info)
+            amber = hex(theme.warning); ember = hex(theme.warningHover); controlTint = hex(theme.controlTint)
+            let codes = HighlightClass.allCases.map { kind -> UInt32? in
+                switch kind {
+                case .keyword: theme.syntax.keyword
+                case .tag: theme.syntax.tag
+                case .string: theme.syntax.string
+                case .comment: theme.syntax.comment
+                case .number: theme.syntax.number
+                case .constant: theme.syntax.constant
+                case .function: theme.syntax.function
+                case .type: theme.syntax.type
+                case .attribute: theme.syntax.attribute
+                case .property: theme.syntax.property
+                case .punctuation: theme.syntax.punctuation
+                case .embedded: theme.syntax.embedded
+                case .operator, .variable: nil
+                }
+            }
+            syntax = codes.map { $0.map { ThemePalette.color($0) } }
+        }
+    }
+    /// Read and set on the main thread only (nothing here draws elsewhere).
+    nonisolated(unsafe) private static var colors = Colors(.noonlight)
+    @MainActor static func use(_ theme: ThemePalette) { colors = Colors(theme) }
+
     private static func hex(_ value: UInt32) -> Color {
         Color(.sRGB, red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
     }
-    static let background = hex(0x0f0e0c)   // editor.background
-    static let sidebar = hex(0x0b0a08)      // panel.background
-    static let panel = hex(0x181511)        // elevated_surface.background
-    static let raised = hex(0x211d18)       // element.hover
-    static let text = hex(0xebdbb2)         // text
+    static var background: Color { colors.background }   // editor.background
+    static var sidebar: Color { colors.sidebar }         // panel.background
+    static var panel: Color { colors.panel }             // elevated_surface.background
+    static var raised: Color { colors.raised }           // element.hover
+    static var text: Color { colors.text }               // text
     /// Secondary text. PL18: brighter under Increase Contrast.
-    static let muted = contrasting(0xa89984, 1, increased: 0xd0c2a8, 1)      // text.muted
-    /// The theme's border (#332f29) over the editor background, and readable on raised
-    /// surfaces too. PL18: hairlines read as lines under Increase Contrast.
-    static let line = contrasting(0xebdbb2, 0.16, increased: 0xebdbb2, 0.4)
-    static let success = hex(0xa9b665)      // created
-    static let danger = hex(0xea6962)       // error
+    static var muted: Color { colors.muted }             // text.muted
+    /// The theme's border (noonlight's #332f29) over the editor background, and readable on
+    /// raised surfaces too. PL18: hairlines read as lines under Increase Contrast.
+    static var line: Color { colors.line }
+    static var success: Color { colors.success }         // created
+    static var danger: Color { colors.danger }           // error
     /// What failed: an error, a refused operation, a failed merge (UI3: never amber).
-    static let failure = danger
+    static var failure: Color { danger }
     /// A selected row in a list: neutral, so it never reads as waiting (UI3).
-    static let selection = contrasting(0xebdbb2, 0.11, increased: 0xebdbb2, 0.22)
+    static var selection: Color { colors.selection }
 
     // PL18: Increase Contrast and Reduce Transparency.
     /// Draws as under Increase Contrast whatever the system says (the screens' renders).
@@ -39,7 +79,7 @@ enum AtlasTheme {
     /// window a high-contrast appearance, which re-resolves it; the system's own flag is
     /// read too, in case the window's forced dark appearance isn't upgraded.
     private static func contrasting(_ value: UInt32, _ alpha: CGFloat, increased: UInt32, _ increasedAlpha: CGFloat) -> Color {
-        let normal = srgb(value, alpha), strong = srgb(increased, increasedAlpha)
+        let normal = ThemePalette.color(value, alpha: alpha), strong = ThemePalette.color(increased, alpha: increasedAlpha)
         return Color(nsColor: NSColor(name: nil) { appearance in
             forceIncreasedContrast || isHighContrast(appearance) || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? strong : normal
         })
@@ -48,9 +88,6 @@ enum AtlasTheme {
         let match = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
         return match == .accessibilityHighContrastDarkAqua || match == .accessibilityHighContrastAqua
     }
-    private static func srgb(_ value: UInt32, _ alpha: CGFloat) -> NSColor {
-        NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: alpha)
-    }
     /// The opacity of a surface floating over the map or a list (a token's name, a
     /// legend): solid under Reduce Transparency. Views pass SwiftUI's own setting, so
     /// they redraw when it changes; drawing code reads the system's.
@@ -58,20 +95,21 @@ enum AtlasTheme {
         reduce || forceReducedTransparency ? 1 : opacity
     }
     /// Questions, approvals, warnings and modified files.
-    static let amber = hex(0xd8a657)        // warning, text.accent
-    /// What's selected, focused or primary. Amber is the brand's colour, and the theme's.
-    static let accent = amber
+    static var amber: Color { colors.amber }             // warning
+    /// What's selected, focused or primary. Amber is the brand's colour. Never a theme's own
+    /// accent: in many themes that is blue, like an agent at work.
+    static var accent: Color { amber }
     /// The tint for system controls, which draw a white label on it: darker than `accent`
     /// so that label stays readable (3.4:1, against 2.2:1). Also the AccentColor asset.
-    static let controlTint = hex(0xa88754)  // terminal.ansi.dim_yellow
+    static var controlTint: Color { colors.controlTint }
     /// Text and symbols on `accent`.
-    static let onAccent = background        // button.foreground
+    static var onAccent: Color { background }            // button.foreground
     /// Links, and what's quietly informative.
-    static let link = hex(0x7daea3)         // info, link_text
+    static var link: Color { colors.link }               // info, link_text
     /// Amber under the pointer.
-    static let ember = hex(0xe78a4e)        // button.hoverBackground
+    static var ember: Color { colors.ember }             // button.hoverBackground
     /// An agent at work: never amber, which means it's waiting for you.
-    static let working = link
+    static var working: Color { link }
 
     /// PL18: the smallest window (was 1120 × 720). Below 852 points with a task's details
     /// open, the sidebar closes itself (`WorkspacePaneWidths.isNarrow`); 600 keeps two task
@@ -115,6 +153,7 @@ enum AtlasTheme {
     /// amber to selection and waiting, so no agent looks selected or stuck. UI3: slots 4
     /// and 5 were orange (`ember`, amber under the pointer) and cream (`text`).
     /// An agent's color only marks it (token, dot, highlight ring), never fills a card.
+    /// The same in every theme, and on the iPhone.
     static let agentPalette = AgentPalette.colors.map(hex)
     static func agentColor(slot: Int) -> Color { agentPalette[(max(1, slot) - 1) % agentPalette.count] }
     /// Slots 7–12 repeat the colors with a hollow dot, so the first and seventh agents still
@@ -127,23 +166,7 @@ enum AtlasTheme {
     static func syntax(_ kind: HighlightClass) -> NSColor { syntaxColors[syntaxIndex(kind)] ?? NSColor(text) }
     /// The colour a class is drawn with, or nil when it stays plain (variables and
     /// operators: colouring them would only add work). Indexed by the class's wire code.
-    static let syntaxColors: [NSColor?] = HighlightClass.allCases.map { kind in
-        switch kind {
-        case .keyword, .tag: syntaxColor(0xea6962)  // keyword, tag
-        case .string: syntaxColor(0x89b482)         // string
-        case .comment: syntaxColor(0x928374)        // terminal.dim_foreground
-        case .number, .constant: syntaxColor(0xd3869b)  // number, constant
-        case .function: syntaxColor(0xb8bb26)       // function
-        case .type, .attribute: syntaxColor(0xd8a657)   // type, attribute
-        case .property: syntaxColor(0x7daea3)       // property
-        case .punctuation: syntaxColor(0xa89984)    // punctuation
-        case .embedded: syntaxColor(0xe78a4e)       // string.escape
-        case .operator, .variable: nil                                              // plain
-        }
-    }
-    private static func syntaxColor(_ value: UInt32) -> NSColor {
-        NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
-    }
+    static var syntaxColors: [NSColor?] { colors.syntax }
     static func syntaxIndex(_ kind: HighlightClass) -> Int {
         switch kind {
         case .keyword: 0
@@ -161,6 +184,26 @@ enum AtlasTheme {
         case .variable: 12
         case .embedded: 13
         }
+    }
+}
+
+/// A window's contents, made again when the theme changes. In two steps: the old ones leave
+/// first, then the new ones come. With `.id(theme)` SwiftUI does it the other way round, and
+/// a view that leaves (a task's row, a diff) would take off the store's "on screen" lists
+/// what its replacement had just put there. Set on the next turn of the main queue: within
+/// one update SwiftUI would see no change and keep the old contents.
+struct ThemedContents<Content: View>: View {
+    let theme: ThemePalette
+    @ViewBuilder let content: () -> Content
+    @State private var shown: ThemePalette
+    init(theme: ThemePalette, @ViewBuilder content: @escaping () -> Content) {
+        self.theme = theme; self.content = content; _shown = State(initialValue: theme)
+    }
+    var body: some View {
+        ZStack {
+            if shown == theme { content() } else { AtlasTheme.background }
+        }
+        .onChange(of: theme) { _, theme in DispatchQueue.main.async { shown = theme } }
     }
 }
 

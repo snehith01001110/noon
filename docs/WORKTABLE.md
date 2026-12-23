@@ -38,6 +38,17 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **SwiftTerm 1.21.0 (DP1;** `9388e3e5`…`1eb79984`), which 0.7.0 waited for: the terminal
+  on both apps, with Noon's patch on top. Two things 1.21.0 changed were put back: the
+  keys a shell expects (Option-arrows, Page Up/Down, the number pad) and the speed of
+  printing (1.6 ms for 64 KiB; it had become 2.3, over the gate's 2). New tests press the
+  keys and feed random output. Reviewed: one major (keys with Shift), repaired and
+  confirmed. Not yet seen.
+- **Your own theme (TH1;** `883009d1`…): Settings → Appearance → Add Theme… takes a Zed
+  theme file; the whole window and open terminals change at once, agents keep running
+  (BRAND.md, "A user's theme"). The review found four majors (the phone's terminal size,
+  the keyboard, the composer's project, a sheet opened meanwhile), all repaired. Not yet
+  seen.
 - **Codex 0.180.0 can start chats again** (`fb575d98`, `02435608`, `b7378fc8`).
   Noon probes foreground flag acceptance directly and accepts the longer feature list.
   Rust Codex tests (27), disposable Codex activity suite (19 passed, historical
@@ -103,12 +114,12 @@ below pass. No readiness percentage or date.
   `/usr/local/bin/noon-push.before-pn2`), and the phone app is on the user's
   iPhone. An installed 0.6.0 sends nothing. PN1 (notifications themselves,
   `708b7897`) is under it.
-- **A finished task leaves nothing behind (WL1–WL6;** `46fb7c6f`…`9bc97c0a`):
-  no worktree limit; merged work goes once its agent has ended; Remove deletes a
-  task whole (PROTOCOL.md, "Removing a task").
 - **Both apps release from one GitHub page** (`a83da333`…, `0c633d3c`…):
   `scripts/release/pipeline.py` and `iphone.py` (RELEASE_PACKAGING.md). No real
-  release has gone through either yet.
+  release has gone through either yet. **Faster since December 23** (`ba37e3b2`…), at the
+  user's request: `pipeline.py prepare` tests `main` ahead of time and a release of the
+  same files reuses what passed; the Mac is checked first (`ready.py`); the soak waits for
+  a quiet Mac. The page's job order was tried on GitHub in six cases.
 - **Noon for iPhone (PH15–PH24;** `8f0d1313`…`0699900c`): one terminal size for
   both screens (PH15), and the
   reliability sprint (PH16–PH24): versions needn't
@@ -152,21 +163,28 @@ first launch is the user's. Earlier releases, each with its evidence in
 Opus 5.5 at high effort is the standing executor and reviewer selection
 (November 6); a tagged item follows AGENTS.md's model check.
 
+- **After 0.7.0: the dependency sprint** ([DEPENDENCY_SPRINT.md](DEPENDENCY_SPRINT.md),
+  DP2–DP10, approved by the user December 23): fewer outside packages, a check that
+  notices when one goes bad, the rest easy to replace. First the test file DP1 left in
+  the main checkout's `build/DP1/`, then DP2. Yours when they come: pushing ISO (DP5),
+  installing the push server (DP8), judging the layout pictures (DP9).
 - **After 0.7.0: the rest of the cleanup sprint** ([NOTHING_LEFT_SPRINT.md](NOTHING_LEFT_SPRINT.md),
   NL10–NL13; [Opus 5.6, Opus 5.5 or Fable 5.2, high+]): the agents' own history goes with
   the task, a temporary folder per task, uninstalling and hosts, the old deleter out.
   `scripts/leftover_audit.py` (read-only) lists what tasks left behind.
 
-0. **The next releases, now.** The user gave the go for the Mac app 0.7.0 (build 12) and
-   for publishing the privacy text first (their answers, December 22, evening), without
-   asking again. Then the iPhone app 0.1.0 (build 2) on TestFlight, internal testers only,
-   which needs its own yes.
-   1. Publish the privacy text (written December 23, checked against the code) and see it
-      live. **Device ID** is declared in `PrivacyInfo.xcprivacy` and TESTFLIGHT.md; App
-      Store Connect needs the same answer before the iPhone upload.
-   2. The version, build and notes are on `main` (RELEASE_USER_GUIDE.md, "0.7.0").
-   3. `pipeline.py start --rc 27 --version 0.7.0 --build 12`, the user's Approve;
-      then `iphone.py start` with their yes, and their Approve.
+0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
+   internal testers only: the user said yes to both (December 23), each with their own
+   Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
+   1. Build 13 and its notes are on `main`; RC28 starts from there (December 23):
+      `pipeline.py status --rc 28`, and `resume` after a failure.
+   2. Once it's published, `iphone.py start` before anything else lands: it then takes the
+      Mac app's three long tests. The user declared Device ID in App Store Connect.
+   3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
+      because Apple's container service was off (now checked and started), then passed,
+      as did the regression and GitHub's tests. Its soak failed (overlay p95 16 s against
+      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23. If
+      RC28's fails on a quiet Mac, it's the runtime: look there first.
 
    The iPhone rehearsal passed; the Mac's (RC900) failed in two phone tests,
    which pass in GitHub's run 51140345231 on `f84ec6be`. The candidate's Linux
@@ -309,9 +327,11 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready (Next, 0).
-  The iPhone app's upload after it needs its own yes, and Device ID declared in App Store
-  Connect (App Functionality, not linked, not tracking).
+- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready, then the
+  iPhone app's upload (Next, 0).
+- **May agents run `pipeline.py prepare` without asking?** It only tests, about 75 minutes on
+  this Mac, and makes the next release quick; AGENTS.md asks for your word before anything
+  that starts `pipeline.py`.
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.
@@ -328,13 +348,16 @@ sprint files and commits keep them.
   two commits not on `main`): free or drop it if it's done with.
 - **P1.14c, removing the rest of the legacy graph** (the legacy area inspector;
   its types are shared with the canvas's connection filter).
-- **Rust pinning (P0.10):** pin Rust with `rust-toolchain.toml`? rustup would
-  download 1.94.1 before the next build, Play's included.
 
 ### Choices made for you on unreleased work
 
 Say if any should change.
 
+- **Terminal keys (DP1):** Option-Left/Right, Page Up/Down and the number pad do what they
+  did; Shift or Control with the arrows and function keys now reaches the program, and
+  text a program marks as blinking blinks.
+- **Themes:** Zed files only, dark only, kept on this Mac; `warning` is the accent, not the
+  theme's own; agents' colours and the iPhone app don't change.
 - **Files named in a terminal:** ⌘-click, as web links work; files outside your projects
   can't be edited in Noon.
 - **Managed agents:** landings are looked for at every tool call, forecasts once a
@@ -400,6 +423,9 @@ On `main` since 0.6.0:
 - **Cleanup (NL2–NL8), press Play:** "What an earlier version left half deleted", the rows
   under "Workspace Cleanup" ("The foot", "The list", "Show, Keep, Delete…", "Delete All",
   "A removed task's work", "Removing a project", "Stray files").
+- **The terminal (DP1),** press Play and build the iPhone app again: "The terminal on
+  SwiftTerm 1.21.0".
+- **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
@@ -629,6 +655,8 @@ Published, never checked by hand:
   a quit; a host's end 15 minutes after Noon leaves; a shell's exit shows within
   1.5 s; a hidden terminal keeps 1 MiB of output; a timed-out close can bring its
   tab back once.
+- **Themes:** a change closes popovers and takes the keyboard from the terminal (click it
+  again); macOS's own text fields and system sheets keep their greys.
 - **Files named in a terminal:** ⌘-click only; a name with no folder (`app.ts`) isn't a
   link; a path whose first word ends like an extension stops at the space after it
   (`docs/v1.2 notes/a.md`); an agent that changed folder and prints paths relative to it isn't

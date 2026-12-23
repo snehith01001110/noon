@@ -1,0 +1,36 @@
+// A made-up theme as far from Noonlight as a dark one gets, so a colour that doesn't
+// follow the theme stands out: scripts/render_screens.sh --theme scripts/fixtures/themes/blueprint.json
+{
+  "name": "Blueprint",
+  "author": "Noon",
+  "themes": [
+    {
+      "name": "Blueprint",
+      "appearance": "dark",
+      "style": {
+        "text": "#d6e4ff",
+        "text.muted": "#8fa8d8",
+        "editor.background": "#0a1a3a",
+        "panel.background": "#06122b",
+        "elevated_surface.background": "#12264f",
+        "element.hover": "#1b3366",
+        "element.selected": "#2a4a8c",
+        "created": "#4dffa6",
+        "error": "#ff5cf0",
+        "warning": "#ffe94d",
+        "info": "#66d9ff",
+        "terminal.foreground": "#c2d6ff",
+        "terminal.ansi.red": "#ff5cf0",
+        "terminal.ansi.green": "#4dffa6",
+        "players": [{ "cursor": "#ffffff" }],
+        "syntax": {
+          "keyword": { "color": "#ff9df5" },
+          "string": { "color": "#7dffc0" },
+          "comment": { "color": "#7f97c7" },
+          "function": { "color": "#a8c7ff" },
+          "type": { "color": "#ffe94d" },
+        },
+      },
+    },
+  ],
+}

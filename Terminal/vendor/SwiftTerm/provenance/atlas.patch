@@ -1,6 +1,8 @@
+diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
+index 75593c9..f6833f4 100644
 --- a/Sources/SwiftTerm/Apple/AppleTerminalView.swift
 +++ b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
-@@ -639,7 +639,7 @@
+@@ -827,7 +827,7 @@ extension TerminalView {
              .foregroundColor: fg,
              .backgroundColor: bg
          ]
@@ -9,7 +11,7 @@
              let underlineColor = attribute.underlineColor.map {
                  mapColor(color: $0, isFg: true, isBold: flags.contains(.bold), useBrightColors: useBrightColors)
              } ?? fg
-@@ -648,7 +648,7 @@
+@@ -836,7 +836,7 @@ extension TerminalView {
              nsattr [.underlineStyle] = nsUnderlineStyle(underlineVariant).rawValue
              nsattr [SwiftTermUnderlineStyleKey] = Int(underlineVariant.rawValue)
          }
@@ -18,7 +20,7 @@
              nsattr [.strikethroughColor] = fg
              nsattr [.strikethroughStyle] = NSUnderlineStyle.single.rawValue
          }
-@@ -710,7 +710,7 @@
+@@ -898,7 +898,7 @@ extension TerminalView {
              .foregroundColor: fgColor,
              .backgroundColor: bgColor
          ]
@@ -27,7 +29,7 @@
              let underlineColor = attribute.underlineColor.map {
                  mapColor(color: $0, isFg: true, isBold: isBold, useBrightColors: useBrightColors)
              } ?? fgColor
-@@ -719,15 +719,17 @@
+@@ -907,15 +907,17 @@ extension TerminalView {
              nsattr [.underlineStyle] = nsUnderlineStyle(underlineVariant).rawValue
              nsattr [SwiftTermUnderlineStyleKey] = Int(underlineVariant.rawValue)
          }
@@ -49,7 +51,7 @@
  
              // Add to cache; truecolor attributes are unbounded, so cap it
              if urlAttributes.count >= 4096 {
-@@ -966,7 +968,10 @@
+@@ -1166,7 +1168,10 @@ extension TerminalView {
              }
              let currentAttributes = pendingAttrs!
  
@@ -61,7 +63,7 @@
              let renderCodePoint = character.unicodeScalars.count == 1
                  ? character.unicodeScalars.first!.value : UInt32(ch.code)
  
-@@ -1202,6 +1207,8 @@
+@@ -1403,6 +1408,8 @@ extension TerminalView {
          }
      }
  
@@ -70,7 +72,7 @@
      func linkForClick(at position: Position, hasCommandModifier: Bool) -> (link: String, params: [String:String])?
      {
          let mode: Terminal.LinkLookupMode = implicitLinkCouldBeVisible(hasCommandModifier: hasCommandModifier)
-@@ -1218,7 +1225,8 @@
+@@ -1419,7 +1426,8 @@ extension TerminalView {
             let (url, params) = urlAndParamsFrom(payload: payload) {
              return (url, params)
          }
@@ -80,7 +82,7 @@
      }
      
      /// Returns the selection range for the specified row, if any.
-@@ -2018,7 +2026,9 @@
+@@ -2219,7 +2227,9 @@ extension TerminalView {
  #if os(macOS)
          // Fills gaps at the end with the default terminal background
          let box = CGRect (x: 0, y: 0, width: bounds.width, height: bounds.height.truncatingRemainder(dividingBy: cellHeight))
@@ -88,10 +90,10 @@
 +        // Atlas: while smooth-scrolled the rows are shifted up and the extra row fills
 +        // that gap; the fill would cover it.
 +        if dirtyRect.intersects(box) && effectiveSmoothScrollOffset == 0 {
-             nativeBackgroundColor.setFill()
+             effectiveNativeBackgroundColor.setFill()
              context.fill ([box])
          }
-@@ -2270,7 +2280,7 @@
+@@ -2471,7 +2481,7 @@ extension TerminalView {
          let lineOrigin = CGPoint(x: 0, y: offset)
          #else
          let offset = (cellDimension.height * (CGFloat(buffer.y-(buffer.yDisp-buffer.yBase)+1)))
@@ -100,7 +102,7 @@
          #endif
          let charUnderCursor = buffer.lines [vy][buffer.x]
          // Span the caret across the full character so a block cursor covers a
-@@ -2470,6 +2480,16 @@
+@@ -2672,6 +2682,16 @@ extension TerminalView {
          resetManualScrollOffsetWithinRow()
  #endif
          updateUserScrollingState(for: targetRow, in: displayBuffer)
@@ -117,9 +119,11 @@
  
          if targetRow != displayBuffer.yDisp {
              terminal.setViewYDisp (targetRow)
+diff --git a/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift b/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
+index 72a8fbf..1cb6a8e 100644
 --- a/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
 +++ b/Sources/SwiftTerm/Apple/Metal/MetalTerminalRenderer.swift
-@@ -2366,6 +2366,10 @@
+@@ -2375,6 +2375,10 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          }
  
          let charData = buffer.lines[cursorRow][buffer.x]
@@ -127,31 +131,158 @@
 +        if charData.attribute.style.contains(.invisible) {
 +            return (colorVertices, [], [])
 +        }
-         let caretTextColor = terminalView.caretTextColor ?? terminalView.nativeForegroundColor
-         if PowerlineRenderer.shouldRender(codePoint: UInt32(charData.code),
-                                           customGlyphsEnabled: terminalView.customBlockGlyphs) {
+         let caretTextColor = terminalView.effectiveCaretTextColor
+         if !terminalView.textBlinkVisible && charData.attribute.style.contains(.blink) {
+             return (colorVertices, [], [])
+diff --git a/Sources/SwiftTerm/KittyKeyboardEncoder.swift b/Sources/SwiftTerm/KittyKeyboardEncoder.swift
+index 101b12f..e4e1c22 100644
+--- a/Sources/SwiftTerm/KittyKeyboardEncoder.swift
++++ b/Sources/SwiftTerm/KittyKeyboardEncoder.swift
+@@ -620,6 +620,13 @@ struct KittyKeyboardEncoder {
+         guard modifiers.subtracting(legacyModifiers).isEmpty else { return nil }
+         let modifier = modifiers.rawValue + 1
+ 
++        // Atlas: Option-Left and -Right move by a word in a shell, with Shift or without. zsh
++        // and bash bind only ESC b and ESC f, which upstream sent until 1.21, and type the
++        // end of what they don't know. Shift-Forward Delete deletes there for the same reason.
++        if modifiers.subtracting(.shift) == .alt, key == .left || key == .right {
++            return key == .left ? EscapeSequences.emacsBack : EscapeSequences.emacsForward
++        }
++        if modifiers == .shift, key == .delete { return EscapeSequences.cmdDelKey }
+         if let keypad = legacyKeypadSequence(for: key, text: event.text,
+                                              modifiers: modifiers) {
+             return keypad
+@@ -792,7 +799,10 @@ struct KittyKeyboardEncoder {
+         default: return nil
+         }
+ 
+-        if applicationKeypad && modifiers.isEmpty, let applicationFinal {
++        // Atlas: a Mac's number pad types numbers, as xterm's does with Num Lock on (its
++        // default), also when a shell has asked for the application keypad (oh-my-zsh does).
++        let numLock = !(text ?? "").isEmpty || key == .keypadEnter
++        if applicationKeypad && !numLock && modifiers.isEmpty, let applicationFinal {
+             return [ControlCodes.ESC, UInt8(ascii: "O"), applicationFinal]
+         }
+         if key == .keypadEnter {
+diff --git a/Sources/SwiftTerm/LocalProcess.swift b/Sources/SwiftTerm/LocalProcess.swift
+index b65b1b1..6c8ebb9 100644
+--- a/Sources/SwiftTerm/LocalProcess.swift
++++ b/Sources/SwiftTerm/LocalProcess.swift
+@@ -87,6 +87,18 @@ public class LocalProcess {
+     var io: DispatchIO?
+ 
+     private let usesMainQueue: Bool
++    // SSH needs its final warning before the exit callback. Existing terminals
++    // retain the earlier exit notification unless they explicitly opt in.
++    private let deliverExitAfterOutput: Bool
++    private var ptyEnded = false
++    private var pendingExit: Int32?
++    private func deliverPendingExit() {
++        guard ptyEnded, let status = pendingExit else { return }
++        pendingExit = nil
++        if usesMainQueue { drainReceivedData() }
++        delegate?.processTerminated(self, exitCode: status)
++        childStopped()
++    }
+     private let pendingChunkFlushThreshold = 32
+     private let pendingTimeSliceNs: UInt64 = 4_000_000
+     private var pendingChunks: [[UInt8]] = []
+@@ -121,8 +133,9 @@ public class LocalProcess {
+      * child process when calling the `send(dataReceived:)` delegate method.  If the value provided is `nil`,
+      * then this will default to `DispatchQueue.main`
+      */
+-    public init (delegate: LocalProcessDelegate, dispatchQueue: DispatchQueue? = nil)
++    public init (delegate: LocalProcessDelegate, dispatchQueue: DispatchQueue? = nil, deliverExitAfterOutput: Bool = false)
+     {
++        self.deliverExitAfterOutput = deliverExitAfterOutput
+         self.delegate = delegate
+         self.dispatchQueue = dispatchQueue ?? DispatchQueue.main
+         self.readQueue = DispatchQueue(label: "sender")
+@@ -280,6 +293,12 @@ public class LocalProcess {
+     var totalRead = 0
+     func childProcessRead (done: Bool, data: DispatchData?, errno: Int32) {
+         guard let data else {
++            if deliverExitAfterOutput && done {
++                dispatchQueue.async { [weak self] in
++                    guard let self else { return }
++                    self.ptyEnded = true; self.deliverPendingExit()
++                }
++            }
+             // Re-schedule the read on transient errors to keep the chain alive
+             if !done, running {
+                 io?.read(offset: 0, length: readSize, queue: readQueue) { [weak self] done, data, errno in
+@@ -294,6 +313,14 @@ public class LocalProcess {
+         }
+         
+         if data.count == 0 {
++            if deliverExitAfterOutput {
++                dispatchQueue.async { [weak self] in
++                    guard let self else { return }
++                    self.ptyEnded = true
++                    self.deliverPendingExit()
++                }
++                return
++            }
+             childfd = -1
+             if running {
+                 // Keep process monitor alive so the exit event can still deliver
+@@ -366,8 +393,13 @@ public class LocalProcess {
+     {
+         var n: Int32 = 0
+         waitpid (shellPid, &n, WNOHANG)
+-        delegate?.processTerminated(self, exitCode: n)
+-        childStopped()
++        if deliverExitAfterOutput {
++            pendingExit = n
++            deliverPendingExit()
++        } else {
++            delegate?.processTerminated(self, exitCode: n)
++            childStopped()
++        }
+     }
+ 
+     /// Indicates if the child process is currently running
+@@ -386,6 +418,7 @@ public class LocalProcess {
+             return
+         }
+         
++        ptyEnded = false; pendingExit = nil
+         #if false //canImport(Subprocess)
+         startProcessWithSubprocess(executable: executable, args: args, environment: environment, execName: execName, currentDirectory: currentDirectory)
+         #else
+diff --git a/Sources/SwiftTerm/Mac/MacCaretView.swift b/Sources/SwiftTerm/Mac/MacCaretView.swift
+index d262817..2bcf10f 100644
 --- a/Sources/SwiftTerm/Mac/MacCaretView.swift
 +++ b/Sources/SwiftTerm/Mac/MacCaretView.swift
-@@ -50,8 +50,9 @@
+@@ -54,15 +54,16 @@ class CaretView: NSView, CALayerDelegate {
      
      func setText (ch: CharData) {
          glyphColumnWidth = max(1, Int(ch.width))
--        powerlineCodePoint = PowerlineRenderer.glyph(for: UInt32(ch.code)) == nil ? nil : UInt32(ch.code)
--        let character = terminal?.terminal.getCharacter(for: ch) ?? " "
-+        let concealed = ch.attribute.style.contains(.invisible)
-+        powerlineCodePoint = concealed || PowerlineRenderer.glyph(for: UInt32(ch.code)) == nil ? nil : UInt32(ch.code)
-+        let character: Character = concealed ? " " : (terminal?.terminal.getCharacter(for: ch) ?? " ")
+-        let hideBlinkingText = terminal?.textBlinkVisible == false
+-            && ch.attribute.style.contains(.blink)
+-        if hideBlinkingText {
++        // Atlas: a concealed (SGR 8) glyph is as hidden as a blinking one that is off.
++        let hideText = ch.attribute.style.contains(.invisible)
++            || (terminal?.textBlinkVisible == false && ch.attribute.style.contains(.blink))
++        if hideText {
+             powerlineCodePoint = nil
+         } else {
+             powerlineCodePoint = PowerlineRenderer.glyph(for: UInt32(ch.code)) == nil
+                 ? nil : UInt32(ch.code)
+         }
+-        let character = hideBlinkingText ? " " : (terminal?.terminal.getCharacter(for: ch) ?? " ")
++        let character: Character = hideText ? " " : (terminal?.terminal.getCharacter(for: ch) ?? " ")
          let res = NSAttributedString (
              string: UnicodeUtil.textPresentationAdjusted (character),
-             attributes: terminal?.getAttributedValue(ch.attribute, usingFg: caretColor, andBg: caretTextColor ?? terminal?.nativeForegroundColor ?? NSColor.black))
+             attributes: terminal?.getAttributedValue(ch.attribute,
+diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+index a46d02a..ade0dac 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-@@ -1023,9 +1023,74 @@
-         }
- #endif
+@@ -1043,8 +1043,73 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          guard let currentContext = getCurrentGraphicsContext() else {
-+            return
-+        }
+             return
+         }
 +        let offset = effectiveSmoothScrollOffset
 +        if offset > 0 {
 +            // Atlas: draw the rows shifted up by the sub-row offset, including the
@@ -161,10 +292,10 @@
 +            drawTerminalContents (dirtyRect: CGRect (x: 0, y: -offset, width: bounds.width, height: bounds.height),
 +                                  context: currentContext, bufferOffset: terminal.displayBuffer.yDisp)
 +            currentContext.restoreGState()
-             return
-         }
++            return
++        }
          drawTerminalContents (dirtyRect: dirtyRect, context: currentContext, bufferOffset: terminal.displayBuffer.yDisp)
-+    }
+     }
 +
 +    /// Atlas: how far, in points, precise (trackpad) scrolling has moved the content
 +    /// up past `yDisp`, so the scrollback moves with the fingers instead of in
@@ -218,10 +349,29 @@
 +            updateCursorPosition()
 +            super.setNeedsDisplay(bounds)
 +        }
-     }
++    }
      
      public override func cursorUpdate(with event: NSEvent)
-@@ -2187,7 +2252,7 @@
+     {
+@@ -1373,10 +1438,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+            (!eventFlags.contains(.option) || optionAsMetaKey),
+            let functionKey = kittyFunctionalKey(from: event) {
+             let modifiers = kittyModifiers(from: event, includeOption: optionAsMetaKey)
+-            let isUnmodifiedPageKey = (functionKey == .pageUp || functionKey == .pageDown)
+-                && modifiers.intersection([.shift, .alt, .ctrl]).isEmpty
+-                && !terminal.applicationCursor
+-            if isUnmodifiedPageKey {
++            // Atlas: Page Up scrolls the terminal at any shell, also with Shift and with
++            // application cursor keys on (upstream sent the key then). A full-screen program
++            // still gets it, with its Shift.
++            let scrollsOrPages = (functionKey == .pageUp || functionKey == .pageDown)
++                && modifiers.intersection([.alt, .ctrl]).isEmpty
++                && !(modifiers.contains(.shift) && terminal.isDisplayBufferAlternate)
++            if scrollsOrPages {
+                 if functionKey == .pageUp {
+                     pageUp()
+                 } else {
+@@ -2289,7 +2357,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
      open func characterIndex(for point: NSPoint) -> Int {
          let local = convert(point, from: nil)
          let col = Int(local.x / cellDimension.width)
@@ -230,7 +380,7 @@
          return row * terminal.cols + col
      }
      
-@@ -2465,7 +2530,7 @@
+@@ -2567,7 +2635,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          }
          let displayBuffer = terminal.displayBuffer
          let col = Int (point.x / cellDimension.width)
@@ -239,7 +389,7 @@
          var colValue = min (max (0, col), terminal.cols-1)
          let bufferRow = row + displayBuffer.yDisp
          let maxRow = max (0, displayBuffer.lines.count - 1)
-@@ -2575,7 +2640,12 @@
+@@ -2677,7 +2745,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
              didDrag: false,
              clickCount: event.clickCount,
              pressWasSemanticEligible: false)
@@ -253,7 +403,7 @@
              sharedMouseEvent(with: event)
              return
          }
-@@ -2613,10 +2683,14 @@
+@@ -2715,10 +2788,14 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
      }
      
      var didSelectionDrag: Bool = false
@@ -268,11 +418,12 @@
              pointerPressSnapshot.pressWasSemanticEligible = false
          }
          stopSelectionAutoScrollTimer()
-@@ -2624,11 +2698,12 @@
+@@ -2726,12 +2803,12 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          lastSelectionDragPoint = nil
          let hit = calculateMouseHit(with: event).grid
          updateHoverLink(at: hit, commandOverride: commandActive || event.modifierFlags.contains(.command))
--        if let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
+-        if !didSelectionDrag,
+-           let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)) {
 +        if let pressedLink, !didSelectionDrag,
 +           let result = linkForClick(at: hit, hasCommandModifier: event.modifierFlags.contains(.command)), result.link == pressedLink {
              terminalDelegate?.requestOpenLink(source: self, link: result.link, params: result.params)
@@ -283,7 +434,7 @@
              sharedMouseEvent(with: event)
              return
          }
-@@ -2680,10 +2755,13 @@
+@@ -2783,10 +2860,13 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
      }
      
      open override func mouseDragged(with event: NSEvent) {
@@ -298,7 +449,7 @@
              if terminal.mouseMode.sendButtonTracking() {
                  let flags = encodeMouseEvent(with: event)
                  let screenRow = max (0, min (displayBuffer.rows - 1, hit.row - displayBuffer.yDisp))
-@@ -2899,6 +2977,16 @@
+@@ -3002,6 +3082,16 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          // jumped a full page on fast flicks — the cause of the visible line
          // "skipping" during fast scrolls. `scrollSensitivity` scales the delta.
          let scaledDelta = event.scrollingDeltaY * scrollSensitivity
@@ -315,7 +466,7 @@
          let lines: Int
          if event.hasPreciseScrollingDeltas {
              scrollAccumulator += scaledDelta
-@@ -2917,7 +3005,7 @@
+@@ -3020,7 +3110,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          let scrollingUp = lines > 0
          let magnitude = abs(lines)
  
@@ -324,126 +475,76 @@
              let hit = calculateMouseHit(with: event)
              let displayBuffer = terminal.displayBuffer
              let screenRow = max (0, min (displayBuffer.rows - 1, hit.grid.row - displayBuffer.yDisp))
---- a/Sources/SwiftTerm/LocalProcess.swift
-+++ b/Sources/SwiftTerm/LocalProcess.swift
-@@ -87,6 +87,18 @@
-     var io: DispatchIO?
- 
-     private let usesMainQueue: Bool
-+    // SSH needs its final warning before the exit callback. Existing terminals
-+    // retain the earlier exit notification unless they explicitly opt in.
-+    private let deliverExitAfterOutput: Bool
-+    private var ptyEnded = false
-+    private var pendingExit: Int32?
-+    private func deliverPendingExit() {
-+        guard ptyEnded, let status = pendingExit else { return }
-+        pendingExit = nil
-+        if usesMainQueue { drainReceivedData() }
-+        delegate?.processTerminated(self, exitCode: status)
-+        childStopped()
-+    }
-     private let pendingChunkFlushThreshold = 32
-     private let pendingTimeSliceNs: UInt64 = 4_000_000
-     private var pendingChunks: [[UInt8]] = []
-@@ -121,8 +133,9 @@
-      * child process when calling the `send(dataReceived:)` delegate method.  If the value provided is `nil`,
-      * then this will default to `DispatchQueue.main`
-      */
--    public init (delegate: LocalProcessDelegate, dispatchQueue: DispatchQueue? = nil)
-+    public init (delegate: LocalProcessDelegate, dispatchQueue: DispatchQueue? = nil, deliverExitAfterOutput: Bool = false)
-     {
-+        self.deliverExitAfterOutput = deliverExitAfterOutput
-         self.delegate = delegate
-         self.dispatchQueue = dispatchQueue ?? DispatchQueue.main
-         self.readQueue = DispatchQueue(label: "sender")
-@@ -280,6 +293,12 @@
-     var totalRead = 0
-     func childProcessRead (done: Bool, data: DispatchData?, errno: Int32) {
-         guard let data else {
-+            if deliverExitAfterOutput && done {
-+                dispatchQueue.async { [weak self] in
-+                    guard let self else { return }
-+                    self.ptyEnded = true; self.deliverPendingExit()
-+                }
-+            }
-             // Re-schedule the read on transient errors to keep the chain alive
-             if !done, running {
-                 io?.read(offset: 0, length: readSize, queue: readQueue) { [weak self] done, data, errno in
-@@ -294,6 +313,14 @@
-         }
-         
-         if data.count == 0 {
-+            if deliverExitAfterOutput {
-+                dispatchQueue.async { [weak self] in
-+                    guard let self else { return }
-+                    self.ptyEnded = true
-+                    self.deliverPendingExit()
-+                }
-+                return
-+            }
-             childfd = -1
-             if running {
-                 // Keep process monitor alive so the exit event can still deliver
-@@ -366,8 +393,13 @@
-     {
-         var n: Int32 = 0
-         waitpid (shellPid, &n, WNOHANG)
--        delegate?.processTerminated(self, exitCode: n)
--        childStopped()
-+        if deliverExitAfterOutput {
-+            pendingExit = n
-+            deliverPendingExit()
-+        } else {
-+            delegate?.processTerminated(self, exitCode: n)
-+            childStopped()
-+        }
-     }
- 
-     /// Indicates if the child process is currently running
-@@ -386,6 +418,7 @@
-             return
-         }
-         
-+        ptyEnded = false; pendingExit = nil
-         #if false //canImport(Subprocess)
-         startProcessWithSubprocess(executable: executable, args: args, environment: environment, execName: execName, currentDirectory: currentDirectory)
-         #else
---- a/Sources/SwiftTerm/iOS/iOSAccessoryView.swift
-+++ b/Sources/SwiftTerm/iOS/iOSAccessoryView.swift
-@@ -30,6 +30,14 @@
-         }
-     }
-     
-+    /// Atlas: what the keyboard key does instead of showing the function-key pad.
-+    public var onKeyboardKey: (() -> Void)? {
-+        didSet { labelKeyboardKey() }
-+    }
-+    private func labelKeyboardKey() {
-+        keyboardButton?.accessibilityLabel = onKeyboardKey == nil ? nil : "Hide Keyboard"
-+    }
-+
-     var touchButton: UIButton!
-     var keyboardButton: UIButton!
-     
-@@ -148,6 +156,7 @@
- 
- 
-     @objc func toggleInputKeyboard (_ sender: UIButton) {
-+        if let onKeyboardKey { onKeyboardKey(); return }
-         guard let tv = terminalView else { return }
- 
-         if tv.inputView == nil {
-@@ -217,6 +226,7 @@
-         touchButton.isSelected = !(terminalView?.allowMouseReporting ?? false)
-         rightViews.append (touchButton)
-         keyboardButton = makeButton ("", #selector(toggleInputKeyboard), icon: "keyboard.chevron.compact.down", isNormal: false)
-+        labelKeyboardKey()
-         rightViews.append (keyboardButton)
- 
-         // calculate aditional space we can give to keys we want to be bigger (all top level except function keys)
+diff --git a/Sources/SwiftTerm/SwiftTermBuildInfo.swift b/Sources/SwiftTerm/SwiftTermBuildInfo.swift
+new file mode 100644
+index 0000000..25ba852
+--- /dev/null
++++ b/Sources/SwiftTerm/SwiftTermBuildInfo.swift
+@@ -0,0 +1,9 @@
++/// Atlas: what upstream's build plugin generates for a build of the release tag. Atlas's
++/// manifest leaves the plugin out, since it would describe Atlas's own repository.
++public enum SwiftTermBuildInfo {
++    public static let branch: String? = nil
++    public static let tag: String? = "v1.21.0"
++    public static let commit: String? = "222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5"
++    public static let hasUncommittedChanges: Bool? = false
++    public static let version = "v1.21.0"
++}
+diff --git a/Sources/SwiftTerm/Terminal.swift b/Sources/SwiftTerm/Terminal.swift
+index a730b95..04c9596 100644
 --- a/Sources/SwiftTerm/Terminal.swift
 +++ b/Sources/SwiftTerm/Terminal.swift
-@@ -7073,6 +7073,8 @@
+@@ -1362,6 +1362,13 @@ open class Terminal {
+     func handlePrint (_ data: ArraySlice<UInt8>)
+     {
+         let buffer = self.buffer
++        // Atlas: a link opens and closes between runs of text, never inside one. Without one,
++        // each character goes straight to the buffer, as before 1.21: going through the
++        // terminal again for each took a quarter of a busy page's time.
++        let linkIsOpen = activeHyperlink != nil
++        func insert(_ charData: CharData) {
++            if linkIsOpen { insertCharacter(charData) } else { buffer.insertCharacter(charData, resolvePayload: { nil }) }
++        }
+ 
+         // Fast path: all-ASCII, no charset remapping, no pending partial UTF-8
+         if charset == nil && readingBuffer.putbackBuffer.isEmpty {
+@@ -1411,7 +1418,7 @@ open class Terminal {
+                         // Every single mapping in the charset only takes one slot
+                         chWidth = 1
+                         let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
+-                        insertCharacter(charData)
++                        insert(charData)
+                         continue
+                     }
+                 }
+@@ -1420,7 +1427,7 @@ open class Terminal {
+                 chWidth = UnicodeUtil.columnWidth(rune: rune)
+                 if chWidth > 0 {
+                     let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
+-                    insertCharacter(charData)
++                    insert(charData)
+                 }
+                 continue
+             } else if readingBuffer.bytesLeft() >= (n-1) {
+@@ -1449,7 +1456,7 @@ open class Terminal {
+                     chWidth = UnicodeUtil.columnWidth(rune: rune)
+                     if chWidth > 0 {
+                         let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
+-                        insertCharacter(charData)
++                        insert(charData)
+                     }
+                     continue
+                 }
+@@ -1605,7 +1612,7 @@ open class Terminal {
+             //    emitChar (ch)
+             //}
+             let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
+-            insertCharacter(charData)
++            insert(charData)
+         }
+         updateRange(borrowing: buffer, buffer.y)
+         readingBuffer.done ()
+@@ -7209,6 +7216,8 @@ open class Terminal {
          let range: Range<Int>
          let isExplicit: Bool
          let rowRanges: [RowRange]
@@ -452,7 +553,7 @@
      }
  
      func bufferFromKind (kind: BufferKind) -> Buffer
-@@ -7247,6 +7249,7 @@
+@@ -7383,6 +7392,7 @@ open class Terminal {
              }
  
              var containsTarget = false
@@ -460,7 +561,7 @@
              var rowStart: Int?
              var rowEnd: Int?
              var rowBounds: [Int: (start: Int, end: Int)] = [:]
-@@ -7267,6 +7270,7 @@
+@@ -7403,6 +7413,7 @@ open class Terminal {
                      rowEnd = max(rowEnd ?? cellEnd, cellEnd)
                      if lineMap.targetCol >= cell.col && lineMap.targetCol < cellEnd {
                          containsTarget = true
@@ -468,7 +569,7 @@
                      }
                  }
              }
-@@ -7293,7 +7297,8 @@
+@@ -7429,7 +7440,8 @@ open class Terminal {
                  row: lineMap.targetRow,
                  range: rowStart..<rowEnd,
                  isExplicit: false,
@@ -478,7 +579,7 @@
              )
          }
          return nil
-@@ -7361,10 +7366,24 @@
+@@ -7497,10 +7509,24 @@ open class Terminal {
          let noTrailingPunctuation = #"(?<![,.])"#
          let noTrailingColon = #"(?<!:)"#
          let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
@@ -507,7 +608,7 @@
  
          // The body used to be `(?:IPV6|CHARS+SUFFIX?)+`: a `+` nested directly inside a `+`, so a
          // run of N body characters could be split across iterations in exponentially many ways.
-@@ -7388,18 +7407,19 @@
+@@ -7524,18 +7550,19 @@ open class Terminal {
              schemeURLToken + "+" +
              noTrailingPunctuation
  
@@ -530,7 +631,7 @@
              anyPathSpaceSegments +
              noTrailingColon +
              trailingSpacesAtEOL +
-@@ -7409,9 +7429,13 @@
+@@ -7545,9 +7572,13 @@ open class Terminal {
          // We enforce the same intent by skipping any match preceded by '$'.
          let bareRelativePathPrefix = #"(?<!\w)[\w][\w\-.]*\/"#
          let bareRelativePathBranch =
@@ -545,3 +646,60 @@
              dottedPathSpaceSegments +
              noTrailingColon +
              trailingSpacesAtEOL
+diff --git a/Sources/SwiftTerm/iOS/iOSAccessoryView.swift b/Sources/SwiftTerm/iOS/iOSAccessoryView.swift
+index 68b8261..fe46a08 100644
+--- a/Sources/SwiftTerm/iOS/iOSAccessoryView.swift
++++ b/Sources/SwiftTerm/iOS/iOSAccessoryView.swift
+@@ -30,6 +30,14 @@ public class TerminalAccessory: UIInputView, UIInputViewAudioFeedback {
+         }
+     }
+     
++    /// Atlas: what the keyboard key does instead of showing the function-key pad.
++    public var onKeyboardKey: (() -> Void)? {
++        didSet { labelKeyboardKey() }
++    }
++    private func labelKeyboardKey() {
++        keyboardButton?.accessibilityLabel = onKeyboardKey == nil ? nil : "Hide Keyboard"
++    }
++
+     var touchButton: UIButton!
+     var keyboardButton: UIButton!
+     
+@@ -148,6 +156,7 @@ public class TerminalAccessory: UIInputView, UIInputViewAudioFeedback {
+ 
+ 
+     @objc func toggleInputKeyboard (_ sender: UIButton) {
++        if let onKeyboardKey { onKeyboardKey(); return }
+         guard let tv = terminalView else { return }
+ 
+         if tv.inputView == nil {
+@@ -217,6 +226,7 @@ public class TerminalAccessory: UIInputView, UIInputViewAudioFeedback {
+         touchButton.isSelected = !(terminalView?.allowMouseReporting ?? false)
+         rightViews.append (touchButton)
+         keyboardButton = makeButton ("", #selector(toggleInputKeyboard), icon: "keyboard.chevron.compact.down", isNormal: false)
++        labelKeyboardKey()
+         rightViews.append (keyboardButton)
+ 
+         // calculate aditional space we can give to keys we want to be bigger (all top level except function keys)
+diff --git a/Sources/SwiftTerm/iOS/iOSTerminalView.swift b/Sources/SwiftTerm/iOS/iOSTerminalView.swift
+index edff21e..bc19b30 100644
+--- a/Sources/SwiftTerm/iOS/iOSTerminalView.swift
++++ b/Sources/SwiftTerm/iOS/iOSTerminalView.swift
+@@ -2704,10 +2704,13 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
+                let functionKey = kittyFunctionalKey(for: key.keyCode),
+                !isKittyModifierKey(functionKey) {
+                 let modifiers = kittyModifiers(from: key, includeOption: optionAsMetaKey)
+-                let isUnmodifiedPageKey = (functionKey == .pageUp || functionKey == .pageDown)
+-                    && modifiers.intersection([.shift, .alt, .ctrl]).isEmpty
+-                    && !terminal.applicationCursor
+-                if isUnmodifiedPageKey {
++                // Atlas: Page Up scrolls the terminal at any shell, also with Shift and with
++                // application cursor keys on (upstream sent the key then). A full-screen program
++                // still gets it, with its Shift.
++                let scrollsOrPages = (functionKey == .pageUp || functionKey == .pageDown)
++                    && modifiers.intersection([.alt, .ctrl]).isEmpty
++                    && !(modifiers.contains(.shift) && terminal.isDisplayBufferAlternate)
++                if scrollsOrPages {
+                     if functionKey == .pageUp {
+                         pageUp()
+                     } else {
