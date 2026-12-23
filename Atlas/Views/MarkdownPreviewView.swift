@@ -24,6 +24,12 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
     private var place: Place?
     /// The text got another size in this turn of the main queue: moves in it are the layout's.
     private var laidOut = false
+    /// In something the reader did: laying out the text it goes to is part of the move.
+    private var reading = false
+    fileprivate func byReader(_ act: () -> Void) {
+        let was = reading
+        reading = true; act(); reading = was
+    }
     private var putBacks = 0
     static let mostPutBacks = 8
     /// Characters written by the last `show` (fixtures: an edit rewrites its own blocks).
@@ -63,7 +69,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
             NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: contentView, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, !self.moving, self.wantedLine == nil else { return }
-                    if self.laidOut { self.putBack() } else { self.moved() }
+                    if self.laidOut, !self.reading { self.putBack() } else { self.moved() }
                 }
             },
         ]
@@ -290,6 +296,17 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
 /// The page's text view: ⌘F is its own while it has keyboard focus.
 @MainActor
 final class PreviewTextView: NSTextView {
+    private func byReader(_ act: () -> Void) {
+        if let page = enclosingScrollView as? MarkdownPreviewView { page.byReader(act) } else { act() }
+    }
+    override func keyDown(with event: NSEvent) { byReader { super.keyDown(with: event) } }
+    /// Dragging a selection past the edge scrolls until the button is up.
+    override func mouseDown(with event: NSEvent) { byReader { super.mouseDown(with: event) } }
+    /// The find bar shows its match so. The layout manager calls this too, right after it
+    /// resized the text, but not for the selection.
+    override func scrollRangeToVisible(_ range: NSRange) {
+        if range == selectedRange() { byReader { super.scrollRangeToVisible(range) } } else { super.scrollRangeToVisible(range) }
+    }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "f", hasKeyboardFocus {

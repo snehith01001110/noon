@@ -236,6 +236,76 @@ private struct Front: View {
     try check(document.isDirty && document.buffer!.storage.string.hasPrefix("# Mine\n\n## Part 1"), "another tab lost unsaved text")
 }
 
+/// Page Down and Find Next in the page lay the text out and move it in one call: the reader's
+/// move all the same, so none is undone and the source follows.
+@MainActor private func pages(_ tabs: Tabs) async throws {
+    try await tabs.open("A.md"); try await tabs.pageReady()
+    if tabs.shown != "source+page" { try await tabs.choose(1) }
+    let sections = (1...60).map { "## Section \($0)\n\nA paragraph of section \($0), long enough to wrap in half a window, with some words to spare.\n\n- one\n- two\n" }.joined(separator: "\n")
+    // Heights that can't be guessed before the text is laid out.
+    let paragraphs = (1...800).map { n in
+        "Paragraph \(n) has needle\(n) in it" + String(repeating: " and some words of its own", count: 5 + n % 9) + ".\n"
+            + (n % 7 == 0 ? "\n# Heading \(n)\n\n```\n" + (1...9).map { "code \(n) \($0)" }.joined(separator: "\n") + "\n```\n" : "")
+    }.joined(separator: "\n")
+    var wrong: [String] = []
+    func fresh(_ name: String, _ text: String) async throws -> MarkdownPreviewView {
+        tabs.store.workspace.showFile(root: tabs.root, path: Array(name.utf8))
+        try await tabs.write(name, tabs.text(name, text)); try await tabs.pageReady()
+        return tabs.view(MarkdownPreviewView.self)!
+    }
+    func together(_ what: String, _ view: MarkdownPreviewView) async throws {
+        try await tabs.settle(); try await Task.sleep(for: .milliseconds(100))
+        let source = tabs.view(FileTextScrollView.self)!
+        if !source.isAtEnd, !view.isAtEnd, abs(source.topLine - view.topLine) > 3 { wrong.append("\(what): the page at \(view.topLine) has the source at \(source.topLine)") }
+    }
+    for (name, text) in [("sections.md", sections), ("paragraphs.md", paragraphs)] {
+        let view = try await fresh(name, text)
+        view.window?.makeFirstResponder(view.textView)
+        var lost = 0, pressed = 0
+        while pressed < 20, !view.isAtEnd {
+            let before = view.contentView.bounds.minY
+            let key = String(UnicodeScalar(NSPageDownFunctionKey)!)
+            view.textView.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+                                                         context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 121)!)
+            try await Task.sleep(for: .milliseconds(60))
+            pressed += 1
+            if view.contentView.bounds.minY <= before { lost += 1 }
+        }
+        if lost > 0 || pressed < 5 { wrong.append("\(name): \(lost) of \(pressed) Page Downs lost") }
+        try await together("\(name) after Page Down", view)
+    }
+    for step in [5, 17] {
+        let view = try await fresh("find\(step).md", paragraphs)
+        let page = view.textView.string as NSString
+        var hidden = 0, tried = 0
+        for number in stride(from: step, through: 800, by: step).prefix(25) {
+            let match = page.range(of: "needle\(number) ")
+            view.textView.setSelectedRange(match)
+            view.textView.scrollRangeToVisible(match)
+            for _ in 0..<8 {
+                tabs.host.layoutSubtreeIfNeeded(); tabs.host.displayIfNeeded()
+                if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: rep) }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            tried += 1
+            let manager = view.textView.layoutManager!
+            let rect = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: match, actualCharacterRange: nil), in: view.textView.textContainer!)
+                .offsetBy(dx: view.textView.textContainerOrigin.x, dy: view.textView.textContainerOrigin.y)
+            if !view.contentView.bounds.intersects(rect) { hidden += 1 }
+        }
+        if hidden > 0 { wrong.append("every \(step)th match: \(hidden) of \(tried) left out of view") }
+        try await together("every \(step)th match", view)
+        // The match stays selected, and the source leads again: the page follows it.
+        let source = tabs.view(FileTextScrollView.self)!
+        for line in [1900.0, 90, 1200] {
+            source.scroll(toLine: line); try await tabs.settle(); try await Task.sleep(for: .milliseconds(200))
+            if abs(source.topLine - line) > 1.5 { wrong.append("with a match selected, the source put at \(line) went to \(source.topLine)") }
+            try await together("with a match selected", view)
+        }
+    }
+    try check(wrong.isEmpty, "\(wrong.count) wrong:\n    " + wrong.joined(separator: "\n    "))
+}
+
 /// A search result, and a long jump by either side, in a tab just opened: the layout still
 /// settles then, and the page must not take that for the reader's move and pull the source
 /// away. Hardest where the end of the file shows nothing: a changelog's link definitions.
@@ -306,7 +376,8 @@ private struct Front: View {
         let tabs = Tabs(store: AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults)), width: 1100)
         var failed = false
         for (name, run) in [("each file its viewer", kinds), ("the switch and a search result", switches), ("links between tabs", links), ("places and unsaved text kept", kept),
-                            ("long jumps stay where they went", jumps)] {
+                            ("long jumps stay where they went", jumps),
+                            ("Page Down and Find Next in the page", pages)] {
             do { try await run(tabs); print("PASS \(name)") } catch { failed = true; print("FAILED \(name): \(error)") }
         }
         for name in [suite, ProcessInfo.processInfo.processName] { UserDefaults.standard.removePersistentDomain(forName: name) }
