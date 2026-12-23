@@ -25,6 +25,8 @@ pub struct Nested {
 #[derive(Debug, Default)]
 pub struct Found {
     pub nested: Vec<Nested>,
+    /// Every folder in it with a `.git` of its own, whosever.
+    pub checkouts: Vec<PathBuf>,
     /// Another volume is mounted here: nothing on it is Noon's to delete.
     pub mounted: Option<PathBuf>,
 }
@@ -44,11 +46,11 @@ pub fn find(at: &Path, named: &Path, deadline: Instant) -> Result<Found> {
         let dir = if folder.as_os_str().is_empty() {
             root.try_clone()?
         } else {
-            match files::open_at(&root, folder.as_os_str(), true) {
+            match files::open_below(&root, &folder) {
                 Ok(dir) => dir,
                 Err(error) if files::not_found(&error) => continue,
                 Err(error) => {
-                    return Err(error.context(format!("{} couldn't be read", folder.display())))
+                    return Err(error.context(format!("{} couldn't be read", files::short(&folder))))
                 }
             }
         };
@@ -58,6 +60,9 @@ pub fn find(at: &Path, named: &Path, deadline: Instant) -> Result<Found> {
         }
         for (leaf, is_folder) in files::entries(&dir, deadline)? {
             let git = leaf == ".git";
+            if git && !folder.as_os_str().is_empty() {
+                found.checkouts.push(folder.clone());
+            }
             if is_folder {
                 // A repository of its own, or its insides.
                 if !git {
@@ -78,7 +83,10 @@ fn worktree(dir: &fs::File, named: &Path, folder: &Path) -> Result<Option<Nested
     match files::open_at(dir, ".git".as_ref(), false) {
         Ok(file) => file.take(LINK_LIMIT).read_to_end(&mut text)?,
         // A link, or gone meanwhile.
-        Err(_) => return Ok(None),
+        Err(error) if files::not_found(&error) || files::is_link(&error) => return Ok(None),
+        Err(error) => {
+            return Err(error.context(format!("{}/.git couldn't be read", files::short(folder))))
+        }
     };
     let Some(link) = text.strip_prefix(b"gitdir: ") else {
         return Ok(None);
@@ -143,6 +151,13 @@ pub fn records(common: &Path, wanted: impl Fn(&Path) -> bool) -> Result<Vec<(Pat
         }
     }
     Ok(found)
+}
+
+/// Whether this record is of a worktree at or in `workspace`.
+pub fn is_inside(record: &Path, workspace: &Path) -> bool {
+    record.parent().and_then(Path::file_name) == Some("worktrees".as_ref())
+        && fs::read(record.join("gitdir"))
+            .is_ok_and(|back| path_in(record, &back).starts_with(workspace))
 }
 
 /// Deletes one worktree record; nobody else's is touched.

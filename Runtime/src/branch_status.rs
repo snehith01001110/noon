@@ -119,7 +119,8 @@ pub fn read(root: &Path, common: &Path, session: &Session) -> Result<Value> {
 
 /// Whether `head`'s changes are in `base`: by ancestry, or because merging it there
 /// changes nothing (a squash or rebase merge). None where a custom merge driver would
-/// have to run.
+/// have to run. A `merge=union` file keeps lines the other side deleted, so that a
+/// merge changes nothing there doesn't say that it was merged.
 pub(crate) fn contained(reader: &GitReader, head: &str, base: &str) -> Result<Option<bool>> {
     let (not_ancestor, _, _) =
         reader.status_bytes(&["merge-base", "--is-ancestor", head, base], 0)?;
@@ -132,6 +133,8 @@ pub(crate) fn contained(reader: &GitReader, head: &str, base: &str) -> Result<Op
             &[
                 "-c",
                 "merge.renormalize=false",
+                "-c",
+                "merge.default=text",
                 "merge-tree",
                 "--write-tree",
                 base,
@@ -146,8 +149,37 @@ pub(crate) fn contained(reader: &GitReader, head: &str, base: &str) -> Result<Op
             .trim()
             .to_owned();
         let base_tree = reader.text(&["rev-parse", &format!("{base}^{{tree}}")])?;
-        Some(!conflicted && tree == base_tree.trim())
+        Some(!conflicted && tree == base_tree.trim() && !union(reader, head, base)?)
     })
+}
+
+/// Whether `head` changed a file that merges by union.
+fn union(reader: &GitReader, head: &str, base: &str) -> Result<bool> {
+    let forked = reader.text(&["merge-base", head, base])?;
+    let (_, names, truncated) = reader.status_bytes(
+        &[
+            "diff-tree",
+            "-r",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            forked.trim(),
+            head,
+        ],
+        64 * 1024 * 1024,
+    )?;
+    if names.is_empty() {
+        return Ok(false);
+    }
+    let (_, found, cut) = reader.run_with(
+        &["check-attr", "-z", "--stdin", "merge"],
+        128 * 1024 * 1024,
+        Some(names),
+        &[],
+    )?;
+    // "<path> NUL merge NUL <value> NUL"
+    let mut fields = found.split(|b| *b == 0).skip(2).step_by(3);
+    Ok(truncated || cut || fields.any(|value| value == b"union"))
 }
 
 #[cfg(test)]

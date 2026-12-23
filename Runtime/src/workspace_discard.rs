@@ -31,6 +31,7 @@ use anyhow::{bail, Context, Result};
 use iso_code::{lock::StateLock, restricted::OwnerIntent, WorktreeError};
 use std::{
     fs,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -69,8 +70,14 @@ fn holders(path: &Path) -> Result<Vec<(u32, String)>> {
     if !found.iter().any(|(_, name)| name.starts_with("git")) {
         return Ok(found);
     }
-    if let Ok(git) = GitReader::until(path, Instant::now() + Duration::from_secs(5)) {
-        let _ = git.status_bytes(&["fsmonitor--daemon", "stop"], 4096);
+    // Also the watchers of the checkouts inside it.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let inside = nested::find(path, path, deadline).map_or(Vec::new(), |found| found.checkouts);
+    for folder in std::iter::once(PathBuf::new()).chain(inside) {
+        let soon = Instant::now() + Duration::from_secs(5);
+        if let Ok(git) = GitReader::until(&path.join(folder), soon.min(deadline)) {
+            let _ = git.status_bytes(&["fsmonitor--daemon", "stop"], 4096);
+        }
     }
     using()
 }
@@ -256,6 +263,30 @@ pub fn put_back_all(data: &Path) {
     }
 }
 
+/// The records of the worktrees inside a workspace, in other repositories too, while it
+/// is being deleted: once its folder is gone nothing else names them.
+fn records_note(data: &Path, id: &str) -> PathBuf {
+    trash(data).join(format!("records-{id}"))
+}
+fn note_records(data: &Path, id: &str, records: &[PathBuf]) -> Result<()> {
+    if records.is_empty() {
+        return Ok(());
+    }
+    let mut listed = Vec::new();
+    for record in records {
+        listed.extend_from_slice(record.as_os_str().as_bytes());
+        listed.push(0);
+    }
+    Ok(fs::write(records_note(data, id), listed)?)
+}
+fn noted_records(data: &Path, id: &str) -> Vec<PathBuf> {
+    let listed = fs::read(records_note(data, id)).unwrap_or_default();
+    let named = listed.split(|b| *b == 0).filter(|name| !name.is_empty());
+    named
+        .map(|name| PathBuf::from(<std::ffi::OsStr as OsStrExt>::from_bytes(name)))
+        .collect()
+}
+
 fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>> {
     let Target {
         session,
@@ -282,6 +313,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         let readers = repository.and_then(|r| loss::readers(r, &path, deadline).ok());
         let trash = trash(data);
         fs::create_dir_all(&trash)?;
+        note_records(data, &session.id, &loss.records)?;
         let aside = trash.join(format!("{ASIDE}{}", session.id));
         fs::rename(&path, &aside)
             .with_context(|| format!("{} couldn't be deleted", path.display()))?;
@@ -292,6 +324,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         let gone = still(target, &loss, readers, &aside, deadline)
             .and_then(|()| Ok(fs::rename(&aside, &to)?));
         if let Err(error) = gone {
+            let _ = fs::remove_file(records_note(data, &session.id));
             put_back(data, &session.id)?;
             return Err(error);
         }
@@ -309,8 +342,11 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     {
         *begun |= nested::forget(&record, deadline)?;
     }
-    for record in &loss.records {
-        if let Err(error) = nested::forget(record, deadline) {
+    for record in noted_records(data, &session.id) {
+        if !nested::is_inside(&record, &path) {
+            continue;
+        }
+        if let Err(error) = nested::forget(&record, deadline) {
             diag!(
                 "removing task {}: {} stays: {error:#}",
                 session.id,
@@ -318,6 +354,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
             );
         }
     }
+    let _ = fs::remove_file(records_note(data, &session.id));
     let intent = OwnerIntent::capture(
         &session.id,
         &session.project_id,

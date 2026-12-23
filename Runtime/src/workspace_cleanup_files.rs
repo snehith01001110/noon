@@ -41,6 +41,33 @@ pub(crate) fn open_at(parent: &File, leaf: &OsStr, directory: bool) -> Result<Fi
     }
     Ok(unsafe { File::from_raw_fd(fd) })
 }
+/// A folder below `root`, however long its path is: one call takes at most PATH_MAX
+/// (1,024 bytes on macOS).
+pub(crate) fn open_below(root: &File, folder: &Path) -> Result<File> {
+    let mut at = None;
+    let mut part = PathBuf::new();
+    for leaf in folder {
+        if part.as_os_str().len() + leaf.len() > 900 {
+            at = Some(open_at(
+                at.as_ref().unwrap_or(root),
+                part.as_os_str(),
+                true,
+            )?);
+            part.clear();
+        }
+        part.push(leaf);
+    }
+    open_at(at.as_ref().unwrap_or(root), part.as_os_str(), true)
+}
+/// A path for a sentence: the middle of a very long one is left out.
+pub(crate) fn short(path: &Path) -> String {
+    let all: Vec<char> = path.to_string_lossy().chars().collect();
+    if all.len() <= 120 {
+        return all.into_iter().collect();
+    }
+    let part = |some: &[char]| some.iter().collect::<String>();
+    format!("{}…{}", part(&all[..60]), part(&all[all.len() - 50..]))
+}
 pub(crate) fn directory(path: &Path) -> Result<File> {
     if !path.is_absolute() {
         bail!("Cleanup directory must be absolute");
@@ -186,7 +213,7 @@ pub(crate) fn measure(path: &Path, deadline: Instant) -> Result<Usage> {
         let dir = if folder.as_os_str().is_empty() {
             root.try_clone()?
         } else {
-            open_at(&root, folder.as_os_str(), true)?
+            open_below(&root, &folder)?
         };
         for (leaf, _) in entries(&dir, deadline)? {
             live(deadline)?;
@@ -232,6 +259,10 @@ fn empty_folder(
             bail!("Cleanup refuses filesystem mount boundaries; remaining files retained");
         }
         let folder = is_directory_mode(&stat);
+        // One nobody may read, enter or move is still this user's to delete.
+        if folder && stat.st_mode & 0o700 != 0o700 && stat.st_uid == unsafe { libc::getuid() } {
+            unsafe { libc::fchmodat(dir.as_raw_fd(), name(&leaf)?.as_ptr(), 0o700, 0) };
+        }
         if folder && depth >= DEPTH {
             let up = OsString::from(format!("deep-{}", uuid::Uuid::new_v4()));
             let moved = unsafe {
@@ -248,10 +279,6 @@ fn empty_folder(
             continue;
         }
         if folder {
-            // One nobody may read or enter is still this user's to delete.
-            if stat.st_mode & 0o500 != 0o500 && stat.st_uid == unsafe { libc::getuid() } {
-                unsafe { libc::fchmodat(dir.as_raw_fd(), name(&leaf)?.as_ptr(), 0o700, 0) };
-            }
             let child = open_at(dir, &leaf, true)?;
             let opened = child.metadata()?;
             if opened.dev() != stat.st_dev as u64 || opened.ino() != stat.st_ino {
@@ -317,6 +344,12 @@ pub(crate) fn remove_folder(
     Ok(true)
 }
 
+/// Opened with O_NOFOLLOW, it was a symbolic link.
+pub(crate) fn is_link(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.raw_os_error() == Some(libc::ELOOP))
+}
 pub(crate) fn not_found(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<std::io::Error>()

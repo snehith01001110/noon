@@ -86,6 +86,7 @@ python3 scripts/test_workspace_cleanup_finish.py
 # PL13: merged workspaces freed by themselves, only under every rule.
 shards=2 | python3 scripts/test_auto_free.py
 python3 scripts/test_finished_tasks.py
+python3 scripts/test_workspace_loss.py
 # WL4, WL5: a removed task leaves nothing.
 shards=3 | python3 scripts/test_task_remove.py
 # PL22: Stop ends what the agent started, never by folder.

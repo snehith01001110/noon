@@ -233,19 +233,57 @@ fn count(reader: &GitReader, args: &[&str]) -> Option<u64> {
 
 /// Whether `tip`'s work is in `target`: by ancestry, or as a squash or a rebase,
 /// where merging it changes nothing. Commits that change nothing between them (one
-/// and its revert) were never merged anywhere: they are still work.
+/// and its revert) were never merged anywhere: they are still work. A merge that
+/// changes nothing (the task took the target after its squash) has none of its own:
+/// what it merged counts.
 pub fn within(root: &GitReader, tip: &str, target: &str) -> Result<bool> {
-    let (outside, _, _) = root.status_bytes(&["merge-base", "--is-ancestor", tip, target], 4096)?;
-    if !outside {
-        return Ok(true);
+    let mut left = vec![tip.to_owned()];
+    let mut seen = HashSet::new();
+    while let Some(tip) = left.pop() {
+        if !seen.insert(tip.clone()) {
+            continue;
+        }
+        let (outside, _, _) =
+            root.status_bytes(&["merge-base", "--is-ancestor", &tip, target], 4096)?;
+        if !outside {
+            continue;
+        }
+        let (none, base, _) = root.status_bytes(&["merge-base", &tip, target], 4096)?;
+        if none {
+            return Ok(false);
+        }
+        let base = String::from_utf8(base)?.trim().to_owned();
+        let (changed, _, _) = root.status_bytes(&["diff-tree", "--quiet", &base, &tip], 4096)?;
+        if changed {
+            if crate::branch_status::contained(root, &tip, target)? != Some(true) {
+                return Ok(false);
+            }
+            continue;
+        }
+        let parents = root.text(&["rev-parse", &format!("{tip}^@")])?;
+        let parents: Vec<String> = parents.split_whitespace().map(str::to_owned).collect();
+        if parents.len() < 2 {
+            return Ok(false);
+        }
+        left.extend(parents);
     }
-    let (none, base, _) = root.status_bytes(&["merge-base", tip, target], 4096)?;
-    if none {
-        return Ok(false);
+    Ok(true)
+}
+
+/// What is staged in a worktree whose folder is gone (deleted, or moved away without
+/// telling Git): only its record has it.
+fn staged(repository: &Repository, record: &Path, deadline: Instant) -> Result<u64> {
+    if fs::symlink_metadata(record.join("index")).is_err() {
+        return Ok(0);
     }
-    let base = String::from_utf8(base)?.trim().to_owned();
-    let (changed, _, _) = root.status_bytes(&["diff-tree", "--quiet", &base, tip], 4096)?;
-    Ok(changed && crate::branch_status::contained(root, tip, target)? == Some(true))
+    let mut git = GitReader::until(repository.root(), deadline)?.whole_deadline();
+    git.overrides.extend(["--git-dir".into(), record.into()]);
+    let args = ["diff-index", "--cached", "--name-only", "-z", "HEAD"];
+    let (_, names, truncated) = git.status_bytes(&args, STATUS_LIMIT)?;
+    if truncated {
+        bail!("Too many staged files to list");
+    }
+    Ok(names.iter().filter(|b| **b == 0).count() as u64)
 }
 
 /// Files Git was told not to look at (`--assume-unchanged`, `--skip-worktree`)
@@ -505,9 +543,16 @@ fn status(place: &Place, made: Made, head: &str, deadline: Instant) -> Result<Ve
     if truncated {
         return Err("it has more changed files than Noon can list".into());
     }
-    let same = if index.is_none() && bytes.split(|b| *b == 0).any(|r| r.starts_with(b" M")) {
-        cleanup::lfs_unchanged(place.git, place.common, place.at, place.named, deadline)
-            .map_err(failed)?
+    let same = if bytes.split(|b| *b == 0).any(|r| r.starts_with(b" M")) {
+        cleanup::lfs_unchanged(
+            place.git,
+            place.common,
+            place.at,
+            place.named,
+            &env,
+            deadline,
+        )
+        .map_err(failed)?
     } else {
         BTreeSet::new()
     };
@@ -619,6 +664,8 @@ pub fn look(
         }
     }
     let mut head = read.as_ref().and_then(|read| read.head.clone());
+    // Staged where only a record of a folder that is gone has it.
+    let mut lost = 0;
     for (record, at) in &records {
         // Without its folder a detached HEAD is still in the record.
         if folder && *at == path || nested.iter().any(|n| path.join(&n.folder) == *at) {
@@ -627,11 +674,30 @@ pub fn look(
         if made != Made::Unfinished {
             why = why.or(cleanup::unfinished(record).map(str::to_owned));
         }
+        if *at != path {
+            let inside = files::short(at.strip_prefix(&path).unwrap_or(at));
+            if fs::symlink_metadata(at).is_ok_and(|meta| meta.is_dir()) {
+                // Its files are there, and Git can't tell what they are.
+                why.get_or_insert_with(|| {
+                    format!("the worktree {inside} in it lost its .git file")
+                });
+            } else {
+                match repository.map(|r| staged(r, record, deadline)) {
+                    Some(Ok(files)) => lost += files,
+                    _ => {
+                        why.get_or_insert_with(|| {
+                            format!("Noon couldn't read what is staged in {inside}")
+                        });
+                    }
+                }
+            }
+        }
         let Ok(detached) = fs::read_to_string(record.join("HEAD")) else {
             continue;
         };
         let detached = detached.trim();
-        if detached.starts_with("ref:") {
+        // Zeros: Git was still creating it.
+        if detached.starts_with("ref:") || detached.bytes().all(|b| b == b'0') {
             continue;
         }
         if *at == path {
@@ -677,9 +743,10 @@ pub fn look(
         why.get_or_insert_with(|| "Noon couldn't read its commits".into());
     }
     let counts = if folder {
-        read.as_ref().map(|read| (read.changed, read.untracked))
+        read.as_ref()
+            .map(|read| (read.changed + lost, read.untracked))
     } else {
-        Some((0, 0))
+        Some((lost, 0))
     };
     let files = match &read {
         Some(read) => read.digest.clone(),

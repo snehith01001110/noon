@@ -1198,7 +1198,8 @@ files, bytes or depth, runs no filter or hook, and reads original commits only
   `.claude/settings.local.json`, and Git LFS content that is also in the repository's Git
   LFS storage (size and SHA-256 of both checked);
 - commits not in the target. A squash or rebase merge counts as merged when the task
-  changed something and merging it into the target would change nothing. Remove, and a
+  changed something and merging it into the target would change nothing, also when it
+  took the target afterwards; not when it changed a `merge=union` file. Remove, and a
   removed task's sweep, count commits on no other branch, remote branch or tag instead;
 - something Git's status doesn't show (`unreadable`): files marked assume-unchanged or
   skip-worktree, an operation under way, submodules, a repository made in a folder with
@@ -1208,8 +1209,10 @@ files, bytes or depth, runs no filter or hook, and reads original commits only
 workspace, and that record names it back) is part of the workspace. Its files and the
 commits only it has count, a lock on it keeps it, and its record in that repository's
 `.git/worktrees` goes with the workspace; its branch stays. A record of the project's own
-repository counts even when its folder is already gone. A `.git` file whose record
-doesn't name it back is `unreadable`.
+repository counts even when its folder is already gone, with what is staged in it; one
+moved out of the workspace with `mv` loses that record (`git worktree move` keeps it). A
+`.git` file whose record doesn't name it back, or that is missing or unreadable, is
+`unreadable`.
 
 **A creation that failed** (no starting commit was recorded and no agent printed anything)
 is compared with its commit through an index of Noon's own: files Git never wrote aren't
@@ -1289,7 +1292,8 @@ Noon didn't merge is kept. A freeing also needs that no program has its working 
 or an open file in the workspace (`workspace_holders`); otherwise the reason is kept and it
 is tried again after 5 minutes. Left out are the system's indexers and scanners, other
 processes of the runtime's own program, and a `git` the runtime runs itself (NL3); Git's
-file watcher (`git fsmonitor--daemon`) is asked to end. Right before the rename it asks once more: a
+file watchers (`git fsmonitor--daemon`), of the workspace and of any checkout in it, are
+asked to end. Right before the rename it asks once more: a
 changed setting, or a file of it now unsaved in the app, calls it off. Freed workspaces are
 listed for 30 days (`auto_freed`).
 

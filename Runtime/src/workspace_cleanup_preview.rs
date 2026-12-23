@@ -53,15 +53,21 @@ fn lfs_stored(common: &Path, pointer: &crate::lfs::Pointer, deadline: Instant) -
 /// NL1: the files Git calls changed only because Git LFS put the content in
 /// place of its pointer (filters are off here), with that content stored in the
 /// repository: nothing is lost with them. A changed mode is a change. `named`
-/// is the workspace's own path, wherever its files are now.
+/// is the workspace's own path, wherever its files are now; `env` may name another
+/// index.
 pub(crate) fn lfs_unchanged(
     workspace: &GitReader,
     common: &Path,
     checkout: &Path,
     named: &Path,
+    env: &[(&str, &std::ffi::OsStr)],
     deadline: Instant,
 ) -> Result<BTreeSet<Vec<u8>>> {
-    let raw = workspace.bytes(&["diff-files", "--raw", "--no-abbrev", "-z"])?;
+    let args = ["diff-files", "--raw", "--no-abbrev", "-z"];
+    let (_, raw, truncated) = workspace.run_with(&args, 64 * 1024 * 1024, None, env)?;
+    if truncated {
+        bail!("Too many changed files to list");
+    }
     let mut fields = raw.split(|b| *b == 0);
     let mut changed = Vec::new();
     while let (Some(about), Some(path)) = (fields.next(), fields.next()) {
