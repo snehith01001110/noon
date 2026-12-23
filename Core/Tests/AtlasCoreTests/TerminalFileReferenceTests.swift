@@ -77,6 +77,9 @@ func onlyReadingsThatCoverTheClickCount(link: String, clicked: String, wanted: S
 @Test(arguments: [
     ("~/Library/Mobile Documents/com~apple~CloudDocs/My Notes/Project Plan/notes final.md", ":42 and then ran the tests to confirm that everything still passes on this machine"),
     ("/Volumes/My Big Backup Drive/Client Work 2026/Final Report Draft/index.html", " and/or the rest of what was written down there before and/or after"),
+    ("/Users/ada/Client 2.0 Assets/logo.svg", ":4 and/or the rest"),
+    ("/Users/ada/Release 0.6 Notes/plan.md", " was written, see e.g. the others"),
+    ("/Users/ada/My Node.js projects/v1.2 beta/app.js", ""),
     ("/Users/ada/Library/Application Support/dev.x/w/b29b/src/a.rs", ":7 which is/was the one that/which the tests/checks read"),
 ])
 func aPathWithManySpacesIsAGuessWhicheverWordIsClicked(path: String, prose: String) {

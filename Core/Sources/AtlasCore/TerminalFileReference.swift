@@ -72,12 +72,13 @@ public struct TerminalFileReference: Equatable, Sendable {
         let target = text.index(text.startIndex, offsetBy: clicked, limitedBy: text.endIndex) ?? text.endIndex
         let chosen = words.lastIndex { $0.lowerBound <= target } ?? 0
         let starts = (0...chosen).filter { $0 == 0 || text[words[$0]].contains("/") }
-        // It ends at the first word with an extension from there on, as the terminal's
-        // pattern does; without one, anywhere.
-        let last = words[chosen...].firstIndex {
-            position(unwrapped(String(text[$0]))).path.range(of: #"\.\w{1,10}$"#, options: .regularExpression) != nil
-        } ?? words.count - 1
-        var runs = starts.flatMap { start in (chosen...last).map { (start, $0) } }
+        // It ends by the first word with an extension from there on; without one, anywhere.
+        let ends = (chosen..<words.count).filter {
+            position(unwrapped(String(text[words[$0]]))).path.range(of: #"\.\w{1,10}$"#, options: .regularExpression) != nil
+        }
+        var runs = starts.flatMap { start in (chosen...(ends.first ?? words.count - 1)).map { (start, $0) } }
+        // Or by a later one: "Client 2.0 Assets/logo.svg".
+        runs += ends.dropFirst().prefix(2).map { (0, $0) }
         if starts.last != chosen { runs.append((chosen, chosen)) }
         runs.sort { ($0.1 - $0.0, $1.0) > ($1.1 - $1.0, $0.0) }
         func string(_ run: (Int, Int)) -> String { String(text[words[run.0].lowerBound..<words[run.1].upperBound]) }
