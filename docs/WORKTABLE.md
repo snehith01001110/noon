@@ -38,6 +38,12 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **Tasks that read "Launch failed" after Noon closed can be resumed** (`5bc4407a`,
+  `f27634b3`), at the user's report: four on their Mac, December 23. A signal to Noon's
+  whole process group ends the tasks' supervisors before they report, and the runtime took
+  that for a failed launch, which Resume refuses. Reproduced in a test; that Stop in Xcode
+  sent it is likely, not proved. They end `interrupted` now, and those four come back at
+  the next Play. RC28 (`fc0b4098`) doesn't have it. Opus 5.6. Not yet seen.
 - **SwiftTerm 1.21.0 (DP1;** `9388e3e5`…`1eb79984`), which 0.7.0 waited for: the terminal
   on both apps, with Noon's patch on top. Two things 1.21.0 changed were put back: the
   keys a shell expects (Option-arrows, Page Up/Down, the number pad) and the speed of
@@ -427,7 +433,8 @@ On `main` since 0.6.0:
   SwiftTerm 1.21.0".
 - **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
-- **Resume Agent over an ended terminal:** "Resume after Noon closes".
+- **Resume Agent over an ended terminal:** "Resume after Noon closes"; first the four tasks
+  that read "Launch failed".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
   file it edits take its colour; Recent activity's clock isn't amber.
 - **Opening a task on the iPhone (PH26):** press Play, build the iPhone app again, then the
@@ -605,8 +612,7 @@ Published, never checked by hand:
   the originals (`../backend` doesn't reach one).
 - **Tasks started together:** a waiting row reads "Preparing workspace"; a merge
   or cleanup can be refused while starts poll for the lock.
-- **Resume:** a task whose supervisor failed can't be resumed; Codex resumes the
-  workspace's newest conversation.
+- **Resume:** Codex resumes the workspace's newest conversation.
 - **Older runtimes and apps** (before XP4, AC2 or 0.1.0's `background` records)
   can't read newer activity: run them on their own data folder.
 - **Agent environment:** read once per runtime start; a slow profile pauses the
