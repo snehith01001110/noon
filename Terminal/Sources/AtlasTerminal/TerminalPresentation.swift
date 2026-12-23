@@ -198,14 +198,14 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     }
 
     /// What a host that is about to be replaced (`expectNewHost`) knew: the last request for
-    /// the keyboard it answered, and whether a phone had the terminal's size.
-    struct HostMemory { let consumedFocus: UInt64?; let phoneHadSize: Bool }
+    /// the keyboard it answered.
+    struct HostMemory { let consumedFocus: UInt64? }
     private var hostMemory: HostMemory?
     /// The view this terminal is in is made again without the user opening the task: the
     /// next host must neither take the keyboard nor the size from a phone for it.
     /// (Asked twice before that host comes, the first answer stands.)
     func expectNewHost() {
-        if let host { hostMemory = HostMemory(consumedFocus: host.consumedFocus, phoneHadSize: phoneSize != nil) }
+        if let host { hostMemory = HostMemory(consumedFocus: host.consumedFocus) }
     }
     func takeHostMemory() -> HostMemory? { defer { hostMemory = nil }; return hostMemory }
 

@@ -220,7 +220,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// The user's themes and the one in use (Settings → Appearance). Every open terminal
     /// takes its colours; the windows are built again for it (`AtlasApp`).
     @Published var themes = ThemeLibrary(defaults: .standard) {
-        didSet { if themes != oldValue { themes.save(to: .standard); applyTheme() } }
+        didSet {
+            if themes != oldValue { themes.save(to: .standard) }
+            if themes.current != oldValue.current { applyTheme() }
+        }
     }
     private func applyTheme() {
         ThemePalette.current = themes.current; AtlasTheme.use(themes.current)

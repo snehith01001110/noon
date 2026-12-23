@@ -172,7 +172,7 @@ public final class TerminalHostView: NSView {
         lastSizeChange = 0
         reportedColumns = nil
         openedHere = true
-        if let before = value.takeHostMemory() { consumedFocus = before.consumedFocus; openedHere = !before.phoneHadSize }
+        if let before = value.takeHostMemory() { consumedFocus = before.consumedFocus; openedHere = false }
         needsLayout = true
         updateLatestButton()
         updatePhoneNotice()
