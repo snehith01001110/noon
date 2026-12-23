@@ -85,7 +85,7 @@ public enum FinishedTasksText {
                 + (row.loss.unknown ? " (couldn’t be fully checked)" : "")
         }.joined(separator: "\n") + (losses.count > 6 ? "\nand \(losses.count - 6) more" : "")
         let held = whole.nothing ? "None has work that isn’t already in your projects." : "Work that isn’t anywhere else is deleted with them."
-        return (whole.nothing ? "Remove \(losses.count) tasks?" : "Delete \(losses.count) tasks and their work?",
+        return (whole.nothing ? "Remove \(losses.count) tasks?" : "Delete \(losses.count) tasks and their work?", // plural-ok: two or more
                 names + "\n\n" + held + " Their workspaces, branches and history are deleted" + (bytes > 0 ? " (\(WorkspaceCleanupFormat.size(bytes)))" : "") + ". You can’t undo this.",
                 TaskRemovalText.button(whole))
     }
