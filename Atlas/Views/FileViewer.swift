@@ -460,6 +460,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private func setWraps(_ wraps: Bool) {
         self.wraps = wraps
         guard let container = textView.textContainer else { return }
+        // Resizing the text can show another place for a moment (see `use`).
+        let was = restoring
+        restoring = true
+        defer { restoring = was }
         if wraps {
             hasHorizontalScroller = false
             textView.isHorizontallyResizable = false

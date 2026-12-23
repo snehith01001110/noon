@@ -271,21 +271,29 @@ import SwiftUI
 /// text in or out left the view at the top for a moment, and that was kept as its place.
 /// Never awaits: after that the fixture runs from the main queue, which `queued` waits for.
 @MainActor func placeKept() throws {
-    let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("s.txt")))
-    model.setWritesAvailable(true)
-    model.load(highlightedRead((1...100).map { "  line \($0) of the file\n" }.joined(), path: "s.txt", spans: []))
-    var saved = CGPoint(x: 0, y: 620)
-    for size in [CGSize(width: 800, height: 600), CGSize(width: 1000, height: 700), CGSize(width: 480, height: 500)] {
-        let host = NSHostingView(rootView: FileTextEditor(document: model, buffer: model.buffer!, generation: model.generation, editable: true, fontSize: 12, wraps: false,
-                                                          position: saved, onScroll: { saved = $0 }).frame(width: size.width, height: size.height))
-        let shown = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: size.width, height: size.height), styleMask: [.titled], backing: .buffered, defer: false)
-        shown.isReleasedWhenClosed = false; shown.contentView = host
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2)); host.layoutSubtreeIfNeeded()
-        guard let editor = find(CodeEditorView.self, in: host) else { throw FixtureFailure(message: "no editor") }
-        try check(editor.scroll.contentView.bounds.minY == 620 && saved.y == 620, "at \(size): shows \(editor.scroll.contentView.bounds.minY), keeps \(saved)")
-        shown.contentView = nil; shown.close()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        try check(saved.y == 620, "closed at \(size): keeps \(saved)")
+    for wraps in [false, true] {
+        let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("s.txt")))
+        model.setWritesAvailable(true)
+        model.load(highlightedRead((1...100).map { "  line \($0) of the file\n" }.joined(), path: "s.txt", spans: []))
+        var saved = CGPoint(x: 0, y: 620), wrong: [CGPoint] = []
+        for size in [CGSize(width: 800, height: 600), CGSize(width: 1000, height: 700), CGSize(width: 480, height: 500)] {
+            func root(_ open: Bool) -> AnyView {
+                guard open else { return AnyView(Color.clear) }
+                return AnyView(FileTextEditor(document: model, buffer: model.buffer!, generation: model.generation, editable: true, fontSize: 12, wraps: wraps,
+                                              position: saved, onScroll: { saved = $0; if $0.y != 620 { wrong.append($0) } }).frame(width: size.width, height: size.height))
+            }
+            let host = NSHostingView(rootView: root(true))
+            let shown = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: size.width, height: size.height), styleMask: [.titled], backing: .buffered, defer: false)
+            shown.isReleasedWhenClosed = false; shown.contentView = host
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2)); host.layoutSubtreeIfNeeded()
+            guard let editor = find(CodeEditorView.self, in: host) else { throw FixtureFailure(message: "no editor") }
+            try check(editor.scroll.contentView.bounds.minY == 620 && wrong.isEmpty, "wraps \(wraps) at \(size): shows \(editor.scroll.contentView.bounds.minY), kept \(wrong)")
+            // The tab closes: SwiftUI takes the editor away, and its text out of it.
+            host.rootView = root(false)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1)); host.layoutSubtreeIfNeeded()
+            try check(find(CodeEditorView.self, in: host) == nil && saved.y == 620 && wrong.isEmpty, "wraps \(wraps), closed at \(size): kept \(wrong)")
+            shown.close()
+        }
     }
     print("PASS a document keeps its place from one view to the next")
 }
