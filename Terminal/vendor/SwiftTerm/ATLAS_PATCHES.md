@@ -49,7 +49,10 @@ since the pattern can run over several words. The pattern for printed paths:
   word's last `/` or `.`, so `Application Support/x/a.rs:42` lost `rs:42`);
 - stops at a space after a file extension, or before another path or `&&`;
 - takes folders in brackets (`app/[id]/page.tsx`, `(group)/`) and a compiler's
-  `(12,3)`.
+  `(12,3)`, in an atomic group (without it `f(1)f(1)…` took exponential time);
+- looks for a path only where one can start. Upstream retried at every character
+  and folder: 8,000 characters of `a/a/a/…` took 2.7 s on the main thread, now
+  10 ms, with the same links on 3.3 million random lines.
 
 `TerminalLinkTests.swift` covers it.
 

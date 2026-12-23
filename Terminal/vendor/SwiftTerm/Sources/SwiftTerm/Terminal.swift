@@ -7368,8 +7368,9 @@ open class Terminal {
         let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
         // Atlas: a path character with what may follow it in brackets: a folder's or file's
         // own ("app/[id]/page.tsx", "(group)/", "[[...slug]]") or a compiler's "(12,3)". One
-        // token an iteration, as in the URL branch.
-        let bracketed = #"(?:\[\[?[\w.\-]+\]\]?|\(\d{1,9}(?:,\d{1,9})?\)|\([\w.\-]+\)(?=[\w\/]))"#
+        // token an iteration, as in the URL branch, and atomic: "(1)" fits two of the forms, so
+        // "f(1)f(1)…" would otherwise be tried in 2^N ways.
+        let bracketed = #"(?>\[\[?[\w.\-]+\]\]?|\(\d{1,9}(?:,\d{1,9})?\)|\([\w.\-]+\)(?=[\w\/]))"#
         let pathToken = "(?:" + pathChars + bracketed + "?)"
         let firstBracketedFolder = "(?:" + bracketed + #"(?=\/))?"#
         let dottedPathLookahead = "(?=" + pathToken + #"*\.)"#
@@ -7406,7 +7407,7 @@ open class Terminal {
             schemeURLToken + "+" +
             noTrailingPunctuation
 
-        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/\])])\/(?!\/))"#
+        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:(?<!\w)(?<!\w\/)(?:[\w][\w\-.]*\/)+)?(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
         let rootedOrRelativePathBranch =
             rootedOrRelativePathPrefix +
             firstBracketedFolder +
@@ -7428,6 +7429,9 @@ open class Terminal {
         // We enforce the same intent by skipping any match preceded by '$'.
         let bareRelativePathPrefix = #"(?<!\w)[\w][\w\-.]*\/"#
         let bareRelativePathBranch =
+            // Atlas: only where such a path can start, not at every character of a long word or
+            // every folder of a long path (here and in the "$" prefix above).
+            #"(?<!\w)(?<!\w\/)(?=[\w][\w\-.]*\/)"# +
             dottedPathLookahead +
             bareRelativePathPrefix +
             firstBracketedFolder +

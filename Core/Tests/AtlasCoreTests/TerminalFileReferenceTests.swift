@@ -39,8 +39,9 @@ func aPrintedReferencesLikeliestReading(link: String, path: String, line: Int?) 
 @Test func aPathWithSpacesIsTriedLongestFirstThenWithoutTheProseAfterIt() {
     let path = "/Users/ada/Library/Application Support/dev.x/src/a.rs"
     let all = TerminalFileReference(link: path + ":12 and/or the tests.")!.candidates
-    #expect(all.first?.path == path + ":12 and/or the tests")
-    #expect(all.contains(Candidate(path: path, line: 12)))
+    #expect(all.first == Candidate(path: path, line: 12))
+    // Without an extension to end at, the prose is tried with it.
+    #expect(paths("/Users/ada/My Notes and more.") == ["/Users/ada/My Notes and more", "/Users/ada/My Notes and", "/Users/ada/My Notes", "/Users/ada/My"])
     // The whole path comes before the shorter "…/Application".
     let whole = all.firstIndex(of: Candidate(path: path, line: 12))!, cut = all.firstIndex { $0.path == "/Users/ada/Library/Application" }!
     #expect(whole < cut)
@@ -71,6 +72,18 @@ func onlyReadingsThatCoverTheClickCount(link: String, clicked: String, wanted: S
     #expect(TerminalFileReference(link: "src/gone.ts:3")!.shown == "src/gone.ts")
     // Out of range, or a wide character before it: still a reading, never a crash.
     #expect(TerminalFileReference(link: "src/é.ts", clicked: 900)!.candidates.first?.path == "src/é.ts")
+}
+
+@Test(arguments: [
+    ("~/Library/Mobile Documents/com~apple~CloudDocs/My Notes/Project Plan/notes final.md", ":42 and then ran the tests to confirm that everything still passes on this machine"),
+    ("/Volumes/My Big Backup Drive/Client Work 2026/Final Report Draft/index.html", " and/or the rest of what was written down there before and/or after"),
+    ("/Users/ada/Library/Application Support/dev.x/w/b29b/src/a.rs", ":7 which is/was the one that/which the tests/checks read"),
+])
+func aPathWithManySpacesIsAGuessWhicheverWordIsClicked(path: String, prose: String) {
+    let link = path + prose
+    for (offset, character) in path.enumerated() where character != " " {
+        #expect(TerminalFileReference(link: link, clicked: offset)!.candidates.contains { $0.path == path }, "at \(offset)")
+    }
 }
 
 @Test func otherReadingsFollowTheLikeliest() {

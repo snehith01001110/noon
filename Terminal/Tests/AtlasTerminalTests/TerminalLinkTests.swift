@@ -49,6 +49,7 @@ struct TerminalLinkTests {
         ("src/a.rs(12,3): error", "src", "src/a.rs(12,3)"),
         ("see (src/a.rs) or [src/b.rs]", "src", "src/a.rs"),
         ("[docs](docs/a.md)", "docs/", "docs/a.md"),
+        ("[INFO]/var/log/x.log", "/var", "/var/log/x.log"),
         ("open https://example.com/a.md now", "https", "https://example.com/a.md"),
     ])
     func aPrintedReferenceIsOneLink(text: String, word: String, expected: String) {
@@ -70,7 +71,7 @@ struct TerminalLinkTests {
     }
 
     @Test func aLongLineIsSearchedQuickly() {
-        for word in ["/a b.c/d e/f. g:h/", "a/[b](1,2)", "a/[[b", "/(a)(a)(", "and "] {
+        for word in ["/a b.c/d e/f. g:h/", "a/[b](1,2)", "a/[[b", "/(a)(a)(", "and ", "a(1)", "f(1)g(2)", "[1](2)", "a/", "x:1"] {
             let terminal = shown(String(repeating: word, count: 3600 / word.count), columns: 400)
             let took = ContinuousClock().measure { _ = link(terminal, at: String(word.prefix(2))) }
             #expect(took < .seconds(1), "\(word) \(took)")

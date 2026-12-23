@@ -478,7 +478,7 @@
              )
          }
          return nil
-@@ -7361,10 +7366,23 @@
+@@ -7361,10 +7366,24 @@
          let noTrailingPunctuation = #"(?<![,.])"#
          let noTrailingColon = #"(?<!:)"#
          let trailingSpacesAtEOL = #"(?: +(?= *$))?"#
@@ -488,8 +488,9 @@
 -        let anyPathSpaceSegments = #"(?:(?<!:) (?!\w+:\/\/)[\w\-.~:\/?#@!$&*+;=%]+)*"#
 +        // Atlas: a path character with what may follow it in brackets: a folder's or file's
 +        // own ("app/[id]/page.tsx", "(group)/", "[[...slug]]") or a compiler's "(12,3)". One
-+        // token an iteration, as in the URL branch.
-+        let bracketed = #"(?:\[\[?[\w.\-]+\]\]?|\(\d{1,9}(?:,\d{1,9})?\)|\([\w.\-]+\)(?=[\w\/]))"#
++        // token an iteration, as in the URL branch, and atomic: "(1)" fits two of the forms, so
++        // "f(1)f(1)…" would otherwise be tried in 2^N ways.
++        let bracketed = #"(?>\[\[?[\w.\-]+\]\]?|\(\d{1,9}(?:,\d{1,9})?\)|\([\w.\-]+\)(?=[\w\/]))"#
 +        let pathToken = "(?:" + pathChars + bracketed + "?)"
 +        let firstBracketedFolder = "(?:" + bracketed + #"(?=\/))?"#
 +        let dottedPathLookahead = "(?=" + pathToken + #"*\.)"#
@@ -506,12 +507,12 @@
  
          // The body used to be `(?:IPV6|CHARS+SUFFIX?)+`: a `+` nested directly inside a `+`, so a
          // run of N body characters could be split across iterations in exponentially many ways.
-@@ -7388,18 +7406,19 @@
+@@ -7388,18 +7407,19 @@
              schemeURLToken + "+" +
              noTrailingPunctuation
  
 -        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
-+        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:[\w][\w\-.]*\/)*(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/\])])\/(?!\/))"#
++        let rootedOrRelativePathPrefix = #"(?:\.\.\/|\.\/|(?<!\w)~\/|(?:(?<!\w)(?<!\w\/)(?:[\w][\w\-.]*\/)+)?(?<!\w)\$[A-Za-z_]\w*\/|\.[\w][\w\-.]*\/|(?<![\w~\/])\/(?!\/))"#
          let rootedOrRelativePathBranch =
              rootedOrRelativePathPrefix +
 +            firstBracketedFolder +
@@ -529,8 +530,13 @@
              anyPathSpaceSegments +
              noTrailingColon +
              trailingSpacesAtEOL +
-@@ -7411,7 +7430,8 @@
+@@ -7409,9 +7429,13 @@
+         // We enforce the same intent by skipping any match preceded by '$'.
+         let bareRelativePathPrefix = #"(?<!\w)[\w][\w\-.]*\/"#
          let bareRelativePathBranch =
++            // Atlas: only where such a path can start, not at every character of a long word or
++            // every folder of a long path (here and in the "$" prefix above).
++            #"(?<!\w)(?<!\w\/)(?=[\w][\w\-.]*\/)"# +
              dottedPathLookahead +
              bareRelativePathPrefix +
 -            pathChars + "+" +
