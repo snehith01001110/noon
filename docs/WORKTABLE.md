@@ -176,15 +176,18 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   1. Build 13 and its notes are on `main`; RC28 starts from there (December 23):
-      `pipeline.py status --rc 28`, and `resume` after a failure.
+   1. **RC28** (build 13, `fc0b4098`) passed everything on the Mac, the soak too, and all
+      of GitHub's jobs but "Runtime suites 1/3": `test_leftovers` failed there twice, on a
+      machine slower than the test's 200 ms pause (`bb171054` has the cause and the fix; the
+      app's pause is an hour). A third attempt runs: `pipeline.py status --rc 28`. If it
+      isn't published, build 14 on `main` is RC29, with the fix, at the user's word.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
       Mac app's three long tests. The user declared Device ID in App Store Connect.
    3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
       because Apple's container service was off (now checked and started), then passed,
       as did the regression and GitHub's tests. Its soak failed (overlay p95 16 s against
-      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23. If
-      RC28's fails on a quiet Mac, it's the runtime: look there first.
+      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23, and
+      RC28's on a quieter Mac.
 
    The iPhone rehearsal passed; the Mac's (RC900) failed in two phone tests,
    which pass in GitHub's run 51140345231 on `f84ec6be`. The candidate's Linux
