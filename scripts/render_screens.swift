@@ -70,6 +70,17 @@ private struct Screen {
     let view: @MainActor (AtlasStore) -> AnyView
 }
 
+/// Made-up definitions, as Go to Symbol in the project lists them.
+@MainActor private func renderSymbols() -> SymbolList {
+    let list = SymbolList()
+    list.show([
+        SymbolPlace(fileID: retryFileID, path: "src/webhooks/retry.ts", name: "retry", kind: "function", line: 2),
+        SymbolPlace(fileID: retryFileID, path: "src/webhooks/retry.ts", name: "RetryPolicy", kind: "class", line: 14),
+        SymbolPlace(fileID: retryFileID, path: "src/webhooks/retry.ts", name: "nextRetry", kind: "method", line: 21, container: "RetryPolicy"),
+    ], title: "Go to Symbol", in: .project(projectAPI))
+    return list
+}
+
 /// PL15: Help from the repository's own documents (the program has no app bundle).
 @MainActor private func renderHelp(anchor: String?) -> HelpModel {
     let model = HelpModel {
@@ -607,6 +618,22 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                view: { _ in AnyView(LanguagePanel(name: "retry.ts", chosen: nil, current: .css, choose: { _ in }, close: {}).atlasSheet()) }),
         Screen(name: "go-to-line", summary: "Go to Line", size: CGSize(width: 360, height: 200), prepare: { _ in },
                view: { _ in AnyView(GoToLinePanel(name: "retry.ts", lineCount: 214, current: 12, choose: { _ in }, close: {}).atlasSheet()) }),
+        // KB4: a name's definitions, and one shown over the text.
+        Screen(name: "symbols", summary: "Go to Symbol in the project", size: CGSize(width: 560, height: 420), prepare: { _ in },
+               view: { _ in AnyView(SymbolListPanel(list: renderSymbols(), close: {}).atlasSheet()) }),
+        Screen(name: "peek-definition", summary: "Peek Definition", size: CGSize(width: 620, height: 260), prepare: { _ in },
+               view: { _ in
+                   let text = "/** Tries again, later each time. */\nexport async function retry(send: () => Promise<Reply>, attempts = 5) {\n  for (let i = 0; i < attempts; i++) {\n    const reply = await send()\n    if (reply.ok) return reply\n    await sleep(2 ** i * 1_000)\n  }\n  throw new Error(\"gave up\")\n}\n"
+                   func span(_ word: String, _ kind: HighlightClass) -> HighlightSpan {
+                       let found = text.utf8.distance(from: text.startIndex, to: text.range(of: word)!.lowerBound)
+                       return HighlightSpan(start: found, end: found + word.utf8.count, kind: kind)
+                   }
+                   let place = SymbolPlace(fileID: retryFileID, path: "src/webhooks/retry.ts", name: "retry", kind: "function", line: 2, endLine: 9)
+                   let spans = [span("/** Tries again, later each time. */", .comment), span("export async function", .keyword), span("retry(".replacingOccurrences(of: "(", with: ""), .function),
+                                span("for", .keyword), span("const", .keyword), span("throw new", .keyword), span("\"gave up\"", .string)]
+                   return AnyView(DefinitionPeekView(model: DefinitionPeek(places: [place, place], root: .project(projectAPI), lookup: nil,
+                                                                           preview: .make(place, text: text, spans: spans))))
+               }),
         Screen(name: "save-as", summary: "Save As", size: CGSize(width: 460, height: 260), prepare: { _ in },
                view: { _ in AnyView(NewFilePanel(new: .init(root: .project(projectAPI), path: "src/webhooks/retry.ts",
                                                             source: FilesKey(root: .project(projectAPI), id: retryFileID)),

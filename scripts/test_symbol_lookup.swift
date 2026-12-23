@@ -1,0 +1,301 @@
+import AppKit
+import AtlasCore
+import Foundation
+import SwiftUI
+import UserNotifications
+@testable import Atlas
+
+// KB4: the shortcuts that look for a name, in the app's own store against a real runtime,
+// whose index it waits for (scripts/test_symbol_lookup.sh). The window shows only the
+// active file's text and is never ordered on screen, so the preview's popover isn't either.
+
+private struct Failure: Error, CustomStringConvertible { let description: String }
+private func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
+    if try !value() { throw Failure(description: message()) }
+}
+@MainActor private func wait(_ what: String, seconds: Double = 20, _ condition: () async throws -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(seconds)
+    while try await !condition() {
+        if Date() > deadline { throw Failure(description: "timed out waiting for \(what)") }
+        try await Task.sleep(for: .milliseconds(30))
+    }
+}
+@MainActor private final class NoNotifications: AgentNotificationDelivering {
+    func authorization() async -> UNAuthorizationStatus { .denied }
+    func requestAuthorization() async throws -> Bool { false }
+    func add(_ request: UNNotificationRequest) async throws {}
+    func remove(_ identifiers: [String]) {}
+}
+
+private let files: [String: String] = [
+    "src/app.ts": """
+    import { helper, Job } from "./helper"
+
+    export function run(input: Job, times: number) {
+      const total = times + 1
+      helper(total)
+      input.stop()
+      Timer.stop()
+      return total
+    }
+    run(new Job(), missing)
+    later()
+    """,
+    "src/helper.ts": "// 🧭 what the app needs\nexport function helper(n: number) {\n\treturn \"n\" + n\n}\n\nexport class Job {\n  stop() {}\n}\n",
+    "src/timer.ts": "export class Timer {\n  static stop() { helper(1) }\n}\n",
+    "tool.lua": "local M = {}\nfunction M.build(a)\n  return a\nend\nreturn M\n",
+    "main.lua": "local tool = require(\"tool\")\ntool.build(1)\n",
+]
+
+@MainActor private final class Bench {
+    let store: AtlasStore, client: RuntimeClient, root: FilesRoot, repo: URL
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    private(set) var scroll: FileTextScrollView?
+    var workbench: WorkbenchModel { store.workspace.workbench }
+    var note: String? { store.keys.note }
+
+    init(_ store: AtlasStore, _ client: RuntimeClient, project: String, repo: URL) {
+        self.store = store; self.client = client; root = .project(project); self.repo = repo
+        window.isReleasedWhenClosed = false
+        store.connectKeys()
+        store.keys.window = window
+        workbench.connectFiles(io: client, writable: true)
+        workbench.canWriteRoot = { _ in true }
+    }
+    func key(_ path: String) -> FilesKey { FilesKey(root: root, id: FilesNavigation.fileID(rawPath: Array(path.utf8))) }
+    func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(path).id) }
+    var active: String? { workbench.state.active.displayPath }
+    var selected: String? { workbench.activeDocumentModel.flatMap { model in model.buffer.map { ($0.string as NSString).substring(with: model.selection) } } }
+    var line: Int? { workbench.activeDocumentModel?.currentLine }
+
+    /// Shows the active tab's text, read again if it must be, as the window does.
+    func show() async throws {
+        guard let key = workbench.activeFile else { return }
+        let model = workbench.document(key)
+        if model.content == nil { model.receive(try await client.readFile(root: root, fileID: key.id, highlight: true), highlighted: true) }
+        scroll?.detach()
+        let view = FileTextScrollView(); view.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        window.contentView = view
+        view.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero, selection: model.selection, onScroll: { _ in },
+                    onSelection: { [weak model] in model?.selection = $0 }, reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
+        view.layoutSubtreeIfNeeded()
+        scroll = view
+        window.makeFirstResponder(view.textView)
+    }
+    func open(_ path: String) async throws { workbench.open(tab(path)); try await show() }
+    /// Puts the cursor where "¦" is in a piece of the text.
+    func cursor(_ piece: String) throws {
+        let parts = piece.components(separatedBy: "¦"), text = scroll!.textView.string as NSString
+        let found = text.range(of: parts.joined())
+        try check(found.location != NSNotFound, "“\(piece)” isn’t in the text")
+        scroll!.textView.setSelectedRange(NSRange(location: found.location + (parts[0] as NSString).length, length: 0))
+    }
+    /// Asks about the name there, and waits for what comes of it.
+    func ask(_ piece: String, _ command: KeyCommand = .goToDefinition) async throws {
+        store.keys.cancel(); store.panels.panel = nil
+        try cursor(piece)
+        let place = (workbench.state.active, workbench.activeDocumentModel?.selection, workbench.activeDocumentModel?.revealRequest)
+        store.symbols.run(command)
+        try await wait("an answer about \(piece)") {
+            (note != nil && note != SymbolText.looking) || store.panels.panel != nil || store.symbols.peek != nil || workbench.state.active != place.0
+                || workbench.activeDocumentModel?.selection != place.1 || workbench.activeDocumentModel?.revealRequest != place.2
+        }
+        if workbench.state.active != place.0 || workbench.activeDocumentModel?.pendingReveal != nil { try await show() }
+    }
+    func rows(_ query: String = "") -> [String] { store.symbols.list.rows(for: query).map { "\($0.path):\($0.line) \($0.name)" } }
+}
+
+@MainActor private func definitions(_ bench: Bench) async throws {
+    try await bench.open("src/app.ts")
+    // Another file's; the place it was asked from is one ⌃- away.
+    try await bench.ask("hel¦per(total)")
+    try check(bench.active == "src/helper.ts" && bench.line == 2 && bench.selected == "helper", "helper is at \(bench.active ?? "?"):\(bench.line ?? 0) “\(bench.selected ?? "")” \(bench.note ?? "")")
+    bench.workbench.goBack(); try await bench.show()
+    try check(bench.active == "src/app.ts" && bench.line == 5, "⌃- went to \(bench.active ?? "?"):\(bench.line ?? 0)")
+    // The function's own variable and parameter, though others have such names.
+    try await bench.ask("return tot¦al")
+    try check(bench.active == "src/app.ts" && bench.line == 4 && bench.selected == "total", "total is at \(bench.line ?? 0) “\(bench.selected ?? "")”")
+    try await bench.ask("inp¦ut.stop()")
+    try check(bench.line == 3 && bench.selected == "input", "input is at \(bench.line ?? 0) “\(bench.selected ?? "")”")
+    // A member two types have: a list, or the one the type names.
+    try await bench.ask("input.st¦op()")
+    guard case .symbols? = bench.store.panels.panel else { throw Failure(description: "two definitions showed no list: \(bench.note ?? ""), \(bench.active ?? "?")") }
+    try check(bench.rows() == ["src/helper.ts:7 stop", "src/timer.ts:2 stop"], "stop’s rows: \(bench.rows())")
+    let list = bench.store.symbols.list
+    list.choose(list.rows(for: "")[1]); bench.store.panels.closed(); try await bench.show()
+    try check(bench.active == "src/timer.ts" && bench.line == 2 && bench.selected == "stop", "the row opened \(bench.active ?? "?"):\(bench.line ?? 0)")
+    try await bench.open("src/app.ts")
+    try await bench.ask("Timer.st¦op()")
+    try check(bench.active == "src/timer.ts" && bench.selected == "stop", "Timer.stop went to \(bench.active ?? "?") \(bench.note ?? "")")
+    // At the definition itself, and for what nothing defines.
+    try await bench.open("src/helper.ts")
+    try await bench.ask("function hel¦per")
+    try check(bench.note == SymbolText.here("helper"), "at the definition: \(bench.note ?? "")")
+    try await bench.open("src/app.ts")
+    try await bench.ask("miss¦ing)")
+    try check(bench.note == SymbolText.none("missing"), "nothing defines missing: \(bench.note ?? "")")
+    print("PASS Go to Definition: the function’s, the file’s, the project’s, several, none")
+
+    // Typed and not saved, above everything: the lines have moved.
+    let text = bench.scroll!.textView
+    text.insertText("function typed() {}\n\n\n", replacementRange: NSRange(location: 0, length: 0))
+    text.insertText("\ntyped()", replacementRange: NSRange(location: (text.string as NSString).length, length: 0))
+    try await bench.ask("\ntyp¦ed()")
+    try check(bench.line == 1 && bench.selected == "typed", "unsaved text: \(bench.line ?? 0) \(bench.note ?? "")")
+    // On disk, not committed: the index lacks it, its files have it.
+    try "export const later = () => 1\n".write(to: bench.repo.appendingPathComponent("src/later.ts"), atomically: true, encoding: .utf8)
+    try await bench.ask("lat¦er()")
+    try check(bench.active == "src/later.ts" && bench.selected == "later", "a new file’s: \(bench.active ?? "?") \(bench.note ?? "")")
+    // A language without a grammar.
+    try await bench.open("main.lua")
+    try await bench.ask("tool.bui¦ld(1)")
+    try check(bench.active == "tool.lua" && bench.line == 2 && bench.selected == "build", "Lua: \(bench.active ?? "?"):\(bench.line ?? 0) \(bench.note ?? "")")
+    // Every language's lines are written so that the runtime's search takes them.
+    for patterns in SourcePatterns.allCases {
+        _ = try await SymbolLookupModel.patiently {
+            try await bench.client.searchFiles(root: bench.root, options: FileSearchOptions(text: patterns.definition(of: "a$b"), regex: true, caseSensitive: true, include: patterns.files), limit: 5)
+        }
+    }
+    print("PASS definitions in unsaved text, in files not committed yet and without a grammar")
+
+    // The user goes on meanwhile: nothing takes them away.
+    try await bench.open("src/app.ts")
+    try bench.cursor("hel¦per(total)")
+    bench.store.symbols.run(.goToDefinition)
+    try bench.cursor("ret¦urn total")
+    try await Task.sleep(for: .milliseconds(800))
+    try check(bench.active == "src/app.ts" && bench.store.panels.panel == nil, "an answer moved the user to \(bench.active ?? "?")")
+    print("PASS an answer that comes too late moves nothing")
+}
+
+@MainActor private func previews(_ bench: Bench) async throws {
+    try await bench.open("src/app.ts")
+    try await bench.ask("hel¦per(total)", .peekDefinition)
+    guard let peek = bench.store.symbols.peek else { throw Failure(description: "no preview: \(bench.note ?? "")") }
+    try await wait("the preview’s lines") { peek.preview != nil || peek.problem != nil }
+    guard let preview = peek.preview else { throw Failure(description: "the preview says: \(peek.problem ?? "")") }
+    try check(preview.marked == 2 && preview.lines.map(\.number) == Array(1...6), "the preview shows \(preview.lines.map(\.number)), marks \(preview.marked)")
+    let shown = preview.lines.map { String($0.text.characters) }
+    try check(shown[0] == "// 🧭 what the app needs" && shown[2] == "    return \"n\" + n", "the preview reads \(shown)")
+    let colours = Set(preview.lines[2].text.runs.map { "\($0.foregroundColor ?? .clear)" })
+    try check(colours.count > 1, "the preview has no colours")
+    let string = preview.lines[2].text.runs.first { String(preview.lines[2].text[$0.range].characters) == "\"n\"" }
+    try check(string?.foregroundColor == Color(nsColor: AtlasTheme.syntax(.string)), "the string isn’t coloured as one, after an emoji")
+    try check(bench.active == "src/app.ts", "the preview left the file")
+    // Several: the next, and round again; then opened.
+    try await bench.ask("input.st¦op()", .peekDefinition)
+    guard let several = bench.store.symbols.peek else { throw Failure(description: "no preview of several") }
+    try check(several.places.count == 2 && several.index == 0, "stop has \(several.places.count)")
+    several.step(-1); try check(several.index == 1, "stepping back from the first isn’t the last")
+    try await wait("the second’s lines") { several.preview != nil }
+    several.open(); try await bench.show()
+    try check(bench.active == "src/timer.ts" && bench.selected == "stop", "Open went to \(bench.active ?? "?")")
+    print("PASS Peek Definition: its lines and colours, several, and Open")
+}
+
+@MainActor private func lists(_ bench: Bench) async throws {
+    let store = bench.store, list = store.symbols.list
+    try await bench.open("src/helper.ts"); try bench.cursor("st¦op()")
+    store.symbols.listFile()
+    try await wait("the file’s symbols") { !list.isSearching }
+    try check(bench.rows() == ["src/helper.ts:2 helper", "src/helper.ts:6 Job", "src/helper.ts:7 stop"] && list.found.start?.contains("stop") == true && list.isOneFile,
+              "the file’s symbols: \(bench.rows()), at \(list.found.start ?? "none")")
+    try check(bench.rows("job") == ["src/helper.ts:6 Job"] && bench.rows("hlp") == ["src/helper.ts:2 helper"] && bench.rows("zz").isEmpty && list.empty("zz") == SymbolText.noMatch("zz"),
+              "filtering: \(bench.rows("job")), \(bench.rows("hlp"))")
+    list.choose(list.rows(for: "job")[0]); store.panels.closed(); try await bench.show()
+    try check(bench.line == 6 && bench.selected == "Job", "the row opened line \(bench.line ?? 0)")
+    // A language without definitions says so.
+    try await bench.open("main.lua"); store.symbols.listFile()
+    try await wait("the note") { !list.isSearching }
+    try check(list.empty("") == SymbolText.unreadable("Lua"), "Lua’s symbols: \(list.empty(""))")
+    store.panels.panel = nil
+
+    store.symbols.listProject()
+    try check(list.empty("") == SymbolText.type && !list.isSearching, "⌘T asked for nothing typed")
+    list.type("t"); list.type("ti"); list.type("tim")
+    try check(list.isSearching, "typing asked nothing")
+    try await wait("the project’s symbols") { !list.isSearching }
+    try check(bench.rows("tim") == ["src/timer.ts:1 Timer"] && bench.rows("tmr") == ["src/timer.ts:1 Timer"] && bench.rows("").isEmpty, "tim: \(bench.rows("tim"))")
+    // Return before the rows are there: their first.
+    list.type("helper"); list.chooseFirst()
+    try await wait("the first row") { store.panels.panel == nil }
+    store.panels.closed(); try await bench.show()
+    try check(bench.active == "src/helper.ts" && bench.selected == "helper", "Return opened \(bench.active ?? "?")")
+    print("PASS Go to Symbol in the file and in the project")
+}
+
+@MainActor private func references(_ bench: Bench) async throws {
+    let search = bench.store.fileSearch
+    search.setInclude("*.md"); search.setRegex(true)
+    try await bench.open("src/app.ts"); try bench.cursor("hel¦per(total)")
+    let before = bench.window.firstResponder, focus = search.focusRequest
+    bench.store.symbols.run(.showReferences)
+    try await wait("the references") { search.phase == .done }
+    try check(search.options == FileSearchOptions(text: "helper", caseSensitive: true, wholeWord: true) && search.resultRoot == bench.root, "searched for \(search.options)")
+    try check(search.result?.files.map(\.path) == ["src/app.ts", "src/helper.ts", "src/timer.ts"] && search.result?.lineCount == 4, "references: \(search.result?.files.map(\.path) ?? [])")
+    search.open(preferred: nil)  // the tab appears
+    try check(bench.window.firstResponder === before && search.focusRequest == focus && bench.store.workspace.panes.preferences.navigatorTab == .search, "the keyboard moved")
+    print("PASS Find References leaves the keyboard in the file")
+}
+
+@main private struct SymbolLookup {
+    @MainActor static func main() async {
+        var failed = false
+        do { try await run() } catch { print("FAIL \(error)"); failed = true }
+        UserDefaults.standard.synchronize()
+        for name in [suite, ProcessInfo.processInfo.processName] { UserDefaults.standard.removePersistentDomain(forName: name) }
+        UserDefaults.standard.synchronize()
+        exit(failed ? 1 : 0)
+    }
+    static let suite = "noon-symbol-lookup-\(UUID().uuidString)"
+    static func git(_ repo: URL, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", repo.path] + arguments
+        try process.run(); process.waitUntilExit()
+        try check(process.terminationStatus == 0, "git \(arguments)")
+    }
+    @MainActor static func run() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let directory = URL(fileURLWithPath: CommandLine.arguments[1])
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.register(defaults: [AgentNotificationService.enabledKey: false])
+        let repo = directory.appendingPathComponent("repo")
+        for (path, text) in files {
+            let url = repo.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+        try git(repo, ["init", "-q", "-b", "main"])
+        try git(repo, ["add", "."])
+        try git(repo, ["-c", "user.name=Noon Tests", "-c", "user.email=tests@example.invalid", "commit", "-qm", "fixture"])
+
+        let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
+        // The check hands each file over itself.
+        store.inspections.isPresented = { false }
+        let data = directory.appendingPathComponent("data")
+        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        store.agentStorage = AgentIdentityStorage(dataDirectory: data)
+        store.hostsLoaded = true
+        let client = try RuntimeClient(executable: URL(fileURLWithPath: CommandLine.arguments[2]), dataDirectory: directory.appendingPathComponent("state"))
+        do {
+            store.local.start(client: client)
+            try await wait("the runtime") { store.local.ready }
+            let project = try await client.request("project.add", params: .object(["path": .string(repo.path)]))["id"].string ?? ""
+            try await wait("the project") { store.connection(for: .project(project)) != nil }
+            _ = try? await client.request("project.architecture.refresh", params: .object(["id": .string(project)]))
+            try await wait("the project’s definitions", seconds: 60) {
+                try await SymbolLookupModel.patiently { try await client.findSymbols(project: project, query: "Timer", exact: true) }.matches.count == 1
+            }
+            let bench = Bench(store, client, project: project, repo: repo)
+            try await definitions(bench)
+            try await previews(bench)
+            try await lists(bench)
+            try await references(bench)
+            try? await client.shutdown()
+        } catch {
+            try? await client.shutdown()
+            throw error
+        }
+    }
+}

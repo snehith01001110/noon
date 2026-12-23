@@ -231,6 +231,8 @@ if runs app; then
   mac_step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
   # KB3: the palette, going back, closed tabs, Zen Mode, New File and Save As (same build).
   step bash scripts/test_window_commands.sh
+  # KB4: Go to Definition, its preview, references and the symbol lists (same build).
+  step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_symbol_lookup.sh
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
   mac_step bash scripts/measure_terminal_path.sh --enforce > /dev/null

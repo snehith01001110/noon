@@ -1618,6 +1618,20 @@ each step should look like.
   is taken and a missing folder are refused in words. Save As with unsaved
   text: the tab shows the new file, the old one on disk is unchanged.
 - [ ] **⇧⌘E, ⌃⇧G, ⌘K P, ⌘K R and ⌘K M (KB3)** do what Help → Editing files says.
+- [ ] **Go to Definition (KB4):** in a TypeScript or Swift project, F12 on a
+  call goes to its definition with the name selected, in the middle of the
+  view, and ⌃- comes back. On a variable or parameter it goes to the line that
+  declares it. A method two types have shows a list. On a word nothing defines,
+  the status bar says so. In a task's workspace it finds what the agent just
+  wrote.
+- [ ] **Peek Definition (KB4):** ⌥F12 shows the definition, coloured, in a
+  bubble at the name; ← → go through several, Return opens it, Esc or a click
+  elsewhere closes it and typing goes on in the file.
+- [ ] **Find References (KB4):** ⇧F12 fills the Search tab with the word's
+  places; the keyboard stays in the file.
+- [ ] **Symbols (KB4):** ⇧⌘O lists the file's, with the one you are in selected;
+  ⌘T finds one in the project as you type, and Return pressed at once opens the
+  first. Both are in the File menu.
 - [ ] **A terminal's keys (KB3):** in your own terminal ⌘K leaves only the
   prompt's line, with what you had typed; ⌘↑ ⌘↓ ⌘Home ⌘End scroll, in a
   task's terminal too, where ⌘K does nothing.

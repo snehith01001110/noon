@@ -568,6 +568,20 @@ without hooks can report process exits, but not response completion or input.
   changes. ⇧⌘E shows the file in the Explorer, ⌃⇧G the selected task's Changes
   (or the project's Repository), ⌘K P copies the file's path and ⌘K R shows it
   in Finder.
+- **Definitions:** F12 goes to where the name at the cursor is defined, ⌥F12
+  shows that place over the text (Return opens it, ← and → go through several,
+  Esc closes it), and ⇧F12 lists every place the word stands in the Search tab.
+  If several definitions fit, a list asks which. Noon goes by names and doesn't
+  run your language's compiler: it looks among the function's own variables and
+  parameters, then in the file, unsaved text included, then in the project or
+  the task's workspace, the nearest files first. So it can offer another type's
+  method of the same name.
+- **Symbols:** ⇧⌘O lists what the file defines, starting where your cursor is,
+  and ⌘T finds a definition in the whole project by part of its name. Both know
+  Swift, TypeScript, JavaScript, Python, Go, Rust, Java and Kotlin; F12 also
+  finds most definitions in C, C++, C#, Ruby, PHP, Dart, Lua and shell files.
+  ⌘T knows the project's folder as last committed and a task's workspace as it
+  is.
 - **Zen Mode (⌘K Z)** puts away the sidebar, the details, the terminal panel and
   the status bar, so only your tabs show. ⌘K Z again, or Esc twice, brings
   them back. Agents go on working.

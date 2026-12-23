@@ -59,16 +59,16 @@ final class DefinitionPeek: NSObject, ObservableObject, NSPopoverDelegate {
     @Published private(set) var index = 0
     @Published private(set) var preview: DefinitionPreview?
     @Published private(set) var problem: String?
-    private weak var lookup: SymbolLookupModel?
+    private weak var lookup: SymbolLookupModel?  // nil in a rendered picture
     private var popover: NSPopover?
     private var task: Task<Void, Never>?
     var place: SymbolPlace { places[index] }
     var font: Font { Font(CodeFont.current.font()) }
 
-    init(places: [SymbolPlace], root: FilesRoot, lookup: SymbolLookupModel) {
-        self.places = places; self.root = root; self.lookup = lookup
+    init(places: [SymbolPlace], root: FilesRoot, lookup: SymbolLookupModel?, preview: DefinitionPreview? = nil) {
+        self.places = places; self.root = root; self.lookup = lookup; self.preview = preview
         super.init()
-        load()
+        if preview == nil { load() }
     }
     func show(at range: NSRange, in view: FileTextView) {
         guard let window = view.window, window.isVisible else { return }
