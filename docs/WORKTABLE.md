@@ -38,6 +38,10 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **⌘-click a file an agent names, and it opens in Noon (TL1–TL3;** `67bdb74c`…`463f002d`),
+  at the user's request: in a tab, at its line, from a task's terminal or your own, also
+  on an SSH host. The computer that holds the file says which one the text names
+  (`files.locate`); a file outside every project opens read-only. Not yet seen.
 - **A task opens on the iPhone in one step (PH26;** `13e9a11e`…`d4465f16`), at the
   user's report that it scrolled and resized before it settled. It opened at a
   placeholder size, bars changed the size, and the history played on screen (from the
@@ -264,6 +268,8 @@ sprint files and commits keep them.
 
 Say if any should change.
 
+- **Files named in a terminal:** ⌘-click, as web links work; files outside your projects
+  can't be edited in Noon.
 - **Managed agents:** landings are looked for at every tool call, forecasts once a
   minute; a rewritten `main` is told to nobody.
 - **Freeing (WL):** a merged task whose agent ended because you quit Noon waits a
@@ -320,6 +326,7 @@ ticket.
 
 On `main` since 0.6.0:
 
+- **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
   file it edits take its colour; Recent activity's clock isn't amber.
@@ -542,6 +549,12 @@ Published, never checked by hand:
   a quit; a host's end 15 minutes after Noon leaves; a shell's exit shows within
   1.5 s; a hidden terminal keeps 1 MiB of output; a timed-out close can bring its
   tab back once.
+- **Files named in a terminal:** ⌘-click only; a name with no folder (`app.ts`) isn't a
+  link; a path whose first word ends like an extension stops at the space after it
+  (`docs/v1.2 notes/a.md`); an agent that changed folder and prints paths relative to it isn't
+  followed; files outside projects are read-only and not reopened after a quit; the
+  phone app has none of this; a path on a dead network mount holds one of the two
+  inspection slots until the system gives up.
 - **Find in Files:** one line a match; at most 2,000 lines; results don't follow
   later edits; no files over 8 MB, binary or ignored; a result far into a large
   file takes 0.2–0.5 s once.
