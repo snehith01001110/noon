@@ -89,8 +89,8 @@ private let files: [String: String] = [
         scroll?.detach()
         let view = FileTextScrollView(); view.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         window.contentView = view
-        view.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero, selection: model.selection, onScroll: { _ in },
-                    onSelection: { [weak model] in model?.selection = $0 }, reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
+        view.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(), selection: model.selection, onPlace: { _ in },
+                    onSelection: { [weak model] range, _ in model?.selection = range }, reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
         view.layoutSubtreeIfNeeded()
         scroll = view
         window.makeFirstResponder(view.textView)

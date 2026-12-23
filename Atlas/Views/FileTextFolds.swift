@@ -137,10 +137,14 @@ final class TextFolds {
             view.buffer.folds.change(to: next)
             layOut()
         }
-        // A cursor in what is hidden now goes to the line that stays.
-        let cursors = view.cursors.current
-        func out(_ offset: Int) -> Int { next.hiding(offset)?.location ?? offset }
-        if cursors.all.contains(where: { next.hiding($0.head) != nil || next.hiding($0.anchor) != nil }) {
+        leaveHidden()
+    }
+    /// A cursor in what is hidden now goes to the line that stays.
+    private func leaveHidden() {
+        guard let view else { return }
+        let cursors = view.cursors.current, folds = folds
+        func out(_ offset: Int) -> Int { folds.hiding(offset)?.location ?? offset }
+        if cursors.all.contains(where: { folds.hiding($0.head) != nil || folds.hiding($0.anchor) != nil }) {
             view.cursors.show(cursors.moved(to: cursors.sorted.map { EditorCursor(anchor: out($0.anchor), head: out($0.head)) }))
         }
     }
@@ -165,8 +169,18 @@ final class TextFolds {
             DispatchQueue.main.async { [weak self] in self?.isLayingOut = false; self?.layOut() }
             return
         }
+        let stale = view.buffer.folds.takeStale()
+        // KB7: the file's other views fold the same lines, and stay where they are.
+        for other in (view.enclosingScrollView as? FileTextScrollView)?.others ?? [] {
+            other.keepingPlace { other.textView.folds.layOut(stale) }
+            other.textView.folds.leaveHidden()
+        }
+        layOut(stale)
+    }
+    private func layOut(_ stale: [NSRange]) {
+        guard let view else { return }
         let length = view.buffer.length
-        for range in view.buffer.folds.takeStale() {
+        for range in stale {
             var range = NSIntersectionRange(range, NSRange(location: 0, length: length))
             guard range.length > 0, let manager = view.layoutManager else { continue }
             // Whole lines with their breaks: macOS lays out no less at once.

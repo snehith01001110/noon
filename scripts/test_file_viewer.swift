@@ -723,8 +723,8 @@ func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileCo
     /// What `FileTextEditor.updateNSView` does on each SwiftUI update.
     func update() {
         guard let buffer = model.buffer else { return }
-        scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: wraps, position: .zero,
-                      selection: model.selection, onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+        scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: wraps, place: ScrollPlace(),
+                      selection: model.selection, onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range })
     }
     func type(_ text: String, at location: Int? = nil) {
         let range = location.map { NSRange(location: $0, length: 0) } ?? scroll.textView.selectedRange()
@@ -849,8 +849,8 @@ func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileCo
         try check(model.canEdit == editable, "\(read.kind) lossy \(read.lossy) truncated \(read.truncated) writable \(writable): canEdit \(model.canEdit)")
         if let buffer = model.buffer {
             let scroll = FileTextScrollView()
-            scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, position: .zero, selection: model.selection,
-                          onScroll: { _ in }, onSelection: { _ in })
+            scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, place: ScrollPlace(), selection: model.selection,
+                          onPlace: { _ in }, onSelection: { _, _ in })
             try check(scroll.textView.isEditable == editable, "the text view's editability doesn't follow the model")
             scroll.detach()
         } else {

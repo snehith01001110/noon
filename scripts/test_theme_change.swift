@@ -18,8 +18,8 @@ private func check(_ value: @autoclosure () throws -> Bool, _ message: String) t
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = scroll
-    scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, position: .zero, selection: model.selection,
-                  onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+    scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, place: ScrollPlace(), selection: model.selection,
+                  onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range })
     scroll.layoutSubtreeIfNeeded()
     if let container = scroll.textView.textContainer { scroll.textView.layoutManager?.ensureLayout(for: container) }
     scroll.textView.applyColours(in: scroll.textView.bounds)

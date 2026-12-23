@@ -80,10 +80,15 @@ struct FileTextEditor: NSViewRepresentable {
     let editable: Bool
     let fontSize: CGFloat
     let wraps: Bool
-    let position: CGPoint
-    let onScroll: (CGPoint) -> Void
+    let place: ScrollPlace
+    let onPlace: (ScrollPlace) -> Void
     /// FF1: a search result to show (a new one makes SwiftUI update the view).
     var reveal: DocumentModel.Reveal? = nil
+    /// KB7: the group of the split editor it is in, and whether that is the one in use.
+    var group = 0
+    var isFront = true
+    /// The keyboard came to the text.
+    var onFocus: () -> Void = {}
 
     @AppStorage(EditorExtras.minimapKey) private var minimap = true
     @AppStorage(EditorExtras.stickyKey) private var sticky = true
@@ -92,10 +97,11 @@ struct FileTextEditor: NSViewRepresentable {
     func updateNSView(_ view: CodeEditorView, context: Context) {
         let document = self.document
         view.show(minimap: minimap, sticky: sticky)
-        view.scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
-                      selection: document.selection, onScroll: onScroll,
-                      onSelection: { [weak document] in document?.selection = $0 }, reveal: document.pendingReveal,
-                      onRevealed: { [weak document] in document?.revealed($0) })
+        view.scroll.group = group; view.scroll.onFocus = onFocus
+        view.scroll.attach(document: buffer, editable: editable, inFront: isFront, fontSize: fontSize, wraps: wraps, place: place,
+                      selection: document.selection(in: group), onPlace: onPlace,
+                      onSelection: { [weak document, group] in document?.select($0, in: group, isFront: $1) },
+                      reveal: isFront ? document.pendingReveal : nil, onRevealed: { [weak document] in document?.revealed($0) })
     }
     static func dismantleNSView(_ view: CodeEditorView, coordinator: ()) {
         view.scroll.savePosition()
@@ -227,8 +233,13 @@ final class LineNumberRuler: NSRulerView {
 @MainActor
 final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView {
     var onScroll: ((CGPoint) -> Void)?
+    /// A document's place as it scrolls, and with its line when it goes.
+    private var onLeave: ((ScrollPlace) -> Void)?
     /// The selection as the user moves it (an edited document remembers it, ED1).
-    var onSelection: ((NSRange) -> Void)?
+    private var onSelection: ((_ selection: NSRange, _ isFront: Bool) -> Void)?
+    /// KB7: the group of the split editor it is in; the keyboard came to its text.
+    var group = 0
+    var onFocus: (() -> Void)?
     let textView: FileTextView
     let ruler: LineNumberRuler
     /// The viewer's own text (read-only use); a document's buffer replaces it (`attach`).
@@ -246,6 +257,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     var onFolds: (() -> Void)?
     private var lastSelection = NSRange(location: 0, length: 0)
     private var desiredPosition: CGPoint = .zero
+    /// The line that was at the top, which says better where `desiredPosition` is.
+    private var desiredLine: ScrollPlace.Line?
     private var restoring = false
     private var pendingRestore = false
     /// FF1: a search result's range to centre at the next layout.
@@ -274,6 +287,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         textView.typingAttributes = next.attributes
     }
     private let foldedGlyphs = FoldedGlyphs()
+    private var sharedUndo: SharedUndo?
     private(set) var wraps = false
     /// How many times the text was shown anew: a read-only replacement, a document
     /// attached, or its text reloaded. Typing and saving never count (fixtures).
@@ -326,7 +340,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         tile()
         setWraps(false)
         textView.delegate = self
-        ownBuffer.view = self
+        ownBuffer.show(in: self, inFront: true)
+        sharedUndo = SharedUndo(self)
         textView.decorations.onCaretLine = { [weak self] in self?.ruler.needsDisplay = true }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -335,14 +350,14 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
                    position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
         if buffer !== ownBuffer { use(ownBuffer); self.text = ""; self.fontSize = 0; shown = CodeFont(size: 0) }
         textView.isEditable = false; textView.allowsUndo = false
-        self.onScroll = onScroll
+        self.onScroll = onScroll; onLeave = nil
         textView.highlightedLines = highlightedLines
         if wraps != self.wraps { setWraps(wraps) }
         // Comparing the same string is a pointer check; a new read compares once.
         guard self.text != text || shown != code(fontSize) else { ruler.needsDisplay = true; return }
         let textChanged = self.text != text
         self.text = text; self.fontSize = fontSize; shown = code(fontSize)
-        desiredPosition = position; pendingRestore = true
+        desiredPosition = position; desiredLine = nil; pendingRestore = true
         restoring = true
         style(ownBuffer)
         if textChanged { ownBuffer.load(text); textView.find.textReplaced() }
@@ -364,15 +379,17 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// document across tab switches). The text is never replaced here: the model
     /// replaces it (a read of a clean document, or Reload) and this view then keeps
     /// the position and selection. Font and wrapping changes are attribute changes.
-    func attach(document next: TextBuffer, editable: Bool, fontSize: CGFloat, wraps: Bool, position: CGPoint,
-                selection: NSRange, onScroll: @escaping (CGPoint) -> Void, onSelection: @escaping (NSRange) -> Void,
+    func attach(document next: TextBuffer, editable: Bool, inFront: Bool = true, fontSize: CGFloat, wraps: Bool, place: ScrollPlace,
+                selection: NSRange, onPlace: @escaping (ScrollPlace) -> Void, onSelection: @escaping (NSRange, _ isFront: Bool) -> Void,
                 reveal: DocumentModel.Reveal? = nil, onRevealed: (Int) -> Void = { _ in }) {
-        self.onScroll = onScroll; self.onSelection = onSelection
+        onScroll = { onPlace(ScrollPlace(point: $0)) }; onLeave = onPlace; self.onSelection = onSelection
         textView.highlightedLines = [:]
         if wraps != self.wraps { setWraps(wraps) }
         if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
         let switching = buffer !== next
-        if switching { use(next); textView.find.reopen() }
+        // Shown in another group too, which it hasn't left: from where that one is.
+        let line = switching ? place.line ?? (next.view as? FileTextScrollView)?.topLine : nil
+        if switching { use(next, inFront: inFront); textView.find.reopen() } else if inFront { comeForward() }
         let revealing = reveal != nil
         guard switching || revealing || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
         // Never while an input method composes: its marked text lives in the storage.
@@ -392,7 +409,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             // In a text read again, a cursor that came to be in a fold doesn't open it.
             textView.folds.stepping(reloaded ? .back : nil) { textView.setSelectedRange(NSRange(location: location, length: min(max(0, wanted.length), length - location))) }
             textView.folds.layOut()
-            if reloaded { textView.breakUndoCoalescing(); textView.find.textReplaced() } else { desiredPosition = position }
+            if reloaded { textView.breakUndoCoalescing(); textView.find.textReplaced() } else { desiredPosition = place.point; desiredLine = line }
             pendingRestore = true
             rebuildCount += 1
         }
@@ -400,7 +417,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             onRevealed(reveal.serial)
             if let range = reveal.range(in: next) {
                 textView.setSelectedRange(range)
-                onSelection(range)
+                onSelection(range, true)
                 pendingReveal = range
             }
         }
@@ -423,25 +440,26 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// Gives a document's buffer back (the view is going away).
     func detach() {
         // First: emptying the view scrolls it.
-        onScroll = nil; onSelection = nil
+        onScroll = nil; onSelection = nil; onFocus = nil
         if buffer !== ownBuffer { use(ownBuffer) }
+        onLeave = nil
         textView.find.stop()
     }
 
-    private func use(_ next: TextBuffer) {
+    private func use(_ next: TextBuffer, inFront: Bool = true) {
         guard let manager = textView.layoutManager else { return }
-        keepPlace()
+        if let line = topLine { onLeave?(ScrollPlace(point: scrollPosition, line: line)) }
         // For a moment the view is empty and at its top: not the place to come back to.
         let was = restoring
         restoring = true
         defer { restoring = was }
-        if buffer.view === self { buffer.view = nil }
+        buffer.hide(from: self)
         buffer.storage.removeLayoutManager(manager)
         foldedGlyphs.buffer = next
         next.storage.addLayoutManager(manager)
         buffer = next
         textView.buffer = next
-        next.view = self
+        next.show(in: self, inFront: inFront)
         shownGeneration = -1
         reloadSelection = nil
         // Another text: no colours of the last one stay (HL1), nor what was found in it.
@@ -467,6 +485,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         textView.coloursEdited(editedRange, changeInLength: delta)
         textView.find.edited(editedRange, delta: delta)
         textView.cursors.edited(editedRange, delta: delta)
+        textView.moveHeld(by: editedRange, delta: delta)
     }
     func bufferSpansReplaced() {
         textView.resetColours()
@@ -476,23 +495,24 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// The model is about to replace the text: keep where the user was.
     func bufferWillReload() {
         guard buffer !== ownBuffer else { return }
-        keepPlace()
+        if let line = topLine { desiredLine = line }
         textView.cursors.drop()
         reloadSelection = textView.selectedRange()
-        let origin = contentView.bounds.origin
-        desiredPosition = CGPoint(x: origin.x + contentView.contentInsets.left, y: origin.y)
+        desiredPosition = scrollPosition
         pendingRestore = true
     }
 
-    /// Notes the document's place in its text. By line: heights are estimates until all
-    /// that is above is laid out, so the same height is another line in the next view.
-    private func keepPlace() {
+    private var scrollPosition: CGPoint {
+        CGPoint(x: contentView.bounds.minX + contentView.contentInsets.left, y: contentView.bounds.minY)
+    }
+    /// The document's line at the top; nil while it isn't placed yet.
+    private var topLine: ScrollPlace.Line? {
         guard buffer !== ownBuffer, !pendingRestore, buffer.length > 0, contentSize.height > 0,
-              let manager = textView.layoutManager, let container = textView.textContainer else { return }
+              let manager = textView.layoutManager, let container = textView.textContainer else { return nil }
         let top = contentView.bounds.minY
         let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: max(0, top - textView.textContainerOrigin.y)), in: container)
         let line = buffer.lines.lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyph))
-        buffer.place = textView.highlightRect(line: line).map { (line, top - $0.minY) }
+        return textView.highlightRect(line: line).map { ScrollPlace.Line(number: line, offset: top - $0.minY) }
     }
 
     /// KB6: runs what changes how much is above the line at the top, which stays there; a
@@ -528,15 +548,18 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         // The end that moved: the start, unless only the length changed.
         let moved = selection.location == lastSelection.location && selection.length != lastSelection.length ? NSMaxRange(selection) : selection.location
         lastSelection = selection
-        onSelection?(selection)
-        onCaret?(moved)
+        onSelection?(selection, buffer.view === self)
+        // An edit in another view moves this one's caret, but nobody looks for it.
+        if buffer.view === self { onCaret?(moved) }
     }
 
     func textDidChange(_ notification: Notification) {
         // The selection's notice comes while the edit is being processed: this one after it.
-        textView.decorations.caretMoved()
-        onText?()
+        for case let view as FileTextScrollView in buffer.views { view.textView.decorations.caretMoved(); view.onText?() }
     }
+    var isDocument: Bool { buffer !== ownBuffer }
+    /// This view's selection is the document's.
+    func selectionTaken() { onSelection?(textView.selectedRange(), true) }
 
     /// The width the text gets: the clip view less the gutter and scroller insets.
     var textWidth: CGFloat {
@@ -588,12 +611,13 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         }
         if pendingRestore, contentSize.height > 0, contentSize.width > 0 {
             var place = desiredPosition
-            if buffer !== ownBuffer, let kept = buffer.place, let manager = textView.layoutManager {
+            if buffer !== ownBuffer, let kept = desiredLine, let manager = textView.layoutManager {
                 // Everything above it laid out, as for a search result (`centre`).
-                let line = min(kept.line, buffer.lines.lineCount), start = buffer.lines.starts[line - 1]
+                let line = min(max(1, kept.number), buffer.lines.lineCount), start = buffer.lines.starts[line - 1]
                 manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(buffer.length, start + 1)))
-                if let rect = textView.highlightRect(line: line) { place.y = rect.minY + (line == kept.line ? kept.offset : 0) }
+                if let rect = textView.highlightRect(line: line) { place.y = rect.minY + (line == kept.number ? kept.offset : 0) }
             }
+            desiredLine = nil
             layOut(downTo: place.y + contentSize.height)
             textView.sizeToFit()
             // Not past the end of a text that is shorter now.
@@ -674,8 +698,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     func savePosition() {
         guard !restoring, !pendingRestore else { return }
-        let origin = contentView.bounds.origin
-        desiredPosition = CGPoint(x: origin.x + contentView.contentInsets.left, y: origin.y)
+        desiredPosition = scrollPosition
         onScroll?(desiredPosition)
     }
 }

@@ -106,8 +106,8 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
         guard let model = workbench.activeDocumentModel, let buffer = model.buffer else { return }
         let view = FileTextScrollView(); view.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         window.contentView = view
-        view.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, position: .zero, selection: model.selection,
-                    onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 },
+        view.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, place: ScrollPlace(), selection: model.selection,
+                    onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range },
                     reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
         view.layoutSubtreeIfNeeded()
         scroll = view
@@ -193,7 +193,7 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
         workbench.closeActive()
         let next = FileTextScrollView(), model = workbench.activeDocumentModel!
         next.frame = NSRect(x: 0, y: 0, width: 100, height: 100); bench.window.contentView?.addSubview(next)
-        next.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero, selection: model.selection, onScroll: { _ in }, onSelection: { _ in })
+        next.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(), selection: model.selection, onPlace: { _ in }, onSelection: { _, _ in })
         try await Task.sleep(for: .milliseconds(250))
         try check(typing ? bench.window.firstResponder === next.textView : bench.window.firstResponder === before, "after ⌘W the keyboard is in \(String(describing: bench.window.firstResponder))")
         next.detach()
@@ -214,7 +214,7 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
 
 @MainActor private final class Tabs: ObservableObject {
     @Published var active: WorkbenchDocument = .map
-    var positions: [WorkbenchDocument: CGPoint] = [:]
+    let files = FilesModel()
     var wraps = false
 }
 private struct Deck: View {
@@ -223,9 +223,9 @@ private struct Deck: View {
     var body: some View {
         DocumentDeck(active: tabs.active, map: { _ in Color.black }) { root, id in
             if let model = models[.file(root, fileID: id)], let buffer = model.buffer {
-                let tab = WorkbenchDocument.file(root, fileID: id)
+                let key = FilesKey(root: root, id: id)
                 FileTextEditor(document: model, buffer: buffer, generation: 0, editable: true, fontSize: 12, wraps: tabs.wraps,
-                               position: tabs.positions[tab] ?? .zero, onScroll: { tabs.positions[tab] = $0 })
+                               place: tabs.files.scrollPlace(for: key), onPlace: { tabs.files.setScrollPlace($0, for: key) })
             }
         }
     }
@@ -280,7 +280,9 @@ private func uneven(_ path: String, _ count: Int) -> String {
     tabs.active = tab("two.ts")
     let last = try await scroll()
     try check(!last.isFindBarVisible, "a closed bar came back")
-    try await places(tabs, models[tab("two.ts")]!, scroll)
+    await bench.disk.put("two.ts", uneven("two.ts", 2_000))
+    let read = try await bench.disk.readFile(root: root, fileID: key("two.ts").id)
+    try await places(tabs, models[tab("two.ts")]!, read, scroll)
     // A result in the first lines of another file, with the bar open: in sight.
     let shown = try await scroll()
     shown.textView.find.show(replacing: true)
@@ -294,9 +296,10 @@ private func uneven(_ path: String, _ count: Int) -> String {
     print("PASS the find bar goes from tab to tab as it is and covers no search result; each tab keeps its place")
 }
 
-/// A tab comes back at the line it was left at, wrapped too; and at the end of a text that
-/// is shorter by then, whether it was shown or not.
-@MainActor private func places(_ tabs: Tabs, _ model: DocumentModel, _ scroll: () async throws -> FileTextScrollView) async throws {
+/// A tab comes back at the line it was left at, wrapped too, and when its text was dropped
+/// meanwhile and read again; and at the end of a text that is shorter by then, whether it was
+/// shown or not.
+@MainActor private func places(_ tabs: Tabs, _ model: DocumentModel, _ read: FileContent, _ scroll: () async throws -> FileTextScrollView) async throws {
     /// The first line in sight, and how far it is above the view's top.
     func top(_ view: FileTextScrollView) -> (line: Int, offset: CGFloat) {
         let text = view.textView, y = view.contentView.bounds.minY
@@ -310,17 +313,18 @@ private func uneven(_ path: String, _ count: Int) -> String {
         tabs.active = tab("two.ts")
         return try await scroll()
     }
-    let buffer = model.buffer!
     for wraps in [false, true] {
         tabs.wraps = wraps
-        buffer.load(uneven("two.ts", 2_000))
-        for steps in [3, 40, 90] {
+        model.load(read)
+        for (steps, dropped) in [(3, false), (40, false), (90, false), (5, true), (60, true)] {
             let view = try await away(), clip = view.contentView
             // As a wheel goes: the lines on the way are laid out one screen at a time.
             for _ in 0..<steps { clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + 97)); view.reflectScrolledClipView(clip); view.displayIfNeeded() }
-            let left = top(view), back = top(try await away())
-            try check(left.line > steps && back == left, "left at line \(left), back at \(back) (wraps: \(wraps))")
+            let left = top(view)
+            let back = top(try await away { if dropped { model.release(); model.receive(read) } })
+            try check(left.line > steps && back == left, "left at line \(left), back at \(back) (wraps: \(wraps), its text dropped: \(dropped))")
         }
+        let buffer = model.buffer!
         for shown in [false, true] {
             buffer.load(uneven("two.ts", 2_000))
             model.show(line: 1_500, bytes: 0..<0)

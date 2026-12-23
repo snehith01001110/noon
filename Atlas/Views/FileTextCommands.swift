@@ -215,7 +215,7 @@ extension UndoManager {
         registerUndo(withTarget: buffer) { [unowned self] buffer in
             MainActor.assumeIsolated {
                 self.selectAgain(ranges, undoing: undoing, in: buffer)
-                if self.isUndoing == undoing { (buffer.view as? FileTextScrollView)?.textView.select(ranges) }
+                if self.isUndoing == undoing, let view = (buffer.view as? FileTextScrollView)?.textView { view.selectedByUndo = true; view.select(ranges) }
             }
         }
     }

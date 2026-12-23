@@ -159,8 +159,8 @@ struct Key {
         buffer.load(text)
         buffer.language = language
         buffer.lineEnding = TextFileFormat.detect(text).lineEnding.rawValue
-        bench.scroll.attach(document: buffer, editable: editable, fontSize: 12, wraps: false, position: .zero,
-                            selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { _ in })
+        bench.scroll.attach(document: buffer, editable: editable, fontSize: 12, wraps: false, place: ScrollPlace(),
+                            selection: NSRange(location: 0, length: 0), onPlace: { _ in }, onSelection: { _, _ in })
         bench.window.contentView?.layoutSubtreeIfNeeded()
         try check(bench.window.makeFirstResponder(view), "the text refused focus")
         // One undo step per key, as each event is on its own in the app.
@@ -382,8 +382,8 @@ struct Key {
     _ = editing.press("⌘F")
     let other = TextBuffer()
     other.load("two two")
-    bench.scroll.attach(document: other, editable: false, fontSize: 12, wraps: false, position: .zero,
-                        selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { _ in })
+    bench.scroll.attach(document: other, editable: false, fontSize: 12, wraps: false, place: ScrollPlace(),
+                        selection: NSRange(location: 0, length: 0), onPlace: { _ in }, onSelection: { _, _ in })
     settle()
     try check(find.isVisible && find.result.matches.count == 2 && !find.isEditable && !find.replaces, "the bar didn't follow the tab: \(find.result)")
     find.replaceAll()
@@ -462,8 +462,8 @@ struct Key {
         let editing = try Editing((1...400).map { "line \($0)" }.joined(separator: "\n")), scroll = editing.bench.scroll, view = editing.view
         defer { editing.bench.window.close() }
         if wraps {
-            scroll.attach(document: editing.buffer, editable: true, fontSize: 13, wraps: true, position: .zero,
-                          selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { _ in })
+            scroll.attach(document: editing.buffer, editable: true, fontSize: 13, wraps: true, place: ScrollPlace(),
+                          selection: NSRange(location: 0, length: 0), onPlace: { _ in }, onSelection: { _, _ in })
         }
         editing.bench.window.contentView?.layoutSubtreeIfNeeded()
         // All of it laid out: far lines' places are estimates before.

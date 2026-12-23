@@ -229,7 +229,7 @@ private let code = "struct A {\n    func one() {\n        if x {\n            y(
 @MainActor extension Editing {
     func wrap() {
         bench.window.setContentSize(NSSize(width: 300, height: 400)); bench.scroll.frame.size.width = 300
-        bench.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: true, position: .zero, selection: view.selectedRange(), onScroll: { _ in }, onSelection: { _ in })
+        bench.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: true, place: ScrollPlace(), selection: view.selectedRange(), onPlace: { _ in }, onSelection: { _, _ in })
         bench.window.contentView?.layoutSubtreeIfNeeded()
     }
 }
@@ -344,7 +344,7 @@ private struct Seeded: RandomNumberGenerator {
     let editing = try Editing(code), other = TextBuffer()
     defer { editing.close() }
     func show(_ buffer: TextBuffer, _ selection: NSRange = NSRange(location: 0, length: 0)) {
-        editing.bench.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: false, position: .zero, selection: selection, onScroll: { _ in }, onSelection: { _ in })
+        editing.bench.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(), selection: selection, onPlace: { _ in }, onSelection: { _, _ in })
         editing.bench.window.contentView?.layoutSubtreeIfNeeded()
     }
     other.load("x {\n  y\n}\n")
@@ -424,7 +424,7 @@ private struct Seeded: RandomNumberGenerator {
             if legacy { editor.scroll.scrollerStyle = .legacy; editor.scroll.autohidesScrollers = true }
             buffer.load(text); window.contentView = editor
             editor.show(minimap: true, sticky: true)
-            editor.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: wraps, position: .zero, selection: nowhere, onScroll: { _ in }, onSelection: { _ in })
+            editor.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: wraps, place: ScrollPlace(), selection: nowhere, onPlace: { _ in }, onSelection: { _, _ in })
             rest()
         }
         func rest() { for _ in 0..<3 { editor.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.06)) } }

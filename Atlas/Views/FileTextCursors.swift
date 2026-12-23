@@ -252,7 +252,11 @@ final class TextCursors {
     private func register(_ step: Step, undoing: Bool) {
         guard let view, let undo = view.undoManager else { return }
         undo.registerUndo(withTarget: view.buffer) { buffer in
-            MainActor.assumeIsolated { (buffer.view as? FileTextScrollView)?.textView.cursors.replay(step, undoing: undoing) }
+            MainActor.assumeIsolated {
+                let view = (buffer.view as? FileTextScrollView)?.textView
+                view?.selectedByUndo = true
+                view?.cursors.replay(step, undoing: undoing)
+            }
         }
     }
     /// ⌘Z and ⇧⌘Z, in whatever view shows the text by now.
@@ -694,6 +698,7 @@ extension FileTextView {
         cursors.selectionChanged(stillSelecting: stillSelecting)
     }
     override func scrollRangeToVisible(_ range: NSRange) {
+        if held != nil { undone = selectedRanges.map(\.rangeValue); return }
         if !cursors.isStepping { super.scrollRangeToVisible(range) }
     }
     override func delete(_ sender: Any?) {
@@ -724,7 +729,9 @@ extension FileTextView {
     }
     override func becomeFirstResponder() -> Bool {
         defer { cursors.keyboardMoved() }
-        return super.becomeFirstResponder()
+        guard super.becomeFirstResponder() else { return false }
+        if let scroll = enclosingScrollView as? FileTextScrollView { scroll.comeForward(); scroll.onFocus?() }
+        return true
     }
     override func resignFirstResponder() -> Bool {
         defer { cursors.keyboardMoved() }

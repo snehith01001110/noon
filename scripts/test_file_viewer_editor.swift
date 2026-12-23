@@ -198,8 +198,8 @@ import SwiftUI
         model.setWritesAvailable(true)
         model.load(highlightedRead(text, path: "p.swift", spans: []))
         let scroll = FileTextScrollView()
-        scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: CGPoint(x: 0, y: 620),
-                      selection: NSRange(location: 400, length: 0), onScroll: { _ in }, onSelection: { _ in })
+        scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(point: CGPoint(x: 0, y: 620)),
+                      selection: NSRange(location: 400, length: 0), onPlace: { _ in }, onSelection: { _, _ in })
         let host = window(scroll, width: width, height: height)
         defer { scroll.detach(); host.close() }
         settle(scroll)
@@ -315,8 +315,8 @@ import SwiftUI
             model.setWritesAvailable(true); model.load(highlightedRead(text, path: "s.txt", spans: []))
             editor.show(minimap: true, sticky: true)
             let host = window(editor, width: 800, height: 500)
-            scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: true, position: .zero, selection: NSRange(location: 0, length: 0),
-                          onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+            scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: true, place: ScrollPlace(), selection: NSRange(location: 0, length: 0),
+                          onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range })
             for width in [800.0, 700, 560, 620] {
                 editor.setFrameSize(NSSize(width: width, height: 500)); settle(editor)
                 for _ in 0..<20 { queued(); editor.layoutSubtreeIfNeeded() }
@@ -399,8 +399,8 @@ import SwiftUI
     let editor = CodeEditorView(), scroll = editor.scroll, view = scroll.textView, clip = scroll.contentView
     let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("w.json")))
     model.setWritesAvailable(true); model.load(highlightedRead(text, path: "w.json", spans: []))
-    scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: true, position: .zero, selection: NSRange(location: 0, length: 0),
-                  onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+    scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: true, place: ScrollPlace(), selection: NSRange(location: 0, length: 0),
+                  onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range })
     editor.show(minimap: true, sticky: true)
     let host = window(editor, width: 700, height: 400)
     defer { scroll.detach(); host.close() }
@@ -425,8 +425,8 @@ import SwiftUI
     func show(_ text: String, at y: CGFloat = 0) {
         model.setWritesAvailable(true)
         model.load(highlightedRead(text, path: "e.swift", spans: []))
-        scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: CGPoint(x: 0, y: y),
-                      selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+        scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(point: CGPoint(x: 0, y: y)),
+                      selection: NSRange(location: 0, length: 0), onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range })
     }
     show(text)
     editor.show(minimap: true, sticky: true)

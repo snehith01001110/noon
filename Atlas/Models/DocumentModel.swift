@@ -9,7 +9,7 @@ import SwiftUI
 // found something the user must decide on. Nothing here writes on its own: only Save,
 // Save All, Overwrite and a close or quit the user confirms send `files.write`.
 
-/// The view showing a buffer: told when its lines change (the gutter), just before
+/// A view showing a buffer: told when its lines change (the gutter), just before
 /// the model replaces its text (so it can keep the position and selection), after each
 /// edit of the characters (the colours around it are redone, HL1), and when its syntax
 /// spans are replaced.
@@ -46,11 +46,18 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     private(set) var color = NSColor.labelColor
     /// After each user edit (the model marks itself dirty).
     var onEdit: (() -> Void)?
-    /// The text view showing this buffer, if any.
-    weak var view: (any TextBufferView)?
-    /// The line at the top of the last view that showed it, and how far into that line the
-    /// view began: where the next one starts.
-    var place: (line: Int, offset: CGFloat)?
+    /// KB7: the views that show it, one in each part of the split editor; last the one with
+    /// the keyboard, or that had it last.
+    private var holders: [Holder] = []
+    private struct Holder { weak var view: (any TextBufferView)? }
+    var views: [any TextBufferView] { holders.compactMap(\.view) }
+    /// Where commands, and what they bring back, act.
+    var view: (any TextBufferView)? { holders.last { $0.view != nil }?.view }
+    func show(in view: any TextBufferView, inFront: Bool) {
+        hide(from: view)
+        holders.insert(Holder(view: view), at: inFront ? holders.count : 0)
+    }
+    func hide(from view: any TextBufferView) { holders.removeAll { $0.view == nil || $0.view === view } }
     /// KB6: the lines folded away; they move with each edit.
     var folds = EditorFolds()
     /// The folds after the edit being made, when one edit is many changes.
@@ -86,7 +93,7 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
 
     /// Replaces the whole text (a read): not an edit, and the undo history ends here.
     func load(_ text: String) {
-        view?.bufferWillReload()
+        for view in views { view.bufferWillReload() }
         let folded = foldingText.places(of: folds)
         loading = true
         foldsAfterEdit = EditorFolds()
@@ -141,12 +148,12 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
         if self.spans.isEmpty { byteIndex = nil }
         else if byteIndex == nil { byteIndex = UTF8OffsetIndex(storage.string as NSString) }
         spansVersion = editVersion
-        view?.bufferSpansReplaced()
+        for view in views { view.bufferSpansReplaced() }
     }
     /// No colours, and none current: the text is highlighted again.
     func forgetSpans() {
         spans = SyntaxSpanStore(); byteIndex = nil; spansVersion = -1
-        view?.bufferSpansReplaced()
+        for view in views { view.bufferSpansReplaced() }
     }
     /// The text's size in UTF-8 bytes (what `files.highlight` would send).
     var utf8Length: Int {
@@ -177,20 +184,23 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
             let gone = NSRange(location: exact.location, length: exact.length - delta), joined = !folds.isEmpty && lines.isJoined(by: gone)
             lines.update(in: text, editedRange: editedRange, changeInLength: delta)
             editVersion = Self.nextVersion()
+            let views = views
             if let next = foldsAfterEdit { folds = next; foldsAfterEdit = nil } else if !folds.isEmpty || folds.isStale {
                 folds.edited(gone, length: exact.length, breaks: text.rangeOfCharacter(from: .newlines, range: exact).location != NSNotFound, joined: joined)
             }
             if loading {
                 // New text: the old spans mean nothing (the model sets the read's).
-                if !spans.isEmpty || byteIndex != nil { spans = SyntaxSpanStore(); byteIndex = nil; view?.bufferSpansReplaced() }
+                if !spans.isEmpty || byteIndex != nil { spans = SyntaxSpanStore(); byteIndex = nil; for view in views { view.bufferSpansReplaced() } }
             } else if byteIndex != nil {
                 // The spans move with the text; ones the edit touched are dropped.
                 if let edit = byteIndex?.update(in: text, editedRange: exact, changeInLength: delta) { spans.apply(edit) }
                 else { spans = SyntaxSpanStore(); byteIndex = nil }
             }
             if !loading { changeCount += 1; onEdit?() }
-            view?.bufferLinesChanged()
-            if !loading { view?.bufferEdited(exact, changeInLength: delta) }
+            for view in views {
+                view.bufferLinesChanged()
+                if !loading { view.bufferEdited(exact, changeInLength: delta) }
+            }
         }
     }
 }
@@ -246,6 +256,24 @@ final class DocumentModel: ObservableObject {
             let from = lines.lineNumber(atCharacter: min(oldValue.location, last)), to = lines.lineNumber(atCharacter: min(selection.location, last))
             if from != to { onJump(from, to) }
         }
+    }
+    /// KB7: where the views in the other groups of the split editor have theirs; `selection`
+    /// is the one the user was in last.
+    private var selections: [Int: NSRange] = [:]
+    private var selectionGroup = 0
+    func selection(in group: Int) -> NSRange {
+        guard group != selectionGroup, let kept = selections[group] else { return selection }
+        // Folded away in another view meanwhile: the line that stays.
+        return buffer?.folds.hiding(kept.location).map { NSRange(location: $0.location, length: 0) } ?? kept
+    }
+    func select(_ range: NSRange, in group: Int, isFront: Bool) {
+        guard isFront else { selections[group] = range; return }
+        if group != selectionGroup {
+            selections[selectionGroup] = selection; selectionGroup = group; selections[group] = nil
+            // The group's own cursor: it didn't jump there from the other's.
+            let jump = onJump
+            onJump = nil; selection = range; onJump = jump
+        } else { selection = range }
     }
     /// KB3: the cursor went to another line (Go Back returns from far ones).
     var onJump: ((_ from: Int, _ to: Int) -> Void)?

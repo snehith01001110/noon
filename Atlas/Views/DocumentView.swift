@@ -193,6 +193,8 @@ struct FileViewerPane: View {
     @ObservedObject var files: FilesModel
     /// The document being edited (ED1): its text comes from it, not from `content`.
     var document: DocumentModel? = nil
+    /// The group of the split editor it is in (KB7).
+    var group = 0
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
     @AppStorage(EditorExtras.minimapKey) private var minimap = true
     @AppStorage(EditorExtras.stickyKey) private var sticky = true
@@ -224,8 +226,8 @@ struct FileViewerPane: View {
                 if let document {
                     let key = FilesKey(root: root, id: document.key.id)
                     DocumentEditorBody(document: document, error: error, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
-                                       position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                       place: place)
+                                       position: files.scrollPlace(for: key, in: group), onPlace: { files.setScrollPlace($0, for: key, in: group) },
+                                       place: place, group: group)
                         .id(key)
                 } else if let content {
                     let key = FilesKey(root: root, id: content.id)
@@ -352,9 +354,10 @@ struct DocumentEditorBody: View {
     let error: String?
     let fontSize: CGFloat
     let wraps: Bool
-    let position: CGPoint
-    let onScroll: (CGPoint) -> Void
+    let position: ScrollPlace
+    let onPlace: (ScrollPlace) -> Void
     let place: FilePlace
+    let group: Int
     @State private var confirmReload = false
 
     private var workbench: WorkbenchModel { store.workspace.workbench }
@@ -365,11 +368,11 @@ struct DocumentEditorBody: View {
             if let content = document.content {
                 if content.kind == .text, let buffer = document.buffer {
                     FileTextEditor(document: document, buffer: buffer, generation: document.generation, editable: document.canEdit,
-                                   fontSize: fontSize, wraps: wraps, position: position, onScroll: onScroll,
-                                   reveal: document.pendingReveal)
+                                   fontSize: fontSize, wraps: wraps, place: position, onPlace: onPlace, reveal: document.pendingReveal,
+                                   group: group, isFront: workbench.state.focusedID == group, onFocus: { workbench.focus(group: group) })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    FileContentView(content: content, fontSize: fontSize, wraps: wraps, position: position, onScroll: onScroll,
+                    FileContentView(content: content, fontSize: fontSize, wraps: wraps, position: position.point, onScroll: { onPlace(ScrollPlace(point: $0)) },
                                     place: place)
                 }
             } else if let error {

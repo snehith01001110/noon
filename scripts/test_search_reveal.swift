@@ -31,8 +31,8 @@ private func check(_ value: Bool, _ message: @autoclosure () -> String) throws {
 @MainActor private func show(_ model: DocumentModel) -> (FileTextScrollView, NSWindow) {
     let scroll = FileTextScrollView()
     let host = window(scroll)
-    scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero,
-                  selection: model.selection, onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 },
+    scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(),
+                  selection: model.selection, onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range },
                   reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
     settle(scroll)
     return (scroll, host)
@@ -80,8 +80,8 @@ private func check(_ value: Bool, _ message: @autoclosure () -> String) throws {
 
     // A newer result is shown, in the view that is up.
     model.show(line: 1, bytes: 0..<4)
-    again.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: .zero,
-                 selection: model.selection, onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 },
+    again.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(),
+                 selection: model.selection, onPlace: { _ in }, onSelection: { [weak model] range, _ in model?.selection = range },
                  reveal: model.pendingReveal, onRevealed: { [weak model] in model?.revealed($0) })
     settle(again)
     try check(selected(again) == "line", "a newer result wasn't shown: \(selected(again))")

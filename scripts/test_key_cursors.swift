@@ -122,8 +122,8 @@ private let nowhere = NSRange(location: NSNotFound, length: 0)
         defer { several.close(); alone.close() }
         for editing in [several, alone] {
             if wraps { editing.bench.window.setContentSize(NSSize(width: 300, height: 400)); editing.bench.scroll.frame.size.width = 300 }
-            editing.bench.scroll.attach(document: editing.buffer, editable: true, fontSize: 12, wraps: wraps, position: .zero, selection: NSRange(location: 0, length: 0),
-                                        onScroll: { _ in }, onSelection: { _ in })
+            editing.bench.scroll.attach(document: editing.buffer, editable: true, fontSize: 12, wraps: wraps, place: ScrollPlace(), selection: NSRange(location: 0, length: 0),
+                                        onPlace: { _ in }, onSelection: { _, _ in })
             editing.bench.window.contentView?.layoutSubtreeIfNeeded()
             if folded { editing.view.folds.perform(.foldAll) }
         }

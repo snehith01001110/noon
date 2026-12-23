@@ -47,6 +47,16 @@ struct DocumentContent: Equatable {
 /// observed before what is shown is dropped (a late reply from an older read), a
 /// reply for a file no longer open is dropped, and an unchanged one publishes nothing,
 /// so a poll doesn't redraw the window.
+/// Where a document was left. A text by its line at the top and how far into it the view began:
+/// heights are estimates until all that is above is laid out, so the same height is another
+/// line in the next view.
+struct ScrollPlace: Equatable {
+    struct Line: Equatable { let number: Int, offset: CGFloat }
+    var point = CGPoint.zero
+    /// Not known while the view still scrolls: noted when it goes.
+    var line: Line?
+}
+
 @MainActor
 final class FilesModel: ObservableObject {
     @Published private(set) var snapshots: [FilesRoot: FilesSnapshot] = [:]
@@ -56,7 +66,9 @@ final class FilesModel: ObservableObject {
     /// an unchanged poll updates it without a redraw.
     private var listingObserved: [FilesKey: Int64] = [:]
     private var fileObserved: [FilesKey: Int64] = [:]
-    private var scrollPositions: [FilesKey: CGPoint] = [:]
+    /// By group of the split editor (KB7), and the group whose place was noted last: a file
+    /// shown in another for the first time starts there.
+    private var scrollPlaces: [FilesKey: (groups: [Int: ScrollPlace], last: Int)] = [:]
     private var scrollOrder: [FilesKey] = []
     /// The document area's files (WB1), by root and file: the active one and the most
     /// recently active others (`retainDocuments`), apart from Changes' File mode's one open
@@ -95,13 +107,22 @@ final class FilesModel: ObservableObject {
         documents[key] = record
     }
 
-    func scrollPosition(for key: FilesKey) -> CGPoint { scrollPositions[key] ?? .zero }
-    func setScrollPosition(_ position: CGPoint, for key: FilesKey) {
-        guard position.x.isFinite, position.y.isFinite,
+    func scrollPlace(for key: FilesKey, in group: Int = 0) -> ScrollPlace {
+        scrollPlaces[key].flatMap { $0.groups[group] ?? $0.groups[$0.last] } ?? ScrollPlace()
+    }
+    func scrollPosition(for key: FilesKey) -> CGPoint { scrollPlace(for: key).point }
+    func setScrollPosition(_ position: CGPoint, for key: FilesKey) { setScrollPlace(ScrollPlace(point: position), for: key) }
+    func setScrollPlace(_ place: ScrollPlace, for key: FilesKey, in group: Int = 0) {
+        guard place.point.x.isFinite, place.point.y.isFinite,
               key.root.description.utf8.count <= 1024, key.id.utf8.count <= 16 * 1024 else { return }
-        scrollPositions[key] = CGPoint(x: max(0, position.x), y: max(0, position.y))
+        var kept = scrollPlaces[key] ?? ([:], group)
+        kept.groups[group] = ScrollPlace(point: CGPoint(x: max(0, place.point.x), y: max(0, place.point.y)), line: place.line)
+        kept.last = group
+        // Each split makes a new group: those long gone are forgotten.
+        while kept.groups.count > 8, let oldest = kept.groups.keys.filter({ $0 != group }).min() { kept.groups[oldest] = nil }
+        scrollPlaces[key] = kept
         scrollOrder.removeAll { $0 == key }; scrollOrder.append(key)
-        while scrollOrder.count > 256 { scrollPositions[scrollOrder.removeFirst()] = nil }
+        while scrollOrder.count > 256 { scrollPlaces[scrollOrder.removeFirst()] = nil }
     }
 
     /// Publishes a folder's listing. Returns false when it was dropped as older than
@@ -190,11 +211,11 @@ final class FilesModel: ObservableObject {
         if documents.keys.contains(where: { !kept($0.root) }) { documents = documents.filter { kept($0.key.root) } }
         documentObserved = documentObserved.filter { kept($0.key.root) }
         guard snapshots.keys.contains(where: { !kept($0) }) || listingObserved.keys.contains(where: { !kept($0.root) }) ||
-                fileObserved.keys.contains(where: { !kept($0.root) }) || scrollPositions.keys.contains(where: { !kept($0.root) }) else { return }
+                fileObserved.keys.contains(where: { !kept($0.root) }) || scrollPlaces.keys.contains(where: { !kept($0.root) }) else { return }
         if snapshots.keys.contains(where: { !kept($0) }) { snapshots = snapshots.filter { kept($0.key) } }
         listingObserved = listingObserved.filter { kept($0.key.root) }
         fileObserved = fileObserved.filter { kept($0.key.root) }
-        scrollPositions = scrollPositions.filter { kept($0.key.root) }
+        scrollPlaces = scrollPlaces.filter { kept($0.key.root) }
         scrollOrder = scrollOrder.filter { kept($0.root) }
     }
 }
