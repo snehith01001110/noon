@@ -1,5 +1,5 @@
 #!/bin/bash
-# FV2: the Files tab's viewer (gutter, wrapping, line tints, images, ⌘F) and its
+# FV2: the Files tab's viewer (gutter, wrapping, line tints, ⌘F) and its
 # data (late replies, when Files reads run), off screen. FV3: Changes' File mode
 # (reads and tints), a project's Files (root: {project}) and showFile links.
 set -euo pipefail

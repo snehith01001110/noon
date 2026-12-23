@@ -187,7 +187,8 @@ struct DocumentView: View {
             ProgressView("Setting up the workspace…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             FileViewerPane(root: root, fileID: fileID, content: record.content?.id == fileID ? record.content : nil,
-                           error: record.error, files: files, document: document, group: group)
+                           error: record.error, files: files, document: document, group: group,
+                           isFront: store.workspace.workbench.state.focusedID == group)
         }
     }
 }
@@ -208,11 +209,14 @@ struct FileViewerPane: View {
     @ObservedObject var files: FilesModel
     /// The document being edited (ED1): its text comes from it, not from `content`.
     var document: DocumentModel? = nil
-    /// The group of the split editor it is in (KB7).
+    /// The group of the split editor it is in, and whether that is the one in use (KB7).
     var group = 0
+    var isFront = true
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
     @AppStorage(EditorExtras.minimapKey) private var minimap = true
     @AppStorage(EditorExtras.stickyKey) private var sticky = true
+    /// What the file's panes get: a narrow one has no room for side by side (PV1).
+    @State private var width: CGFloat = 0
 
     private var sessionID: String? { root.sessionID }
     /// The folder on disk: the listing's, else the task's workspace or the project's checkout.
@@ -261,7 +265,10 @@ struct FileViewerPane: View {
             }
         }
         .background(AtlasTheme.background)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; document?.paneWidths[group] = $0 }
     }
+
+    private var shown: FileContent? { document?.content ?? content }
 
     /// What a file that isn't text needs: its place on this Mac, Reveal in Finder, Copy Path.
     private var place: FilePlace {
@@ -271,9 +278,12 @@ struct FileViewerPane: View {
                          copyPath: { FileActions.copyPath(url, root: root, store: store) })
     }
 
-    /// The header's right end: Show Changes for a changed file, Save while there is unsaved
-    /// text, and everything else in one menu.
+    /// The header's right end: a previewed file's panes, Show Changes for a changed file,
+    /// Save while there is unsaved text, and everything else in one menu.
     @ViewBuilder private var actions: some View {
+        if let document, let shown, case .split = FileViewerKind(shown) {
+            PreviewSwitch(document: document, width: width, group: group, isFront: isFront).padding(.trailing, AtlasTheme.Space.s)
+        }
         if let sessionID, let changesFileID {
             EditorHeaderButton(title: "Show Changes", symbol: "plusminus", help: "Show this file’s diff") {
                 // The task's Changes at this file, in the details pane (a copy's: its task's, XP9).
@@ -307,7 +317,7 @@ struct FileViewerPane: View {
                 Toggle("Wrap Long Lines", isOn: $wraps)
                 Toggle("Minimap", isOn: $minimap)
                 Toggle("Sticky Scroll", isOn: $sticky)
-            }.disabled((document?.content ?? content)?.kind != .text)
+            }.disabled(shown.map(FileViewerKind.showsText) != true)
         } label: {
             EditorHeaderIcon(symbol: "ellipsis")
         }
@@ -376,16 +386,21 @@ struct DocumentEditorBody: View {
     @State private var confirmReload = false
 
     private var workbench: WorkbenchModel { store.workspace.workbench }
+    private var isFront: Bool { workbench.state.focusedID == group }
 
     var body: some View {
         VStack(spacing: AtlasTheme.Space.zero) {
             notices
             if let content = document.content {
-                if content.kind == .text, let buffer = document.buffer {
-                    FileTextEditor(document: document, buffer: buffer, generation: document.generation, editable: document.canEdit,
-                                   fontSize: fontSize, wraps: wraps, place: position, onPlace: onPlace, reveal: document.pendingReveal,
-                                   group: group, isFront: workbench.state.focusedID == group, onFocus: { workbench.focus(group: group) })
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                let viewer = FileViewerKind(content)
+                if let viewer, viewer == .pdf || viewer == .picture {
+                    DocumentWholeFileView(document: document, content: content, kind: viewer, place: place, group: group)
+                } else if content.kind == .text, let buffer = document.buffer {
+                    if case .split(let kind) = viewer {
+                        DocumentSplitView(document: document, kind: kind, fontSize: fontSize, group: group, isFront: isFront) { moved in
+                            editor(buffer) { onPlace($0); moved() }
+                        }
+                    } else { editor(buffer, onPlace: onPlace) }
                 } else {
                     FileContentView(content: content, fontSize: fontSize, wraps: wraps, position: position.point, onScroll: { onPlace(ScrollPlace(point: $0)) },
                                     place: place)
@@ -403,6 +418,13 @@ struct DocumentEditorBody: View {
         } message: { Text(FileWriteText.reloadDetail) }
     }
 
+    private func editor(_ buffer: TextBuffer, onPlace: @escaping (ScrollPlace) -> Void) -> some View {
+        FileTextEditor(document: document, buffer: buffer, generation: document.generation, editable: document.canEdit,
+                       fontSize: fontSize, wraps: wraps, place: position, onPlace: onPlace, reveal: document.pendingReveal,
+                       group: group, isFront: isFront, onFocus: { workbench.focus(group: group) })
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     @ViewBuilder private var notices: some View {
         if document.detached {
             notice(FileWriteText.detached, icon: "trash", tone: AtlasTheme.muted)
@@ -410,7 +432,7 @@ struct DocumentEditorBody: View {
         if document.key.root.isReadOnly {
             notice(FileWriteText.outsideProjects, icon: "lock", tone: AtlasTheme.muted)
         }
-        if let content = document.content, content.kind == .text {
+        if let content = document.content, FileViewerKind.showsText(content) {
             if content.truncated {
                 notice("\(FilesText.tooLargeText) \(FileWriteText.readOnlyTruncated)", icon: "lock")
             } else if content.lossy {

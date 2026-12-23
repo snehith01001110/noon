@@ -126,7 +126,7 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case replaceInFile, findNext, findPrevious, useSelectionForFind, selectAllMatches, replaceOne, replaceAll
     case findCase, findWord, findRegex, toggleSearchDetails, undoReplace, redoReplace
     case newFile, saveAs, reopenClosedTab, closeAllTabs, goBack, goForward, copyPath, revealInFinder, showExplorer, showSourceControl
-    case goToLine, changeLanguage, goToSymbol, showSymbols
+    case goToLine, changeLanguage, goToSymbol, showSymbols, togglePreview, previewToSide
     // Groups of tabs.
     case splitEditor, previousGroup, nextGroup, moveTabLeft, moveTabRight, tabToPreviousGroup, tabToNextGroup, moveGroupLeft, moveGroupRight, toggleGroupLayout
     // A file's text.
@@ -222,6 +222,9 @@ public enum KeyBindings {
         KeyBinding(.changeLanguage, "Change Language…", ["⌘K M"]),
         KeyBinding(.goToSymbol, "Go to Symbol in File…", ["⇧⌘O"], menu: true),
         KeyBinding(.showSymbols, "Go to Symbol in Project…", ["⌘T"], menu: true),
+        // A Markdown or SVG file's page (PV1).
+        KeyBinding(.togglePreview, "Preview or Source", ["⇧⌘V"]),
+        KeyBinding(.previewToSide, "Preview to the Side", ["⌘K V"]),
         // The split editor (KB7).
         KeyBinding(.splitEditor, "Split Editor", ["⌘\\"], menu: true),
         KeyBinding(.toggleGroupLayout, "Editors Side by Side or Stacked", ["⌥⌘0"], menu: true),

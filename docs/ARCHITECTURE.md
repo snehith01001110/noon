@@ -751,6 +751,36 @@ and Lua how far lines are set in), a body's definitions before its function's pa
 What is in a comment or a string is never one, nor what a loop or condition named once it is
 over; at the top of a file it looks only for what the outline doesn't list.
 
+A Markdown or SVG file shows beside its preview (PV1). `MarkdownPage` (AtlasCore)
+reads the text into blocks that keep their source lines, off the main thread and
+300 ms after the last key; `MarkdownPreviewView` draws them as one TextKit text,
+writing again only the blocks that changed, so an agent's rewrite keeps the reader's
+place. `PreviewSync` scrolls the panes together by source line. `PreviewLayout` decides
+which panes show, `PreviewReference` what a link or picture may name: a file of the
+same root, a heading, or the web or mail on a click. Pictures are read through
+`files.read`, one at a time; one on the web is never fetched, so opening a README
+contacts no server.
+
+A file's text is anyone's, and drawing it must never hold the window up. A page draws so
+much at most (`MarkdownPage`'s limits): a larger table shows as its source, and a longer
+page only as source, with a sentence. An SVG is never drawn in the app: `SVGDrawing` starts
+the app's own executable again with `--draw-svg`, which `AtlasMain` answers before any
+window, menu or Dock icon is made; it reads the text, writes back a picture, and ends at 4 s
+of processor time or 512 MB. The app kills it after 20 s, or when the tab goes.
+
+`FileViewerKind` (`DocumentViewers.swift`) decides what an open file gets: the editor beside
+its page, the PDF or picture viewer, or, for anything else and for what a viewer can't open,
+Quick Look. The header's `PreviewSwitch` and the panes read the same two saved choices.
+A link opens a tab of the same root (`WorkspaceModel.openLinked`). `scripts/test_preview_tabs.sh`
+checks this in the window's own file tab, `scripts/test_file_previews.sh` the viewers.
+
+A PDF (PV2) and an image over 4 MiB (PV3) come whole through `files.bytes`
+(`FileBytes.load`; a host too), again only when the polled stamp is another one.
+`WholeFileModel` keeps the bytes, the page and the zoom while the tab is open. PDFKit
+draws the PDF; its links follow the same rule and its forms can't be filled in. Pictures
+are decoded off the main thread at 8,192 px a side at most, and not at all past 500
+million pixels.
+
 A path ⌘-clicked in a terminal opens the same way (TL3). The app never looks at the
 path itself, because the file may be on a host: `TerminalPresentation` hands every
 link that isn't http(s) to its registry's `onOpenLink`;
@@ -857,7 +887,7 @@ with unsaved text asks before closing, is never closed by the 20-tab limit or
 Close Others, survives a reconnect, and stays as a read-only "(deleted)" tab
 when its task or project is removed; `applicationShouldTerminate` asks about
 unsaved documents before the Git-write and running-task questions. Noon hands a file to no
-other app (ED2): one it can't show as text or a picture is previewed in its tab by Quick Look
+other app (ED2): one it can't show as text, a page, a PDF or a picture is previewed in its tab by Quick Look
 (`FilePreview`, on this Mac only, after checking that the path is a regular file and not a
 link; read again when its stamp changes, closed with the tab).
 

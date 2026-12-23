@@ -3,7 +3,8 @@ import AtlasCore
 import SwiftUI
 
 /// One file of a task's workspace, read-only (FV2): text with line numbers, find and
-/// wrapping, an image, a Quick Look preview (ED2), or a sentence saying what the file is.
+/// wrapping, a Quick Look preview (ED2), or a sentence saying what the file is. An open
+/// document's page, PDF or picture has its own (`DocumentViewers`).
 struct FileContentView: View {
     let content: FileContent
     let fontSize: CGFloat
@@ -23,9 +24,7 @@ struct FileContentView: View {
                                highlightedLines: highlightedLines, position: position, onScroll: onScroll)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        case .image:
-            FileImageViewer(base64: content.base64 ?? "").frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .binary, .tooLarge:
+        case .binary, .tooLarge, .image:
             FilePreview(content: content, place: place)
         case .symlink:
             EmptyState(icon: "arrow.up.right.square", title: "Link", detail: FilesText.symlink(target: content.target ?? "?"))
@@ -101,7 +100,7 @@ struct FileTextEditor: NSViewRepresentable {
         view.scroll.attach(document: buffer, editable: editable, inFront: isFront, fontSize: fontSize, wraps: wraps, place: place,
                       selection: document.selection(in: group), onPlace: onPlace,
                       onSelection: { [weak document, group] in document?.select($0, in: group, isFront: $1) },
-                      reveal: isFront ? document.pendingReveal : nil, onRevealed: { [weak document] in document?.revealed($0) })
+                      reveal: isFront ? document.pendingReveal : nil, onRevealed: { [weak document, group] in document?.revealed($0, in: group) })
     }
     static func dismantleNSView(_ view: CodeEditorView, coordinator: ()) {
         view.scroll.savePosition()
@@ -390,7 +389,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
         let switching = buffer !== next
         // Shown in another group too, which it hasn't left: from where that one is.
-        let line = switching ? place.line ?? (next.view as? FileTextScrollView)?.topLine : nil
+        let line = switching ? place.line ?? (next.view as? FileTextScrollView)?.lineAtTop : nil
         if switching { use(next, inFront: inFront); textView.find.reopen() } else if inFront { comeForward() }
         let revealing = reveal != nil
         guard switching || revealing || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
@@ -450,7 +449,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     private func use(_ next: TextBuffer, inFront: Bool = true) {
         guard let manager = textView.layoutManager else { return }
-        if let line = topLine { onLeave?(ScrollPlace(point: scrollPosition, line: line)) }
+        if let line = lineAtTop { onLeave?(ScrollPlace(point: scrollPosition, line: line)) }
         // For a moment the view is empty and at its top: not the place to come back to.
         let was = restoring
         restoring = true
@@ -497,7 +496,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// The model is about to replace the text: keep where the user was.
     func bufferWillReload() {
         guard buffer !== ownBuffer else { return }
-        if let line = topLine { desiredLine = line }
+        if let line = lineAtTop { desiredLine = line }
         textView.cursors.drop()
         reloadSelection = textView.selectedRange()
         desiredPosition = scrollPosition
@@ -508,7 +507,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         CGPoint(x: contentView.bounds.minX + contentView.contentInsets.left, y: contentView.bounds.minY)
     }
     /// The document's line at the top; nil while it isn't placed yet.
-    private var topLine: ScrollPlace.Line? {
+    private var lineAtTop: ScrollPlace.Line? {
         guard buffer !== ownBuffer, !pendingRestore, buffer.length > 0, contentSize.height > 0,
               let manager = textView.layoutManager, let container = textView.textContainer else { return nil }
         let top = contentView.bounds.minY
@@ -717,38 +716,5 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         guard !restoring, !pendingRestore else { return }
         desiredPosition = scrollPosition
         onScroll?(desiredPosition)
-    }
-}
-
-// MARK: Images
-
-/// An image file, scaled down to fit and never up. Decoded once per content.
-struct FileImageViewer: NSViewRepresentable {
-    let base64: String
-    func makeNSView(context: Context) -> FileImageView { FileImageView() }
-    func updateNSView(_ view: FileImageView, context: Context) { view.show(base64: base64) }
-}
-
-@MainActor
-final class FileImageView: NSImageView {
-    private var shown: String?
-    init() {
-        super.init(frame: .zero)
-        imageScaling = .scaleProportionallyDown
-        imageAlignment = .alignCenter
-        isEditable = false
-        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        setContentHuggingPriority(.defaultLow, for: .horizontal)
-        setContentHuggingPriority(.defaultLow, for: .vertical)
-        setAccessibilityLabel("Image")
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
-
-    func show(base64: String) {
-        guard shown != base64 else { return }
-        shown = base64
-        image = Data(base64Encoded: base64).flatMap(NSImage.init(data:))
     }
 }

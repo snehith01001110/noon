@@ -36,6 +36,9 @@ extension AtlasStore {
             return { FileActions.reveal(url, root: file.root, store: self) }
         case .goToLine: return when(document?.buffer != nil) { file.map { self.panels.open(.goToLine($0)) } }
         case .changeLanguage: return when(document?.buffer != nil) { file.map { self.panels.open(.language($0)) } }
+        case .togglePreview, .previewToSide: return document.flatMap { document in
+            when(document.hasPreview) { self.choosePreview(of: document, toSide: command == .previewToSide) }
+        }
         case .newFile: return when(fileLookupAvailable && projects.contains { !$0.isDemo }, newFile)
         // Before the file is read it may be possible: menus ask only now and then.
         case .saveAs:
@@ -45,6 +48,17 @@ extension AtlasStore {
             }
         default: return nil
         }
+    }
+    /// PV1: what the switch over the file does, by its keys.
+    private func choosePreview(of document: DocumentModel, toSide: Bool) {
+        let group = workbench.state.focusedID, width = Double(document.paneWidths[group] ?? 0), defaults = UserDefaults.standard
+        func kept(_ key: String, _ standard: PreviewChoice) -> PreviewChoice { defaults.string(forKey: key).flatMap(PreviewChoice.init) ?? standard }
+        let shown = PreviewLayout.shown(wide: kept(PreviewLayout.wideKey, .both), narrow: kept(PreviewLayout.narrowKey, .preview), width: width,
+                                        revealing: document.isRevealing(in: group))
+        let next = PreviewLayout.next(after: shown, toSide: toSide, width: width)
+        defaults.set(next.rawValue, forKey: PreviewLayout.isWide(width) ? PreviewLayout.wideKey : PreviewLayout.narrowKey)
+        document.previewChosen()
+        if next != .preview { workbench.focusText() }
     }
     /// KB7: the split editor's.
     private func groupAction(_ command: KeyCommand) -> (() -> Void)? {

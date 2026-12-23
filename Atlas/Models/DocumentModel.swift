@@ -23,6 +23,13 @@ protocol TextBufferView: AnyObject {
     func bufferSpansReplaced()
 }
 
+/// What a file's own viewer keeps with its document.
+@MainActor
+protocol DocumentViewerState: AnyObject {
+    /// The document's content is dropped: whatever can be read again goes too.
+    func release()
+}
+
 /// The text of one document (or of a read-only viewer): an `NSTextStorage` the text
 /// view lays out, its undo history, and where its lines start, kept up to date from
 /// each edit (`LineStartIndex.update`) rather than recomputed per keystroke.
@@ -335,12 +342,39 @@ final class DocumentModel: ObservableObject {
     private var revealedSerial = 0
     func show(line: Int, bytes: Range<Int>, name: String? = nil) {
         Self.reveals += 1
+        viewedLines = ([:], nil) // the panes go to the place asked for, not back to a kept line
+        revealedGroup = nil
         revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals, name: name)
     }
     /// The request no view has shown yet.
     var pendingReveal: Reveal? { revealRequest.flatMap { $0.serial == revealedSerial ? nil : $0 } }
     /// A view showed it (not published: views call this while they update).
-    func revealed(_ serial: Int) { revealedSerial = max(revealedSerial, serial) }
+    func revealed(_ serial: Int, in group: Int = 0) {
+        if serial > revealedSerial { revealedSerial = serial; revealedGroup = group }
+    }
+    // PV1: the file beside its preview.
+    /// The source line at the top of either pane, kept across tabs and switches: each
+    /// group of the split editor has its own (KB7), a new one the last.
+    private var viewedLines: (groups: [Int: Double], last: Double?) = ([:], nil)
+    func viewedLine(in group: Int = 0) -> Double? { viewedLines.groups[group] ?? viewedLines.last }
+    func view(line: Double, in group: Int) { viewedLines.groups[group] = line; viewedLines.last = line }
+    /// A `#heading` a link asked for, until the page shows it.
+    var previewAnchor: String?
+    /// The last place to show when the user last picked a pane: a newer one shows the source.
+    private var chosenReveal = 0
+    /// The group that shows it; until one does, the one in use.
+    private var revealedGroup: Int?
+    func isRevealing(in group: Int = 0, isFront: Bool = true) -> Bool {
+        (revealRequest?.serial ?? 0) > chosenReveal && (revealedGroup.map { $0 == group } ?? isFront)
+    }
+    /// Its text has a page: Markdown, or an SVG.
+    var hasPreview: Bool { content.map { $0.kind == .text && PreviewedText(path: $0.path) != nil } ?? false }
+    /// How wide each group's panes are: whether they can stand side by side.
+    var paneWidths: [Int: CGFloat] = [:]
+    /// PV2, PV3: what a PDF's or a picture's tab keeps while it is open: the file's bytes,
+    /// the page and the zoom.
+    var viewerState: (any DocumentViewerState)?
+    func previewChosen() { objectWillChange.send(); chosenReveal = revealRequest?.serial ?? 0 }
     private var cleanChangeCount = 0
     /// Reads observed before this (the runtime's clock) are older than what is shown.
     private var observedFloor: Int64 = .min
@@ -548,6 +582,7 @@ final class DocumentModel: ObservableObject {
         guard !isDirty, !isBusy, content != nil else { return }
         content = nil; diskDigest = nil; diskStamp = nil
         buffer?.onEdit = nil; buffer = nil
+        viewerState?.release()
         conflict = nil; unconfirmed = []; saveState = .idle
         observedFloor = .min
         highlightedDigest = nil; highlightTimer?.cancel(); highlightDue = false

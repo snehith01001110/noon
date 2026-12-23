@@ -233,6 +233,8 @@ if runs app; then
   step bash scripts/test_window_commands.sh
   # KB4: Go to Definition, its preview, references and the symbol lists (same build).
   step env ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_symbol_lookup.sh
+  # PV1–PV3: the file tab over the same build: each file's viewer, its switch, links, places kept.
+  mac_step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_preview_tabs.sh > /dev/null
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
   mac_step bash scripts/measure_terminal_path.sh --enforce > /dev/null
@@ -241,6 +243,7 @@ if runs app; then
   step bash scripts/test_session_inspector.sh
   step bash scripts/test_agent_notifications.sh
   mac_step bash scripts/test_file_viewer.sh
+  mac_step bash scripts/test_file_previews.sh
   step bash scripts/test_search_reveal.sh
   # TH1: another theme leaves an open file's unsaved text, selection and undo alone.
   step bash scripts/test_theme_change.sh

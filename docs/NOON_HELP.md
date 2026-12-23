@@ -499,10 +499,36 @@ without hooks can report process exits, but not response completion or input.
   the details pane when you click the project's name, and also with nothing
   selected (for the project you're focused on, or your only project). Hide
   Details (⇧⌘W) hides it.
-- Noon shows text files up to 2 MiB (the first 2 MiB of a larger one) and
-  pictures up to 4 MiB. Other files on this Mac (PDFs, videos, larger
-  pictures) are previewed in their tab by macOS's Quick Look, as in Finder;
-  on an SSH host Noon says what the file is.
+- Noon shows text files up to 2 MiB (the first 2 MiB of a larger one), and
+  Markdown, SVG, PDFs and pictures as they look (see Previews). Other files on
+  this Mac (videos, fonts) are previewed in their tab by macOS's Quick Look, as
+  in Finder; on an SSH host Noon says what the file is.
+
+## Previews
+
+- **Markdown and SVG files** open beside their preview. The switch above the
+  file picks **Source**, **Side by Side** or **Preview**, and Noon remembers it;
+  a narrow tab has room for Source or Preview only. Drag the line between the
+  two to resize them; double-click it for halves. ⇧⌘V goes between the source and
+  the preview, and ⌘K V shows them side by side (the preview alone in a narrow tab).
+- **The two sides scroll together,** and the page follows what you type before
+  you save it. When an agent rewrites the file, you stay where you were. A search
+  result, or a line named in a terminal, always shows in the source. With the file
+  open in two editors, each preview follows the source beside it.
+- **Links in the page:** a file opens in a tab, a heading scrolls to it, and a web
+  or mail address opens in your browser or mail app when you click it. Noon opens
+  no other kind of link, and says so.
+- **Pictures in the page** come from the same project or task. Pictures on the web
+  aren't loaded, so that opening a file contacts no server: their names show as links.
+- **PDFs** show their pages, on an SSH host too: scroll, zoom, **Fit Width**, select
+  text, and find with ⌘F while the PDF has the keyboard. When an agent writes the PDF
+  again, you stay on your page.
+- **Pictures** fit the tab. Pinch or double-click to zoom, or use the buttons under
+  the picture; its size is beside them. GIFs play.
+- **Limits:** PDFs and pictures up to 64 MiB, Markdown and SVG up to 512 KiB (longer
+  ones show as source). Diagrams written as code (Mermaid) and formulas show as their
+  code. If a host's helper is too old to send a PDF, Noon says so; it updates when the
+  host has no running tasks.
 
 ## Editing files
 

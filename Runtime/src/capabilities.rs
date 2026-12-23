@@ -113,4 +113,6 @@ pub const ALL: &[&str] = &[
     crate::locate::CAPABILITY,
     // KB4: `project.symbols.find` and `files.symbols`.
     crate::codegraph::find::CAPABILITY,
+    // PV2: `files.bytes` (a file in pieces, for a PDF or a large picture).
+    crate::file_bytes::CAPABILITY,
 ];

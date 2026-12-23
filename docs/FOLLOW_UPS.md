@@ -23,9 +23,10 @@ map tickets.
   scrolled to its end, the first key typed takes about 0.3 s (again after a width change
   when lines wrap); a tab behind another in its group comes back at the line number it was
   left at, though lines were added above it in the other editor (its cursor does follow).
-- **Also failing on a busy Mac** (KB, December 23; both pass alone): `test_file_viewer.sh`'s
-  millisecond limits, on old and new code alike, and the Terminal suite's
-  `aCommandClickReachesTheApp…`, once beside a build and two other suites.
+- **Also failing on a busy Mac** (KB, December 23; all pass alone): `test_file_viewer.sh`'s
+  millisecond limits, on old and new code alike, the Terminal suite's
+  `aCommandClickReachesTheApp…`, once beside a build and two other suites, and Core's
+  `concurrentValidHandshake…`, whose stand-in runtime (Python) gets 3 s to start.
 - **A signal to Noon's whole process group skips the supervisors' own ending** (December 23,
   found with "Launch failed" after Noon closed; from the code, not measured): a supervisor
   has no SIGTERM handler, so it goes at once and never ends what its agent started, as Stop

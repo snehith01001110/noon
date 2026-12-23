@@ -526,6 +526,24 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
             store.workspace.select(.none)
             store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("docs/webhooks/spec.pdf".utf8).base64EncodedString()))
         }, view: window),
+        // PV1–PV3: a Markdown file and an SVG beside their pages, and a picture.
+        Screen(name: "document-markdown", summary: "A Markdown file beside its page", prepare: { store in
+            store.workspace.select(.none)
+            let key = FilesKey(root: .session(taskFinished), id: Data("docs/webhooks/README.md".utf8).base64EncodedString())
+            store.workspace.workbench.open(.file(key.root, fileID: key.id))
+            try await wait("the Markdown file's text") { store.workspace.workbench.document(key).buffer.map { $0.length > 0 } ?? false }
+            await settle(0.8)
+        }, view: window),
+        Screen(name: "document-svg", summary: "An SVG beside its drawing", prepare: { store in
+            store.workspace.select(.none)
+            let key = FilesKey(root: .session(taskFinished), id: Data("docs/webhooks/flow.svg".utf8).base64EncodedString())
+            store.workspace.workbench.open(.file(key.root, fileID: key.id))
+            try await wait("the SVG's text") { store.workspace.workbench.document(key).buffer.map { $0.length > 0 } ?? false }
+        }, view: window),
+        Screen(name: "document-picture", summary: "A picture, fitted, with its size", prepare: { store in
+            store.workspace.select(.none)
+            store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("docs/webhooks/latency.png".utf8).base64EncodedString()))
+        }, view: window),
         // TL2: a file outside every project, named in a terminal: read-only, its whole path.
         Screen(name: "document-outside", summary: "A file outside every project, read-only", prepare: { store in
             store.workspace.select(.none)
@@ -734,6 +752,8 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
         suites.removeAll()
     }
     @MainActor static func main() async {
+        // An SVG is drawn by this program started again, as the app does (PV1).
+        SVGDrawing.runIfAsked()
         let failed: Bool
         do { failed = try await run() } catch {
             FileHandle.standardError.write(Data("render_screens: \(error)\n".utf8))

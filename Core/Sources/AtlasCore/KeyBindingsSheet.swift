@@ -19,7 +19,7 @@ public struct VSCodeShortcut: Equatable, Sendable {
         case unavailable(Reason)
     }
     public enum Reason: String, CaseIterable, Sendable {
-        case languageServer, debugger, extensions, output, problems, oneWindow, closeFolder, previewTabs, replaceInFiles, markdown
+        case languageServer, debugger, extensions, output, problems, oneWindow, closeFolder, previewTabs, replaceInFiles
 
         public var text: String {
             switch self {
@@ -32,7 +32,6 @@ public struct VSCodeShortcut: Equatable, Sendable {
             case .closeFolder: "Remove a project from its menu in the sidebar."
             case .previewTabs: "Tabs always stay open."
             case .replaceInFiles: "Noon can’t replace across files yet."
-            case .markdown: "Noon doesn’t preview Markdown yet."
             }
         }
     }
@@ -171,8 +170,8 @@ public enum VSCodeSheet {
             Row("Replace in files", ["⇧⌘H"], .unavailable(.replaceInFiles)),
             Row("Toggle Search details", ["⇧⌘J"], .works([.toggleSearchDetails])),
             Row("Show Output panel", ["⇧⌘U"], .unavailable(.output)),
-            Row("Open Markdown preview", ["⇧⌘V"], .unavailable(.markdown)),
-            Row("Open Markdown preview to the side", ["⌘K V"], .unavailable(.markdown)),
+            Row("Open Markdown preview", ["⇧⌘V"], .works([.togglePreview])),
+            Row("Open Markdown preview to the side", ["⌘K V"], .works([.previewToSide])),
             Row("Zen Mode (Esc Esc to exit)", ["⌘K Z"], .works([.zenMode])),
         ]),
         ("Debug", [

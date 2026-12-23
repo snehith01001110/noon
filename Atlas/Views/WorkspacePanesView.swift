@@ -138,7 +138,7 @@ private struct PaneDivider: View {
 }
 
 /// The resize pointer over a pane divider (macOS 15 and later).
-private struct ColumnResizePointer: ViewModifier {
+struct ColumnResizePointer: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 15.0, *) { content.pointerStyle(.columnResize) } else { content }
     }
