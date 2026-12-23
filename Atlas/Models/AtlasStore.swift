@@ -85,6 +85,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     var windowActions: AtlasWorkspaceActions?
     let fileLookup = GoToFileModel()
     let fileSearch = FileSearchModel()
+    let symbols = SymbolLookupModel()
     let terminalRegistry = TerminalRegistry()
     /// T1: the bottom panel's own terminals.
     let terminalPanel = TerminalPanelModel()

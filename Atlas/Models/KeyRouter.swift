@@ -81,6 +81,7 @@ final class KeyRouter: ObservableObject {
     func toggleTabFocus() { tabMovesFocus.toggle() }
     private func run(_ binding: KeyBinding, _ focus: KeyFocus, _ responder: NSResponder?) -> Bool {
         if binding.command == .toggleTabFocus { toggleTabFocus(); return true }
+        if KeyBindings.lookups.contains(binding.command) { return perform(binding.command) }
         let own = switch focus {
         case .file: binding.contexts.contains(.file)
         case .find: binding.contexts.contains(.find)
@@ -113,6 +114,10 @@ final class KeyRouter: ObservableObject {
         expiry?.cancel(); expiry = nil
         if note != nil { note = nil }
     }
+    /// A sentence in the status bar for a moment: why a shortcut did nothing.
+    func say(_ text: String) { prefix = nil; show(text) }
+    /// Takes it back, unless another is there by now.
+    func unsay(_ text: String) { if note == text { cancel() } }
     private func show(_ text: String) {
         note = text
         expiry?.cancel()

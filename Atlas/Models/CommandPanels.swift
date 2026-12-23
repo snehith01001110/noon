@@ -8,10 +8,12 @@ import SwiftUI
 @MainActor
 final class CommandPanels: ObservableObject {
     enum Panel: Identifiable {
-        case palette, goToLine(FilesKey), language(FilesKey), newFile(NewFile)
+        /// `symbols`: the store's symbol list (KB4).
+        case palette, symbols, goToLine(FilesKey), language(FilesKey), newFile(NewFile)
         var id: String {
             switch self {
             case .palette: "palette"  // user-text: internal
+            case .symbols: "symbols"  // user-text: internal
             case .goToLine: "line"  // user-text: internal
             case .language: "language"  // user-text: internal
             case .newFile(let file): "file-\(file.source?.id ?? "")"  // user-text: internal

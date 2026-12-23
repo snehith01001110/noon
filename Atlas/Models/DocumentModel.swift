@@ -228,15 +228,22 @@ final class DocumentModel: ObservableObject {
         let line: Int
         let bytes: Range<Int>
         let serial: Int
+        /// KB4: a name to select instead, where it stands nearest the line.
+        var name: String?
+        /// Its place in the text; nil past the end.
+        @MainActor func range(in buffer: TextBuffer) -> NSRange? {
+            let text = buffer.storage.string as NSString
+            return name.flatMap { EditorText(text, lines: buffer.lines).occurrence(of: $0, near: line) } ?? FileSearchLocation.range(in: text, line: line, bytes: bytes)
+        }
     }
     @Published private(set) var revealRequest: Reveal?
     private static var reveals = 0
     /// The last one a view showed: kept here, not with the text, so a tab shown again
     /// (its buffer rebuilt after `release`, too) never jumps back to it.
     private var revealedSerial = 0
-    func show(line: Int, bytes: Range<Int>) {
+    func show(line: Int, bytes: Range<Int>, name: String? = nil) {
         Self.reveals += 1
-        revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals)
+        revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals, name: name)
     }
     /// The request no view has shown yet.
     var pendingReveal: Reveal? { revealRequest.flatMap { $0.serial == revealedSerial ? nil : $0 } }

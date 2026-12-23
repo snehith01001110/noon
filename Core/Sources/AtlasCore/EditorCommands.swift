@@ -533,7 +533,7 @@ public struct EditorText {
             .min { $0.length < $1.length } ?? selection
     }
     /// A letter, digit or underscore (a surrogate counts as a letter: emoji stay whole).
-    private func isWord(_ unit: unichar) -> Bool {
+    func isWord(_ unit: unichar) -> Bool {
         if unit < 0x80 { return unit == 0x5F || (0x30...0x39).contains(unit) || (0x41...0x5A).contains(unit) || (0x61...0x7A).contains(unit) }
         guard let scalar = Unicode.Scalar(unit) else { return true }
         return CharacterSet.alphanumerics.contains(scalar)

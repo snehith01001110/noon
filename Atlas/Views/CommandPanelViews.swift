@@ -41,6 +41,8 @@ struct CommandPanelPresenter: ViewModifier {
         case .palette:
             CommandPalette(commands: store.paletteCommands(), choose: { binding in panels.close { store.runFromPalette(binding) } },
                            close: { panels.close() })
+        case .symbols:
+            SymbolListPanel(list: store.symbols.list, close: { panels.close() })
         case .goToLine(let key):
             if let model = store.workspace.workbench.existingDocument(key), let buffer = model.buffer {
                 GoToLinePanel(name: Self.name(key), lineCount: buffer.lines.lineCount, current: model.currentLine ?? 1,
@@ -66,8 +68,15 @@ struct PickPanel<Row: Identifiable, Label: View>: View {
     let matches: (String) -> [Row]
     let choose: (Row) -> Void
     let close: () -> Void
-    /// Selected at first, when it is in the list.
+    /// Selected at first, when it is in the list (which may come later).
     var initial: Row.ID? = nil
+    /// Rows found as you type: told each change.
+    var typed: (String) -> Void = { _ in }
+    /// Rows for what is typed are on their way; Return then takes the first of them.
+    var isWaiting = false
+    var chooseWhenFound: () -> Void = {}
+    /// Said below the rows.
+    var footer: String? = nil
     @ViewBuilder let label: (Row) -> Label
     @State private var query = ""
     @State private var selected: Row.ID?
@@ -86,8 +95,8 @@ struct PickPanel<Row: Identifiable, Label: View>: View {
                 .textFieldStyle(.roundedBorder).focused($focused)
                 .onKeyPress(.downArrow) { move(1, rows, current); return .handled }
                 .onKeyPress(.upArrow) { move(-1, rows, current); return .handled }
-                .onSubmit { if let current { choose(current) } }
-                .onChange(of: query) { _, _ in selected = nil }
+                .onSubmit { if isWaiting, selected == nil { chooseWhenFound() } else if let current { choose(current) } }
+                .onChange(of: query) { _, text in selected = nil; typed(text) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
@@ -107,8 +116,11 @@ struct PickPanel<Row: Identifiable, Label: View>: View {
                     }
                 }
                 .onChange(of: selected) { _, value in if let value { proxy.scrollTo(value) } }
-                .onAppear { if let initial { selected = initial; proxy.scrollTo(initial, anchor: .center) } }
+                .onChange(of: initial, initial: true) { _, initial in
+                    if let initial, query.isEmpty { selected = initial; proxy.scrollTo(initial, anchor: .center) }
+                }
             }
+            if let footer { Text(footer).font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
         .padding(AtlasTheme.Space.xl).frame(width: 560, height: 420).background(AtlasTheme.background)
         .onAppear { focused = true }

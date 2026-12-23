@@ -24,6 +24,9 @@ extension AtlasStore {
         case .goBack: return when(workbench.trail.canGoBack) { self.showDocuments(); self.workbench.goBack() }
         case .goForward: return when(workbench.trail.canGoForward) { self.showDocuments(); self.workbench.goForward() }
         case .reopenClosedTab: return when(workbench.canReopen) { self.showDocuments(); self.workbench.reopenClosed() }
+        case .goToSymbol: return when(document?.buffer != nil, symbols.listFile)
+        case .showSymbols: return when(symbols.projectScope != nil, symbols.listProject)
+        case .goToDefinition, .peekDefinition, .showReferences: return when(documentsVisible && activeTextView != nil) { self.symbols.run(command) }
         case .closeAllTabs: return when(documentsVisible && !workbench.state.files.isEmpty, workbench.closeAll)
         case .copyPath: return file.flatMap { key in url(of: key).map { url in { FileActions.copyPath(url, root: key.root, store: self) } } }
         case .revealInFinder:
@@ -86,6 +89,7 @@ extension AtlasStore {
         guard let view = activeTextView else { NSSound.beep(); return }
         view.window?.makeFirstResponder(view)
         if command == .toggleTabFocus { keys.toggleTabFocus(); return }
+        if KeyBindings.lookups.contains(command) { symbols.run(command); return }
         if !view.perform(command) { NSSound.beep() }
     }
     /// The commands that can run now, the last used first.

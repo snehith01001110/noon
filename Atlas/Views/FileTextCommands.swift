@@ -12,6 +12,12 @@ extension FileTextView {
                    excluded: { [buffer] range in MainActor.assumeIsolated { buffer.nonCode(in: range) } })
     }
     var selections: [NSRange] { selectedRanges.map(\.rangeValue) }
+    /// Where a range is drawn, for what points at it.
+    func rect(of range: NSRange) -> NSRect? {
+        guard let manager = layoutManager, let container = textContainer else { return nil }
+        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        return manager.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+    }
 
     /// A shortcut of the file's own: the key router asks while this view, or its find
     /// bar, has the keyboard.

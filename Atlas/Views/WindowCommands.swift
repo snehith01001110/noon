@@ -77,6 +77,7 @@ extension AtlasStore {
         keys.searchHasFocus = { [weak self] in self?.fileSearch.hasFocus ?? false }
         keys.inZenMode = { [weak self] in self?.workspace.panes.focusMode == .zen }
         panels.sheetShown = { [weak self] in self?.keys.window?.attachedSheet != nil }
+        symbols.store = self
         workspace.workbench.onFocusText = { [weak self] in self?.focusActiveText() }
         workspace.workbench.textHasKeyboard = { [weak self] in
             guard let self, let window = keys.window, let responder = window.firstResponder, responder !== window else { return true }

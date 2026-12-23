@@ -50,6 +50,8 @@ import Foundation
     private(set) var fileSearchAvailable = false
     /// TL3: the runtime says which file a terminal's text names (`files_locate_v1`).
     private(set) var fileLocateAvailable = false
+    /// KB4: the runtime finds definitions by name (`symbols_find_v1`).
+    private(set) var symbolsAvailable = false
     /// T1: the runtime runs the user's own terminals (`terminals_v1`).
     private(set) var terminalsAvailable = false
     private(set) var filesWritable = false
@@ -100,6 +102,7 @@ import Foundation
                     startAfterAvailable = capabilities.contains(.string("start_after_v1"))
                     fileSearchAvailable = capabilities.contains(.string("files_search_v1"))
                     fileLocateAvailable = capabilities.contains(.string("files_locate_v1"))
+                    symbolsAvailable = capabilities.contains(.string("symbols_find_v1"))
                     terminalsAvailable = capabilities.contains(.string("terminals_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()

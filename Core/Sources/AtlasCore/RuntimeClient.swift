@@ -100,6 +100,8 @@ public final class RuntimeClient: @unchecked Sendable {
         "session.footprint",
         // LM10: and a file's definitions, and a task's changed ones.
         "project.map.symbols", "session.symbol_changes",
+        // KB4: and definitions by name.
+        "files.symbols", "project.symbols.find",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate
@@ -124,7 +126,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var fileWriteRequests: [String: String] = [:]
     /// Requests that may use the 4 MiB frame once the runtime offers `frames_v2`;
     /// every other request keeps the 64 KiB bound it always had.
-    private static let largeRequestMethods: Set<String> = ["files.write", "files.highlight", "agents.identities.set"]
+    private static let largeRequestMethods: Set<String> = ["files.write", "files.highlight", "files.symbols", "agents.identities.set"]
     /// The request bound with `frames_v2`: the runtime's 4 MiB less room for the
     /// line's end.
     public static let largeRequestBytes = 4 * 1024 * 1024 - 1024

@@ -42,7 +42,7 @@ struct FileSearchRail: View {
             results
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: model.focusRequest, initial: true) { _, _ in focused = .text }
+        .onChange(of: model.focusRequest, initial: true) { _, _ in if !model.keepsKeyboard { focused = .text } }
         // KB2: its switches' keys work while the keyboard is here.
         .onChange(of: focused) { _, field in model.hasFocus = field != nil }
         .onDisappear { model.hasFocus = false }

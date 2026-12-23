@@ -418,7 +418,7 @@ final class WorkbenchModel: ObservableObject {
         var next = state
         change(&next)
         guard next != state else { return }
-        let before = state, leaving = line(of: before.active)
+        let before = state, leaving = self.line(of: before.active)
         follow { trail in
             if remembering {
                 for (index, document) in before.documents.enumerated() where !next.contains(document) {

@@ -163,6 +163,8 @@ struct AtlasWorkspaceCommands: Commands {
             if actions?.goToFileAvailable == true {
                 WindowCommandButton(command: .goToFile, actions: actions)
             }
+            WindowCommandButton(command: .goToSymbol, actions: actions)
+            WindowCommandButton(command: .showSymbols, actions: actions)
         }
         CommandGroup(after: .sidebar) {
             WindowCommandButton(command: .commandPalette, actions: actions)

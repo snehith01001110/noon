@@ -328,7 +328,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         }
         if revealing, let reveal {
             onRevealed(reveal.serial)
-            if let range = FileSearchLocation.range(in: next.storage.string as NSString, line: reveal.line, bytes: reveal.bytes) {
+            if let range = reveal.range(in: next) {
                 textView.setSelectedRange(range)
                 onSelection(range)
                 pendingReveal = range

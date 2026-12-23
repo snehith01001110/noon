@@ -69,7 +69,19 @@ final class FileSearchModel: ObservableObject {
     /// puts the keyboard in the field.
     func open(preferred: FilesRoot?) {
         if root == nil, let preferred { setRoot(preferred) }
-        focusRequest += 1
+        if !keepsKeyboard { focusRequest += 1 }
+    }
+    /// The tab is about to appear for a search made elsewhere.
+    private(set) var keepsKeyboard = false
+    /// KB4, Find References: a whole word, in every file of `root`. `appearing`: the tab
+    /// isn't shown yet; it leaves the keyboard where it is.
+    func search(word: String, in root: FilesRoot, appearing: Bool) {
+        keepsKeyboard = appearing
+        if appearing { Task { try? await Task.sleep(for: .seconds(1)); keepsKeyboard = false } }
+        options = FileSearchOptions(text: word, caseSensitive: true, wholeWord: true)
+        self.root = root
+        collapsed = []
+        schedule(after: .zero)
     }
 
     /// Drops a root whose task or project is gone (the next open picks another).
