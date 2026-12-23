@@ -4,7 +4,7 @@ import Combine
 import SwiftUI
 
 // FV2: the Files tab's viewer and data, off screen (no window is shown). The gutter's
-// numbers, wrapping, line tints, images, ⌘F, late replies and when Files reads run.
+// numbers, wrapping, line tints, ⌘F, late replies and when Files reads run.
 
 struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
@@ -163,7 +163,7 @@ func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     try check(textWindow.performKeyEquivalent(with: commandF), "⌘F in the focused viewer wasn't handled")
     try check(scroll.isFindBarVisible && textView.usesFindBar && textView.isIncrementalSearchingEnabled, "⌘F didn't show the find bar")
     try check(!textView.isEditable && textView.isSelectable, "the viewer is editable")
-    print("PASS an image builds an NSImageView, a binary file no viewer, and ⌘F opens the find bar only while the text has focus")
+    print("PASS ⌘F opens the find bar only while the text has focus")
 }
 
 /// Late and stale replies never replace what is shown; unchanged ones publish nothing.
