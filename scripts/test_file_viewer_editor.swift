@@ -275,12 +275,12 @@ import SwiftUI
         let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("s.txt")))
         model.setWritesAvailable(true)
         model.load(highlightedRead((1...100).map { "  line \($0) of the file\n" }.joined(), path: "s.txt", spans: []))
-        var saved = CGPoint(x: 0, y: 620), wrong: [CGPoint] = []
+        var saved = ScrollPlace(point: CGPoint(x: 0, y: 620)), wrong: [CGPoint] = []
         for size in [CGSize(width: 800, height: 600), CGSize(width: 1000, height: 700), CGSize(width: 480, height: 500)] {
             func root(_ open: Bool) -> AnyView {
                 guard open else { return AnyView(Color.clear) }
                 return AnyView(FileTextEditor(document: model, buffer: model.buffer!, generation: model.generation, editable: true, fontSize: 12, wraps: wraps,
-                                              position: saved, onScroll: { saved = $0; if $0.y != 620 { wrong.append($0) } }).frame(width: size.width, height: size.height))
+                                              place: saved, onPlace: { saved = $0; if $0.point.y != 620 { wrong.append($0.point) } }).frame(width: size.width, height: size.height))
             }
             let host = NSHostingView(rootView: root(true))
             let shown = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: size.width, height: size.height), styleMask: [.titled], backing: .buffered, defer: false)
@@ -291,7 +291,7 @@ import SwiftUI
             // The tab closes: SwiftUI takes the editor away, and its text out of it.
             host.rootView = root(false)
             RunLoop.current.run(until: Date().addingTimeInterval(0.1)); host.layoutSubtreeIfNeeded()
-            try check(find(CodeEditorView.self, in: host) == nil && saved.y == 620 && wrong.isEmpty, "wraps \(wraps), closed at \(size): kept \(wrong)")
+            try check(find(CodeEditorView.self, in: host) == nil && saved.point.y == 620 && saved.line != nil && wrong.isEmpty, "wraps \(wraps), closed at \(size): kept \(wrong), line \(String(describing: saved.line))")
             shown.close()
         }
     }
