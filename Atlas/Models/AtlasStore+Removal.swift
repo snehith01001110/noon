@@ -62,6 +62,10 @@ extension AtlasStore {
         connection(forSession: id)?.sessions.filter { $0.copyOf == id }.map(\.id) ?? []
     }
 
+    func finishedTasks(ofProject id: UUID) -> Int {
+        liveSessions.filter { $0.projectID == id.uuidString.lowercased() && $0.copyOf == nil && !$0.state.isActive }.count
+    }
+
     /// The runtime deletes the finished tasks' workspaces that hold no work by itself,
     /// once the project is removed. NL5: those that hold some are named first, and go
     /// with it if the user says so.
@@ -82,16 +86,16 @@ extension AtlasStore {
             checking.dismiss()
         }
         var kept: String?
-        if !holding.isEmpty {
+        if !holding.isEmpty || unchecked > 0 {
             let alert = NSAlert()
-            alert.messageText = "Also delete the work in its finished tasks?"
+            alert.messageText = holding.isEmpty ? "Remove \(name) without checking its tasks?" : "Also delete the work in its finished tasks?"
             alert.informativeText = FinishedTasksText.project(name, losses: holding.map(\.1), unchecked: unchecked, bytes: holding.reduce(0) { $0 + $1.0.bytes })
             alert.addButton(withTitle: "Remove and Keep Work")
-            alert.addButton(withTitle: "Remove and Delete Work").hasDestructiveAction = true
+            if !holding.isEmpty { alert.addButton(withTitle: "Remove and Delete Work").hasDestructiveAction = true }
             alert.addButton(withTitle: "Cancel")
             switch await AlertSheet.ask(alert) {
             case .alertFirstButtonReturn: break
-            case .alertSecondButtonReturn:
+            case .alertSecondButtonReturn where !holding.isEmpty:
                 let model = WorkspaceCleanupModel()
                 model.refusal = { [weak self] in self?.workspace.workbench.cleanupRefusal(sessionID: $0) }
                 let outcome = await model.delete(holding) { _ in client }

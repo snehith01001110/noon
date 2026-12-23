@@ -63,12 +63,15 @@ public enum FinishedTasksText {
         guard let code = task.code else { return "Merged. Noon deletes it by itself, unless Settings says otherwise." }
         let reason = (task.reason ?? "").replacingOccurrences(of: "'", with: "’")
         switch code {
-        case "unmerged_commits", "workspace_dirty":
+        // A task without commits can have a copy in another project with some.
+        case "unmerged_commits", "workspace_dirty", "no_commits":
             let commits = task.commits ?? 0, files = task.files ?? 0
-            guard let work = work(commits: commits, files: files) else { break }
+            guard let work = work(commits: commits, files: files) else {
+                if code == "no_commits" { return "It made no commits" }
+                break
+            }
             return "\(work.prefix(1).uppercased())\(work.dropFirst()) \(commits + files == 1 ? "isn’t" : "aren’t") anywhere else"
                 + (task.commits == nil || task.files == nil ? "; part of it couldn’t be read" : "")
-        case "no_commits": return "It made no commits"
         default: break
         }
         return reason.isEmpty ? "Noon couldn’t check it" : reason.prefix(1).uppercased() + reason.dropFirst()
@@ -80,19 +83,34 @@ public enum FinishedTasksText {
         if losses.count == 1, let one = losses.first {
             return (TaskRemovalText.title(whole), TaskRemovalText.message(whole, name: one.title), TaskRemovalText.button(whole))
         }
-        let names = losses.sorted { ($0.loss.commits + $0.loss.files) > ($1.loss.commits + $1.loss.files) }.prefix(6).map { row in
+        // What couldn't be checked first, then what holds the most; the rest as a total.
+        let sorted = losses.sorted {
+            $0.loss.unknown != $1.loss.unknown ? $0.loss.unknown : $0.loss.commits + $0.loss.files > $1.loss.commits + $1.loss.files
+        }
+        let rest = TaskLoss(workspaces: sorted.dropFirst(6).flatMap(\.loss.workspaces))
+        let names = sorted.prefix(6).map { row in
             "• \(row.title)" + (work(commits: row.loss.commits, files: row.loss.files).map { ": \($0)" } ?? "")
                 + (row.loss.unknown ? " (couldn’t be fully checked)" : "")
-        }.joined(separator: "\n") + (losses.count > 6 ? "\nand \(losses.count - 6) more" : "")
-        let held = whole.nothing ? "None has work that isn’t already in your projects." : "Work that isn’t anywhere else is deleted with them."
+        }.joined(separator: "\n") + (losses.count > 6 ? "\nand \(losses.count - 6) more" + (work(commits: rest.commits, files: rest.files).map { ", with \($0)" } ?? "") : "")
+        let held = whole.nothing ? "None has work that isn’t already in your projects."
+            : (whole.unknown ? "Noon couldn’t check all of them, so there may be more. " : "") + "Work that isn’t anywhere else is deleted with them."
         return (whole.nothing ? "Remove \(losses.count) tasks?" : "Delete \(losses.count) tasks and their work?", // plural-ok: two or more
                 names + "\n\n" + held + " Their workspaces, branches and history are deleted" + (bytes > 0 ? " (\(WorkspaceCleanupFormat.size(bytes)))" : "") + ". You can’t undo this.",
                 TaskRemovalText.button(whole))
     }
 
+    /// The first question about removing a project with `finished` tasks.
+    public static func removal(_ name: String, finished: Int) -> String {
+        guard finished > 0 else { return "Remove \(name) from Noon? The project’s files stay on disk." }
+        return "Remove \(name) from Noon? Its \(Plural.count(finished, "finished task")) \(finished == 1 ? "goes" : "go") with it: workspaces, ignored files included, branches and history. You can’t undo this. If any holds work that isn’t merged, Noon asks first. The project’s own files stay on disk."
+    }
+
     /// Removing a project some of whose finished tasks (`losses`) hold work; `unchecked`
-    /// weren't looked at, and stay.
+    /// weren't looked at, and stay if they hold any.
     public static func project(_ name: String, losses: [TaskLoss], unchecked: Int, bytes: UInt64) -> String {
+        guard !losses.isEmpty else {
+            return "Noon didn’t check \(Plural.count(unchecked, "finished task")) of \(name). Work in \(unchecked == 1 ? "it" : "them") is kept: File → Workspace Cleanup lists it until you decide.\n\nYour project folder stays as it is."
+        }
         let whole = TaskLoss(workspaces: losses.flatMap(\.workspaces)), one = losses.count == 1
         let work = work(commits: whole.commits, files: whole.files)
         return Plural.count(losses.count, "finished task") + " of \(name) "

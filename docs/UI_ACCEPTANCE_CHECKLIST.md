@@ -1573,10 +1573,10 @@ each step should look like.
   Do it for a running task, one with "Also works in" copies, one whose folder you
   deleted in Finder, and with a terminal open in its workspace (refused, named).
 - [ ] **Removing a project (NL5, pending):** with finished tasks that hold no work it
-  asks once, and they go with it. If one holds work, a second question says how much:
+  asks once, saying how many go with it, ignored files included, and they go. If one holds work, a second question says how much:
   Remove and Keep Work leaves it in Workspace Cleanup, Remove and Delete Work deletes it,
   Cancel changes nothing. While tasks are checked a plain sheet shows a spinner and Skip;
-  what was skipped is kept. Afterwards its `.git` has no `atlas-iso` or
+  a skipped one's work is kept, and it says so before anything goes. Afterwards its `.git` has no `atlas-iso` or
   `atlas-operation.lock` once no workspace is left.
 - [ ] **Remove All Noon Data…** (Noon menu): with a running task it says so and
   changes nothing. Tasks that hold work are listed, and the button works only once

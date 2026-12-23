@@ -95,7 +95,7 @@ struct WorkspaceCleanupView: View {
                         Button("Show") { store.workspace.showTasks(); store.workspace.select(.session(task.id)); dismiss() }
                             .help("Shows the task, to merge or commit its work")
                     }
-                    if task.asks { Button("Keep") { finished.keep(task, connection: store.connection(forSession: task.id)) }
+                    if task.asks { Button("Keep") { keep(task) }
                         .help("Leaves it as it is; Noon asks again only once something in it changes") }
                     Button("Delete…", role: .destructive) { delete([task]) }
                         .help("Deletes the task, its workspace and its branch, after saying what would be lost")
@@ -110,6 +110,14 @@ struct WorkspaceCleanupView: View {
     private func name(_ task: FinishedTask) -> String { store.record(task.id)?.headline ?? task.title }
     private func computer(_ task: FinishedTask) -> String? {
         store.connection(forSession: task.id)?.endpoint.hostID.map { "on \(store.hostAliases[$0] ?? $0)" }
+    }
+
+    private func keep(_ task: FinishedTask) {
+        Task {
+            do { try await finished.keep(task, connection: store.connection(forSession: task.id)) } catch {
+                model.notice = "“\(name(task))” couldn’t be kept: \(AtlasIssue(error.localizedDescription).message)"
+            }
+        }
     }
 
     private func delete(_ rows: [FinishedTask]) {

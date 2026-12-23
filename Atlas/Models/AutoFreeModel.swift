@@ -31,9 +31,14 @@ import Foundation
     }
     /// The tasks freed by themselves: nothing offers their files anymore.
     var onFreed: (Set<String>) -> Void = { _ in }
-    func keep(_ task: FinishedTask, connection: RuntimeConnection?) {
-        guard let connection, let client = connection.client else { return }
-        Task { if let status = try? await client.keepFinishedTask(sessionID: task.id, keep: true) { took(status, from: key(connection)) } }
+    func keep(_ task: FinishedTask, connection: RuntimeConnection?) async throws {
+        guard let connection, let client = connection.client else { throw RuntimeFailure("Its computer isn’t connected") }
+        took(try await client.keepFinishedTask(sessionID: task.id, keep: true), from: key(connection))
+    }
+    /// A computer the user removed has no tasks here anymore.
+    private func dropRemoved(_ connections: [RuntimeConnection]) {
+        let known = Set(connections.map(key)), left = statuses.filter { known.contains($0.key) }
+        if left.count != statuses.count { statuses = left }
     }
     private func took(_ status: AutoFreeStatus, from key: String) {
         guard statuses[key] != status else { return }
@@ -58,6 +63,7 @@ import Foundation
     private var refreshedAt: Date?
     /// After a snapshot: at once when a computer connects (again), then at most a minute apart.
     func refreshIfDue(_ connections: [RuntimeConnection]) {
+        dropRemoved(connections)
         let reconnected = connections.contains { connection in
             guard connection.autoFreeAvailable, let client = connection.client else { return false }
             return lastClient[key(connection)] != ObjectIdentifier(client)
@@ -69,6 +75,7 @@ import Foundation
     private func key(_ connection: RuntimeConnection) -> String { connection.endpoint.hostID ?? "" }
 
     func refresh(_ connections: [RuntimeConnection]) {
+        dropRemoved(connections)
         for connection in connections where connection.autoFreeAvailable {
             guard let client = connection.client else { continue }
             // Stamped only when asked: a refresh before any computer connects asks nothing.
@@ -80,7 +87,7 @@ import Foundation
             }
             let choice = choice
             Task {
-                guard var status = try? await client.autoFreeStatus() else { return }
+                guard var status = try? await client.autoFreeStatus(), self.connections?().contains(where: { $0 === connection }) ?? true else { return }
                 if !choice.matches(status) {
                     // Until it has the setting it isn't told what is unsaved, so it frees nothing.
                     guard let changed = try? await client.setAutoFree(choice, on: status) else { return }

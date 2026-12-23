@@ -152,7 +152,7 @@ struct ContentView: View {
                 Button("Cancel", role: .cancel) { }
             }
         } message: { project in
-            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Noon? The project’s files stay on disk.")
+            Text(removalBlockReason(project) ?? FinishedTasksText.removal(project.name, finished: store.finishedTasks(ofProject: project.id)))
         }
         // The user's own name for a task and its agent, shown wherever either is named.
         .alert("Rename", isPresented: Binding(get: { store.taskRenameRequest != nil }, set: { if !$0 { store.taskRenameRequest = nil } })) {

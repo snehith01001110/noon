@@ -39,6 +39,8 @@ private func loss(_ commits: Int?, _ files: Int?) -> TaskLoss {
     #expect(said("unmerged_commits", "it has commits not merged into main") == "It has commits not merged into main")
     #expect(said("in_use", "it is in use by node (12)") == "It is in use by node (12)")
     #expect(said("no_commits") == "It made no commits" && said(nil).hasPrefix("Merged."))
+    // Its copy in another project has some.
+    #expect(said("no_commits", commits: 1) == "1 commit isn’t anywhere else")
     #expect(said("stuck", "couldn't be deleted: Operation not permitted") == "Couldn’t be deleted: Operation not permitted")
     #expect(FinishedTasksText.holds(FinishedTask(sessionID: "a", title: "A", commits: nil, files: 1, code: "workspace_dirty")) == "1 uncommitted file isn’t anywhere else; part of it couldn’t be read")
     #expect(said("unreadable") == "Noon couldn’t check it" && said("x", deleting: true).hasPrefix("Removing…"))
@@ -49,11 +51,21 @@ private func loss(_ commits: Int?, _ files: Int?) -> TaskLoss {
     #expect(one.title == "Delete this task and its work?" && one.message.contains("“Fix login” has 1 commit") && one.button == "Delete")
     let many = FinishedTasksText.question([("Empty", loss(0, 0)), ("Fix login", loss(2, 1)), ("Odd", loss(nil, 0))], bytes: 38_000_000_000)
     #expect(many.title == "Delete 3 tasks and their work?" && many.button == "Delete")
-    #expect(many.message.hasPrefix("• Fix login: 2 commits and 1 uncommitted file\n"))
-    #expect(many.message.contains("• Odd (couldn’t be fully checked)") && many.message.contains("38 GB") && many.message.contains("can’t undo"))
+    #expect(many.message.hasPrefix("• Odd (couldn’t be fully checked)\n• Fix login: 2 commits and 1 uncommitted file\n"))
+    #expect(many.message.contains("couldn’t check all of them") && many.message.contains("38 GB") && many.message.contains("can’t undo"))
     let none = FinishedTasksText.question([("A", loss(0, 0)), ("B", loss(0, 0))], bytes: 0)
     #expect(none.title == "Remove 2 tasks?" && none.button == "Remove" && none.message.contains("None has work"))
-    #expect(FinishedTasksText.question((1...8).map { ("T\($0)", loss(1, 0)) }, bytes: 0).message.contains("and 2 more"))
+    #expect(FinishedTasksText.question((1...8).map { ("T\($0)", loss(1, 0)) }, bytes: 0).message.contains("and 2 more, with 2 commits\n"))
+    // The one that couldn't be read is named however many there are.
+    let hidden = FinishedTasksText.question((1...7).map { ("T\($0)", loss(1, 0)) } + [("Odd", loss(nil, nil))], bytes: 0)
+    #expect(hidden.message.hasPrefix("• Odd (couldn’t be fully checked)\n") && hidden.message.contains("and 2 more, with 2 commits"))
+}
+
+@Test func removingAProjectSaysWhatGoesWithIt() {
+    #expect(FinishedTasksText.removal("shop", finished: 0) == "Remove shop from Noon? The project’s files stay on disk.")
+    let one = FinishedTasksText.removal("shop", finished: 1)
+    #expect(one.contains("1 finished task goes with it") && one.contains("ignored files included") && one.contains("can’t undo"))
+    #expect(FinishedTasksText.project("shop", losses: [], unchecked: 2, bytes: 0).hasPrefix("Noon didn’t check 2 finished tasks of shop. Work in them is kept"))
 }
 
 @Test func removingAProjectSaysWhichWorkItsTasksHold() {
