@@ -84,6 +84,7 @@ class FinishedTasksTests(unittest.TestCase):
         while time.monotonic() < until and self.metadata().get(f'removed_project:{s["project_id"]}'): time.sleep(.05)
         self.assertEqual([k for k in self.metadata() if s['project_id'] in k], []); self.assertFalse((self.repo / '.git/atlas-iso').exists())
 
+    @unittest.skipIf(os.geteuid() == 0, 'root writes to a read-only folder')
     def test_a_removal_that_stops_partway_says_so_until_it_is_finished(self):
         s = self.ended('stuck'); self.work(s); self.restart(); records = self.repo / '.git/worktrees'; records.chmod(0o500)
         try:

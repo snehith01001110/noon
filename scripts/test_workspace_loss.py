@@ -25,6 +25,7 @@ class WorkspaceLossTests(unittest.TestCase):
     def test_a_worktree_inside_without_its_link_is_work(self):
         for spoil, why in ((Path.unlink, 'lost its .git file'), (lambda link: link.chmod(0), "couldn't be read")):
             with self.subTest(why):
+                if why == "couldn't be read" and os.geteuid() == 0: self.skipTest('root reads everything')
                 s = self.ended(why); tree = self.nested(s, f'target/{len(why)}'); self.merged(s); (tree / 'README.md').write_text('only here'); spoil(tree / '.git')
                 self.restart(); self.reason(s, why); self.assertEqual((tree / 'README.md').read_text(), 'only here')
 
