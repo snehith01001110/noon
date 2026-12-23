@@ -2,9 +2,15 @@
 """A Noon release with one command, shown on one GitHub page (docs/RELEASE_PACKAGING.md,
 "The pipeline"). Run on the release Mac, only on the user's word:
 
+  scripts/release/pipeline.py prepare
   scripts/release/pipeline.py start --rc 27 --version 0.6.1 --build 12 [--rehearsal]
   scripts/release/pipeline.py resume --rc 27
   scripts/release/pipeline.py status --rc 27
+
+`prepare` runs a release's tests on origin's `main` ahead of time, on GitHub and on this
+Mac, and is no release: nothing is built to ship, signed or published. A `start` on
+exactly the same files then takes those passes for its own, which leaves the build, the
+approval and the publishing.
 
 `start` freezes origin's `main` in a worktree of its own, starts the Release workflow at
 that commit and runs the Mac's stages in order: the candidate, the full regression and
@@ -31,6 +37,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+import ready
+import tested_before
+
 REPO = 'snehith01001110/noon'
 OWNER = REPO.split('/')[0]
 RELEASES = f'{OWNER}/noon-releases'
@@ -52,6 +61,20 @@ def output(*command, cwd=None):
     if done.returncode != 0:
         raise Stop(f'{" ".join(map(str, command[:4]))}… failed: {(done.stderr or done.stdout).strip()[-600:]}')
     return done.stdout.strip()
+
+
+def main_checkout():
+    """The main checkout, whichever worktree this runs from."""
+    return Path(output('git', '-C', str(SCRIPTS), 'rev-parse', '--path-format=absolute', '--git-common-dir')).parent
+
+
+def dispatch(file, *inputs):
+    """Starts a workflow at `main`; its run's number."""
+    printed = output('gh', 'workflow', 'run', file, '-R', REPO, '--ref', 'main', *inputs)
+    found = re.search(r'/actions/runs/(\d+)', printed)
+    if not found:
+        raise Stop(f'GitHub started the workflow without naming its run: {printed[:200]}')
+    return int(found[1])
 
 
 def api(path, *arguments):
@@ -140,10 +163,10 @@ class Release:
     """The Mac app's release; scripts/release/iphone.py has the iPhone app's."""
     before, after = BEFORE, AFTER
     page_file = 'release.yml'
+    checks = ready.RELEASE
 
     def __init__(self, rc):
-        common = output('git', '-C', str(SCRIPTS), 'rev-parse', '--path-format=absolute', '--git-common-dir')
-        self.main = Path(common).parent
+        self.main = main_checkout()
         self.rc = rc
         self.out = self.main / 'build' / f'RC{rc}'
         self.file = self.out / 'pipeline.json'
@@ -184,12 +207,8 @@ class Release:
 
     def begin_workflow(self):
         s = self.state
-        printed = output('gh', 'workflow', 'run', self.page_file, '-R', REPO, '--ref', 'main', *self.inputs(),
-                         '-f', f'rehearsal={"true" if s["rehearsal"] else "false"}')
-        found = re.search(r'/actions/runs/(\d+)', printed)
-        if not found:
-            raise Stop(f'GitHub started the workflow without naming its run: {printed[:200]}')
-        s['run'] = int(found[1])
+        s['run'] = dispatch(self.page_file, *self.inputs(), '-f', f'rehearsal={"true" if s["rehearsal"] else "false"}',
+                            *(('-f', f'tested={s["tested"]}') if s.get('tested') else ()))
         self.save()
         try:
             self.workflow()
@@ -276,10 +295,68 @@ class Release:
         self.script('verify-run.sh', 'verify-driver.log', env={'ATLAS_SUITE_JOBS': '4'})
         return (self.out / 'verify-result.txt').read_text().strip().split(' at ')[0]
 
+    def wait_for_quiet(self, minutes=30):
+        """The soak measures speed: beside other agents' builds it fails for nothing (0.7.0's
+        first one, with a load of 28 at its start and 93 at its worst on 18 cores)."""
+        cores, told = os.cpu_count(), False
+        for _ in range(minutes * 2):
+            load = os.getloadavg()[0]
+            if load < cores:
+                return
+            if not told:
+                told = True
+                print(f'The soak waits for a quieter Mac (load {load:.0f} on {cores} cores)', flush=True)
+            time.sleep(30)
+        raise Stop(f'the Mac stayed too busy to measure for {minutes} minutes (load {load:.0f} on {cores} cores): '
+                   'let the other builds finish, then go on')
+
+    def soak_runs(self):
+        folder = self.source / 'build/Soak'
+        return set(folder.iterdir()) if folder.is_dir() else set()
+
+    def why_soak_failed(self, earlier):
+        """What the failed soak's own report says, and the Mac's load if that may be why.
+        A run that wrote no report, or half of one, adds nothing to the reason there is."""
+        try:
+            last = max(self.soak_runs() - earlier, key=lambda run: run.name)
+            report = json.loads((last / 'report.json').read_text())
+            found, load, cores = report.get('failures') or [], report.get('load_max') or 0, os.cpu_count()
+            said = f'; {found[0]}' if found else ''
+            return said + (f'; the load reached {load:.0f} on {cores} cores, which may be why' if load > 2 * cores else '')
+        except Exception:  # never in the way of the failure itself
+            return ''
+
     def soak(self):
-        self.run_script('soak.log', self.source / 'scripts/verify.sh', 'soak')
+        """Reused, as the regression is, from a pass on the same files with the same tools."""
+        said = 'The runtime held up under load for 15 minutes'
+        tree = output('git', 'rev-parse', 'HEAD^{tree}', cwd=self.source)
+        tools = output('bash', str(self.source / 'scripts/verify_fingerprint.sh'))
+        kept = self.main / 'build/soak-passed' / tree
+        try:
+            record = json.loads((kept / 'record.json').read_text())
+        except (OSError, ValueError):
+            record = {}
+        if record.get('tools') == tools and (kept / 'soak').is_dir():
+            shutil.copytree(kept / 'soak', self.out / 'soak', dirs_exist_ok=True)
+            return f'{said} (on {record["passed"]}, the same files and tools)'
+        self.wait_for_quiet()
+        earlier = self.soak_runs()
+        try:
+            self.run_script('soak.log', self.source / 'scripts/verify.sh', 'soak')
+        except Stop as why:
+            raise Stop(f'{why}{self.why_soak_failed(earlier)}')
         shutil.copytree(self.source / 'build/Soak', self.out / 'soak', dirs_exist_ok=True)
-        return 'The runtime held up under load for 15 minutes'
+        self.check_source()
+        try:
+            # This run's own report; the record goes last, so a copy cut short is no pass.
+            shutil.rmtree(kept, ignore_errors=True)
+            passed = max((self.source / 'build/Soak').iterdir(), key=lambda run: run.name)
+            shutil.copytree(passed, kept / 'soak' / passed.name)
+            (kept / 'record.json').write_text(json.dumps(
+                {'passed': time.strftime('%Y-%m-%d %H:%M'), 'commit': self.state['commit'], 'tools': tools}, indent=1) + '\n')
+        except OSError as why:
+            print(f'The soak passed, but isn\'t kept for another release: {why}', flush=True)
+        return said
 
     def notarize(self):
         signed = self.state['signed']
@@ -447,29 +524,58 @@ class Release:
         (self.out / 'gates.txt').write_text('\n'.join(gates) + '\n')
         print('\n'.join(gates))
 
+    def check_ready(self, built=False):
+        """Everything this Mac lacks, said at once and before anything starts. Once the
+        candidate is built, its room is taken already."""
+        wrong = ready.problems([check for check in self.checks if not built or check is not ready.room])
+        if wrong:
+            raise Stop('not started. ' + '; '.join(wrong))
+
+    def latest_main(self):
+        output('git', 'fetch', '-q', 'origin', 'main', cwd=self.main)
+        return output('git', 'rev-parse', 'FETCH_HEAD', cwd=self.main)
+
+    def releasable(self, commit):
+        """The version, build and notes `commit` would be released as."""
+        def tracked(path):
+            return output('git', 'show', f'{commit}:{path}', cwd=self.main)
+        if output('git', 'rev-parse', 'main', cwd=self.main) != commit:
+            raise Stop('the local main and origin\'s main differ')
+        named = project_versions(tracked('atlas.xcodeproj/project.pbxproj'))
+        if len(named) != 1:
+            raise Stop(f'the Xcode project names more than one version: {sorted(named)}')
+        version, build = next(iter(named))
+        notes = notes_for(tracked('docs/RELEASE_USER_GUIDE.md'), version)
+        if self.published(f'v{version}'):
+            raise Stop(f'v{version} exists already: main needs the next version, build and notes')
+        return version, build, notes
+
+    def tested(self, commit):
+        """A run on GitHub that passed a release's tests on exactly `commit`'s files, or None.
+        The page's own job asks again (tested_before.py)."""
+        def tree(sha):
+            try:
+                return output('git', 'rev-parse', '--verify', '-q', f'{sha}^{{tree}}', cwd=self.main)
+            except Stop:
+                return None  # a commit this Mac never had
+        wanted = tree(commit)
+        for run in api(f'repos/{REPO}/actions/runs?event=workflow_dispatch&status=success&per_page=100')['workflow_runs']:
+            if tested_before.refusal(run, tree(run['head_sha']), wanted, REPO, lambda: api(
+                    f'repos/{REPO}/actions/runs/{run["id"]}/jobs?per_page=100')['jobs']) is None:
+                print(f'GitHub\'s tests passed on these very files already: {run["html_url"]}', flush=True)
+                return run['id']
+
     def start(self, version, build, rehearsal, fail):
         if self.state:
             raise Stop(f'RC{self.rc} was started already: use resume, or the next number')
         if not re.fullmatch(r'\d+\.\d+\.\d+', version):
             raise Stop(f'the version must look like 0.6.1, not {version}')
-        output('git', 'fetch', '-q', 'origin', 'main', cwd=self.main)
-        commit = output('git', 'rev-parse', 'FETCH_HEAD', cwd=self.main)
-
-        def tracked(path):
-            return output('git', 'show', f'{commit}:{path}', cwd=self.main)
+        commit = self.latest_main()
         if not rehearsal:
-            if output('git', 'rev-parse', 'main', cwd=self.main) != commit:
-                raise Stop('the local main and origin\'s main differ')
-            named = project_versions(tracked('atlas.xcodeproj/project.pbxproj'))
-            if named != {(version, str(build))}:
-                raise Stop(f'the Xcode project says {sorted(named)}, not {version} build {build}')
-            notes = notes_for(tracked('docs/RELEASE_USER_GUIDE.md'), version)
-            if self.published(f'v{version}'):
-                raise Stop(f'v{version} exists already')
-            if 'AC Power' not in output('pmset', '-g', 'batt'):
-                raise Stop('plug the Mac in: a release takes about two hours')
-            if '"AppleClamshellState" = Yes' in output('ioreg', '-r', '-k', 'AppleClamshellState'):
-                raise Stop('open the lid: the tests stall with it closed')
+            *named, notes = self.releasable(commit)
+            if named != [version, str(build)]:
+                raise Stop(f'the Xcode project says {" build ".join(named)}, not {version} build {build}')
+            self.check_ready()
             previous = max((p for p in (self.main / 'build').glob('RC*/gates.txt')
                             if 'PUBLISHED' in p.read_text()), key=lambda p: int(p.parent.name[2:]), default=None)
             if not previous or not (previous.parent / 'old-runtimes').is_dir():
@@ -479,7 +585,7 @@ class Release:
             raise Stop(f'{source} exists already')
         self.out.mkdir(parents=True, exist_ok=True)
         self.state = {'rc': self.rc, 'version': version, 'build': build, 'commit': commit, 'run': None,
-                      'rehearsal': rehearsal, 'fail': fail, 'source': str(source), 'done': {}}
+                      'tested': self.tested(commit), 'rehearsal': rehearsal, 'fail': fail, 'source': str(source), 'done': {}}
         if not rehearsal:
             (self.out / 'release-notes.md').write_text(notes)
             old = self.out / 'old-runtimes'
@@ -497,6 +603,8 @@ class Release:
     def resume(self):
         if not self.state:
             raise Stop(f'{self.out.name} was never started')
+        if not self.rehearsal and any(stage not in self.state['done'] for stage in self.before):
+            self.check_ready(built=self.before[0] in self.state['done'])
         if self.state['run']:
             self.workflow()
         else:
@@ -518,10 +626,80 @@ class Release:
             print(f'  {stage:<11} {"done: " + done["said"] if done else "not yet"}')
 
 
+class Prepared(Release):
+    """`prepare`: a release's tests on `main`, before one is asked for. What passes is kept
+    where a release looks for it: build/verify-passed, build/soak-passed and GitHub's runs."""
+    checks = ready.TESTS
+
+    def __init__(self):
+        self.main, self.rc, self.state = main_checkout(), 'prepare', None
+        self.out = self.main / 'build/Prepare'
+
+    def on_github(self, commit):
+        """The run that tests `commit`: one that passed, one under way, or a new one."""
+        there = self.tested(commit)
+        if there:
+            return there
+        for run in api(f'repos/{REPO}/actions/workflows/runtime.yml/runs?head_sha={commit}&per_page=20')['workflow_runs']:
+            if run['status'] != 'completed':
+                return run['id']
+        run = dispatch('runtime.yml')
+        if api(f'repos/{REPO}/actions/runs/{run}')['head_sha'] != commit:
+            output('gh', 'run', 'cancel', str(run), '-R', REPO)
+            raise Stop('main moved in between: prepare again')
+        return run
+
+    def finished(self, run):
+        while True:
+            now = api(f'repos/{REPO}/actions/runs/{run}')
+            if now['status'] == 'completed':
+                if now['conclusion'] != 'success':
+                    raise Stop(f'{now["conclusion"]}, see {now["html_url"]}')
+                return now['html_url']
+            time.sleep(60)
+
+    def drop(self, source):
+        """Removes the tests' folder. Git keeps one with changed files; a commit made there
+        that nothing else holds is somebody's work too."""
+        if not output('git', 'for-each-ref', '--count=1', '--contains', 'HEAD', cwd=source):
+            raise Stop(f'{source} has commits that are on no branch: put them on one first')
+        output('git', 'worktree', 'remove', str(source), cwd=self.main)
+
+    def prepare(self):
+        commit = self.latest_main()
+        version, build, _ = self.releasable(commit)
+        self.check_ready()
+        for later in ready.problems([check for check in ready.RELEASE if check not in self.checks]):
+            print(f'Before the release: {later}', flush=True)
+        source = Path.home() / 'Developer/atlas-prepare'
+        if source.exists():  # an earlier one that failed
+            self.drop(source)
+        self.out.mkdir(parents=True, exist_ok=True)
+        output('git', 'worktree', 'add', '-q', '--detach', str(source), commit, cwd=self.main)
+        self.state = {'commit': commit, 'source': str(source)}
+        print(f'Testing Noon {version} build {build} at {commit[:8]}, about 75 minutes; logs in build/Prepare', flush=True)
+        run, failed = self.on_github(commit), []
+        # Each is run whatever the others say: one go names everything there is to fix.
+        for name, test in (('regression', self.regression), ('soak', self.soak), ('GitHub', lambda: self.finished(run))):
+            try:
+                if name != 'GitHub':
+                    self.check_source()
+                print(f'{time.strftime("%H:%M:%S")}  {name}: {test()}', flush=True)
+            except Exception as why:
+                failed.append(f'{name}: {why}')
+                print(f'{time.strftime("%H:%M:%S")}  {name}: Failed: {why}', flush=True)
+        if failed:
+            raise Stop(f'{len(failed)} of 3 failed at {commit[:8]} (kept in {source}): ' + '; '.join(failed))
+        self.drop(source)
+        print(f'Everything passed at {commit[:8]}: a release of these files only builds, asks and publishes.')
+        if self.latest_main() != commit:
+            print('main has moved since: a release of it runs its tests again.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('what', choices=['start', 'resume', 'status'])
-    parser.add_argument('--rc', required=True, type=int)
+    parser.add_argument('what', choices=['prepare', 'start', 'resume', 'status'])
+    parser.add_argument('--rc', type=int)
     parser.add_argument('--version')
     parser.add_argument('--build', type=int)
     parser.add_argument('--rehearsal', action='store_true')
@@ -529,6 +707,10 @@ def main():
     args = parser.parse_args()
     if args.fail and not args.rehearsal:
         parser.error('--fail is for a rehearsal')
+    if args.what == 'prepare':
+        return run(Prepared, 'start', lambda release: release.prepare())
+    if args.rc is None:
+        parser.error(f'{args.what} needs --rc')
 
     def start(release):
         if not args.version or not args.build:
@@ -548,7 +730,7 @@ def run(make, what, start):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Stop('another release is running on this Mac')
+            raise Stop('another release, or a prepare, is running on this Mac')
         if what == 'start':
             start(release)
         else:

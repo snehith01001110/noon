@@ -28,6 +28,8 @@ private struct Options {
     var only: Set<String> = []
     /// PL18: draw as under Increase Contrast and Reduce Transparency.
     var accessibility = false
+    /// A Zed theme file, added and chosen as Settings → Appearance does.
+    var theme: URL?
     init() throws {
         var arguments = CommandLine.arguments.dropFirst().makeIterator()
         while let argument = arguments.next() {
@@ -38,6 +40,7 @@ private struct Options {
             case "--only": only.formUnion((arguments.next() ?? "").split(separator: ",").map(String.init))
             case "--check": check = true
             case "--accessibility": accessibility = true
+            case "--theme": theme = URL(fileURLWithPath: arguments.next() ?? "")
             default: throw RenderFailure(description: "unknown argument \(argument)")
             }
         }
@@ -699,6 +702,9 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                 defaults.register(defaults: [AgentNotificationService.enabledKey: false])
                 store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
                 store.inspections.isPresented = { true }
+                // Noonlight unless asked: another run's saved theme is in the same preferences.
+                store.themes = ThemeLibrary()
+                if let theme = options.theme { store.themes.add(try ThemePalette.read(contentsOf: theme)) }
                 let data = options.data.appendingPathComponent(screen.empty ? "empty" : "full")
                 try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
                 store.agentStorage = AgentIdentityStorage(dataDirectory: data)

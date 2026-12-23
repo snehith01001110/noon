@@ -1,4 +1,5 @@
 import AppKit
+import AtlasCore
 import Foundation
 import SwiftUI
 import SwiftTerm
@@ -66,7 +67,7 @@ public struct SSHAuthenticationView: NSViewRepresentable {
         let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 300), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
         view.terminalDelegate = context.coordinator
         view.nativeBackgroundColor = TerminalPresentation.backgroundColor
-        view.nativeForegroundColor = NSColor(calibratedRed: 0.83, green: 0.77, blue: 0.63, alpha: 1)
+        view.nativeForegroundColor = ThemePalette.color(ThemePalette.current.terminalText)
         view.changeScrollback(500)
         console.attach { [weak view] bytes in view?.feed(byteArray: ArraySlice(bytes)) }
         DispatchQueue.main.async { [weak view] in if let view { view.window?.makeFirstResponder(view) } }

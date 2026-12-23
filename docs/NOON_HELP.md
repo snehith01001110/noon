@@ -308,6 +308,12 @@ up, and does nothing until you click **Set Up and Add**:
   the size. Settings → Appearance chooses the font (any fixed-width font on your
   Mac) and the line height for all of them, and whether long lines wrap and
   changes show side by side.
+- **Theme:** Settings → Appearance → **Add Theme…** adds the dark themes in a Zed
+  theme file (`.json`), and the whole window and its terminals take the first at
+  once; your agents keep running. Choose between them and Noonlight there, or
+  **Remove** one. To change a theme, edit its file and add it again. The
+  theme's warning colour marks what waits for you, its error colour what
+  failed; agents keep their own colours. Light themes aren't supported.
 - **Stop Task…** (in the task's actions menu) ends the agent and what it
   started that still runs (a dev server, a watcher, even one in a session of its
   own; the confirmation says how many); its workspace and changes are kept. A
