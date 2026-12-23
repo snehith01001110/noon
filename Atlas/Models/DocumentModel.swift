@@ -15,6 +15,8 @@ import SwiftUI
 /// spans are replaced.
 @MainActor
 protocol TextBufferView: AnyObject {
+    /// The group of the split editor it is in (KB7).
+    var group: Int { get }
     func bufferLinesChanged()
     func bufferWillReload()
     func bufferEdited(_ editedRange: NSRange, changeInLength delta: Int)
@@ -263,18 +265,26 @@ final class DocumentModel: ObservableObject {
     private var selections: [Int: NSRange] = [:]
     private var selectionGroup = 0
     func selection(in group: Int) -> NSRange {
-        guard group != selectionGroup, let kept = selections[group] else { return selection }
+        guard group != selectionGroup else { return selection }
+        // A view made now begins where the last one is, and from then on has its own.
+        guard let kept = selections[group] else { selections[group] = selection; return selection }
         // Folded away in another view meanwhile: the line that stays.
         return buffer?.folds.hiding(kept.location).map { NSRange(location: $0.location, length: 0) } ?? kept
     }
     func select(_ range: NSRange, in group: Int, isFront: Bool) {
         guard isFront else { selections[group] = range; return }
         if group != selectionGroup {
+            let own = selection(in: group)
             selections[selectionGroup] = selection; selectionGroup = group; selections[group] = nil
             // The group's own cursor: it didn't jump there from the other's.
-            let jump = onJump
-            onJump = nil; selection = range; onJump = jump
-        } else { selection = range }
+            follow(own)
+        }
+        selection = range
+    }
+    /// The cursor is elsewhere, without having been moved there.
+    private func follow(_ range: NSRange) {
+        let jump = onJump
+        onJump = nil; selection = range; onJump = jump
     }
     /// KB3: the cursor went to another line (Go Back returns from far ones).
     var onJump: ((_ from: Int, _ to: Int) -> Void)?
@@ -553,8 +563,7 @@ final class DocumentModel: ObservableObject {
     private func edited(_ range: NSRange, delta: Int) {
         // A tab behind another in its group: no view of it moves its cursor. `selection` can be
         // such a tab's too, until the view typed in says where its own is.
-        let jump = onJump
-        onJump = nil; selection = selection.moved(byEdit: range, delta: delta); onJump = jump
+        if buffer?.view?.group != selectionGroup { follow(selection.moved(byEdit: range, delta: delta)) }
         if !selections.isEmpty { selections = selections.mapValues { $0.moved(byEdit: range, delta: delta) } }
         if !isDirty { setDirty(true) }
         scheduleHighlight()

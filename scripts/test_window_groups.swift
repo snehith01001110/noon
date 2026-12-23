@@ -199,6 +199,21 @@ private final class Terminal: NSView { override var acceptsFirstResponder: Bool 
     while workbench.state.isSplit { workbench.closeActive(); try await settle() }
     workbench.closeNow(tab("right.py")); try await settle(); try expect("[map left*]", "one at last")
 
+    // Go Back returns from the first jump in a group just made, and to the top of a paste.
+    func caretLine() -> Int { workbench.document(key("src/left.swift")).currentLine ?? 0 }
+    store.go(to: LineAndColumn("5", lineCount: 200)!, in: key("src/left.swift")); try await settle()
+    try await command(.splitEditor); store.go(to: LineAndColumn("150", lineCount: 200)!, in: key("src/left.swift")); try await settle()
+    try await command(.goBack); try check(caretLine() == 5, "Go Back in a new group went to line \(caretLine())")
+    store.go(to: LineAndColumn("60", lineCount: 200)!, in: key("src/left.swift")); try await settle()
+    texts()[workbench.state.focusedID]!.textView.insertText(String(repeating: "pasted\n", count: 40), replacementRange: NSRange(location: NSNotFound, length: 0)); try await settle()
+    try await command(.goBack); try check(caretLine() == 60, "Go Back after a paste went to line \(caretLine())")
+    // Only going to the other group isn't a jump.
+    let places = workbench.trail
+    workbench.focusGroup(by: -1); try await settle(); workbench.focusGroup(by: 1); try await settle()
+    try check(caretLine() == 60 && workbench.trail == places, "the cursor in the group gone back to is on line \(caretLine())")
+    while workbench.state.isSplit { workbench.closeActive(); try await settle() }
+    try expect("[map left*]", "after going back")
+
     // ⌘K F12 opens beside.
     store.workspace.showFile(root: root, path: Array("right.py".utf8), line: 150, name: "right", beside: true)
     try await bench.load("right.py"); workbench.focusText(); try await settle()
