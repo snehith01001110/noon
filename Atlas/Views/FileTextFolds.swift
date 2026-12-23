@@ -172,8 +172,7 @@ final class TextFolds {
         let stale = view.buffer.folds.takeStale()
         // KB7: the file's other views fold the same lines, and stay where they are.
         for other in (view.enclosingScrollView as? FileTextScrollView)?.others ?? [] {
-            other.keepingPlace { other.textView.folds.layOut(stale) }
-            other.textView.folds.leaveHidden()
+            other.keepingPlace { other.textView.folds.layOut(stale); other.textView.folds.leaveHidden() }
         }
         layOut(stale)
     }

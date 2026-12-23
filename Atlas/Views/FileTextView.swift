@@ -318,11 +318,7 @@ final class FileTextView: NSTextView, KeyCommandTarget {
 
     /// KB5: the places of the rows looked at, while one thing is done (`keepingRows`).
     var keptRows: [Int: RowPlaces]?
-    /// KB7: while an undo made in another view of the text runs: the selection to go back to,
-    /// and what macOS selected here instead. And in the view it was made in: whether Noon
-    /// selected there itself.
-    var held: [NSRange]?
-    var undone: [NSRange]?
+    /// KB7: the undo that runs selected here what it brought back (`SharedUndo`).
     var selectedByUndo = false
     /// KB1: what Expand Selection did, for Shrink Selection.
     var expansions: [(narrow: EditorCursors, wide: EditorCursors)] = []

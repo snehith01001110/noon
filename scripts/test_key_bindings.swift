@@ -592,6 +592,7 @@ struct Key {
             try picture()
             try severalCursors()
             try folding()
+            try twoViews()
         } catch {
             print("FAIL \(error)")
             exit(1)

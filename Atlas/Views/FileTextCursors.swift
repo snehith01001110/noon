@@ -698,7 +698,7 @@ extension FileTextView {
         cursors.selectionChanged(stillSelecting: stillSelecting)
     }
     override func scrollRangeToVisible(_ range: NSRange) {
-        if held != nil { undone = selectedRanges.map(\.rangeValue); return }
+        if let scroll = enclosingScrollView as? FileTextScrollView, scroll.otherView.selection != nil { scroll.otherView.undone = selectedRanges.map(\.rangeValue); return }
         if !cursors.isStepping { super.scrollRangeToVisible(range) }
     }
     override func delete(_ sender: Any?) {

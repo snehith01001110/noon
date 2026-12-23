@@ -287,6 +287,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         textView.typingAttributes = next.attributes
     }
     private let foldedGlyphs = FoldedGlyphs()
+    /// KB7: what it keeps while another view of its text is edited.
+    var otherView = OtherView()
     private var sharedUndo: SharedUndo?
     private(set) var wraps = false
     /// How many times the text was shown anew: a read-only replacement, a document
@@ -485,7 +487,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         textView.coloursEdited(editedRange, changeInLength: delta)
         textView.find.edited(editedRange, delta: delta)
         textView.cursors.edited(editedRange, delta: delta)
-        textView.moveHeld(by: editedRange, delta: delta)
+        otherView.edited(editedRange, delta: delta)
     }
     func bufferSpansReplaced() {
         textView.resetColours()
@@ -518,11 +520,21 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// KB6: runs what changes how much is above the line at the top, which stays there; a
     /// line that is hidden then gives its place to the one above it.
     func keepingPlace(_ change: () -> Void) {
-        guard !pendingRestore, contentSize.height > 0, let manager = textView.layoutManager, let container = textView.textContainer, buffer.length > 0 else { return change() }
+        let place = heldPlace
+        change()
+        if let place { hold(place) }
+    }
+    /// The first character in sight, and how far from the view's top its line begins.
+    struct HeldPlace { var character: Int; let top: CGFloat }
+    var heldPlace: HeldPlace? {
+        guard !pendingRestore, contentSize.height > 0, let manager = textView.layoutManager, let container = textView.textContainer, buffer.length > 0 else { return nil }
         let clip = contentView.bounds, origin = textView.textContainerOrigin.y
         let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: max(0, clip.minY + contentView.contentInsets.top - origin)), in: container)
-        let first = manager.characterIndexForGlyph(at: glyph), top = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + origin - clip.minY
-        change()
+        return HeldPlace(character: manager.characterIndexForGlyph(at: glyph), top: manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + origin - clip.minY)
+    }
+    func hold(_ held: HeldPlace) {
+        guard buffer.length > 0, let manager = textView.layoutManager, let container = textView.textContainer else { return }
+        let clip = contentView.bounds, origin = textView.textContainerOrigin.y, first = min(held.character, buffer.length - 1)
         let line = buffer.folds.hiding(first)?.location ?? first
         // Everything above it laid out: an estimate would move it.
         manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(buffer.length, line + 1)))
@@ -530,7 +542,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         textView.sizeToFit()
         let place = manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: line), effectiveRange: nil).minY + origin
         var bounds = contentView.bounds
-        bounds.origin.y = place - top
+        bounds.origin.y = place - held.top
         contentView.scroll(to: contentView.constrainBoundsRect(bounds).origin)
         reflectScrolledClipView(contentView)
         ruler.needsDisplay = true
@@ -556,6 +568,11 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     func textDidChange(_ notification: Notification) {
         // The selection's notice comes while the edit is being processed: this one after it.
         for case let view as FileTextScrollView in buffer.views { view.textView.decorations.caretMoved(); view.onText?() }
+        othersEdited()
+    }
+    func textView(_ textView: NSTextView, shouldChangeTextInRanges affectedRanges: [NSValue], replacementStrings: [String]?) -> Bool {
+        othersWillEdit()
+        return true
     }
     var isDocument: Bool { buffer !== ownBuffer }
     /// This view's selection is the document's.

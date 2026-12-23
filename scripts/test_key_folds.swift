@@ -236,7 +236,7 @@ private let code = "struct A {\n    func one() {\n        if x {\n            y(
 
 /// Any edits and folds, one after another: laid out as a fresh view would.
 /// The same numbers again for the same seed.
-private struct Seeded: RandomNumberGenerator {
+struct Seeded: RandomNumberGenerator {
     var state: UInt64
     mutating func next() -> UInt64 {
         state &+= 0x9E37_79B9_7F4A_7C15
