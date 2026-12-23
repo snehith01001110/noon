@@ -83,6 +83,7 @@ enum SVGDrawing {
         let arguments = CommandLine.arguments
         guard arguments.count == 3, arguments[1] == argument else { return }
         guard let mostSide = Int(arguments[2]), (1...8192).contains(mostSide) else { exit(2) }
+        crashQuietly()
         let watch = Thread {
             while true {
                 if footprint() > mostMemory || seconds() > mostSeconds { _exit(3) }
@@ -97,6 +98,19 @@ enum SVGDrawing {
         guard let answer = draw(FileHandle.standardInput.readDataToEndOfFile(), mostSide: mostSide) else { exit(1) }
         try? FileHandle.standardOutput.write(contentsOf: answer)
         exit(0)
+    }
+
+    /// A drawing that crashes ends like one that can't be read. macOS would write a report
+    /// under the app's name, and Noon would say at its next launch that it had quit itself.
+    /// The handler has a stack of its own, for a crash that used this thread's up.
+    static func crashQuietly() {
+        let size = 64 * 1024
+        var stack = stack_t(ss_sp: UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16), ss_size: size, ss_flags: 0)
+        sigaltstack(&stack, nil)
+        var action = sigaction()
+        action.__sigaction_u.__sa_handler = { _ in _exit(4) }
+        action.sa_flags = SA_ONSTACK
+        for signal in [SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGABRT, SIGFPE, SIGSYS, SIGXCPU] { sigaction(signal, &action, nil) }
     }
 
     private static func footprint() -> UInt64 {

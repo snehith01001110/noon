@@ -323,15 +323,27 @@ private func footprint() -> UInt64 {
         + String(repeating: "<rect width='4000' height='4000' filter='url(#f)'/>", count: 100) + "</svg>"
     let faint = "<svg xmlns='http://www.w3.org/2000/svg' width='4000' height='4000'>" + String(repeating: "<g opacity='.99'>", count: 190)
         + "<rect width='4000' height='4000'/><rect width='9' height='9'/>" + String(repeating: "</g>", count: 190) + "</svg>"
+    // Ones that name themselves, and one nested deeper than a stack: ended or drawn, no crash.
+    let small = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'>"
+    let itself = small + "<g id='a'><use href='#a'/></g></svg>"
+    let mutual = small + "<g id='a'><use href='#b'/></g><g id='b'><use href='#a'/></g></svg>"
+    let nested = small + String(repeating: "<g>", count: 20_000) + "<rect width='9' height='9'/>" + String(repeating: "</g>", count: 20_000) + "</svg>"
     let mine = footprint()
-    for (name, text) in [("bomb", bomb), ("HREF", levels("id", "HREF='#g")), ("no #", levels("id", "href='g")), ("ID", levels("ID", "href='#g")),
+    for (name, text) in [("itself", itself), ("mutual", mutual), ("nested", nested), ("bomb", bomb), ("HREF", levels("id", "HREF='#g")), ("no #", levels("id", "href='g")), ("ID", levels("ID", "href='#g")),
                          ("xml:id", levels("xml:id", "href='#g")), ("q:id", levels("q:id", "href='#g")), ("blur", blur), ("faint", faint)] {
         let clock = ContinuousClock(), start = clock.now
         let picture = await SVGDrawing.picture(text)
         print("  \(name): \(picture == nil ? "ended" : "drawn") after \(clock.now - start)")
-        try check(picture == nil || name == "faint" || name == "blur", "\(name) is drawn")
+        try check(picture == nil || "faint blur itself".contains(name), "\(name) is drawn")
     }
     try check(footprint() < mine + 200_000_000, "drawing took \((footprint() - mine) / 1_000_000) MB of the app's own memory")
+    // A crash while drawing ends the process as an exit, so macOS writes no report of it.
+    for kind in ["overflow", "trap", "abort"] {
+        let process = Process()
+        process.executableURL = Bundle.main.executableURL; process.arguments = ["--crash", kind]
+        try process.run(); process.waitUntilExit()
+        try check(process.terminationReason == .exit && process.terminationStatus == 4, "\(kind): \(process.terminationReason.rawValue) \(process.terminationStatus)")
+    }
     // One called off ends at once.
     let clock = ContinuousClock(), start = clock.now
     let task = Task { await SVGDrawing.picture(bomb) }
@@ -503,9 +515,19 @@ private func footprint() -> UInt64 {
     }
 }
 
+/// Crashes as a drawing could, guarded as one is.
+func crash(_ kind: String) -> Never {
+    SVGDrawing.crashQuietly()
+    @inline(never) func deeper(_ n: Int) -> Int { withUnsafeTemporaryAllocation(of: Int.self, capacity: 64) { $0[0] = n; return deeper(n + 1) + $0[0] } }
+    if kind == "overflow" { print(deeper(0)) }
+    if kind == "abort" { abort() }
+    fatalError("asked to")
+}
+
 @main struct Fixture {
     @MainActor static func main() async {
         SVGDrawing.runIfAsked()
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--crash" { crash(CommandLine.arguments[2]) }
         _ = NSApplication.shared
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey, "atlas.previewSplit"] { UserDefaults.standard.removeObject(forKey: key) }
