@@ -1624,6 +1624,12 @@ each step should look like.
   and ⇧→ move all of them. ⌥⇧-drag selects a box. ⌥E then e types é at each.
   ⌘C and ⌘V of three selections puts one at each cursor.
 - [ ] **⌥⌘↑ and ⌥⌘↓ outside a file (KB5)** still go to the other tasks.
+- [ ] **Folding (KB6):** in a source file, move the pointer over the line numbers:
+  arrows show on lines with something under them. Click one: the lines go, "⋯"
+  comes after the line, the numbers skip. ↓, → and ⇧↓ step over it; clicking
+  "⋯" opens it. ⌘K ⌘0 folds everything and the line at the top stays where it
+  was; ⌘K ⌘J opens it. ⌘F for a word in folded lines opens them at the match.
+  Fold, switch tabs and back: still folded. Edit above a fold and ⌘Z.
 - [ ] **Go to Definition (KB4):** in a TypeScript or Swift project, F12 on a
   call goes to its definition with the name selected, in the middle of the
   view, and ⌃- comes back. On a variable or parameter it goes to the line that

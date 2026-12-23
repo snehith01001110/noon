@@ -110,6 +110,8 @@ final class LineNumberRuler: NSRulerView {
         let rect: NSRect
     }
     var font: NSFont = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    /// Between the numbers and the text (KB6: where the arrows are), and before them.
+    static let trailing: CGFloat = 18, leading: CGFloat = 14
 
     init(textView: FileTextView) {
         super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
@@ -127,7 +129,7 @@ final class LineNumberRuler: NSRulerView {
     func fit(lineCount: Int) {
         let digits = String(max(1, lineCount)).count
         let width = ("8" as NSString).size(withAttributes: [.font: font]).width
-        let thickness = ceil(CGFloat(max(2, digits)) * width + 18)
+        let thickness = ceil(CGFloat(max(3, digits)) * width + Self.leading + Self.trailing)
         if abs(ruleThickness - thickness) > 0.5 { ruleThickness = thickness }
     }
 
@@ -175,9 +177,42 @@ final class LineNumberRuler: NSRulerView {
             // text (TextKit), so the number sits as low as the text, not at the top.
             let textFont = (textView.typingAttributes[.font] as? NSFont) ?? textView.font ?? font
             let baseline = label.rect.maxY + textFont.descender
-            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: baseline - font.ascender, width: ruleThickness - 8,
+            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: baseline - font.ascender, width: ruleThickness - Self.trailing,
                                                          height: font.ascender - font.descender), withAttributes: attributes)
+            let folded = textView.folds.isFolded(line: label.number)
+            if folded || isHovered && textView.folds.canFold(line: label.number) { drawArrow(folded: folded, middle: baseline - textFont.xHeight / 2) }
         }
+    }
+
+    // MARK: Folding (KB6)
+
+    /// Lines that can be folded show their arrow while the pointer is in the gutter; those
+    /// that are, always.
+    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
+    private func drawArrow(folded: Bool, middle y: CGFloat) {
+        let x = ruleThickness - Self.trailing / 2 - 1, size = max(3, font.pointSize * 0.28), path = NSBezierPath()
+        let points = folded ? [(-0.5, -1.0), (0.5, 0.0), (-0.5, 1.0)] : [(-1.0, -0.5), (0.0, 0.5), (1.0, -0.5)]
+        for (index, point) in points.enumerated() {
+            let place = NSPoint(x: x + point.0 * size, y: y + point.1 * size)
+            if index == 0 { path.move(to: place) } else { path.line(to: place) }
+        }
+        path.lineWidth = 1.3; path.lineCapStyle = .round; path.lineJoinStyle = .round
+        NSColor(folded ? AtlasTheme.text : AtlasTheme.muted).setStroke()
+        path.stroke()
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    /// A click on a line's arrow folds it, or opens it.
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let textView, point.x >= ruleThickness - Self.trailing,
+              let label = labels(in: NSRect(x: 0, y: point.y, width: 1, height: 1)).first(where: { $0.rect.minY <= point.y && point.y < $0.rect.maxY }) else { return }
+        textView.folds.toggle(line: label.number)
     }
 }
 
@@ -207,6 +242,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private func code(_ size: CGFloat) -> CodeFont {
         CodeFont(family: CodeFont.current.family, size: size, lineHeight: CodeFont.current.lineHeight)
     }
+    private let foldedGlyphs = FoldedGlyphs()
     private(set) var wraps = false
     /// How many times the text was shown anew: a read-only replacement, a document
     /// attached, or its text reloaded. Typing and saving never count (fixtures).
@@ -216,6 +252,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer = ownBuffer
         let manager = NSLayoutManager()
         manager.allowsNonContiguousLayout = true
+        manager.delegate = foldedGlyphs
+        foldedGlyphs.buffer = ownBuffer
         ownBuffer.storage.addLayoutManager(manager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         manager.addTextContainer(container)
@@ -321,7 +359,9 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             reloadSelection = nil
             let length = next.length
             let location = min(max(0, wanted.location), length)
-            textView.setSelectedRange(NSRange(location: location, length: min(max(0, wanted.length), length - location)))
+            // In a text read again, a cursor that came to be in a fold doesn't open it.
+            textView.folds.stepping(reloaded ? .back : nil) { textView.setSelectedRange(NSRange(location: location, length: min(max(0, wanted.length), length - location))) }
+            textView.folds.layOut()
             if reloaded { textView.breakUndoCoalescing(); textView.find.textReplaced() } else { desiredPosition = position }
             pendingRestore = true
             rebuildCount += 1
@@ -360,6 +400,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         keepPlace()
         if buffer.view === self { buffer.view = nil }
         buffer.storage.removeLayoutManager(manager)
+        foldedGlyphs.buffer = next
         next.storage.addLayoutManager(manager)
         buffer = next
         textView.buffer = next
@@ -411,6 +452,27 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: max(0, top - textView.textContainerOrigin.y)), in: container)
         let line = buffer.lines.lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyph))
         buffer.place = textView.highlightRect(line: line).map { (line, top - $0.minY) }
+    }
+
+    /// KB6: runs what changes how much is above the line at the top, which stays there; a
+    /// line that is hidden then gives its place to the one above it.
+    func keepingPlace(_ change: () -> Void) {
+        guard !pendingRestore, contentSize.height > 0, let manager = textView.layoutManager, let container = textView.textContainer, buffer.length > 0 else { return change() }
+        let clip = contentView.bounds, origin = textView.textContainerOrigin.y
+        let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: max(0, clip.minY + contentView.contentInsets.top - origin)), in: container)
+        let first = manager.characterIndexForGlyph(at: glyph), top = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + origin - clip.minY
+        change()
+        let line = buffer.folds.hiding(first)?.location ?? first
+        // Everything above it laid out: an estimate would move it.
+        manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(buffer.length, line + 1)))
+        manager.ensureLayout(forBoundingRect: NSRect(x: 0, y: max(0, clip.minY - origin), width: clip.width, height: clip.height), in: container)
+        textView.sizeToFit()
+        let place = manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: line), effectiveRange: nil).minY + origin
+        var bounds = contentView.bounds
+        bounds.origin.y = place - top
+        contentView.scroll(to: contentView.constrainBoundsRect(bounds).origin)
+        reflectScrolledClipView(contentView)
+        ruler.needsDisplay = true
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? {

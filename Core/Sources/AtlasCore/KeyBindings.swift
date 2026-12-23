@@ -133,6 +133,8 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case goToDefinition, peekDefinition, showReferences
     case addCursorAbove, addCursorBelow, addCursorsAtLineEnds, undoCursorMove, addNextOccurrence, moveToNextOccurrence, selectOccurrences
     case boxUp, boxDown, boxLeft, boxRight, boxPageUp, boxPageDown
+    case fold, unfold, toggleFold, foldWithin, unfoldWithin, foldAll, unfoldAll
+    case foldLevel1, foldLevel2, foldLevel3, foldLevel4, foldLevel5, foldLevel6, foldLevel7
     case jumpToBracket, selectLine, expandSelection, shrinkSelection, lineStart, lineEnd, selectToLineStart, selectToLineEnd
     case scrollLineUp, scrollLineDown, scrollPageUp, scrollPageDown, toggleWrap, toggleTabFocus
     // The window.
@@ -271,6 +273,20 @@ public enum KeyBindings {
         KeyBinding(.boxRight, "Box Selection Right", ["⌥⇧⌘→"], in: .file),
         KeyBinding(.boxPageUp, "Box Selection Page Up", ["⌥⇧⌘PageUp"], in: .file),
         KeyBinding(.boxPageDown, "Box Selection Page Down", ["⌥⇧⌘PageDown"], in: .file),
+        KeyBinding(.fold, "Fold", ["⌥⌘["], in: .file),
+        KeyBinding(.unfold, "Unfold", ["⌥⌘]"], in: .file),
+        KeyBinding(.toggleFold, "Fold or Unfold", ["⌘K ⌘L"], in: .file),
+        KeyBinding(.foldWithin, "Fold with Everything Inside", ["⌘K ⌘["], in: .file),
+        KeyBinding(.unfoldWithin, "Unfold with Everything Inside", ["⌘K ⌘]"], in: .file),
+        KeyBinding(.foldAll, "Fold All", ["⌘K ⌘0"], in: .file),
+        KeyBinding(.unfoldAll, "Unfold All", ["⌘K ⌘J"], in: .file),
+        KeyBinding(.foldLevel1, "Fold Level 1", ["⌘K ⌘1"], in: .file),
+        KeyBinding(.foldLevel2, "Fold Level 2", ["⌘K ⌘2"], in: .file),
+        KeyBinding(.foldLevel3, "Fold Level 3", ["⌘K ⌘3"], in: .file),
+        KeyBinding(.foldLevel4, "Fold Level 4", ["⌘K ⌘4"], in: .file),
+        KeyBinding(.foldLevel5, "Fold Level 5", ["⌘K ⌘5"], in: .file),
+        KeyBinding(.foldLevel6, "Fold Level 6", ["⌘K ⌘6"], in: .file),
+        KeyBinding(.foldLevel7, "Fold Level 7", ["⌘K ⌘7"], in: .file),
         KeyBinding(.lineStart, "Go to Start of Line", ["Home"], in: .file),
         KeyBinding(.lineEnd, "Go to End of Line", ["End"], in: .file),
         KeyBinding(.selectToLineStart, "Select to Start of Line", ["⇧Home"], in: .file),

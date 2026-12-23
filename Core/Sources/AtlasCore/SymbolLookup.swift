@@ -236,7 +236,7 @@ public enum SymbolText {
     public static let outside = "References are found in projects and tasks; this file is in neither."
     public static func here(_ name: String) -> String { "“\(name)” is defined here." }
     public static func none(_ name: String) -> String { "No definition of “\(name)” found." }
-    public static func unreadable(_ language: String) -> String { "Noon can’t find definitions in \(language) files." }
+    public static func unreadable(_ language: String) -> String { "Noon can’t find definitions in \(language) files." } // plural-ok: the language, not a count
     public static func failed(_ message: String) -> String { "Couldn’t look for the definition: \(message)" }
     // The lists.
     public static let placeholder = "Search symbols"

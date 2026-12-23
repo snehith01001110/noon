@@ -39,7 +39,7 @@ final class FileTextView: NSTextView, KeyCommandTarget {
     /// A highlighted line's band in this view's coordinates: its wrapped fragments,
     /// the view's whole width.
     func highlightRect(line: Int) -> NSRect? {
-        guard let range = characterRange(ofLine: line), let manager = layoutManager else { return nil }
+        guard let range = characterRange(ofLine: line), let manager = layoutManager, !folds.hides(line: line) else { return nil }
         let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         let rect: NSRect
         if glyphs.length == 0 {
@@ -136,6 +136,14 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         needsDisplay = true
     }
 
+    /// Hidden text has none: every colour in a row costs time when it is laid out.
+    func forgetColours(of ranges: [NSRange]) {
+        for range in ranges where hasTemporaryColours && coloured.intersects(integersIn: range.location..<NSMaxRange(range)) {
+            layoutManager?.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
+            coloured.remove(integersIn: range.location..<NSMaxRange(range))
+        }
+    }
+
     /// After an edit (the buffer's spans already moved): text around it keeps its
     /// colours (the layout manager moves temporary attributes with the text). Only the
     /// edited text and the colour runs touching it are coloured again from the moved
@@ -186,6 +194,7 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         guard characters.length > 0 else { return }
         var missing = IndexSet(integersIn: characters.location..<NSMaxRange(characters))
         missing.subtract(coloured)
+        for hidden in buffer.folds.hidden(in: characters) { missing.remove(integersIn: hidden.location..<NSMaxRange(hidden)) }
         guard !missing.isEmpty else { return }
         let text = buffer.storage.string as NSString
         let spans = buffer.spans
@@ -277,6 +286,7 @@ final class FileTextView: NSTextView, KeyCommandTarget {
             applyColours(in: rect.contains(dirtyRect) ? rect : dirtyRect)
         }
         super.draw(dirtyRect)
+        folds.draw(in: dirtyRect) // over a selection
     }
 
     /// KB1: what Expand Selection did, for Shrink Selection.
@@ -326,6 +336,15 @@ final class FileTextView: NSTextView, KeyCommandTarget {
     private(set) lazy var find = FindBarModel(view: self)
     /// KB5: all the cursors, when there are several.
     private(set) lazy var cursors = TextCursors(view: self)
+    /// KB6: the lines folded away.
+    private(set) lazy var folds = TextFolds(view: self)
+    override func didChangeText() {
+        folds.layOut()
+        super.didChangeText()
+    }
+    override func mouseMoved(with event: NSEvent) {
+        if folds.isMark(at: event) { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
+    }
     /// Esc leaves one cursor, then closes the bar from the text too. (NSTextView has no such method to call: AppKit asks
     /// the next responder that has one.)
     override func cancelOperation(_ sender: Any?) {

@@ -43,7 +43,7 @@ extension FileTextView {
         case .toggleWrap:
             let key = "atlas.fileViewerWraps" // user-text: internal
             UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
-        case .selectLine: select(editorText.selectLines(selections))
+        case .selectLine: select(folds.stepping(.forward) { folds.settled(editorText.selectLines(selections).map { NSValue(range: $0) }).map(\.rangeValue) })
         case .expandSelection: expandSelection()
         case .shrinkSelection: shrinkSelection()
         case .jumpToBracket:
@@ -72,7 +72,9 @@ extension FileTextView {
         case .scrollLineDown: scroll(lines: 1)
         case .scrollPageUp: scrollPage(-1)
         case .scrollPageDown: scrollPage(1)
-        default: return isEditable && edit(command)
+        default:
+            guard let folding = command.folding else { return isEditable && edit(command) }
+            folds.perform(folding)
         }
         return true
     }
@@ -107,7 +109,7 @@ extension FileTextView {
 
     /// Makes an edit as one undo step; undoing it brings the selections back too.
     func apply(_ edit: EditorEdit?, named name: String) {
-        guard isEditable, let edit, let storage = textStorage else { return }
+        guard isEditable, let edit else { return }
         let parts = edit.replacements, several = cursors.several
         breakUndoCoalescing()
         let undo = undoManager
@@ -117,12 +119,8 @@ extension FileTextView {
         // undoing, and the one made after the text's runs after it when redoing.
         undo?.selectAgain(selections, undoing: true, in: buffer)
         guard shouldChangeText(inRanges: parts.map { NSValue(range: $0.range) }, replacementStrings: parts.map(\.text)) else { return }
-        storage.beginEditing()
-        for part in parts.reversed() {
-            storage.replaceCharacters(in: part.range, with: NSAttributedString(string: part.text, attributes: buffer.attributes))
-        }
-        storage.endEditing()
-        didChangeText()
+        // Where the text view's own selection passes meanwhile opens no fold.
+        folds.stepping(.through) { buffer.replace(parts); didChangeText() }
         undo?.selectAgain(edit.selections, undoing: false, in: buffer)
         undo?.setActionName(name)
         // As many as before: each keeps its age, so the main one stays the main one.

@@ -551,6 +551,17 @@ without hooks can report process exits, but not response completion or input.
     lines as there are cursors are pasted one to each. ⌘U takes the last cursor
     move back, Esc leaves the first cursor only. While you type in a file ⌥⌘↑
     and ⌥⌘↓ add cursors; anywhere else they go to the next or previous task.
+  - **Folding:** ⌥⌘[ hides the lines indented under the cursor's line, or those
+    around it, and ⌥⌘] shows them again; so does a click on the arrow beside a
+    line's number (they show while the pointer is over the numbers) or on the
+    "⋯" after a folded line. ⌘K ⌘L does either, ⌘K ⌘[ and ⌘K ⌘] also fold and
+    unfold everything inside, ⌘K ⌘0 folds the whole file, ⌘K ⌘J unfolds it, and
+    ⌘K ⌘1 to ⌘K ⌘7 fold what is that deep (1 is the outermost), except where
+    the cursor is. Lines
+    between `#region` and `#endregion` fold too. The arrow keys step over what
+    is folded; a search result or definition in it opens it. Copying or
+    deleting a selection across folded lines takes them too. Folds stay
+    while the file is open, not after you quit.
   - **Finding:** ⌘F opens the find bar with the word at the cursor or the
     selected text. Return and ⇧Return (or ⌘G and ⇧⌘G, also with the bar
     closed) go to the next and previous match, ⌥Return selects them all, Esc

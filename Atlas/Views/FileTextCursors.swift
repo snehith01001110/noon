@@ -16,7 +16,7 @@ final class TextCursors {
     /// All of them, while there are several.
     private(set) var several: EditorCursors?
     /// What changes the selection or the text now is this: the other cursors stay.
-    private var isOurs = false
+    private(set) var isOurs = false
     /// The text view moves one of them (`stepped`): no news for anybody else.
     private(set) var isStepping = false
     /// An input method's text is at the main cursor; the others get it when it is done.
@@ -67,6 +67,7 @@ final class TextCursors {
         let count = several?.all.count ?? 1
         several = cursors.isSeveral ? cursors : nil
         search = nil; box = nil; step = nil
+        view.folds.open(around: cursors.ranges)
         isOurs = true
         view.setSelectedRanges([NSValue(range: cursors.main.range)], affinity: cursors.main.endsRow ? .upstream : .downstream, stillSelecting: false)
         isOurs = false
@@ -174,10 +175,10 @@ final class TextCursors {
     }
 
     /// Makes an edit; keys that go on where the last ended are one step to undo.
-    private func make(_ edit: CursorEdit, _ kind: EditorRun.Kind, named name: String = "Typing") {
+    private func make(_ edit: CursorEdit, _ kind: EditorRun.Kind, from: EditorCursors? = nil, named name: String = "Typing") {
         guard let view, view.isEditable, let storage = view.textStorage else { return }
         guard !edit.changes.isEmpty else { return show(edit.cursors) }
-        let before = current, text = storage.string as NSString
+        let before = from ?? current, text = storage.string as NSString
         let goingOn = step?.run.extend(edit.changes, in: text, kind: kind) == true ? step : nil
         let step = goingOn ?? Step(EditorRun(edit.changes, in: text, kind: kind), before: before, after: edit.cursors)
         guard change(edit.changes) else { return }
@@ -201,12 +202,11 @@ final class TextCursors {
         isOurs = true
         defer { isOurs = false; undo?.enableUndoRegistration(); view.breakUndoCoalescing() }
         guard view.shouldChangeText(inRanges: parts.map { NSValue(range: $0.range) }, replacementStrings: parts.map(\.text)) else { return false }
-        let together = parts.count > Self.apart
-        if together { storage.beginEditing() }
-        for part in parts.reversed() {
-            storage.replaceCharacters(in: part.range, with: NSAttributedString(string: part.text, attributes: view.buffer.attributes))
+        if parts.count > Self.apart { view.buffer.replace(parts) } else {
+            for part in parts.reversed() {
+                storage.replaceCharacters(in: part.range, with: NSAttributedString(string: part.text, attributes: view.buffer.attributes))
+            }
         }
-        if together { storage.endEditing() }
         view.didChangeText()
         return true
     }
@@ -271,8 +271,14 @@ final class TextCursors {
     ]
     /// Runs a key's command at every cursor; false when it is the text view's to run.
     func run(_ selector: Selector) -> Bool {
-        guard let view, let several else { return false }
+        guard let view else { return false }
         let name = NSStringFromSelector(selector)
+        // One cursor's own beside a fold too: the text view would delete what it hides.
+        if several == nil, view.isEditable, !view.hasMarkedText(), let deletion = Self.deletions[name], view.folds.areAtCursor {
+            delete(current, deletion.move, deletion.kind)
+            return true
+        }
+        guard let several else { return false }
         let extending = name.hasSuffix("AndModifySelection:"), plain = extending ? name.replacingOccurrences(of: "AndModifySelection:", with: ":") : name
         switch plain {
         case "moveUp:": moveRows(-1, extending: extending)
@@ -312,28 +318,28 @@ final class TextCursors {
     }
     private func delete(_ cursors: EditorCursors, _ move: String, _ kind: EditorRun.Kind) {
         let sorted = cursors.sorted, length = view?.buffer.length ?? 0
-        var to = stepped(sorted, move)
+        var to = stepped(sorted, move, deleting: true)
         // At a line's end already: its break.
         if move.contains("End") {
             let stuck = sorted.indices.filter { sorted[$0].isCaret && to[$0].head == sorted[$0].head && sorted[$0].head < length }
-            for (index, place) in zip(stuck, stepped(stuck.map { sorted[$0] }, "moveForward:")) { to[index] = place }
+            for (index, place) in zip(stuck, stepped(stuck.map { sorted[$0] }, "moveForward:", deleting: true)) { to[index] = place }
         }
-        let pieces = zip(sorted, to).map { cursor, place in cursor.isCaret ? EditorCursor(anchor: cursor.head, head: place.head).range : cursor.range }
-        make(CursorEdit(cursors, pieces: pieces, texts: pieces.map { _ in "" }), kind)
+        let pieces = zip(sorted, to).map { cursor, place in cursor.isCaret ? view?.folds.reach(from: cursor.head, to: place.head) ?? cursor.range : cursor.range }
+        make(CursorEdit(cursors, pieces: pieces, texts: pieces.map { _ in "" }), kind, from: cursors)
     }
     /// Where the text view's own command goes from each of these: a cursor moves as it
     /// would alone, through words, wrapped rows and letters of several characters.
-    private func stepped(_ cursors: [EditorCursor], _ name: String) -> [EditorCursor] {
+    private func stepped(_ cursors: [EditorCursor], _ name: String, deleting: Bool = false) -> [EditorCursor] {
         guard let view else { return cursors }
         isOurs = true; isStepping = true
         defer { isOurs = false; isStepping = false }
         let selector = NSSelectorFromString(name)
-        return cursors.map { cursor in
+        return view.folds.stepping(deleting ? .through : TextFolds.motion(of: selector)) { cursors.map { cursor in
             view.setSelectedRanges([NSValue(range: cursor.range)], affinity: cursor.endsRow ? .upstream : .downstream, stillSelecting: false)
             view.tryToPerform(selector, with: nil)
             let place = view.selectedRange().location
             return EditorCursor(anchor: place, head: place, endsRow: view.endsRow(at: place) && view.selectionAffinity == .upstream)
-        }
+        } }
     }
 
     // MARK: ↑ and ↓
@@ -405,11 +411,21 @@ final class TextCursors {
     func extendBox(lines: Int = 0, columns: Int = 0) {
         guard let view else { return }
         let text = view.editorText, main = current.main
-        showBox(text.moved(box ?? EditorBox(from: text.corner(at: main.anchor), to: text.corner(at: main.head)), lines: lines, columns: columns))
+        var next = text.moved(box ?? EditorBox(from: text.corner(at: main.anchor), to: text.corner(at: main.head)), lines: lines, columns: columns)
+        // On past folded lines (KB6), and back out of them at the end of the text.
+        let step = lines.signum()
+        while step != 0, view.folds.hides(line: next.to.line + 1) {
+            let further = text.moved(next, lines: step)
+            guard further.to.line != next.to.line else { break }
+            next = further
+        }
+        while step != 0, view.folds.hides(line: next.to.line + 1) { next.to.line -= 1 }
+        showBox(next)
     }
     private func showBox(_ box: EditorBox) {
         guard let view else { return }
-        let cursors = view.editorText.cursors(in: box)
+        let all = view.editorText.cursors(in: box), inSight = all.all.filter { view.buffer.folds.hiding($0.head) == nil && view.buffer.folds.hiding($0.anchor) == nil }
+        let cursors = inSight.isEmpty ? all : EditorCursors(inSight)
         show(cursors, revealing: cursors.newest)
         self.box = box
     }
@@ -547,9 +563,12 @@ extension FileTextView {
         super.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
     }
     override func doCommand(by selector: Selector) {
-        if !cursors.run(selector) { super.doCommand(by: selector) }
+        folds.stepping(TextFolds.motion(of: selector)) { if !cursors.run(selector) { super.doCommand(by: selector) } }
     }
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        // KB6: past a fold, or it opens.
+        let ranges = folds.settled(ranges)
+        if !cursors.isOurs { folds.open(around: ranges.map(\.rangeValue)) }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         cursors.selectionChanged(stillSelecting: stillSelecting)
     }
@@ -560,7 +579,9 @@ extension FileTextView {
         if cursors.several != nil { cursors.deleteSelections() } else { super.delete(sender) }
     }
     override func mouseDown(with event: NSEvent) {
-        if !cursors.mouseDown(event) { super.mouseDown(with: event) }
+        guard !folds.mouseDown(event), !cursors.mouseDown(event) else { return }
+        // Until the mouse is let go. A third click takes a folded line with all it hides.
+        folds.stepping(event.clickCount > 2 ? .forward : .back) { super.mouseDown(with: event) }
     }
     override func mouseDragged(with event: NSEvent) {
         if !cursors.mouseDragged(event) { super.mouseDragged(with: event) }
@@ -618,7 +639,7 @@ extension FileTextView {
         let count = manager.getLineFragmentInsertionPoints(forCharacterAt: first, alternatePositions: false, inDisplayOrder: true, positions: nil, characterIndexes: nil)
         var positions = [CGFloat](repeating: 0, count: count), offsets = [Int](repeating: 0, count: count)
         manager.getLineFragmentInsertionPoints(forCharacterAt: first, alternatePositions: false, inDisplayOrder: true, positions: &positions, characterIndexes: &offsets)
-        return zip(offsets, positions).map { ($0, Double(row.rect.minX + $1)) }
+        return zip(offsets, positions).filter { buffer.folds.isEmpty || buffer.folds.hiding($0.0) == nil }.map { ($0, Double(row.rect.minX + $1)) }
     }
     /// A wrapped row ends there: the offset is the next one's first too.
     func endsRow(at offset: Int) -> Bool {

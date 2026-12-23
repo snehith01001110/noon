@@ -1,0 +1,376 @@
+import AppKit
+import AtlasCore
+import SwiftUI
+
+// KB6: folding lines in a file's text, off screen. "⋯" stands for what is hidden, "¦" is a
+// cursor and "‹…›" a selection. Part of scripts/test_key_bindings.sh.
+
+private let nowhere = NSRange(location: NSNotFound, length: 0)
+private let code = "struct A {\n    func one() {\n        if x {\n            y()\n        }\n        z()\n    }\n    let b = 1\n}\nlet c = 2\n"
+
+@MainActor extension Editing {
+    /// What is in sight, with the cursors.
+    var seen: String {
+        let text = NSMutableString(string: buffer.string)
+        var marks: [(at: Int, order: Int, text: String, length: Int)] = buffer.folds.hidden.map { ($0.location, 2, "⋯", $0.length) }
+        for range in view.selections { marks += range.length == 0 ? [(range.location, 1, "¦", 0)] : [(range.location, 1, "‹", 0), (NSMaxRange(range), 0, "›", 0)] }
+        for mark in marks.sorted(by: { ($0.at, $0.order) > ($1.at, $1.order) }) { text.replaceCharacters(in: NSRange(location: mark.at, length: mark.length), with: mark.text) }
+        return text as String
+    }
+    /// Folds what is under these lines, from 1, and puts a cursor in.
+    func fold(_ lines: [Int], cursor: Int = 0) {
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        for line in lines { view.folds.toggle(line: line) }
+        view.setSelectedRange(NSRange(location: cursor, length: 0))
+    }
+    /// Each row: where it begins, how high it is and how far down.
+    var rows: [String] {
+        let manager = view.layoutManager!, container = view.textContainer!
+        manager.ensureLayout(for: container)
+        var rows: [String] = [], glyph = 0
+        while glyph < manager.numberOfGlyphs {
+            var range = NSRange()
+            let rect = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &range), used = manager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            rows.append("\(manager.characterRange(forGlyphRange: range, actualGlyphRange: nil)) at \(Int(rect.minY)) \(Int(rect.height)) high, \(Int(used.width)) wide")
+            glyph = NSMaxRange(range)
+        }
+        return rows + (manager.extraLineFragmentTextContainer == nil ? [] : ["then \(Int(manager.extraLineFragmentRect.minY))"])
+    }
+    var numbers: [Int] { bench.scroll.ruler.labels(in: bench.scroll.ruler.bounds).map(\.number) }
+    func place(_ text: String, after: Bool = false) -> Int { let range = (buffer.string as NSString).range(of: text); return after ? NSMaxRange(range) : range.location }
+    /// A plain click, as the window sends it: the text view follows the mouse until it is up.
+    func plainClick(_ point: NSPoint, count: Int = 1) {
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: bench.window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)!
+        }
+        NSApp.postEvent(event(.leftMouseUp), atStart: false)
+        view.mouseDown(with: event(.leftMouseDown))
+    }
+}
+
+@MainActor private func keys() throws {
+    let one = "struct A {\n    func one() {⋯\n    }\n    let b = 1\n}\nlet c = 2\n", all = "struct A {⋯\n}\nlet c = 2\n"
+    let inner = code.replacingOccurrences(of: "\n            y()", with: "⋯")
+    for (at, keys, expected) in [
+        ("y()", "⌥⌘[", inner.replacingOccurrences(of: "if x {", with: "if x {¦")), ("z()", "⌥⌘[", one.replacingOccurrences(of: "one() {", with: "one() {¦")),
+        ("y()", "⌥⌘[ ⌥⌘[ ⌥⌘[", all.replacingOccurrences(of: "A {", with: "A {¦")), ("y()", "⌥⌘[ ⌥⌘]", code.replacingOccurrences(of: "if x {", with: "if x {¦")),
+        ("func", "⌘K ⌘[ ⌥⌘]", inner.replacingOccurrences(of: "func", with: "¦func")), ("func", "⌘K ⌘[ ⌘K ⌘]", code.replacingOccurrences(of: "func", with: "¦func")),
+        ("c =", "⌘K ⌘0", all.replacingOccurrences(of: "c =", with: "¦c =")), ("c =", "⌘K ⌘0 ⌘K ⌘J", code.replacingOccurrences(of: "c =", with: "¦c =")),
+        ("func", "⌘K ⌘L", one.replacingOccurrences(of: "func", with: "¦func")), ("func", "⌘K ⌘L ⌘K ⌘L", code.replacingOccurrences(of: "func", with: "¦func")),
+        ("c =", "⌘K ⌘2", one.replacingOccurrences(of: "c =", with: "¦c =")), ("c =", "⌘K ⌘3", inner.replacingOccurrences(of: "c =", with: "¦c =")),
+    ] {
+        let editing = try Editing(code)
+        defer { editing.close() }
+        editing.view.setSelectedRange(NSRange(location: editing.place(at), length: 0))
+        for key in keys.split(separator: " ") { try check(editing.bench.press(String(key)), "\(key) wasn't taken") }
+        try check(editing.seen == expected, "\(keys) at \(at) made \(editing.seen.debugDescription), not \(expected.debugDescription)")
+        try check(!editing.buffer.undoManager.canUndo && editing.buffer.string == code, "folding is an edit")
+    }
+    // The rows and the numbers beside them; the folded lines take no room.
+    let editing = try Editing(code)
+    defer { editing.close() }
+    let height = editing.view.highlightRect(line: 1)!.height
+    editing.fold([2])
+    try check(editing.numbers == [1, 2, 7, 8, 9, 10] && editing.rows.count == 7, "the gutter shows \(editing.numbers), the rows are \(editing.rows)")
+    try check(editing.view.highlightRect(line: 7)!.minY == editing.view.highlightRect(line: 2)!.maxY && editing.view.highlightRect(line: 2)!.height == height, "line 7 isn't under line 2")
+    try check((3...6).allSatisfy { editing.view.highlightRect(line: $0) == nil }, "a hidden line has a place")
+    // In a file that can't be edited too.
+    let fixed = try Editing(code, editable: false)
+    defer { fixed.close() }
+    _ = fixed.press("⌘K ⌘0"); try check(fixed.buffer.folds.hidden.count == 1, "a read-only file doesn't fold")
+    print("PASS ⌥⌘[ ⌥⌘], ⌘K ⌘[ ⌘], ⌘K ⌘0 ⌘J, ⌘K ⌘L and levels; the gutter's numbers")
+}
+
+@MainActor private func stepping() throws {
+    let editing = try Editing(code)
+    defer { editing.close() }
+    editing.fold([2])
+    let head = editing.place("one() {", after: true), after = editing.place("    }\n    let")
+    func go(_ from: Int, _ name: String, _ expected: Int, length: Int = 0) throws {
+        editing.view.setSelectedRange(NSRange(location: from, length: 0))
+        editing.view.doCommand(by: NSSelectorFromString(name))
+        try check(editing.view.selectedRange() == NSRange(location: length == 0 ? expected : min(from, expected), length: length), "\(name) from \(from) went to \(editing.view.selectedRange()), not \(expected)")
+        try check(editing.buffer.folds.hidden.count == 1, "\(name) opened the fold")
+    }
+    for (from, name, expected) in [
+        (head, "moveRight:", after), (after, "moveLeft:", head), (head, "moveWordRight:", after), (after, "moveWordLeft:", head), (head - 3, "moveToEndOfLine:", head),
+        (head - 3, "moveToRightEndOfLine:", head), (head - 3, "moveToEndOfParagraph:", head), (after + 3, "moveUp:", editing.place("func") - 1), (editing.place("struct") + 4, "moveDown:", editing.place("func")),
+        (after, "moveUp:", editing.place("    func")), (editing.place("func"), "moveDown:", after + 4), (after, "moveToBeginningOfDocument:", 0), (0, "moveToEndOfDocument:", editing.buffer.length),
+    ] { try go(from, name, expected) }
+    try go(head, "moveRightAndModifySelection:", after, length: after - head)
+    try go(after, "moveLeftAndModifySelection:", head, length: after - head)
+    // Out and back again, one step each way; a column kept over the folded line.
+    editing.view.setSelectedRange(NSRange(location: head - 1, length: 0))
+    for name in ["Right", "Right", "Right", "Left", "Left"] { editing.view.doCommand(by: NSSelectorFromString("move\(name)AndModifySelection:")) }
+    try check(editing.view.selectedRange() == NSRange(location: head - 1, length: 1), "⇧→ and ⇧← ended at \(editing.view.selectedRange())")
+    let column = try Editing("aaaaaaaaaaaaaaaaaaaa\nb {\n  c\n}aaaaaaaaaaaaaaaaaaa\n")
+    defer { column.close() }
+    column.fold([2], cursor: 15)
+    column.view.doCommand(by: #selector(NSResponder.moveDown(_:))); try check(column.seen.contains("b {¦⋯"), "↓ to a folded line: \(column.seen.debugDescription)")
+    column.view.doCommand(by: #selector(NSResponder.moveDown(_:))); try check(column.view.selectedRange().location == column.place("}") + 15, "↓ past it: \(column.seen.debugDescription)")
+    column.view.doCommand(by: #selector(NSResponder.moveUp(_:))); column.view.doCommand(by: #selector(NSResponder.moveUp(_:))); try check(column.view.selectedRange().location == 15, "↑ again: \(column.seen.debugDescription)")
+    // Folded to the text's end, with no line after it.
+    let last = try Editing("a\nb {\n  c")
+    defer { last.close() }
+    last.fold([2])
+    last.view.doCommand(by: #selector(NSResponder.moveToEndOfDocument(_:))); last.view.doCommand(by: #selector(NSResponder.moveRight(_:)))
+    try check(last.seen == "a\nb {¦⋯", "the end is \(last.seen.debugDescription)")
+    last.view.selectAll(nil); try check(last.seen == "‹a\nb {⋯›" || last.seen == "‹a\nb {›⋯", "⌘A opened it: \(last.seen.debugDescription)")
+    try check(last.view.selectedRange().length == last.buffer.length, "⌘A selected \(last.view.selectedRange())")
+    print("PASS keys step over folded lines")
+    try asEachAlone(folded: true)
+}
+
+@MainActor private func editing() throws {
+    func after(_ text: String, folded: [Int], _ body: (Editing) throws -> Void) throws -> String {
+        FindBarModel.reset()
+        let editing = try Editing(text)
+        defer { editing.close() }
+        editing.fold(folded)
+        try body(editing)
+        try check(!editing.buffer.folds.isStale, "what opened wasn't laid out again")
+        try check(editing.rows == fresh(editing).rows, "the rows aren't a fresh view's: \(editing.rows), \(try fresh(editing).rows)")
+        return editing.seen
+    }
+    let block = "a\nb {\n  c\n  d\n}\ne\n", head = 5, next = 14
+    func put(_ at: Int, _ body: @escaping (Editing) -> Void) -> (Editing) throws -> Void { { $0.view.setSelectedRange(NSRange(location: at, length: 0)); body($0) } }
+    for (what, expected, body) in [
+        ("typing at its end", "a\nb {xy¦⋯\n}\ne\n", put(head) { $0.type("xy") }),
+        ("typing above", "ax¦\nb {⋯\n}\ne\n", put(1) { $0.type("x") }),
+        ("Return above", "a\n¦\nb {⋯\n}\ne\n", put(1) { $0.run("insertNewline:") }),
+        ("Return at its end", "a\nb {\n¦\n  c\n  d\n}\ne\n", put(head) { $0.run("insertNewline:") }),
+        ("Forward Delete at its end", "a\nb {¦  c\n  d\n}\ne\n", put(head) { $0.run("deleteForward:") }),
+        ("Delete after it", "a\nb {\n  c\n  d¦}\ne\n", put(next) { $0.run("deleteBackward:") }),
+        ("⌥Delete after it", "a\nb {\n  c\n  d¦}\ne\n", put(next) { $0.run("deleteWordBackward:") }),
+        ("⌘Forward Delete on it", "a\nb¦⋯\n}\ne\n", put(3) { $0.run("deleteToEndOfLine:") }),
+        ("⌘Forward Delete at its end", "a\nb {¦  c\n  d\n}\ne\n", put(head) { $0.run("deleteToEndOfLine:") }),
+        ("⌃K on it", "a\nb¦⋯\n}\ne\n", put(3) { $0.run("deleteToEndOfParagraph:") }),
+        ("⌥Forward Delete at its end", "a\nb {¦  c\n  d\n}\ne\n", put(head) { $0.run("deleteWordForward:") }),
+        ("⌘Delete on it", "a\n¦⋯\n}\ne\n", put(head) { $0.run("deleteToBeginningOfLine:") }),
+        ("Delete twice, undone", "a\nb {¦⋯\n}\ne\n", put(head) { for _ in 0..<2 { $0.view.doCommand(by: #selector(NSResponder.deleteBackward(_:))) }; $0.buffer.undoManager.undo() }),
+        ("⇧⌘K on it", "a\n¦  c\n  d\n}\ne\n", put(2) { _ = $0.press("⇧⌘K") }),
+        ("⌘Return on it", "a\nb {\n¦\n  c\n  d\n}\ne\n", put(2) { _ = $0.press("⌘Return") }),
+        ("⌘/ on it", "a\n// ¦b {⋯\n}\ne\n", put(2) { _ = $0.press("⌘/") }),
+        ("⌥↓ from above it", "b {\na¦\n  c\n  d\n}\ne\n", put(1) { _ = $0.press("⌥↓") }),
+        ("⌘L", "a\n‹b {⋯\n›}\ne\n", put(3) { _ = $0.press("⌘L") }),
+    ] as [(String, String, (Editing) throws -> Void)] {
+        let made = try after(block, folded: [2], body)
+        try check(made == expected, "\(what) made \(made.debugDescription), not \(expected.debugDescription)")
+    }
+    // What covers the lines whole changes them and leaves them folded; undone too.
+    func whole(_ editing: Editing) { editing.view.setSelectedRange(NSRange(location: 2, length: next)) }
+    for (keys, expected) in [("⌘]", "a\n  ‹b {⋯\n  }\n›e\n"), ("⌥↓", "a\ne\n‹b {⋯\n}\n›"), ("⌥↑", "‹b {⋯\n}\n›a\ne\n"), ("⌘/", "a\n// ‹b {⋯\n// }\n›e\n")] {
+        var kept = "", string = ""
+        let made = try after(block, folded: [2]) { whole($0); _ = $0.press(keys); kept = $0.seen; string = $0.buffer.string; $0.buffer.undoManager.undo() }
+        try check(kept.replacingOccurrences(of: "‹", with: "").replacingOccurrences(of: "›", with: "") == expected.replacingOccurrences(of: "‹", with: "").replacingOccurrences(of: "›", with: ""), "\(keys) over it made \(kept.debugDescription)")
+        try check(string != block && made.contains("b {"), "\(keys) undone: \(made.debugDescription)")
+    }
+    let gone = try after(block, folded: [2]) { whole($0); $0.run("deleteBackward:"); $0.buffer.undoManager.undo(); try check($0.buffer.string == block, "undoing left \($0.buffer.string.debugDescription)"); whole($0); $0.run("deleteBackward:") }
+    try check(gone == "a\n¦e\n", "deleting all of it left \(gone.debugDescription)")
+    // Several cursors: each at a folded line's end.
+    let two = "b {\n  c\n}\nb {\n  c\n}\n"
+    let typed = try after(two, folded: [1, 4]) { $0.view.select([NSRange(location: 3, length: 0), NSRange(location: 13, length: 0)]); $0.type("x") }
+    try check(typed == "b {x¦⋯\n}\nb {x¦⋯\n}\n", "typing at both made \(typed.debugDescription)")
+    let joined = try after(two, folded: [1, 4]) { $0.view.select([NSRange(location: 3, length: 0), NSRange(location: 13, length: 0)]); $0.run("deleteForward:") }
+    try check(joined == "b {¦  c\n}\nb {¦  c\n}\n", "Forward Delete at both made \(joined.debugDescription)")
+    // Find, ⌘D and Replace All.
+    let found = try after(block, folded: [2]) { _ = $0.press("⌘F"); $0.view.find.setQuery("d"); $0.view.window?.makeFirstResponder($0.view); _ = $0.press("⌘G") }
+    try check(found == "a\nb {\n  c\n  ‹d›\n}\ne\n", "⌘G in a fold: \(found.debugDescription)")
+    let next1 = try after("c\nb {\n  c\n}\n", folded: [2]) { _ = $0.press("⌘D ⌘D") }
+    try check(next1 == "‹c›\nb {\n  ‹c›\n}\n", "⌘D into a fold: \(next1.debugDescription)")
+    let replaced = try after("c\nb {\n  c\n}\n", folded: [2]) { _ = $0.press("⌥⌘F"); $0.view.find.setQuery("c"); $0.view.find.setReplacement("long"); $0.view.find.replaceAll() }
+    try check(replaced.contains("long") && replaced.contains("b {⋯\n}"), "Replace All opened it: \(replaced.debugDescription)")
+    print("PASS edits keep folds, or open what they cross; Find and ⌘D open what they select")
+}
+
+/// The same text and folds in a view of its own.
+@MainActor private func fresh(_ editing: Editing) throws -> Editing {
+    let other = try Editing(editing.buffer.string)
+    if editing.bench.scroll.wraps { other.wrap() }
+    other.buffer.folds = EditorFolds(editing.buffer.folds.all)
+    let manager = other.view.layoutManager!, whole = NSRange(location: 0, length: other.buffer.length)
+    manager.invalidateGlyphs(forCharacterRange: whole, changeInLength: 0, actualCharacterRange: nil)
+    manager.invalidateLayout(forCharacterRange: whole, actualCharacterRange: nil)
+    other.bench.window.orderOut(nil)
+    return other
+}
+@MainActor extension Editing {
+    func wrap() {
+        bench.window.setContentSize(NSSize(width: 300, height: 400)); bench.scroll.frame.size.width = 300
+        bench.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: true, position: .zero, selection: view.selectedRange(), onScroll: { _ in }, onSelection: { _ in })
+        bench.window.contentView?.layoutSubtreeIfNeeded()
+    }
+}
+
+/// Any edits and folds, one after another: laid out as a fresh view would.
+/// The same numbers again for the same seed.
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// `KEY_FOLDS_SEED` repeats a run that failed.
+@MainActor private func asAFreshView() throws {
+    let seed = ProcessInfo.processInfo.environment["KEY_FOLDS_SEED"].flatMap(UInt64.init) ?? UInt64.random(in: 0..<1_000_000)
+    var random = Seeded(state: seed), checked = 0
+    for wraps in [false, true] {
+        for ending in ["\n", "\r\n"] {
+            let lines = (0..<30).map { _ in String(repeating: "  ", count: Int.random(in: 0...3, using: &random)) + ["x", "word word", "é 👩‍👩‍👧 {", "a long line of words that wraps when the window is narrow enough"].randomElement(using: &random)! }
+            let editing = try Editing(lines.joined(separator: ending))
+            defer { editing.close() }
+            if wraps { editing.wrap() }
+            for _ in 0..<60 {
+                let length = editing.buffer.length, at = Int.random(in: 0...length, using: &random), what: String
+                func whole(_ offset: Int) -> Int { offset < length ? (editing.buffer.string as NSString).rangeOfComposedCharacterSequence(at: offset).location : length }
+                switch Int.random(in: 0...9, using: &random) {
+                case 0...3:
+                    editing.view.setSelectedRange(NSRange(location: whole(at), length: 0))
+                    let command: FoldCommand = [.fold, .toggle, .unfold, .foldAll, .foldWithin, .level(2)].randomElement(using: &random)!
+                    editing.view.folds.perform(command); what = "\(command)"
+                case 4: editing.type("ab"); what = "typing"
+                case 5: editing.run(["deleteBackward:", "deleteForward:", "insertNewline:", "deleteWordForward:"].randomElement(using: &random)!); what = "a key"
+                case 6:
+                    let start = whole(at), end = whole(min(length, start + Int.random(in: 0...40, using: &random)))
+                    editing.view.setSelectedRange(NSRange(location: start, length: max(0, end - start)))
+                    what = ["⌘]", "⌥↓", "⌥↑", "⇧⌘K", "⌘/"].randomElement(using: &random)!
+                    _ = editing.press(what)
+                case 7: if editing.buffer.undoManager.canUndo { editing.buffer.undoManager.undo() }; what = "undo"
+                case 8:
+                    editing.view.select([NSRange(location: whole(at), length: 0), NSRange(location: whole(at / 2), length: 0)])
+                    editing.type("y"); if Bool.random(using: &random) { editing.run("deleteForward:") }; what = "several cursors"
+                default: _ = editing.numbers; what = "drawing"
+                }
+                let other = try fresh(editing)
+                defer { other.close() }
+                try check(!editing.buffer.folds.isStale && editing.rows == other.rows, "seed \(seed), edit \(checked), after \(what), wrapped \(wraps): \(editing.seen.debugDescription)\n\(editing.rows)\nfresh \(other.rows)")
+                try check(editing.view.selections.allSatisfy { editing.buffer.folds.hiding($0.location) == nil }, "seed \(seed), after \(what) a cursor is in a fold: \(editing.view.selections), \(editing.buffer.folds.hidden)")
+                let text = editing.buffer.string as NSString
+                for range in editing.buffer.folds.hidden {
+                    try check([10, 13].contains(text.character(at: range.location)) && (NSMaxRange(range) == text.length || [10, 13].contains(text.character(at: NSMaxRange(range)))), "seed \(seed), after \(what) a fold isn't whole lines: \(range) in \(text)")
+                }
+                checked += 1
+            }
+        }
+    }
+    print("PASS \(checked) random edits and folds: laid out as in a fresh view")
+}
+
+@MainActor private func mouse() throws {
+    let editing = try Editing(code)
+    defer { editing.close() }
+    editing.fold([2])
+    let view = editing.view, hidden = editing.buffer.folds.hidden[0], ruler = editing.bench.scroll.ruler
+    guard let mark = view.folds.mark(of: hidden), let row = view.highlightRect(line: 2) else { throw FixtureFailure(message: "no mark") }
+    try check(row.contains(NSPoint(x: 10, y: mark.midY)) && mark.minX > view.caretRect(at: hidden.location)!.minX, "the mark is at \(mark), the row at \(row)")
+    // Its dots show on a selection too.
+    view.setSelectedRange(NSRange(location: 0, length: editing.buffer.length))
+    let picture = view.bitmapImageRepForCachingDisplay(in: mark)!; view.cacheDisplay(in: mark, to: picture)
+    func colour(_ part: CGFloat) -> NSColor? { picture.colorAt(x: Int(CGFloat(picture.pixelsWide) * part), y: picture.pixelsHigh / 2) }
+    try check(colour(0.5) != nil && colour(0.5) != colour(0.38), "a selection hides the mark")
+    editing.plainClick(NSPoint(x: mark.maxX + 80, y: row.midY))
+    try check(view.selectedRange() == NSRange(location: hidden.location, length: 0) && !editing.buffer.folds.isEmpty, "a click beside it: \(editing.seen.debugDescription)")
+    editing.plainClick(NSPoint(x: 60, y: row.midY), count: 3)
+    try check(editing.seen.contains("‹    func one() {⋯\n›"), "a third click: \(editing.seen.debugDescription)")
+    editing.plainClick(NSPoint(x: mark.midX, y: mark.midY))
+    try check(editing.buffer.folds.isEmpty, "a click on the mark left it folded")
+    // The gutter's arrow: on lines that fold, and only there.
+    func click(line: Int, x: CGFloat) {
+        let rect = ruler.labels(in: ruler.bounds).first { $0.number == line }!.rect
+        ruler.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: ruler.convert(NSPoint(x: x, y: rect.midY), to: nil), modifierFlags: [], timestamp: 0,
+                                                 windowNumber: editing.bench.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+    }
+    let arrow = ruler.ruleThickness - 8
+    click(line: 3, x: arrow); try check(editing.numbers == [1, 2, 3, 5, 6, 7, 8, 9, 10], "the arrow of line 3 left \(editing.numbers)")
+    click(line: 3, x: arrow); click(line: 6, x: arrow); click(line: 1, x: 4); try check(editing.buffer.folds.isEmpty, "the arrows left \(editing.buffer.folds.all)")
+    print("PASS the arrows, \u{201C}⋯\u{201D} and clicks beside it")
+}
+
+@MainActor private func staying() throws {
+    // Another tab and back, and the file read again.
+    let editing = try Editing(code), other = TextBuffer()
+    defer { editing.close() }
+    func show(_ buffer: TextBuffer, _ selection: NSRange = NSRange(location: 0, length: 0)) {
+        editing.bench.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: false, position: .zero, selection: selection, onScroll: { _ in }, onSelection: { _ in })
+        editing.bench.window.contentView?.layoutSubtreeIfNeeded()
+    }
+    other.load("x {\n  y\n}\n")
+    editing.fold([2])
+    let rows = editing.rows
+    show(other); try check(editing.rows.count == 4, "the other tab's rows are \(editing.rows)")
+    show(editing.buffer); try check(editing.rows == rows && editing.numbers == [1, 2, 7, 8, 9, 10], "the tab came back with \(editing.numbers)")
+    editing.view.setSelectedRange(NSRange(location: editing.place("let c"), length: 0))
+    editing.buffer.load("import B\n" + code.replacingOccurrences(of: "z()", with: "z()\n        w()")); show(editing.buffer)
+    try check(editing.seen.replacingOccurrences(of: "¦", with: "").contains("one() {⋯\n    }") && !editing.seen.contains("w()"), "read again: \(editing.seen.debugDescription)")
+    try check(editing.rows == fresh(editing).rows, "read again, the rows are \(editing.rows)")
+    // A search result or a definition opens what it is in.
+    editing.bench.scroll.reveal(NSRange(location: editing.place("y()"), length: 3))
+    try check(editing.buffer.folds.isEmpty && editing.seen.contains("‹y()›"), "a revealed place: \(editing.seen.debugDescription)")
+
+    // Folding above keeps the line at the top there.
+    let long = try Editing(String(repeating: "func a() {\n    b()\n    c()\n}\n", count: 400))
+    defer { long.close() }
+    let scroll = long.bench.scroll, bar = scroll.contentView.contentInsets.top // the find bar, when it is open
+    func top() -> (line: Int, offset: CGFloat) {
+        let y = scroll.contentView.bounds.minY + bar + 1, line = long.view.lines(in: NSRect(x: 0, y: y, width: 1, height: 1))!.lowerBound
+        return (line, (long.view.highlightRect(line: line)!.minY - y).rounded())
+    }
+    long.view.layoutManager!.ensureLayout(for: long.view.textContainer!); long.view.sizeToFit()
+    scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: long.view.highlightRect(line: 801)!.minY + 3 - bar)); scroll.reflectScrolledClipView(scroll.contentView)
+    long.view.setSelectedRange(NSRange(location: long.view.lineStarts[804], length: 0))
+    // macOS lays out the rest, below what is in sight, when it has time.
+    func height() -> CGFloat { long.view.layoutManager!.ensureLayout(for: long.view.textContainer!); long.view.sizeToFit(); return long.view.frame.height }
+    let before = top(), tall = height()
+    _ = long.press("⌘K ⌘0")
+    try check(top() == before && before.line == 801, "Fold All moved line \(before) to \(top())")
+    try check(abs(height() - tall / 2) < 40 && top() == before, "the text is \(height()) high, was \(tall)")
+    _ = long.press("⌘K ⌘J")
+    try check(top() == before && abs(height() - tall) < 2 && top() == before, "Unfold All moved line \(before) to \(top()); \(height()) high")
+    print("PASS folds stay with the text; the line at the top stays there")
+}
+
+@MainActor private func coloursAndSpeed() throws {
+    let block = "func greet(name: String) {\n    let value = compute(first, second) // what it is for\n    return value\n}\n", count = 12_500
+    let editing = try Editing(String(repeating: block, count: count))
+    defer { editing.close() }
+    let view = editing.view, manager = view.layoutManager!
+    let spans = (0..<count).flatMap { [HighlightSpan(start: $0 * block.utf8.count, end: $0 * block.utf8.count + 4, kind: .keyword), HighlightSpan(start: $0 * block.utf8.count + 31, end: $0 * block.utf8.count + 34, kind: .keyword)] }
+    editing.buffer.setSpans(spans)
+    func draw() { view.needsDisplay = true; editing.bench.scroll.ruler.needsDisplay = true; editing.bench.window.contentView?.layoutSubtreeIfNeeded(); let picture = view.bitmapImageRepForCachingDisplay(in: view.visibleRect)!; view.cacheDisplay(in: view.visibleRect, to: picture) }
+    func coloured(_ offset: Int) -> Bool { manager.temporaryAttribute(.foregroundColor, atCharacterIndex: offset, effectiveRange: nil) != nil }
+    draw()
+    try check(coloured(0) && coloured(31), "the text has no colours")
+    func time(_ body: () -> Void) -> Double { let start = ContinuousClock.now; body(); let time = ContinuousClock.now - start; return Double(time.components.seconds) * 1000 + Double(time.components.attoseconds) / 1e15 }
+    var times: [String] = []
+    func measure(_ name: String, limit: Double, _ body: () -> Void) throws { let took = time(body); times.append(String(format: "%@ %.0f ms", name, took)); try check(took < limit, "\(name) took \(took) ms") }
+    try measure("Fold All", limit: 3_000) { _ = editing.press("⌘K ⌘0"); draw() }
+    try check(coloured(0) && !coloured(31) && editing.numbers.prefix(4) == [1, 4, 5, 8], "folded: \(editing.numbers.prefix(4))")
+    try measure("a key", limit: 400) { editing.type("x"); draw() }
+    try measure("the next", limit: 200) { editing.type("x"); draw() }
+    try measure("Unfold All", limit: 3_000) { _ = editing.press("⌘K ⌘J"); draw() }
+    try check(coloured(2) && coloured(33), "what opened has no colours")
+    // One fold over all the lines: a row of a million hidden characters.
+    let whole = try Editing("a {\n" + String(repeating: "    let value = compute(first)\n", count: 30_000) + "}\n")
+    defer { whole.close() }
+    try measure("folding 30,000 lines", limit: 3_000) { _ = whole.press("⌥⌘["); whole.view.displayIfNeeded() }
+    try measure("a key beside them", limit: 1_000) { whole.view.setSelectedRange(NSRange(location: 3, length: 0)); whole.type("x"); whole.view.displayIfNeeded() }
+    try measure("opening them", limit: 3_000) { _ = whole.press("⌥⌘]"); whole.view.displayIfNeeded() }
+    print("     " + times.joined(separator: ", "))
+    print("PASS colours follow, and 50,000 lines fold in time")
+}
+
+@MainActor func folding() throws {
+    try keys()
+    try stepping()
+    try editing()
+    try asAFreshView()
+    try mouse()
+    try staying()
+    try coloursAndSpeed()
+}

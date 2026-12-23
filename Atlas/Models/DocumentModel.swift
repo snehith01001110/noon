@@ -51,6 +51,12 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     /// The line at the top of the last view that showed it, and how far into that line the
     /// view began: where the next one starts.
     var place: (line: Int, offset: CGFloat)?
+    /// KB6: the lines folded away; they move with each edit.
+    var folds = EditorFolds()
+    /// The folds after the edit being made, when one edit is many changes.
+    private var foldsAfterEdit: EditorFolds?
+    /// Between the first and the last of an edit's changes.
+    private(set) var isEditing = false
     private var loading = false
 
     // HL1: syntax colours. The spans (bytes of the text's UTF-8) move with each edit;
@@ -81,12 +87,28 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     /// Replaces the whole text (a read): not an edit, and the undo history ends here.
     func load(_ text: String) {
         view?.bufferWillReload()
+        let folded = foldingText.places(of: folds)
         loading = true
+        foldsAfterEdit = EditorFolds()
         storage.setAttributedString(NSAttributedString(string: text, attributes: attributes))
         loading = false
+        // What was folded and is still there stays so.
+        if !folded.isEmpty { folds.change(to: foldingText.folds(at: folded, regions: foldingText.foldRegions(offSide: language.endsBlocksByIndentation))) }
         undoManager.removeAllActions()
         indentation = EditorStructure.indentation(of: storage.string as NSString, starts: lines.starts)
         generation += 1
+    }
+
+    private var foldingText: EditorText { EditorText(storage.string as NSString, lines: lines) }
+    /// Replaces parts of the text (in order, not overlapping) in one edit of the storage.
+    func replace(_ parts: [(range: NSRange, text: String)]) {
+        if !folds.isEmpty { foldsAfterEdit = folds.applying(parts, lines: lines) }
+        isEditing = true
+        storage.beginEditing()
+        for part in parts.reversed() { storage.replaceCharacters(in: part.range, with: NSAttributedString(string: part.text, attributes: attributes)) }
+        storage.endEditing()
+        isEditing = false
+        foldsAfterEdit = nil
     }
 
     /// The font and colour, as an attribute change only: no character changes, nothing dirty.
@@ -149,11 +171,15 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
         // Only this buffer's own storage calls (it is its delegate).
         MainActor.assumeIsolated {
             let text = storage.string as NSString
-            lines.update(in: text, editedRange: editedRange, changeInLength: delta)
             // The exact edit (a paragraph-wide range would drop every span on the line).
             let exact = characterEdit.flatMap { $0.delta == delta && NSMaxRange($0.range) <= text.length ? $0.range : nil } ?? editedRange
             characterEdit = nil
+            let gone = NSRange(location: exact.location, length: exact.length - delta), joined = !folds.isEmpty && lines.isJoined(by: gone)
+            lines.update(in: text, editedRange: editedRange, changeInLength: delta)
             editVersion = Self.nextVersion()
+            if let next = foldsAfterEdit { folds = next; foldsAfterEdit = nil } else if !folds.isEmpty || folds.isStale {
+                folds.edited(gone, length: exact.length, breaks: text.rangeOfCharacter(from: .newlines, range: exact).location != NSNotFound, joined: joined)
+            }
             if loading {
                 // New text: the old spans mean nothing (the model sets the read's).
                 if !spans.isEmpty || byteIndex != nil { spans = SyntaxSpanStore(); byteIndex = nil; view?.bufferSpansReplaced() }

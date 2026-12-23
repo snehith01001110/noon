@@ -321,7 +321,7 @@ final class FindBarModel: ObservableObject {
         // A minified line can hold thousands: enough to see, and never slow.
         for index in result.indices(in: characters).prefix(1_500) {
             let match = result.matches[index]
-            guard match.length > 0, NSMaxRange(match) <= length else { continue }
+            guard match.length > 0, NSMaxRange(match) <= length, view.buffer.folds.hiding(match.location + 1) == nil else { continue }
             color.withAlphaComponent(0.24).setFill()
             let range = manager.glyphRange(forCharacterRange: match, actualCharacterRange: nil)
             manager.enumerateEnclosingRects(forGlyphRange: range, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container) { box, _ in
