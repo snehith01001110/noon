@@ -740,6 +740,9 @@ key a shell reads is never a menu's. What edits do is pure (`EditorCommands`,
 `FileTextCursors.swift` keeps, draws and types at them. Folded lines are hidden by the
 layout manager's delegate and stay in the text. Definitions come from the runtime's map
 (`project.symbols.find`) joined with the unsaved text's own symbols (`SymbolLookupModel`).
+A function's own variables and parameters are in neither: `LocalDefinitions.swift` finds
+them by the text, from the cursor outwards one body at a time (braces, or in Python, Ruby
+and Lua how far lines are set in), a body's definitions before its function's parameters.
 
 A path ⌘-clicked in a terminal opens the same way (TL3). The app never looks at the
 path itself, because the file may be on a host: `TerminalPresentation` hands every

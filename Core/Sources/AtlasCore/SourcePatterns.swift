@@ -118,153 +118,61 @@ public enum SourcePatterns: CaseIterable, Sendable {
         guard let range = (1..<match.numberOfRanges).lazy.map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }) else { return true }
         return !isUse(before: (line as NSString).substring(to: range.location), after: (line as NSString).substring(from: NSMaxRange(range)))
     }
-    /// The parameters of a function written in place: `{ item in`, `(item) =>`, `|item|`.
+    /// A function written in place that has the name in its parameters, as far as its body:
+    /// `{ item in`, `(item) =>`, `|item|`.
     func inline(_ name: String) -> String? {
-        let n = #"\b("# + NSRegularExpression.escapedPattern(for: name) + #")\b"#
+        let escaped = NSRegularExpression.escapedPattern(for: name), n = (name.hasPrefix("$") ? "" : #"\b"#) + escaped + #"\b"#
         return switch self {
         case .swift: #"\{\s*(?:\[[^\]\n]*\]\s*)?\(?[^(){}\n]*"# + n + #"[^(){}\n]*\)?\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]+)?\s+in\b"#
         case .script, .dart, .cSharp: #"\([^()\n]*"# + n + #"[^()\n]*\)\s*(?::[^=\n]+)?=>|"# + n + #"\s*=>"#
-        case .rust: #"\|[^|\n]*"# + n + #"[^|\n]*\|"#
-        case .jvm: #"\{[^{}\n]*"# + n + #"[^{}\n]*->|\([^()\n]*"# + n + #"[^()\n]*\)\s*->|"# + n + #"\s*->"#
+        case .php: #"\bfn\s*\([^()\n]*"# + n + #"[^()\n]*\)\s*(?::[^=\n]+)?=>"#
+        // Not `a | name | b`.
+        case .rust: #"(?:^|[(,={;>]|\bmove|\breturn)\s*\|[^|\n]*"# + n + #"[^|\n]*\|"#
+        case .jvm: #"\{[^{}\n]*"# + n + #"[^{}\n]*->|\([^()\n]*"# + n + #"[^()\n]*\)\s*->|(?:[(,=]|\breturn)\s*"# + n + #"\s*->"#
         case .python: #"\blambda\b[^:\n]*"# + n + #"[^:\n]*:"#
         case .ruby: #"(?:\{|\bdo)\s*\|[^|\n]*"# + n + #"[^|\n]*\|"#
         default: nil
         }
     }
-}
+    /// What `definition(of:)` finds that a bare name around it can mean: in JavaScript a
+    /// method is never called by its name alone.
+    func local(_ name: String) -> String {
+        guard self == .script else { return definition(of: name) }
+        let n = "(\(NSRegularExpression.escapedPattern(for: name)))"
+        return #"\b(?:function\*?|class|interface|type|enum|namespace|const|let|var)[ \t]+"# + n + #"(?:[^\w$]|$)"#
+            + #"|\b(?:const|let|var)[ \t]*[{\[][^=\n]*\b"# + n + #"\b[^=\n]*[}\]][ \t]*="#
+    }
 
-extension EditorText {
-    /// Where the text defines a name for the code around the cursor: the last one before it in
-    /// `scopes` (the functions around it), then their parameters. No scopes: all of the text
-    /// above it, as for a callback at the top of a file. Never one in a `{ … }` that is over.
-    public func localDefinition(of name: SourceName, language: FileLanguage, scopes: [ClosedRange<Int>]) -> NSRange? {
-        guard name.access == .plain, let patterns = SourcePatterns(language) else { return nil }
-        let expression = Self.expression([patterns.definition(of: name.name), patterns.inline(name.name)])
-        let here = scopes.filter { start(max(0, $0.lowerBound - 1)) <= name.range.location }.sorted { $0.count < $1.count }
-        let first = here.map { start(max(0, $0.lowerBound - 1)) }.min() ?? 0
-        let brackets = SourceBrackets(text, NSRange(location: first, length: name.range.location - first), patterns)
-        for from in here.isEmpty ? [0] : here.map({ start(max(0, $0.lowerBound - 1)) }) {
-            // Up to the end of the cursor's line: whether that defines something is told by all of it.
-            let to = contentEnd(self.line(at: name.range.location))
-            let body = NSRange(location: from, length: max(0, to - from))
-            if let found = definitions(expression, body, patterns).last(where: { found in
-                guard found.location <= name.range.location else { return false }
-                if patterns == .python, brackets.isInParentheses(found.location) { return false }  // an argument's name
-                return brackets.reaches(from: found.location)
-            }) { return found }
-            if !here.isEmpty, let found = parameter(name.name, from: from, before: name.range, patterns) { return found }
+    /// Whether the text before a `{`, from the last brace, makes it a class's body or the like.
+    func isType(_ text: String) -> Bool {
+        let words: String? = switch self {
+        case .swift: "class|struct|enum|protocol|extension|actor"
+        case .script: "class|interface|enum|namespace|module|type|global"
+        case .go: "type"
+        case .rust: "struct|enum|trait|impl|mod|union|extern"
+        case .jvm: "class|interface|enum|record|object|@interface"
+        case .cSharp: "class|struct|interface|enum|record|namespace"
+        case .dart: "class|mixin|extension|enum"
+        case .c: "class|struct|enum|union|namespace"
+        case .php: "class|interface|trait|enum|namespace"
+        default: nil
         }
-        return parameter(name.name, around: name.range, brackets, patterns)
-    }
-    /// The same anywhere in the text: the nearest above the cursor, else the first below.
-    public func anyDefinition(of name: SourceName, language: FileLanguage) -> NSRange? {
-        guard let patterns = SourcePatterns(language) else { return nil }
-        let found = definitions(Self.expression([patterns.definition(of: name.name)]), NSRange(location: 0, length: length), patterns)
-        return found.last { $0.location <= name.range.location } ?? found.first
-    }
-    private static func expression(_ parts: [String?]) -> NSRegularExpression? {
-        try? NSRegularExpression(pattern: parts.compactMap { $0 }.joined(separator: "|"), options: .anchorsMatchLines)
-    }
-    /// Stops when the task it runs in is cancelled.
-    private func definitions(_ expression: NSRegularExpression?, _ range: NSRange, _ patterns: SourcePatterns) -> [NSRange] {
-        var found: [NSRange] = []
-        expression?.enumerateMatches(in: text as String, options: [.withTransparentBounds, .withoutAnchoringBounds, .reportProgress], range: range) { match, _, stop in
-            if Task.isCancelled { stop.pointee = true; return }
-            guard let match, let name = (1..<match.numberOfRanges).lazy.map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }) else { return }
-            let line = self.line(at: name.location), low = start(line), high = contentEnd(line)
-            guard high - low < 4_000, high >= NSMaxRange(name) else { found.append(name); return }
-            let before = text.substring(with: NSRange(location: low, length: name.location - low)), after = text.substring(with: NSRange(location: NSMaxRange(name), length: high - NSMaxRange(name)))
-            if !patterns.isUse(before: before, after: after) { found.append(name) }
+        guard let words else { return false }
+        // Without what is in parentheses, whose lines are their own.
+        var plain = text
+        for _ in 0..<4 { plain = plain.replacingOccurrences(of: #"\([^()]*\)"#, with: self == .c ? "§" : "", options: .regularExpression) }
+        let modifiers = "public|private|fileprivate|internal|protected|open|final|static|abstract|sealed|partial|data|inner|export|default|declare|const|pub|unsafe|indirect|nonisolated|readonly|ref|new|value|inline|annotation|expect|actual|extern|base|interface|enum|fun|companion|template|typedef"
+        let expression = #"^[ \t]*(?:(?:@[\w.]+|"# + modifiers + #"|\[[^\]\n]*\]|<[^>\n]*>)\s+)*(?:"# + words + #")(?![ \t]+(?:func|var|let|subscript)\b)(?=[ \t]+[\w`"]|[ \t]*<|[ \t]*$)"#
+        guard let last = try? NSRegularExpression(pattern: expression, options: .anchorsMatchLines).matches(in: plain, range: NSRange(location: 0, length: (plain as NSString).length)).last else { return false }
+        let rest = (plain as NSString).substring(from: NSMaxRange(last.range))
+        // `struct point *make(int x) {`
+        if rest.contains(";") || (self == .c && (rest.contains("§") || rest.contains("="))) { return false }
+        // Another statement after it: that one's body.
+        var before = ""
+        for (index, line) in rest.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }).enumerated() where !line.isEmpty {
+            if index > 0, let end = before.last, !",:=|&<+".contains(end), line.range(of: #"^(?:extends|implements|where|with|on|permits|[:,=|&<>)])"#, options: .regularExpression) == nil { return false }
+            before = line
         }
-        return found
-    }
-    /// The name among a function's parameters: in the parentheses before its body (Go's
-    /// receiver has a pair of its own).
-    private func parameter(_ name: String, from: Int, before cursor: NSRange, _ patterns: SourcePatterns) -> NSRange? {
-        let to = min(length, from + 4_000, NSMaxRange(cursor))
-        var at = afterAttributes(from, to), depth = 0
-        let from = at
-        while at < to {
-            switch text.character(at: at) {
-            case 0x28: depth += 1
-            case 0x29: depth -= 1
-            // Its body: { or, in Python and Ruby, the next line.
-            case 0x7B, 0x0A: if depth <= 0, at > from { return nil }
-            default: break
-            }
-            at += 1
-            guard depth > 0 else { continue }
-            if let found = parameter(name, at: at, to, patterns) { return found }
-        }
-        return nil
-    }
-    private func parameter(_ name: String, at: Int, _ to: Int, _ patterns: SourcePatterns) -> NSRange? {
-        let found = NSRange(location: at, length: (name as NSString).length)
-        return NSMaxRange(found) <= to && text.compare(name, options: .literal, range: found) == .orderedSame && standsAlone(found) && isParameter(found, patterns) ? found : nil
-    }
-    /// Past the lines above a function that say something about it: `@MainActor`,
-    /// `@available(…)`, `#[inline]`, comments.
-    private func afterAttributes(_ from: Int, _ to: Int) -> Int {
-        var at = from
-        while at < to {
-            while at < to, [0x20, 0x09, 0x0A, 0x0D].contains(text.character(at: at)) { at += 1 }
-            guard at < to else { break }
-            let next = at + 1 < length ? text.character(at: at + 1) : 0
-            let isComment = text.character(at: at) == 0x2F && next == 0x2F
-            guard isComment || text.character(at: at) == 0x40 || (text.character(at: at) == 0x23 && next == 0x5B) else { return at }
-            // To the end of its line, or of the brackets it opens. A function on the same line?
-            let line = self.line(at: at), content = text.substring(with: NSRange(location: at, length: contentEnd(line) - at))
-            if !isComment, content.range(of: #"\b(?:func|init|subscript|fn|fun|def|function)\b"#, options: .regularExpression) != nil { return at }
-            var depth = 0
-            while at < to, depth > 0 || text.character(at: at) != 0x0A {
-                if !isComment {
-                    if [0x28, 0x5B].contains(text.character(at: at)) { depth += 1 }
-                    if [0x29, 0x5D].contains(text.character(at: at)) { depth -= 1 }
-                }
-                at += 1
-            }
-        }
-        return from
-    }
-    /// Without a grammar, and for a callback: the parentheses before each body around the
-    /// cursor; where bodies have no braces, those of the last function above it.
-    private func parameter(_ name: String, around cursor: NSRange, _ brackets: SourceBrackets, _ patterns: SourcePatterns) -> NSRange? {
-        switch patterns {
-        case .script, .c, .cSharp, .php, .dart:
-            for group in brackets.headers {
-                for at in group.lowerBound + 1..<max(group.lowerBound + 1, group.upperBound) {
-                    if let found = parameter(name, at: at, group.upperBound, patterns) { return found }
-                }
-            }
-        case .ruby, .lua:
-            let header = Self.expression([patterns == .ruby ? #"^[ \t]*def\b"# : #"\bfunction\b"#])
-            let above = header?.matches(in: text as String, options: .withoutAnchoringBounds, range: NSRange(location: 0, length: cursor.location)) ?? []
-            // Lua's are often one in another.
-            for function in above.suffix(patterns == .ruby ? 1 : 3).reversed() {
-                if let found = parameter(name, from: function.range.location, before: cursor, patterns) { return found }
-            }
-        default: break
-        }
-        return nil
-    }
-    /// A parameter's name, not its type or another's default.
-    private func isParameter(_ range: NSRange, _ patterns: SourcePatterns) -> Bool {
-        func blank(_ unit: unichar) -> Bool { [0x20, 0x09, 0x0A, 0x0D].contains(unit) }
-        var low = range.location - 1, high = NSMaxRange(range)
-        while low >= 0, blank(text.character(at: low)) { low -= 1 }
-        while high < length, blank(text.character(at: high)) { high += 1 }
-        let before = low >= 0 ? text.character(at: low) : 0, after = high < length ? text.character(at: high) : 0
-        let first = [0x28, 0x2C, 0x2A, 0x2E, 0x7B, 0x5B, 0x26].contains(before)  // ( , * ... { [ &
-        let last = [0x29, 0x2C, 0x3D, 0x7D, 0x5D].contains(after)  // ) , = } ]
-        switch patterns {
-        // name: Type (Swift's may have a label before it).
-        case .swift, .script, .python, .rust: return after == 0x3A || (first && last) || (after == 0x3F && first)
-        case .go: return first
-        // Type name.
-        case .jvm, .c, .cSharp, .dart:
-            let starts = before == 0x28 || before == 0x2C
-            return !starts && (last || after == 0x5B) || (patterns == .jvm && after == 0x3A)
-        default: return last
-        }
+        return true
     }
 }

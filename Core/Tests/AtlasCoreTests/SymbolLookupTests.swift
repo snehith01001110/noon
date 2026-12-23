@@ -44,6 +44,9 @@ private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: N
     #expect(text.occurrence(of: "none", near: 1) == nil && text.occurrence(of: "foo", near: 5, within: 0) == nil && text.occurrence(of: "", near: 1) == nil)
 }
 
+/// The languages whose definitions the runtime reads.
+private let outlined: Set<FileLanguage> = [.swift, .typeScript, .typeScriptReact, .javaScript, .javaScriptReact, .python, .go, .rust, .java, .kotlin]
+
 /// Each text is one function; the cursor's name is its own variable or parameter.
 @Test(arguments: [
     (FileLanguage.swift, "func go(from «start»: Int, to end: Int) {\n    print(sta¦rt)\n}"),
@@ -76,14 +79,14 @@ private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: N
 func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     let m = marked(text)
     let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
-    let found = m.text.localDefinition(of: name, language: language, scopes: [1...m.text.lineCount])
+    let found = m.text.localDefinition(of: name, language: language, functions: [1...m.text.lineCount], outlined: outlined.contains(language))
     #expect(found == m.wanted, "\(language): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
 
 @Test func whatIsNotAFunctionsOwn() {
     func found(_ language: FileLanguage, _ text: String) -> NSRange? {
         let m = marked(text)
-        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0))!, language: language, scopes: [1...m.text.lineCount])
+        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0))!, language: language, functions: [1...m.text.lineCount], outlined: outlined.contains(language))
     }
     // A parameter's type, another's member, a call, and what comes after the cursor.
     #expect(found(.swift, "func go(value: Value) { let x = Val¦ue() }") == nil)
@@ -95,11 +98,11 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     // The nearest function around the cursor comes first, then the one around it.
     let nested = marked("func outer(«a»: Int, b: Int) {\n    func inner(b: Int) {\n        use(¦a, b)\n    }\n}")
     let name = nested.text.name(at: NSRange(location: nested.cursor, length: 0))!
-    #expect(nested.text.localDefinition(of: name, language: .swift, scopes: [1...5, 2...4]) == nested.wanted)
+    #expect(nested.text.localDefinition(of: name, language: .swift, functions: [1...5, 2...4], outlined: true) == nested.wanted)
 }
 
-/// Whole files: the cursor's name is found by the functions around it, as the outline tells
-/// them (`scopes`), or without any.
+/// Whole files: the cursor's name is found in the bodies around it, with the functions the
+/// outline tells or without any.
 @Test(arguments: [
     // What only uses the name isn't a definition: the call's, not the one to be found.
     (FileLanguage.java, [[1, 3]], "int go(int total) {\n    return compu¦te(total);\n}\nint compute(int n) {}"),
@@ -112,7 +115,7 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     (.typeScript, [], "test('goes', () => {\n  const «result» = go()\n  expect(resul¦t)\n})"),
     (.typeScript, [], "app.get('/', (req, «res») => {\n  render(re¦s)\n})"),
     (.typeScript, [], "app.get('/', async (\n  req,\n  «res»: Response,\n) => {\n  render(re¦s)\n})"),
-    (.swift, [[1, 6]], "var body: some View {\n    if let «preview» = model.preview {\n        Row(previ¦ew)\n    }\n    Text(preview)\n}"),
+    (.swift, [], "var body: some View {\n    if let «preview» = model.preview {\n        Row(previ¦ew)\n    }\n    Text(preview)\n}"),
     // Not one in braces that are over: another callback's, another branch's.
     (.typeScript, [], "test('a', () => {\n  const result = 1\n})\ntest('b', () => {\n  use(resul¦t)\n})"),
     (.swift, [[1, 6]], "func go() {\n    if a {\n        let item = 1\n    }\n    use(ite¦m)\n}"),
@@ -136,23 +139,111 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     (.ruby, [], "def first(name)\nend\n\ndef second(«name»)\n  puts nam¦e\nend"),
     (.lua, [], "function a(name)\nend\nfunction b(«name»)\n  print(nam¦e)\nend"),
     (.go, [[1, 3]], "func (s *Server) Go(ctx context.Context, «id» string) (int, error) {\n\tuse(i¦d)\n}"),
+    // An argument in a constant's or property's value isn't a parameter: not found here.
+    (.typeScript, [], "import { routes } from './routes'\nexport const router = createRouter(rou¦tes)"),
+    (.typeScript, [], "export const store = configureStore({ redu¦cer, log })"),
+    (.typeScriptReact, [], "function Row() { return null }\nexport const Fast = memo(Ro¦w)"),
+    (.python, [], "from a import settings\napp = App(sett¦ings)"),
+    (.swift, [], "final class Model {\n    let queue = Queue(lim¦it)\n}"),
+    (.swift, [], "final class Model {\n    lazy var one = make(lim¦it, 2)\n}"),
+    (.go, [], "package a\nvar server = New(con¦fig)"),
+    (.rust, [], "static QUEUE: Queue = Queue::new(LIM¦IT);"),
+    // In a type's body, nothing from what is over above it.
+    (.typeScript, [], "interface Props {\n  onSelect: (item: Item) => void\n  items: It¦em[]\n}"),
+    (.typeScript, [], "type Props = {\n  onSelect: (item: It¦em) => void\n}"),
+    (.typeScript, [], "type Props = {\n  onSelect: (item: Item) => void\n  item: ite¦m\n}"),
+    (.python, [], "from config import settings\ndef load():\n    settings = read()\nclass Model:\n    title = Field(sett¦ings)"),
+    (.python, [[4, 5]], "class Model:\n    def size(self):\n        return 1\n    def go(self):\n        return si¦ze()"),
+    (.typeScript, [[3, 5]], "class A {\n  load() {\n  }\n  go() {\n    lo¦ad()\n  }\n}"),
+    (.typeScript, [], "const api = {\n  load() {\n  },\n  go() {\n    lo¦ad()\n  },\n}"),
+    // A parameter comes before a field or another function's variable of the same name.
+    (.cSharp, [], "class A {\n    private readonly string name;\n    public A(string «name») { this.name = na¦me; }\n}"),
+    (.cSharp, [], "class A {\n    private string «name» = \"\";\n    public void Go(string other) { Use(na¦me); }\n}"),
+    (.php, [], "<?php\nclass A {\n  private $items = [];\n  function set($«items») { $this->items = $it¦ems; }\n}"),
+    (.dart, [], "class A {\n  final String name = '';\n  void go(String «name») { print(na¦me); }\n}"),
+    (.c, [], "static int size = 3;\nint go(int «size»)\n{\n    return si¦ze;\n}"),
+    (.c, [], "static int «size» = 3;\nstruct point *make(int x) {\n    return si¦ze;\n}"),
+    (.cpp, [], "class A : public B {\n    int size = 3;\n    A(int «size», int x)\n        : B(x), size(size) {\n        use(si¦ze);\n    }\n};"),
+    (.ruby, [], "def first\n  user = find\n  user\nend\n\ndef second(«user»)\n  us¦er.name\nend"),
+    (.ruby, [], "def first\n  user = find\nend\ndef second\n  us¦er.name\nend"),
+    (.ruby, [], "def go(«user»)\n  if user\n    name = 1\n  else\n    us¦er.name\n  end\nrescue\n  nil\nend"),
+    (.ruby, [], "users.each do |«user»|\n  puts us¦er\nend"),
+    (.ruby, [], "users.each do |user|\n  puts user\nend\nputs us¦er"),
+    (.ruby, [], "users.map { |«user»| us¦er.name }"),
+    (.lua, [], "local function first()\n  local user = find()\nend\nlocal function second(«user»)\n  return us¦er.name\nend"),
+    (.lua, [], "on('x', function(«event»)\n  use(ev¦ent)\nend)"),
+    (.lua, [], "if a then\n  local size = 1\nend\nuse(si¦ze)"),
+    // Out of a function in a callback, to the callback; and a callback's parameters.
+    (.typeScript, [[3, 3]], "describe('x', () => {\n  let «db»\n  const load = () => { return d¦b.read() }\n})"),
+    (.typeScript, [[3, 5]], "describe('x', () => {\n  let «db»\n  function save() {\n    d¦b.write()\n  }\n})"),
+    (.javaScript, [], "const res = make()\napp.get('/', function (req, «res») { re¦s.send() })"),
+    (.javaScript, [], "const res = make()\napp.get('/', function (req, res) { res.send() })\nuse(re¦s)"),
+    (.typeScript, [], "describe('x', () => {\n  class Fake {\n    read() { return d¦b }\n  }\n  const other = 1\n})"),
+    // A function in place, as far as its expression goes.
+    (.typeScript, [], "class A {\n  handle = («event») => ev¦ent.id\n}"),
+    (.typeScript, [], "class A {\n  handle = (event) => event.id\n  other = ev¦ent\n}"),
+    (.typeScript, [], "export const names = items.map(«item» =>\n  item.a\n    + ite¦m.name)"),
+    (.typeScript, [], "export const names = items.map(item => item.name, ite¦m)"),
+    (.typeScript, [], "export const f = item => item.name\nuse(ite¦m)"),
+    (.typeScript, [], "export const f = async «item» => {\n  await 1\n  use(ite¦m)\n}"),
+    (.kotlin, [[1, 1]], "fun area(«w»: Int) = items.map { x -> x * ¦w }"),
+    (.kotlin, [], "class A(val size: Int) {\n    val twice = run {\n        val «half» = 1\n        hal¦f\n    }\n}"),
+    (.kotlin, [], "class A(val «size»: Int) {\n    val twice = si¦ze * 2\n}"),
+    (.kotlin, [[2, 4]], "data class A(val size: Int)\nfun go() {\n    val «half» = 1\n    use(hal¦f)\n}"),
+    (.java, [[2, 5]], "class A {\n    void go() {\n        items.forEach((a, «b») -> {\n            use(¦b);\n        });\n    }\n}"),
+    (.rust, [[1, 3]], "fn go(a: u8, name: u8) {\n    use_it(a | name | 3);\n    let x = |b| b + 1; use_it(¦b);\n}"),
+    (.php, [], "<?php\n$names = array_map(fn($«item») => $it¦em->name, $items);"),
+    (.python, [[1, 2]], "def go(items):\n    return sorted(items, key=lambda «item»: ite¦m.name)"),
+    (.python, [[1, 4]], "def go(items):\n    def one(item):\n        return item\n    return ite¦m"),
+    (.python, [[1, 5], [3, 5]], "def go(«items»):\n    first = 1\n    def one(item):\n        \"\"\"\nitems\n        \"\"\"\n        return ite¦ms"),
+    // A call before a body isn't its function.
+    (.rust, [[1, 5]], "fn go(«path»: &str) {\n    for row in query([path], 1) {\n        use_it(pat¦h);\n    }\n}"),
+    (.swift, [[1, 5]], "func go(«path»: String) {\n    if query(path: other) {\n        use(pat¦h)\n    }\n}"),
+    (.go, [[1, 5]], "func (s *Store) Go(ctx context.Context, «id» string) (int, error) {\n\tfor _, a := range read(id, ctx) {\n\t\tuse(i¦d)\n\t}\n}"),
+    (.go, [], "var handler = wrap(func(w http.ResponseWriter, «r» *http.Request) {\n\tuse(¦r)\n})"),
+    // What an object taken apart names, and what it doesn't.
+    (.typeScriptReact, [[1, 3]], "function Row({ data: «user», size }: Props) {\n  return use¦r\n}"),
+    (.typeScriptReact, [[1, 3]], "function Row({ data: user }: Props) {\n  return dat¦a\n}"),
+    (.typeScriptReact, [[1, 3]], "function Row({ «user» }: { user: User }) {\n  return use¦r\n}"),
+    (.typeScript, [], "items.map(({ data: «user» }) => use¦r.name)"),
+    // A quote in a regular expression isn't a string's.
+    (.typeScript, [[1, 7]], "function go(a) {\n  const «name» = a\n  if (/\"/.test(a)) {\n    b()\n  }\n  return na¦me\n}"),
+    (.typeScript, [[1, 7]], "function go(a) {\n  const «name» = a / 2\n  if (a.match(/[\"'/{]/)) {\n    b(a / 2)\n  }\n  return na¦me\n}"),
+    (.typeScriptReact, [[1, 5]], "function go(«a») {\n  return <p>\n    <A b={a} /> <br /> {¦a}\n  </p>\n}"),
 ] as [(FileLanguage, [[Int]], String)])
-func namesInAWholeFile(_ language: FileLanguage, _ scopes: [[Int]], _ text: String) {
+func namesInAWholeFile(_ language: FileLanguage, _ functions: [[Int]], _ text: String) {
     var m = marked(text)
     // PHP's names have their "$".
     if language == .php, let wanted = m.wanted { m.wanted = NSRange(location: wanted.location - 1, length: wanted.length + 1) }
     let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
-    let found = m.text.localDefinition(of: name, language: language, scopes: scopes.map { $0[0]...$0[1] })
+    let found = m.text.localDefinition(of: name, language: language, functions: functions.map { $0[0]...$0[1] }, outlined: outlined.contains(language))
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
 
-@Test(arguments: [FileLanguage.c, .php, .java, .typeScript, .python]) func aLongTextIsReadOnce(_ language: FileLanguage) {
+/// Which `{ … }` is a class's or the like, by the text before it.
+@Test func bodiesOfTypes() {
+    func isType(_ patterns: SourcePatterns, _ text: String) -> Bool { patterns.isType(text) }
+    for text in ["public final class A<T>: B, C ", "@MainActor\nstruct A: View ", "extension A where T == Int ", "struct A<T>: B\n    where T: C\n", "import Foundation\n\n@available(macOS 14, *) private enum A ", "actor A"] {
+        #expect(isType(.swift, text), "\(text)")
+    }
+    for text in ["class func make() ", "func go(type: Int) -> A ", "let type = 1\nif type == 2 ", "for actor in actors ", "init(class: Int) ", "switch type "] { #expect(!isType(.swift, text), "\(text)") }
+    for text in ["export default class extends A ", "export interface A<T> extends B ", "type A = B & ", "type A =\n  | ", "declare global ", "abstract class A\n  extends B\n  implements C\n"] { #expect(isType(.script, text), "\(text)") }
+    for text in ["type A = string\ndescribe('x', () => ", "type F = (e: Event) => void\n\nfunction go() ", "type = 3\nif (x) ", "module.exports = ", "const type = "] { #expect(!isType(.script, text), "\(text)") }
+    #expect(isType(.jvm, "@Entity(name = \"a\")\npublic class A\n    extends B<C>\n") && isType(.jvm, "class A(\n  val a: Int,\n) : B() ") && isType(.jvm, "companion object "))
+    #expect(!isType(.jvm, "data class A(val a: Int)\nfun go() ") && !isType(.jvm, "val a = object : B() ") && !isType(.jvm, "new Runnable() "))
+    #expect(isType(.rust, "#[derive(Debug)]\npub(crate) struct A ") && isType(.rust, "impl<T> A for B<T> ") && isType(.rust, "mod tests ") && !isType(.rust, "fn go() -> impl Fn() "))
+    #expect(isType(.go, "type A struct ") && !isType(.go, "type F func(a int)\nfunc go() "))
+    #expect(isType(.c, "typedef struct ") && isType(.c, "class A : public B ") && isType(.c, "template <typename T> class A ") && !isType(.c, "static struct point make(int x)\n") && !isType(.c, "struct point a = "))
+    #expect(isType(.cSharp, "[Serializable] public sealed record A(int B) : C ") && !isType(.cSharp, "public new void Go() "))
+}
+
+@Test(arguments: [FileLanguage.c, .php, .java, .typeScript, .python, .ruby]) func aLongTextIsReadOnce(_ language: FileLanguage) {
     // Words without a definition, which every line could begin.
     let text = String(repeating: "alpha beta gamma\n\n   \ndelta epsilon $zeta ", count: 20_000) + "\nthing"
     let editing = editor(text), clock = ContinuousClock()
     let name = editing.name(at: NSRange(location: editing.length, length: 0))!
     var found: NSRange? = nil
-    let took = clock.measure { found = editing.localDefinition(of: name, language: language, scopes: []) ?? editing.anyDefinition(of: name, language: language) }
+    let took = clock.measure { found = editing.localDefinition(of: name, language: language, outlined: false) ?? editing.anyDefinition(of: name, language: language) }
     #expect(found == nil && took < .seconds(4), "\(language): \(took)")
 }
 
@@ -225,5 +316,5 @@ func linesThatDefineAName(_ language: FileLanguage, _ defining: [String], _ usin
     #expect(DefinitionChoice.lines(of: place("a", 1), at: 1, count: 3) == 1...3 && DefinitionChoice.lines(of: place("a", 8), at: 8, count: 99) == 6...12)
     #expect(DefinitionChoice.lines(of: long, at: 12, count: 99) == 10...29)
     #expect(FileSymbols(symbols: [SourceSymbol(name: "f", kind: "function", line: 2, endLine: 9), SourceSymbol(name: "T", kind: "class", line: 1, endLine: 20),
-                                  SourceSymbol(name: "g", kind: "method", line: 4, endLine: 6)]).scopes(holding: 5) == [2...9, 4...6])
+                                  SourceSymbol(name: "g", kind: "method", line: 4, endLine: 6)]).functions(holding: 5) == [2...9, 4...6])
 }

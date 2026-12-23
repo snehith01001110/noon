@@ -81,9 +81,8 @@ final class SymbolLookupModel {
             catch { problem = Self.failure(error) }
         }
         let name = question.name, language = question.language
-        // None without a grammar, or in a callback at the top of the file.
-        let scopes = outline.scopes(holding: question.line)
-        if let own = await Self.read(question, { $0.localDefinition(of: name, language: language, scopes: scopes) }) { return .places([question.place(own)]) }
+        let functions = outline.functions(holding: question.line), outlined = outline.isSupported
+        if let own = await Self.read(question, { $0.localDefinition(of: name, language: language, functions: functions, outlined: outlined) }) { return .places([question.place(own)]) }
 
         let own = outline.symbols.filter { $0.name == name.name }.map { SymbolPlace($0, fileID: question.key.id, path: question.path) }
         var project: [SymbolPlace] = []

@@ -1,7 +1,7 @@
 import Foundation
 
 // KB4: definitions by name. What `files.symbols` and `project.symbols.find` answer, the
-// name the cursor is on, and where the file itself says what it means (SourcePatterns.swift).
+// name the cursor is on, and where the file itself says what it means (LocalDefinitions.swift).
 
 /// A definition in a file's text, as the runtime's grammars find it.
 public struct SourceSymbol: Decodable, Equatable, Sendable {
@@ -23,7 +23,6 @@ public struct SourceSymbol: Decodable, Equatable, Sendable {
         line = try values.decode(Int.self); endLine = try values.decode(Int.self)
         container = try values.decodeIfPresent(String.self)
     }
-    var isType: Bool { ["class", "struct", "enum", "interface", "protocol", "trait", "type", "module", "namespace", "object", "record"].contains(kind) }
 }
 
 /// A `files.symbols` reply.
@@ -44,10 +43,9 @@ public struct FileSymbols: Decodable, Equatable, Sendable {
         symbols = try c.decodeIfPresent([SourceSymbol].self, forKey: .symbols) ?? []
         isLimited = try c.decodeIfPresent(String.self, forKey: .limited) != nil
     }
-    /// The lines of the functions holding a line, and of what else has a body of its own (a
-    /// computed property); a type's names are no one line's own.
-    public func scopes(holding line: Int) -> [ClosedRange<Int>] {
-        symbols.filter { !$0.isType && $0.line <= line && line <= $0.endLine }.map { $0.line...$0.endLine }
+    /// The lines of the functions holding a line.
+    public func functions(holding line: Int) -> [ClosedRange<Int>] {
+        symbols.filter { ["function", "method"].contains($0.kind) && $0.line <= line && line <= $0.endLine }.map { $0.line...$0.endLine }
     }
     /// The definition holding a line, the innermost one.
     public func holding(line: Int) -> SourceSymbol? {

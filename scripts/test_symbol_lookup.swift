@@ -57,6 +57,23 @@ private let files: [String: String] = [
     "ts/state.ts": "export const result = 5\n",
     "ts/retry.ts": "export function withRetry(f: () => void) {\n  f()\n}\n",
     "ts/App.tsx": "export function App() {\n  useEffect(() => {\n    withRetry(() => {\n      one()\n    })\n    withRetry(two)\n  }, [])\n  return null\n}\n",
+    // From the review of its repairs: an argument in a constant's value, a type's body, a
+    // field and a parameter alike, a function in a callback.
+    "ts/routes.ts": "export const routes = [1]\nexport function reducer() {}\nexport class Api {}\n",
+    "ts/router.ts": "import { routes, reducer, Api } from './routes'\n\nfunction log() {}\n\nexport const router = createRouter(routes)\nexport const store = configureStore({ reducer, log })\nexport const logged = wrap(log)\nexport default connect(reducer)\nexport class Page {\n  private api = inject(Api)\n  constructor(private log: Log) {}\n}\n",
+    "ts/Fast.tsx": "import { Panel } from './Panel'\n\nfunction Row() { return null }\n\nexport const Fast = memo(Row)\nexport const Other = React.memo(Panel)\n",
+    "ts/Panel.tsx": "export function Panel() { return null }\n",
+    "py/config.py": "settings = {}\n",
+    "py/app.py": "from config import settings\n\ndef handler():\n    pass\n\napp = App(settings)\nrun = wrap(handler)\n",
+    "swift/A.swift": "let limit = 3\nfinal class Model {\n    let queue = Queue(limit)\n    static let shared = Model(limit)\n    lazy var one = make(limit, 2)\n    let queued = Queue(size: limit)\n}\n",
+    "go/a.go": "package a\n\nvar config = 1\n\nvar server = New(config)\n",
+    "rs/a.rs": "const LIMIT: usize = 3;\nstatic QUEUE: Queue = Queue::new(LIMIT);\n",
+    "rb/a.rb": "def first\n  user = find\n  user\nend\n\ndef second(user)\n  user.name\nend\n",
+    "ts/types.ts": "export interface Item { id: number }\nexport const db = 1\n",
+    "ts/props.ts": "import { Item } from './types'\n\ninterface Props {\n  onSelect: (item: Item) => void\n  items: Item[]\n}\n",
+    "ts/db.test.ts": "describe('x', () => {\n  let db\n  const load = () => { return db.read() }\n})\n",
+    "py/model.py": "from config import settings\n\ndef load():\n    settings = read()\n\nclass Model:\n    title = Field(settings)\n",
+    "cs/A.cs": "class A {\n    private readonly string name;\n    public A(string name) { this.name = name; }\n}\n",
     "many.ts": (0..<220).map { "export class C\($0) { many() {} }\n" }.joined(), "asks.ts": "a.many()\n",
 ]
 
@@ -122,6 +139,24 @@ private let files: [String: String] = [
         if workbench.state.active != place.0 || workbench.activeDocumentModel?.pendingReveal != nil { try await show() }
     }
     func rows(_ query: String = "") -> [String] { store.symbols.list.rows(for: query).map { "\($0.path):\($0.line) \($0.name)" } }
+}
+
+/// Where F12 goes from a name in the value of a constant, in a type's body and the like.
+@MainActor private func outwards(_ bench: Bench) async throws {
+    for (path, piece, there, line) in [
+        ("ts/router.ts", "createRouter(rou¦tes)", "ts/routes.ts", 1), ("ts/router.ts", "{ redu¦cer, log }", "ts/routes.ts", 2), ("ts/router.ts", "reducer, lo¦g }", "ts/router.ts", 3),
+        ("ts/router.ts", "wrap(lo¦g)", "ts/router.ts", 3), ("ts/router.ts", "connect(redu¦cer)", "ts/routes.ts", 2), ("ts/router.ts", "inject(Ap¦i)", "ts/routes.ts", 3),
+        ("ts/Fast.tsx", "memo(Ro¦w)", "ts/Fast.tsx", 3), ("ts/Fast.tsx", "memo(Pan¦el)", "ts/Panel.tsx", 1), ("py/app.py", "App(sett¦ings)", "py/config.py", 1),
+        ("py/app.py", "wrap(hand¦ler)", "py/app.py", 3), ("swift/A.swift", "queue = Queue(lim¦it)", "swift/A.swift", 1), ("swift/A.swift", "Model(lim¦it)", "swift/A.swift", 1),
+        ("swift/A.swift", "size: lim¦it", "swift/A.swift", 1), ("go/a.go", "New(con¦fig)", "go/a.go", 3), ("rs/a.rs", "new(LIM¦IT)", "rs/a.rs", 1), ("rb/a.rb", "us¦er.name", "rb/a.rb", 6),
+        ("ts/props.ts", "items: It¦em[]", "ts/types.ts", 1), ("ts/props.ts", "(item: It¦em)", "ts/types.ts", 1), ("ts/db.test.ts", "return d¦b.read", "ts/db.test.ts", 2),
+        ("py/model.py", "Field(sett¦ings)", "py/config.py", 1), ("cs/A.cs", "= na¦me;", "cs/A.cs", 3),
+    ] {
+        try await bench.open(path)
+        try await bench.ask(piece)
+        try check(bench.active == there && bench.line == line, "\(piece) in \(path) went to \(bench.active ?? "?"):\(bench.line ?? 0), not \(there):\(line) \(bench.note ?? "")")
+    }
+    print("PASS Go to Definition from a constant’s value, a type’s body, a constructor and a callback")
 }
 
 @MainActor private func definitions(_ bench: Bench) async throws {
@@ -338,6 +373,7 @@ private let files: [String: String] = [
             }
             let bench = Bench(store, client, project: project, repo: repo)
             try await definitions(bench)
+            try await outwards(bench)
             try await lookalikes(bench)
             try await previews(bench)
             try await lists(bench)
