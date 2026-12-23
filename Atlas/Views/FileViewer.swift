@@ -149,11 +149,11 @@ final class LineNumberRuler: NSRulerView {
             let local = self.convert(inText, from: textView)
             labels.append(Label(number: lineIndex + 1, rect: NSRect(x: 0, y: local.minY, width: self.ruleThickness, height: local.height)))
         }
-        // An empty file is one empty line.
-        if textView.string.isEmpty, !manager.extraLineFragmentRect.isEmpty {
-            let fragment = manager.extraLineFragmentRect
+        // An empty file is one empty line; one follows a last line break (ED3).
+        let empty = textView.string.isEmpty, fragment = manager.extraLineFragmentRect
+        if empty || EditorStructure.endsWithEmptyLine(textView.string as NSString), !fragment.isEmpty, empty || fragment.intersects(visible) {
             let local = convert(NSRect(x: 0, y: fragment.minY + origin.y, width: 1, height: fragment.height), from: textView)
-            labels.append(Label(number: 1, rect: NSRect(x: 0, y: local.minY, width: ruleThickness, height: local.height)))
+            labels.append(Label(number: empty ? 1 : starts.count + 1, rect: NSRect(x: 0, y: local.minY, width: ruleThickness, height: local.height)))
         }
         return labels
     }
@@ -398,7 +398,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     func bufferEdited(_ editedRange: NSRange, changeInLength delta: Int) {
         textView.coloursEdited(editedRange, changeInLength: delta)
     }
-    func bufferSpansReplaced() { textView.resetColours() }
+    func bufferSpansReplaced() {
+        textView.resetColours()
+        if !restoring { textView.decorations.caretMoved() } // strings and comments are known now: other brackets match
+    }
     /// The model is about to replace the text: keep where the user was.
     func bufferWillReload() {
         guard buffer !== ownBuffer else { return }
@@ -412,10 +415,14 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer === ownBuffer ? nil : buffer.undoManager
     }
     func textViewDidChangeSelection(_ notification: Notification) {
-        // Mid-edit too: the storage and its line index are up to date by now (ED3).
         if !restoring { textView.decorations.caretMoved() }
         guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
         onSelection?(textView.selectedRange())
+    }
+
+    func textDidChange(_ notification: Notification) {
+        // The selection's notice comes while the edit is being processed: this one after it.
+        textView.decorations.caretMoved()
     }
 
     /// The width the text gets: the clip view less the gutter and scroller insets.

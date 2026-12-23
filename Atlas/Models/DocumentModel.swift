@@ -216,8 +216,8 @@ final class DocumentModel: ObservableObject {
     private func statusInfo() -> EditorStatus.Info? {
         guard content?.kind == .text, let buffer else { return nil }
         let text = buffer.storage.string as NSString
-        let caret = min(NSMaxRange(selection), text.length), line = buffer.lines.lineNumber(atCharacter: caret)
-        return EditorStatus.Info(line: line, column: EditorStructure.column(of: caret, lineStart: buffer.lines.starts[line - 1], in: text),
+        let caret = min(NSMaxRange(selection), text.length), (line, start) = EditorStructure.caretLine(at: caret, in: text, lines: buffer.lines)
+        return EditorStatus.Info(line: line, column: EditorStructure.column(of: caret, lineStart: start, in: text),
                                  selected: selection.length, indentation: indentation, encoding: format.hasBOM ? "UTF-8 with BOM" : "UTF-8",
                                  lineEnding: [.lf: "LF", .crlf: "CRLF", .cr: "CR"][format.lineEnding] ?? "LF",
                                  language: FileLanguage(fileName: key.id.isEmpty ? "" : (content?.path as NSString?)?.lastPathComponent ?? ""))

@@ -251,6 +251,21 @@ public enum EditorStructure {
 
     // MARK: Line and column
 
+    /// Whether the text ends in a line break, so that an empty line follows its last one:
+    /// a place for the caret, numbered as editors do, though no line of the file.
+    public static func endsWithEmptyLine(_ text: NSString) -> Bool {
+        guard text.length > 0 else { return false }
+        return [10, 13, 0x2028, 0x2029].contains(text.character(at: text.length - 1))
+    }
+
+    /// The 1-based line a caret is on and where that line starts, the empty one after a
+    /// last line break included.
+    public static func caretLine(at offset: Int, in text: NSString, lines: LineStartIndex) -> (line: Int, start: Int) {
+        if offset >= text.length, endsWithEmptyLine(text) { return (lines.lineCount + 1, text.length) }
+        let line = lines.lineNumber(atCharacter: max(0, offset))
+        return (line, lines.starts[line - 1])
+    }
+
     /// The 1-based column of an offset, as an editor's status bar counts it: a character
     /// each (an emoji's code point is one), a tab to its next stop. Past `limit` units into
     /// the line the units themselves are counted.

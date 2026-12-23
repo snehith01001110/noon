@@ -100,6 +100,15 @@ private func levels(_ text: String, unit: Int = 2) -> [Int] {
     #expect(sticky(6, limit: 1) == [1])
 }
 
+@Test func theCaretCanBeOnTheEmptyLastLine() {
+    func caret(_ offset: Int, _ text: String) -> [Int] {
+        let found = EditorStructure.caretLine(at: offset, in: text as NSString, lines: LineStartIndex(text))
+        return [found.line, found.start]
+    }
+    #expect(caret(4, "ab\nc\n") == [2, 3] && caret(5, "ab\nc\n") == [3, 5])
+    #expect(caret(4, "ab\nc") == [2, 3] && caret(0, "") == [1, 0] && caret(4, "ab\r\n") == [2, 4])
+}
+
 @Test func columnsCountCharactersAndTabStops() {
     let text = "ab\t😀x\n\ty" as NSString
     #expect(EditorStructure.column(of: 0, lineStart: 0, in: text) == 1)

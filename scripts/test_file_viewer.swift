@@ -6,16 +6,16 @@ import SwiftUI
 // FV2: the Files tab's viewer and data, off screen (no window is shown). The gutter's
 // numbers, wrapping, line tints, images, ⌘F, late replies and when Files reads run.
 
-private struct FixtureFailure: Error, CustomStringConvertible {
+struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
 }
-private func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
+func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
     if try !value() { throw FixtureFailure(message: message) }
 }
-private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
+func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
 
-private func window(_ view: NSView, width: CGFloat = 600, height: CGFloat = 900) -> NSWindow {
+func window(_ view: NSView, width: CGFloat = 600, height: CGFloat = 900) -> NSWindow {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .resizable],
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -24,17 +24,17 @@ private func window(_ view: NSView, width: CGFloat = 600, height: CGFloat = 900)
     window.contentView!.layoutSubtreeIfNeeded()
     return window
 }
-@MainActor private func settle(_ view: NSView) {
+@MainActor func settle(_ view: NSView) {
     view.layoutSubtreeIfNeeded()
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     view.layoutSubtreeIfNeeded()
 }
-private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     if let match = view as? T { return match }
     return view.subviews.lazy.compactMap { find(type, in: $0) }.first
 }
 
-@MainActor private func layOut(_ scroll: FileTextScrollView) {
+@MainActor func layOut(_ scroll: FileTextScrollView) {
     if let manager = scroll.textView.layoutManager, let container = scroll.textView.textContainer {
         manager.ensureLayout(for: container)
     }
@@ -59,7 +59,7 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     scroll.configure(text: ten, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
     layOut(scroll)
     var labels = scroll.ruler.labels(in: scroll.ruler.bounds)
-    try check(labels.map(\.number) == Array(1...10), "gutter drew \(labels.map(\.number)) for 10 lines")
+    try check(labels.map(\.number) == Array(1...11), "gutter drew \(labels.map(\.number)) for 10 lines and the empty one after them (ED3)")
     try check(scroll.textView.lineStarts.count == 10, "a trailing newline made an extra line")
     // Numbers sit at their lines, in order down the gutter.
     let ys = labels.map(\.rect.midY)
@@ -213,7 +213,7 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     settle(textHost)
     let textView = try find(FileTextView.self, in: textHost).unwrap("no text view for a text file")
     let scroll = try (textView.enclosingScrollView as? FileTextScrollView).unwrap("text view outside its scroll view")
-    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1, 2, 3], "hosted gutter")
+    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1, 2, 3, 4], "hosted gutter")
     let commandF = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: textWindow.windowNumber,
                                     context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)!
     textWindow.makeFirstResponder(nil)
@@ -224,70 +224,6 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     try check(scroll.isFindBarVisible && textView.usesFindBar && textView.isIncrementalSearchingEnabled, "⌘F didn't show the find bar")
     try check(!textView.isEditable && textView.isSelectable, "the viewer is editable")
     print("PASS an image builds an NSImageView, a binary file no viewer, and ⌘F opens the find bar only while the text has focus")
-}
-
-/// ED2: a binary file (or an oversized picture) on this Mac is previewed by Quick Look
-/// in its tab; a host's, a missing one or a link says what it is. A file that changed is
-/// shown again, and closing the tab closes the preview.
-@MainActor private func previews() throws {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-preview-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let pdf = folder.appendingPathComponent("a.pdf"), link = folder.appendingPathComponent("link.pdf")
-    let page = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 60))
-    try page.dataWithPDF(inside: page.bounds).write(to: pdf)
-    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: pdf)
-    try check(FilePreview.isRegularFile(pdf) && !FilePreview.isRegularFile(link) && !FilePreview.isRegularFile(folder)
-              && !FilePreview.isRegularFile(folder.appendingPathComponent("gone.pdf")), "only a regular file is previewed")
-
-    func stamp(_ second: Int64) -> FileStamp { FileStamp(dev: 1, ino: 2, size: 900, mtime: [second, 0], ctime: [second, 0], mode: 0o644) }
-    func read(_ second: Int64, kind: FileContent.Kind = .binary) -> FileContent {
-        FileContent(id: id("a.pdf"), path: "a.pdf", size: 900, kind: kind, observedAt: second, stamp: stamp(second))
-    }
-    func view(_ content: FileContent, _ url: URL?) -> AnyView {
-        AnyView(FileContentView(content: content, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in },
-                                place: FilePlace(url: url)).frame(width: 400, height: 300))
-    }
-    let host = NSHostingView(rootView: view(read(1), pdf))
-    let shown = window(host, width: 400, height: 300)
-    defer { shown.close() }
-    func wait(_ message: String, _ condition: () -> Bool) throws {
-        let end = Date().addingTimeInterval(5)
-        while !condition() { try check(Date() < end, message); settle(host) }
-    }
-    try wait("a PDF built no preview") { find(QuickLookContainer.self, in: host)?.preview != nil }
-    let container = try find(QuickLookContainer.self, in: host).unwrap("no preview")
-    try check((container.preview?.previewItem as? NSURL) as URL? == pdf, "the preview shows another file")
-    // Written again at the same size: only the stamp differs.
-    host.rootView = view(read(2), pdf)
-    try wait("a changed file wasn't shown again") { container.shown?.stamp == stamp(2) }
-    try check(find(QuickLookContainer.self, in: host) === container && container.refreshes == 1 && container.preview != nil,
-              "a changed file rebuilt its preview: a PDF would lose its page, a video stop")
-    // An oversized picture is previewed too; without a place on this Mac nothing is.
-    host.rootView = view(read(2, kind: .tooLarge), pdf)
-    try wait("an oversized picture built no preview") { find(QuickLookContainer.self, in: host)?.preview != nil }
-    let last = try find(QuickLookContainer.self, in: host).unwrap("no preview")
-    host.rootView = view(read(3), nil)
-    try wait("a host's file was previewed") { find(QuickLookContainer.self, in: host) == nil }
-    try check(last.preview == nil && last.shown == nil, "leaving the file didn't close its preview")
-    host.rootView = view(read(4), link)
-    settle(host); settle(host)
-    try check(find(QuickLookContainer.self, in: host) == nil, "a link was followed into a preview")
-    // A shown file that is replaced by a link closes.
-    let swapped = folder.appendingPathComponent("swapped.pdf")
-    try FileManager.default.copyItem(at: pdf, to: swapped)
-    host.rootView = view(read(5), swapped)
-    try wait("a second PDF built no preview") { find(QuickLookContainer.self, in: host)?.preview != nil }
-    try FileManager.default.removeItem(at: swapped)
-    try FileManager.default.createSymbolicLink(at: swapped, withDestinationURL: pdf)
-    host.rootView = view(read(6), swapped)
-    try wait("a file replaced by a link stayed in its preview") { find(QuickLookContainer.self, in: host) == nil }
-
-    // The document takes a previewed file's new stamp, though it has no digest.
-    let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("a.pdf")))
-    model.receive(read(1)); model.receive(read(2))
-    try check(model.content?.stamp == stamp(2) && !model.isDirty, "a changed binary file kept its old stamp")
-    print("PASS a PDF and an oversized picture on this Mac are previewed by Quick Look and shown again once changed; a host's file, a link and a missing file aren't; leaving closes the preview")
 }
 
 /// Late and stale replies never replace what is shown; unchanged ones publish nothing.
@@ -659,7 +595,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     print("PASS 30,000-line diff: tints parsed off the main actor in \(elapsed) (with decoding), kept in \(publishTime), not again for an unchanged diff")
 }
 
-private extension Optional {
+extension Optional {
     func unwrap(_ message: String) throws -> Wrapped {
         guard let self else { throw FixtureFailure(message: message) }
         return self
@@ -818,13 +754,13 @@ private actor FakeFileIO: DocumentFileIO {
 }
 
 /// A `files.read` reply for these bytes (whole, so with a digest).
-private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileContent {
+func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileContent {
     FileContent(id: id(path), path: path, size: Int64(data.count), kind: .text, observedAt: observedAt,
                 content: String(decoding: data, as: UTF8.self), digest: TextFileFormat.digest(data))
 }
 
 /// A document shown in an editor view as the app shows it.
-@MainActor private final class EditorHarness {
+@MainActor final class EditorHarness {
     let model: DocumentModel
     let scroll = FileTextScrollView()
     let host: NSWindow
@@ -1179,7 +1115,7 @@ private func packed(_ spans: [HighlightSpan]) -> String {
 
 /// A toy highlighter over UTF-8 bytes standing in for the runtime: `let`/`func`
 /// keywords, "strings", // comments, numbers and calls (`name(`), at byte offsets.
-private func toySpans(_ text: String, limit: Int = .max) -> [HighlightSpan] {
+func toySpans(_ text: String, limit: Int = .max) -> [HighlightSpan] {
     let bytes = Array(text.utf8)
     var spans: [HighlightSpan] = []
     var index = 0
@@ -1212,14 +1148,14 @@ private func toySpans(_ text: String, limit: Int = .max) -> [HighlightSpan] {
 }
 
 /// A whole-file read with HL0's spans (asked with `highlight`).
-private func highlightedRead(_ text: String, path: String = "a.swift", observedAt: Int64 = 2, spans: [HighlightSpan]? = nil) -> FileContent {
+func highlightedRead(_ text: String, path: String = "a.swift", observedAt: Int64 = 2, spans: [HighlightSpan]? = nil) -> FileContent {
     let data = Data(text.utf8)
     return FileContent(id: id(path), path: path, size: Int64(data.count), kind: .text, observedAt: observedAt, content: text,
                        digest: TextFileFormat.digest(data), language: "swift", highlights: spans ?? toySpans(text))
 }
 
 /// Draws what the editor shows (an off-screen window's `display()` draws nothing).
-@MainActor private func render(_ editor: EditorHarness) {
+@MainActor func render(_ editor: EditorHarness) {
     let view = editor.scroll.textView
     let rect = view.visibleRect
     guard !rect.isEmpty, let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return }
@@ -1935,6 +1871,7 @@ private struct LineCosts {
             try statusFromChanges()
             try hostedViewer()
             try previews()
+            try editorLook()
             try drawsInsideItself()
             try displaysAndShowsColumnOne()
             try filesModel()

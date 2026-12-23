@@ -486,6 +486,22 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
             store.workspace.select(.none)
             store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("src/webhooks/retry.ts".utf8).base64EncodedString()))
         }, view: window),
+        // ED3: a longer file, scrolled, with the caret in a block.
+        Screen(name: "document-long", summary: "A longer file scrolled into a method, the caret in a block", prepare: { store in
+            store.workspace.select(.none)
+            let key = FilesKey(root: .session(taskFinished), id: Data("src/webhooks/worker.ts".utf8).base64EncodedString())
+            store.workspace.workbench.open(.file(key.root, fileID: key.id))
+            let document = store.workspace.workbench.document(key)
+            try await wait("the long file's text") { document.buffer.map { $0.length > 0 } ?? false }
+            let caret = (document.buffer!.storage.string as NSString).range(of: "(outcome.ok) {").location
+            document.selection = NSRange(location: caret + 14, length: 0)
+            store.files(for: key.root).setScrollPosition(CGPoint(x: 0, y: 620), for: key)
+        }, view: window),
+        // ED2: a file Noon can't show (made up, so Quick Look has nothing to show either).
+        Screen(name: "document-preview", summary: "A PDF with no preview: what it is and Copy Path", prepare: { store in
+            store.workspace.select(.none)
+            store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("docs/webhooks/spec.pdf".utf8).base64EncodedString()))
+        }, view: window),
         // TL2: a file outside every project, named in a terminal: read-only, its whole path.
         Screen(name: "document-outside", summary: "A file outside every project, read-only", prepare: { store in
             store.workspace.select(.none)

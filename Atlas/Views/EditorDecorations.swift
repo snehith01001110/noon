@@ -46,7 +46,7 @@ final class EditorDecorations {
         guard view.buffer.storage.editedMask.isEmpty else { return }
         let selection = view.selectedRange(), length = view.buffer.length
         let caret = min(selection.location, length)
-        let line = view.lineNumber(atCharacter: caret)
+        let line = EditorStructure.caretLine(at: caret, in: text, lines: view.buffer.lines).line
         let next = selection.length == 0 ? line : nil
         if next != caretLine {
             for changed in [caretLine, next] { if let changed { invalidate(line: changed) } }
@@ -75,8 +75,14 @@ final class EditorDecorations {
 
     private func invalidate(line: Int) {
         // A line off screen needs no layout: it is drawn when it comes into view.
-        guard let visible = view.lines(in: view.visibleRect), visible.contains(line), let band = view.highlightRect(line: line) else { return }
+        guard let visible = view.lines(in: view.visibleRect), (visible.lowerBound...visible.upperBound + 1).contains(line), let band = band(line) else { return }
         view.setNeedsDisplay(band)
+    }
+
+    /// A line's band, the empty line after a last line break included.
+    private func band(_ line: Int) -> NSRect? {
+        guard line > view.lineStarts.count, let fragment = view.layoutManager?.extraLineFragmentRect, !fragment.isEmpty else { return view.highlightRect(line: line) }
+        return NSRect(x: 0, y: fragment.minY + view.textContainerOrigin.y, width: view.bounds.width, height: fragment.height)
     }
 
     // MARK: Drawing
@@ -85,7 +91,7 @@ final class EditorDecorations {
         guidesDrawn = 0
         guard let manager = view.layoutManager, let container = view.textContainer else { return }
         let origin = view.textContainerOrigin
-        if let caretLine, let band = view.highlightRect(line: caretLine), band.intersects(rect) {
+        if let caretLine, let band = band(caretLine), band.intersects(rect) {
             NSColor(AtlasTheme.text).withAlphaComponent(0.055).setFill()
             band.fill()
         }
