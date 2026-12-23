@@ -86,7 +86,7 @@ final class PreviewModel: ObservableObject {
             if page != next { page = next }
             fetchPictures(next.images)
         case .svg:
-            let next = await DecodedPicture.drawn(svg: text)?.image
+            let next = await SVGDrawing.picture(text)?.image
             guard !Task.isCancelled else { return }
             if unavailable != nil { unavailable = nil }
             if let next { drawing = next }
@@ -138,7 +138,7 @@ final class PreviewModel: ObservableObject {
                         Data(base64Encoded: base64).flatMap { DecodedPicture.decode($0, mostSide: 2048) }
                     }.value?.image
                 case .text where PreviewedText(path: file.path) == .svg && !file.truncated:
-                    image = if let text = file.content { await DecodedPicture.drawn(svg: text, mostSide: 2048)?.image } else { nil }
+                    image = if let text = file.content { await SVGDrawing.picture(text, mostSide: 2048)?.image } else { nil }
                 default: image = nil
                 }
                 guard let image, image.size.width > 0, image.size.height > 0 else { return .missing }

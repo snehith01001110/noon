@@ -94,43 +94,4 @@ struct DecodedPicture: @unchecked Sendable {
         guard let drawn = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return DecodedPicture(image: NSImage(cgImage: drawn, size: pixels), pixels: pixels, animated: false)
     }
-
-    // MARK: SVG
-
-    /// SVGs are drawn one at a time on a thread of their own: one that takes the system's
-    /// code for ever keeps later ones from being drawn, and nothing else waiting.
-    private static let drawing = DispatchQueue(label: "dev.thenoonlight.atlas.svg", qos: .userInitiated)
-    /// Pixels of the pictures one SVG holds.
-    static let mostEmbedded = 50_000_000.0
-
-    /// An SVG drawn as a picture `mostSide` pixels at most, twice its own size when that is
-    /// smaller. Nil for one that can't be read, or that `SVGCheck` refuses.
-    static func drawn(svg text: String, mostSide: Int = 4096) async -> DecodedPicture? {
-        await withCheckedContinuation { done in drawing.async { done.resume(returning: draw(svg: text, mostSide: mostSide)) } }
-    }
-    private static func draw(svg text: String, mostSide: Int) -> DecodedPicture? {
-        guard let check = SVGCheck(text) else { return nil }
-        var held = 0.0
-        for data in check.embedded {
-            guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
-                  let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue else { return nil }
-            held += width * height
-        }
-        guard held <= mostEmbedded, let image = NSImage(data: Data(text.utf8)) else { return nil }
-        let size = image.size
-        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return nil }
-        // A small icon is shown larger than it is.
-        let scale = min(max(2, 512 / max(size.width, size.height)), CGFloat(mostSide) / max(size.width, size.height))
-        let pixels = CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
-        guard let context = CGContext(data: nil, width: Int(pixels.width), height: Int(pixels.height), bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        image.draw(in: CGRect(origin: .zero, size: pixels))
-        NSGraphicsContext.restoreGraphicsState()
-        guard let picture = context.makeImage() else { return nil }
-        return DecodedPicture(image: NSImage(cgImage: picture, size: size), pixels: size, animated: false)
-    }
 }

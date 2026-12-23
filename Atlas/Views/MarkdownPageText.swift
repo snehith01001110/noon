@@ -181,7 +181,8 @@ struct MarkdownPageWriter {
         let grid = NSTextTable()
         grid.numberOfColumns = max(1, table.alignments.count)
         grid.layoutAlgorithm = .automaticLayoutAlgorithm
-        grid.collapsesBorders = true
+        // AppKit raises, and the app ends, drawing one that does inside another text block.
+        grid.collapsesBorders = enclosing.isEmpty
         grid.setWidth(indent, type: .absoluteValueType, for: .margin, edge: .minX)
         let shares = Self.shares(table, columns: grid.numberOfColumns)
         for (row, cells) in ([table.header] + table.rows).enumerated() {

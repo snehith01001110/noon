@@ -143,6 +143,7 @@ struct MarkdownPageTests {
         #expect(MarkdownPage(markdown: "---\nname: x\n---\n" + table).blocks[1].plainText.hasPrefix("| a | b |"))
         #expect(MarkdownPage(markdown: String(repeating: "a\n\n", count: MarkdownPage.mostBlocks + 1)).isTooMuch)
         #expect(!page.isTooMuch)
+        #expect(MarkdownPage(markdown: "|" + String(repeating: "a|", count: 60_000) + "\n|" + String(repeating: "-|", count: 60_000)).isTooMuch)
     }
 
     @Test func cancellingStopsTheReader() async {

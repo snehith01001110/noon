@@ -143,6 +143,13 @@ private func long(_ sections: Int) -> String {
         let line = manager.lineFragmentRect(forGlyphAt: at, effectiveRange: nil)
         try check(line.width > view.contentSize.width / 2 && line.maxX <= view.contentSize.width, "“\(wanted)” is \(line) in a page \(view.contentSize.width) wide")
     }
+    // A table in a quote, and in a quote in a list (AppKit raised, drawing one).
+    let quoted = Stage("B.md", "Intro\n\n> Note:\n>\n> |a|b|\n> |-|-|\n> |1|2|\n\n- item\n\n  > |c|d|\n  > |-|-|\n  > |3|4|\n")
+    defer { quoted.close() }
+    try await quoted.ready()
+    let inner = try quoted.markdown, picture = inner.bitmapImageRepForCachingDisplay(in: inner.bounds)!
+    inner.cacheDisplay(in: inner.bounds, to: picture)
+    try check(inner.textView.string.contains("4"), "the quoted table: \(inner.textView.string)")
     // Links: a file, the web, and a refusal; the view opens nothing itself.
     func click(_ name: String) throws {
         let range = (text as NSString).range(of: name)
@@ -267,6 +274,15 @@ private func long(_ sections: Int) -> String {
     }
 }
 
+private func footprint() -> UInt64 {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    _ = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return info.phys_footprint
+}
+
 /// A little text that would draw, or lay out, for minutes: refused or cut down, with the
 /// window answering all along.
 @MainActor private func hostile() async throws {
@@ -297,10 +313,38 @@ private func long(_ sections: Int) -> String {
     func drawn(_ stage: Stage) -> Bool { find(MarkdownPreviewView.self, in: stage.host).map { !$0.page.blocks.isEmpty && $0.window != nil } ?? false }
     let bomb = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><defs><rect id='l0' width='1' height='1'/>"
         + (1...9).map { n in "<g id='l\(n)'>" + String(repeating: "<use href='#l\(n - 1)'/>", count: 10) + "</g>" }.joined() + "</defs><use href='#l9'/></svg>"
-    let refused = await DecodedPicture.drawn(svg: bomb) == nil
-    try check(refused, "an SVG of a billion shapes is drawn")
-    let huge = await DecodedPicture.drawn(svg: "<svg xmlns='http://www.w3.org/2000/svg' width='1000000' height='500000'><rect width='9' height='9'/></svg>")
-    try check(huge?.image.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width == 4096, "a huge SVG")
+    // Each is ended at its limits: more shapes than can be drawn, by every way to name them
+    // the review found, and few shapes that take gigabytes. The app only waits.
+    func levels(_ id: String, _ reference: String) -> String {
+        "<svg xmlns='http://www.w3.org/2000/svg' xmlns:q='q' width='40' height='40'><defs><rect \(id)='g0' width='1' height='1'/>"
+            + (1...9).map { n in "<g \(id)='g\(n)'>" + String(repeating: "<use \(reference)\(n - 1)'/>", count: 10) + "</g>" }.joined() + "</defs><use \(reference)9'/></svg>"
+    }
+    let blur = "<svg xmlns='http://www.w3.org/2000/svg' width='4000' height='4000'><filter id='f'><feGaussianBlur stdDeviation='900'/></filter>"
+        + String(repeating: "<rect width='4000' height='4000' filter='url(#f)'/>", count: 100) + "</svg>"
+    let faint = "<svg xmlns='http://www.w3.org/2000/svg' width='4000' height='4000'>" + String(repeating: "<g opacity='.99'>", count: 190)
+        + "<rect width='4000' height='4000'/><rect width='9' height='9'/>" + String(repeating: "</g>", count: 190) + "</svg>"
+    let mine = footprint()
+    for (name, text) in [("bomb", bomb), ("HREF", levels("id", "HREF='#g")), ("no #", levels("id", "href='g")), ("ID", levels("ID", "href='#g")),
+                         ("xml:id", levels("xml:id", "href='#g")), ("q:id", levels("q:id", "href='#g")), ("blur", blur), ("faint", faint)] {
+        let clock = ContinuousClock(), start = clock.now
+        let picture = await SVGDrawing.picture(text)
+        print("  \(name): \(picture == nil ? "ended" : "drawn") after \(clock.now - start)")
+        try check(picture == nil || name == "faint" || name == "blur", "\(name) is drawn")
+    }
+    try check(footprint() < mine + 200_000_000, "drawing took \((footprint() - mine) / 1_000_000) MB of the app's own memory")
+    // One called off ends at once.
+    let clock = ContinuousClock(), start = clock.now
+    let task = Task { await SVGDrawing.picture(bomb) }
+    try await Task.sleep(for: .milliseconds(100)); task.cancel()
+    _ = await task.value
+    try check(clock.now - start < .seconds(2), "a cancelled drawing took \(clock.now - start)")
+    let huge = await SVGDrawing.picture("<svg xmlns='http://www.w3.org/2000/svg' width='1000000' height='500000'><rect width='9' height='9'/></svg>")
+    try check(huge?.image.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width == 4096 && huge?.image.size.width == 1_000_000, "a huge SVG: \(String(describing: huge))")
+    // An illustrator's file: many shapes coloured by a style sheet's gradients.
+    let art = "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><style>.a{fill:url(#x)}</style><linearGradient id='x'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient>"
+        + (0..<5000).map { "<path class='a' d='M\($0 % 200) \($0 / 50)h1v1h-1z'/>" }.joined() + "</svg>"
+    let drawnArt = await SVGDrawing.picture(art)
+    try check(drawnArt?.image.size == NSSize(width: 200, height: 100), "an ordinary drawing is refused")
     let table = { (columns: Int, rows: Int) in "|" + String(repeating: "a|", count: columns) + "\n|" + String(repeating: "-|", count: columns) + "\n" + String(repeating: "|a|\n", count: rows) }
     var texts: [(String, String, [String: FileContent])] = [
         ("an SVG in a page", "# A\n\n![x](b.svg)\n", ["b.svg": Stage.file("b.svg", bomb, at: 1)]),
@@ -461,6 +505,7 @@ private func long(_ sections: Int) -> String {
 
 @main struct Fixture {
     @MainActor static func main() async {
+        SVGDrawing.runIfAsked()
         _ = NSApplication.shared
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey, "atlas.previewSplit"] { UserDefaults.standard.removeObject(forKey: key) }

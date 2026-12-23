@@ -104,10 +104,20 @@ public struct MarkdownPage: Equatable, Sendable {
     /// Reads `markdown`; off the main thread for anything but a small text. Cancelling the
     /// task it runs in stops it early, with a page of no use.
     public init(markdown: String) {
+        // Foundation's own reader takes minutes over a table of so many columns.
+        guard !Self.hasWideLine(markdown) else { blocks = []; isTooMuch = true; return }
         var builder = MarkdownPageBuilder()
         builder.read(markdown.replacingOccurrences(of: "\r\n", with: "\n"))
         isTooMuch = builder.blocks.count > Self.mostBlocks || builder.pieces > Self.mostPieces
         blocks = isTooMuch ? [] : builder.blocks
+    }
+
+    private static func hasWideLine(_ text: String) -> Bool {
+        var bars = 0
+        for byte in text.utf8 {
+            if byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r") { bars = 0 } else if byte == UInt8(ascii: "|") { bars += 1; if bars > 1001 { return true } }
+        }
+        return false
     }
 
     /// The block a `#fragment` names.
