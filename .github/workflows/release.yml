@@ -18,13 +18,33 @@ on:
         description: Go through every stage and publish nothing
         type: boolean
         default: false
+      tested:
+        description: A run that passed these tests on the same files (pipeline.py names it)
+        default: ''
 permissions:
+  actions: read
   contents: read
   statuses: read
 jobs:
   tests:
     name: Tests
+    if: inputs.tested == ''
     uses: ./.github/workflows/runtime.yml
+  tested:
+    name: Tests, passed earlier on the same files
+    if: inputs.tested != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release/tested_before.py
+          sparse-checkout-cone-mode: false
+      - name: The run that tested them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED: ${{ inputs.tested }}
+        run: python3 scripts/release/tested_before.py "$TESTED"
   mac:
     name: Mac · ${{ matrix.title }}
     strategy:
@@ -48,7 +68,10 @@ jobs:
         run: python3 scripts/release/wait_for_mac.py "$STAGE"
   approve:
     name: Your approval
-    needs: [tests, mac]
+    needs: [tests, tested, mac]
+    # One of the two test jobs is always skipped, which would skip this one too: ask for the
+    # Mac's stages and for the test job that ran, by name.
+    if: ${{ !cancelled() && needs.mac.result == 'success' && (needs.tests.result == 'success' || needs.tested.result == 'success') }}
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -56,6 +79,7 @@ jobs:
   publish:
     name: Mac · ${{ matrix.title }}
     needs: approve
+    if: ${{ !cancelled() && needs.approve.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:

@@ -24,7 +24,7 @@ below pass. No readiness percentage or date.
 | Hardware / OS | Apple Silicon only; macOS 14 (Sonoma) or later from the next release (the user's decision, November 2; 0.1.0 and 0.1.1 need 27.0). Tested on 27.0.1; 14 and 15 are tested by the user on a second Mac before a release claims them. Future macOS versions are maintained as they ship, never claimed in advance. Intel is deferred. The public launch claims macOS 27 only (the user's decision, November 14). |
 | Hosts | Linux x86_64/aarch64 over SSH in the next release; macOS and Windows hosts unsupported. Manual SSH/real-agent acceptance pending. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
-| Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
+| Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while it accepts the foreground launch flag and advertises prompt input, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
 | Cleanup | The user's decisions, December 22: a finished task's workspace is deleted as soon as its work is merged and its agent has ended, ignored files with it; Remove deletes a task whole, after saying which work would be lost; nothing is left on the computer. There is no recovery copy. Uncommitted, untracked, unmerged, unsaved or in-use work is never deleted without that question. |
 | Distribution | Signed, notarized direct download from noon-releases. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. The source is public at github.com/snehith01001110/noon (renamed from `atlas`, November 30). |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
@@ -38,6 +38,12 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **Codex 0.180.0 can start chats again** (`fb575d98`, `02435608`, `b7378fc8`).
+  Noon probes foreground flag acceptance directly and accepts the longer feature list.
+  Rust Codex tests (27), disposable Codex activity suite (19 passed, historical
+  archive case skipped), installed 0.180.0 discovery with the bundled runtime, and
+  private Debug build exited 0. Fresh reviews found no blockers or majors.
+  GPT-6. Hands-on chat acceptance is pending.
 - **Nothing is left behind (NL0–NL9;** `e68ac6b4`…; PROTOCOL.md, "Removing a task" on):
   every cleanup goes one way: the workspace is renamed away, looked at once more, then
   deleted, and an interruption finishes by itself, also what 0.6.0 left. Noon never waits
@@ -102,7 +108,10 @@ below pass. No readiness percentage or date.
   task whole (PROTOCOL.md, "Removing a task").
 - **Both apps release from one GitHub page** (`a83da333`…, `0c633d3c`…):
   `scripts/release/pipeline.py` and `iphone.py` (RELEASE_PACKAGING.md). No real
-  release has gone through either yet.
+  release has gone through either yet. **Faster since December 23** (`ba37e3b2`…), at the
+  user's request: `pipeline.py prepare` tests `main` ahead of time and a release of the
+  same files reuses what passed; the Mac is checked first (`ready.py`); the soak waits for
+  a quiet Mac. The page's job order was tried on GitHub in six cases.
 - **Noon for iPhone (PH15–PH24;** `8f0d1313`…`0699900c`): one terminal size for
   both screens (PH15), and the
   reliability sprint (PH16–PH24): versions needn't
@@ -151,16 +160,19 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
   the task, a temporary folder per task, uninstalling and hosts, the old deleter out.
   `scripts/leftover_audit.py` (read-only) lists what tasks left behind.
 
-0. **The next releases, now.** The user gave the go for the Mac app 0.7.0 (build 12) and
-   for publishing the privacy text first (their answers, December 22, evening), without
-   asking again. Then the iPhone app 0.1.0 (build 2) on TestFlight, internal testers only,
-   which needs its own yes.
-   1. Publish the privacy text (written December 23, checked against the code) and see it
-      live. **Device ID** is declared in `PrivacyInfo.xcprivacy` and TESTFLIGHT.md; App
-      Store Connect needs the same answer before the iPhone upload.
-   2. The version, build and notes are on `main` (RELEASE_USER_GUIDE.md, "0.7.0").
-   3. `pipeline.py start --rc 27 --version 0.7.0 --build 12`, the user's Approve;
-      then `iphone.py start` with their yes, and their Approve.
+0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
+   internal testers only: the user said yes to both (December 23), each with their own
+   Approve. **0.7.0 waits for the SwiftTerm update** another task is landing (the user's
+   decision, December 23); don't start a candidate before it is on `main`.
+   1. Then set build 13, add what landed since to the notes (RELEASE_USER_GUIDE.md,
+      "0.7.0") and run `pipeline.py start --rc 28 --version 0.7.0 --build 13`.
+   2. Once it's published, `iphone.py start` before anything else lands: it then takes the
+      Mac app's three long tests. The user declared Device ID in App Store Connect.
+   3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
+      because Apple's container service was off (now checked and started), then passed,
+      as did the regression and GitHub's tests. Its soak failed (overlay p95 16 s against
+      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23. If
+      RC28's fails on a quiet Mac, it's the runtime: look there first.
 
    The iPhone rehearsal passed; the Mac's (RC900) failed in two phone tests,
    which pass in GitHub's run 51140345231 on `f84ec6be`. The candidate's Linux
@@ -175,14 +187,70 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 2. **MG13**, the managed agents sprint's "after": measure an ordinary session of
    five or more tasks on this build (`scripts/measure_managed_agents.py`) ([Opus 5.5 or 5.6, high+]; waits for the
    user's session).
-3. **PA9 and PA10, the paid measurements**
+3. **Six Claude Code tasks on one project (MP1–MP5, proposed only).** December 23,
+   01:31–01:56 PST, Xcode Debug (0.6.0 version string). Five new tasks started
+   from `3e199e55`. The sixth installed the iPhone build, went back to review,
+   then resumed on a message. At 01:52 the editor, shortcuts, themes and previews
+   shared ten paths. Noon warned the editor and shortcuts agents before the
+   editor agent resolved two test script conflicts. Previews used `noon_file`
+   to build on the editor's Quick Look work. No landing on `main` in this
+   window to score for MG13.
+
+   **Where the release warning came from.** The dependency agent found the
+   release agent with Claude Code's `ListAgents`. Claude delivered the decision
+   via `SendMessage`. The recipient checked the local pipeline and GitHub,
+   found the run still active and corrected the sender. Noon supplied task names
+   and [recorded the two deliveries](../Runtime/src/messages.rs) at 01:54:15 and
+   01:54:44. Only sender, recipient and time belong in that record.
+
+   Work in this order, with six stand-ins in disposable workspaces.
+
+   - **MP1 — Recover missing forecasts.** The Git ignore check timed out on four
+     shortcut files at 01:48:34. Three pairs lost their forecasts. Shortcuts
+     stayed incomplete until a commit triggered a rescan over seven minutes
+     later. The [indexer](../Runtime/src/codegraph/indexer.rs)
+     retries a failed listing but treats unread paths as done. Retry transient
+     failures at the existing bounded pace. Inject one timeout, then no edits.
+     All three forecasts must return without a commit or refresh. Repeat across
+     restart and with a persistent error. Keep prior data and check that retries
+     don't delay other tasks (one editor update already took 29 s under load).
+   - **MP2 — Say whose changes are missing.** During that gap `noon_status` said
+     “As of just now” and ranked five of six without explaining the omission.
+     Carry `tracking_limited` through [agent facts](../Runtime/src/codegraph/facts.rs).
+     Check the brief and all three tools with one incomplete task and five fresh
+     ones. Name the gap even in a short reply, qualify negative results and
+     merge order, and clear the warning only after a successful rescan.
+   - **MP3 — Shorten workspace preparation.** Five starts took 18.9–33.7 s.
+     About 11–26 s elapsed under the project lock before ISO's creation record.
+     The first task waited another 12.1 s behind the second checkout at launch.
+     Extend [the start probe](../scripts/measure_task_start.py) with large ignored
+     build folders in sibling worktrees. Time ISO's aggregate disk walk separately
+     from Git, then fix the measured cost. Compare one and five starts before and
+     after. A ready task should launch before the next slow checkout. Preserve
+     disk limits, ownership, baselines and cancellation under contention.
+   - **MP4 — Make Claude handoffs clear.** Two sends to old names failed after
+     previews and themes were renamed. Both retries worked after `ListAgents`.
+     Give peers that knew the old name one rename notice at the next eligible
+     hook. Point them to Claude's live list to confirm the recipient. Name
+     Claude Code as the messenger in the task row help. Check duplicate
+     names, rapid renames, a missed hook and a two-way exchange.
+     Never guess a recipient, send a message or store its text.
+   - **MP5 — Warn working agents when builds overlap under load.** Editor and
+     shortcuts builds overlapped the theme renders and a separate release check.
+     Previews and dependencies saw load 62 and 75 on 18 cores via `noon_status`.
+     The three building tasks last asked before the warnings. A terminal test
+     timed out for an unknown reason. Deliver MG11's sustained overload warning
+     at the next tool completion, once per active task per episode. Test a spike,
+     sustained load, recovery and recurrence. Give conflict news priority.
+     Never queue or stop work.
+4. **PA9 and PA10, the paid measurements**
    ([PARALLEL_SPRINT.md](PARALLEL_SPRINT.md)), at the user's word.
-4. **TP8** of the terminal sprint waits for the user's Release performance
+5. **TP8** of the terminal sprint waits for the user's Release performance
    report.
-5. **Later blog posts** only at the user's word (candidates:
+6. **Later blog posts** only at the user's word (candidates:
    `git show 64f278da:docs/BLOG_SPRINT.md`, "Later posts"; copy
    `tools/post-template.html` in the site's repository).
-6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+7. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 Each item goes as AGENTS.md says: its own workspace, checks, one fresh review,
 the worktable in the last commit, then `scripts/land.sh`.
@@ -247,9 +315,11 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready (Next, 0).
-  The iPhone app's upload after it needs its own yes, and Device ID declared in App Store
-  Connect (App Functionality, not linked, not tracking).
+- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready, then the
+  iPhone app's upload (Next, 0).
+- **May agents run `pipeline.py prepare` without asking?** It only tests, about 75 minutes on
+  this Mac, and makes the next release quick; AGENTS.md asks for your word before anything
+  that starts `pipeline.py`.
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.

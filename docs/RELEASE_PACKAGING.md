@@ -70,6 +70,37 @@ so does a change to the source: take the next number. A new Sparkle version's
 stages doing nothing. State and logs are in `build/RC<n>/` (`pipeline.json`,
 `gates.txt`). The steps by hand follow.
 
+### Ahead of a release
+
+`prepare` is no release: it runs a release's tests on `main`, about 75 minutes, and
+builds, signs and publishes nothing.
+
+```sh
+caffeinate -i scripts/release/pipeline.py prepare   # logs in build/Prepare
+```
+
+It runs the full regression and the soak on this Mac and "Release checks" on GitHub, each
+whatever the others say, and names all that failed. A `start` then reuses what passed on
+**exactly the same files** (the Git tree), which leaves the build (4 to 10 minutes), the
+approval and the publishing:
+
+- the regression (`build/verify-passed/`) and the soak (`build/soak-passed/`), with the same
+  macOS, Xcode and tools (`scripts/verify_fingerprint.sh`);
+- GitHub's tests, at most a week old when the release begins. The page then shows "Tests, passed earlier on the same
+  files", whose job asks GitHub again (`tested_before.py`). The iPhone's release takes the
+  three long tests of such a run and still builds the app and tries pairing.
+
+Any landed change, one line of a document included, makes the files others. So **keep `main`
+ready:** after a release, raise the version and the build and start its "release notes"
+section; a task that changes what a user sees adds its line there. Prepare once the last
+change is in, for example overnight.
+
+`start` and `resume` first ask this Mac, in seconds, for all it needs (`ready.py`): power, the
+lid, 40 GB, the build tools, a container service (Apple's is started if it's off), a real
+signature, the notary service and the update key. The soak measures speed, so it waits, half
+an hour at most, until the load is under the number of cores: keep other agents' builds off
+this Mac for its 15 minutes.
+
 ## The release Mac
 
 - Unset `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID` for release
