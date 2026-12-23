@@ -183,7 +183,11 @@ private func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(
     for typing in [false, true] {
         try await bench.open("b.py"); try await bench.open("src/long.ts")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-        if !typing { bench.window.contentView?.addSubview(field); bench.window.makeFirstResponder(field) }
+        if !typing {
+            // Beside the file's view, not in it: what is in it counts as its find bar.
+            let box = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400)), text = bench.window.contentView!
+            bench.window.contentView = box; box.addSubview(text); box.addSubview(field); bench.window.makeFirstResponder(field)
+        }
         let before = bench.window.firstResponder
         try check(workbench.textHasKeyboard() == typing, "the keyboard is \(typing ? "not " : "")in the text")
         workbench.closeActive()

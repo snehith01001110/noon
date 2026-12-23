@@ -56,7 +56,13 @@ final class CommandPanels: ObservableObject {
         run(action, until: .now + .seconds(3))
     }
     private func run(_ action: @escaping () -> Void, until end: ContinuousClock.Instant) {
-        guard sheetShown() else { action(); return }
+        // From the run loop, as a click would: Add Project's folder dialog, opened in a task,
+        // would hold everything else that waits for the main queue (OG5).
+        guard sheetShown() else {
+            nonisolated(unsafe) let action = action
+            RunLoop.main.perform { MainActor.assumeIsolated { action() } }
+            return
+        }
         guard .now < end else { NSSound.beep(); return }
         Task { try? await Task.sleep(for: .milliseconds(20)); run(action, until: end) }
     }
