@@ -500,6 +500,12 @@ without hooks can report process exits, but not response completion or input.
   indent guides show the blocks, and the bracket at the caret is boxed with
   its partner. The status bar at the window's foot has the line and column,
   what is selected, the indentation, encoding, line endings and language.
+- **The minimap** at the right shows the whole file in small, with the part
+  on screen marked: click a place to go there, or drag the marked part. The
+  editor hides it when it is narrow. **Sticky scroll** keeps the lines you
+  are inside (a class, a function, a loop) at the top while you scroll;
+  click one to go to it. Both are in the ⋯ menu and in Settings →
+  Appearance → Files and changes.
 - **What saving does:** Noon writes exactly your text as UTF-8 and replaces
   the file in one step, so it is never half written. A byte order mark the
   file had is kept, and so are its line endings (a file with Windows CRLF

@@ -910,6 +910,15 @@ font's height, the text centred by the layout manager's delegate
 small observable of its own, so a caret move redraws only the status bar's
 labels.
 
+`CodeEditorView` (ED4) holds that scroll view with the minimap beside it and the
+pinned lines over it; the scroll view tells it when the place, the text (or its
+colours) or the caret changes. The minimap draws tiles of 128 lines into bitmaps,
+only those shown, and again 150 ms after the text changes. The pinned lines are
+`EditorStructure.stickyLines`, found by indentation, so they need no parser. A
+jump (either one's click, a tab reopened far down) lays the text out from its
+start to the line first: the layout isn't contiguous, and an estimated height
+leaves the view too short to scroll there.
+
 ## The systems map
 
 `project.architecture.refresh` runs `atlas-runtime analyze`, a separate

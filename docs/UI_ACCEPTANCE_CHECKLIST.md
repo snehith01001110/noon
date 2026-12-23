@@ -743,6 +743,15 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The status bar shows line and column, how much is selected, indentation, encoding,
     line endings and the language, and follows the caret without lag.
   - Notices (changed on disk, read-only, a failed save) are thin bars over the code.
+- [ ] **Minimap and sticky scroll (ED4, pending):** open a file of a few hundred lines.
+  - The minimap at the right shows it in small in its colours, the part on screen
+    marked; a click goes there, dragging the marked part scrolls without stutter, and
+    it follows typing within a moment. In a pane under 500 points it isn't there.
+  - Scrolled into a function, its line and the blocks around you stay at the top with
+    their numbers and colours; a click goes to that line; ↑ into them scrolls the
+    caret's line clear of them; ⌘F's bar stays above them.
+  - Each is switched off and on in the ⋯ menu and in Settings, for every open file.
+  - A file near 2 MiB scrolls and takes typing as before.
 - [ ] **Previews (ED2, pending):** open a PDF, a video, a font and a picture over
   4 MiB from the Explorer: each shows in its tab as Finder's Space bar shows it,
   with its size, Reveal in Finder and Copy Path under it. A PDF scrolls; a

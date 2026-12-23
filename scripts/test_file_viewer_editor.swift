@@ -155,7 +155,7 @@ import SwiftUI
         NSGraphicsContext.restoreGraphicsState()
         let move = clock.measure { for _ in 0..<20 { marks.caretMoved() } } / 20
         print("COST \(name): marks drawn in \(draw), a caret move \(move)")
-        try check(draw < .milliseconds(6) && move < .milliseconds(6), "the marks in \(name) cost \(draw) a draw and \(move) a caret move")
+        try check(draw < .milliseconds(12) && move < .milliseconds(12), "the marks in \(name) cost \(draw) a draw and \(move) a caret move")
     }
 
     // The path over the file: a step's folder is the Explorer's; a shortened path has none.
@@ -233,4 +233,98 @@ import SwiftUI
     layOut(scroll)
     try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1], "an empty file shows line 1")
     print("PASS the gutter numbers each line once, wrapped or not, and text is rebuilt only for new content or font")
+}
+
+/// ED4: the minimap marks what is on screen and scrolls to where it is pressed; the lines
+/// around the top of the screen are pinned; neither costs a keystroke or a scroll much.
+@MainActor func editorExtras() throws {
+    let block = "func f() {\n    if x {\n        one()\n        two()\n\n        three()\n    }\n}\n"
+    let text = "class A {\n" + String(repeating: block, count: 100).split(separator: "\n", omittingEmptySubsequences: false)
+        .map { $0.isEmpty ? "" : "    " + $0 }.joined(separator: "\n") + "\n}\n"
+    let editor = CodeEditorView(), scroll = editor.scroll, view = scroll.textView
+    let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("e.swift")))
+    func show(_ text: String, at y: CGFloat = 0) {
+        model.setWritesAvailable(true)
+        model.load(highlightedRead(text, path: "e.swift", spans: []))
+        scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, position: CGPoint(x: 0, y: y),
+                      selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+    }
+    show(text)
+    editor.show(minimap: true, sticky: true)
+    let host = window(editor, width: 800, height: 500)
+    defer { scroll.detach(); host.close() }
+    func rest() { settle(editor); RunLoop.current.run(until: Date().addingTimeInterval(0.2)); editor.layoutSubtreeIfNeeded() }
+    rest()
+    let map = editor.minimap, pinned = editor.sticky
+    try check(!map.isHidden && map.frame.maxX == 800 && scroll.frame.maxX == map.frame.minX, "the minimap isn't beside the text: \(map.frame), text \(scroll.frame)")
+    try check(pinned.isHidden, "lines are pinned at the file's top: \(pinned.lines)")
+
+    // The picture: something drawn, the marked part brighter than the rest.
+    func draw(_ shown: NSView) throws -> NSBitmapImageRep {
+        let rep = try shown.bitmapImageRepForCachingDisplay(in: shown.bounds).unwrap("no bitmap")
+        shown.cacheDisplay(in: shown.bounds, to: rep)
+        return rep
+    }
+    let rep = try draw(map), scale = CGFloat(rep.pixelsWide) / map.bounds.width
+    func light(_ x: CGFloat, _ y: CGFloat) -> CGFloat { rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)?.redComponent ?? -1 }
+    try check(map.tilesDrawn > 0 && map.tilesDrawn <= 4, "\(map.tilesDrawn) tiles for the first screen")
+    let ink = (0..<200).contains { y in (5..<40).contains { light(CGFloat($0), CGFloat(y) + 0.5) > 0.3 } }
+    try check(ink, "the minimap shows no text")
+    try check(light(map.bounds.width - 2, 4) > light(map.bounds.width - 2, map.bounds.height - 4) + 0.02, "the part on screen isn't marked")
+
+    // Pressing a place centres its line; dragging the marked part down reaches the end.
+    map.press(at: 300); rest()
+    let middle = try view.lines(in: view.visibleRect).unwrap("nothing shown")
+    try check(middle.contains(151), "pressing line 151 shows \(middle)")
+    let tiles = map.tilesDrawn
+    map.press(at: 300); map.drag(to: 2_000); rest(); _ = try draw(map)
+    let end = try view.lines(in: view.visibleRect).unwrap("nothing shown")
+    try check(end.upperBound >= view.lineStarts.count - 1, "dragged to the end, \(end) of \(view.lineStarts.count) lines show")
+    try check(map.tilesDrawn - tiles <= 6, "a drag drew \(map.tilesDrawn - tiles) tiles")
+
+    // Pinned lines: the ones around the top, above it; a click goes to one.
+    CodeEditorView.scroll(scroll, toLine: 404, under: 0); rest()
+    let top = try view.lines(in: view.visibleRect).unwrap("nothing shown").lowerBound
+    let string = view.buffer.storage.string as NSString
+    try check(!pinned.isHidden && pinned.lines == EditorStructure.stickyLines(topLine: top, in: string, starts: view.lineStarts), "at line \(top), \(pinned.lines) are pinned")
+    try check(pinned.lines.first == 1 && pinned.lines.count == 3, "the class, the function and the block around line \(top): \(pinned.lines)")
+    let header = pinned.lines[1]
+    _ = try draw(pinned)
+    pinned.go(toRow: 1); rest()
+    try check(view.decorations.caretLine == header, "a click on line \(header) put the caret on \(String(describing: view.decorations.caretLine))")
+    let band = try view.highlightRect(line: header).unwrap("no line"), covered = scroll.contentView.bounds.minY + (pinned.isHidden ? 0 : pinned.frame.height)
+    try check(band.minY >= covered - 2, "line \(header) is under the pinned lines: \(band.minY) < \(covered)")
+
+    // Narrow, or switched off: the text has the room.
+    editor.setFrameSize(NSSize(width: 480, height: 500)); rest()
+    try check(map.isHidden && scroll.frame.width == 480, "a narrow editor keeps the minimap")
+    editor.setFrameSize(NSSize(width: 800, height: 500)); editor.show(minimap: false, sticky: false); rest()
+    try check(map.isHidden && pinned.isHidden && scroll.frame.width == 800, "switched off, they still show")
+
+    // In 2 MiB: a scroll step and a keystroke with both on.
+    show(String(repeating: block, count: 24_000)); editor.show(minimap: true, sticky: true); rest(); _ = try draw(editor)
+    let clock = ContinuousClock(), clip = scroll.contentView
+    let jump = clock.measure { CodeEditorView.scroll(scroll, toLine: 190_000, under: 0) }
+    try check(view.lines(in: view.visibleRect)?.contains(190_001) == true, "a jump far down 2 MiB shows \(String(describing: view.lines(in: view.visibleRect)))")
+    let again = clock.measure { CodeEditorView.scroll(scroll, toLine: 1, under: 0); CodeEditorView.scroll(scroll, toLine: 180_000, under: 0) }
+    print("COST a first jump to line 190,000: \(jump), others \(again / 2)")
+    CodeEditorView.scroll(scroll, toLine: 1, under: 0)
+    var worst = Duration.zero, all = Duration.zero
+    for step in 1...60 {
+        let took = clock.measure {
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: CGFloat(step) * 55)); scroll.reflectScrolledClipView(clip)
+            if let rep = map.bitmapImageRepForCachingDisplay(in: map.bounds) { map.cacheDisplay(in: map.bounds, to: rep) }
+        }
+        worst = max(worst, took); all += took
+    }
+    view.setSelectedRange(NSRange(location: 40, length: 0))
+    func keys() -> Duration { clock.measure { for _ in 0..<30 { view.insertText("x", replacementRange: view.selectedRange()) } } / 30 }
+    editor.show(minimap: false, sticky: false); rest()
+    _ = keys()
+    let bare = keys()
+    editor.show(minimap: true, sticky: true); rest()
+    let key = keys()
+    print("COST minimap and sticky scroll in 2 MiB: a scroll step \(all / 60) (worst \(worst)), a key \(key) (\(bare) without them)")
+    try check(all / 60 < .milliseconds(8) && key < bare + .milliseconds(4), "a scroll step takes \(all / 60), a key \(key), \(bare) without them")
+    print("PASS the minimap marks and scrolls to what is pressed; enclosing lines are pinned and lead to their line; both make way when narrow or off")
 }

@@ -55,14 +55,18 @@ struct FileTextViewer: NSViewRepresentable {
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
 
-    func makeNSView(context: Context) -> FileTextScrollView { FileTextScrollView() }
-    func updateNSView(_ scroll: FileTextScrollView, context: Context) {
-        scroll.configure(text: text, fontSize: fontSize, wraps: wraps, highlightedLines: highlightedLines,
+    @AppStorage(EditorExtras.minimapKey) private var minimap = true
+    @AppStorage(EditorExtras.stickyKey) private var sticky = true
+
+    func makeNSView(context: Context) -> CodeEditorView { CodeEditorView() }
+    func updateNSView(_ view: CodeEditorView, context: Context) {
+        view.show(minimap: minimap, sticky: sticky)
+        view.scroll.configure(text: text, fontSize: fontSize, wraps: wraps, highlightedLines: highlightedLines,
                          position: position, onScroll: onScroll)
     }
-    static func dismantleNSView(_ scroll: FileTextScrollView, coordinator: ()) {
-        scroll.savePosition()
-        scroll.onScroll = nil
+    static func dismantleNSView(_ view: CodeEditorView, coordinator: ()) {
+        view.scroll.savePosition()
+        view.scroll.onScroll = nil
     }
 }
 
@@ -81,17 +85,21 @@ struct FileTextEditor: NSViewRepresentable {
     /// FF1: a search result to show (a new one makes SwiftUI update the view).
     var reveal: DocumentModel.Reveal? = nil
 
-    func makeNSView(context: Context) -> FileTextScrollView { FileTextScrollView() }
-    func updateNSView(_ scroll: FileTextScrollView, context: Context) {
+    @AppStorage(EditorExtras.minimapKey) private var minimap = true
+    @AppStorage(EditorExtras.stickyKey) private var sticky = true
+
+    func makeNSView(context: Context) -> CodeEditorView { CodeEditorView() }
+    func updateNSView(_ view: CodeEditorView, context: Context) {
         let document = self.document
-        scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
+        view.show(minimap: minimap, sticky: sticky)
+        view.scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
                       selection: document.selection, onScroll: onScroll,
                       onSelection: { [weak document] in document?.selection = $0 }, reveal: document.pendingReveal,
                       onRevealed: { [weak document] in document?.revealed($0) })
     }
-    static func dismantleNSView(_ scroll: FileTextScrollView, coordinator: ()) {
-        scroll.savePosition()
-        scroll.detach()
+    static func dismantleNSView(_ view: CodeEditorView, coordinator: ()) {
+        view.scroll.savePosition()
+        view.scroll.detach()
     }
 }
 
@@ -197,6 +205,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private var shownGeneration = -1
     /// The selection to restore after a document's text was replaced under the view.
     private var reloadSelection: NSRange?
+    /// ED4: the place shown, the text (or its colours or font), or the caret changed.
+    var onPlace: (() -> Void)?
+    var onText: (() -> Void)?
+    var onCaret: (() -> Void)?
     private var desiredPosition: CGPoint = .zero
     private var restoring = false
     private var pendingRestore = false
@@ -305,6 +317,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         ruler.fit(lineCount: textView.lineStarts.count)
         restoring = false
         textView.decorations.textReplaced()
+        onText?()
         needsLayout = true
         ruler.needsDisplay = true
     }
@@ -356,6 +369,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         ruler.fit(lineCount: next.lines.lineCount)
         restoring = false
         textView.decorations.textReplaced()
+        onText?()
         if revealing { textView.decorations.caretMoved() }
         needsLayout = true
         ruler.needsDisplay = true
@@ -400,6 +414,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     }
     func bufferSpansReplaced() {
         textView.resetColours()
+        onText?()
         if !restoring { textView.decorations.caretMoved() } // strings and comments are known now: other brackets match
     }
     /// The model is about to replace the text: keep where the user was.
@@ -418,11 +433,13 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if !restoring { textView.decorations.caretMoved() }
         guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
         onSelection?(textView.selectedRange())
+        onCaret?()
     }
 
     func textDidChange(_ notification: Notification) {
         // The selection's notice comes while the edit is being processed: this one after it.
         textView.decorations.caretMoved()
+        onText?()
     }
 
     /// The width the text gets: the clip view less the gutter and scroller insets.
@@ -484,6 +501,15 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if revealed { savePosition() }
     }
 
+    /// Lays the text out through a line and a screen after it, and grows the view to it:
+    /// what a jump to that line needs. Lines laid out before cost nothing again.
+    func layOut(throughLine line: Int) {
+        guard let manager = textView.layoutManager else { return }
+        let starts = buffer.lines.starts, last = line + Int(contentSize.height / 10)
+        manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: last < starts.count ? starts[last] : buffer.length))
+        textView.sizeToFit()
+    }
+
     /// Lays the text out from its start to `y`, so the view is tall enough to scroll there:
     /// asked only for the lines there, a layout that isn't contiguous left the view as tall
     /// as the window, and a tab opened again far down showed nothing (ED3).
@@ -505,6 +531,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         super.reflectScrolledClipView(clipView)
         ruler.needsDisplay = true
         if !restoring, !pendingRestore { savePosition() }
+        onPlace?()
     }
 
     /// FF1: scrolls a search result to the middle (and into view sideways), and points at it.

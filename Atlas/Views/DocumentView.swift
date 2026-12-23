@@ -194,6 +194,8 @@ struct FileViewerPane: View {
     /// The document being edited (ED1): its text comes from it, not from `content`.
     var document: DocumentModel? = nil
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
+    @AppStorage(EditorExtras.minimapKey) private var minimap = true
+    @AppStorage(EditorExtras.stickyKey) private var sticky = true
 
     private var sessionID: String? { root.sessionID }
     /// The folder on disk: the listing's, else the task's workspace or the project's checkout.
@@ -284,7 +286,11 @@ struct FileViewerPane: View {
                 Button("Reveal in Explorer") { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } }
             }
             Divider()
-            Toggle("Wrap Long Lines", isOn: $wraps).disabled((document?.content ?? content)?.kind != .text)
+            Group {
+                Toggle("Wrap Long Lines", isOn: $wraps)
+                Toggle("Minimap", isOn: $minimap)
+                Toggle("Sticky Scroll", isOn: $sticky)
+            }.disabled((document?.content ?? content)?.kind != .text)
         } label: {
             EditorHeaderIcon(symbol: "ellipsis")
         }

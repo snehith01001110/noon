@@ -37,7 +37,7 @@ public enum EditorStructure {
     /// Lines looked back for the ones enclosing a line.
     static let enclosingScan = 20_000
     /// UTF-16 units looked through for a matching bracket, each way.
-    static let bracketScan = 60_000
+    static let bracketScan = 200_000
 
     private static let tab: unichar = 9, space: unichar = 32
 
@@ -174,29 +174,32 @@ public enum EditorStructure {
         let chunk = 4_096
         var depth = 1, scanned = 0
         var edge = forward ? offset + 1 : offset
-        var units = [unichar](repeating: 0, count: chunk)
-        while scanned < bracketScan {
-            let range = forward ? NSRange(location: edge, length: min(chunk, text.length - edge))
-                : NSRange(location: max(0, edge - chunk), length: min(chunk, edge))
-            guard range.length > 0 else { return nil }
-            text.getCharacters(&units, range: range)
-            // Only looked up when the chunk has a bracket of this kind outside plain sight.
-            var skips: [NSRange]?
-            for step in 0..<range.length {
-                let index = forward ? step : range.length - 1 - step
-                let unit = units[index]
-                guard unit == own || unit == partner else { continue }
-                let at = range.location + index
-                let skipped = skips ?? excluded(range)
-                skips = skipped
-                if isInside(at, skipped) { continue }
-                depth += unit == own ? 1 : -1
-                if depth == 0 { return at }
+        // Read through a pointer: this runs at every caret move.
+        return withUnsafeTemporaryAllocation(of: unichar.self, capacity: chunk) { units in
+            while scanned < bracketScan {
+                let range = forward ? NSRange(location: edge, length: min(chunk, text.length - edge))
+                    : NSRange(location: max(0, edge - chunk), length: min(chunk, edge))
+                guard range.length > 0, let base = units.baseAddress else { return nil }
+                text.getCharacters(base, range: range)
+                // Only looked up when the chunk has a bracket of this kind.
+                var skips: [NSRange]?
+                var index = forward ? 0 : range.length - 1
+                let step = forward ? 1 : -1
+                while index >= 0, index < range.length {
+                    let unit = base[index], at = range.location + index
+                    index += step
+                    if unit != own, unit != partner { continue }
+                    let skipped = skips ?? excluded(range)
+                    skips = skipped
+                    if isInside(at, skipped) { continue }
+                    depth += unit == own ? 1 : -1
+                    if depth == 0 { return at }
+                }
+                scanned += range.length
+                edge = forward ? NSMaxRange(range) : range.location
             }
-            scanned += range.length
-            edge = forward ? NSMaxRange(range) : range.location
+            return nil
         }
-        return nil
     }
 
     private static func isInside(_ offset: Int, _ ranges: [NSRange]) -> Bool {
