@@ -339,6 +339,58 @@ func namesAroundStringsAndComments(_ language: FileLanguage, _ functions: [[Int]
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
 
+/// What is being typed, or stands between a name and its use: a string or a bracket left
+/// open above, a loop's own braces, text that only looks like code.
+@Test(arguments: [
+    (.rust, [[1, 3], [5, 8]], "fn one() {\n    let a = \"abc;\n}\n\nfn go(«name»: &str) {\n    let b = \"x\";\n    use_it(na¦me, \"y\");\n}"),
+    (.rust, [[1, 5]], "fn go(«name»: &str) {\n    let a = \"one {\n        two\", b = \"(\";\n    let c = '\"';\n    use_it(na¦me);\n}"),
+    (.python, [], "def go(payload):\n    number = payload[\"n\n    «base» = None\n    return ba¦se"),
+    (.python, [], "def go(payload):\n    number = read(payload\n    for «item» in number:\n        use(it¦em)"),
+    (.python, [], "def go(«user»):\n    number = read(\n        user=1,\n        name=us¦er)"),
+    (.python, [], "def go(«user»):\n    number = read(1,\n    user=1, name=2)\n    return us¦er"),
+    (.java, [[1, 4]], "int go(String name) {\n    int «start» = name.indexOf(\"${\");\n    int end = name.indexOf(\"}\", sta¦rt);\n}"),
+    (.java, [[1, 5]], "void go(String text) {\n    String «name» = text;\n    if (text.startsWith(\"${\")) {\n        use(1);\n    }\n    use(na¦me);\n}"),
+    (.java, [[1, 6]], "void go(String name) {\n    int «start» = 0;\n    while ((start = name.indexOf(\"${\", start)) >= 0) {\n        start++;\n    }\n    use(name, 1);\n    use(sta¦rt);\n}"),
+    (.kotlin, [[1, 3]], "fun go(«name»: String) {\n    use(\"${read(\"(\", na¦me)}\")\n}"),
+    (.typeScript, [], "export function go() {\n  for (const «item» of [{ a: 1 }, { a: 2 }]) {\n    use(it¦em);\n  }\n}"),
+    (.typeScript, [], "export function go() {\n  for (const «item» of [\n    { a: 1 },\n    { a: 2 },\n  ]) {\n    use(it¦em);\n  }\n}"),
+    (.typeScript, [], "export function go(«item»: Item) {\n  for (const item of [{ a: 1 }]) {\n    use(item);\n  }\n  use(it¦em);\n}"),
+    (.typeScript, [], "export function go() {\n  for (let «i» = 0, o = {}; i < 9; i++) {\n    use(¦i);\n  }\n}"),
+    (.java, [[1, 5]], "void go() {\n    for (String «name» : new String[] {\"a\", \"b\"}) {\n        use(na¦me);\n    }\n}"),
+    (.kotlin, [[1, 5]], "fun go(items: List<Item>) {\n    for («name» in items.map { it.a }) {\n        use(na¦me)\n    }\n}"),
+    (.dart, [], "void go() {\n  for (final «item» in [{'a': 1}]) {\n    use(it¦em);\n  }\n}"),
+    (.cSharp, [], "void Go() {\n    foreach (var «name» in new[] { \"a\" }) {\n        Use(na¦me);\n    }\n}"),
+    (.cpp, [], "void go() {\n    for (auto «item» : {1, 2}) {\n        use(it¦em);\n    }\n}"),
+    (.typeScript, [], "export function go() {\n  try { read(); } catch («error») /* never */ {\n    throw err¦or;\n  }\n}"),
+    (.python, [], "def get[O: Options](self, «entry»: Entry[O]):\n    return ent¦ry"),
+    (.python, [], "def go(«a», b):\n    return call([a for a in b], ¦a)"),
+    (.python, [], "def go(«name»):\n    return call(\"for name in list\", na¦me)"),
+    (.typeScriptReact, [], "export function Go({ items, name }: Props) {\n  return <p>{name}'s {items.map((«item») => <i>{it¦em.a}</i>)}</p>;\n}"),
+    (.typeScriptReact, [], "export function Go({ items }: Props) {\n  return <p><b>Ann</b>'s {items.map((«item») => <i>{it¦em.a}</i>)}</p>;\n}"),
+    (.lua, [], "function go()\n    local «text» = [[it's]]\n    use(te¦xt)\nend"),
+    (.lua, [], "function go(«text»)\n    --[[ it's\n    local text = 1 ]]\n    use(te¦xt)\nend"),
+] as [(FileLanguage, [[Int]], String)])
+func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]], _ text: String) {
+    let m = marked(text), name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
+    #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
+}
+
+/// Texts in texts: hundreds of comments or heredocs that never end.
+@Test func textsLeftOpenByTheHundred() throws {
+    let clock = ContinuousClock()
+    for (language, line, count) in [(FileLanguage.typeScript, "/* a", 3_000), (.swift, "/* a", 3_000), (.java, "/* a", 3_000), (.php, "/* a", 3_000), (.ruby, "a = <<EOS", 3_000),
+                                    (.shell, "cat <<EOS", 3_000), (.ruby, "%(", 30_000), (.typeScript, "a/**", 30_000), (.swift, "#", 60_000),
+                                    (.python, "read([" + String(repeating: "a_long_name, ", count: 14) + "1", 300), (.python, "read(\n" + String(repeating: "abcdefghij", count: 15), 300)] {
+        let separator = line == "#" ? "" : "\n"
+        let text = "function go(name) {\n" + Array(repeating: line, count: count).joined(separator: separator) + "\nuse(name)\n"
+        let editing = EditorText(text as NSString, lines: LineStartIndex(text))
+        let name = try #require(editing.name(at: NSRange(location: (text as NSString).length - 4, length: 0)))
+        let took = clock.measure { _ = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) }
+        #expect(took < .seconds(2), "\(language) \(line): \(took)")
+    }
+}
+
 /// Thousands of functions on one line, as in a minified file.
 @Test func aLongLineOfFunctions() {
     let text = String(repeating: "(c)=>c,", count: 2_500) + "(d)=>c", editing = EditorText(text as NSString, lines: LineStartIndex(text))

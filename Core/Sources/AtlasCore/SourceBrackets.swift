@@ -16,6 +16,8 @@ struct SourceBrackets {
     }
     private let text: NSString
     private let patterns: SourcePatterns
+    /// Not Java's: `"${"` is just text there.
+    private let interpolates: Bool
     /// Every `{`, `}`, `(` and `)`, in order.
     private var marks: [(offset: Int, unit: unichar)] = []
     /// The bodies still open at the end, the innermost first.
@@ -35,10 +37,11 @@ struct SourceBrackets {
 
     private static let conditions: Set<String> = ["if", "while", "for", "foreach", "switch", "match", "elseif", "with", "lock", "using", "fixed", "return", "do", "else", "sizeof", "typeof"]
 
-    init(_ text: NSString, _ range: NSRange, _ patterns: SourcePatterns) {
+    init(_ text: NSString, _ range: NSRange, _ patterns: SourcePatterns, interpolates: Bool = true) {
+        self.interpolates = interpolates
         self.text = text; self.patterns = patterns
         var marks: [(offset: Int, unit: unichar)] = [], skipped: [(range: Range<Int>, isComment: Bool)] = []
-        let unended = Self.scan(text, range, patterns, skipping: { skipped.append(($0, $1)) }) { offset, unit in if [0x28, 0x29, 0x7B, 0x7D].contains(unit) { marks.append((offset, unit)) } }
+        let unended = Self.scan(text, range, patterns, interpolates: interpolates, skipping: { skipped.append(($0, $1)) }) { offset, unit in if [0x28, 0x29, 0x7B, 0x7D].contains(unit) { marks.append((offset, unit)) } }
         self.marks = marks; self.skipped = skipped
         if let unended, text.range(of: "\n", options: .literal, range: NSRange(location: unended, length: NSMaxRange(range) - unended)).location != NSNotFound { openString = unended }
         // `groups`: the parentheses closed in it since its last body, the last few.
@@ -128,7 +131,7 @@ struct SourceBrackets {
     private func ended(from: Int, to: Int, isNearest: Bool) -> Bool {
         guard to > from else { return false }
         guard to - from < (patterns == .script ? 2_000 : 400) else { return true }
-        var between = text.substring(with: NSRange(location: from, length: to - from))
+        var between = Self.withoutComments(text.substring(with: NSRange(location: from, length: to - from)))
         // Nothing, its result's type, `=>`.
         if patterns == .script {
             for _ in 0..<4 { between = between.replacingOccurrences(of: #"\{[^{}]*\}"#, with: "_", options: .regularExpression) }
@@ -138,6 +141,9 @@ struct SourceBrackets {
         if between.range(of: #"^\s*(?:[,?+]|\|\||&&|==)"#, options: .regularExpression) != nil, patterns != .c || isNearest { return true }
         if between.range(of: #"^\s*(?:->[^\n]*)?\s*where\b"#, options: .regularExpression) != nil { return between.contains(";") }
         return between.contains(";") || between.range(of: #"\n\s*(?!\s|->|:|\{|=>|const\b|noexcept\b|override\b|async\b|throws\b|rethrows\b|$)"#, options: .regularExpression) != nil
+    }
+    private static func withoutComments(_ code: String) -> String {
+        code.contains("/") ? code.replacingOccurrences(of: #"/\*[^*]*\*/|//[^\n]*"#, with: "", options: .regularExpression) : code
     }
     private func index(after offset: Int) -> Int {
         var low = 0, high = marks.count
@@ -160,7 +166,8 @@ struct SourceBrackets {
         return true
     }
     /// Whether the loop or condition that defines something, `for item in items {`, is over at
-    /// the end. Its body begins at the first `{` that isn't in parentheses of its own.
+    /// the end. Its body begins at the first `{` that isn't in parentheses of its own; after
+    /// the loop's, where it has them: `for (const item of [{ … }]) {`.
     func isOver(_ name: NSRange) -> Bool {
         // Not all of a long line: a minified file is one.
         var line = name.location
@@ -184,9 +191,9 @@ struct SourceBrackets {
                 // `for (const item of items) use(item)` has no braces.
                 if depth < 0, !isBare {
                     guard next + 1 < marks.count, marks[next + 1].unit == 0x7B,
-                          text.substring(with: NSRange(location: marks[next].offset + 1, length: marks[next + 1].offset - marks[next].offset - 1)).allSatisfy(\.isWhitespace) else { return false }
+                          Self.withoutComments(text.substring(with: NSRange(location: marks[next].offset + 1, length: marks[next + 1].offset - marks[next].offset - 1))).allSatisfy(\.isWhitespace) else { return false }
                 }
-            case 0x7B where depth <= 0:
+            case 0x7B where depth < 0 || (isBare && depth == 0):
                 let body = marks[next].offset, inner = depths[next]
                 if bodies.contains(where: { $0.start == body }) { return false }
                 guard let end = depths[next...].firstIndex(where: { $0 < inner }) else { return false }
@@ -218,7 +225,7 @@ struct SourceBrackets {
         let isArgument = isInParentheses(start)
         func isOver(_ to: Int, trusting last: Int) -> Bool {
             var depth = 0, isOver = false
-            Self.scan(text, NSRange(location: at, length: to - at), patterns) { offset, unit in
+            Self.scan(text, NSRange(location: at, length: to - at), patterns, interpolates: interpolates) { offset, unit in
                 guard offset < last else { return }
                 switch unit {
                 case 0x28, 0x5B, 0x7B: depth += 1
@@ -265,7 +272,7 @@ struct SourceBrackets {
     /// parentheses: that is how its braces are told to `visit`.
     /// `skipping`: each comment and each string, or its parts around such code.
     /// Returns where a string or a comment begins that the range ends in.
-    @discardableResult static func scan(_ text: NSString, _ range: NSRange, _ patterns: SourcePatterns, skipping: (_ range: Range<Int>, _ isComment: Bool) -> Void = { _, _ in }, _ visit: (_ offset: Int, _ unit: unichar) -> Void) -> Int? {
+    @discardableResult static func scan(_ text: NSString, _ range: NSRange, _ patterns: SourcePatterns, interpolates: Bool = true, skipping: (_ range: Range<Int>, _ isComment: Bool) -> Void = { _, _ in }, _ visit: (_ offset: Int, _ unit: unichar) -> Void) -> Int? {
         var units = [unichar](repeating: 0, count: range.length)
         text.getCharacters(&units, range: range)
         let end = units.count
@@ -278,6 +285,8 @@ struct SourceBrackets {
         var waiting: [[unichar]] = []
         // The strings whose code is being read, and how many of its brackets are open.
         var literal: [(Literal, depth: Int)] = [], unended: Int?
+        // What may still be read in vain for the end of something that has none.
+        var patience = 2_000_000
         func skipped(from start: Int, isComment: Bool) { skipping(range.location + start..<range.location + max(start, min(end, index)), isComment) }
         /// To the end of the line.
         func skipLine() { while index < end, units[index] != 0x0A { index += 1 } }
@@ -320,6 +329,27 @@ struct SourceBrackets {
             }
             skipped(from: start, isComment: false); unended = range.location + start
         }
+        /// After Lua's `[[…]]` or `[=[…]=]` at a place; nil when there is none, or no end.
+        func longEnd(_ from: Int) -> Int? {
+            var next = from + 1
+            guard at(from) == 0x5B else { return nil }
+            while at(next) == 0x3D { next += 1 }
+            guard at(next) == 0x5B else { return nil }
+            let close = [0x5D] + [unichar](repeating: 0x3D, count: next - from - 1) + [0x5D], first = next
+            while next + close.count <= end, next - first < patience {
+                if units[next] == 0x5D, units[next..<(next + close.count)].elementsEqual(close) { return next + close.count }
+                next += 1
+            }
+            patience -= next - first
+            return nil
+        }
+        /// `</b>'s`.
+        func isAfterTag(_ index: Int) -> Bool {
+            guard at(index - 1) == 0x3E else { return false }
+            var before = index - 2
+            while before >= 0, index - before < 60, isLetter(units[before]) || units[before] == 0x2E { before -= 1 }
+            return at(before) == 0x2F && at(before - 1) == 0x3C
+        }
         /// The one a quote begins, by what is before it.
         func began(by quote: unichar) -> Literal {
             var string = Literal(quote: quote), before = index - 1
@@ -333,7 +363,7 @@ struct SourceBrackets {
             case .python: if ["f", "rf", "fr", "t", "rt", "tr"].contains(prefix) { string.code = .brace }
             case .ruby: if quote == 0x22 { string.code = .hash }
             case .dart: if prefix == "r" { string.isRaw = true } else { string.code = .dollar }
-            case .jvm: if quote == 0x22 { string.code = .dollar }
+            case .jvm: if quote == 0x22, interpolates { string.code = .dollar }
             case .cSharp:
                 if prefix.contains("$") { string.code = .brace }
                 if prefix.contains("@") { string.isRaw = true; string.spansLines = true }
@@ -342,6 +372,20 @@ struct SourceBrackets {
             default: break
             }
             return string
+        }
+        /// Whether a string of Rust's that goes over lines is closed: by a line with an odd
+        /// quote. One that isn't is followed by a line whose strings are whole.
+        func isClosed(_ from: Int) -> Bool {
+            var next = from, isOver = false
+            while next < end, units[next] != 0x22 { if units[next] == 0x0A { isOver = true }; next += units[next] == 0x5C ? 2 : 1 }
+            guard next < end, isOver else { return next < end }
+            var quotes = 0
+            while next < end, units[next] != 0x0A {
+                // Not the character `'"'`.
+                if units[next] == 0x22, !(at(next - 1) == 0x27 && at(next + 1) == 0x27) { quotes += 1 }
+                next += units[next] == 0x5C ? 2 : 1
+            }
+            return quotes % 2 == 1
         }
         /// `#"…"#`, `r#"…"#`: how many marks from a place on, when a string follows them.
         func marks(_ from: Int) -> Int? {
@@ -379,6 +423,7 @@ struct SourceBrackets {
                     }
                 }
                 visit(range.location + index, unit); index += 1
+            case 0x5B where patterns == .lua && longEnd(index) != nil: index = longEnd(index)!; skipped(from: start, isComment: false)
             case 0x5B, 0x5D, 0x2C, 0x3B: visit(range.location + index, unit); index += 1
             // In a tag's text: `https://…`.
             case 0x2F where patterns == .script && at(index + 1) == 0x2F && at(index - 1) == 0x3A && isLetter(at(index - 2)) && ![0x20, 0x0A].contains(at(index + 2)): index += 2
@@ -386,9 +431,12 @@ struct SourceBrackets {
             case 0x2F where slashes && at(index + 1) == 0x2A:
                 index += 2
                 var lines = 0
-                while index < end, !(units[index] == 0x2A && at(index + 1) == 0x2F) { if units[index] == 0x0A { lines += 1 }; index += 1 }
                 // In a tag's text: `src/**`.
                 let before = at(start - 1)
+                while index < end, !(units[index] == 0x2A && at(index + 1) == 0x2F) {
+                    if units[index] == 0x0A { lines += 1; if patterns == .script, isLetter(before) || before == 0x2A { break } }
+                    index += 1
+                }
                 if patterns == .script, lines > 0 || index >= end, isLetter(before) || before == 0x2A || (before == 0x3E && at(start - 2) != 0x3D) { index = start + 2; continue }
                 if index >= end { unended = range.location + start }
                 index += 2; skipped(from: start, isComment: true)
@@ -398,7 +446,7 @@ struct SourceBrackets {
             // `#` begins a word: `${#name}` and `$#` are no comments.
             case 0x23 where hash && (index == 0 || [0x20, 0x09, 0x0A].contains(units[index - 1])): skipLine(); skipped(from: start, isComment: true)
             case 0x23 where patterns == .swift:
-                guard let hashes = marks(index) else { index += 1; continue }
+                guard let hashes = marks(index) else { while at(index) == 0x23 { index += 1 }; continue }
                 index += hashes
                 var string = began(by: 0x22); string.hashes = hashes
                 index += string.count; read(string, from: start)
@@ -420,14 +468,16 @@ struct SourceBrackets {
             case 0x3D where patterns == .ruby && (index == 0 || units[index - 1] == 0x0A) && at(index + 1) == 0x62 && at(index + 2) == 0x65:
                 if !skip(to: Array("=end".utf16)) { unended = range.location + start }
                 skipped(from: start, isComment: true)
-            case 0x2D where patterns == .lua && at(index + 1) == 0x2D: skipLine(); skipped(from: start, isComment: true)
+            case 0x2D where patterns == .lua && at(index + 1) == 0x2D:
+                if let after = longEnd(index + 2) { index = after } else { skipLine() }
+                skipped(from: start, isComment: true)
             // Ruby's `$'`, and `%(…)`, `%w[…]`.
             case _ where patterns == .ruby && at(index - 1) == 0x24 && [0x22, 0x27, 0x60].contains(unit): index += 1
             case 0x25 where patterns == .ruby && !isLetter(at(index - 1)):
                 let open = isLetter(at(index + 1)) ? index + 2 : index + 1, close: unichar? = [0x28: 0x29, 0x5B: 0x5D, 0x7B: 0x7D][at(open)]
                 var next = open + 1, depth = 1
-                while let close, next < end, depth > 0 { depth += units[next] == at(open) ? 1 : units[next] == close ? -1 : 0; next += 1 }
-                guard close != nil, depth == 0 else { index += 1; continue }
+                while let close, next < end, depth > 0, next - open < patience { depth += units[next] == at(open) ? 1 : units[next] == close ? -1 : 0; next += 1 }
+                guard close != nil, depth == 0 else { if close != nil { patience -= next - open }; index += 1; continue }
                 index = next; skipped(from: start, isComment: false)
             case 0x22, 0x27, 0x60:
                 if unit == 0x27, !quoted {
@@ -439,21 +489,16 @@ struct SourceBrackets {
                 }
                 if unit == 0x60, patterns != .script, patterns != .go { index += 1; continue }
                 // An apostrophe in a tag's text: `It isn't`.
-                if unit == 0x27, patterns == .script, index > 0, isLetter(units[index - 1]) { index += 1; continue }
+                if unit == 0x27, patterns == .script, index > 0, isLetter(units[index - 1]) || units[index - 1] == 0x7D || isAfterTag(index) { index += 1; continue }
                 var string = began(by: unit)
-                // Rust's go over lines, when they are closed.
-                if patterns == .rust {
-                    var close = index + 1
-                    while close < end, units[close] != 0x22 { close += units[close] == 0x5C ? 2 : 1 }
-                    string.spansLines = close < end
-                }
+                if patterns == .rust { string.spansLines = isClosed(index + 1) }
                 index += string.count; read(string, from: start)
             default: index += 1
             }
         }
         return unended
     }
-    private static func isLetter(_ unit: unichar) -> Bool { (0x61...0x7A).contains(unit) || (0x41...0x5A).contains(unit) || (0x30...0x39).contains(unit) || unit == 0x5F }
+    fileprivate static func isLetter(_ unit: unichar) -> Bool { (0x61...0x7A).contains(unit) || (0x41...0x5A).contains(unit) || (0x30...0x39).contains(unit) || unit == 0x5F }
     /// `<<~END`, `<<"END"`, `<<<END`: the word that ends the text; nil for a shift.
     private static func heredoc(_ units: [unichar], _ start: Int) -> (end: [unichar], after: Int)? {
         func at(_ index: Int) -> unichar { index < units.count ? units[index] : 0 }
@@ -505,10 +550,14 @@ struct SourceIndents {
     private var scopes: [Int: Scope] = [:]
     /// How many brackets are open after each of them.
     private var depths: [(offset: Int, depth: Int)] = []
+    /// Python's words that begin a line only outside brackets.
+    private static let statements: Set<String> = ["def", "class", "return", "raise", "import", "while", "with", "try", "assert", "del", "pass", "break", "continue", "elif", "except", "finally", "global", "nonlocal"]
 
     /// Up to `end`, the end of the cursor's line.
     init(_ text: NSString, _ end: Int, _ patterns: SourcePatterns) {
         self.text = text; self.patterns = patterns
+        // Where the line begins that a scan is in, and the one of the outermost bracket.
+        var row = 0, opening = 0
         // Not those in a string, nor in brackets (Lua writes functions in them): they belong
         // to the one above, as in Ruby a line after a comma does.
         var starts = [0], comment = 0..<0, depths: [(offset: Int, depth: Int)] = []
@@ -522,15 +571,30 @@ struct SourceIndents {
         func beginsOver(_ start: Int) -> Bool {
             var at = start
             while at < end, [0x20, 0x09].contains(text.character(at: at)) { at += 1 }
+            if patterns == .python { return isStatement(at, indent: at - start) }
             return ["def ", "class ", "module ", "end\n"].contains { at + $0.count <= end && text.compare($0, options: .literal, range: NSRange(location: at, length: $0.count)) == .orderedSame }
+        }
+        // What can't stand in brackets, or an assignment no further in than the line with the
+        // bracket: `base = None`, not `user=user`.
+        func isStatement(_ start: Int, indent: Int) -> Bool {
+            var after = start
+            while after < end, after - start < 40, SourceBrackets.isLetter(text.character(at: after)) { after += 1 }
+            guard after > start else { return false }
+            if after - start < 9, Self.statements.contains(text.substring(with: NSRange(location: start, length: after - start))) { return after == end || text.character(at: after) != 0x3D }
+            var from = opening
+            while from < start, [0x20, 0x09].contains(text.character(at: from)) { from += 1 }
+            guard indent <= from - opening else { return false }
+            let line = text.substring(with: NSRange(location: start, length: min(200, text.lineRange(for: NSRange(location: start, length: 0)).upperBound - start, end - start)))
+            return line.range(of: #"^[\w.]+(?:\[[^\]\n]*\])?(?:, ?\*?[\w.]+(?:\[[^\]\n]*\])?)*(?::[^=\n]*)? [-+*/|&]?= [^\n]*[^,\s]\s*$|^(?:if|for|async|else)\b.*:\s*$"#, options: .regularExpression) != nil
         }
         SourceBrackets.scan(text, NSRange(location: 0, length: end), patterns, skipping: { if $1 { comment = $0 } }) { offset, unit in
             at = offset
             switch unit {
             case 0x7B where patterns == .ruby, 0x7D where patterns == .ruby: break
-            case 0x28, 0x5B, 0x7B: depth += 1
+            case 0x28, 0x5B, 0x7B: if depth == 0 { opening = row }; depth += 1
             case 0x29, 0x5D, 0x7D: depth = max(0, depth - 1)
             case 0x0A:
+                row = offset + 1
                 // None of these is in brackets: one before it was left open by mistake.
                 if depth > 0, beginsOver(offset + 1) { depth = 0 }
                 if patterns == .lua || (depth == 0 && !(patterns == .ruby && goesOn(offset))) { starts.append(offset + 1) }

@@ -9,28 +9,33 @@ extension EditorText {
     /// `outline`: tells the functions around the cursor (one can have no body in braces), and
     /// what types and the file define; that isn't looked for here.
     public func localDefinition(of name: SourceName, language: FileLanguage, outline: FileSymbols) -> NSRange? {
+        localDefinition(of: name, language: language, outline: outline, depth: 0)
+    }
+    /// `depth`: how many texts of several lines, one in another, it is looked for in.
+    private func localDefinition(of name: SourceName, language: FileLanguage, outline: FileSymbols, depth: Int) -> NSRange? {
         guard name.access == .plain, let patterns = SourcePatterns(language) else { return nil }
-        let lookup = LocalLookup(text: self, name: name, patterns: patterns, brackets: SourceBrackets(text, NSRange(location: 0, length: name.range.location), patterns))
+        let brackets = SourceBrackets(text, NSRange(location: 0, length: name.range.location), patterns, interpolates: language != .java)
+        let lookup = LocalLookup(text: self, name: name, patterns: patterns, brackets: brackets)
         // Code in a text of several lines has its own names first; `#{…}` in it has the file's.
-        if let start = lookup.brackets.openString, let found = definition(of: name, language: language, inStringFrom: start) { return found }
+        if depth < 4, let start = brackets.openString, let found = definition(of: name, language: language, inStringFrom: start, depth: depth + 1) { return found }
         // The file's own, unless only the text has it: taken apart, a loop's, one in an `if`.
         let isListed = outline.symbols.contains { $0.name == name.name && $0.container == nil }
         if [.python, .ruby, .lua].contains(patterns) { return lookup.byIndents(isListed: isListed) }
         return lookup.byBraces(functions: outline.functions(holding: line(at: name.range.location) + 1), outlined: outline.isSupported, isListed: isListed)
     }
-    private func definition(of name: SourceName, language: FileLanguage, inStringFrom start: Int) -> NSRange? {
+    private func definition(of name: SourceName, language: FileLanguage, inStringFrom start: Int, depth: Int) -> NSRange? {
         let first = self.start(line(at: start) + 1), last = contentEnd(line(at: name.range.location)), row = self.start(line(at: name.range.location))
         guard first <= name.range.location, last - first < 200_000, name.range.location - row < 2_000 else { return nil }
         let before = text.substring(with: NSRange(location: row, length: name.range.location - row))
         guard before.range(of: #"[#$]\{[^}]*$"#, options: .regularExpression) == nil else { return nil }
         let inner = text.substring(with: NSRange(location: first, length: last - first)), editing = EditorText(inner as NSString, lines: LineStartIndex(inner))
         guard let own = editing.name(at: NSRange(location: name.range.location - first, length: 0)) else { return nil }
-        return editing.localDefinition(of: own, language: language, outline: FileSymbols(symbols: [], isSupported: false)).map { NSRange(location: $0.location + first, length: $0.length) }
+        return editing.localDefinition(of: own, language: language, outline: FileSymbols(symbols: [], isSupported: false), depth: depth).map { NSRange(location: $0.location + first, length: $0.length) }
     }
     /// The same anywhere in the text: the nearest above the cursor, else the first below.
     public func anyDefinition(of name: SourceName, language: FileLanguage) -> NSRange? {
         guard let patterns = SourcePatterns(language) else { return nil }
-        let whole = NSRange(location: 0, length: length), brackets = SourceBrackets(text, whole, patterns)
+        let whole = NSRange(location: 0, length: length), brackets = SourceBrackets(text, whole, patterns, interpolates: language != .java)
         let found = LocalLookup(text: self, name: name, patterns: patterns, brackets: brackets).definitions(patterns.definition(of: name.name), whole).map(\.name)
         return found.last { $0.location <= name.range.location } ?? found.first
     }
@@ -129,18 +134,21 @@ private struct LocalLookup {
     private func loopInBrackets(from start: Int) -> NSRange? {
         let to = min(text.length, cursor + 4_000)
         guard cursor - start < 20_000 else { return nil }
-        var open: [Int] = [], around: [NSRange] = []
-        SourceBrackets.scan(string, NSRange(location: start, length: to - start), patterns) { offset, unit in
+        // Those the cursor isn't in, and strings, have names of their own.
+        var open: [Int] = [], around: [NSRange] = [], others: [Range<Int>] = []
+        SourceBrackets.scan(string, NSRange(location: start, length: to - start), patterns, skipping: { range, _ in others.append(range) }) { offset, unit in
             switch unit {
             case 0x28, 0x5B, 0x7B: open.append(offset)
-            case 0x29, 0x5D, 0x7D: if let from = open.popLast(), from < cursor, offset >= cursor { around.append(NSRange(location: from, length: offset - from)) }
+            case 0x29, 0x5D, 0x7D:
+                guard let from = open.popLast() else { break }
+                if from < cursor, offset >= cursor { around.append(NSRange(location: from, length: offset - from)) } else { others.append(from..<offset) }
             default: break
             }
         }
         let escaped = NSRegularExpression.escapedPattern(for: name.name)
         for brackets in around {
             var found: NSRange?
-            matches(#"\bfor[ \t\n]+[(\[]?(?:[*(]*\w+\)?[ \t]*,[ \t]*)*[*(]*\b("# + escaped + #")\b[^\n]*?\bin\b"#, brackets) { if found == nil { found = $0.range(at: 1) } }
+            matches(#"\bfor[ \t\n]+[(\[]?(?:[*(]*\w+\)?[ \t]*,[ \t]*)*[*(]*\b("# + escaped + #")\b[^\n]*?\bin\b"#, brackets) { match in if found == nil, !others.contains(where: { $0.contains(match.range.location) }) { found = match.range(at: 1) } }
             if let found { return found }
         }
         return nil
@@ -298,7 +306,7 @@ private struct LocalLookup {
     /// receiver has a pair of its own).
     private func parameter(from: Int) -> NSRange? {
         let to = min(text.length, from + 4_000, NSMaxRange(name.range))
-        var at = afterAttributes(from, to), depth = 0
+        var at = afterAttributes(from, to), depth = 0, square = 0
         let from = at
         while at < to {
             switch string.character(at: at) {
@@ -307,7 +315,10 @@ private struct LocalLookup {
             case 0x29: depth -= 1
             // Its body without braces: `(a) =>`, `fun go(a: Int) =`, `def go(a):`.
             case 0x3D where depth <= 0 && (patterns == .jvm || patterns == .script && string.character(at: min(text.length - 1, at + 1)) == 0x3E): return nil
-            case 0x3A where depth <= 0 && patterns == .python: return nil
+            // `def go[Item: Base](item: Item):`.
+            case 0x5B: square += 1
+            case 0x5D: square -= 1
+            case 0x3A where depth <= 0 && square <= 0 && patterns == .python: return nil
             // `(function name() {`: its body, though in parentheses.
             case 0x7B where patterns == .script && depth > 0 && [0x29, 0x3E].contains(around(NSRange(location: at, length: 1)).before): return nil
             // Its body: { or, in Python and Ruby, the next line.
