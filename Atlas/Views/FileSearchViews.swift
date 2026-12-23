@@ -22,7 +22,8 @@ struct FileSearchRail: View {
     /// The root's computer runs a task service that searches (`files_search_v1`).
     let available: Bool
     let actions: FileSearchActions
-    @FocusState private var fieldFocused: Bool
+    enum Field { case text, include, exclude }
+    @FocusState private var focused: Field?
     /// The result row last opened, by its row id.
     @State private var selected: String?
 
@@ -32,8 +33,8 @@ struct FileSearchRail: View {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                 field
                 if model.showsFilters {
-                    filterField(FileSearchText.includePlaceholder, text: model.options.include, set: model.setInclude)
-                    filterField(FileSearchText.excludePlaceholder, text: model.options.exclude, set: model.setExclude)
+                    filterField(FileSearchText.includePlaceholder, .include, text: model.options.include, set: model.setInclude)
+                    filterField(FileSearchText.excludePlaceholder, .exclude, text: model.options.exclude, set: model.setExclude)
                 }
                 scopeMenu
                 status
@@ -41,7 +42,10 @@ struct FileSearchRail: View {
             results
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: model.focusRequest, initial: true) { _, _ in fieldFocused = true }
+        .onChange(of: model.focusRequest, initial: true) { _, _ in focused = .text }
+        // KB2: its switches' keys work while the keyboard is here.
+        .onChange(of: focused) { _, field in model.hasFocus = field != nil }
+        .onDisappear { model.hasFocus = false }
     }
 
     @ViewBuilder private var headerButtons: some View {
@@ -54,7 +58,7 @@ struct FileSearchRail: View {
             railButton(allCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
                        allCollapsed ? "Expand all" : "Collapse all") { allCollapsed ? model.expandAll() : model.collapseAll() }
                 .disabled(model.result?.files.isEmpty ?? true)
-            railButton("xmark.circle", "Clear the search") { model.clear(); fieldFocused = true }
+            railButton("xmark.circle", "Clear the search") { model.clear(); focused = .text }
                 .disabled(model.options.text.isEmpty)
         }
     }
@@ -72,22 +76,22 @@ struct FileSearchRail: View {
         HStack(spacing: AtlasTheme.Space.xs) {
             TextField(FileSearchText.placeholder, text: Binding(get: { model.options.text }, set: model.setText))
                 .textFieldStyle(.plain).font(.system(size: AtlasTheme.TextSize.body))
-                .focused($fieldFocused)
+                .focused($focused, equals: .text)
                 .onSubmit { model.refresh() }
                 .accessibilityLabel("Search in files")
-            SearchSwitch(label: "Aa", help: "Match Case", on: model.options.caseSensitive) { model.setCaseSensitive(!model.options.caseSensitive) }
-            SearchSwitch(label: "ab", help: "Match Whole Word", on: model.options.wholeWord, underline: true) { model.setWholeWord(!model.options.wholeWord) }
-            SearchSwitch(label: ".*", help: "Use Regular Expression", on: model.options.regex) { model.setRegex(!model.options.regex) }
+            SearchSwitch(label: "Aa", help: "Match Case (\(KeyBindings.keys(.findCase)))", on: model.options.caseSensitive) { model.setCaseSensitive(!model.options.caseSensitive) }
+            SearchSwitch(label: "ab", help: "Match Whole Word (\(KeyBindings.keys(.findWord)))", on: model.options.wholeWord, underline: true) { model.setWholeWord(!model.options.wholeWord) }
+            SearchSwitch(label: ".*", help: "Use Regular Expression (\(KeyBindings.keys(.findRegex)))", on: model.options.regex) { model.setRegex(!model.options.regex) }
         }
         .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xs)
         .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
         .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)
-            .strokeBorder(fieldFocused ? AtlasTheme.accent : AtlasTheme.line, lineWidth: 1))
+            .strokeBorder(focused == .text ? AtlasTheme.accent : AtlasTheme.line, lineWidth: 1))
     }
 
-    private func filterField(_ placeholder: String, text: String, set: @escaping (String) -> Void) -> some View {
+    private func filterField(_ placeholder: String, _ field: Field, text: String, set: @escaping (String) -> Void) -> some View {
         TextField(placeholder, text: Binding(get: { text }, set: set))
-            .textFieldStyle(.plain).font(.system(size: AtlasTheme.TextSize.small))
+            .textFieldStyle(.plain).font(.system(size: AtlasTheme.TextSize.small)).focused($focused, equals: field)
             .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xs)
             .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
             .accessibilityLabel(placeholder)
@@ -273,25 +277,5 @@ struct SearchRow: Identifiable {
             }
         }
         return rows
-    }
-}
-
-/// One of the field's switches (Aa, ab, .*): lit while on.
-private struct SearchSwitch: View {
-    let label: String
-    let help: String
-    let on: Bool
-    var underline = false
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Text(label).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold, design: .monospaced)).underline(underline)
-                .foregroundStyle(on ? AtlasTheme.onAccent : AtlasTheme.muted)
-                .frame(minWidth: 20, minHeight: 18)
-                .background(on ? AtlasTheme.accent : Color.clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(help)
-        .accessibilityLabel(help).accessibilityValue(on ? "on" : "off").accessibilityAddTraits(on ? .isSelected : [])
     }
 }

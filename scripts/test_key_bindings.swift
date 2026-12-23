@@ -29,7 +29,7 @@ private struct Key {
         .right: (124, NSRightArrowFunctionKey), .home: (115, NSHomeFunctionKey), .end: (119, NSEndFunctionKey),
         .pageUp: (116, NSPageUpFunctionKey), .pageDown: (121, NSPageDownFunctionKey), .enter: (36, 13), .tab: (48, 9), .escape: (53, 27),
         .space: (49, 32), .delete: (51, 127), .function(1): (122, NSF1FunctionKey), .function(12): (111, NSF1FunctionKey + 11),
-        .function(2): (120, NSF1FunctionKey + 1),
+        .function(2): (120, NSF1FunctionKey + 1), .function(3): (99, NSF1FunctionKey + 2),
     ]
 }
 /// The event of "⇧⌘K" in a window.
@@ -298,6 +298,135 @@ private struct Key {
     print("PASS ⌘K waits for its next key and says so; Esc, a click and a terminal end it; ⌃⇧M switches what Tab does")
 }
 
+/// KB2: the find bar through its keys and its field.
+@MainActor private func finding() throws {
+    FindBarModel.last = .init()
+    let text = "let one = 1\nlet two = One + one\n// one\n"
+    let editing = try Editing(text)
+    let bench = editing.bench, find = editing.view.find
+    defer { bench.window.close(); FindBarModel.last = .init() }
+    func settle() { RunLoop.current.run(until: Date().addingTimeInterval(FindBarModel.pause + 0.1)) }
+    /// Types into the field as the keyboard would.
+    func type(_ string: String) throws {
+        guard let editor = find.queryField?.currentEditor() as? NSTextView else { throw FixtureFailure(message: "the find field has no keyboard") }
+        editor.selectAll(nil); editor.insertText(string, replacementRange: editor.selectedRange())
+    }
+
+    // ⌘F opens with the word at the cursor, and the text doesn't move.
+    try check(editing.press("⌘F", at: 5) == "let o|ne = 1\nlet two = One + one\n// one\n", "⌘F moved the cursor")
+    try check(find.isVisible && bench.scroll.isFindBarVisible && find.search.query == "one" && find.result.matches.count == 4, "⌘F found \(find.result.matches)")
+    try check(bench.scroll.findBarView.map { $0.frame.height == 36 && $0.frame.width >= 590 } == true, "the bar is \(bench.scroll.findBarView?.frame ?? .zero)")
+    try check(find.focused == .query, "the field isn't marked as in use")
+    try check(FindText.status(find) == "4 matches", FindText.status(find))
+    // Next and previous, around the ends, from the field and from the text.
+    for (key, status) in [("⌘G", "2 of 4"), ("⌘G", "3 of 4"), ("⌘G", "4 of 4"), ("⌘G", "1 of 4"), ("⇧⌘G", "4 of 4"), ("F3", "1 of 4"), ("⇧F3", "4 of 4")] {
+        _ = editing.press(key)
+        try check(FindText.status(find) == status, "\(key) went to \(FindText.status(find)), not \(status)")
+    }
+    // The switches.
+    _ = editing.press("⌥⌘C")
+    try check(find.search.options.caseSensitive && find.result.matches.count == 3, "⌥⌘C")
+    _ = editing.press("⌥⌘C ⌥⌘W ⌥⌘R")
+    try check(find.search.options == TextFindOptions(wholeWord: true, regex: true), "⌥⌘W and ⌥⌘R")
+    try type("^let (")
+    try check(FindText.status(find) == "Not a regular expression" && FindText.isFailure(find), FindText.status(find))
+    try type(#"^let (\w+)"#)
+    try check(find.result.matches.count == 2, "a regular expression found \(find.result.matches)")
+    // Typing goes to the match from where the cursor was.
+    _ = editing.press("⌥⌘W ⌥⌘R")
+    try type("two")
+    try check(editing.shown == "let one = 1\nlet ‹two› = One + one\n// one\n", "typing went to \(editing.shown.debugDescription)")
+    try type("nothing")
+    try check(FindText.status(find) == "No results" && FindText.isFailure(find), FindText.status(find))
+
+    // Replacing: one, then all, each one undo step.
+    try type("one")
+    editing.view.setSelectedRange(NSRange(location: 0, length: 0))
+    _ = editing.press("⌥⌘F")
+    try check(find.replaces && bench.scroll.findBarView?.frame.height == 66 && find.replacementField != nil, "⌥⌘F didn't show the second row")
+    try check(find.focused == .replacement, "⌥⌘F with a search typed doesn't go to the replacement")
+    find.setReplacement("x$1")
+    _ = editing.press("⇧⌘1")
+    try check(editing.buffer.string == text && editing.shown.hasPrefix("let ‹one›"), "⇧⌘1 without a match selected replaced something")
+    _ = editing.press("⇧⌘1")
+    try check(editing.shown == "let x$1 = 1\nlet two = ‹One› + one\n// one\n", "⇧⌘1 made \(editing.shown.debugDescription)")
+    _ = editing.press("⌘Return")
+    try check(editing.buffer.string == "let x$1 = 1\nlet two = x$1 + x$1\n// x$1\n" && FindText.status(find) == "Replaced 3", "⌘Return made \(editing.shown.debugDescription)")
+    editing.buffer.undoManager.undo()
+    try check(editing.buffer.string == "let x$1 = 1\nlet two = One + one\n// one\n", "undoing Replace All was more than one step")
+    editing.buffer.undoManager.undo()
+    try check(editing.buffer.string == text, "undoing Replace")
+    settle()
+    try check(find.result.matches.count == 4, "the search didn't follow undo: \(find.result.matches)")
+
+    // Typing in the text: matches move at once, and are searched again after a pause.
+    editing.view.setSelectedRange(NSRange(location: 0, length: 0))
+    editing.buffer.undoManager.beginUndoGrouping()
+    editing.view.insertText("one ", replacementRange: NSRange(location: 0, length: 0))
+    editing.buffer.undoManager.endUndoGrouping()
+    try check(find.result.matches.first == NSRange(location: 8, length: 3), "matches didn't move with the text")
+    settle()
+    try check(find.result.matches.count == 5, "the text wasn't searched again")
+    // ⌥Return selects them all, in the text.
+    try check(bench.press("⌥Return") && bench.window.firstResponder === editing.view && editing.view.selections.count == 5, "⌥Return selected \(editing.view.selections)")
+    // Esc closes from the text, and ⌘G still goes on; ⌘E takes the word at the cursor.
+    editing.view.cancelOperation(nil)
+    try check(!find.isVisible && !bench.scroll.isFindBarVisible && find.result.matches.isEmpty, "Esc didn't close the bar")
+    try check(!bench.press("⌥⌘C") && !bench.press("⌥Return"), "the closed bar's keys were taken")
+    try check(editing.press("⌘E", at: 21) != "" && FindBarModel.last.query == "two", "⌘E took \(FindBarModel.last.query)")
+    try check(editing.press("⌘G", at: 0).contains("let ‹two›") && !find.isVisible, "⌘G with the bar closed")
+
+    // Another tab: the open bar searches its text. A read-only one can't replace.
+    _ = editing.press("⌘F")
+    let other = TextBuffer()
+    other.load("two two")
+    bench.scroll.attach(document: other, editable: false, fontSize: 12, wraps: false, position: .zero,
+                        selection: NSRange(location: 0, length: 0), onScroll: { _ in }, onSelection: { _ in })
+    settle()
+    try check(find.isVisible && find.result.matches.count == 2 && !find.isEditable && !find.replaces, "the bar didn't follow the tab: \(find.result)")
+    find.replaceAll()
+    try check(other.string == "two two", "a read-only file was replaced in")
+    print("PASS the find bar finds as you type, goes round, switches, replaces in one undo step, follows edits and tabs, and its keys work from the text too")
+}
+
+/// A 2 MiB file: how long a search, a keystroke with the bar open and drawing take.
+@MainActor private func findingInALargeFile() throws {
+    FindBarModel.last = .init()
+    let line = "    let value = compute(value, other: 12) // the value\n"
+    let editing = try Editing(String(repeating: line, count: 2 * 1024 * 1024 / line.utf8.count))
+    let find = editing.view.find
+    defer { editing.bench.window.close(); FindBarModel.last = .init() }
+    let clock = ContinuousClock()
+    let open = clock.measure { _ = editing.press("⌘F", at: 9) }
+    try check(find.result.matches.count == TextFindPattern.limit && FindText.status(find) == "20,000+ matches", FindText.status(find))
+    let keys = 30
+    editing.buffer.undoManager.beginUndoGrouping()
+    let typing = clock.measure { for _ in 0..<keys { editing.view.insertText("x", replacementRange: NSRange(location: 0, length: 0)) } } / keys
+    editing.buffer.undoManager.endUndoGrouping()
+    let rare = clock.measure { find.setQuery("nowhere") }
+    let image = editing.bench.scroll.bitmapImageRepForCachingDisplay(in: editing.bench.scroll.bounds)!
+    let drawing = clock.measure { editing.bench.scroll.cacheDisplay(in: editing.bench.scroll.bounds, to: image) }
+    try check(open < .milliseconds(900) && rare < .milliseconds(900) && typing < .milliseconds(60), "opening \(open), a search of it all \(rare), a key \(typing)")
+    print("PASS 2 MiB: opening the bar \(open), searching all of it \(rare), a key with 20,000 matches \(typing), drawing \(drawing)")
+}
+
+/// The bar as it looks, for a person: written only where asked (KEY_BINDINGS_PICTURE).
+@MainActor private func picture() throws {
+    guard let path = ProcessInfo.processInfo.environment["KEY_BINDINGS_PICTURE"] else { return }
+    let editing = try Editing("import Foundation\n\nstruct Greeter {\n    let name: String\n    func greet(name: String) -> String {\n        // The name is shown as typed.\n        \"Hello, \\(name)\"\n    }\n}\n")
+    defer { editing.bench.window.close(); FindBarModel.last = .init() }
+    editing.bench.window.appearance = NSAppearance(named: .darkAqua)
+    _ = editing.press("⌘F", at: 45)
+    editing.view.find.setReplacement("title")
+    _ = editing.press("⌥⌘F ⌘G ⌥⌘W")
+    let scroll = editing.bench.scroll
+    editing.bench.window.contentView?.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    let image = scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds)!
+    scroll.cacheDisplay(in: scroll.bounds, to: image)
+    try image.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+}
+
 /// A key at the same place on another keyboard: the router reads what it types first.
 @MainActor private func layouts() throws {
     let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
@@ -349,6 +478,9 @@ private struct Key {
             try sequences()
             try editing()
             try wholeLinesOnThePasteboard()
+            try finding()
+            try findingInALargeFile()
+            try picture()
         } catch {
             print("FAIL \(error)")
             exit(1)

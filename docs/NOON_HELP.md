@@ -491,7 +491,7 @@ without hooks can report process exits, but not response completion or input.
 ## Editing files
 
 - **Type in a file's tab** to edit it: undo and redo (⌘Z, ⇧⌘Z), find and
-  replace (⌘F), Tab types a tab, and there are no smart quotes or spelling
+  replace (⌘F, ⌥⌘F), Tab types a tab, and there are no smart quotes or spelling
   corrections. A dot on the tab (and in the window's close button) means
   unsaved changes. **⌘S** (File → Save, or Save above the file) saves the
   file; **⌥⌘S** (Save All) saves every file with unsaved changes. Noon never
@@ -535,8 +535,20 @@ without hooks can report process exits, but not response completion or input.
     matching bracket; ⌃⇧⌘→ and ⌃⇧⌘← grow and shrink the selection (word,
     brackets, lines); ⌃PageUp ⌃PageDown and ⌘PageUp ⌘PageDown scroll without
     moving the cursor.
+  - **Finding:** ⌘F opens the find bar with the word at the cursor or the
+    selected text. Return and ⇧Return (or ⌘G and ⇧⌘G, also with the bar
+    closed) go to the next and previous match, ⌥Return selects them all, Esc
+    closes the bar. ⌥⌘C, ⌥⌘W and ⌥⌘R switch Match Case, Match Whole Word and
+    Use Regular Expression, in the sidebar's Search tab too, where ⇧⌘J shows
+    the files to include and exclude. ⌘E looks for the selection.
+  - **Replacing:** ⌥⌘F shows the second row. Return or ⇧⌘1 replaces the
+    selected match and goes on, ⌘Return replaces them all; one ⌘Z undoes
+    either. With a regular expression, `$1` is what its first brackets
+    matched, `$&` the whole match, `\n` a new line and `\t` a tab. The bar
+    marks at most 20,000 matches; Replace All replaces every one.
   - **Also:** ⌘K ⌘X trims spaces at the lines' ends, ⌥Z wraps long lines, and
-    ⌃⇧M makes Tab go to the next control instead of typing a tab.
+    ⌃⇧M makes Tab go to the next control instead of typing a tab. Where your
+    keyboard types a letter with ⌥ (ż on a Polish one), it types the letter.
   - **⌘K shortcuts** are two keys: press ⌘K, let go, then the second. The
     status bar shows that Noon waits for it; Esc cancels.
 - **Read-only files:** a file over 2 MiB, or with bytes that aren't valid

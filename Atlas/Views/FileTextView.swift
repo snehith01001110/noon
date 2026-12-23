@@ -79,6 +79,7 @@ final class FileTextView: NSTextView, KeyCommandTarget {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        find.draw(in: rect)
         highlightLookups = 0
         // Only the lines being drawn: looking up a band lays its text out, and a
         // file can have tens of thousands of highlighted lines.
@@ -308,9 +309,10 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         if isEditable { _ = perform(.outdentLine) } else { super.insertBacktab(sender) }
     }
 
-    func showFindBar() {
-        let item = NSMenuItem()
-        item.tag = NSTextFinder.Action.showFindInterface.rawValue
-        performTextFinderAction(item)
+    /// KB2: the find bar above the text.
+    private(set) lazy var find = FindBarModel(view: self)
+    /// Esc closes it from the text too.
+    override func cancelOperation(_ sender: Any?) {
+        if find.isVisible { find.close() } else { super.cancelOperation(sender) }
     }
 }

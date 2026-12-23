@@ -48,7 +48,7 @@ final class KeyRouter: ObservableObject {
             if event.isARepeat, presses.contains(prefix) { return true }
             cancel()
             if case .command(let binding, _) = KeyBindings.match(presses, after: prefix, focus: focus) {
-                if !run(binding, responder) { NSSound.beep() }
+                if !run(binding, focus, responder) { NSSound.beep() }
             } else if let press = presses.first, press.key != .escape {
                 show(KeyText.unknown(prefix, press))
             }
@@ -68,13 +68,14 @@ final class KeyRouter: ObservableObject {
         case .command(let binding, let chord):
             // The menu's own key as this keyboard types it: the menu runs it.
             if binding.menuTakesKey, chord == binding.shown, chord.presses.first == presses.first { return false }
-            return run(binding, responder)
+            return run(binding, focus, responder)
         }
     }
 
-    private func run(_ binding: KeyBinding, _ responder: NSResponder?) -> Bool {
+    private func run(_ binding: KeyBinding, _ focus: KeyFocus, _ responder: NSResponder?) -> Bool {
         if binding.command == .toggleTabFocus { tabMovesFocus.toggle(); return true }
-        return binding.contexts.contains(.file) ? Self.target(of: responder)?.perform(binding.command) ?? false : perform(binding.command)
+        let isFiles = (focus == .file && binding.contexts.contains(.file)) || (focus == .find && binding.contexts.contains(.find))
+        return isFiles ? Self.target(of: responder)?.perform(binding.command) ?? false : perform(binding.command)
     }
 
     /// Bigger Text's other keys work in every window (Settings shows the size).

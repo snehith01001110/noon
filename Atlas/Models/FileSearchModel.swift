@@ -22,6 +22,8 @@ final class FileSearchModel: ObservableObject {
     /// Files whose lines are folded, by id (Collapse All folds every one).
     @Published private(set) var collapsed: Set<String> = []
     @Published var showsFilters = false
+    /// One of the tab's fields has the keyboard (KB2: the key router asks).
+    var hasFocus = false
     /// Bumped to put the keyboard in the search field (⇧⌘F).
     @Published private(set) var focusRequest = 0
 

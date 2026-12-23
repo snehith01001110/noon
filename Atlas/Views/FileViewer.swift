@@ -229,7 +229,6 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         drawsBackground = true; backgroundColor = NSColor(AtlasTheme.background)
         textView.isEditable = false; textView.isSelectable = true; textView.isRichText = false
         textView.allowsUndo = false
-        textView.usesFindBar = true; textView.isIncrementalSearchingEnabled = true
         textView.isVerticallyResizable = true
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -277,7 +276,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         restoring = true
         ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
         ownBuffer.setStyle(font: shown.font(), color: NSColor(AtlasTheme.text), paragraph: shown.paragraphStyle)
-        if textChanged { ownBuffer.load(text) }
+        if textChanged { ownBuffer.load(text); textView.find.textReplaced() }
         // setAttributedString leaves the selection at the end; when the vertical
         // scroller appears AppKit scrolls to keep it visible, opening a file part way down.
         textView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -323,7 +322,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             let length = next.length
             let location = min(max(0, wanted.location), length)
             textView.setSelectedRange(NSRange(location: location, length: min(max(0, wanted.length), length - location)))
-            if reloaded { textView.breakUndoCoalescing() } else { desiredPosition = position }
+            if reloaded { textView.breakUndoCoalescing(); textView.find.textReplaced() } else { desiredPosition = position }
             pendingRestore = true
             rebuildCount += 1
         }
@@ -357,8 +356,9 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         next.view = self
         shownGeneration = -1
         reloadSelection = nil
-        // Another text: no colours of the last one stay (HL1).
+        // Another text: no colours of the last one stay (HL1), nor what was found in it.
         textView.resetColours()
+        textView.find.textReplaced()
     }
 
     private var fitPending = false
@@ -377,6 +377,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// HL1: colours follow the edit, or start over with new spans.
     func bufferEdited(_ editedRange: NSRange, changeInLength delta: Int) {
         textView.coloursEdited(editedRange, changeInLength: delta)
+        textView.find.edited(editedRange, delta: delta)
     }
     func bufferSpansReplaced() { textView.resetColours() }
     /// The model is about to replace the text: keep where the user was.
@@ -392,6 +393,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer === ownBuffer ? nil : buffer.undoManager
     }
     func textViewDidChangeSelection(_ notification: Notification) {
+        textView.find.selectionChanged()
         guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
         onSelection?(textView.selectedRange())
     }

@@ -17,7 +17,22 @@ extension FileTextView {
     /// bar, has the keyboard.
     func perform(_ command: KeyCommand) -> Bool {
         switch command {
-        case .findInFile: showFindBar()
+        case .findInFile: find.show()
+        case .replaceInFile: find.show(replacing: true)
+        case .findNext: find.step(1)
+        case .findPrevious: find.step(-1)
+        case .useSelectionForFind: find.useSelection()
+        // The bar's own keys mean something else, or nothing, while it is closed.
+        case .selectAllMatches, .replaceOne, .replaceAll, .findCase, .findWord, .findRegex:
+            guard find.isVisible else { return false }
+            switch command {
+            case .selectAllMatches: find.selectAll()
+            case .replaceOne: find.replaceOne()
+            case .replaceAll: find.replaceAll()
+            case .findCase: find.toggleCase()
+            case .findWord: find.toggleWord()
+            default: find.toggleRegex()
+            }
         case .toggleWrap:
             let key = "atlas.fileViewerWraps" // user-text: internal
             UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)

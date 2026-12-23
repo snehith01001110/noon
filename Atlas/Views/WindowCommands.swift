@@ -36,7 +36,7 @@ extension AtlasWorkspaceActions {
         case .saveAll: return when(canSaveAll, saveAll)
         case .closeTab: return when(closesTab, closeTab)
         // The app's or a file's own, not the window's.
-        case .addProject, .newTask, .closeWindows, .settings, .help, .findInFile: return nil
+        default: return nil
         }
     }
 }
@@ -46,6 +46,14 @@ extension AtlasStore {
     func perform(_ command: KeyCommand) -> Bool {
         // The text size changes from every window, also with none of Noon's open.
         if command == .biggerText { changeTextSize(by: 1); return true }
+        // The Search tab's switches, while the keyboard is in it.
+        switch command {
+        case .findCase: fileSearch.setCaseSensitive(!fileSearch.options.caseSensitive); return true
+        case .findWord: fileSearch.setWholeWord(!fileSearch.options.wholeWord); return true
+        case .findRegex: fileSearch.setRegex(!fileSearch.options.regex); return true
+        case .toggleSearchDetails: fileSearch.showsFilters.toggle(); return true
+        default: break
+        }
         guard let action = windowActions?.action(command) else { return false }
         action()
         return true
@@ -54,6 +62,7 @@ extension AtlasStore {
     func connectKeys() {
         keys.perform = { [weak self] in self?.perform($0) ?? false }
         keys.isTerminal = TerminalFocus.isTerminal
+        keys.searchHasFocus = { [weak self] in self?.fileSearch.hasFocus ?? false }
     }
 }
 

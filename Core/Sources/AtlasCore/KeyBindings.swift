@@ -123,6 +123,8 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case addProject, newTask, nextTask, previousTask, taskTerminal, taskChanges, revealTask, attention, allAgents, projectRepository
     // Files.
     case goToFile, save, saveAll, closeTab, closeWindows, nextTab, previousTab, findInWorkspace, findInFiles, findInFile
+    case replaceInFile, findNext, findPrevious, useSelectionForFind, selectAllMatches, replaceOne, replaceAll
+    case findCase, findWord, findRegex, toggleSearchDetails
     // A file's text.
     case copyLineDown, copyLineUp, moveLineDown, moveLineUp, deleteLine, insertLineBelow, insertLineAbove, indentLine, outdentLine
     case toggleLineComment, addLineComment, removeLineComment, toggleBlockComment, trimWhitespace
@@ -195,6 +197,17 @@ public enum KeyBindings {
         KeyBinding(.findInWorkspace, "Find in Workspace…", ["⌘F"], menu: true),
         KeyBinding(.findInFiles, "Find in Files…", ["⇧⌘F"], menu: true),
         KeyBinding(.findInFile, "Find", ["⌘F"], in: .file, .find),
+        KeyBinding(.replaceInFile, "Replace", ["⌥⌘F"], in: .file, .find),
+        KeyBinding(.findNext, "Find Next", ["⌘G", "F3"], in: .file, .find),
+        KeyBinding(.findPrevious, "Find Previous", ["⇧⌘G", "⇧F3"], in: .file, .find),
+        KeyBinding(.useSelectionForFind, "Find with Selection", ["⌘E"], in: .file),
+        KeyBinding(.selectAllMatches, "Select All Matches", ["⌥Return"], in: .file, .find),
+        KeyBinding(.replaceOne, "Replace", ["⇧⌘1"], in: .file, .find),
+        KeyBinding(.replaceAll, "Replace All", ["⌘Return"], in: .find),
+        KeyBinding(.findCase, "Match Case", ["⌥⌘C"], in: .file, .find, .search),
+        KeyBinding(.findWord, "Match Whole Word", ["⌥⌘W"], in: .file, .find, .search),
+        KeyBinding(.findRegex, "Use Regular Expression", ["⌥⌘R"], in: .file, .find, .search),
+        KeyBinding(.toggleSearchDetails, "Files to Include and Exclude", ["⇧⌘J"], in: .search),
         // A file's text (KB1).
         KeyBinding(.moveLineDown, "Move Line Down", ["⌥↓"], in: .file),
         KeyBinding(.moveLineUp, "Move Line Up", ["⌥↑"], in: .file),

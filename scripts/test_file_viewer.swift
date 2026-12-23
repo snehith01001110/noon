@@ -680,7 +680,7 @@ private extension Optional {
     defer { shown.close() }
     scroll.configure(text: text, fontSize: 12, wraps: false, position: .zero, onScroll: { saved.point = $0 })
     shown.display()
-    scroll.textView.showFindBar()
+    scroll.textView.find.show()
     scroll.layoutSubtreeIfNeeded(); shown.display()
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     scroll.savePosition()

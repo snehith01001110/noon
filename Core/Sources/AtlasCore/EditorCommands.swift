@@ -496,16 +496,28 @@ public struct EditorText {
         return nil
     }
 
+    /// The word the offset is in or beside; nil between signs or blanks.
+    func word(at offset: Int) -> NSRange? {
+        var low = offset, high = offset
+        while low > 0, isWord(text.character(at: low - 1)) { low -= 1 }
+        while high < length, isWord(text.character(at: high)) { high += 1 }
+        return high > low ? NSRange(location: low, length: high - low) : nil
+    }
+    /// What Find opens with: the selected text when it is within a line, or the word at the
+    /// cursor.
+    public func searchSeed(_ selection: NSRange) -> String? {
+        if selection.length == 0 { return word(at: selection.location).map(text.substring(with:)) }
+        return coversLines([selection]) ? nil : text.substring(with: selection)
+    }
+
     /// ⌃⇧⌘→: the smallest of these that holds the selection and more: the word, the string
     /// or comment, what is between the brackets around it, the brackets too, the lines'
     /// text, the lines, everything.
     public func expanded(_ selection: NSRange) -> NSRange {
         var candidates: [NSRange] = []
         func add(_ from: Int, _ to: Int) { if to > from { candidates.append(NSRange(location: from, length: to - from)) } }
-        var low = selection.location, high = NSMaxRange(selection)
-        while low > 0, isWord(text.character(at: low - 1)) { low -= 1 }
-        while high < length, isWord(text.character(at: high)) { high += 1 }
-        add(low, high)
+        let first = word(at: selection.location), last = word(at: NSMaxRange(selection))
+        add(first?.location ?? selection.location, last.map { NSMaxRange($0) } ?? NSMaxRange(selection))
         let lines = lines(selection)
         let around = NSRange(location: start(lines.lowerBound), length: end(lines.upperBound) - start(lines.lowerBound))
         for literal in excluded(around) where literal.location <= selection.location && NSMaxRange(literal) >= NSMaxRange(selection) {

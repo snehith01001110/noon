@@ -1575,6 +1575,19 @@ each step should look like.
   leaves the text; ⌃⇧M again and Tab types a tab.
 - [ ] **⌥Z (KB1)** wraps and unwraps the file, and the toolbar's or the
   menu's Wrap follows.
+- [ ] **The find bar (KB2):** in a scratch file, ⌘F on a word opens the bar
+  with it and marks every match, the selected one outlined; Return, ⇧Return,
+  ⌘G and ⇧⌘G go round; "2 of 5" is right; the three switches light up and
+  change what is found, by mouse and by ⌥⌘C, ⌥⌘W and ⌥⌘R; a wrong regular
+  expression says so in red. Esc goes back to the text. The bar stays open
+  when you switch tabs and searches the file shown. The text isn't hidden
+  under it at the top of the file.
+- [ ] **Replacing (KB2):** ⌥⌘F shows the second row, Tab goes between the two
+  fields, Replace goes match by match, All replaces the rest, and one ⌘Z
+  undoes each. A read-only file has no second row.
+- [ ] **The Search tab's switches (KB2):** with the keyboard in its field,
+  ⌥⌘C, ⌥⌘W, ⌥⌘R and ⇧⌘J work and the results follow; elsewhere those keys do
+  nothing.
 
 ## Workspace Cleanup
 
