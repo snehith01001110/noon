@@ -1237,7 +1237,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('diff_highlights_v1', self.client.call('hello')['capabilities'])
         session, workspace = self.review_fixture()
         (workspace/'lib.rs').write_text('fn main() {\n    let x = "two";\n}\n')
-        (workspace/'README.md').write_text('changed\n')
+        (workspace/'README.md').write_text('# changed\n')
+        (workspace/'notes.txt').write_text('changed\n')
         files = {f['path']: f for f in self.changes(session)['files']}
         plain = self.diff(session, files['lib.rs'])
         self.assertNotIn('highlights', plain)
@@ -1250,7 +1251,10 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn(('fn', 0), texts)        # keyword
         self.assertIn(('"two"', 1), texts)     # string
         markdown = self.client.call('session.diff', {'id': session['id'], 'file_id': files['README.md']['id'], 'highlight': True})
-        self.assertNotIn('highlights', markdown)
+        self.assertEqual(markdown['language'], 'markdown')
+        self.assertTrue(markdown['highlights'])  # ED6: the new line is a heading
+        text = self.client.call('session.diff', {'id': session['id'], 'file_id': files['notes.txt']['id'], 'highlight': True})
+        self.assertNotIn('highlights', text)
 
     def test_review_includes_committed_staged_unstaged_and_untracked_edits(self):
         session, workspace = self.review_fixture()
