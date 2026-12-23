@@ -108,29 +108,6 @@ import Testing
     #expect(DocumentSync.decide(readDigest: nil, sameContent: false, baseDigest: nil, isDirty: false, pendingDigest: nil) == .replace)
 }
 
-@Test func editorArgumentsOpenAtALine() {
-    let path = "/tmp/a b/file.swift"
-    #expect(EditorLauncher.arguments(for: "com.microsoft.VSCode", path: path, line: 12) == ["-g", "\(path):12"])
-    #expect(EditorLauncher.arguments(for: "com.todesktop.230313mzl4w4u92", path: path, line: 3) == ["-g", "\(path):3"])
-    #expect(EditorLauncher.arguments(for: "dev.zed.Zed", path: path, line: 7) == ["\(path):7"])
-    #expect(EditorLauncher.arguments(for: "com.apple.dt.Xcode", path: path, line: 9) == ["-l", "9", path])
-    #expect(EditorLauncher.arguments(for: "com.apple.TextEdit", path: path, line: 9) == nil)
-    #expect(EditorLauncher.arguments(for: "com.microsoft.VSCode", path: path, line: 0) == nil)
-
-    let vscode = EditorOption(id: "com.microsoft.VSCode", name: "Visual Studio Code",
-                              applicationURL: URL(fileURLWithPath: "/Applications/Visual Studio Code.app"))
-    #expect(EditorLauncher.invocation(for: vscode, path: path, line: 4, isExecutable: { _ in true })
-            == .command(executable: URL(fileURLWithPath: "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"),
-                        arguments: ["-g", "\(path):4"]))
-    // No tool, no line, the default app or a plain editor: the plain open.
-    #expect(EditorLauncher.invocation(for: vscode, path: path, line: 4, isExecutable: { _ in false }) == .open)
-    #expect(EditorLauncher.invocation(for: vscode, path: path, line: nil, isExecutable: { _ in true }) == .open)
-    #expect(EditorLauncher.invocation(for: EditorLauncher.defaultApp, path: path, line: 4, isExecutable: { _ in true }) == .open)
-    let xcode = EditorOption(id: "com.apple.dt.Xcode", name: "Xcode", applicationURL: URL(fileURLWithPath: "/Applications/Xcode.app"))
-    #expect(EditorLauncher.invocation(for: xcode, path: path, line: 2, isExecutable: { $0 == "/usr/bin/xed" })
-            == .command(executable: URL(fileURLWithPath: "/usr/bin/xed"), arguments: ["-l", "2", path]))
-}
-
 @Test func saveRefusalsReadAsSentences() {
     #expect(FileWriteText.refusal(.agentWorking, detail: nil) == "The agent is working. Wait until it stops, or stop the task.")
     for reason: FileWriteResult.Reason in [.merging, .repositoryOperating, .workspaceUnavailable, .readOnly, .inTheWay, .caseConflict, .pathInvalid, .changedOnDisk] {

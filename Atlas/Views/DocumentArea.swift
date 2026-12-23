@@ -15,8 +15,8 @@ struct DocumentTabItem: Identifiable, Equatable {
     let tooltip: String
     /// The document has unsaved text (ED1): a dot where the × is, until hovered.
     var dirty = false
-    /// GH1/GH2: a diff's or a commit's symbol; a file's page otherwise.
-    var symbol = "doc.text"
+    /// GH1/GH2: a diff's or a commit's symbol; nil for a file, which shows its own mark.
+    var symbol: String?
     var id: WorkbenchDocument { document }
 }
 
@@ -25,7 +25,7 @@ struct DocumentTabItem: Identifiable, Equatable {
 /// name, the folders that tell them apart), closes from its × (shown on hover and on
 /// the active tab), a middle click or its menu. One fixed height; many tabs scroll.
 struct DocumentTabBar: View {
-    static let height: CGFloat = 30
+    static let height: CGFloat = 35
     let tabs: [DocumentTabItem]
     let active: WorkbenchDocument
     let activate: (WorkbenchDocument) -> Void
@@ -33,6 +33,9 @@ struct DocumentTabBar: View {
     let closeOthers: (WorkbenchDocument) -> Void
     /// A file tab's "Reveal in Explorer" (WB2); none when nil.
     var reveal: ((WorkbenchDocument) -> Void)? = nil
+    /// A file tab's "Copy Path" and "Reveal in Finder" (ED3); nil for a tab without one.
+    var copyPath: (WorkbenchDocument) -> (() -> Void)? = { _ in nil }
+    var revealInFinder: (WorkbenchDocument) -> (() -> Void)? = { _ in nil }
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.zero) {
@@ -45,7 +48,8 @@ struct DocumentTabBar: View {
                             DocumentTabView(tab: tab, active: tab.document == active, activate: { activate(tab.document) },
                                             close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
                                             hasOthers: tabs.count > 1,
-                                            reveal: tab.document.root?.isReadOnly == true ? nil : reveal.map { reveal in { reveal(tab.document) } })
+                                            reveal: tab.document.root?.isReadOnly == true ? nil : reveal.map { reveal in { reveal(tab.document) } },
+                                            copyPath: copyPath(tab.document), revealInFinder: revealInFinder(tab.document))
                                 .id(tab.document)
                             Rectangle().fill(AtlasTheme.line).frame(width: 1)
                         }
@@ -59,8 +63,9 @@ struct DocumentTabBar: View {
         }
         .frame(height: Self.height)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // ED3: the line under the bar passes behind the active tab, which joins the editor.
+        .background(alignment: .bottom) { Rectangle().fill(AtlasTheme.line).frame(height: AtlasTheme.Space.hairline) }
         .background(AtlasTheme.sidebar)
-        .overlay(alignment: .bottom) { Rectangle().fill(AtlasTheme.line).frame(height: 1) }
         .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open documents")
@@ -76,7 +81,7 @@ struct DocumentTabBar: View {
                 .padding(.horizontal, AtlasTheme.Space.l)
                 .frame(maxHeight: .infinity)
                 .background(selected ? AtlasTheme.background : Color.clear)
-                .overlay(alignment: .bottom) { if selected { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
+                .overlay(alignment: .top) { if selected { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -97,13 +102,19 @@ private struct DocumentTabView: View {
     let closeOthers: () -> Void
     let hasOthers: Bool
     let reveal: (() -> Void)?
+    let copyPath: (() -> Void)?
+    let revealInFinder: (() -> Void)?
     @State private var hovered = false
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.xs) {
             Button(action: activate) {
                 HStack(spacing: AtlasTheme.Space.xs) {
-                    Image(systemName: tab.symbol).font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
+                    if let symbol = tab.symbol {
+                        Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
+                    } else {
+                        FileMarkView(name: tab.title.name)
+                    }
                     Text(tab.title.name).font(.system(size: AtlasTheme.TextSize.small, weight: active ? .semibold : .regular))
                         .foregroundStyle(active ? AtlasTheme.text : AtlasTheme.muted)
                         .lineLimit(1).truncationMode(.middle)
@@ -138,16 +149,18 @@ private struct DocumentTabView: View {
         .frame(minWidth: Self.minimumWidth, maxWidth: Self.maximumWidth, maxHeight: .infinity)
         .fixedSize(horizontal: true, vertical: false)
         .background(active ? AtlasTheme.background : Color.clear)
-        .overlay(alignment: .bottom) { if active { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
+        .overlay(alignment: .top) { if active { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
         .overlay { MiddleClickCatcher(action: close) }
         .onHover { hovered = $0 }
         .help(tab.tooltip)
         .contextMenu {
             Button("Close Tab", action: close)
             Button("Close Other Tabs", action: closeOthers).disabled(!hasOthers)
-            if let reveal {
+            if reveal != nil || copyPath != nil || revealInFinder != nil {
                 Divider()
-                Button("Reveal in Explorer", action: reveal)
+                if let copyPath { Button("Copy Path", action: copyPath) }
+                if let revealInFinder { Button("Reveal in Finder", action: revealInFinder) }
+                if let reveal { Button("Reveal in Explorer", action: reveal) }
             }
         }
     }

@@ -236,9 +236,11 @@ final class DocumentModel: ObservableObject {
     private(set) var diskStamp: FileStamp?
     private(set) var format = TextFileFormat()
     private(set) var buffer: TextBuffer?
-    /// The text view's selection, for Open in at the current line and switching back.
+    /// The text view's selection, for the current line and switching back.
     var selection = NSRange(location: 0, length: 0) {
         didSet {
+            guard selection != oldValue else { return }
+            statusChanged()
             guard selection.location != oldValue.location, let onJump, let buffer else { return }
             let lines = buffer.lines, last = buffer.length
             let from = lines.lineNumber(atCharacter: min(oldValue.location, last)), to = lines.lineNumber(atCharacter: min(selection.location, last))
@@ -247,6 +249,31 @@ final class DocumentModel: ObservableObject {
     }
     /// KB3: the cursor went to another line (Go Back returns from far ones).
     var onJump: ((_ from: Int, _ to: Int) -> Void)?
+    /// ED3: what the status bar says about it.
+    let status = EditorStatus()
+    private var statusPending = false
+    /// The status bar follows once the event that moved the caret is over: views set the
+    /// selection while they update, and a key can move it more than once.
+    private func statusChanged() {
+        guard !statusPending else { return }
+        statusPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            statusPending = false
+            status.show(statusInfo())
+        }
+    }
+    private func statusInfo() -> EditorStatus.Info? {
+        guard content?.kind == .text, let buffer else { return nil }
+        let text = buffer.storage.string as NSString
+        let caret = min(NSMaxRange(selection), text.length), (line, start) = EditorStructure.caretLine(at: caret, in: text, lines: buffer.lines)
+        return EditorStatus.Info(line: line, column: EditorStructure.column(of: caret, lineStart: start, in: text),
+                                 selected: selection.length, indentation: indentation, encoding: format.hasBOM ? "UTF-8 with BOM" : "UTF-8",
+                                 lineEnding: [.lf: "LF", .crlf: "CRLF", .cr: "CR"][format.lineEnding] ?? "LF",
+                                 language: buffer.language)
+    }
+    /// Learned from each text read.
+    private var indentation = EditorIndentation.spaces(EditorStructure.tabColumns)
     /// FF1: a place to show once (a search result): a line and bytes in it, counted as
     /// the runtime counts them. Each request has its own number, so the same place can
     /// be shown again.
@@ -428,6 +455,8 @@ final class DocumentModel: ObservableObject {
         switch decision {
         case .keep:
             if let stamp = read.stamp { diskStamp = stamp }
+            // ED2: a previewed file has no digest, so only its stamp says it changed.
+            if [.binary, .tooLarge].contains(read.kind), read.stamp != current.stamp { content = read }
             // The file is back to what the buffer started from.
             if let conflict, !conflict.fromSave { self.conflict = nil; conflictHidden = false }
             if highlighted { takeReadSpans(read) }
@@ -463,12 +492,14 @@ final class DocumentModel: ObservableObject {
             buffer.load(TextFileFormat.displayText(text))
             selection = NSRange(location: min(kept.location, buffer.length), length: 0)
             cleanChangeCount = buffer.changeCount
+            indentation = EditorStructure.indentation(of: buffer.storage.string as NSString, starts: buffer.lines.starts)
         } else {
             buffer?.onEdit = nil; buffer = nil
             cleanChangeCount = 0
         }
         setDirty(false)
         generation += 1
+        statusChanged()
     }
 
     /// Drops a clean document's text (it is read again when shown); unsaved text stays.
@@ -629,6 +660,25 @@ final class DocumentModel: ObservableObject {
     func keepMine() { if conflict != nil { conflictHidden = true } }
     func dismissFailure() { if case .failed = saveState { saveState = .idle } }
     func dismissNotice() { notice = nil }
+}
+
+/// What the status bar says about one open document.
+@MainActor
+final class EditorStatus: ObservableObject {
+    struct Info: Equatable {
+        var line = 1
+        var column = 1
+        var selected = 0
+        var indentation = EditorIndentation.spaces(EditorStructure.tabColumns)
+        var encoding = "UTF-8"
+        var lineEnding = "LF"
+        var language = FileLanguage.plainText
+
+        var position: String { "Ln \(line), Col \(column)" + (selected > 0 ? " (\(selected) selected)" : "") }
+    }
+    @Published private(set) var info: Info?
+
+    func show(_ next: Info?) { if next != info { info = next } }
 }
 
 /// One `files.highlight` of a document's buffer (HL1). The same document and version is

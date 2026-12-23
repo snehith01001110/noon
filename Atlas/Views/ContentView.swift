@@ -55,7 +55,9 @@ struct ContentView: View {
                     WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
                 }
             } inspector: { inspector }
-            if paneState.focusMode != .zen { TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard, keys: store.keys) }
+            if paneState.focusMode != .zen {
+                TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard, keys: store.keys, workbench: store.workspace.workbench)
+            }
         }
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)

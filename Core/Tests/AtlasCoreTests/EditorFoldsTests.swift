@@ -173,3 +173,23 @@ private func opened(_ folds: EditorFolds, _ offsets: [Int]) -> EditorFolds { var
     // Gone, or nothing under it.
     #expect(again(two, [4], "a {\n  x\n}\n") == "a {\n  x\n}\n" && again(two, [4], "b {\n}\n") == "b {\n}\n")
 }
+
+@Test func rowsAreTheLinesThatAreShown() {
+    var random = SystemRandomNumberGenerator()
+    for _ in 0..<300 {
+        let count = Int.random(in: 1...30, using: &random)
+        let string = (1...count).map { String(repeating: "x", count: $0 == count ? 1 : $0 % 3) }.joined(separator: "\n"), text = text(string)
+        // Some inside others, some next to each other.
+        let folds = EditorFolds((0..<Int.random(in: 0...6, using: &random)).compactMap { _ in
+            let first = Int.random(in: 0..<count, using: &random), last = Int.random(in: 0..<count, using: &random)
+            return first < last ? text.fold(first...last) : nil
+        })
+        let starts = LineStartIndex(string).starts, lines = LineStartIndex(string), rows = EditorRows(folds, lines: lines)
+        let shown = (1...count).filter { folds.hiding(starts[$0 - 1]) == nil }
+        #expect(rows.count == shown.count)
+        for line in 1...count { #expect(shown[rows.row(ofLine: line) - 1] == shown.last { $0 <= line } && rows.shown(line) == shown.last { $0 <= line }) }
+        #expect((1...shown.count).map(rows.line(atRow:)) == shown)
+        let from = Int.random(in: 1...count, using: &random), to = Int.random(in: from...count, using: &random)
+        #expect(rows.shown(in: from...to).flatMap(Array.init) == shown.filter { (from...to).contains($0) })
+    }
+}

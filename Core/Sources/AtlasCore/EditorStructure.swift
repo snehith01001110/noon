@@ -34,6 +34,8 @@ public enum EditorStructure {
     static let indentationSample = 2_000
     /// Blank lines looked past for the ones around them.
     static let blankScan = 500
+    /// Lines looked through, each way, for the ends of the caret's block.
+    static let guideScan = 512
     /// Lines looked back for the ones enclosing a line.
     static let enclosingScan = 20_000
     /// UTF-16 units looked through for a matching bracket, each way.
@@ -141,6 +143,21 @@ public enum EditorStructure {
         return (level, (firstLine + low)...(firstLine + high))
     }
 
+    /// The caret's guide with the whole block it runs down, looked for in the lines around
+    /// the caret: twice as many while the block goes on, up to `guideScan` each way.
+    public static func activeGuide(caretLine: Int, in text: NSString, starts: [Int], unit: Int) -> (level: Int, lines: ClosedRange<Int>)? {
+        guard caretLine >= 1, caretLine <= starts.count else { return nil }
+        var reach = 64
+        while true {
+            let first = max(1, caretLine - reach), last = min(starts.count, caretLine + reach)
+            let levels = guideLevels(lines: first...last, in: text, starts: starts, unit: unit)
+            guard let found = activeGuide(caretLine: caretLine, levels: levels, firstLine: first) else { return nil }
+            let goesOn = (found.lines.lowerBound == first && first > 1) || (found.lines.upperBound == last && last < starts.count)
+            if !goesOn || reach >= guideScan { return found }
+            reach *= 2
+        }
+    }
+
     // MARK: Brackets
 
     private static func bracket(_ unit: unichar) -> (partner: unichar, opens: Bool)? {
@@ -174,29 +191,32 @@ public enum EditorStructure {
         let chunk = 4_096
         var depth = 1, scanned = 0
         var edge = forward ? offset + 1 : offset
-        var units = [unichar](repeating: 0, count: chunk)
-        while scanned < bracketScan {
-            let range = forward ? NSRange(location: edge, length: min(chunk, text.length - edge))
-                : NSRange(location: max(0, edge - chunk), length: min(chunk, edge))
-            guard range.length > 0 else { return nil }
-            text.getCharacters(&units, range: range)
-            // Only looked up when the chunk has a bracket of this kind outside plain sight.
-            var skips: [NSRange]?
-            for step in 0..<range.length {
-                let index = forward ? step : range.length - 1 - step
-                let unit = units[index]
-                guard unit == own || unit == partner else { continue }
-                let at = range.location + index
-                let skipped = skips ?? excluded(range)
-                skips = skipped
-                if isInside(at, skipped) { continue }
-                depth += unit == own ? 1 : -1
-                if depth == 0 { return at }
+        // Read through a pointer: this runs at every caret move.
+        return withUnsafeTemporaryAllocation(of: unichar.self, capacity: chunk) { units in
+            while scanned < bracketScan {
+                let range = forward ? NSRange(location: edge, length: min(chunk, text.length - edge))
+                    : NSRange(location: max(0, edge - chunk), length: min(chunk, edge))
+                guard range.length > 0, let base = units.baseAddress else { return nil }
+                text.getCharacters(base, range: range)
+                // Only looked up when the chunk has a bracket of this kind.
+                var skips: [NSRange]?
+                var index = forward ? 0 : range.length - 1
+                let step = forward ? 1 : -1
+                while index >= 0, index < range.length {
+                    let unit = base[index], at = range.location + index
+                    index += step
+                    if unit != own, unit != partner { continue }
+                    let skipped = skips ?? excluded(range)
+                    skips = skipped
+                    if isInside(at, skipped) { continue }
+                    depth += unit == own ? 1 : -1
+                    if depth == 0 { return at }
+                }
+                scanned += range.length
+                edge = forward ? NSMaxRange(range) : range.location
             }
-            scanned += range.length
-            edge = forward ? NSMaxRange(range) : range.location
+            return nil
         }
-        return nil
     }
 
     private static func isInside(_ offset: Int, _ ranges: [NSRange]) -> Bool {
@@ -250,6 +270,21 @@ public enum EditorStructure {
     }
 
     // MARK: Line and column
+
+    /// Whether the text ends in a line break, so that an empty line follows its last one:
+    /// a place for the caret, numbered as editors do, though no line of the file.
+    public static func endsWithEmptyLine(_ text: NSString) -> Bool {
+        guard text.length > 0 else { return false }
+        return [10, 13, 0x2028, 0x2029].contains(text.character(at: text.length - 1))
+    }
+
+    /// The 1-based line a caret is on and where that line starts, the empty one after a
+    /// last line break included.
+    public static func caretLine(at offset: Int, in text: NSString, lines: LineStartIndex) -> (line: Int, start: Int) {
+        if offset >= text.length, endsWithEmptyLine(text) { return (lines.lineCount + 1, text.length) }
+        let line = lines.lineNumber(atCharacter: max(0, offset))
+        return (line, lines.starts[line - 1])
+    }
 
     /// The 1-based column of an offset, as an editor's status bar counts it: a character
     /// each (an emoji's code point is one), a tab to its next stop. Past `limit` units into

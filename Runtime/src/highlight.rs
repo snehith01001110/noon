@@ -1,6 +1,7 @@
 //! HL0: syntax highlight spans for a file's text, from the tree-sitter
-//! grammars the map already links (no `tree-sitter-highlight`: it isn't in
-//! the offline registry). Each language's highlight query (the grammar
+//! grammars the map already links and four of its own, for JSON, Markdown,
+//! YAML and shell (ED6; no `tree-sitter-highlight`: it isn't in the offline
+//! registry). Each language's highlight query (the grammar
 //! crate's own `.scm` constant) runs through `tree_sitter::Query` and
 //! `QueryCursor`; the crate evaluates the text predicates (`#eq?`,
 //! `#match?`, `#any-of?` and their negations) itself. No injections and no
@@ -11,11 +12,15 @@
 //! Spans are sorted, disjoint byte ranges with one class each. Where
 //! captures nest, the innermost wins for its bytes and splits the outer.
 //! One range captured by several patterns goes to the pattern its query
-//! means: the later one for every language but Go (those queries list a
+//! means: the later one for every language but Go and JSON (those queries list a
 //! generic `(identifier) @variable` first and the specific patterns after
 //! it, as current `tree-sitter-highlight` and Neovim resolve them); the
 //! earlier one for Go, whose query lists its catch-all `(identifier)
-//! @variable` last.
+//! @variable` last, and for JSON, whose key pattern comes before `(string)`.
+//!
+//! Markdown is two grammars: the blocks are parsed first, then each block's
+//! inline text with the other one, whose spans nest in the block's. Code in
+//! a fence stays plain (no injections).
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     cell::Cell,
@@ -25,7 +30,7 @@ use std::{
 };
 use tree_sitter::{
     ParseOptions, Parser, Query, QueryCursor, QueryCursorOptions, QueryCursorState,
-    StreamingIterator,
+    StreamingIterator, Tree,
 };
 
 /// The most text highlighted; longer text gets no spans (truncated).
@@ -54,9 +59,13 @@ pub enum Language {
     Python,
     Go,
     Rust,
+    Json,
+    Markdown,
+    Yaml,
+    Shell,
 }
 
-pub const LANGUAGES: [Language; 9] = [
+pub const LANGUAGES: [Language; 13] = [
     Language::JavaScript,
     Language::TypeScript,
     Language::Tsx,
@@ -66,12 +75,23 @@ pub const LANGUAGES: [Language; 9] = [
     Language::Python,
     Language::Go,
     Language::Rust,
+    Language::Json,
+    Language::Markdown,
+    Language::Yaml,
+    Language::Shell,
 ];
 
 impl Language {
-    /// The language of a path's extension (ASCII case ignored), if any.
+    /// The language of a path's extension (ASCII case ignored) or of its whole
+    /// name (a shell's startup files, tools' JSON settings), if any.
     pub fn of_path(raw: &[u8]) -> Option<Self> {
         let name = raw.rsplit(|b| *b == b'/').next().unwrap_or(raw);
+        match name {
+            b".bashrc" | b".bash_profile" | b".bash_aliases" | b".zshrc" | b".zprofile"
+            | b".zshenv" | b".zlogin" | b".profile" => return Some(Self::Shell),
+            b".prettierrc" | b".eslintrc" | b".babelrc" | b".swcrc" => return Some(Self::Json),
+            _ => {}
+        }
         let dot = name.iter().rposition(|b| *b == b'.')?;
         if dot == 0 {
             return None;
@@ -87,6 +107,11 @@ impl Language {
             "py" => Self::Python,
             "go" => Self::Go,
             "rs" => Self::Rust,
+            // Comments are read in every JSON file (tsconfig.json has them).
+            "json" | "jsonc" | "webmanifest" | "resolved" => Self::Json,
+            "md" | "markdown" => Self::Markdown,
+            "yaml" | "yml" => Self::Yaml,
+            "sh" | "bash" | "zsh" => Self::Shell,
             _ => return None,
         })
     }
@@ -102,6 +127,10 @@ impl Language {
             Self::Python => "python",
             Self::Go => "go",
             Self::Rust => "rust",
+            Self::Json => "json",
+            Self::Markdown => "markdown",
+            Self::Yaml => "yaml",
+            Self::Shell => "shell",
         }
     }
     pub fn from_name(name: &str) -> Option<Self> {
@@ -118,6 +147,10 @@ impl Language {
             Self::Python => tree_sitter_python::LANGUAGE.into(),
             Self::Go => tree_sitter_go::LANGUAGE.into(),
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
+            Self::Json => tree_sitter_json::LANGUAGE.into(),
+            Self::Markdown => tree_sitter_md::LANGUAGE.into(),
+            Self::Yaml => tree_sitter_yaml::LANGUAGE.into(),
+            Self::Shell => tree_sitter_bash::LANGUAGE.into(),
         }
     }
     /// The query files, in order (a later pattern wins a tie). TypeScript
@@ -137,21 +170,32 @@ impl Language {
             Self::Python => vec![tree_sitter_python::HIGHLIGHTS_QUERY],
             Self::Go => vec![tree_sitter_go::HIGHLIGHTS_QUERY],
             Self::Rust => vec![tree_sitter_rust::HIGHLIGHTS_QUERY],
+            Self::Json => vec![tree_sitter_json::HIGHLIGHTS_QUERY],
+            Self::Markdown => vec![tree_sitter_md::HIGHLIGHT_QUERY_BLOCK],
+            Self::Yaml => vec![tree_sitter_yaml::HIGHLIGHTS_QUERY],
+            Self::Shell => vec![tree_sitter_bash::HIGHLIGHT_QUERY],
         }
     }
     /// Whether, for one range, a later pattern beats an earlier one (see
     /// the module's note).
     fn later_pattern_wins(self) -> bool {
-        !matches!(self, Self::Go)
+        !matches!(self, Self::Go | Self::Json)
     }
     fn index(self) -> usize {
         LANGUAGES.iter().position(|l| *l == self).unwrap_or(0)
     }
     /// The compiled query, built once per process.
     fn compiled(self) -> Result<&'static Compiled, &'static str> {
-        static CACHE: [OnceLock<Result<Compiled, String>>; 9] = [const { OnceLock::new() }; 9];
+        static CACHE: [OnceLock<Result<Compiled, String>>; LANGUAGES.len()] =
+            [const { OnceLock::new() }; LANGUAGES.len()];
         CACHE[self.index()]
-            .get_or_init(|| Compiled::new(self))
+            .get_or_init(|| {
+                Compiled::new(
+                    self.name(),
+                    &self.grammar(),
+                    &self.query_sources().join("\n"),
+                )
+            })
             .as_ref()
             .map_err(|e| e.as_str())
     }
@@ -196,6 +240,25 @@ impl Class {
             Self::Embedded => 13,
         }
     }
+    pub fn from_code(code: u8) -> Option<Self> {
+        const ALL: [Class; 14] = [
+            Class::Keyword,
+            Class::String,
+            Class::Comment,
+            Class::Number,
+            Class::Function,
+            Class::Type,
+            Class::Constant,
+            Class::Property,
+            Class::Punctuation,
+            Class::Operator,
+            Class::Tag,
+            Class::Attribute,
+            Class::Variable,
+            Class::Embedded,
+        ];
+        ALL.get(code as usize).copied()
+    }
     /// The class's name in docs/PROTOCOL.md (tests and measurements).
     #[cfg(test)]
     pub fn name(self) -> &'static str {
@@ -227,6 +290,17 @@ impl Class {
             "string.escape" | "string.special.escape" => return Some(Self::Embedded),
             // Swift's `_` pattern.
             "character.special" => return Some(Self::Keyword),
+            // JSON's keys.
+            "string.special.key" => return Some(Self::Property),
+            // Markdown (ED6): its headings, code, links and bold text.
+            "text.title" => return Some(Self::Keyword),
+            "text.literal" => return Some(Self::String),
+            "text.uri" => return Some(Self::Property),
+            "text.reference" => return Some(Self::Function),
+            "text.strong" => return Some(Self::Type),
+            // Plain again inside something coloured (a fence's code): the app
+            // draws a variable plain.
+            "none" => return Some(Self::Variable),
             _ => {}
         }
         Some(match name.split('.').next().unwrap_or(name) {
@@ -256,10 +330,9 @@ struct Compiled {
 }
 
 impl Compiled {
-    fn new(language: Language) -> Result<Self, String> {
-        let source = language.query_sources().join("\n");
-        let mut query = Query::new(&language.grammar(), &source)
-            .map_err(|e| format!("{} highlight query: {e}", language.name()))?;
+    fn new(name: &str, grammar: &tree_sitter::Language, source: &str) -> Result<Self, String> {
+        let mut query =
+            Query::new(grammar, source).map_err(|e| format!("{name} highlight query: {e}"))?;
         for pattern in 0..query.pattern_count() {
             // `#is-not? local` holds without a locals query; any other
             // property or unknown predicate can't be evaluated here, so its
@@ -302,28 +375,24 @@ impl Highlights {
     /// string the app frames and parses cheaply, instead of 100,000 arrays.
     pub fn spans_base64(&self) -> String {
         let mut packed = Vec::with_capacity(self.spans.len() * SPAN_BYTES);
+        self.pack(&mut packed);
+        STANDARD.encode(packed)
+    }
+    pub fn pack(&self, packed: &mut Vec<u8>) {
         for (start, end, class) in &self.spans {
             // Text is at most 512 KiB, so offsets fit a u32.
             packed.extend_from_slice(&(*start as u32).to_le_bytes());
             packed.extend_from_slice(&(*end as u32).to_le_bytes());
             packed.push(class.code());
         }
-        STANDARD.encode(packed)
     }
 }
 
-/// `text`'s spans, within the 2 s budget, stopping early when the
-/// inspection is cancelled (runtime shutdown).
+/// `text`'s spans, within the 2 s budget where the parser looks at the clock. Only for
+/// the worker (`highlight_worker`), which survives what a hostile text does to it.
 pub fn highlight(language: Language, text: &[u8]) -> Result<Highlights, &'static str> {
     let deadline = Instant::now() + TIME_BUDGET;
-    let calls = Cell::new(0u32);
-    let stop = || {
-        let n = calls.get().wrapping_add(1);
-        calls.set(n);
-        Instant::now() >= deadline
-            || (n.is_multiple_of(64) && crate::inspection::check_cancelled().is_err())
-    };
-    highlight_until(language, text, &stop)
+    highlight_until(language, text, &|| Instant::now() >= deadline)
 }
 
 /// `highlight`, stopping (no spans, truncated) once `stop` says so.
@@ -344,66 +413,197 @@ fn highlight_until(
         0
     };
     let source = &text[skip..];
-    let mut parser = Parser::new();
-    parser
-        .set_language(&language.grammar())
-        .map_err(|_| "Highlight grammar is incompatible")?;
-    let stopped = Cell::new(false);
-    let check = || {
-        if stop() {
-            stopped.set(true);
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
+    let mut captures: Vec<Capture> = Vec::new();
+    let mut pass = Pass {
+        source,
+        skip,
+        stop,
+        captures: &mut captures,
     };
-    let mut parse_progress = |_: &tree_sitter::ParseState| check();
-    let mut input = |offset: usize, _: tree_sitter::Point| source.get(offset..).unwrap_or(&[]);
-    let Some(tree) = parser.parse_with_options(
-        &mut input,
-        None,
-        Some(ParseOptions::new().progress_callback(&mut parse_progress)),
-    ) else {
+    let Some(tree) = pass.run(&language.grammar(), compiled, &[], 0)? else {
         return Ok(Highlights::incomplete());
     };
-    let mut captures: Vec<Capture> = Vec::new();
-    {
-        let mut cursor = QueryCursor::new();
-        let mut query_progress = |_: &QueryCursorState| check();
-        let mut matches = cursor.matches_with_options(
-            &compiled.query,
-            tree.root_node(),
-            source,
-            QueryCursorOptions::new().progress_callback(&mut query_progress),
-        );
-        let mut seen = 0usize;
-        while let Some(found) = matches.next() {
-            for capture in found.captures {
-                let Some(class) = compiled.classes[capture.index as usize] else {
-                    continue;
-                };
-                let range = capture.node.byte_range();
-                if range.is_empty() {
-                    continue;
-                }
-                captures.push(Capture {
-                    start: range.start + skip,
-                    end: range.end + skip,
-                    pattern: found.pattern_index,
-                    order: captures.len(),
-                    class,
-                });
-            }
-            seen += 1;
-            if captures.len() > CAPTURE_LIMIT || (seen.is_multiple_of(4096) && stop()) {
-                return Ok(Highlights::incomplete());
-            }
-        }
+    if language == Language::Markdown && !pass.markdown_inline(&tree, compiled)? {
+        return Ok(Highlights::incomplete());
     }
-    if stopped.get() || stop() {
+    if stop() {
         return Ok(Highlights::incomplete());
     }
     Ok(resolve(captures, language.later_pattern_wins()))
+}
+
+/// One grammar's reading of a text, its captures added to the others'.
+struct Pass<'a> {
+    source: &'a [u8],
+    /// Bytes before `source` in the caller's text.
+    skip: usize,
+    stop: &'a dyn Fn() -> bool,
+    captures: &'a mut Vec<Capture>,
+}
+
+impl Pass<'_> {
+    /// Parses `ranges` of the text (all of it when empty) and collects what the
+    /// query captures, its patterns counted from `first_pattern`. None: stopped,
+    /// or more captures than are resolved.
+    fn run(
+        &mut self,
+        grammar: &tree_sitter::Language,
+        compiled: &Compiled,
+        ranges: &[tree_sitter::Range],
+        first_pattern: usize,
+    ) -> Result<Option<Tree>, &'static str> {
+        let mut parser = Parser::new();
+        parser
+            .set_language(grammar)
+            .map_err(|_| "Highlight grammar is incompatible")?;
+        self.parse(&mut parser, compiled, ranges, first_pattern)
+    }
+
+    fn parse(
+        &mut self,
+        parser: &mut Parser,
+        compiled: &Compiled,
+        ranges: &[tree_sitter::Range],
+        first_pattern: usize,
+    ) -> Result<Option<Tree>, &'static str> {
+        parser
+            .set_included_ranges(ranges)
+            .map_err(|_| "Highlight ranges overlap")?;
+        let (source, stop) = (self.source, self.stop);
+        let stopped = Cell::new(false);
+        let check = || {
+            if stop() {
+                stopped.set(true);
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
+        let mut parse_progress = |_: &tree_sitter::ParseState| check();
+        let mut input = |offset: usize, _: tree_sitter::Point| source.get(offset..).unwrap_or(&[]);
+        let Some(tree) = parser.parse_with_options(
+            &mut input,
+            None,
+            Some(ParseOptions::new().progress_callback(&mut parse_progress)),
+        ) else {
+            return Ok(None);
+        };
+        {
+            let mut cursor = QueryCursor::new();
+            let mut query_progress = |_: &QueryCursorState| check();
+            let mut matches = cursor.matches_with_options(
+                &compiled.query,
+                tree.root_node(),
+                source,
+                QueryCursorOptions::new().progress_callback(&mut query_progress),
+            );
+            let mut seen = 0usize;
+            while let Some(found) = matches.next() {
+                for capture in found.captures {
+                    let Some(class) = compiled.classes[capture.index as usize] else {
+                        continue;
+                    };
+                    let range = capture.node.byte_range();
+                    if range.is_empty() {
+                        continue;
+                    }
+                    self.captures.push(Capture {
+                        start: range.start + self.skip,
+                        end: range.end + self.skip,
+                        pattern: first_pattern + found.pattern_index,
+                        order: self.captures.len(),
+                        class,
+                    });
+                }
+                seen += 1;
+                if self.captures.len() > CAPTURE_LIMIT || (seen.is_multiple_of(4096) && stop()) {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok((!stopped.get()).then_some(tree))
+    }
+
+    /// The inline text of each block (`inline`, a table's cells), read by
+    /// Markdown's other grammar. False: stopped.
+    fn markdown_inline(&mut self, blocks: &Tree, block: &Compiled) -> Result<bool, &'static str> {
+        static INLINE: OnceLock<Result<Compiled, String>> = OnceLock::new();
+        let grammar: tree_sitter::Language = tree_sitter_md::INLINE_LANGUAGE.into();
+        let compiled = INLINE
+            .get_or_init(|| {
+                Compiled::new(
+                    "markdown inline",
+                    &grammar,
+                    tree_sitter_md::HIGHLIGHT_QUERY_INLINE,
+                )
+            })
+            .as_ref()
+            .map_err(|e| e.as_str())?;
+        let first_pattern = block.query.pattern_count();
+        let mut parser = Parser::new();
+        parser
+            .set_language(&grammar)
+            .map_err(|_| "Highlight grammar is incompatible")?;
+        let mut cursor = blocks.walk();
+        'walk: loop {
+            let node = cursor.node();
+            let inline = matches!(node.kind(), "inline" | "pipe_table_cell");
+            if inline && !node.byte_range().is_empty() {
+                // A short text ends before the parser looks at the clock itself.
+                if (self.stop)() {
+                    return Ok(false);
+                }
+                let ranges = inline_ranges(node);
+                if !ranges.is_empty()
+                    && self
+                        .parse(&mut parser, compiled, &ranges, first_pattern)?
+                        .is_none()
+                {
+                    return Ok(false);
+                }
+            }
+            if !inline && cursor.goto_first_child() {
+                continue;
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    break 'walk;
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// An inline node's own text: without its named children, the markers that
+/// continue a quote or a list on its later lines. (Its unnamed ones are the
+/// text's own punctuation.)
+fn inline_ranges(node: tree_sitter::Node) -> Vec<tree_sitter::Range> {
+    let whole = node.range();
+    let mut ranges = Vec::new();
+    let mut from = (whole.start_byte, whole.start_point);
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        let child = child.range();
+        if child.start_byte > from.0 {
+            ranges.push(tree_sitter::Range {
+                start_byte: from.0,
+                end_byte: child.start_byte,
+                start_point: from.1,
+                end_point: child.start_point,
+            });
+        }
+        from = (child.end_byte, child.end_point);
+    }
+    if whole.end_byte > from.0 {
+        ranges.push(tree_sitter::Range {
+            start_byte: from.0,
+            end_byte: whole.end_byte,
+            start_point: from.1,
+            end_point: whole.end_point,
+        });
+    }
+    ranges
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -481,446 +681,5 @@ fn resolve(mut captures: Vec<Capture>, later_wins: bool) -> Highlights {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    fn spans(language: Language, text: &str) -> Vec<(String, Class)> {
-        let h = highlight(language, text.as_bytes()).unwrap();
-        assert!(!h.truncated);
-        check_disjoint(&h);
-        h.spans
-            .iter()
-            .map(|(s, e, c)| (text[*s..*e].to_owned(), *c))
-            .collect()
-    }
-    fn check_disjoint(h: &Highlights) {
-        for pair in h.spans.windows(2) {
-            assert!(pair[0].0 < pair[0].1 && pair[0].1 <= pair[1].0, "{pair:?}");
-        }
-    }
-    fn class_of(spans: &[(String, Class)], text: &str) -> Option<Class> {
-        spans.iter().find(|(t, _)| t == text).map(|(_, c)| *c)
-    }
-
-    #[test]
-    fn every_language_compiles_its_query() {
-        for language in LANGUAGES {
-            let compiled = language.compiled().unwrap_or_else(|e| panic!("{e}"));
-            assert!(compiled.query.pattern_count() > 0, "{language:?}");
-            assert!(compiled.classes.iter().any(Option::is_some), "{language:?}");
-        }
-    }
-
-    #[test]
-    fn languages_come_from_extensions() {
-        for (path, language) in [
-            ("a/b.js", Some(Language::JavaScript)),
-            ("x.MJS", Some(Language::JavaScript)),
-            ("x.cjs", Some(Language::JavaScript)),
-            ("x.jsx", Some(Language::JavaScript)),
-            ("x.ts", Some(Language::TypeScript)),
-            ("x.mts", Some(Language::TypeScript)),
-            ("x.cts", Some(Language::TypeScript)),
-            ("x.tsx", Some(Language::Tsx)),
-            ("x.html", Some(Language::Html)),
-            ("x.htm", Some(Language::Html)),
-            ("x.css", Some(Language::Css)),
-            ("x.swift", Some(Language::Swift)),
-            ("x.py", Some(Language::Python)),
-            ("x.go", Some(Language::Go)),
-            ("x.rs", Some(Language::Rust)),
-            ("x.md", None),
-            ("Makefile", None),
-            (".rs", None),
-            ("dir.rs/file", None),
-        ] {
-            assert_eq!(Language::of_path(path.as_bytes()), language, "{path}");
-        }
-        for language in LANGUAGES {
-            assert_eq!(Language::from_name(language.name()), Some(language));
-        }
-        assert_eq!(Language::from_name("cobol"), None);
-    }
-
-    #[test]
-    fn capture_names_map_to_classes() {
-        for (name, class) in [
-            ("keyword", Some(Class::Keyword)),
-            ("keyword.function", Some(Class::Keyword)),
-            ("string.special", Some(Class::String)),
-            ("string.escape", Some(Class::Embedded)),
-            ("escape", Some(Class::Embedded)),
-            ("comment.documentation", Some(Class::Comment)),
-            ("number.float", Some(Class::Number)),
-            ("boolean", Some(Class::Constant)),
-            ("constant.builtin", Some(Class::Constant)),
-            ("function.method", Some(Class::Function)),
-            ("constructor", Some(Class::Function)),
-            ("type.builtin", Some(Class::Type)),
-            ("property", Some(Class::Property)),
-            ("variable.member", Some(Class::Property)),
-            ("attribute", Some(Class::Attribute)),
-            ("punctuation.bracket", Some(Class::Punctuation)),
-            ("operator", Some(Class::Operator)),
-            ("tag.error", Some(Class::Tag)),
-            ("variable", Some(Class::Variable)),
-            ("variable.parameter", Some(Class::Variable)),
-            ("variable.builtin", Some(Class::Keyword)),
-            ("embedded", Some(Class::Embedded)),
-            ("spell", None),
-            ("label", None),
-            ("none", None),
-        ] {
-            assert_eq!(Class::of_capture(name), class, "{name}");
-        }
-    }
-
-    #[test]
-    fn spans_pack_to_nine_bytes_each() {
-        let codes: Vec<u8> = [
-            Class::Keyword,
-            Class::String,
-            Class::Comment,
-            Class::Number,
-            Class::Function,
-            Class::Type,
-            Class::Constant,
-            Class::Property,
-            Class::Punctuation,
-            Class::Operator,
-            Class::Tag,
-            Class::Attribute,
-            Class::Variable,
-            Class::Embedded,
-        ]
-        .iter()
-        .map(|c| c.code())
-        .collect();
-        assert_eq!(codes, (0..14).collect::<Vec<u8>>());
-        let h = Highlights {
-            spans: vec![(3, 7, Class::Comment), (300, 70_000, Class::Embedded)],
-            truncated: false,
-        };
-        let packed = STANDARD.decode(h.spans_base64()).unwrap();
-        assert_eq!(
-            packed,
-            [
-                3, 0, 0, 0, 7, 0, 0, 0, 2, //
-                44, 1, 0, 0, 0x70, 0x11, 1, 0, 13,
-            ]
-        );
-        assert_eq!(Highlights::default().spans_base64(), "");
-    }
-
-    #[test]
-    fn swift_snippet() {
-        let text = "func foo() -> Int { return 1 } // c\n";
-        let h = highlight(Language::Swift, text.as_bytes()).unwrap();
-        check_disjoint(&h);
-        let at = |offset: usize| {
-            h.spans
-                .iter()
-                .find(|(s, e, _)| *s <= offset && offset < *e)
-                .map(|(s, e, c)| (*s, *e, *c))
-        };
-        assert_eq!(at(0), Some((0, 4, Class::Keyword)));
-        assert_eq!(at(5), Some((5, 8, Class::Function)));
-        assert_eq!(at(14), Some((14, 17, Class::Type)));
-        assert_eq!(at(20), Some((20, 26, Class::Keyword)));
-        assert_eq!(at(27), Some((27, 28, Class::Number)));
-        assert_eq!(at(31), Some((31, 35, Class::Comment)));
-    }
-
-    #[test]
-    fn javascript_and_jsx() {
-        let s = spans(
-            Language::JavaScript,
-            "const a = \"x\"; // n\nfunction f() { return <div id=\"y\">{a}</div>; }\nconsole.log(42);\n",
-        );
-        assert_eq!(class_of(&s, "const"), Some(Class::Keyword));
-        assert_eq!(class_of(&s, "\"x\""), Some(Class::String));
-        assert_eq!(class_of(&s, "// n"), Some(Class::Comment));
-        assert_eq!(class_of(&s, "f"), Some(Class::Function));
-        assert_eq!(class_of(&s, "div"), Some(Class::Tag));
-        assert_eq!(class_of(&s, "id"), Some(Class::Attribute));
-        assert_eq!(class_of(&s, "42"), Some(Class::Number));
-        // `#match?` and `#is-not? local` (holds): a builtin.
-        assert_eq!(class_of(&s, "console"), Some(Class::Keyword));
-        assert_eq!(class_of(&s, "log"), Some(Class::Function));
-    }
-
-    #[test]
-    fn typescript_layers_on_javascript() {
-        let s = spans(
-            Language::TypeScript,
-            "interface P { name: string }\nconst p: P = { name: 'n' };\nfunction g(x: number): void {}\n",
-        );
-        assert_eq!(class_of(&s, "interface"), Some(Class::Keyword));
-        assert_eq!(class_of(&s, "const"), Some(Class::Keyword));
-        assert_eq!(class_of(&s, "string"), Some(Class::Type));
-        assert_eq!(class_of(&s, "P"), Some(Class::Type));
-        assert_eq!(class_of(&s, "'n'"), Some(Class::String));
-        assert_eq!(class_of(&s, "g"), Some(Class::Function));
-        let tsx = spans(
-            Language::Tsx,
-            "const e = <Foo bar={1} />; type T = number;\n",
-        );
-        assert_eq!(class_of(&tsx, "type"), Some(Class::Keyword));
-        assert_eq!(class_of(&tsx, "bar"), Some(Class::Attribute));
-        assert_eq!(class_of(&tsx, "number"), Some(Class::Type));
-    }
-
-    #[test]
-    fn html_css_python_go_rust() {
-        let html = spans(Language::Html, "<!-- c --><p class=\"x\">t</p>\n");
-        assert_eq!(class_of(&html, "<!-- c -->"), Some(Class::Comment));
-        assert_eq!(class_of(&html, "p"), Some(Class::Tag));
-        assert_eq!(class_of(&html, "class"), Some(Class::Attribute));
-        let css = spans(
-            Language::Css,
-            "/* c */ .a > p { color: #fff; margin: 2px; }\n",
-        );
-        assert_eq!(class_of(&css, "/* c */"), Some(Class::Comment));
-        assert_eq!(class_of(&css, "color"), Some(Class::Property));
-        assert_eq!(class_of(&css, "p"), Some(Class::Tag));
-        let py = spans(Language::Python, "def f(x):\n    return len(x) # c\n");
-        assert_eq!(class_of(&py, "def"), Some(Class::Keyword));
-        assert_eq!(class_of(&py, "f"), Some(Class::Function));
-        assert_eq!(class_of(&py, "len"), Some(Class::Function));
-        assert_eq!(class_of(&py, "# c"), Some(Class::Comment));
-        let go = spans(Language::Go, "package m\nfunc F() int { return 7 } // c\n");
-        assert_eq!(class_of(&go, "package"), Some(Class::Keyword));
-        assert_eq!(class_of(&go, "F"), Some(Class::Function));
-        assert_eq!(class_of(&go, "int"), Some(Class::Type));
-        assert_eq!(class_of(&go, "7"), Some(Class::Number));
-        let rs = spans(
-            Language::Rust,
-            "fn main() -> u8 { let s = \"é\"; 3 } // c\n",
-        );
-        assert_eq!(class_of(&rs, "fn"), Some(Class::Keyword));
-        assert_eq!(class_of(&rs, "main"), Some(Class::Function));
-        assert_eq!(class_of(&rs, "u8"), Some(Class::Type));
-        assert_eq!(class_of(&rs, "\"é\""), Some(Class::String));
-    }
-
-    #[test]
-    fn offsets_are_bytes_with_multibyte_text_and_a_bom() {
-        let text = "let s = \"é🙂\" // ü\nlet n = 1\n";
-        let h = highlight(Language::Swift, text.as_bytes()).unwrap();
-        check_disjoint(&h);
-        let string_start = text.find('"').unwrap();
-        let string_end = text.rfind('"').unwrap() + 1;
-        assert!(h.spans.contains(&(string_start, string_end, Class::String)));
-        let comment = text.find("//").unwrap();
-        assert!(h
-            .spans
-            .contains(&(comment, comment + "// ü".len(), Class::Comment)));
-        let one = text.rfind('1').unwrap();
-        assert!(h.spans.contains(&(one, one + 1, Class::Number)));
-        // A byte-order mark shifts every offset by its three bytes.
-        let with_bom = format!("\u{FEFF}{text}");
-        let b = highlight(Language::Swift, with_bom.as_bytes()).unwrap();
-        let shifted: Vec<_> = h.spans.iter().map(|(s, e, c)| (s + 3, e + 3, *c)).collect();
-        assert_eq!(b.spans, shifted);
-    }
-
-    #[test]
-    fn innermost_wins_and_splits_the_outer() {
-        let c = |start, end, pattern, class| Capture {
-            start,
-            end,
-            pattern,
-            order: 0,
-            class,
-        };
-        let captures = vec![
-            c(0, 10, 0, Class::String),
-            c(3, 5, 0, Class::Embedded),
-            // Same range: the later pattern wins (Go: the earlier).
-            c(7, 8, 2, Class::Function),
-            c(7, 8, 1, Class::Variable),
-            c(12, 14, 0, Class::Number),
-            c(14, 16, 0, Class::Number),
-        ];
-        let first = resolve(captures.clone(), false);
-        assert!(first.spans.contains(&(7, 8, Class::Variable)));
-        let h = resolve(captures, true);
-        assert_eq!(
-            h.spans,
-            vec![
-                (0, 3, Class::String),
-                (3, 5, Class::Embedded),
-                (5, 7, Class::String),
-                (7, 8, Class::Function),
-                (8, 10, Class::String),
-                (12, 16, Class::Number),
-            ]
-        );
-        // A JS template's substitution splits its string.
-        let s = spans(Language::JavaScript, "const t = `a${b}c`;\n");
-        assert_eq!(class_of(&s, "`a"), Some(Class::String));
-        assert_eq!(class_of(&s, "c`"), Some(Class::String));
-    }
-
-    #[test]
-    fn spans_past_the_limit_are_cut() {
-        let captures = (0..SPAN_LIMIT + 5)
-            .map(|i| Capture {
-                start: i * 2,
-                end: i * 2 + 1,
-                pattern: 0,
-                order: i,
-                class: Class::Number,
-            })
-            .collect();
-        let h = resolve(captures, true);
-        assert!(h.truncated);
-        assert_eq!(h.spans.len(), SPAN_LIMIT);
-    }
-
-    #[test]
-    fn text_over_512_kib_gets_no_spans() {
-        // Few spans per line: a keyword, a name, a number and a comment.
-        let line = "let x = 1 // ............................................\n";
-        let text = line.repeat(TEXT_LIMIT / line.len() + 1);
-        assert!(text.len() > TEXT_LIMIT);
-        assert_eq!(
-            highlight(Language::Swift, text.as_bytes()).unwrap(),
-            Highlights::incomplete()
-        );
-        let fits = &text[..TEXT_LIMIT - TEXT_LIMIT % line.len()];
-        let h = highlight(Language::Swift, fits.as_bytes()).unwrap();
-        assert!(!h.truncated && !h.spans.is_empty());
-    }
-
-    #[test]
-    fn a_stop_returns_no_spans() {
-        let text = "func f() -> Int { return 1 }\n".repeat(4000);
-        // Stopped at once: in parsing.
-        let h = highlight_until(Language::Swift, text.as_bytes(), &|| true).unwrap();
-        assert_eq!(h, Highlights::incomplete());
-        // Stopped at the last check: in the query or after it.
-        let calls = Cell::new(0usize);
-        let counted = highlight_until(Language::Swift, text.as_bytes(), &|| {
-            calls.set(calls.get() + 1);
-            false
-        })
-        .unwrap();
-        assert!(!counted.truncated && calls.get() > 1);
-        let total = calls.get();
-        let seen = Cell::new(0usize);
-        let h = highlight_until(Language::Swift, text.as_bytes(), &|| {
-            seen.set(seen.get() + 1);
-            seen.get() >= total
-        })
-        .unwrap();
-        assert_eq!(h, Highlights::incomplete());
-    }
-
-    /// HL0's timing check: 512 KiB of Swift (this repository's sources) and
-    /// of TypeScript (a generated module). `cargo test [--release] --
-    /// --ignored timing --nocapture`.
-    #[test]
-    #[ignore]
-    fn timing_512_kib() {
-        fn fill(mut text: String) -> String {
-            text.truncate(TEXT_LIMIT);
-            let end = text.rfind('\n').map_or(0, |i| i + 1);
-            text.truncate(end);
-            text
-        }
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let mut swift = String::new();
-        for dir in [
-            "Terminal/vendor/SwiftTerm/Sources/SwiftTerm",
-            "Atlas/Views",
-            "Atlas/Models",
-        ] {
-            let mut files: Vec<_> = std::fs::read_dir(root.join(dir))
-                .unwrap()
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.extension().is_some_and(|e| e == "swift"))
-                .collect();
-            files.sort();
-            for file in files {
-                swift.push_str(&std::fs::read_to_string(file).unwrap());
-            }
-        }
-        let mut ts = String::new();
-        let mut i = 0;
-        while ts.len() < TEXT_LIMIT {
-            ts.push_str(&TS_MODULE.replace("NAME", &format!("Item{i}")));
-            i += 1;
-        }
-        for (language, text) in [
-            (Language::Swift, fill(swift)),
-            (Language::TypeScript, fill(ts)),
-        ] {
-            let _ = language.compiled().unwrap();
-            let mut best = Duration::MAX;
-            let mut result = Highlights::default();
-            for _ in 0..3 {
-                let start = Instant::now();
-                result = highlight(language, text.as_bytes()).unwrap();
-                best = best.min(start.elapsed());
-            }
-            let mut counts = std::collections::BTreeMap::new();
-            for (_, _, class) in &result.spans {
-                *counts.entry(class.name()).or_insert(0) += 1;
-            }
-            println!(
-                "HL0 timing {:?}: {} bytes, {} spans (to byte {}), truncated {}, best of 3 {:.1} ms; {:?}",
-                language,
-                text.len(),
-                result.spans.len(),
-                result.spans.last().map_or(0, |s| s.1),
-                result.truncated,
-                best.as_secs_f64() * 1000.0,
-                counts
-            );
-            // Only the span cap may cut it, never the time budget.
-            assert!(!result.truncated || result.spans.len() == SPAN_LIMIT);
-        }
-    }
-
-    const TS_MODULE: &str = r#"// A generated module for timing.
-import { Store, type Listener } from "./store";
-
-/** One record of NAME. */
-export interface NAMERecord<T extends object = {}> {
-  readonly id: string;
-  name?: string;
-  tags: Array<string>;
-  meta: Record<string, T>;
-}
-
-export enum NAMEKind { Plain = 1, Rich = 2, Other = "other" }
-
-export class NAMEService<T extends object> implements Listener<T> {
-  private readonly items = new Map<string, NAMERecord<T>>();
-  constructor(private store: Store<T>, public limit: number = 100) {}
-
-  async load(id: string): Promise<NAMERecord<T> | undefined> {
-    const cached = this.items.get(id);
-    if (cached) return cached;
-    const found = await this.store.get(`NAME/${id}`);
-    for (let i = 0; i < this.limit; i += 1) {
-      if (found?.tags[i] === "x" && i % 2 === 0) { break; }
-    }
-    return found ? { ...found, name: found.name ?? "none" } : undefined;
-  }
-
-  notify(value: T): void {
-    console.log("NAME changed", value, 0x1f, 3.14, true, null);
-  }
-}
-
-export const NAMEDefaults: Readonly<Partial<NAMERecord>> = Object.freeze({ tags: [] });
-export type NAMEPredicate = (record: NAMERecord) => boolean;
-export function isNAME(value: unknown): value is NAMERecord {
-  return typeof value === "object" && value !== null && "id" in value;
-}
-
-"#;
-}
+#[path = "highlight_tests.rs"]
+mod tests;

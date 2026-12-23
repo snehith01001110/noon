@@ -72,7 +72,8 @@ private let code = "struct A {\n    func one() {\n        if x {\n            y(
     defer { editing.close() }
     let height = editing.view.highlightRect(line: 1)!.height
     editing.fold([2])
-    try check(editing.numbers == [1, 2, 7, 8, 9, 10] && editing.rows.count == 7, "the gutter shows \(editing.numbers), the rows are \(editing.rows)")
+    // 11 is the empty line after the last break.
+    try check(editing.numbers == [1, 2, 7, 8, 9, 10, 11] && editing.rows.count == 7, "the gutter shows \(editing.numbers), the rows are \(editing.rows)")
     try check(editing.view.highlightRect(line: 7)!.minY == editing.view.highlightRect(line: 2)!.maxY && editing.view.highlightRect(line: 2)!.height == height, "line 7 isn't under line 2")
     try check((3...6).allSatisfy { editing.view.highlightRect(line: $0) == nil }, "a hidden line has a place")
     // In a file that can't be edited too.
@@ -287,7 +288,7 @@ private struct Seeded: RandomNumberGenerator {
                                                  windowNumber: editing.bench.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
     }
     let arrow = ruler.ruleThickness - 8
-    click(line: 3, x: arrow); try check(editing.numbers == [1, 2, 3, 5, 6, 7, 8, 9, 10], "the arrow of line 3 left \(editing.numbers)")
+    click(line: 3, x: arrow); try check(editing.numbers == [1, 2, 3, 5, 6, 7, 8, 9, 10, 11], "the arrow of line 3 left \(editing.numbers)")
     click(line: 3, x: arrow); click(line: 6, x: arrow); click(line: 1, x: 4); try check(editing.buffer.folds.isEmpty, "the arrows left \(editing.buffer.folds.all)")
     print("PASS the arrows, \u{201C}⋯\u{201D} and clicks beside it")
 }
@@ -304,7 +305,7 @@ private struct Seeded: RandomNumberGenerator {
     editing.fold([2])
     let rows = editing.rows
     show(other); try check(editing.rows.count == 4, "the other tab's rows are \(editing.rows)")
-    show(editing.buffer); try check(editing.rows == rows && editing.numbers == [1, 2, 7, 8, 9, 10], "the tab came back with \(editing.numbers)")
+    show(editing.buffer); try check(editing.rows == rows && editing.numbers == [1, 2, 7, 8, 9, 10, 11], "the tab came back with \(editing.numbers)")
     editing.view.setSelectedRange(NSRange(location: editing.place("let c"), length: 0))
     editing.buffer.load("import B\n" + code.replacingOccurrences(of: "z()", with: "z()\n        w()")); show(editing.buffer)
     try check(editing.seen.replacingOccurrences(of: "¦", with: "").contains("one() {⋯\n    }") && !editing.seen.contains("w()"), "read again: \(editing.seen.debugDescription)")
@@ -365,6 +366,81 @@ private struct Seeded: RandomNumberGenerator {
     print("PASS colours follow, and 50,000 lines fold in time")
 }
 
+/// ED4 beside KB6: the minimap, the guides and the pinned lines are those of the text without
+/// what is folded away, and so are the places a click in the minimap goes to.
+@MainActor private func extras() throws {
+    @MainActor final class Shown {
+        let editor = CodeEditorView(), buffer = TextBuffer(), window: NSWindow
+        var view: FileTextView { editor.scroll.textView }
+        init(_ text: String, legacy: Bool = false, wraps: Bool = false) {
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500), styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            if legacy { editor.scroll.scrollerStyle = .legacy; editor.scroll.autohidesScrollers = true }
+            buffer.load(text); window.contentView = editor
+            editor.show(minimap: true, sticky: true)
+            editor.scroll.attach(document: buffer, editable: true, fontSize: 12, wraps: wraps, position: .zero, selection: nowhere, onScroll: { _ in }, onSelection: { _ in })
+            rest()
+        }
+        func rest() { for _ in 0..<3 { editor.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.06)) } }
+        func close() { editor.scroll.detach(); window.close() }
+        func picture(_ shown: NSView) -> Data {
+            let rep = shown.bitmapImageRepForCachingDisplay(in: shown.visibleRect)!
+            shown.cacheDisplay(in: shown.visibleRect, to: rep)
+            return rep.tiffRepresentation!
+        }
+        /// What is on screen, as rows.
+        var rows: ClosedRange<Int> {
+            let lines = view.lines(in: view.visibleRect)!, rows = view.folds.rows
+            return rows.row(ofLine: lines.lowerBound)...rows.row(ofLine: lines.upperBound)
+        }
+        var pinned: [Int] { editor.sticky.isHidden ? [] : editor.sticky.lines.map(view.folds.rows.row(ofLine:)) }
+    }
+    let block = (1...300).map { "class C\($0) {\n    func f() {\n        if x {\n            one()\n\n            two()\n        }\n    }\n    let b = 1\n}\n" }.joined()
+    let folded = Shown(block), lines = folded.buffer.lines.starts.count
+    defer { folded.close() }
+    // Every third class whole, and what is in every fifth function.
+    let regions = (0..<300).filter { $0 % 3 == 0 }.map { $0 * 10 + 1 } + (0..<300).filter { $0 % 5 == 1 }.map { $0 * 10 + 2 }
+    for line in regions.sorted(by: >) { folded.view.folds.toggle(line: line) }
+    folded.rest()
+    let text = NSMutableString(string: block)
+    for hidden in folded.buffer.folds.hidden.reversed() { text.deleteCharacters(in: hidden) }
+    let plain = Shown(text as String)
+    defer { plain.close() }
+    try check(plain.buffer.lines.starts.count == folded.view.folds.rows.count && plain.buffer.lines.starts.count < lines - 500, "\(folded.view.folds.rows.count) rows, \(plain.buffer.lines.starts.count) lines")
+    for (index, y) in [nil, 40, 300, 480, 200 as CGFloat?].enumerated() {
+        for one in [folded, plain] {
+            if let y { one.editor.minimap.press(at: y); if index == 3 { one.editor.minimap.drag(to: 2_000) }; one.editor.minimap.mouseUp(with: NSEvent()) }
+            one.rest()
+            _ = one.picture(one.view)
+        }
+        try check(folded.rows == plain.rows, "after \(index) places in the minimap, rows \(folded.rows) show, not \(plain.rows)")
+        try check(folded.pinned == plain.pinned && folded.pinned.isEmpty == (index == 0), "pinned at \(folded.rows): \(folded.pinned), not \(plain.pinned)")
+        try check(folded.view.decorations.guidesDrawn == plain.view.decorations.guidesDrawn && folded.view.decorations.guidesDrawn > 0, "\(folded.view.decorations.guidesDrawn) guides, not \(plain.view.decorations.guidesDrawn)")
+        try check(folded.picture(folded.editor.minimap) == plain.picture(plain.editor.minimap), "the minimap at \(folded.rows) shows other lines")
+    }
+    // A page further, by the lines in sight.
+    CodeEditorView.scroll(folded.editor.scroll, toLine: 1, under: 0); CodeEditorView.scroll(plain.editor.scroll, toLine: 1, under: 0)
+    for page in 1...4 {
+        for one in [folded, plain] { one.view.scrollPageDown(nil); one.rest() }
+        try check(folded.rows == plain.rows && folded.rows.lowerBound > 20 * page, "page \(page) shows rows \(folded.rows), not \(plain.rows)")
+    }
+    // A pinned line that is folded away itself goes to the one that stays.
+    CodeEditorView.scroll(folded.editor.scroll, toLine: 5, under: 0); folded.rest()
+    try check(folded.view.folds.rows.row(ofLine: folded.view.lines(in: folded.view.visibleRect)!.lowerBound) == 1, "a hidden line shows \(folded.rows)")
+    // Beside a scroller that takes room, folding comes to rest.
+    for wraps in [true, false] {
+        let shown = Shown((1...40).map { "f\($0) {\n    " + String(repeating: "word ", count: $0 * 2) + "\n}\n" }.joined(), legacy: true, wraps: wraps)
+        defer { shown.close() }
+        for line in [1, 4, 7, 10, 40, 1, 4, 61, 91, 94, 97, 100, 103, 106, 109, 112, 115, 118] {
+            shown.view.folds.toggle(line: line); shown.rest()
+            let before = shown.editor.placed
+            shown.rest()
+            try check(shown.editor.placed - before <= 2, "folding line \(line): placed \(shown.editor.placed - before) times at rest")
+        }
+    }
+    print("PASS the minimap, the guides, the pinned lines and pages are those of the lines in sight")
+}
+
 @MainActor func folding() throws {
     try keys()
     try stepping()
@@ -372,5 +448,6 @@ private struct Seeded: RandomNumberGenerator {
     try asAFreshView()
     try mouse()
     try staying()
+    try extras()
     try coloursAndSpeed()
 }

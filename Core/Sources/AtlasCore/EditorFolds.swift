@@ -24,6 +24,8 @@ public struct EditorFolds: Equatable, Sendable {
     public private(set) var hidden: [NSRange] = []
     /// The text that was hidden or shown since `takeStale`: laid out as it was before.
     private var stale = IndexSet()
+    /// Goes up when others are folded without an edit.
+    public private(set) var changes = 0
 
     public init(_ folds: some Sequence<EditorFold> = []) { set(folds) }
     public static func == (one: EditorFolds, other: EditorFolds) -> Bool { one.all == other.all }
@@ -71,7 +73,7 @@ public struct EditorFolds: Equatable, Sendable {
     public mutating func change(to next: EditorFolds) {
         let before = Set(hidden), after = Set(next.hidden)
         for range in before.symmetricDifference(after) { stale.insert(integersIn: range.location..<NSMaxRange(range)) }
-        all = next.all; hidden = next.hidden
+        all = next.all; hidden = next.hidden; changes += 1
     }
     /// Opens those that hide any of these places; false when none does.
     @discardableResult public mutating func open(at offsets: [Int]) -> Bool {

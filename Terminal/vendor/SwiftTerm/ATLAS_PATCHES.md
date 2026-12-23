@@ -1,14 +1,18 @@
 # Atlas SwiftTerm snapshot
 
-Source: [SwiftTerm 1.18.0](https://github.com/migueldeicaza/SwiftTerm/tree/v1.18.0),
-commit `7691f85b222a67a66b58499e1b2647443cf0dda7`. The complete library source,
-Metal shader resource and MIT license are retained. This is the same revision
-Atlas previously fetched remotely. Standalone tools and upstream tests are not
-included; Atlas runs its own terminal acceptance and renderer regressions.
+Source: [SwiftTerm 1.21.0](https://github.com/migueldeicaza/SwiftTerm/tree/v1.21.0),
+commit `222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5`. The complete library source,
+Metal shader resource and MIT license are retained. Standalone tools and upstream
+tests are not included; Atlas runs its own terminal acceptance and renderer
+regressions.
 
 `provenance/Package.upstream.swift` preserves the original manifest. Atlas's
 manifest exposes only the macOS library and its existing shader resource; the
-unused executables/documentation plugin and their dependencies are omitted.
+unused executables/documentation plugin and their dependencies are omitted. So is
+the plugin that describes the build from Git, which would describe Atlas's
+repository: `SwiftTermBuildInfo.swift`, the one file the patch adds, says what the
+plugin says for the release tag (a program that asks for the terminal's version is
+answered with it).
 
 `provenance/atlas.patch` contains the only library-source changes.
 
@@ -56,11 +60,34 @@ since the pattern can run over several words. The pattern for printed paths:
 
 `TerminalLinkTests.swift` covers it.
 
+**Keys:** upstream 1.21 sends Shift, Option and Control with an arrow or function
+key as xterm does; before, most sent nothing or a bare `ESC`. What moved, scrolled or
+deleted at a shell stays as it was, in both views, since zsh and bash don't know the
+new sequences and type the end of them:
+
+- Option-Left and Option-Right, with Shift or without, send `ESC b` and `ESC f`, the
+  only word moves zsh and bash bind (upstream: `CSI 1;3D` and `C`). A program using the
+  Kitty keyboard still gets the key itself.
+- The number pad types its numbers, and its Enter a return, also after a shell asks
+  for the application keypad, as oh-my-zsh does (xterm with Num Lock on).
+- Page Up and Page Down, with Shift or without, scroll the scrollback at any shell; a
+  full-screen program gets them (upstream sent the key with Shift, or once application
+  cursor keys were on).
+- Shift-Forward Delete deletes.
+
+`TerminalKeyTests.swift` covers it.
+
 **The iOS keyboard key:** `TerminalAccessory.onKeyboardKey`, when set, is what
 the key bar's keyboard key does instead of showing the function-key pad, and
 labels the key "Hide Keyboard". Unset, the bar is upstream's. Noon for iPhone
 sets it; its other changes to the iOS view are in its own subclass
 (`noon-phone/NoonPhone/PhoneTerminalView.swift`).
+
+**Printing without a link:** upstream 1.21 looks for an open hyperlink at each
+character, through a closure that holds the terminal. `handlePrint` asks once for
+each run of text instead: 64 KiB of agent output took 2.25 ms instead of 1.6
+(`scripts/measure_terminal_path.sh`, whose bar is 2). `anOpenLinkCoversItsOwnText`
+covers links themselves.
 
 **No run-time exclusivity checks (SP1):** Atlas's `Package.swift` builds the
 library with `-enforce-exclusivity=unchecked` in every configuration (a build
@@ -72,6 +99,13 @@ SwiftTerm made at run time would no longer trap.
 
 `scripts/check_swiftterm_vendor.py` reverses the recorded patch in a temporary
 copy and verifies every upstream library/license hash. The full gate runs it.
+
+To take a new version: commit upstream's old and new `Sources/SwiftTerm` to a
+scratch repository, apply `atlas.patch` to the old one and merge it into the new
+one, then record the new patch and hashes. Read upstream's whole diff of the views
+as well: a merge without conflicts can still draw or send something new. Compare
+what every key sends before and after, and run `TerminalOutputFuzzTests` for a few
+minutes (`NOON_FUZZ_SECONDS`).
 `TerminalConcealTests.swift` covers render data, wide/composed/custom glyphs,
 decorations, selection/inverse/link attributes, reveal and the AppKit caret.
 Native Atlas screenshots are required separately; Metal runtime acceptance must

@@ -28,6 +28,11 @@ toml = "=0.8.23"
 notify = "=8.2.0"
 tree-sitter-go = "=0.25.0"
 tree-sitter-rust = "=0.24.2"
+# ED6: colours only (the map doesn't read these).
+tree-sitter-json = "=0.24.8"
+tree-sitter-md = "=0.5.4"
+tree-sitter-yaml = "=0.7.2"
+tree-sitter-bash = "=0.25.1"
 semver = "=1.0.28"
 # FF1: Find in Files (both already built for tree-sitter).
 regex = "=1.13.1"

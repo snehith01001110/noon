@@ -16,6 +16,13 @@ map tickets.
 - **Also failing on a busy Mac** (KB, December 23; both pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, and the Terminal suite's
   `aCommandClickReachesTheApp…`, once beside a build and two other suites.
+- **A fork can go unrecorded** (found under DP1, December 23; the same code on `main`):
+  `stop_tree::tests::a_fork_is_recorded_as_it_happens_even_when_its_shell_is_gone_at_once`
+  failed in one `verify.sh fast` and in one of five runs by itself ("recorded at its
+  fork"). Not looked into: either the test's 300 ms is short, or `ForkWatch` misses a
+  fork, and then Stop would leave that program running.
+- From DP1's review (December 23), a minor: `TerminalKeyTests` presses the Mac's keys;
+  nothing presses the iPhone's hardware-keyboard path (`pressesBegan`).
 - From the review of `pipeline.py prepare` (December 23), minors: a commit made in its kept
   folder and then left by checking out another one isn't noticed when the folder goes; a
   `prepare` killed while Git makes that folder needs `git worktree unlock` first; `prepare`

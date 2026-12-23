@@ -8,6 +8,8 @@ import base64
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
 import tempfile
 import time
 import unittest
@@ -283,6 +285,14 @@ class FilesTests(unittest.TestCase):
         found = self.spans_by_text(ts, self.spans(read['highlights']))
         for text, kind in [('interface', 'keyword'), ('const', 'keyword'), ('string', 'type'), ('"n"', 'string')]:
             self.assertEqual(found.get(text), kind, text)
+        # ED6: what isn't code, by extension or by name.
+        for name, language, text, piece, kind in [
+                ('c.json', 'json', '{"key": 1}\n', '"key"', 'property'), ('d.md', 'markdown', '# T\n\nan **é** one\n', 'é', 'type'),
+                ('e.yml', 'yaml', 'key: true\n', 'key', 'property'), ('.zshrc', 'shell', 'if true; then ls; fi\n', 'if', 'keyword')]:
+            (self.repo / name).write_text(text)
+            read = self.read(root, name, highlight=True)
+            self.assertEqual((read['language'], read['highlights_truncated']), (language, False))
+            self.assertEqual(self.spans_by_text(text, self.spans(read['highlights'])).get(piece), kind, name)
         # Not asked, or no known language: no highlighting fields.
         self.assertNotIn('language', self.read(root, 'a.swift'))
         (self.repo / 'notes.txt').write_text('func x\n')
@@ -326,6 +336,63 @@ class FilesTests(unittest.TestCase):
         self.assertFalse(reply['highlights_truncated'])
         self.assertTrue(reply['highlights'])
         self.assert_sorted_disjoint(self.spans(reply['highlights']))
+
+    def workers(self):
+        """The runtime's highlight workers: its children run as `atlas-runtime highlight`."""
+        listed = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True, check=True).stdout
+        rows = [line.split(None, 2) for line in listed.splitlines()]
+        return [int(pid) for pid, parent, command in (r for r in rows if len(r) == 3)
+                if int(parent) == self.client.process.pid and command.endswith(' highlight')]
+
+    def test_hostile_text_costs_its_colours_and_nothing_else(self):
+        # ED6's review: each of these ended the runtime, and with it every task, or held
+        # an inspection slot for minutes. They are parsed in a process of their own.
+        root = self.project_root()
+        for name, text in (('indents.yaml', '- ' * 254 + 'a\n'), ('deep.js', '{a:' * 100_000), ('links.md', '[a](' * 60_000),
+                           ('bold.md', '**a ' * 100_000), ('pipes.sh', 'a|' * 30_000), ('stars.md', '*a ' * 50_000)):
+            (self.repo / name).write_text(text)
+            started = time.monotonic()
+            read = self.read(root, name, highlight=True)
+            took = time.monotonic() - started
+            self.assertEqual((read['kind'], read['content']), ('text', text), name)
+            self.assertLess(took, 8, name)
+            if name in ('indents.yaml', 'pipes.sh'):
+                self.assertEqual((read['highlights'], read['highlights_truncated']), ('', True), name)
+            self.assert_sorted_disjoint(self.spans(read['highlights']))
+        self.assertIsNone(self.client.process.poll())
+        # The next file has its colours, one level less deep too.
+        (self.repo / 'fine.yaml').write_text('- ' * 200 + 'a\n')
+        read = self.read(root, 'fine.yaml', highlight=True)
+        self.assertFalse(read['highlights_truncated'])
+        self.assertTrue(read['highlights'])
+
+    def test_a_highlight_worker_is_reused_and_ends_with_the_runtime(self):
+        root = self.project_root()
+        (self.repo / 'a.json').write_text('{"a": 1}\n')
+        self.assertTrue(self.read(root, 'a.json', highlight=True)['highlights'])
+        first = self.workers()
+        self.assertEqual(len(first), 1)
+        self.assertTrue(self.read(root, 'a.json', highlight=True)['highlights'])
+        self.assertEqual(self.workers(), first)
+        # One that ended meanwhile is replaced unnoticed.
+        os.kill(first[0], signal.SIGKILL)
+        while subprocess.run(['ps', '-o', 'stat=', '-p', str(first[0])], capture_output=True, text=True).stdout.strip()[:1] not in ('Z', ''):
+            time.sleep(0.02)
+        self.assertTrue(self.client.call('files.highlight', dict(language='json', content='{"b": 2}'))['highlights'])
+        second = self.workers()
+        self.assertEqual(len(second), 1)
+        self.assertNotEqual(second, first)
+        # Killed, the runtime leaves none.
+        self.client.process.kill()
+        self.client.process.wait()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(second[0], 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        self.fail('the highlight worker outlived its runtime')
 
     def test_links_fifos_and_deleted_files_are_never_followed_or_opened(self):
         root = self.project_root()

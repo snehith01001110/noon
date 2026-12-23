@@ -859,7 +859,7 @@ pub fn read(root: Root, id: &str, highlight: bool) -> Result<Value> {
 /// `highlights_truncated` is true. Offsets are into the file's bytes, which
 /// are `content`'s UTF-8 (a byte-order mark included).
 pub(crate) fn add_highlights(reply: &mut Value, raw: &[u8]) {
-    use crate::highlight::{self, Highlights, Language};
+    use crate::highlight::{Highlights, Language};
     let Some(language) = Language::of_path(raw) else {
         return;
     };
@@ -867,10 +867,8 @@ pub(crate) fn add_highlights(reply: &mut Value, raw: &[u8]) {
         return;
     }
     let exact = reply["truncated"] == false && reply["lossy"] == false;
-    // A query that failed to compile (never in tests) colours nothing.
     let found = match reply["content"].as_str() {
-        Some(text) if exact => highlight::highlight(language, text.as_bytes())
-            .unwrap_or_else(|_| Highlights::incomplete()),
+        Some(text) if exact => crate::highlight_worker::highlight(language, text.as_bytes()),
         _ => Highlights::incomplete(),
     };
     reply["language"] = json!(language.name());
@@ -880,11 +878,11 @@ pub(crate) fn add_highlights(reply: &mut Value, raw: &[u8]) {
 
 /// HL0: `files.highlight`: spans for text the app holds (an edited buffer).
 pub fn highlight(language: &str, content: &str) -> Result<Value> {
-    use crate::highlight::{self, Language};
+    use crate::highlight::Language;
     let Some(language) = Language::from_name(language) else {
         bail!("Unknown highlight language");
     };
-    let found = highlight::highlight(language, content.as_bytes()).map_err(anyhow::Error::msg)?;
+    let found = crate::highlight_worker::highlight(language, content.as_bytes());
     Ok(json!({
         "language": language.name(),
         "highlights": found.spans_base64(),

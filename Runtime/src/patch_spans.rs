@@ -6,7 +6,7 @@
 //! new side's. Hunks are fragments of a file, so a construct opened outside them (a
 //! comment begun above a hunk) can colour wrongly; nothing else changes.
 
-use crate::highlight::{self, Class, Highlights, Language};
+use crate::highlight::{Class, Highlights, Language};
 
 /// One patch line's content (after its `+`, `-` or space) on one side.
 struct Segment {
@@ -41,7 +41,7 @@ impl Side {
 pub fn spans(path: &[u8], patch: &str) -> Option<Highlights> {
     let language = Language::of_path(path)?;
     Some(spans_with(patch, |text| {
-        highlight::highlight(language, text).unwrap_or_else(|_| Highlights::incomplete())
+        crate::highlight_worker::highlight(language, text)
     }))
 }
 
@@ -185,7 +185,8 @@ mod tests {
         let patch = "New file: a.py\n+x = 1\n+y = 'z'\n";
         let got = texts(patch, &spans(b"a.py", patch).unwrap());
         assert!(got.contains(&("'z'".into(), Class::String)), "{got:?}");
-        assert!(spans(b"README.md", patch).is_none());
+        assert!(spans(b"README.txt", patch).is_none());
+        assert!(spans(b"README.md", patch).is_some());
         // A span crossing lines splits at each line's place in the patch.
         let patch = "@@ -1,2 +1,2 @@\n+ab\n+cd\n";
         let found = spans_with(patch, |text| {

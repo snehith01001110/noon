@@ -200,6 +200,8 @@ struct TerminalStatusBar: View {
     @ObservedObject var panel: TerminalPanelModel
     let board: AgentActivityBoard
     let keys: KeyRouter
+    /// ED3: the open file's position and format, before the loads.
+    var workbench: WorkbenchModel? = nil
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.m) {
@@ -217,6 +219,7 @@ struct TerminalStatusBar: View {
             .accessibilityLabel("Terminal").accessibilityValue(panel.visible ? "shown" : "hidden")
             KeySequenceNote(router: keys)
             Spacer(minLength: 0)
+            if let workbench { EditorStatusItems(workbench: workbench) }
             ForEach(board.loads) { MachineLoadLabel(computer: $0) }
         }
         .padding(.horizontal, AtlasTheme.Space.xs).frame(height: 24)

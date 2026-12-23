@@ -8,11 +8,22 @@ import AtlasCore
 // and clicks step over a fold, and whatever selects something in one (Find, a definition,
 // undo) opens it.
 
-/// Leaves hidden text without glyphs, but for its first character's.
+/// The layout manager's one delegate: leaves hidden text without glyphs, but for its first
+/// character's, and centres each line's text.
 @MainActor
 final class FoldedGlyphs: NSObject, @preconcurrency NSLayoutManagerDelegate {
     /// The text laid out (the scroll view sets it).
     weak var buffer: TextBuffer?
+
+    /// ED3: how far up the text moves from where TextKit puts it, to the middle of its line's
+    /// height: TextKit adds a taller line's room above the text.
+    var lift: CGFloat = 0
+    func layoutManager(_ manager: NSLayoutManager, shouldSetLineFragmentRect row: UnsafeMutablePointer<NSRect>, lineFragmentUsedRect used: UnsafeMutablePointer<NSRect>,
+                       baselineOffset: UnsafeMutablePointer<CGFloat>, in container: NSTextContainer, forGlyphRange glyphs: NSRange) -> Bool {
+        guard lift > 0 else { return false }
+        baselineOffset.pointee -= lift
+        return true
+    }
 
     func layoutManager(_ manager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
                        properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>,
@@ -93,6 +104,17 @@ final class TextFolds {
         return folds.hiding(view.lineStarts[line - 1]) != nil
     }
 
+    private var kept: (rows: EditorRows, version: Int, changes: Int)?
+    /// The lines that are shown (the minimap and the guides go by them).
+    var rows: EditorRows {
+        guard let view else { return EditorRows(EditorFolds(), lines: LineStartIndex("")) }
+        let buffer = view.buffer
+        if let kept, kept.version == buffer.editVersion, kept.changes == buffer.folds.changes { return kept.rows }
+        let rows = EditorRows(buffer.folds, lines: buffer.lines)
+        kept = (rows, buffer.editVersion, buffer.folds.changes)
+        return rows
+    }
+
     // MARK: Folding and opening
 
     func perform(_ command: FoldCommand) {
@@ -155,6 +177,7 @@ final class TextFolds {
         view.needsDisplay = true
         view.enclosingScrollView?.verticalRulerView?.needsDisplay = true
         view.cursors.placeSoon()
+        (view.enclosingScrollView as? FileTextScrollView)?.onFolds?()
     }
 
     // MARK: Stepping over them

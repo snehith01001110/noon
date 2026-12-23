@@ -219,20 +219,3 @@ extension UndoManager {
         }
     }
 }
-
-extension TextBuffer {
-    /// The parts of `range` that are strings or comments, in order (none without spans).
-    func nonCode(in range: NSRange) -> [NSRange] {
-        guard !spans.isEmpty, range.length > 0 else { return [] }
-        let text = storage.string as NSString
-        var range = range
-        // Never from inside a surrogate pair: bytes are counted from its start.
-        if range.location > 0, UTF16.isTrailSurrogate(text.character(at: range.location)) { range.location -= 1; range.length += 1 }
-        guard let byte = byteOffset(ofUnit: range.location) else { return [] }
-        var found: [NSRange] = []
-        _ = SyntaxSpanMapping.ranges(in: text, range: range, byteStart: byte, spans: spans) { part, kind in
-            if kind == .string || kind == .comment { found.append(part) }
-        }
-        return found
-    }
-}

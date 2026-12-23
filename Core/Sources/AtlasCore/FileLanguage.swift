@@ -37,7 +37,6 @@ public enum FileLanguage: String, CaseIterable, Sendable {
         "png": .image, "jpg": .image, "jpeg": .image, "gif": .image, "webp": .image, "heic": .image, "bmp": .image, "tiff": .image, "ico": .image,
     ]
 
-    /// Its name, as VS Code's status bar has it.
     /// The name `files.highlight` knows it by; nil when it colours no such text.
     public var highlightName: String? {
         let name = switch self {
@@ -48,6 +47,8 @@ public enum FileLanguage: String, CaseIterable, Sendable {
         }
         return HighlightLimits.languages.contains(name) ? name : nil
     }
+
+    /// Its name, as VS Code's status bar has it.
     public var title: String {
         switch self {
         case .swift: "Swift"
