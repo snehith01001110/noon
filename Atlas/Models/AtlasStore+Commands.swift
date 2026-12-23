@@ -161,7 +161,12 @@ extension AtlasStore {
         // Nor between the halves of an emoji.
         if location < text.length { location = text.rangeOfComposedCharacterSequence(at: location).location }
         let range = NSRange(location: location, length: 0)
-        if let activeScroll, activeScroll.buffer === buffer { activeScroll.reveal(range) } else { model.selection = range }
+        if let activeScroll, activeScroll.buffer === buffer { activeScroll.reveal(range) }
+        // Only its page shows: the source comes beside or in place of it, there.
+        else if model.hasPreview {
+            let before = text.substring(with: NSRange(location: starts[line], length: location - starts[line])).utf8.count
+            model.show(line: line + 1, bytes: before..<before)
+        } else { model.selection = range }
         focusActiveText()
     }
 

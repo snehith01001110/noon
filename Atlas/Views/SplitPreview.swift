@@ -89,7 +89,8 @@ struct SplitPreview<Editor: View>: View {
             }
             .onChange(of: shown) { sync.placeSource() }
         }
-        .onAppear { sync.document = document; sync.group = group; sync.placeSource(); model.follow() }
+        .onAppear { sync.document = document; sync.group = group; sync.isFront = isFront; sync.placeSource(); model.follow() }
+        .onChange(of: isFront) { sync.isFront = $1 }
         .onDisappear { model.stop() }
         .onChange(of: document.generation) { model.follow() }
         .task(id: refused) {
@@ -188,7 +189,8 @@ final class PreviewSync {
     /// Its width then: at another one its lines wrap elsewhere, and it goes back to the line.
     private var placedWidth: CGFloat = 0
     private var source: FileTextScrollView? { document?.buffer?.views.last { $0.group == group } as? FileTextScrollView }
-    private var viewedLine: Double? { document?.viewedLine(in: group) }
+    /// None while a search result is to show here: the source goes there, and the page after it.
+    private var viewedLine: Double? { isFront && document?.pendingReveal != nil ? nil : document?.viewedLine(in: group) }
 
     func attach(_ view: MarkdownPreviewView) {
         if preview !== view {

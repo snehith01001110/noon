@@ -476,12 +476,19 @@ final class WorkbenchModel: ObservableObject {
         persist()
     }
 
+    /// KB7: a tab that comes to a group from another one goes on where it was there.
+    private func carryPlace(from before: WorkbenchState, to next: WorkbenchState) {
+        guard case .file(let root, let id) = next.active, before.group(next.focusedID)?.contains(next.active) != true,
+              let from = ([before.focusedID] + before.groups.map(\.id)).first(where: { before.group($0)?.contains(next.active) == true }) else { return }
+        models[FilesKey(root: root, id: id)]?.carry(from: from, to: next.focusedID)
+    }
     /// `remembering`: a tab that closes can be opened again (⇧⌘T).
     private func apply(remembering: Bool = true, line: Int? = nil, _ change: (inout WorkbenchState) -> Void) {
         var next = state
         change(&next)
         guard next != state else { return }
         let before = state, leaving = self.line(of: before.active)
+        carryPlace(from: before, to: next)
         follow { trail in
             if remembering {
                 for group in before.groups {

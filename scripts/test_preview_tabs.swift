@@ -53,25 +53,29 @@ private func png(_ width: Int, _ height: Int) -> Data {
 }
 private let page = (1...60).map { "## Part \($0)\n\n" + String(repeating: "Words of part \($0). ", count: 30) + "\n" }.joined(separator: "\n")
 
+@MainActor private final class Shown: ObservableObject { @Published var isOn = true }
 /// The window's centre: the tab in front, as `DocumentView` draws it.
 private struct Front: View {
     @ObservedObject var workbench: WorkbenchModel
+    @ObservedObject var shown: Shown
     let store: AtlasStore
     var body: some View {
-        if case .file(let root, let fileID) = workbench.active {
+        if shown.isOn, case .file(let root, let fileID) = workbench.active {
             DocumentView(root: root, fileID: fileID, group: workbench.state.focusedID, files: store.files(for: root)).id(workbench.active)
         }
     }
 }
-/// Every group of the split editor beside the others, each with its own tab (KB7).
+/// Every group of the split editor (KB7) in the window's own containers, without the tab bars.
 private struct Groups: View {
     @ObservedObject var workbench: WorkbenchModel
     let store: AtlasStore
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(workbench.state.groups, id: \.id) { group in
-                if case .file(let root, let fileID) = group.active {
-                    DocumentView(root: root, fileID: fileID, group: group.id, files: store.files(for: root)).id(group.active)
+        let state = workbench.state
+        DocumentGroups(groups: state.groups.map { .init(id: $0.id, share: $0.share) }, stacked: state.isStacked,
+                       setShares: workbench.setShares, evenShares: workbench.evenShares) { id in
+            if let group = state.group(id) {
+                DocumentDeck(active: group.active, hasMap: group.hasMap) { _ in Color.black } document: { root, fileID in
+                    DocumentView(root: root, fileID: fileID, group: group.id, files: store.files(for: root))
                 }
             }
         }
@@ -79,13 +83,13 @@ private struct Groups: View {
 }
 
 @MainActor private final class Tabs {
-    let store: AtlasStore, files = Files(), window: NSWindow, host: NSView
+    let store: AtlasStore, files = Files(), window: NSWindow, host: NSView, front = Shown()
     let root = FilesRoot.project("p")
     var workbench: WorkbenchModel { store.workspace.workbench }
 
     init(store: AtlasStore, width: CGFloat) {
         self.store = store
-        host = NSHostingView(rootView: Front(workbench: store.workspace.workbench, store: store).atlasStore(store))
+        host = NSHostingView(rootView: Front(workbench: store.workspace.workbench, shown: front, store: store).atlasStore(store))
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 700), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -380,22 +384,21 @@ private struct Groups: View {
     try check(wrong.isEmpty, "\(wrong.count) wrong:\n    " + wrong.joined(separator: "\n    "))
 }
 
-/// KB7: one Markdown file in two editors: each page follows the editor beside it, and a
-/// search result turns only the one in use. Then the keys: ⇧⌘V and ⌘K V.
-@MainActor private func groups(_ tabs: Tabs) async throws {
-    for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey] { UserDefaults.standard.removeObject(forKey: key) }
-    try await tabs.open("two.md", tabs.text("two.md", page))
-    let first = tabs.workbench.state.focusedID
-    tabs.workbench.split()
-    let second = tabs.workbench.state.focusedID
-    try check(first != second && tabs.workbench.state.groups.count == 2, "the editor isn't split: \(tabs.workbench.state.groups.map(\.id))")
-    // The one tab's window would be another view of the same group.
-    tabs.window.contentView = NSView()
-    let host = NSHostingView(rootView: Groups(workbench: tabs.workbench, store: tabs.store).atlasStore(tabs.store))
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1800, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = host
-    defer { window.contentView = nil; window.close(); tabs.window.contentView = tabs.host }
+/// The split editor in a window of its own, in place of the one tab's: that would be another
+/// view of the same group.
+@MainActor private final class SplitWindow {
+    let tabs: Tabs, host: NSView, window: NSWindow
+    init(_ tabs: Tabs) {
+        self.tabs = tabs
+        tabs.front.isOn = false
+        host = NSHostingView(rootView: Groups(workbench: tabs.workbench, store: tabs.store).atlasStore(tabs.store))
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1800, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        tabs.host.layoutSubtreeIfNeeded()
+    }
+    func close() { window.contentView = nil; window.close(); tabs.front.isOn = true }
+    /// From left to right.
     func all<T: NSView>(_ type: T.Type) -> [T] {
         func inside(_ view: NSView) -> [T] { ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap(inside) }
         return inside(host).sorted { $0.convert(NSPoint.zero, to: nil).x < $1.convert(NSPoint.zero, to: nil).x }
@@ -406,6 +409,122 @@ private struct Groups: View {
         while Date() < end { host.layoutSubtreeIfNeeded(); if done() { return }; try await Task.sleep(for: .milliseconds(10)) }
         throw TabFailure(description: "never happened: \(what): \(all(FileTextScrollView.self).map(\.topLine)), \(all(MarkdownPreviewView.self).map(\.topLine))")
     }
+    func resize(_ width: CGFloat) async throws { window.setContentSize(NSSize(width: width, height: 700)); try await rest() }
+    func press(_ command: KeyCommand) async throws {
+        guard let action = tabs.store.appAction(command, documentsVisible: true) else { throw TabFailure(description: "\(command) can't run") }
+        action(); try await rest()
+    }
+}
+
+/// KB7: an editor stays at its own line, page and zoom, whatever the one beside it does: when
+/// the panes get another width, after a search result, and when its tab changes groups.
+@MainActor private func places(_ tabs: Tabs) async throws {
+    for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey] { UserDefaults.standard.removeObject(forKey: key) }
+    try await tabs.open("own.md", tabs.text("own.md", page))
+    let split = SplitWindow(tabs)
+    defer { split.close() }
+    func near(_ lines: [Double], _ wanted: [Double]) -> Bool { lines.count == wanted.count && zip(lines, wanted).allSatisfy { abs($0 - $1) < 3 } }
+    func texts() -> [Double] { split.all(FileTextScrollView.self).map(\.topLine) }
+    func pages() -> [Double] { split.all(MarkdownPreviewView.self).map(\.topLine) }
+    func at(_ wanted: [Double], _ what: String) throws { try check(near(texts(), wanted) && near(pages(), wanted), "\(what): texts at \(texts()), pages at \(pages()), not \(wanted)") }
+    var wrong: [String] = []
+    func part(_ body: () async throws -> Void) async { do { try await body() } catch { wrong.append("\(error)") } }
+
+    // Split where the first is at line 40; then only the first is moved.
+    try await split.wait("one editor and its page") { texts().count == 1 && split.all(MarkdownPreviewView.self).first?.page.blocks.isEmpty == false }
+    try await split.rest()
+    split.all(FileTextScrollView.self)[0].scroll(toLine: 40); try await split.rest()
+    try await split.press(.splitEditor)
+    try await split.wait("two editors and two pages") { texts().count == 2 && split.all(MarkdownPreviewView.self).filter { !$0.page.blocks.isEmpty }.count == 2 }
+    try await split.rest()
+    let first = tabs.workbench.state.groups[0].id, second = tabs.workbench.state.focusedID
+    await part {
+        split.all(FileTextScrollView.self)[0].scroll(toLine: 160); try await split.rest()
+        try at([160, 40], "the first moved")
+        try await split.resize(1600)
+        try at([160, 40], "the window narrower")
+    }
+    // A result in the one in use.
+    await part {
+        for (index, line) in [(0, 120.0), (1, 60.0)] { split.all(FileTextScrollView.self)[index].scroll(toLine: line); try await split.rest() }
+        tabs.document("own.md").show(line: 200, bytes: 0..<0); try await split.rest()
+        let shown = texts()
+        try check(abs(shown[0] - 120) < 3 && shown[1] > 160 && shown[1] <= 200, "a result at line 200 has the texts at \(shown)")
+        try await split.resize(1800)
+        try at([120, shown[1]], "wider after the result")
+    }
+    // Its tab closes in the first group; the other is left as it was.
+    await part {
+        split.all(FileTextScrollView.self)[1].scroll(toLine: 80); try await split.rest()
+        tabs.workbench.close(.file(tabs.root, fileID: id("own.md")), in: first); try await split.rest()
+        try check(abs(texts().last! - 80) < 3 && abs(pages().last! - 80) < 3, "the other editor closed: texts at \(texts()), pages at \(pages())")
+        try check(tabs.workbench.state.focusedID == second, "group \(tabs.workbench.state.focusedID) is in use")
+    }
+    // Go to Line with the page alone: the text comes, at the line, the cursor in it.
+    await part {
+        while !split.all(FileTextScrollView.self).isEmpty { try await split.press(.togglePreview) }
+        tabs.store.go(to: LineAndColumn("150:3", lineCount: 300)!, in: tabs.key("own.md")); try await split.rest()
+        guard let source = split.all(FileTextScrollView.self).first else { throw TabFailure(description: "Go to Line leaves the page alone") }
+        let caret = source.textView.selectedRange(), start = tabs.document("own.md").buffer!.lines.starts[149]
+        let rect = source.textView.highlightRect(line: 150)
+        try check(rect.map { source.contentView.bounds.intersects($0) } == true && caret.location - start <= 2 && caret.location >= start,
+                  "Go to Line 150 has the text at \(source.topLine), the cursor at \(caret), the line begins at \(start)")
+    }
+    tabs.workbench.close(.file(tabs.root, fileID: id("own.md"))); try await split.rest()
+
+    // A PDF goes on at its page: in a new group, in the one beside it, and back.
+    try await tabs.open("a.swift", tabs.text("a.swift", "let a = 1\n"))
+    await tabs.files.set("own.pdf", pdf(pages: 14), 1)
+    try await tabs.open("own.pdf", tabs.other("own.pdf", .binary))
+    func pdfs() -> [Int] { split.all(NoonPDFView.self).map { ($0.currentPlace?.page ?? -1) + 1 } }
+    func turn(_ index: Int, to page: Int) async throws {
+        let view = split.all(NoonPDFView.self)[index]
+        view.go(to: view.document!.page(at: page - 1)!); try await split.rest()
+    }
+    try await split.wait("the PDF") { split.all(NoonPDFView.self).first?.document != nil }
+    await part {
+        try await turn(0, to: 7); try check(pdfs() == [7], "turned: \(pdfs())")
+        try await split.press(.tabToNextGroup); try check(pdfs() == [7], "moved to a new group: \(pdfs())")
+        try await turn(0, to: 10)
+        try await split.press(.tabToPreviousGroup); try check(pdfs() == [10], "moved back: \(pdfs())")
+        try await split.press(.splitEditor); try check(pdfs() == [10, 10], "split: \(pdfs())")
+        try await turn(0, to: 3); try check(pdfs() == [3, 10], "one turned: \(pdfs())")
+        // Another tab in front of one, and back.
+        tabs.workbench.activate(.file(tabs.root, fileID: id("a.swift")), in: tabs.workbench.state.groups[0].id); try await split.rest()
+        try check(pdfs() == [10], "behind another tab: \(pdfs())")
+        tabs.workbench.activate(.file(tabs.root, fileID: id("own.pdf")), in: tabs.workbench.state.groups[0].id); try await split.rest()
+        try check(pdfs() == [3, 10], "in front again: \(pdfs())")
+    }
+    tabs.workbench.close(.file(tabs.root, fileID: id("own.pdf"))); try await split.rest()
+    // A picture keeps its zoom the same way.
+    await tabs.files.set("own.png", png(900, 700), 1)
+    try await tabs.open("own.png", tabs.other("own.png", .tooLarge))
+    func zooms() -> [Double] { split.all(PictureScrollView.self).map { (Double($0.magnification) * 10).rounded() / 10 } }
+    await part {
+        try await split.wait("the picture") { split.all(PictureScrollView.self).first?.imageView.image != nil }
+        split.all(PictureScrollView.self)[0].setZoom(3); try await split.rest()
+        try await split.press(.tabToNextGroup); try check(zooms() == [3], "a picture moved to a new group: \(zooms())")
+        split.all(PictureScrollView.self)[0].setZoom(2); try await split.rest()
+        try await split.press(.tabToPreviousGroup); try check(zooms() == [2], "a picture moved back: \(zooms())")
+    }
+    tabs.workbench.close(.file(tabs.root, fileID: id("own.png"))); try await split.rest()
+    try check(wrong.isEmpty, "\(wrong.count) wrong:\n    " + wrong.joined(separator: "\n    "))
+}
+
+/// KB7: one Markdown file in two editors: each page follows the editor beside it, and a
+/// search result turns only the one in use. Then the keys: ⇧⌘V and ⌘K V.
+@MainActor private func groups(_ tabs: Tabs) async throws {
+    for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey] { UserDefaults.standard.removeObject(forKey: key) }
+    try await tabs.open("two.md", tabs.text("two.md", page))
+    let first = tabs.workbench.state.focusedID
+    tabs.workbench.split()
+    let second = tabs.workbench.state.focusedID
+    try check(first != second && tabs.workbench.state.groups.count == 2, "the editor isn't split: \(tabs.workbench.state.groups.map(\.id))")
+    let split = SplitWindow(tabs)
+    defer { split.close() }
+    func all<T: NSView>(_ type: T.Type) -> [T] { split.all(type) }
+    func rest() async throws { try await split.rest() }
+    func wait(_ what: String, _ done: () -> Bool) async throws { try await split.wait(what, done) }
     let document = tabs.document("two.md")
     try await wait("two editors and two pages") { all(FileTextScrollView.self).count == 2 && all(MarkdownPreviewView.self).filter { !$0.page.blocks.isEmpty }.count == 2 }
     try await rest()
@@ -434,10 +553,7 @@ private struct Groups: View {
     let pages = all(MarkdownPreviewView.self).map(\.topLine)
     try check(abs(pages[1] - Double(heading)) < 1.5 && abs(pages[0] - 120) < 3, "a link to line \(heading) has the pages at \(pages)")
     // The keys: the page alone, the text alone, both.
-    func press(_ command: KeyCommand) async throws {
-        guard let action = tabs.store.appAction(command, documentsVisible: true) else { throw TabFailure(description: "\(command) can't run") }
-        action(); try await rest()
-    }
+    func press(_ command: KeyCommand) async throws { try await split.press(command) }
     func counts() -> [Int] { [all(FileTextScrollView.self).count, all(MarkdownPreviewView.self).count] }
     try await press(.togglePreview)
     try check(counts() == [0, 2], "⇧⌘V shows \(counts())")
@@ -457,12 +573,12 @@ private struct Groups: View {
     try await press(.previewToSide)
     try check(counts() == [2, 2], "⌘K V shows \(counts())")
     // Too narrow for both: the page, and the choice for a wide window stays.
-    window.setContentSize(NSSize(width: 1200, height: 700)); try await rest()
+    try await split.resize(1200)
     try await press(.togglePreview)
     try check(counts() == [2, 0], "⇧⌘V in a narrow editor shows \(counts())")
     try await press(.previewToSide)
     try check(counts() == [0, 2], "⌘K V in a narrow editor shows \(counts())")
-    window.setContentSize(NSSize(width: 1800, height: 700)); try await rest()
+    try await split.resize(1800)
     try check(counts() == [2, 2], "with room again there is \(counts())")
     try await tabs.open("a.swift")
     try check([KeyCommand.togglePreview, .previewToSide].allSatisfy { tabs.store.appAction($0, documentsVisible: true) == nil }, "a Swift file has a preview")
@@ -480,7 +596,7 @@ private struct Groups: View {
         var failed = false
         for (name, run) in [("each file its viewer", kinds), ("the switch and a search result", switches), ("links between tabs", links), ("places and unsaved text kept", kept),
                             ("long jumps stay where they went", jumps), ("Page Down and Find Next in the page", pages),
-                            ("two editors of one file, and the keys", groups)] {
+                            ("each editor its own place", places), ("two editors of one file, and the keys", groups)] {
             do { try await run(tabs); print("PASS \(name)") } catch { failed = true; print("FAILED \(name): \(error)") }
         }
         for name in [suite, ProcessInfo.processInfo.processName] { UserDefaults.standard.removePersistentDomain(forName: name) }

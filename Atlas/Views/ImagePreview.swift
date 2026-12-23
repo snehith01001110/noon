@@ -121,6 +121,7 @@ final class PictureScrollView: NSScrollView {
         guard shown !== picture.image else { return }
         let place = shown == nil ? model?.picturePlaces[group] : place
         shown = picture.image
+        model?.picturePlaces.shows(self, in: group) { [weak self] in self?.place }
         imageView.image = picture.image
         imageView.animates = picture.animated
         imageView.frame = NSRect(origin: .zero, size: picture.pixels)
@@ -144,7 +145,7 @@ final class PictureScrollView: NSScrollView {
     }
     override func layout() { super.layout(); goToWaiting() }
     func close() {
-        if shown != nil { model?.picturePlaces[group] = place }
+        model?.picturePlaces.closes(self, in: group)
         NotificationCenter.default.removeObserver(self)
         imageView.image = nil; model = nil; pane = nil
     }
@@ -165,7 +166,7 @@ final class PictureScrollView: NSScrollView {
         tell()
     }
     func setZoom(_ zoom: CGFloat, at point: NSPoint? = nil) {
-        fits = false; waiting = nil
+        fits = false; waiting = nil; model?.picturePlaces.moved(in: group)
         setMagnification(min(maxMagnification, max(minMagnification, zoom)), centeredAt: point ?? NSPoint(x: documentVisibleRect.midX, y: documentVisibleRect.midY))
         tell()
     }
@@ -180,7 +181,7 @@ final class PictureScrollView: NSScrollView {
         guard event.clickCount == 2 else { super.mouseUp(with: event); return }
         if fits, magnification < 1 { setZoom(1, at: imageView.convert(event.locationInWindow, from: nil)) } else { fit() }
     }
-    @objc private func pinched() { fits = false; tell() }
+    @objc private func pinched() { fits = false; model?.picturePlaces.moved(in: group); tell() }
     private func tell() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let pane else { return }

@@ -28,6 +28,8 @@ protocol TextBufferView: AnyObject {
 protocol DocumentViewerState: AnyObject {
     /// The document's content is dropped: whatever can be read again goes too.
     func release()
+    /// The tab came to a group of the split editor from another one, or shows there too.
+    func carry(from: Int, to: Int)
 }
 
 /// The text of one document (or of a read-only viewer): an `NSTextStorage` the text
@@ -342,7 +344,7 @@ final class DocumentModel: ObservableObject {
     private var revealedSerial = 0
     func show(line: Int, bytes: Range<Int>, name: String? = nil) {
         Self.reveals += 1
-        viewedLines = ([:], nil) // the panes go to the place asked for, not back to a kept line
+        viewedLines.last = nil // a new view goes to the place asked for, as the one that shows it does
         revealedGroup = nil
         revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals, name: name)
     }
@@ -350,14 +352,27 @@ final class DocumentModel: ObservableObject {
     var pendingReveal: Reveal? { revealRequest.flatMap { $0.serial == revealedSerial ? nil : $0 } }
     /// A view showed it (not published: views call this while they update).
     func revealed(_ serial: Int, in group: Int = 0) {
-        if serial > revealedSerial { revealedSerial = serial; revealedGroup = group }
+        // Its panes stay there; those of the other groups stay where they are.
+        if serial > revealedSerial { revealedSerial = serial; revealedGroup = group; viewedLines.groups[group] = nil }
     }
     // PV1: the file beside its preview.
     /// The source line at the top of either pane, kept across tabs and switches: each
-    /// group of the split editor has its own (KB7), a new one the last.
+    /// group of the split editor has its own (KB7), a new one begins at the last. Nil: the
+    /// source stays where it is, and the page goes there.
     private var viewedLines: (groups: [Int: Double], last: Double?) = ([:], nil)
-    func viewedLine(in group: Int = 0) -> Double? { viewedLines.groups[group] ?? viewedLines.last }
-    func view(line: Double, in group: Int) { viewedLines.groups[group] = line; viewedLines.last = line }
+    private var viewingGroups: Set<Int> = []
+    func viewedLine(in group: Int = 0) -> Double? {
+        // Only at first: from then on the others' moves aren't its own.
+        if viewingGroups.insert(group).inserted { viewedLines.groups[group] = viewedLines.last }
+        return viewedLines.groups[group]
+    }
+    func view(line: Double, in group: Int) { viewingGroups.insert(group); viewedLines.groups[group] = line; viewedLines.last = line }
+    /// KB7: its tab came to a group from another one, or shows there too: it goes on where
+    /// it was, not where that group last had it.
+    func carry(from: Int, to: Int) {
+        if viewingGroups.contains(from) { viewingGroups.insert(to); viewedLines.groups[to] = viewedLines.groups[from] }
+        viewerState?.carry(from: from, to: to)
+    }
     /// A `#heading` a link asked for, until the page shows it.
     var previewAnchor: String?
     /// The last place to show when the user last picked a pane: a newer one shows the source.

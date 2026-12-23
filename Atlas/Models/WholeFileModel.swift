@@ -39,20 +39,34 @@ final class WholeFileModel: ObservableObject, DocumentViewerState {
     }
     /// The bytes go; the page and zoom stay for when the tab is shown again.
     func release() { bytes = nil; failure = nil }
+    func carry(from: Int, to: Int) { pdfPlaces.carry(from: from, to: to); picturePlaces.carry(from: from, to: to) }
     private func report(_ done: Int64, of size: Int64) {
         guard bytes == nil else { return }
         progress = size > 0 ? Double(done) / Double(size) : 1
     }
 }
 
-/// A place for each group of the split editor.
+/// A place for each group of the split editor. A view on screen is asked where it is; what
+/// it says as it closes is kept.
 @MainActor
 final class GroupPlaces<Place> {
     private var groups: [Int: Place] = [:]
-    private(set) var last: Place?
-    subscript(group: Int) -> Place? {
-        get { groups[group] ?? last }
-        set { groups[group] = newValue; last = newValue }
+    private var views: [Int: (view: ObjectIdentifier, place: () -> Place?)] = [:]
+    /// The group whose view was moved last: a new one begins there.
+    private var last: Int?
+    subscript(group: Int) -> Place? { own(group) ?? last.flatMap(own) }
+    private func own(_ group: Int) -> Place? { views[group]?.place() ?? groups[group] }
+    func shows(_ view: AnyObject, in group: Int, place: @escaping () -> Place?) { views[group] = (ObjectIdentifier(view), place) }
+    func moved(in group: Int) { last = group }
+    func closes(_ view: AnyObject, in group: Int) {
+        // Not when another view took its place already: that one's is newer.
+        guard views[group]?.view == ObjectIdentifier(view) else { return }
+        groups[group] = own(group); views[group] = nil
+        if last == nil { last = group }
+    }
+    func carry(from: Int, to: Int) {
+        guard let place = own(from) else { return }
+        groups[to] = place; last = to
     }
 }
 

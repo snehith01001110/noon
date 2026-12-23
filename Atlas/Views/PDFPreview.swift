@@ -187,6 +187,7 @@ final class NoonPDFView: PDFView {
         guard bytes != shown else { return }
         let place = shown == nil ? model?.pdfPlaces[group] : waiting ?? currentPlace
         shown = bytes
+        model?.pdfPlaces.shows(self, in: group) { [weak self] in self.flatMap { $0.waiting ?? $0.currentPlace } }
         guard let next = PDFDocument(data: bytes.data) else {
             DispatchQueue.main.async { [weak pane] in pane?.unreadable = true }
             return
@@ -207,7 +208,7 @@ final class NoonPDFView: PDFView {
         DispatchQueue.main.async { [weak self] in self?.tell() }
     }
     func close() {
-        if let place = waiting ?? currentPlace { model?.pdfPlaces[group] = place }
+        model?.pdfPlaces.closes(self, in: group)
         document?.cancelFindString()
         NotificationCenter.default.removeObserver(self)
         delegate = nil; document = nil; model = nil; pane = nil; onLink = nil
@@ -246,7 +247,11 @@ final class NoonPDFView: PDFView {
     }
     func fitWidth() { autoScales = true; tell() }
 
-    @objc private func moved() { if !placing { tell() } }
+    @objc private func moved() {
+        guard !placing else { return }
+        if waiting == nil { model?.pdfPlaces.moved(in: group) }
+        tell()
+    }
     private func tell() {
         guard let pane, let document else { return }
         let page = currentPage.map { document.index(for: $0) + 1 } ?? 1
