@@ -231,13 +231,8 @@ pub(crate) fn probe(program: &Path, args: &[&str], deadline: Instant) -> Option<
         stop_probe(&mut child);
         return None;
     }
-    // Codex 0.180.0 lists more than 16 KiB of features. Keep the larger
-    // allowance specific to that probe.
-    let output_limit = if args == ["features", "list"] {
-        32 * 1024
-    } else {
-        16 * 1024
-    };
+    // Codex 0.180.0 lists more than 16 KiB of features.
+    let output_limit = 1024 * if args == ["features", "list"] { 32 } else { 16 };
     let mut bytes = Vec::new();
     loop {
         let mut buf = [0; 4096];
