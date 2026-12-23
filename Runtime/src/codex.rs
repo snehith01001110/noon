@@ -231,6 +231,13 @@ pub(crate) fn probe(program: &Path, args: &[&str], deadline: Instant) -> Option<
         stop_probe(&mut child);
         return None;
     }
+    // Codex 0.180.0 lists more than 16 KiB of features. Keep the larger
+    // allowance specific to that probe.
+    let output_limit = if args == ["features", "list"] {
+        32 * 1024
+    } else {
+        16 * 1024
+    };
     let mut bytes = Vec::new();
     loop {
         let mut buf = [0; 4096];
@@ -242,7 +249,7 @@ pub(crate) fn probe(program: &Path, args: &[&str], deadline: Instant) -> Option<
                 return None;
             }
         }
-        if bytes.len() > 16 * 1024 || Instant::now() >= deadline {
+        if bytes.len() > output_limit || Instant::now() >= deadline {
             // Still an owned, unreaped process: also clean up probe descendants.
             stop_probe(&mut child);
             return None;
@@ -273,7 +280,7 @@ pub(crate) fn probe(program: &Path, args: &[&str], deadline: Instant) -> Option<
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         bytes.extend_from_slice(&buf[..n]);
-                        if bytes.len() > 16 * 1024 {
+                        if bytes.len() > output_limit {
                             return None;
                         }
                     }

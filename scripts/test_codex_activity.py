@@ -26,7 +26,7 @@ class CodexActivityTests(unittest.TestCase):
     wait_state = runtime.RuntimeTests.wait_state
     output = runtime.RuntimeTests.output
 
-    def fake_provider(self, version='0.160.0', hooks=True, probe_delay=0):
+    def fake_provider(self, version='0.160.0', hooks=True, probe_delay=0, feature_padding=0):
         fake = self.root / 'fake-codex'
         body = fake.with_suffix('.py')
         body.write_text('''import json, os, pathlib, shlex, subprocess, sys, tomllib, tty
@@ -80,10 +80,12 @@ for line in sys.stdin:
 case \"$*\" in
   --version) echo 'codex-cli VERSION'; exit 0;;
   '--no-daemon --help') echo '--config [PROMPT]'; exit 0;;
-  'features list') echo 'hooks stable ENABLED'; exit 0;;
+  'features list')
+    printf '%FEATURE_PADDINGs\\n' ''
+    echo 'hooks stable ENABLED'; exit 0;;
 esac
 exec python3 BODY \"$0\" \"$@\"
-'''.replace('PROBE_DELAY', str(probe_delay)).replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))))
+'''.replace('PROBE_DELAY', str(probe_delay)).replace('FEATURE_PADDING', str(feature_padding)).replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))))
         fake.chmod(0o700)
         return fake
 
@@ -552,8 +554,9 @@ exec python3 BODY \"$0\" \"$@\"
 
     def test_slow_metadata_keeps_codex_activity_enabled_at_discovery_and_launch(self):
         # Each probe succeeds promptly, but together they exceed the old 450 ms
-        # startup budget. Discovery must not cache this Codex as terminal-only.
-        fake = self.fake_provider('0.162.1', probe_delay=.2)
+        # startup budget, and the feature list exceeds the old 16 KiB limit.
+        # Discovery must not cache this Codex as terminal-only.
+        fake = self.fake_provider('0.180.0', probe_delay=.2, feature_padding=16737)
         (self.root/'codex').symlink_to(fake)
         self.client.close()
         self.client = self.client_finding_codex_here()
