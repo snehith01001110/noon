@@ -4,16 +4,16 @@ import SwiftUI
 
 // KB0: the key router with real key events, off screen (no window is shown).
 
-private struct FixtureFailure: Error, CustomStringConvertible {
+struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
 }
-private func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
+func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
     if try !value() { throw FixtureFailure(message: message) }
 }
 
 /// A key as a US keyboard sends it.
-private struct Key {
+struct Key {
     let code: UInt16
     let plain: String
     let shifted: String
@@ -28,8 +28,8 @@ private struct Key {
         .up: (126, NSUpArrowFunctionKey), .down: (125, NSDownArrowFunctionKey), .left: (123, NSLeftArrowFunctionKey),
         .right: (124, NSRightArrowFunctionKey), .home: (115, NSHomeFunctionKey), .end: (119, NSEndFunctionKey),
         .pageUp: (116, NSPageUpFunctionKey), .pageDown: (121, NSPageDownFunctionKey), .enter: (36, 13), .tab: (48, 9), .escape: (53, 27),
-        .space: (49, 32), .delete: (51, 127), .function(1): (122, NSF1FunctionKey), .function(12): (111, NSF1FunctionKey + 11),
-        .function(2): (120, NSF1FunctionKey + 1), .function(3): (99, NSF1FunctionKey + 2),
+        .space: (49, 32), .delete: (51, 127), .function(2): (120, NSF1FunctionKey + 1), .function(1): (122, NSF1FunctionKey), .function(12): (111, NSF1FunctionKey + 11),
+        .function(3): (99, NSF1FunctionKey + 2),
     ]
 }
 /// The event of "⇧⌘K" in a window.
@@ -55,11 +55,11 @@ private struct Key {
                             context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: code)!
 }
 
-@MainActor private final class TerminalStandIn: NSView {
+@MainActor final class TerminalStandIn: NSView {
     override var acceptsFirstResponder: Bool { true }
 }
 
-@MainActor private final class Bench {
+@MainActor final class Bench {
     let window: NSWindow
     let scroll = FileTextScrollView()
     let field = NSTextField(string: "")
@@ -150,7 +150,7 @@ private struct Key {
 }
 
 /// A document in the bench's editor, as its tab has it.
-@MainActor private final class Editing {
+@MainActor final class Editing {
     let bench = Bench()
     let buffer = TextBuffer()
     var view: FileTextView { bench.scroll.textView }
@@ -305,7 +305,7 @@ private struct Key {
     let editing = try Editing(text)
     let bench = editing.bench, find = editing.view.find
     defer { bench.window.close(); FindBarModel.reset() }
-    func settle() { RunLoop.current.run(until: Date().addingTimeInterval(FindBarModel.pause + 0.1)) }
+    func settle() { RunLoop.current.run(until: Date().addingTimeInterval(FindBarModel.pause + 0.35)) }
     /// Types into the field as the keyboard would.
     func type(_ string: String) throws {
         guard let editor = find.queryField?.currentEditor() as? NSTextView else { throw FixtureFailure(message: "the find field has no keyboard") }
@@ -561,7 +561,7 @@ private struct Key {
     try check(KeyRouter.signWithOption("-", [.command, .option]) == nil && KeyRouter.signWithOption("“", [.command, .option]) == nil, "⌥'s other signs")
     try check(KeyRouter.typesLetter("ż", base: "z", .option) && KeyRouter.typesLetter("ą", base: "a", [.option, .shift]), "a Polish letter was a shortcut")
     try check(!KeyRouter.typesLetter("ω", base: "z", .option) && !KeyRouter.typesLetter("å", base: "a", [.option, .shift])
-              && !KeyRouter.typesLetter("ż", base: "z", [.option, .command]) && !KeyRouter.typesLetter("÷", base: "/", .option), "⌥Z on a US keyboard")
+              && !KeyRouter.typesLetter("ˆ", base: "i", [.option, .shift]) && !KeyRouter.typesLetter("ż", base: "z", [.option, .command]) && !KeyRouter.typesLetter("÷", base: "/", .option), "⌥Z on a US keyboard")
     try check(KeyRouter.places(for: 1, base: "ы", flags: .command) == [KeyStroke("⌘S")!], "⌘S on a Russian keyboard")
     try check(KeyRouter.places(for: 44, base: "z", flags: .command).isEmpty, "a moved Latin key")
     // ⇧⌘] by its place, whatever the shifted bracket types here.
@@ -590,6 +590,7 @@ private struct Key {
             try barOverTheText()
             try findingInALargeFile()
             try picture()
+            try severalCursors()
         } catch {
             print("FAIL \(error)")
             exit(1)

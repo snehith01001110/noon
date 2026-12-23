@@ -203,7 +203,8 @@ final class KeyRouter: ObservableObject {
     /// ⌥Z is "ż"): that is text, not a shortcut. A US keyboard's Ω and Å are nobody's.
     static func typesLetter(_ typed: Character?, base: Character?, _ modifiers: KeyStroke.Modifiers) -> Bool {
         guard modifiers.contains(.option), modifiers.isDisjoint(with: [.command, .control]), let typed, typed.isLetter else { return false }
-        return typed != base && !"ωå".contains(typed)
+        // ⌥⇧I there is "ˆ", an accent on its own, which counts as a letter too.
+        return typed != base && !"ωå".contains(typed) && typed.unicodeScalars.first?.properties.generalCategory != .modifierLetter
     }
     /// A sign this keyboard types only with ⌥, in a shortcut that has no ⌥: a German
     /// keyboard's ⌥⌘5 is ⌘[. Only the brackets and the backslash, which shortcuts use.

@@ -156,6 +156,8 @@ final class FindBarModel: ObservableObject {
         guard isVisible, let host, let responder = view?.window?.firstResponder as? NSView else { return false }
         return responder.isDescendant(of: host)
     }
+    /// With the keyboard in the bar, what ⌘D adds more of (KB5).
+    var ownSearch: OccurrenceSearch? { hasFocus && !search.query.isEmpty && !isInvalid ? OccurrenceSearch(search.query, search.options) : nil }
     func fieldFocused(_ field: Field?) { if focused != field { focused = field } }
 
     // MARK: What is searched for

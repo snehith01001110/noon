@@ -541,6 +541,16 @@ without hooks can report process exits, but not response completion or input.
     matching bracket; ⌃⇧⌘→ and ⌃⇧⌘← grow and shrink the selection (word,
     brackets, lines); ⌃PageUp ⌃PageDown and ⌘PageUp ⌘PageDown scroll without
     moving the cursor.
+  - **Several cursors:** ⌥-click adds a cursor (or takes away one that is
+    there), ⌥⌘↑ and ⌥⌘↓ add one above or below. ⌘D selects the word at the
+    cursor, then the next place it stands, once more each time; ⌘K ⌘D leaves the
+    last one out and goes on; ⇧⌘L (or ⌘F2) selects them all. ⌥⇧I puts a cursor
+    at the end of each line selected. For a box, drag with ⌥⇧, or press
+    ⌥⇧⌘ with the arrows or PageUp and PageDown. Typing, deleting, moving, the
+    line shortcuts, copying and pasting then happen at every cursor: as many
+    lines as there are cursors are pasted one to each. ⌘U takes the last cursor
+    move back, Esc leaves the first cursor only. While you type in a file ⌥⌘↑
+    and ⌥⌘↓ add cursors; anywhere else they go to the next or previous task.
   - **Finding:** ⌘F opens the find bar with the word at the cursor or the
     selected text. Return and ⇧Return (or ⌘G and ⇧⌘G, also with the bar
     closed) go to the next and previous match, ⌥Return selects them all, Esc

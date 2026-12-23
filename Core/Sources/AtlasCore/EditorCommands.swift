@@ -29,7 +29,8 @@ public struct EditorEdit: Equatable, Sendable {
     public let selections: [NSRange]
 
     /// The replacements to make, those that meet as one (a text view wants no two at one place).
-    public var replacements: [(range: NSRange, text: String)] {
+    public var replacements: [(range: NSRange, text: String)] { Self.replacements(changes) }
+    public static func replacements(_ changes: [TextChange]) -> [(range: NSRange, text: String)] {
         var result: [(range: NSRange, text: String)] = []
         for change in changes {
             if let last = result.last, change.range.location == NSMaxRange(last.range) {
@@ -429,6 +430,8 @@ public struct EditorText {
     }
 
     public func lineStart(at offset: Int) -> Int { start(line(at: offset)) }
+    /// Before the line's break.
+    public func lineEnd(at offset: Int) -> Int { contentEnd(line(at: offset)) }
 
     /// Where Home goes: the line's first character that isn't blank, or its very start
     /// from there.

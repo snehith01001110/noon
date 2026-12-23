@@ -388,12 +388,14 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     func bufferEdited(_ editedRange: NSRange, changeInLength delta: Int) {
         textView.coloursEdited(editedRange, changeInLength: delta)
         textView.find.edited(editedRange, delta: delta)
+        textView.cursors.edited(editedRange, delta: delta)
     }
     func bufferSpansReplaced() { textView.resetColours() }
     /// The model is about to replace the text: keep where the user was.
     func bufferWillReload() {
         guard buffer !== ownBuffer else { return }
         keepPlace()
+        textView.cursors.drop()
         reloadSelection = textView.selectedRange()
         let origin = contentView.bounds.origin
         desiredPosition = CGPoint(x: origin.x + contentView.contentInsets.left, y: origin.y)
@@ -415,6 +417,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer === ownBuffer ? nil : buffer.undoManager
     }
     func textViewDidChangeSelection(_ notification: Notification) {
+        guard !textView.cursors.isStepping else { return }
         textView.find.selectionChanged()
         guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
         onSelection?(textView.selectedRange())
@@ -495,6 +498,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         ruler.needsDisplay = true
+        textView.cursors.placeSoon()
         if !restoring, !pendingRestore { savePosition() }
     }
 

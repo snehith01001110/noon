@@ -11,7 +11,7 @@ extension FileTextView {
         EditorText(buffer.storage.string as NSString, lines: buffer.lines, lineEnding: buffer.lineEnding,
                    excluded: { [buffer] range in MainActor.assumeIsolated { buffer.nonCode(in: range) } })
     }
-    var selections: [NSRange] { selectedRanges.map(\.rangeValue) }
+    var selections: [NSRange] { cursors.several?.ranges ?? selectedRanges.map(\.rangeValue) }
     /// Where a range is drawn, for what points at it.
     func rect(of range: NSRange) -> NSRect? {
         guard let manager = layoutManager, let container = textContainer else { return nil }
@@ -47,12 +47,27 @@ extension FileTextView {
         case .expandSelection: expandSelection()
         case .shrinkSelection: shrinkSelection()
         case .jumpToBracket:
-            guard let place = editorText.bracketJump(selectedRange().location) else { NSSound.beep(); break }
-            select([NSRange(location: place, length: 0)])
+            let text = editorText, from = cursors.current, places = from.sorted.map { text.bracketJump($0.range.location) }
+            guard places.contains(where: { $0 != nil }) else { NSSound.beep(); break }
+            cursors.show(from.moved(to: zip(from.sorted, places).map { cursor, place in place.map { EditorCursor(at: $0) } ?? cursor }))
         case .lineStart: moveHome()
-        case .lineEnd: moveToEndOfLine(nil)
-        case .selectToLineStart: moveToBeginningOfLineAndModifySelection(nil)
-        case .selectToLineEnd: moveToEndOfLineAndModifySelection(nil)
+        // As the keys that macOS knows: at every cursor.
+        case .lineEnd: doCommand(by: #selector(moveToEndOfLine(_:)))
+        case .selectToLineStart: doCommand(by: #selector(moveToBeginningOfLineAndModifySelection(_:)))
+        case .selectToLineEnd: doCommand(by: #selector(moveToEndOfLineAndModifySelection(_:)))
+        case .addCursorAbove: cursors.add(rows: -1)
+        case .addCursorBelow: cursors.add(rows: 1)
+        case .addCursorsAtLineEnds: cursors.addAtLineEnds()
+        case .undoCursorMove: cursors.undoMove()
+        case .addNextOccurrence: cursors.addNext()
+        case .moveToNextOccurrence: cursors.addNext(moving: true)
+        case .selectOccurrences: cursors.selectOccurrences()
+        case .boxUp: cursors.extendBox(lines: -1)
+        case .boxDown: cursors.extendBox(lines: 1)
+        case .boxLeft: cursors.extendBox(columns: -1)
+        case .boxRight: cursors.extendBox(columns: 1)
+        case .boxPageUp: cursors.extendBox(lines: -rowsShown)
+        case .boxPageDown: cursors.extendBox(lines: rowsShown)
         case .scrollLineUp: scroll(lines: -1)
         case .scrollLineDown: scroll(lines: 1)
         case .scrollPageUp: scrollPage(-1)
@@ -93,7 +108,7 @@ extension FileTextView {
     /// Makes an edit as one undo step; undoing it brings the selections back too.
     func apply(_ edit: EditorEdit?, named name: String) {
         guard isEditable, let edit, let storage = textStorage else { return }
-        let parts = edit.replacements
+        let parts = edit.replacements, several = cursors.several
         breakUndoCoalescing()
         let undo = undoManager
         undo?.beginUndoGrouping()
@@ -110,10 +125,12 @@ extension FileTextView {
         didChangeText()
         undo?.selectAgain(edit.selections, undoing: false, in: buffer)
         undo?.setActionName(name)
-        select(edit.selections)
+        // As many as before: each keeps its age, so the main one stays the main one.
+        if let several, several.all.count == edit.selections.count { cursors.show(several.moved(to: edit.selections.map { EditorCursor($0) })) }
+        else { select(edit.selections) }
     }
 
-    /// Selects ranges (within the text) and shows the first.
+    /// Selects ranges (within the text), a cursor for each, and shows the first.
     func select(_ ranges: [NSRange]) {
         let length = buffer.length
         let inside = ranges.map { range -> NSRange in
@@ -121,30 +138,33 @@ extension FileTextView {
             return NSRange(location: start, length: min(max(0, range.length), length - start))
         }
         guard let first = inside.first else { return }
-        setSelectedRanges(inside.map { NSValue(range: $0) }, affinity: .downstream, stillSelecting: false)
+        cursors.show(EditorCursors(ranges: inside), revealing: EditorCursor(at: first.location))
         scrollRangeToVisible(first)
     }
 
     // MARK: Selection
 
     private func expandSelection() {
-        let current = selectedRange(), next = editorText.expanded(current)
-        guard next != current else { return }
-        if expansions.last?.wide != current { expansions = [] }
+        let text = editorText, current = cursors.current, next = current.moved(to: current.sorted.map { EditorCursor(text.expanded($0.range)) })
+        guard next.ranges != current.ranges else { return }
+        if expansions.last?.wide.ranges != current.ranges { expansions = [] }
         expansions.append((current, next))
-        setSelectedRange(next)
+        cursors.show(next, revealing: next.isSeveral ? nil : next.main)
     }
     /// Back through what Expand Selection did, while the selection is still its last.
     private func shrinkSelection() {
-        guard let last = expansions.last, last.wide == selectedRange() else { expansions = []; return }
+        guard let last = expansions.last, last.wide.ranges == selections else { expansions = []; return }
         expansions.removeLast()
-        select([last.narrow])
+        cursors.show(last.narrow, revealing: last.narrow.isSeveral ? nil : last.narrow.main)
     }
 
     /// To the line's text, or its very start from there; on a wrapped line's later rows,
     /// to the row's start.
     private func moveHome() {
         let from = selectedRange().location, text = editorText
+        if cursors.several != nil {
+            return cursors.moveToLineStart { head, row in row == text.lineStart(at: head) || head == text.lineStart(at: head) ? text.home(head) : row }
+        }
         moveToBeginningOfLine(nil)
         let start = text.lineStart(at: from)
         if selectedRange().location == start || from == start { select([NSRange(location: text.home(from), length: 0)]) }

@@ -80,6 +80,7 @@ final class FileTextView: NSTextView, KeyCommandTarget {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         find.draw(in: rect)
+        cursors.draw(in: rect)
         highlightLookups = 0
         // Only the lines being drawn: looking up a band lays its text out, and a
         // file can have tens of thousands of highlighted lines.
@@ -279,7 +280,7 @@ final class FileTextView: NSTextView, KeyCommandTarget {
     }
 
     /// KB1: what Expand Selection did, for Shrink Selection.
-    var expansions: [(narrow: NSRange, wide: NSRange)] = []
+    var expansions: [(narrow: EditorCursors, wide: EditorCursors)] = []
 
     // The Edit menu's items work with nothing selected: on the whole line.
     override func copy(_ sender: Any?) {
@@ -291,7 +292,10 @@ final class FileTextView: NSTextView, KeyCommandTarget {
         apply(editorText.cut(selections), named: "Cut")
     }
     override func paste(_ sender: Any?) {
-        guard let lines = wholeLines(on: .general) else { return super.paste(sender) }
+        guard let lines = wholeLines(on: .general) else {
+            if cursors.several != nil, isEditable, let text = NSPasteboard.general.string(forType: .string) { return cursors.paste(text) }
+            return super.paste(sender)
+        }
         apply(editorText.insertWholeLines(lines, selections), named: "Paste")
     }
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
@@ -320,9 +324,12 @@ final class FileTextView: NSTextView, KeyCommandTarget {
 
     /// KB2: the find bar above the text.
     private(set) lazy var find = FindBarModel(view: self)
-    /// Esc closes it from the text too. (NSTextView has no such method to call: AppKit asks
+    /// KB5: all the cursors, when there are several.
+    private(set) lazy var cursors = TextCursors(view: self)
+    /// Esc leaves one cursor, then closes the bar from the text too. (NSTextView has no such method to call: AppKit asks
     /// the next responder that has one.)
     override func cancelOperation(_ sender: Any?) {
+        if cursors.collapse() { return }
         if find.isVisible { find.close() } else { nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender) }
     }
 }

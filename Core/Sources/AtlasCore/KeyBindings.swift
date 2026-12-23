@@ -131,6 +131,8 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case copyLineDown, copyLineUp, moveLineDown, moveLineUp, deleteLine, insertLineBelow, insertLineAbove, indentLine, outdentLine
     case toggleLineComment, addLineComment, removeLineComment, toggleBlockComment, trimWhitespace
     case goToDefinition, peekDefinition, showReferences
+    case addCursorAbove, addCursorBelow, addCursorsAtLineEnds, undoCursorMove, addNextOccurrence, moveToNextOccurrence, selectOccurrences
+    case boxUp, boxDown, boxLeft, boxRight, boxPageUp, boxPageDown
     case jumpToBracket, selectLine, expandSelection, shrinkSelection, lineStart, lineEnd, selectToLineStart, selectToLineEnd
     case scrollLineUp, scrollLineDown, scrollPageUp, scrollPageDown, toggleWrap, toggleTabFocus
     // The window.
@@ -255,6 +257,20 @@ public enum KeyBindings {
         KeyBinding(.selectLine, "Select Line", ["⌘L"], in: .file),
         KeyBinding(.expandSelection, "Expand Selection", ["⌃⇧⌘→"], in: .file),
         KeyBinding(.shrinkSelection, "Shrink Selection", ["⌃⇧⌘←"], in: .file),
+        // Several cursors (KB5). ⌥⌘↑ and ⌥⌘↓ go to other tasks everywhere else.
+        KeyBinding(.addCursorAbove, "Add Cursor Above", ["⌥⌘↑"], in: .file),
+        KeyBinding(.addCursorBelow, "Add Cursor Below", ["⌥⌘↓"], in: .file),
+        KeyBinding(.addCursorsAtLineEnds, "Add Cursors to Line Ends", ["⌥⇧I"], in: .file),
+        KeyBinding(.undoCursorMove, "Undo Cursor Move", ["⌘U"], in: .file),
+        KeyBinding(.addNextOccurrence, "Select Next Occurrence", ["⌘D"], in: .file, .find),
+        KeyBinding(.moveToNextOccurrence, "Move Last Selection to Next Occurrence", ["⌘K ⌘D"], in: .file, .find),
+        KeyBinding(.selectOccurrences, "Select All Occurrences", ["⇧⌘L", "⌘F2"], in: .file, .find),
+        KeyBinding(.boxUp, "Box Selection Up", ["⌥⇧⌘↑"], in: .file),
+        KeyBinding(.boxDown, "Box Selection Down", ["⌥⇧⌘↓"], in: .file),
+        KeyBinding(.boxLeft, "Box Selection Left", ["⌥⇧⌘←"], in: .file),
+        KeyBinding(.boxRight, "Box Selection Right", ["⌥⇧⌘→"], in: .file),
+        KeyBinding(.boxPageUp, "Box Selection Page Up", ["⌥⇧⌘PageUp"], in: .file),
+        KeyBinding(.boxPageDown, "Box Selection Page Down", ["⌥⇧⌘PageDown"], in: .file),
         KeyBinding(.lineStart, "Go to Start of Line", ["Home"], in: .file),
         KeyBinding(.lineEnd, "Go to End of Line", ["End"], in: .file),
         KeyBinding(.selectToLineStart, "Select to Start of Line", ["⇧Home"], in: .file),
@@ -305,7 +321,7 @@ public enum KeyBindings {
     public static let palette: [KeyBinding] = {
         let left: Set<KeyCommand> = [
             .commandPalette, .lineStart, .lineEnd, .selectToLineStart, .selectToLineEnd, .scrollLineUp, .scrollLineDown, .scrollPageUp, .scrollPageDown,
-            .selectAllMatches, .replaceOne, .replaceAll, .findCase, .findWord, .findRegex,
+            .boxUp, .boxDown, .boxLeft, .boxRight, .boxPageUp, .boxPageDown, .selectAllMatches, .replaceOne, .replaceAll, .findCase, .findWord, .findRegex,
         ]
         return all.filter { !left.contains($0.command) && !Set($0.contexts).isDisjoint(with: [.window, .file]) }
     }()

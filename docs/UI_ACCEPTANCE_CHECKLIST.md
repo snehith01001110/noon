@@ -1618,6 +1618,12 @@ each step should look like.
   is taken and a missing folder are refused in words. Save As with unsaved
   text: the tab shows the new file, the old one on disk is unchanged.
 - [ ] **⇧⌘E, ⌃⇧G, ⌘K P, ⌘K R and ⌘K M (KB3)** do what Help → Editing files says.
+- [ ] **Several cursors (KB5):** in a scratch file, ⌥-click in three places and
+  type: the text comes at each, all marks blink, and one ⌘Z takes back what you
+  typed. ⌘D three times on a word, type, Esc. ⌥⌘↓ down a column, then End, ⌥←
+  and ⇧→ move all of them. ⌥⇧-drag selects a box. ⌥E then e types é at each.
+  ⌘C and ⌘V of three selections puts one at each cursor.
+- [ ] **⌥⌘↑ and ⌥⌘↓ outside a file (KB5)** still go to the other tasks.
 - [ ] **Go to Definition (KB4):** in a TypeScript or Swift project, F12 on a
   call goes to its definition with the name selected, in the middle of the
   view, and ⌃- comes back. On a variable or parameter it goes to the line that
