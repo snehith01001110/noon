@@ -213,16 +213,8 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     let textView = try find(FileTextView.self, in: textHost).unwrap("no text view for a text file")
     let scroll = try (textView.enclosingScrollView as? FileTextScrollView).unwrap("text view outside its scroll view")
     try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1, 2, 3], "hosted gutter")
-    let commandF = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: textWindow.windowNumber,
-                                    context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)!
-    textWindow.makeFirstResponder(nil)
-    try check(!textWindow.performKeyEquivalent(with: commandF) && !scroll.isFindBarVisible,
-              "⌘F was taken by the viewer without focus (Find in Workspace must get it)")
-    try check(textWindow.makeFirstResponder(textView), "text view refused focus")
-    try check(textWindow.performKeyEquivalent(with: commandF), "⌘F in the focused viewer wasn't handled")
-    try check(scroll.isFindBarVisible && textView.usesFindBar && textView.isIncrementalSearchingEnabled, "⌘F didn't show the find bar")
     try check(!textView.isEditable && textView.isSelectable, "the viewer is editable")
-    print("PASS an image builds an NSImageView, a binary file no viewer, and ⌘F opens the find bar only while the text has focus")
+    print("PASS an image builds an NSImageView, a binary file no viewer (⌘F: test_key_bindings)")
 }
 
 /// Late and stale replies never replace what is shown; unchanged ones publish nothing.

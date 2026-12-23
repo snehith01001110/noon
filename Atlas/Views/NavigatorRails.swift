@@ -51,6 +51,8 @@ struct WorkspaceActionsPublisher: View {
                 }
             }
         }
+        // KB0: the key router runs the same actions as the menus.
+        let _ = { store.windowActions = filled }()
         return Color.clear.allowsHitTesting(false).accessibilityHidden(true)
             .focusedSceneValue(\.atlasWorkspaceActions, filled)
             .onReceive(store.hostInspectionChanges) { _ in hostRevision &+= 1 }

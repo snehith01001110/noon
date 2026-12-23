@@ -1550,6 +1550,20 @@ each step should look like.
   token's tile shows that file's lines; pointing at another file brings that one
   forward; Settings → Map turns it off.
 
+## Keyboard shortcuts (KB) — manual acceptance pending
+
+- [ ] **The menus' keys (KB0):** every shortcut the menus show does what it
+  did before. **⌘B** shows and hides the sidebar, and the menu names it; ⌘0
+  still does the same. ⌃Tab, ⌃⇧Tab, ⇧⌘] and ⇧⌘[ switch tabs, and ⌘+ makes
+  the text bigger, also with Settings in front. ⌘F finds in the file you are
+  typing in, and in the workspace anywhere else.
+- [ ] **A terminal keeps its keys (KB0):** in a task's terminal and in your
+  own, ⌃C, ⌃G, ⌃K, the ⌥ keys and F1–F12 reach the shell or the agent; ⌃\`,
+  ⌃⇧\`, ⌃Tab and ⌃⇧Tab are Noon's.
+- [ ] **Another keyboard layout (KB0):** with a layout of yours that isn't
+  US, the shortcuts work with the letters printed on the keys, and ⇧⌘] ⇧⌘[
+  switch tabs with the keys at the US brackets' place.
+
 ## Workspace Cleanup
 
 - [ ] **The foot (NL6, pending):** with nothing to decide, the sidebar has no foot. A
@@ -1648,7 +1662,7 @@ and on 14 a pane divider shows no resize cursor; both are expected.
   760 pt. With a task's details open, narrowing the window below about
   850 pt closes the sidebar by itself and widening brings it back; your
   sidebar choice and widths are unchanged afterwards. In the narrow window
-  ⌘0 (or the sidebar button, or Layout → Show Project Navigator) shows the
+  ⌘B or ⌘0 (or the sidebar button, or Layout → Show Project Navigator) shows the
   sidebar by hiding the details; pressed again it hides the sidebar. The
   menu says Show/Hide to match what is on screen. From Focus Map or Focus
   Details one press shows it. All Tasks…, Reveal Task in Explorer and the

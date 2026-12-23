@@ -1,0 +1,195 @@
+import Foundation
+
+// KB0: VS Code's "Keyboard shortcuts for macOS" sheet
+// (code.visualstudio.com/shortcuts/keyboard-shortcuts-macos.pdf, read December 23,
+// 2026), every row, and what Noon does with each. The Keyboard Shortcuts page lists it.
+
+/// One row of VS Code's sheet.
+public struct VSCodeShortcut: Equatable, Sendable {
+    public enum Outcome: Equatable, Sendable {
+        /// Noon does the same with the same keys.
+        case works([KeyCommand])
+        /// macOS does it, as in every app; Noon binds nothing.
+        case system
+        /// The keys do something of Noon's own.
+        case noon([KeyCommand])
+        /// Noon has nothing it could do.
+        case unavailable(Reason)
+        /// Not built yet, and the ticket that will.
+        case planned(String)
+    }
+    public enum Reason: String, CaseIterable, Sendable {
+        case languageServer, debugger, extensions, output, problems, oneWindow, closeFolder, previewTabs, replaceInFiles, markdown
+
+        public var text: String {
+            switch self {
+            case .languageServer: "Needs a language server, which Noon doesn’t run."
+            case .debugger: "Noon has no debugger."
+            case .extensions: "Noon has no extensions."
+            case .output: "Noon has no Output panel."
+            case .problems: "Noon has no Problems panel."
+            case .oneWindow: "Noon has one window."
+            case .closeFolder: "Remove a project from its menu in the sidebar."
+            case .previewTabs: "Tabs always stay open."
+            case .replaceInFiles: "Noon can’t replace across files yet."
+            case .markdown: "Noon doesn’t preview Markdown yet."
+            }
+        }
+    }
+    public let title: String
+    public let chords: [KeyChord]
+    /// A row done with the mouse: "⌥-click".
+    public let mouse: String?
+    public let outcome: Outcome
+
+    init(_ title: String, _ chords: [KeyChord], _ outcome: Outcome) {
+        self.title = title; self.chords = chords; mouse = nil; self.outcome = outcome
+    }
+    init(_ title: String, mouse: String, _ outcome: Outcome) {
+        self.title = title; chords = []; self.mouse = mouse; self.outcome = outcome
+    }
+    /// The keys as the sheet writes them: "⌥↓ / ⌥↑".
+    public var keys: String { mouse ?? chords.map(\.description).joined(separator: " / ") }
+}
+
+public enum VSCodeSheet {
+    private typealias Row = VSCodeShortcut
+    public static let sections: [(title: String, rows: [VSCodeShortcut])] = [
+        ("General", [
+            Row("Show Command Palette", ["⇧⌘P", "F1"], .planned("KB3")),
+            Row("Quick Open, Go to File…", ["⌘P"], .works([.goToFile])),
+            Row("New window", ["⇧⌘N"], .unavailable(.oneWindow)),
+            Row("Close window", ["⌘W"], .works([.closeTab])),
+            Row("User Settings", ["⌘,"], .works([.settings])),
+            Row("Keyboard Shortcuts", ["⌘K ⌘S"], .planned("KB3")),
+        ]),
+        ("Basic editing", [
+            Row("Cut line (empty selection)", ["⌘X"], .planned("KB1")),
+            Row("Copy line (empty selection)", ["⌘C"], .planned("KB1")),
+            Row("Move line down/up", ["⌥↓", "⌥↑"], .planned("KB1")),
+            Row("Copy line down/up", ["⌥⇧↓", "⌥⇧↑"], .planned("KB1")),
+            Row("Delete line", ["⇧⌘K"], .planned("KB1")),
+            Row("Insert line below/above", ["⌘Return", "⇧⌘Return"], .planned("KB1")),
+            Row("Jump to matching bracket", ["⇧⌘\\"], .planned("KB1")),
+            Row("Indent/outdent line", ["⌘]", "⌘["], .planned("KB1")),
+            Row("Go to beginning/end of line", ["Home", "End"], .planned("KB1")),
+            Row("Go to beginning/end of file", ["⌘↑", "⌘↓"], .system),
+            Row("Scroll line up/down", ["⌃PageUp", "⌃PageDown"], .planned("KB1")),
+            Row("Scroll page up/down", ["⌘PageUp", "⌘PageDown"], .planned("KB1")),
+            Row("Fold/unfold region", ["⌥⌘[", "⌥⌘]"], .planned("KB6")),
+            Row("Fold/unfold all subregions", ["⌘K ⌘[", "⌘K ⌘]"], .planned("KB6")),
+            Row("Fold/unfold all regions", ["⌘K ⌘0", "⌘K ⌘J"], .planned("KB6")),
+            Row("Add line comment", ["⌘K ⌘C"], .planned("KB1")),
+            Row("Remove line comment", ["⌘K ⌘U"], .planned("KB1")),
+            Row("Toggle line comment", ["⌘/"], .planned("KB1")),
+            Row("Toggle block comment", ["⌥⇧A"], .planned("KB1")),
+            Row("Toggle word wrap", ["⌥Z"], .planned("KB1")),
+        ]),
+        ("Multi-cursor and selection", [
+            Row("Insert cursor", mouse: "⌥-click", .planned("KB5")),
+            Row("Insert cursor above", ["⌥⌘↑"], .planned("KB5")),
+            Row("Insert cursor below", ["⌥⌘↓"], .planned("KB5")),
+            Row("Undo last cursor operation", ["⌘U"], .planned("KB5")),
+            Row("Insert cursor at end of each line selected", ["⌥⇧I"], .planned("KB5")),
+            Row("Select current line", ["⌘L"], .planned("KB1")),
+            Row("Select all occurrences of current selection", ["⇧⌘L"], .planned("KB5")),
+            Row("Select all occurrences of current word", ["⌘F2"], .planned("KB5")),
+            Row("Expand/shrink selection", ["⌃⇧⌘→", "⌃⇧⌘←"], .planned("KB1")),
+            Row("Column (box) selection", mouse: "⌥⇧-drag", .planned("KB5")),
+            Row("Column (box) selection up/down", ["⌥⇧⌘↑", "⌥⇧⌘↓"], .planned("KB5")),
+            Row("Column (box) selection left/right", ["⌥⇧⌘←", "⌥⇧⌘→"], .planned("KB5")),
+            Row("Column (box) selection page up", ["⌥⇧⌘PageUp"], .planned("KB5")),
+            Row("Column (box) selection page down", ["⌥⇧⌘PageDown"], .planned("KB5")),
+        ]),
+        ("Search and replace", [
+            Row("Find", ["⌘F"], .works([.findInFile])),
+            Row("Replace", ["⌥⌘F"], .planned("KB2")),
+            Row("Find next/previous", ["⌘G", "⇧⌘G"], .planned("KB2")),
+            Row("Select all occurrences of Find match", ["⌥Return"], .planned("KB2")),
+            Row("Add selection to next Find match", ["⌘D"], .planned("KB5")),
+            Row("Move last selection to next Find match", ["⌘K ⌘D"], .planned("KB5")),
+        ]),
+        ("Rich languages editing", [
+            Row("Trigger suggestion", ["⌃Space", "⌘I"], .unavailable(.languageServer)),
+            Row("Trigger parameter hints", ["⇧⌘Space"], .unavailable(.languageServer)),
+            Row("Format document", ["⌥⇧F"], .unavailable(.languageServer)),
+            Row("Format selection", ["⌘K ⌘F"], .unavailable(.languageServer)),
+            Row("Go to Definition", ["F12"], .planned("KB4")),
+            Row("Peek Definition", ["⌥F12"], .planned("KB4")),
+            Row("Open Definition to the side", ["⌘K F12"], .planned("KB7")),
+            Row("Quick Fix", ["⌘."], .unavailable(.languageServer)),
+            Row("Show References", ["⇧F12"], .planned("KB4")),
+            Row("Rename Symbol", ["F2"], .unavailable(.languageServer)),
+            Row("Trim trailing whitespace", ["⌘K ⌘X"], .planned("KB1")),
+            Row("Change file language", ["⌘K M"], .planned("KB3")),
+        ]),
+        ("Navigation", [
+            Row("Show all Symbols", ["⌘T"], .planned("KB4")),
+            Row("Go to Line…", ["⌃G"], .planned("KB3")),
+            Row("Go to File…", ["⌘P"], .works([.goToFile])),
+            Row("Go to Symbol…", ["⇧⌘O"], .planned("KB4")),
+            Row("Show Problems panel", ["⇧⌘M"], .unavailable(.problems)),
+            Row("Go to next/previous error or warning", ["F8", "⇧F8"], .unavailable(.problems)),
+            Row("Navigate editor group history", ["⌃⇧Tab"], .works([.previousTab])),
+            Row("Go back/forward", ["⌃-", "⌃⇧-"], .planned("KB3")),
+            Row("Toggle Tab moves focus", ["⌃⇧M"], .planned("KB1")),
+        ]),
+        ("Editor management", [
+            Row("Close editor", ["⌘W"], .works([.closeTab])),
+            Row("Close folder", ["⌘K F"], .unavailable(.closeFolder)),
+            Row("Split editor", ["⌘\\"], .planned("KB7")),
+            Row("Focus into 1st, 2nd, 3rd editor group", ["⌘1", "⌘2", "⌘3"], .noon([.taskTerminal, .taskChanges, .revealTask])),
+            Row("Focus into previous/next editor group", ["⌘K ⌘←", "⌘K ⌘→"], .planned("KB7")),
+            Row("Move editor left/right", ["⌘K ⇧⌘←", "⌘K ⇧⌘→"], .planned("KB7")),
+            Row("Move active editor group", ["⌘K ←", "⌘K →"], .planned("KB7")),
+        ]),
+        ("File management", [
+            Row("New File", ["⌘N"], .noon([.newTask])),
+            Row("Open File…", ["⌘O"], .noon([.addProject])),
+            Row("Save", ["⌘S"], .works([.save])),
+            Row("Save As…", ["⇧⌘S"], .planned("KB3")),
+            Row("Save All", ["⌥⌘S"], .works([.saveAll])),
+            Row("Close", ["⌘W"], .works([.closeTab])),
+            Row("Close All", ["⌘K ⌘W"], .planned("KB3")),
+            Row("Reopen closed editor", ["⇧⌘T"], .planned("KB3")),
+            Row("Keep preview mode editor open", ["⌘K Return"], .unavailable(.previewTabs)),
+            Row("Open next/previous", ["⌃Tab", "⌃⇧Tab"], .works([.nextTab, .previousTab])),
+            Row("Copy path of active file", ["⌘K P"], .planned("KB3")),
+            Row("Reveal active file in Finder", ["⌘K R"], .planned("KB3")),
+            Row("Show active file in new window", ["⌘K O"], .unavailable(.oneWindow)),
+        ]),
+        ("Display", [
+            Row("Toggle full screen", ["⌃⌘F"], .system),
+            Row("Toggle editor layout (horizontal/vertical)", ["⌥⌘0"], .planned("KB7")),
+            Row("Zoom in/out", ["⌘=", "⌘-"], .works([.biggerText, .smallerText])),
+            Row("Toggle Sidebar visibility", ["⌘B"], .works([.toggleSidebar])),
+            Row("Show Explorer / Toggle focus", ["⇧⌘E"], .planned("KB3")),
+            Row("Show Search", ["⇧⌘F"], .works([.findInFiles])),
+            Row("Show Source Control", ["⌃⇧G"], .planned("KB3")),
+            Row("Show Debug", ["⇧⌘D"], .unavailable(.debugger)),
+            Row("Show Extensions", ["⇧⌘X"], .unavailable(.extensions)),
+            Row("Replace in files", ["⇧⌘H"], .unavailable(.replaceInFiles)),
+            Row("Toggle Search details", ["⇧⌘J"], .planned("KB2")),
+            Row("Show Output panel", ["⇧⌘U"], .unavailable(.output)),
+            Row("Open Markdown preview", ["⇧⌘V"], .unavailable(.markdown)),
+            Row("Open Markdown preview to the side", ["⌘K V"], .unavailable(.markdown)),
+            Row("Zen Mode (Esc Esc to exit)", ["⌘K Z"], .planned("KB3")),
+        ]),
+        ("Debug", [
+            Row("Toggle breakpoint", ["F9"], .unavailable(.debugger)),
+            Row("Start/Continue", ["F5"], .unavailable(.debugger)),
+            Row("Step into/out", ["F11", "⇧F11"], .unavailable(.debugger)),
+            Row("Step over", ["F10"], .unavailable(.debugger)),
+            Row("Stop", ["⇧F5"], .unavailable(.debugger)),
+            Row("Show hover", ["⌘K ⌘I"], .unavailable(.languageServer)),
+        ]),
+        ("Integrated terminal", [
+            Row("Show integrated terminal", ["⌃`"], .works([.toggleTerminal])),
+            Row("Create new terminal", ["⌃⇧`"], .works([.newTerminal])),
+            Row("Copy selection", ["⌘C"], .system),
+            Row("Scroll up/down", ["⌘↑", "⌘↓"], .planned("KB3")),
+            Row("Scroll page up/down", ["PageUp", "PageDown"], .system),
+            Row("Scroll to top/bottom", ["⌘Home", "⌘End"], .planned("KB3")),
+        ]),
+    ]
+}

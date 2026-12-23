@@ -53,7 +53,7 @@ struct ContentView: View {
                     WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
                 }
             } inspector: { inspector }
-            TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard)
+            TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard, keys: store.keys)
         }
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)
@@ -112,6 +112,7 @@ struct ContentView: View {
             findInFilesAvailable: store.fileSearchAvailable, findInFiles: openFileSearch,
             toggleTerminal: store.terminalPanel.toggle, newTerminal: openTerminal),
             scope: store.workspace.state.canvasScope, selection: store.workspace.state.selection))
+        .background(KeyWindowAnchor(router: store.keys).frame(width: 0, height: 0))
         .background(WindowEditedMarker(edited: !store.workspace.workbench.dirtyDocuments.isEmpty))
         .background(MergeFlowPresenter(flows: store.mergeFlows, store: store))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
@@ -214,7 +215,7 @@ struct ContentView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button(action: toggleNavigator) { Image(systemName: "sidebar.left") }
-                .help("Toggle sidebar (⌘0)").accessibilityLabel("Toggle sidebar")
+                .help("Toggle sidebar (\(KeyBindings.keys(.toggleSidebar)))").accessibilityLabel("Toggle sidebar")
         }
         ToolbarItem(placement: .navigation) {
             Menu {

@@ -239,6 +239,7 @@ if runs app; then
   mac_step bash scripts/test_file_viewer.sh
   step bash scripts/test_search_reveal.sh
   step bash scripts/test_workbench.sh
+  step bash scripts/test_key_bindings.sh
   # SP3: a divider drag re-runs neither the window nor the panes; the map holds until rest.
   step bash scripts/test_panes.sh
   # SP4a: a tick redraws only the rows whose task changed, not the Tasks list.

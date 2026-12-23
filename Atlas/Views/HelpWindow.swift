@@ -208,7 +208,7 @@ struct HelpMenuItems: View {
         if notices {
             Button("Third-Party Notices") { open("THIRD_PARTY_NOTICES") }
         } else {
-            Button("Noon Help") { open("NOON_HELP") }.keyboardShortcut("?", modifiers: .command)
+            Button("Noon Help") { open("NOON_HELP") }.keyboardShortcut(.help)
             Button("What the Map Understands") { open("MAP_GUIDE") }
         }
     }

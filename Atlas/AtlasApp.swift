@@ -18,7 +18,7 @@ struct AtlasApp: App {
                 .background(PulseClockDriver().frame(width: 0, height: 0))
                 // Full screen around the camera, when chosen in Settings.
                 .background(NotchFullScreenAnchor().frame(width: 0, height: 0))
-                .onAppear { delegate.store = store }
+                .onAppear { delegate.store = store; store.connectKeys() }
                 .modifier(AtlasNotificationNavigation(store: store, delegate: delegate))
                 .preferredColorScheme(.dark)
                 .frame(minWidth: Self.minimumWindow.width, minHeight: Self.minimumWindow.height)
@@ -35,10 +35,10 @@ struct AtlasApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Project…") { store.addProject() }
-                    .keyboardShortcut("o", modifiers: .command)
+                    .keyboardShortcut(.addProject)
                 Button("Add Project over SSH…") { store.showAddHostProject = true }
                 Button("New Task…") { store.beginTask() }
-                    .keyboardShortcut("n", modifiers: .command)
+                    .keyboardShortcut(.newTask)
                     .disabled(!store.runtimeReady || store.projects.allSatisfy(\.isDemo))
             }
             CommandGroup(after: .newItem) {
@@ -134,81 +134,64 @@ struct AtlasWorkspaceCommands: Commands {
                     actions.closeTab()
                 } else { NSApp.keyWindow?.performClose(nil) }
             }
-            .keyboardShortcut("w", modifiers: .command)
+            .keyboardShortcut(.closeTab)
             // The standard Close All, which replacing the group removed.
             Button("Close All") {
                 for window in NSApp.windows where window.isVisible && window.styleMask.contains(.closable) && window.sheetParent == nil {
                     window.performClose(nil)
                 }
             }
-            .keyboardShortcut("w", modifiers: [.command, .option])
+            .keyboardShortcut(.closeWindows)
             Divider()
             // ED1: the active document, and every document with unsaved text.
-            Button("Save") { actions?.save() }.keyboardShortcut("s", modifiers: .command)
-                .disabled(actions?.canSave != true)
-            Button("Save All") { actions?.saveAll() }.keyboardShortcut("s", modifiers: [.command, .option])
-                .disabled(actions?.canSaveAll != true)
+            WindowCommandButton(command: .save, actions: actions)
+            WindowCommandButton(command: .saveAll, actions: actions)
         }
         // Noon prints nothing: ⌘P is Go to File (WB3), hidden without the runtime's search.
         CommandGroup(replacing: .printItem) {
             if actions?.goToFileAvailable == true {
-                Button("Go to File…") { actions?.goToFile() }.keyboardShortcut("p", modifiers: .command)
+                WindowCommandButton(command: .goToFile, actions: actions)
             }
         }
         CommandGroup(after: .sidebar) {
-            Button(actions?.navigatorVisible == true ? "Hide Project Navigator" : "Show Project Navigator") { actions?.toggleNavigator() }
-                .keyboardShortcut("0", modifiers: .command).disabled(actions == nil)
+            // ⌘B as VS Code; ⌘0 does the same (the key router).
+            WindowCommandButton(command: .toggleSidebar, actions: actions,
+                                title: actions?.navigatorVisible == true ? "Hide Project Navigator" : "Show Project Navigator")
             Divider()
-            Button(actions?.detailsVisible == true ? "Hide Details" : "Show Details") { actions?.toggleDetails() }
-                .keyboardShortcut("w", modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
+            WindowCommandButton(command: .toggleDetails, actions: actions,
+                                title: actions?.detailsVisible == true ? "Hide Details" : "Show Details")
             Divider()
             Button("Focus Map") { actions?.focusMap() }.disabled(actions == nil)
-            Button(actions?.focusMode == .details ? "Restore Map Beside Details" : "Focus Details") {
-                if actions?.focusMode == .details { actions?.restoreWorkspace() } else { actions?.focusDetails() }
-            }
-                .keyboardShortcut(.return, modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
+            WindowCommandButton(command: .focusDetails, actions: actions,
+                                title: actions?.focusMode == .details ? "Restore Map Beside Details" : "Focus Details")
             Button("Restore Workspace") { actions?.restoreWorkspace() }.disabled(actions == nil || actions?.focusMode == .workspace)
             Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
             Divider()
-            // ⌃Tab and ⌃⇧Tab do the same (the delegate's key monitor).
-            Button("Show Next Tab") { actions?.nextTab() }
-                .keyboardShortcut("]", modifiers: [.command, .shift]).disabled(actions?.switchesTabs != true)
-            Button("Show Previous Tab") { actions?.previousTab() }
-                .keyboardShortcut("[", modifiers: [.command, .shift]).disabled(actions?.switchesTabs != true)
+            // ⌃Tab and ⌃⇧Tab do the same (the key router).
+            WindowCommandButton(command: .nextTab, actions: actions)
+            WindowCommandButton(command: .previousTab, actions: actions)
             Divider()
-            Button("Back") { actions?.mapBack() }
-                .keyboardShortcut("[", modifiers: .command).disabled(actions?.canGoBack != true || actions?.mapVisible != true)
+            WindowCommandButton(command: .mapBack, actions: actions, title: "Back")
             // No shortcut: ⌘↓ and Return belong to text fields; Return opens on the focused map.
             Button("Open Selected System") { actions?.openSystem() }.disabled(actions?.canOpenSystem != true || actions?.mapVisible != true)
             Button("Fit Map") { actions?.fitMap() }.disabled(actions?.mapVisible != true)
             Button("Map Coverage") { actions?.showCoverage() }.disabled(actions?.mapVisible != true)
             Divider()
-            // ⌘= here; ⌘+ (⌘⇧= or the keypad) through the delegate's key monitor.
-            Button("Bigger Text") { actions?.changeTextSize(1) }
-                .keyboardShortcut("=", modifiers: .command).disabled(actions == nil)
-            Button("Smaller Text") { actions?.changeTextSize(-1) }
-                .keyboardShortcut("-", modifiers: .command).disabled(actions == nil)
+            // ⌘= here; ⌘+ (⌘⇧= or the keypad) through the key router.
+            WindowCommandButton(command: .biggerText, actions: actions)
+            WindowCommandButton(command: .smallerText, actions: actions)
             Button("Default Text Size") { actions?.resetTextSize() }.disabled(actions == nil)
             Divider()
-            Button("Task Terminal") { actions?.showTerminal() }
-                .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
-            Button("Task Changes") { actions?.showChanges() }
-                .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
-            Button("Terminal") { actions?.toggleTerminal() }
-                .keyboardShortcut("`", modifiers: .control).disabled(actions == nil)
-            Button("New Terminal") { actions?.newTerminal() }
-                .keyboardShortcut("`", modifiers: [.control, .shift]).disabled(actions == nil)
-            Button("Reveal Task in Explorer") { actions?.revealTaskInExplorer() }
-                .keyboardShortcut("3", modifiers: .command).disabled(actions?.hasSession != true || actions?.filesAvailable != true)
+            WindowCommandButton(command: .taskTerminal, actions: actions)
+            WindowCommandButton(command: .taskChanges, actions: actions)
+            WindowCommandButton(command: .toggleTerminal, actions: actions)
+            WindowCommandButton(command: .newTerminal, actions: actions)
+            WindowCommandButton(command: .revealTask, actions: actions)
             Button("Browse Project Files") { actions?.showProjectFiles() }
                 .disabled(actions?.hasProject != true || actions?.filesAvailable != true)
-            Button("Project Repository") { actions?.showProjectRepository() }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(actions?.hasProject != true || actions?.repositoryAvailable != true)
-            Button("Next Task") { actions?.selectAdjacentTask(1) }
-                .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
-            Button("Previous Task") { actions?.selectAdjacentTask(-1) }
-                .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
+            WindowCommandButton(command: .projectRepository, actions: actions)
+            WindowCommandButton(command: .nextTask, actions: actions)
+            WindowCommandButton(command: .previousTask, actions: actions)
             Divider()
             // PL8: in Changes itself ⌥↓ ⌥↑ and ⌥⇧↓ ⌥⇧↑ do these; not as menu keys, which
             // would take ⌥↑ and ⌥↓ from an editor or terminal beside it.
@@ -217,17 +200,13 @@ struct AtlasWorkspaceCommands: Commands {
             Button("Next Changed File") { actions?.stepChanges(.nextFile) }.disabled(actions?.changesShown != true)
             Button("Previous Changed File") { actions?.stepChanges(.previousFile) }.disabled(actions?.changesShown != true)
             Divider()
-            Button("Attention Inbox") { actions?.showAttention() }
-                .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(actions == nil)
-            Button("All Agents…") { actions?.showTasks() }
-                .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(actions == nil)
+            WindowCommandButton(command: .attention, actions: actions)
+            WindowCommandButton(command: .allAgents, actions: actions)
         }
         CommandGroup(after: .textEditing) {
             Divider()
-            Button("Find in Workspace…") { actions?.find() }
-                .keyboardShortcut("f", modifiers: .command).disabled(actions == nil)
-            Button("Find in Files…") { actions?.findInFiles() }
-                .keyboardShortcut("f", modifiers: [.command, .shift]).disabled(actions?.findInFilesAvailable != true)
+            WindowCommandButton(command: .findInWorkspace, actions: actions)
+            WindowCommandButton(command: .findInFiles, actions: actions)
         }
     }
 }
@@ -237,38 +216,15 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var store: AtlasStore?
     /// The main window's own open action, so the Dock icon brings it back once closed.
     var openMainWindow: (() -> Void)?
-    private var textSizeMonitor: Any?
+    private var keyMonitor: Any?
     func applicationDidFinishLaunching(_ notification: Notification) {
         PerformanceRecording.shared.start()
-        // Bigger Text also answers ⌘+ as typed (⌘⇧=, or the keypad +); the menu item
-        // can hold only one key equivalent.
-        textSizeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function, .capsLock])
-            // Document tabs (WB1): ⌃Tab / ⌃⇧Tab, and ⇧⌘] / ⇧⌘[ by key position (the
-            // menu items show them; a shifted bracket is another character on some layouts).
-            let next: Bool? = switch (event.keyCode, flags) {
-            case (48, .control), (30, [.command, .shift]): true
-            case (48, [.control, .shift]), (33, [.command, .shift]): false
-            default: nil
-            }
-            if let next {
-                let handled = MainActor.assumeIsolated { self?.switchDocumentTab(next: next, in: event.window) ?? false }
-                return handled ? nil : event
-            }
-            let modifiers = flags.subtracting([.shift])
-            guard modifiers == .command, event.charactersIgnoringModifiers == "+" else { return event }
-            MainActor.assumeIsolated { self?.store?.changeTextSize(by: 1) }
-            return nil
+        // Every key press passes the router first (KB0, KeyRouter.swift): the shortcuts no
+        // menu item can hold (a file's own, sequences, a command's second key).
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            let handled = MainActor.assumeIsolated { self?.store?.keys.handle(event) ?? false }
+            return handled ? nil : event
         }
-    }
-    /// Switches document tabs from the main window (not a sheet or panel) while the
-    /// document area shows more than the map.
-    private func switchDocumentTab(next: Bool, in window: NSWindow?) -> Bool {
-        guard let store, let window, window.isMainWindow, window.canBecomeMain, window.attachedSheet == nil,
-              store.workspace.panes.mapVisible(hasSelection: store.workspace.hasDetailContent),
-              store.workspace.workbench.state.documents.count > 1 else { return false }
-        if next { store.workspace.workbench.activateNext() } else { store.workspace.workbench.activatePrevious() }
-        return true
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }

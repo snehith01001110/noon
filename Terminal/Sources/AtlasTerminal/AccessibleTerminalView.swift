@@ -163,3 +163,9 @@ struct TerminalAccessibleText {
         return lines.firstIndex { NSLocationInRange(index, $0) } ?? NSNotFound
     }
 }
+
+/// KB0: whether a view with the keyboard is a terminal, whose keys are the shell's.
+@MainActor
+public enum TerminalFocus {
+    public static func isTerminal(_ responder: NSResponder) -> Bool { responder is TerminalView }
+}

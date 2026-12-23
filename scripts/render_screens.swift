@@ -433,8 +433,8 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
     busy.loads = [ComputerLoad(host: nil, load: MachineLoad(load: 47.2, cores: 18)),
                   ComputerLoad(host: "devbox", load: MachineLoad(load: 71, cores: 16))]
     return AnyView(VStack(spacing: 24) {
-        TerminalStatusBar(panel: store.terminalPanel, board: busy)
-        TerminalStatusBar(panel: store.terminalPanel, board: AgentActivityBoard())
+        TerminalStatusBar(panel: store.terminalPanel, board: busy, keys: store.keys)
+        TerminalStatusBar(panel: store.terminalPanel, board: AgentActivityBoard(), keys: store.keys)
     }
     .padding(.vertical, 24).frame(width: 760, height: 120).background(AtlasTheme.background))
 }

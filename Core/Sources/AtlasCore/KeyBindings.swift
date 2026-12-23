@@ -1,0 +1,241 @@
+import Foundation
+
+// KB0: Noon's key bindings, in one table. The menus, the key router, the command
+// palette and the Keyboard Shortcuts page read it, and tests hold it: no two commands
+// share a key where both could apply. The keys follow VS Code's on macOS
+// (KeyBindingsSheet.swift lists its sheet row by row) unless Noon's own meaning stays.
+
+/// One key with its modifiers, written as the menus write it: "⇧⌘K", "⌥↓", "F12".
+public struct KeyStroke: Hashable, Sendable, CustomStringConvertible {
+    public struct Modifiers: OptionSet, Hashable, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let control = Modifiers(rawValue: 1)
+        public static let option = Modifiers(rawValue: 2)
+        public static let shift = Modifiers(rawValue: 4)
+        public static let command = Modifiers(rawValue: 8)
+        /// In the order macOS writes them.
+        static let symbols: [(Modifiers, Character)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+    }
+    public enum Key: Hashable, Sendable {
+        /// The character the key types without modifiers, lowercase.
+        case character(Character)
+        case up, down, left, right, enter, tab, escape, space, home, end, pageUp, pageDown, delete, forwardDelete
+        case function(Int)
+
+        static let names: [(Key, String)] = [
+            (.up, "↑"), (.down, "↓"), (.left, "←"), (.right, "→"), (.enter, "Return"), (.tab, "Tab"), (.escape, "Esc"),
+            (.space, "Space"), (.home, "Home"), (.end, "End"), (.pageUp, "PageUp"), (.pageDown, "PageDown"),
+            (.delete, "Delete"), (.forwardDelete, "Forward Delete"),
+        ]
+        var name: String {
+            switch self {
+            case .character(let character): character.uppercased()
+            case .function(let number): "F\(number)"
+            default: Self.names.first { $0.0 == self }?.1 ?? ""
+            }
+        }
+    }
+    public let key: Key
+    public let modifiers: Modifiers
+
+    public init(_ key: Key, _ modifiers: Modifiers = []) { self.key = key; self.modifiers = modifiers }
+
+    /// Reads what `description` writes; nil for anything else.
+    public init?(_ text: String) {
+        var modifiers: Modifiers = []
+        var rest = Substring(text)
+        while rest.count > 1, let match = Modifiers.symbols.first(where: { $0.1 == rest.first }) {
+            guard !modifiers.contains(match.0) else { return nil }
+            modifiers.insert(match.0)
+            rest = rest.dropFirst()
+        }
+        let name = String(rest)
+        if let named = Key.names.first(where: { $0.1 == name }) {
+            self.init(named.0, modifiers)
+        } else if name.count > 1, name.first == "F", let number = Int(name.dropFirst()), (1...20).contains(number) {
+            self.init(.function(number), modifiers)
+        } else if name.count == 1, let character = name.lowercased().first {
+            self.init(.character(character), modifiers)
+        } else { return nil }
+    }
+
+    public var description: String {
+        String(Modifiers.symbols.filter { modifiers.contains($0.0) }.map(\.1)) + key.name
+    }
+}
+
+/// The keys of one shortcut, pressed one after another: "⌘S", or "⌘K ⌘C".
+public struct KeyChord: Hashable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral {
+    public let presses: [KeyStroke]
+    public init(_ presses: [KeyStroke]) { self.presses = presses }
+    public init?(_ text: String) {
+        let parts = text.split(separator: " ").map { KeyStroke(String($0)) }
+        guard !parts.isEmpty, !parts.contains(nil) else { return nil }
+        presses = parts.compactMap { $0 }
+    }
+    /// The tables' own keys: a misspelled one is a programming error.
+    public init(stringLiteral text: String) {
+        guard let chord = KeyChord(text) else { preconditionFailure("Not a shortcut: \(text)") }
+        self = chord
+    }
+    public var isSequence: Bool { presses.count > 1 }
+    public var description: String { presses.map(\.description).joined(separator: " ") }
+}
+
+/// Where a shortcut applies.
+public enum KeyContext: String, CaseIterable, Sendable {
+    /// Anywhere in Noon's window. In a terminal, only keys a shell can't use (`KeyBindings.leavesTerminal`).
+    case window
+    /// While an open file's text has the keyboard.
+    case file
+    /// In a file's find bar.
+    case find
+    /// In the sidebar's Search tab.
+    case search
+    /// In a terminal.
+    case terminal
+}
+
+/// What has the keyboard.
+public enum KeyFocus: Equatable, Sendable {
+    case file, find, search, terminal
+    /// Another text field (the task box, a filter).
+    case text
+    /// The map, a list, a button.
+    case other
+
+    /// The contexts that apply, the most particular first.
+    var contexts: [KeyContext] {
+        switch self {
+        case .file: [.file, .window]
+        case .find: [.find, .window]
+        case .search: [.search, .window]
+        case .terminal: [.terminal, .window]
+        case .text, .other: [.window]
+        }
+    }
+}
+
+/// Everything a shortcut can do.
+public enum KeyCommand: String, CaseIterable, Sendable {
+    // Projects and tasks.
+    case addProject, newTask, nextTask, previousTask, taskTerminal, taskChanges, revealTask, attention, allAgents, projectRepository
+    // Files.
+    case goToFile, save, saveAll, closeTab, closeWindows, nextTab, previousTab, findInWorkspace, findInFiles, findInFile
+    // The window.
+    case toggleSidebar, toggleDetails, focusDetails, mapBack, biggerText, smallerText, toggleTerminal, newTerminal, settings, help
+}
+
+/// A view that runs shortcuts of its own while it has the keyboard (a file's text).
+@MainActor
+public protocol KeyCommandTarget: AnyObject {
+    /// False when it doesn't do this command now: the event goes on as if unbound.
+    func perform(_ command: KeyCommand) -> Bool
+}
+
+public struct KeyBinding: Equatable, Sendable {
+    public let command: KeyCommand
+    /// The command's name, as its menu item and the palette write it.
+    public let title: String
+    public let context: KeyContext
+    /// The first is the one shown; the others do the same.
+    public let chords: [KeyChord]
+    /// A menu item holds the first key: the menu runs it (and says when it can't).
+    public let inMenu: Bool
+
+    init(_ command: KeyCommand, _ title: String, _ chords: [KeyChord], in context: KeyContext = .window, menu: Bool = false) {
+        self.command = command; self.title = title; self.chords = chords; self.context = context; inMenu = menu
+    }
+    public var shown: KeyChord? { chords.first }
+}
+
+/// What a key press means.
+public enum KeyMatch: Equatable, Sendable {
+    case command(KeyBinding, KeyChord)
+    /// The first key of a longer shortcut (⌘K).
+    case prefix(KeyStroke)
+    case none
+}
+
+public enum KeyBindings {
+    public static let all: [KeyBinding] = [
+        KeyBinding(.addProject, "Add Project…", ["⌘O"], menu: true),
+        KeyBinding(.newTask, "New Task…", ["⌘N"], menu: true),
+        KeyBinding(.nextTask, "Next Task", ["⌥⌘↓"], menu: true),
+        KeyBinding(.previousTask, "Previous Task", ["⌥⌘↑"], menu: true),
+        KeyBinding(.taskTerminal, "Task Terminal", ["⌘1"], menu: true),
+        KeyBinding(.taskChanges, "Task Changes", ["⌘2"], menu: true),
+        KeyBinding(.revealTask, "Reveal Task in Explorer", ["⌘3"], menu: true),
+        KeyBinding(.attention, "Attention Inbox", ["⇧⌘I"], menu: true),
+        KeyBinding(.allAgents, "All Agents…", ["⇧⌘A"], menu: true),
+        KeyBinding(.projectRepository, "Project Repository", ["⇧⌘R"], menu: true),
+
+        KeyBinding(.goToFile, "Go to File…", ["⌘P"], menu: true),
+        KeyBinding(.save, "Save", ["⌘S"], menu: true),
+        KeyBinding(.saveAll, "Save All", ["⌥⌘S"], menu: true),
+        KeyBinding(.closeTab, "Close Tab", ["⌘W"], menu: true),
+        KeyBinding(.closeWindows, "Close All", ["⌥⌘W"], menu: true),
+        KeyBinding(.nextTab, "Show Next Tab", ["⇧⌘]", "⌃Tab"], menu: true),
+        KeyBinding(.previousTab, "Show Previous Tab", ["⇧⌘[", "⌃⇧Tab"], menu: true),
+        KeyBinding(.findInWorkspace, "Find in Workspace…", ["⌘F"], menu: true),
+        KeyBinding(.findInFiles, "Find in Files…", ["⇧⌘F"], menu: true),
+        KeyBinding(.findInFile, "Find", ["⌘F"], in: .file),
+
+        KeyBinding(.toggleSidebar, "Show or Hide Project Navigator", ["⌘B", "⌘0"], menu: true),
+        KeyBinding(.toggleDetails, "Show or Hide Details", ["⇧⌘W"], menu: true),
+        KeyBinding(.focusDetails, "Focus Details", ["⇧⌘Return"], menu: true),
+        KeyBinding(.mapBack, "Back on the Map", ["⌘["], menu: true),
+        // ⌘+ as typed: ⇧⌘= on many keyboards, a key of its own or the keypad's on others.
+        KeyBinding(.biggerText, "Bigger Text", ["⌘=", "⌘+", "⇧⌘="], menu: true),
+        KeyBinding(.smallerText, "Smaller Text", ["⌘-"], menu: true),
+        KeyBinding(.toggleTerminal, "Terminal", ["⌃`"], menu: true),
+        KeyBinding(.newTerminal, "New Terminal", ["⌃⇧`"], menu: true),
+        KeyBinding(.settings, "Settings…", ["⌘,"], menu: true),
+        KeyBinding(.help, "Noon Help", ["⌘?"], menu: true),
+    ]
+
+    private static let byCommand = Dictionary(uniqueKeysWithValues: all.map { ($0.command, $0) })
+    public static func binding(_ command: KeyCommand) -> KeyBinding { byCommand[command]! }
+    /// A command's shown keys, for a tooltip: "⌘S".
+    public static func keys(_ command: KeyCommand) -> String { binding(command).shown?.description ?? "" }
+
+    private static let byChord: [KeyContext: [KeyChord: KeyBinding]] = {
+        var table: [KeyContext: [KeyChord: KeyBinding]] = [:]
+        for binding in all { for chord in binding.chords { table[binding.context, default: [:]][chord] = binding } }
+        return table
+    }()
+    /// The first keys of the longer shortcuts, by where they apply.
+    private static let prefixes: [KeyContext: Set<KeyStroke>] = {
+        var table: [KeyContext: Set<KeyStroke>] = [:]
+        for binding in all { for chord in binding.chords where chord.isSequence { table[binding.context, default: []].insert(chord.presses[0]) } }
+        return table
+    }()
+
+    /// A window shortcut that works in a terminal too: one with ⌘, which no shell can
+    /// read, and the few ⌃ keys the window keeps. Every other ⌃, ⌥ and function key, and
+    /// the first key of a sequence, is the shell's or the agent's.
+    public static func leavesTerminal(_ chord: KeyChord) -> Bool {
+        guard !chord.isSequence, let press = chord.presses.first else { return false }
+        return press.modifiers.contains(.command) || terminalKeys.contains(press)
+    }
+    private static let terminalKeys: Set<KeyStroke> = [
+        KeyStroke(.character("`"), .control), KeyStroke(.character("`"), [.control, .shift]), KeyStroke(.tab, .control), KeyStroke(.tab, [.control, .shift]),
+    ]
+
+    /// What a key press means with this focus. `candidates` are the ways to read the key
+    /// on this keyboard, the most exact first; `after` is a sequence's first key, already
+    /// pressed.
+    public static func match(_ candidates: [KeyStroke], after prefix: KeyStroke? = nil, focus: KeyFocus) -> KeyMatch {
+        for context in focus.contexts {
+            for press in candidates {
+                let chord = KeyChord((prefix.map { [$0] } ?? []) + [press])
+                if let binding = byChord[context]?[chord], focus != .terminal || context == .terminal || leavesTerminal(chord) {
+                    return .command(binding, chord)
+                }
+                if prefix == nil, prefixes[context]?.contains(press) == true, focus != .terminal { return .prefix(press) }
+            }
+        }
+        return .none
+    }
+}

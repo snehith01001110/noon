@@ -2,11 +2,11 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// The text view: draws highlighted lines' tints across its width, and takes ⌘F for
-/// its own find bar while it (or its find bar) has keyboard focus. Otherwise ⌘F stays
-/// the window's "Find in Workspace…". Edits a document's buffer when editable (ED1).
+/// The text view: draws highlighted lines' tints across its width, and runs the file's
+/// own shortcuts (KB0), ⌘F for its find bar among them. Edits a document's buffer when
+/// editable (ED1).
 @MainActor
-final class FileTextView: NSTextView {
+final class FileTextView: NSTextView, KeyCommandTarget {
     /// The text shown and its line index (the scroll view sets it).
     var buffer = TextBuffer()
     /// UTF-16 offset of each line's first character; line N (1-based) starts at index N-1.
@@ -277,21 +277,14 @@ final class FileTextView: NSTextView {
         super.draw(dirtyRect)
     }
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "f", hasKeyboardFocus {
-            showFindBar()
-            return true
+    /// A shortcut of the file's own (KB0): the key router asks while this view, or its
+    /// find bar, has the keyboard.
+    func perform(_ command: KeyCommand) -> Bool {
+        switch command {
+        case .findInFile: showFindBar()
+        default: return false
         }
-        return super.performKeyEquivalent(with: event)
-    }
-
-    /// This view, or a field of its find bar, has keyboard focus.
-    var hasKeyboardFocus: Bool {
-        guard let responder = window?.firstResponder else { return false }
-        if responder === self { return true }
-        guard let view = responder as? NSView, let scroll = enclosingScrollView else { return false }
-        return view.isDescendant(of: scroll)
+        return true
     }
 
     func showFindBar() {

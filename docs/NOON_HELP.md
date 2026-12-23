@@ -521,6 +521,8 @@ without hooks can report process exits, but not response completion or input.
 - **If a save's answer is lost** (the task service is busy or restarted),
   Noon reads the file back: if it holds your text, it is saved; otherwise
   Noon says so, keeps your text unsaved, and offers Check Again.
+- **Shortcuts:** ⌘F finds in the file while you type in it; anywhere else it
+  is Find in Workspace. **⌘B** (or ⌘0) shows and hides the sidebar.
 - **Read-only files:** a file over 2 MiB, or with bytes that aren't valid
   UTF-8, opens read-only with a note and Open in your editor; pictures and
   other files can't be edited in Noon. Changes' File preview is read-only.
