@@ -3,7 +3,7 @@
 task without a record left; what somebody else made is left alone. Disposable
 repositories, private data."""
 from contextlib import closing
-import hashlib, json, sqlite3, subprocess, time, unittest, uuid
+import hashlib, json, shutil, sqlite3, subprocess, time, unittest, uuid
 from pathlib import Path
 import test_auto_free as free
 import test_finished_tasks as finished
@@ -113,12 +113,45 @@ class LeftoversTests(unittest.TestCase):
         seen = theirs.call('session.discard.preview', {'id': identity}); theirs.call('session.discard', {'id': identity, 'confirmed': True, 'states': {w['session_id']: w['state'] for w in seen['workspaces']}}); theirs.close()
         self.git('worktree', 'remove', str(mine)); self.restart(ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); time.sleep(2); self.assertIn(branch, self.git('for-each-ref')); self.assertEqual(self.status()['tasks'], [])
 
+    def left_in_use(self, name):
+        """Removed while its branch, with a commit of its own, was checked out elsewhere."""
+        s = self.ended(name); self.work(s, f'{name}.txt'); mine = self.root / name
+        self.wgit(s, 'switch', '-q', '--detach'); self.git('worktree', 'add', '-q', str(mine), s['branch'])
+        self.delete(s); self.assertIn(s['id'], self.metadata()['left_behind']); return s, mine
+
+    def test_a_branch_left_behind_is_theirs_once_they_go_on_with_it(self):
+        """Also after Noon listed it; one nobody went on with goes when the user says so."""
+        away = self.root / 'away'; subprocess.run(['git', 'init', '-q', '--bare', away], check=True); self.git('remote', 'add', 'origin', str(away))
+        (s, mine), (idle, other) = self.left_in_use('gone on'), self.left_in_use('idle')
+        for at in (mine, other): self.git('worktree', 'remove', str(at))
+        fast = dict(ATLAS_TEST_LEFTOVERS_EVERY_MS='200', ATLAS_TEST_AUTO_FREE_RELOOK_MS='200'); self.restart(**fast)
+        for each in (s, idle): self.row(each, removed=True, asks=True, commits=1)
+        self.git('switch', '-q', s['branch']); self.git('commit', '-q', '--allow-empty', '-m', 'on'); self.git('push', '-qu', 'origin', s['branch']); tip = self.git('rev-parse', 'HEAD'); self.git('switch', '-q', 'main')
+        self.until(lambda: [t['session_id'] for t in self.status()['tasks']] == [idle['id']], 'still listed'); self.restart(**fast); time.sleep(1.5)
+        self.assertEqual(self.git('rev-parse', s['branch']), tip); self.assertIn(f'branch "{s["branch"]}"', (self.repo / '.git/config').read_text())
+        self.until(lambda: s['id'] not in self.metadata()['left_behind'], 'its note'); self.delete(idle); self.assertNotIn(idle['branch'], self.git('for-each-ref'))
+
+    def test_a_project_added_again_still_has_what_was_left(self):
+        s, mine = self.left_in_use('left'); self.git('merge', '-q', '--no-edit', s['branch']); self.client.call('project.remove', {'id': self.project})
+        self.git('worktree', 'remove', str(mine)); self.project = self.client.call('project.add', {'path': str(self.repo)})['id']
+        self.restart(ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); self.until(lambda: self.ours() == [], 'something stays'); self.until(lambda: self.metadata()['left_behind'] == '{}', 'its note')
+
+    def test_an_iso_state_this_version_doesnt_know_stays_as_it_is(self):
+        """Another Noon's entry in a state of a later version; and a file without its version."""
+        state = self.repo / '.git/atlas-iso/state.json'; one, two, kept = (self.ended(n) for n in ('one', 'two', 'kept')); good = state.read_text()
+        def refused(s, change):
+            held = json.loads(good); change(held); state.write_text(text := json.dumps(held)); self.delete(s); self.assertEqual(state.read_text(), text); self.assertTrue(self.gone(Path(s['workspace'])))
+        def later(held):
+            identity = str(uuid.uuid4()); entry = dict(held['active_worktrees'][one['branch']], path=str(self.root / 'other data/workspaces' / identity), branch=f'atlas/{identity}', session_uuid=str(uuid.uuid4()), state='Paused')
+            entry.pop('atlas_owner'); held['active_worktrees'][entry['branch']] = entry
+        refused(one, later); refused(two, lambda held: held.pop('schema_version')); self.assertTrue(Path(kept['workspace']).is_dir())
+
     def assert_freed_but_branch(self, s):
         self.until(lambda: self.gone(Path(s['workspace'])) and f'workspace_freed:{s["id"]}' in self.metadata(), 'not freed')
         self.assertIn(s['branch'], self.git('for-each-ref'))
 
     def test_strays_in_the_workspaces_folder_go_after_a_day_without_tasks(self):
-        s = self.ended('here'); at = self.directory / 'workspaces'; old = at / str(uuid.uuid4()); quick = dict(ATLAS_TEST_LEFTOVERS_EVERY_MS='200')
+        s, gone = self.ended('here'), self.ended('gone'); at = self.directory / 'workspaces'; old = Path(gone['workspace']); self.delete(gone); quick = dict(ATLAS_TEST_LEFTOVERS_EVERY_MS='200')
         def stray():
             for p in (at / 'target/debug', old / 'build', at / 'clone'): p.mkdir(parents=True)
             (at / 'target/debug/app').write_text('x'); (at / 'suite.log').write_text('x'); subprocess.run(['git', 'init', '-q', at / 'clone'], check=True)
@@ -128,6 +161,22 @@ class LeftoversTests(unittest.TestCase):
         self.until(lambda: names() == sorted(['clone', s['id'], busy['id']]) and not (self.directory / 'removing').exists(), 'strays stay')
         # Not yet a day old.
         self.restart(**quick); (at / 'suite.log').write_text('x'); time.sleep(1.5); self.assertTrue((at / 'suite.log').exists())
+
+    def test_a_workspace_that_lost_its_record_and_its_link_is_no_stray(self):
+        """Its uncommitted file is asked about; so it is when its project isn't in Noon."""
+        s, alone = self.ended('lost'), self.ended('alone'); files = [Path(t['workspace']) / 'open.txt' for t in (s, alone)]
+        for t, f in zip((s, alone), files): f.write_text('x'); (f.parent / '.git').unlink()
+        subprocess.run(['/bin/rm', '-rf', self.repo / '.git/worktrees' / alone['id']], check=True); self.git('update-ref', '-d', f'refs/heads/{alone["branch"]}')
+        state = self.repo / '.git/atlas-iso/state.json'; held = json.loads(state.read_text()); held['active_worktrees'].pop(alone['branch']); state.write_text(json.dumps(held))
+        self.forget(s, alone); self.restart(3, ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); self.row(s, removed=True, asks=True); time.sleep(1.5)
+        for f in files: self.assertEqual(f.read_text(), 'x')
+
+    def test_a_program_that_runs_from_a_stray_keeps_it(self):
+        at = self.directory / 'workspaces/venv/bin'; at.mkdir(parents=True); shutil.copy(free.runtime.BINARY, at / 'server')
+        server = subprocess.Popen([at / 'server', 'serve', '--data-dir', self.root / 'its own'], cwd='/', stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try: self.restart(2, ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); time.sleep(2); self.assertTrue((at / 'server').exists())
+        finally: server.kill(); server.wait(); server.stdin.close()
+        self.until(lambda: not at.exists(), 'it stays')
 
     def test_an_interrupted_saves_file_goes_at_the_next_start(self):
         s = self.ended('save'); folder = Path(s['workspace']); names = [folder / f'.noon-write-{n}' for n in ('half', 'theirs')]

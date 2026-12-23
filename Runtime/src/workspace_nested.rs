@@ -160,8 +160,23 @@ pub fn is_inside(record: &Path, workspace: &Path) -> bool {
             .is_ok_and(|back| path_in(record, &back).starts_with(workspace))
 }
 
-/// Deletes one worktree record; nobody else's is touched.
+/// Deletes one worktree record; nobody else's is touched. Git's own housekeeping, run by
+/// anybody's commit or fetch, may be deleting the same one: what is gone is gone.
 pub fn forget(record: &Path, deadline: Instant) -> Result<bool> {
+    let mut tries = 0;
+    loop {
+        match forget_once(record, deadline) {
+            Err(_) if fs::symlink_metadata(record).is_err() => return Ok(true),
+            Err(_) if tries < 5 && Instant::now() < deadline => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            done => return done,
+        }
+    }
+}
+
+fn forget_once(record: &Path, deadline: Instant) -> Result<bool> {
     let worktrees = record.parent().context("A record without a folder")?;
     // First, so that an interruption never leaves staged files that can't be compared
     // with anything (`workspace_loss::staged`).
@@ -172,11 +187,12 @@ pub fn forget(record: &Path, deadline: Instant) -> Result<bool> {
         _ => {}
     }
     crate::workspace_discard::step("index");
-    // And `gitdir` last: it says whose the record is, so the rest is found again.
+    // And `gitdir` last: it says whose the record is, so the rest is found again. Before
+    // it `locked`, which keeps Git from pruning the record meanwhile.
     if let Ok(identity) = iso_code::restricted::DirectoryIdentity::capture(record) {
         for item in fs::read_dir(record)? {
             let item = item?;
-            if item.file_name() == "gitdir" {
+            if item.file_name() == "gitdir" || item.file_name() == "locked" {
                 continue;
             }
             if item.file_type()?.is_dir() {
@@ -186,6 +202,7 @@ pub fn forget(record: &Path, deadline: Instant) -> Result<bool> {
             }
         }
         crate::workspace_discard::step("record");
+        let _ = fs::remove_file(record.join("locked"));
     }
     let removed = match iso_code::restricted::DirectoryIdentity::capture(worktrees) {
         Ok(identity) => files::remove_folder(

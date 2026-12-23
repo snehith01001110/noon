@@ -4,7 +4,8 @@ scripts/leftover_audit.py finds nothing in Noon's data folder or the user's repo
 
 Each ending (ENDINGS) runs beside each trouble, and some with the runtime killed at each
 step of a removal (`workspace_discard::step`). Disposable repositories, private data."""
-import json, os, shutil, signal, subprocess, threading, time, unittest, uuid
+from contextlib import closing
+import json, os, shutil, signal, sqlite3, subprocess, threading, time, unittest, uuid
 from pathlib import Path
 import leftover_audit
 import test_auto_free as free
@@ -17,7 +18,7 @@ FAST = dict(ATLAS_TEST_LEFTOVERS_EVERY_MS='300', ATLAS_TEST_AUTO_FREE_IN_USE_MS=
 class NothingLeftTests(unittest.TestCase):
     for name in ('tearDown', 'ended', 'launch', 'state', 'wait_state', 'git', 'wgit', 'iso', 'output', 'build_output', 'gone', 'status', 'kind'):
         locals()[name] = vars(free.AutoFreeTests)[name]
-    for name in ('row', 'work', 'drop', 'delete'):
+    for name in ('row', 'work', 'drop', 'delete', 'metadata'):
         locals()[name] = vars(finished.FinishedTasksTests)[name]
     del name
     files = 40  # tracked, and ten times as many ignored
@@ -109,6 +110,12 @@ class NothingLeftTests(unittest.TestCase):
         timer = threading.Timer(3, let_go); timer.start()
         return lambda: timer.join()
 
+    def over(self, ending):
+        """The task is marked freed and has no branch, or it is gone: not only unseen."""
+        if ending in ('merged', 'squashed'):
+            return f'workspace_freed:{self.s["id"]}' in self.metadata() and not self.git('for-each-ref', 'refs/heads/' + self.s['branch'])
+        return not any(t['id'] == self.s['id'] for t in self.client.call('snapshot')['sessions'])
+
     def play(self, ending, trouble='quiet', die=None):
         self.s = self.task(self.ENDINGS[ending])
         # Another task goes on, unless its project goes.
@@ -120,7 +127,7 @@ class NothingLeftTests(unittest.TestCase):
             if die:
                 self.client.process.wait(timeout=40); self.assertEqual(self.client.process.returncode, -signal.SIGABRT); self.restart()
             until = time.monotonic() + 40
-            while any(self.s['id'] in str(found) for found in self.left()) or Path(self.s['workspace']).exists():
+            while any(self.s['id'] in str(found) for found in self.left()) or Path(self.s['workspace']).exists() or not self.over(ending):
                 if time.monotonic() > until: self.fail(json.dumps([self.left(), self.status().get('tasks')], indent=1))
                 time.sleep(.2)
         finally: end()
@@ -193,15 +200,26 @@ class NothingLeftTests(unittest.TestCase):
     def test_project_removed_killed_at_files(self): self.play('project_removed', 'nested', 'files')
 
     def test_a_creation_that_was_killed(self):
-        for wait in (0, .03, .1, .3):
-            with self.subTest(wait=wait):
-                identity = str(uuid.uuid4())
-                self.client.process.stdin.write(json.dumps(dict(version=1, id='x', method='session.start', params=dict(
-                    id=identity, project_id=self.project, title='Killed', provider='Shell', program='/bin/sh', args=['-c', 'sleep 600']))).encode() + b'\n')
-                self.client.process.stdin.flush(); time.sleep(wait); self.client.process.kill(); self.client.process.wait(); self.restart()
+        """As soon as it has made each thing: the task, its record in Git, its folder, its files."""
+        # Enough files that the checkout takes a moment.
+        (self.repo / 'many').mkdir()
+        for n in range(3000): (self.repo / f'many/{n}.txt').write_text(f'{n}\n')
+        self.git('add', 'many'); self.git('commit', '-qm', 'many')
+        for step in ('task', 'record', 'folder', 'files'):
+            with self.subTest(step=step):
+                identity = str(uuid.uuid4()); at = self.directory / 'workspaces' / identity
+                with closing(sqlite3.connect(f'file:{self.directory / "atlas.sqlite3"}?mode=ro', uri=True)) as db:
+                    made = dict(task=lambda: db.execute('SELECT 1 FROM sessions WHERE id=?', (identity,)).fetchone(), folder=at.exists, files=(at / 'README.md').exists,
+                                record=lambda: any(identity in f.read_text() for f in (self.repo / '.git/worktrees').glob('*/gitdir')))[step]
+                    self.assertFalse(made()); self.client.process.stdin.write(json.dumps(dict(version=1, id='x', method='session.start', params=dict(
+                        id=identity, project_id=self.project, title='Killed', provider='Shell', program='/bin/sh', args=['-c', 'sleep 600']))).encode() + b'\n')
+                    self.client.process.stdin.flush(); until = time.monotonic() + 20
+                    while not made(): self.assertLess(time.monotonic(), until, 'never made')
+                    self.client.process.kill()
+                self.client.process.wait(); self.restart()
                 if any(t['id'] == identity for t in self.client.call('snapshot')['sessions']):
                     self.s = self.state(identity); self.asked(lambda: self.delete(self.s))
-        self.nothing()
+                self.nothing()
 
     def test_a_project_folder_that_was_away(self):
         self.s = self.task(); self.git('merge', '-q', '--no-edit', self.s['branch']); away = self.repo.with_name('away'); self.repo.rename(away)

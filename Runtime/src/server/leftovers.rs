@@ -9,14 +9,20 @@ use crate::repository_leftovers::{self, Found, Known};
 use crate::workspace_discard::Left;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// What this Noon's removals couldn't take, by task (JSON: `{project, tip}`).
+/// What this Noon's removals couldn't take, by task (JSON: `{project, git, tip}`).
 const LEFT: &str = "left_behind";
 /// A task of an earlier data folder whose workspace isn't there: only the user deletes it.
 pub(super) const AWAY: &str = "workspace_away:";
 
+/// The tasks this Noon deleted, whose workspaces were gone then: the newest of them.
+const REMOVED: &str = "removed_tasks";
+const REMOVED_KEPT: usize = 2000;
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Noted {
     project: String,
+    /// The repository's Git folder: a project added again has another id.
+    git: PathBuf,
     tip: Option<String>,
 }
 
@@ -30,6 +36,8 @@ pub(super) struct Leftovers {
     /// NL8: when the workspaces folder was last looked through for what is no task's.
     strays_looked: Option<Instant>,
     strays: Option<std::thread::JoinHandle<bool>>,
+    /// Still no task runs; read by that thread.
+    quiet: Arc<AtomicBool>,
 }
 
 pub(super) struct Settled {
@@ -58,10 +66,38 @@ impl Server {
         let mut add = Vec::new();
         for left in left {
             let project = self.db.session(&left.id)?.project_id;
+            let git = crate::repository_identity::load_record(&self.db.0, &project)
+                .map_or_else(|_| PathBuf::new(), |r| r.common().to_owned());
             let tip = left.tip.clone();
-            add.push((left.id.clone(), Noted { project, tip }));
+            add.push((left.id.clone(), Noted { project, git, tip }));
         }
         self.change_left(|noted| noted.extend(add))
+    }
+
+    fn removed_tasks(&self) -> Result<Vec<String>> {
+        Ok(metadata(&self.db, REMOVED)?
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default())
+    }
+    pub(super) fn note_removed(&mut self, ids: &[String]) -> Result<()> {
+        // What a removal left may be settled now that its task is gone.
+        let left = self.left_behind()?;
+        if ids.iter().any(|id| left.contains_key(id)) {
+            self.leftovers.looked.clear();
+        }
+        let mut noted = self.removed_tasks()?;
+        let gone = |id: &&String| {
+            std::fs::symlink_metadata(self.dir.join("workspaces").join(id))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        };
+        noted.extend(ids.iter().filter(gone).cloned());
+        let old = noted.len().saturating_sub(REMOVED_KEPT);
+        set_metadata(&self.db, REMOVED, &serde_json::to_string(&noted[old..])?)
+    }
+
+    /// Where an earlier removal left this task's branch.
+    pub(super) fn left_at(&self, id: &str) -> Result<Option<String>> {
+        Ok(self.left_behind()?.remove(id).and_then(|noted| noted.tip))
     }
 
     /// Looks through the next project that is due; whether one was started or is running.
@@ -103,7 +139,7 @@ impl Server {
             left: self
                 .left_behind()?
                 .into_iter()
-                .filter(|(_, noted)| noted.project == project)
+                .filter(|(_, noted)| noted.project == project || noted.git == repository.common())
                 .map(|(id, noted)| (id, noted.tip))
                 .collect(),
         };
@@ -132,6 +168,19 @@ impl Server {
         Ok(true)
     }
 
+    /// Every turn of the control loop: a task that starts keeps the strays.
+    pub(super) fn strays_may_go(&self) {
+        let quiet = self.runners.is_empty();
+        self.leftovers.quiet.store(quiet, Ordering::SeqCst);
+    }
+    /// Before Noon's data folder goes: nothing writes there any more.
+    pub(super) fn strays_end(&mut self) {
+        self.leftovers.quiet.store(false, Ordering::SeqCst);
+        if let Some(looking) = self.leftovers.strays.take() {
+            let _ = looking.join();
+        }
+    }
+
     /// NL8: `crate::workspace_strays`, once after the start and every hour, while no task
     /// runs. What it renames away is deleted as a removed task's files are.
     pub(super) fn strays_tick(&mut self) -> Result<()> {
@@ -154,18 +203,19 @@ impl Server {
         }
         self.leftovers.strays_looked = Some(Instant::now());
         let tasks = self.db.sessions()?.into_iter().map(|s| s.id).collect();
+        let removed = self.removed_tasks()?.into_iter().collect();
         let (data, now) = (self.dir.clone(), crate::auto_free::now());
+        let quiet = self.leftovers.quiet.clone();
         self.leftovers.strays = Some(
             std::thread::Builder::new()
                 .name("atlas-strays".into())
                 .spawn(move || {
-                    let deadline = Instant::now() + Duration::from_secs(120);
-                    crate::workspace_strays::sweep(&data, &tasks, now, deadline).unwrap_or_else(
-                        |error| {
+                    let quiet = || quiet.load(Ordering::SeqCst);
+                    crate::workspace_strays::sweep(&data, &tasks, &removed, now, &quiet)
+                        .unwrap_or_else(|error| {
                             diag!("looking through the workspaces folder: {error:#}");
                             false
-                        },
-                    )
+                        })
                 })?,
         );
         Ok(())

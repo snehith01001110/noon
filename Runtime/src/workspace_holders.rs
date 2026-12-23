@@ -1,5 +1,5 @@
-//! PL13 (review): the processes still using a folder: their working folder, or a
-//! file they hold open, is inside it. Automatic freeing refuses a workspace any
+//! PL13 (review): the processes still using a folder: their working folder, a file they
+//! hold open, their program or a file they mapped (a library) is inside it. Automatic freeing refuses a workspace any
 //! process uses (a terminal `cd`'d into it, a dev server, an editor holding a file),
 //! where a user's own cleanup asks them to close those instead. Only processes this
 //! account may inspect are seen; the runtime itself is left out, and so are the
@@ -112,9 +112,11 @@ fn search(
         if own && !crate::platform::owned(pid) {
             continue;
         }
-        #[cfg(target_os = "macos")]
-        let _ = own;
-        if paths_of(pid).iter().any(|p| p.starts_with(&folder)) {
+        let inside = |path: &PathBuf| path.starts_with(&folder);
+        // What only runs from there is no reason for Stop to end it.
+        if paths_of(pid).iter().any(inside)
+            || !own && (program_of(pid).iter().any(inside) || mapped_of(pid).iter().any(inside))
+        {
             let name = name_of(pid);
             if system_reader(&name) || skip(pid, &name) {
                 continue;
@@ -319,6 +321,61 @@ fn paths_of(pid: u32) -> Vec<PathBuf> {
     out
 }
 
+/// The files a process mapped: its program's libraries, above all. From
+/// `<sys/proc_info.h>` (not in the libc crate).
+#[cfg(target_os = "macos")]
+fn mapped_of(pid: u32) -> Vec<PathBuf> {
+    #[repr(C)]
+    struct RegionWithPath {
+        /// Up to its address: protections, offset, tags and page counts.
+        about: [u64; 10],
+        address: u64,
+        size: u64,
+        path: libc::vnode_info_path,
+    }
+    /// The next region that maps a file.
+    const PROC_PIDREGIONPATHINFO2: i32 = 22;
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut at = 0u64;
+    let size = std::mem::size_of::<RegionWithPath>() as i32;
+    loop {
+        let mut region: RegionWithPath = unsafe { std::mem::zeroed() };
+        let read = unsafe {
+            libc::proc_pidinfo(
+                pid as i32,
+                PROC_PIDREGIONPATHINFO2,
+                at,
+                (&mut region as *mut RegionWithPath).cast(),
+                size,
+            )
+        };
+        let next = region.address.saturating_add(region.size);
+        if read != size || next <= at {
+            return out;
+        }
+        at = next;
+        if let Some(path) = path_of(&region.path).filter(|path| out.last() != Some(path)) {
+            out.push(path);
+        }
+    }
+}
+#[cfg(not(target_os = "macos"))]
+fn mapped_of(pid: u32) -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let maps = std::fs::read(format!("/proc/{pid}/maps")).unwrap_or_default();
+    let mut out: Vec<PathBuf> = Vec::new();
+    for line in maps.split(|b| *b == b'\n') {
+        let Some(at) = line.iter().position(|b| *b == b'/') else {
+            continue;
+        };
+        let path = Path::new(std::ffi::OsStr::from_bytes(&line[at..]));
+        if out.last().is_none_or(|last| last != path) {
+            out.push(path.to_owned());
+        }
+    }
+    out
+}
+
 #[cfg(target_os = "macos")]
 fn name_of(pid: u32) -> String {
     let mut name = [0u8; 256];
@@ -424,6 +481,12 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "a program for the next test"]
+    fn waits_for_the_end_of_its_input() {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    }
+
+    #[test]
     fn a_process_in_the_folder_or_holding_a_file_there_is_seen() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("w");
@@ -458,6 +521,41 @@ mod tests {
         }
         assert!(seen.contains(&inside.id()), "{seen:?}");
         assert!(seen.contains(&holder.id()), "{seen:?}");
+        // Its program there, or a file it mapped, and nothing else.
+        let program = folder.join("server");
+        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let waiting = "workspace_holders::tests::waits_for_the_end_of_its_input";
+        let mut running = Command::new(&program)
+            .args(["--ignored", "--exact", waiting])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .current_dir("/")
+            .spawn()
+            .unwrap();
+        let mapped = std::fs::File::open(folder.join("held.txt")).unwrap();
+        let at = unsafe {
+            use std::os::fd::AsRawFd;
+            let (read, private) = (libc::PROT_READ, libc::MAP_PRIVATE);
+            libc::mmap(
+                std::ptr::null_mut(),
+                1,
+                read,
+                private,
+                mapped.as_raw_fd(),
+                0,
+            )
+        };
+        drop(mapped);
+        let there = folder.canonicalize().unwrap().join("held.txt");
+        assert!(mapped_of(std::process::id()).contains(&there));
+        unsafe { libc::munmap(at, 1) };
+        while !seen.contains(&running.id()) && std::time::Instant::now() < deadline {
+            seen = using(&folder, 8).unwrap().iter().map(|p| p.0).collect();
+        }
+        assert!(seen.contains(&running.id()), "{seen:?}");
+        assert!(!using_own(&folder, 8).iter().any(|p| p.0 == running.id()));
+        running.kill().unwrap();
+        running.wait().unwrap();
         // A sibling folder with a shared prefix isn't this one.
         std::fs::create_dir(root.path().join("w2")).unwrap();
         assert!(using(&root.path().join("w2"), 8).unwrap().is_empty());

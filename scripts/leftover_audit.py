@@ -23,6 +23,7 @@ UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 # Per task, in the data folder (server/copying.rs) and in its metadata.
 TASK_FOLDERS = ('stop-marks', 'task-setup', 'conversations')
 FINDER = '.DS_Store'
+ENDED = ('stopped', 'exited', 'failed', 'interrupted')
 # Temporary folders of Noon's processes, and the socket each binds (private_tmp.rs).
 SOCKETS = {'atlas-git-': 'trace.sock', 'atlas-hooks-': 'events.sock', 'atlas-codex-': 'events.sock'}
 # What the app and the runtime make for one use.
@@ -154,6 +155,10 @@ class Audit:
         for identity, task in sorted(self.tasks.items()):
             if task.get('archived'):
                 self.add('record', identity, 'its task was removed')
+            # A creation that failed may have made nothing.
+            elif task.get('state') in ENDED and task.get('base_commit') and not self.freed(identity) \
+                    and not os.path.lexists(self.workspaces / identity):
+                self.add('unfinished freeing', identity, 'its workspace is gone and its task is not marked freed')
         for name in TASK_FOLDERS:
             for item in entries(self.data / name):
                 match = UUID.search(item.name)

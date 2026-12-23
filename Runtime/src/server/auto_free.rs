@@ -75,6 +75,8 @@ struct Mark {
     sweep: bool,
     /// Its folder is missing, and this Noon never had it (NL7).
     away: bool,
+    /// Where an earlier removal left its branch.
+    left: Option<String>,
 }
 
 /// What a look found, from its worker.
@@ -86,6 +88,8 @@ pub(super) struct Looked {
     free: Option<Option<String>>,
     /// NL5: a removed task without a folder that holds nothing.
     sweep: bool,
+    /// Only its branch was left, and somebody went on with it: it is theirs now.
+    taken: bool,
     error: Option<String>,
 }
 
@@ -274,6 +278,7 @@ impl Server {
     /// Called on every turn of the control loop; does something at most once a minute,
     /// or every few seconds while there is something to free.
     pub(super) fn auto_free_tick(&mut self) -> Result<()> {
+        self.strays_may_go();
         if self.auto_free.running.is_some()
             || self
                 .auto_free
@@ -378,6 +383,7 @@ impl Server {
                         sweep: !with_task && !copies,
                         away: metadata(&self.db, &format!("{}{}", super::leftovers::AWAY, s.id))?
                             .is_some(),
+                        left: self.left_at(&s.id)?,
                     };
                     candidates.push((s, mark, true));
                 }
@@ -445,6 +451,7 @@ impl Server {
                     bare: false,
                     sweep: false,
                     away: false,
+                    left: None,
                 };
                 candidates.push((s, mark, free));
             }
@@ -509,6 +516,7 @@ impl Server {
                     },
                     free: None,
                     sweep: false,
+                    taken: false,
                     error: Some("The look ended unexpectedly".into()),
                 });
                 let _ = tx.send(Message::AutoFree(Box::new(looked)));
@@ -529,6 +537,11 @@ impl Server {
         {
             self.auto_free.seen.remove(&id);
             return Ok(());
+        }
+        if looked.taken {
+            diag!("removed task {id}: somebody went on with its branch, which stays");
+            self.auto_free.seen.remove(&id);
+            return self.drop_records(&[id]);
         }
         // The mark names the commit found merged: new commits (a resume's) start the
         // days again at their merge; a look refused or failed for a passing reason
@@ -679,6 +692,17 @@ fn look(
         // Its project's branches don't matter when nothing is lost.
         let loss =
             crate::workspace_loss::look(&session, Some(&repository), data, mark.made, deadline);
+        let tip = loss.as_ref().ok().and_then(|loss| loss.tip.as_ref());
+        if mark.left.is_some() && tip.is_some() && mark.left.as_ref() != tip {
+            return Looked {
+                session,
+                seen,
+                free: None,
+                sweep: false,
+                taken: true,
+                error: None,
+            };
+        }
         if mark.away {
             if let Ok(loss) = &loss {
                 seen.commits = loss.commits;
@@ -695,6 +719,7 @@ fn look(
                 seen,
                 free: None,
                 sweep: false,
+                taken: false,
                 error: None,
             };
         }
@@ -707,6 +732,7 @@ fn look(
                 seen,
                 free: copy.then_some(None),
                 sweep: mark.sweep,
+                taken: false,
                 error: None,
             };
         }
@@ -733,6 +759,7 @@ fn look(
                 seen,
                 free: None,
                 sweep: false,
+                taken: false,
                 error: Some(format!("{error:#}")),
             };
         }
@@ -779,6 +806,7 @@ fn look(
         seen,
         free,
         sweep: false,
+        taken: false,
         error: None,
     }
 }

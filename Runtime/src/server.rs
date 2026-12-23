@@ -830,6 +830,7 @@ impl Server {
                 if !blocking.is_empty() {
                     return Ok(json!({"erased":false,"blocking":blocking}));
                 }
+                self.strays_end();
                 let projects: Vec<String> = self
                     .db
                     .0

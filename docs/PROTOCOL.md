@@ -1273,15 +1273,19 @@ folder whose id is no task's becomes an archived task titled by its last commit:
 itself if it holds nothing and is in `tasks` (below) if it does. If its folder is missing
 and this Noon didn't delete it (a data folder set aside, a disk used from two Macs), it
 always asks (code `away`). What a removal couldn't take is noted (metadata `left_behind`,
-with the kept branch's commit) and finished once it can be: a branch only while it is at
-that commit and in no checkout, rebase or bisect. `[branch "atlas/<uuid>"]` settings
+with the repository and the kept branch's commit) and finished once it can be: a branch
+only while it is at that commit and in no checkout, rebase or bisect; one somebody went on
+with is theirs. An ISO state file that this version can't fully read is never rewritten. `[branch "atlas/<uuid>"]` settings
 without a branch are dropped, and so are the two files above when nothing is registered.
 Any other `atlas/…` branch, and whatever names another data folder, is left alone.
 
 **Strays (NL8).** At the same pace, while no task runs, whatever is in
 `<data>/workspaces` and is no task's (what agents write to `../`) is deleted once nothing
-in it changed for a day and no program uses it (`workspace_strays.rs`). One that holds a
-Git repository stays, with a line in `runtime.log`.
+in it changed for a day and no program uses it or runs from it (`workspace_strays.rs`). It
+is renamed away, looked at again and put back if somebody wrote to it or a task started
+meanwhile. These stay, with a line in `runtime.log`: one that holds a Git repository, and
+one named as a workspace is, unless this Noon deleted that task (metadata `removed_tasks`,
+the last 2,000 ids): it may be a workspace that lost its record.
 
 ### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
 

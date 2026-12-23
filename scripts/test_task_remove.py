@@ -50,12 +50,13 @@ class TaskRemoveTests(unittest.TestCase):
         self.assertNotIn('error', self.last); return result
 
     def rows(self, s):
-        """Every row in the database that still names the task."""
+        """Every row in the database that still names the task, but for the bare list of
+        deleted ids (what appears at such a place is a stray, NL8)."""
         found = []
         with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db:
             for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
                 for row in db.execute(f'SELECT * FROM {table}'):
-                    if any(s['id'] in str(v) for v in row):
+                    if row[0] != 'removed_tasks' and any(s['id'] in str(v) for v in row):
                         found.append((table, str(row)[:120]))
         return found
 

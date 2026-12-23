@@ -397,6 +397,8 @@ impl Server {
     /// folder keeps for each.
     pub(super) fn drop_records(&mut self, ids: &[String]) -> Result<()> {
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        // Before the records go: what appears at their place later is a stray (NL8).
+        self.note_removed(ids)?;
         self.db.delete_sessions(&refs)?;
         self.auto_free_forget(ids)?;
         for each in ids {

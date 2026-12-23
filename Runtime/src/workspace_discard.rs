@@ -123,6 +123,11 @@ fn admit(target: &Target, data: &Path, patience: Duration, deadline: Instant) ->
             mounted.display()
         );
     }
+    if let (Some(left), Some(tip)) = (&target.left, &loss.tip) {
+        if left != tip && !matches!(target.consent, Consent::Told(_)) {
+            bail!("Kept: somebody went on with its branch");
+        }
+    }
     match &target.consent {
         Consent::Told(expected) if loss.nothing() || loss.confirmed(expected) => {}
         Consent::Told(_) => bail!("This task's work changed since you were asked; nothing was deleted. Remove it again to see what it holds now."),
@@ -163,6 +168,9 @@ pub struct Target {
     pub wanted: Option<Wanted>,
     /// What its missing files say.
     pub made: Made,
+    /// Where an earlier removal left its branch (`Left::tip`): at another commit it is
+    /// somebody's, and goes only if the user says so.
+    pub left: Option<String>,
 }
 
 pub type Wanted = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -180,7 +188,8 @@ pub struct Left {
     pub id: String,
     /// What was kept and why, for the user.
     pub note: Option<String>,
-    /// The kept branch's commit: one that moved since is somebody's.
+    /// The kept branch's commit: one that moved since is somebody's. Empty when the branch
+    /// went; None when it couldn't be read.
     pub tip: Option<String>,
 }
 
@@ -211,9 +220,10 @@ pub fn discard(targets: &[Target], data: &Path) -> std::result::Result<Vec<Left>
     }
 }
 
-/// A folder renamed away and not judged again yet: `removing/checking-<task>`,
+/// A folder renamed away and not judged again yet: `removing/checking-<task>` (a stray's
+/// name for a stray, `workspace_strays`),
 /// which `empty_trash` never deletes.
-const ASIDE: &str = "checking-";
+pub(crate) const ASIDE: &str = "checking-";
 
 /// Refuses when the folder, now at `aside`, isn't what was judged. What couldn't
 /// be read then (the user confirmed that) isn't compared.
@@ -242,7 +252,7 @@ fn still(
 
 /// Puts a folder that was renamed away and not judged back where it was. What a
 /// program wrote at its old place meanwhile goes into it, as a folder of its own.
-fn put_back(data: &Path, id: &str) -> Result<()> {
+pub(crate) fn put_back(data: &Path, id: &str) -> Result<()> {
     let aside = trash(data).join(format!("{ASIDE}{id}"));
     if fs::symlink_metadata(&aside).is_err() {
         return Ok(());
@@ -270,10 +280,8 @@ pub fn put_back_all(data: &Path) {
         let Some(id) = name.to_str().and_then(|name| name.strip_prefix(ASIDE)) else {
             continue;
         };
-        if uuid::Uuid::parse_str(id).is_ok() {
-            if let Err(error) = put_back(data, id) {
-                diag!("{error:#}");
-            }
+        if let Err(error) = put_back(data, id) {
+            diag!("{error:#}");
         }
     }
 }
@@ -361,7 +369,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<Left>> {
     let _ = fs::remove_file(records_note(data, &session.id));
     let (Some(repository), Some(lock)) = (repository, lock) else {
         let note = format!(
-            "The project's folder couldn't be found. If it comes back, Noon removes the branch {} and the worktree record of this task from its repository.",
+            "The project's folder couldn't be found. If it comes back, Noon cleans up what is left of this task there (the branch {}), and asks first if that holds work.",
             session.branch
         );
         return Ok(Some(Left {
@@ -427,7 +435,10 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<Left>> {
     }
     Ok((kept.is_some() || entry.is_some()).then(|| Left {
         id: session.id.clone(),
-        tip: loss.tip.filter(|_| kept.is_some()),
+        tip: match &kept {
+            Some(_) => loss.tip,
+            None => Some(String::new()),
+        },
         note: kept.map(|why| format!("The branch {} was kept: {why}.", session.branch)),
     }))
 }
@@ -435,7 +446,8 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<Left>> {
 /// NL9: drops the ISO entry of `path`, a workspace of this data folder that is gone,
 /// whoever it says owned it: after a Mac was restored, or the data folder deleted by hand
 /// and made again, it names folders and a project that aren't these. No other Noon can
-/// have a workspace at this path.
+/// have a workspace at this path. A state that ISO wouldn't touch stays as it is
+/// (`repository_leftovers::state`): its general writer would lose what it can't read.
 fn forget_entry_of(
     repository: &Repository,
     path: &Path,
@@ -447,18 +459,21 @@ fn forget_entry_of(
         return Ok(false);
     }
     lock.validate_held()?;
+    let state = crate::repository_leftovers::state(repository.common());
+    let named = state.is_some_and(|state| {
+        let entry = &state["active_worktrees"][branch];
+        entry["path"].as_str().map(Path::new) == Some(path) && entry["branch"] == branch
+    });
+    if !named {
+        return Ok(false);
+    }
     // Of a runtime killed right here: no other writer is under this lock.
     let _ = fs::remove_file(home.join("state.json.tmp"));
-    let mut found = false;
     iso_code::state::with_state_timeout(repository.root(), Some(&home), 5000, |state| {
-        let entry = state.active_worktrees.get(branch);
-        found = entry.is_some_and(|entry| Path::new(&entry.path) == path && entry.branch == branch);
-        if found {
-            state.active_worktrees.remove(branch);
-        }
+        state.active_worktrees.remove(branch);
         Ok(())
     })?;
-    Ok(found)
+    Ok(true)
 }
 
 /// The branches in use and the checkout that uses each: checked out, or, as Git's own

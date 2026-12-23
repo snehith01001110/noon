@@ -87,7 +87,7 @@ impl Discards {
     }
 }
 
-const RETRY: Duration = Duration::from_secs(10 * 60);
+const RETRY: Duration = Duration::from_secs(60);
 
 impl Server {
     /// Refuses while anything still uses the task, a copy or their projects.
@@ -365,6 +365,7 @@ impl Server {
                     _ => None,
                 },
                 made: self.made(&session)?,
+                left: self.left_at(each)?,
                 session,
             });
         }

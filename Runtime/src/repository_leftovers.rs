@@ -26,6 +26,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     io::Read,
+    os::unix::fs::MetadataExt,
     path::Path,
     time::Instant,
 };
@@ -67,20 +68,34 @@ fn task(name: &str) -> Option<&str> {
     (parsed.to_string() == id).then_some(id)
 }
 
+/// ISO's state file, if this version knows all of what it says: its version, and the
+/// state and shape of every entry. Anything else was written by another version, or is
+/// damaged, and is left alone.
+pub(crate) fn state(common: &Path) -> Option<serde_json::Value> {
+    let path = common.join("atlas-iso/state.json");
+    let kind = fs::symlink_metadata(&path).ok()?;
+    if !kind.is_file() || kind.nlink() != 1 || kind.len() > STATE_LIMIT {
+        return None;
+    }
+    let mut text = Vec::new();
+    let file = fs::File::open(&path).ok()?;
+    file.take(STATE_LIMIT).read_to_end(&mut text).ok()?;
+    let raw: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    let known = |entry: &serde_json::Value| {
+        let read: Option<iso_code::state::ActiveWorktreeEntry> =
+            serde_json::from_value(entry.clone()).ok();
+        // An unknown state is read as another one.
+        read.and_then(|read| serde_json::to_value(read.state).ok())
+            .is_some_and(|state| state == entry["state"])
+    };
+    let version = raw["schema_version"] == 2 && raw.get("version").is_none_or(|v| v == 2);
+    let entries = raw["active_worktrees"].as_object()?;
+    (version && entries.values().all(known)).then_some(raw)
+}
+
 /// The ISO entries: each one's task and whether its workspace is in `workspaces`.
 fn entries(common: &Path, workspaces: &Path) -> BTreeMap<String, bool> {
-    let read = || -> Option<serde_json::Value> {
-        let path = common.join("atlas-iso/state.json");
-        let kind = fs::symlink_metadata(&path).ok()?;
-        if !kind.is_file() || kind.len() > STATE_LIMIT {
-            return None;
-        }
-        let mut text = Vec::new();
-        let file = fs::File::open(&path).ok()?;
-        file.take(STATE_LIMIT).read_to_end(&mut text).ok()?;
-        serde_json::from_slice(&text).ok()
-    };
-    let state = read().unwrap_or_default();
+    let state = state(common).unwrap_or_default();
     let mut found = BTreeMap::new();
     for entry in state["active_worktrees"].as_object().into_iter().flatten() {
         let Some(path) = entry.1["path"].as_str().map(Path::new) else {
@@ -162,7 +177,8 @@ pub fn settle(
         if ours.contains(id) {
             continue;
         }
-        if at.is_none() || moved {
+        // While its task is here, the note says what may go with it (`Target::left`).
+        if at.is_none() || moved && !known.tasks.contains(id) {
             settled.push(id.clone());
         } else if !known.tasks.contains(id) && !registered.contains_key(id) && free(id) {
             ours.insert(id.clone());
@@ -172,7 +188,8 @@ pub fn settle(
         let id = &session.id;
         let there = ours.contains(id) || branches.contains_key(session.branch.as_str());
         if there && free(id) {
-            again(repository, data, session, into.as_deref(), &root);
+            let left = known.left.get(id).and_then(Option::as_ref);
+            again(repository, data, session, into.as_deref(), left, &root);
         }
     }
 
@@ -223,6 +240,7 @@ fn again(
     data: &Path,
     session: &Session,
     into: Option<&str>,
+    left: Option<&String>,
     root: &GitReader,
 ) {
     if fs::symlink_metadata(&session.workspace).is_ok() {
@@ -237,6 +255,7 @@ fn again(
                 unused: true,
                 wanted: None,
                 made: Made::Whole,
+                left: left.cloned(),
             };
             discard::discard(&[target], data).map_err(|failure| failure.error)
         },
