@@ -48,6 +48,9 @@ def tools():
         f'{Path.home()}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin'))]
     if missing:
         return f'install {", ".join(missing)}: the build needs it'
+    code, why = said('xcodebuild', '-version')  # /usr/bin has a stand-in without Xcode too
+    if code != 0:
+        return f'Xcode isn\'t ready: {why[-200:]}'
 
 
 def containers():

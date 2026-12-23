@@ -4,7 +4,7 @@
 Usage (release.yml, iphone.yml): scripts/release/tested_before.py RUN
 The run must have passed "Release checks" (runtime.yml), alone or inside a Release, on
 exactly the files being released (the same Git tree, whatever the commit), at most a week
-ago: GitHub changes its machines' images. scripts/release/pipeline.py names the run; this
+before this release began: GitHub changes its machines' images. scripts/release/pipeline.py names the run; this
 asks again on GitHub, so that the page never shows a pass nobody checked. Exits 0 or 1."""
 import json
 import os
@@ -14,13 +14,15 @@ import time
 from datetime import datetime, timezone
 
 DAYS = 7
-# The Release workflow runs the same tests, or took them from a run this accepted.
-WORKFLOWS = ('.github/workflows/runtime.yml', '.github/workflows/release.yml')
+TESTS, RELEASE = '.github/workflows/runtime.yml', '.github/workflows/release.yml'
 
 
-def refusal(run, its_tree, tree, repository, now=None):
-    """Why `run`, made on the files `its_tree`, says nothing about `tree`; None when it does."""
-    if run['path'].split('@')[0] not in WORKFLOWS or (run.get('head_repository') or {}).get('full_name') != repository:
+def refusal(run, its_tree, tree, repository, jobs, now=None):
+    """Why `run`, made on the files `its_tree`, says nothing about `tree`; None when it does.
+    `jobs` gives a Release's jobs: one that took its tests from an earlier run has none of
+    its own, and its date isn't theirs."""
+    path = run['path'].split('@')[0]
+    if path not in (TESTS, RELEASE) or (run.get('head_repository') or {}).get('full_name') != repository:
         return 'it is not a run of this repository\'s release tests'
     if (run['status'], run['conclusion']) != ('completed', 'success'):
         return f'it didn\'t pass ({run["conclusion"] or run["status"]})'
@@ -29,6 +31,8 @@ def refusal(run, its_tree, tree, repository, now=None):
     age = (now or datetime.now(timezone.utc)) - datetime.fromisoformat(run['created_at'].replace('Z', '+00:00'))
     if age.days >= DAYS:
         return f'it is {age.days} days old'
+    if path == RELEASE and not any(job['name'].startswith('Tests / ') and job['conclusion'] == 'success' for job in jobs()):
+        return 'it took its tests from another run'
     return None
 
 
@@ -49,7 +53,11 @@ def main():
         sys.exit('usage: tested_before.py RUN')
     run = ask(f'repos/{repository}/actions/runs/{sys.argv[1]}')
     trees = [ask(f'repos/{repository}/git/commits/{sha}')['tree']['sha'] for sha in (run['head_sha'], commit)]
-    why = refusal(run, *trees, repository)
+    # The age when this release began: a job run again days later isn't refused for that.
+    began = datetime.fromisoformat(ask(f'repos/{repository}/actions/runs/{os.environ["GITHUB_RUN_ID"]}')
+                                   ['created_at'].replace('Z', '+00:00'))
+    why = refusal(run, *trees, repository, lambda: ask(
+        f'repos/{repository}/actions/runs/{run["id"]}/jobs?per_page=100')['jobs'], began)
     if why:
         print(f'::error::{run["html_url"]} doesn\'t count for this release: {why}')
         return 1

@@ -295,6 +295,30 @@ class Release:
         self.script('verify-run.sh', 'verify-driver.log', env={'ATLAS_SUITE_JOBS': '4'})
         return (self.out / 'verify-result.txt').read_text().strip().split(' at ')[0]
 
+    def wait_for_quiet(self, minutes=30):
+        """The soak measures speed: beside other agents' builds it fails for nothing (0.7.0's
+        first one, with a load of 28 at its start and 93 at its worst on 18 cores)."""
+        cores, told = os.cpu_count(), False
+        for _ in range(minutes * 2):
+            load = os.getloadavg()[0]
+            if load < cores:
+                return
+            if not told:
+                told = True
+                print(f'The soak waits for a quieter Mac (load {load:.0f} on {cores} cores)', flush=True)
+            time.sleep(30)
+        raise Stop(f'the Mac stayed too busy to measure for {minutes} minutes (load {load:.0f} on {cores} cores): '
+                   'let the other builds finish, then go on')
+
+    def busy(self):
+        """What the failed soak's own report says of the Mac's load, if that may be why."""
+        try:
+            last = max((self.source / 'build/Soak').iterdir(), key=lambda run: run.name)
+            load = json.loads((last / 'report.json').read_text())['load_max']
+        except (OSError, ValueError, KeyError):
+            return ''
+        return f'; the load reached {load:.0f} on {os.cpu_count()} cores, so try again on a quiet Mac' if load > 2 * os.cpu_count() else ''
+
     def soak(self):
         """Reused, as the regression is, from a pass on the same files with the same tools."""
         said = 'The runtime held up under load for 15 minutes'
@@ -305,17 +329,25 @@ class Release:
             record = json.loads((kept / 'record.json').read_text())
         except (OSError, ValueError):
             record = {}
-        if record.get('tools') == tools:
+        if record.get('tools') == tools and (kept / 'soak').is_dir():
             shutil.copytree(kept / 'soak', self.out / 'soak', dirs_exist_ok=True)
             return f'{said} (on {record["passed"]}, the same files and tools)'
-        self.run_script('soak.log', self.source / 'scripts/verify.sh', 'soak')
+        self.wait_for_quiet()
+        try:
+            self.run_script('soak.log', self.source / 'scripts/verify.sh', 'soak')
+        except Stop as why:
+            raise Stop(f'{why}{self.busy()}')
         shutil.copytree(self.source / 'build/Soak', self.out / 'soak', dirs_exist_ok=True)
         self.check_source()
-        # The record goes last: a copy cut short is no pass.
-        shutil.rmtree(kept, ignore_errors=True)
-        shutil.copytree(self.source / 'build/Soak', kept / 'soak')
-        (kept / 'record.json').write_text(json.dumps(
-            {'passed': time.strftime('%Y-%m-%d %H:%M'), 'commit': self.state['commit'], 'tools': tools}, indent=1) + '\n')
+        try:
+            # This run's own report; the record goes last, so a copy cut short is no pass.
+            shutil.rmtree(kept, ignore_errors=True)
+            passed = max((self.source / 'build/Soak').iterdir(), key=lambda run: run.name)
+            shutil.copytree(passed, kept / 'soak' / passed.name)
+            (kept / 'record.json').write_text(json.dumps(
+                {'passed': time.strftime('%Y-%m-%d %H:%M'), 'commit': self.state['commit'], 'tools': tools}, indent=1) + '\n')
+        except OSError as why:
+            print(f'The soak passed, but isn\'t kept for another release: {why}', flush=True)
         return said
 
     def notarize(self):
@@ -484,9 +516,10 @@ class Release:
         (self.out / 'gates.txt').write_text('\n'.join(gates) + '\n')
         print('\n'.join(gates))
 
-    def check_ready(self):
-        """Everything this Mac lacks, said at once and before anything starts."""
-        wrong = ready.problems(self.checks)
+    def check_ready(self, built=False):
+        """Everything this Mac lacks, said at once and before anything starts. Once the
+        candidate is built, its room is taken already."""
+        wrong = ready.problems([check for check in self.checks if not built or check is not ready.room])
         if wrong:
             raise Stop('not started. ' + '; '.join(wrong))
 
@@ -519,7 +552,8 @@ class Release:
                 return None  # a commit this Mac never had
         wanted = tree(commit)
         for run in api(f'repos/{REPO}/actions/runs?event=workflow_dispatch&status=success&per_page=100')['workflow_runs']:
-            if tested_before.refusal(run, tree(run['head_sha']), wanted, REPO) is None:
+            if tested_before.refusal(run, tree(run['head_sha']), wanted, REPO, lambda: api(
+                    f'repos/{REPO}/actions/runs/{run["id"]}/jobs?per_page=100')['jobs']) is None:
                 print(f'GitHub\'s tests passed on these very files already: {run["html_url"]}', flush=True)
                 return run['id']
 
@@ -562,7 +596,7 @@ class Release:
         if not self.state:
             raise Stop(f'{self.out.name} was never started')
         if not self.rehearsal and any(stage not in self.state['done'] for stage in self.before):
-            self.check_ready()
+            self.check_ready(built=self.before[0] in self.state['done'])
         if self.state['run']:
             self.workflow()
         else:
@@ -616,6 +650,13 @@ class Prepared(Release):
                 return now['html_url']
             time.sleep(60)
 
+    def drop(self, source):
+        """Removes the tests' folder. Git keeps one with changed files; a commit made there
+        that nothing else holds is somebody's work too."""
+        if not output('git', 'for-each-ref', '--count=1', '--contains', 'HEAD', cwd=source):
+            raise Stop(f'{source} has commits that are on no branch: put them on one first')
+        output('git', 'worktree', 'remove', str(source), cwd=self.main)
+
     def prepare(self):
         commit = self.latest_main()
         version, build, _ = self.releasable(commit)
@@ -623,8 +664,8 @@ class Prepared(Release):
         for later in ready.problems([check for check in ready.RELEASE if check not in self.checks]):
             print(f'Before the release: {later}', flush=True)
         source = Path.home() / 'Developer/atlas-prepare'
-        if source.exists():  # an earlier one that failed; Git refuses if it was changed
-            output('git', 'worktree', 'remove', str(source), cwd=self.main)
+        if source.exists():  # an earlier one that failed
+            self.drop(source)
         self.out.mkdir(parents=True, exist_ok=True)
         output('git', 'worktree', 'add', '-q', '--detach', str(source), commit, cwd=self.main)
         self.state = {'commit': commit, 'source': str(source)}
@@ -636,12 +677,12 @@ class Prepared(Release):
                 if name != 'GitHub':
                     self.check_source()
                 print(f'{time.strftime("%H:%M:%S")}  {name}: {test()}', flush=True)
-            except Stop as why:
+            except Exception as why:
                 failed.append(f'{name}: {why}')
                 print(f'{time.strftime("%H:%M:%S")}  {name}: Failed: {why}', flush=True)
         if failed:
             raise Stop(f'{len(failed)} of 3 failed at {commit[:8]} (kept in {source}): ' + '; '.join(failed))
-        output('git', 'worktree', 'remove', str(source), cwd=self.main)
+        self.drop(source)
         print(f'Everything passed at {commit[:8]}: a release of these files only builds, asks and publishes.')
         if self.latest_main() != commit:
             print('main has moved since: a release of it runs its tests again.')
@@ -681,7 +722,7 @@ def run(make, what, start):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Stop('another release is running on this Mac')
+            raise Stop('another release, or a prepare, is running on this Mac')
         if what == 'start':
             start(release)
         else:

@@ -524,16 +524,21 @@ class PipelineTests(unittest.TestCase):
         now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
         run = tests_run(created_at='2026-12-20T12:00:00Z')
 
-        def refusal(tree='t', **changed):
-            return tested_before.refusal({**run, **changed}, 't', tree, pipeline.REPO, now)
+        def refusal(tree='t', jobs=(), **changed):
+            return tested_before.refusal({**run, **changed}, 't', tree, pipeline.REPO, lambda: jobs, now)
         self.assertIsNone(refusal())
-        self.assertIsNone(refusal(path='.github/workflows/release.yml@main'))
+        # A Release counts for the tests it ran itself, never for those it took from another.
+        release = {'path': '.github/workflows/release.yml@main'}
+        own, taken = {'name': 'Tests / Linux', 'conclusion': 'success'}, {'name': 'Tests, passed earlier on the same files', 'conclusion': 'success'}
+        self.assertIsNone(refusal(jobs=[own], **release))
+        for jobs in ([], [taken], [taken, {'name': 'Tests', 'conclusion': 'skipped'}], [{**own, 'conclusion': 'failure'}]):
+            self.assertTrue(refusal(jobs=jobs, **release), jobs)
         for changed in ({'tree': 'other'}, {'tree': None}, {'path': '.github/workflows/fast.yml'}, {'path': '.github/workflows/iphone.yml'},
                         {'conclusion': 'failure'}, {'conclusion': None, 'status': 'in_progress'}, {'conclusion': 'cancelled'},
                         {'head_repository': {'full_name': 'someone/noon'}}, {'head_repository': None},
                         {'created_at': '2026-12-16T11:00:00Z'}):
             self.assertTrue(refusal(**changed), changed)
-        self.assertTrue(tested_before.refusal(run, None, None, pipeline.REPO, now), 'two unknown trees are not the same')
+        self.assertTrue(tested_before.refusal(run, None, None, pipeline.REPO, list, now), 'two unknown trees are not the same')
 
     def test_the_run_found_has_the_candidate_s_own_files(self):
         """The commit may differ (a branch tested before it landed); the tree may not."""
@@ -576,7 +581,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn(hour, workflow)
         self.assertIn(hour, (ROOT / '.github/workflows/runtime.yml').read_text())
 
-    def soaking(self, tools='rust 1', breaks=False):
+    def soaking(self, tools='rust 1', breaks=False, load=(3,), worst=20):
         """The real soak stage on a made-up source; (what it said, how often it ran)."""
         source, ran = Path(self.folder), []
         release = Pretend(self.folder, GitHub())
@@ -584,14 +589,17 @@ class PipelineTests(unittest.TestCase):
         def run_script(log, *command):
             ran.append(command)
             (source / 'build/Soak/1').mkdir(parents=True, exist_ok=True)
-            (source / 'build/Soak/1/report.json').write_text('held')
+            (source / 'build/Soak/1/report.json').write_text(json.dumps({'load_max': worst}))
             if breaks:
                 raise Stop('exit 1')
         release.run_script = run_script
 
         def output(*command, cwd=None):
             return tools if command[0] == 'bash' else {'HEAD^{tree}': 'tree', 'HEAD': 'c' * 40}.get(command[2], '')
-        with mock.patch.object(pipeline, 'output', output):
+        loads = iter(load)
+        with mock.patch.object(pipeline, 'output', output), mock.patch.object(pipeline.os, 'cpu_count', lambda: 18), \
+                mock.patch.object(pipeline.os, 'getloadavg', lambda: (next(loads), 0, 0)), \
+                mock.patch.object(pipeline.time, 'sleep', lambda _: None), contextlib.redirect_stdout(io.StringIO()):
             try:
                 return pipeline.Release.soak(release), len(ran)
             except Stop as why:
@@ -604,11 +612,25 @@ class PipelineTests(unittest.TestCase):
         said, ran = self.soaking()
         self.assertEqual((ran, 'same files' in said), (0, True))
         self.assertTrue((Path(self.folder) / 'soak/1/report.json').exists(), 'its report travels with the candidate')
+        kept = Path(self.folder) / 'build/soak-passed/tree/soak'
+        (Path(self.folder) / 'build/Soak/0').mkdir()  # an earlier run, one that failed
+        kept.rename(kept.with_name('gone'))
+        self.assertEqual(self.soaking()[1], 1, 'a record without its report is no pass')
+        self.assertEqual([run.name for run in kept.iterdir()], ['1'])
         self.assertEqual(self.soaking(tools='rust 2')[1], 1)
         record = Path(self.folder) / 'build/soak-passed/tree/record.json'
         for broken in ('', '{'):
             record.write_text(broken)
             self.assertEqual(self.soaking(tools='rust 2')[1], 1)
+
+    def test_a_soak_waits_for_a_quiet_mac_and_says_when_it_was_busy(self):
+        said, ran = self.soaking(load=[50, 34, 17])
+        self.assertEqual((said, ran), ('The runtime held up under load for 15 minutes', 1))
+        said, ran = self.soaking(tools='rust 2', load=[50] * 60)
+        self.assertEqual(ran, 0)
+        self.assertIn('too busy', said)
+        self.assertIn('reached 93 on 18 cores', self.soaking(tools='rust 2', breaks=True, worst=93.5)[0])
+        self.assertEqual(self.soaking(tools='rust 2', breaks=True, worst=23.4)[0], 'exit 1', 'a quiet failure is the runtime\'s')
 
     def test_what_the_mac_lacks_is_said_at_once_and_first(self):
         class Unready(Pretend):
@@ -646,7 +668,7 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(ready.setting('NOTARY_PROFILE'))
         self.assertEqual(ready.said('sleep', '5', timeout=0.1)[0], 1, 'a hang is a failure')
 
-    def prepare(self, github='success', fails=(), passed=None, moved=False):
+    def prepare(self, github='success', fails=(), passed=None, moved=False, held='refs/heads/main', error=Stop):
         """`prepare` with stand-ins; (what it raised, the commands it gave)."""
         commands, home = [], Path(self.folder)
         prepared = pipeline.Prepared.__new__(pipeline.Prepared)
@@ -660,11 +682,13 @@ class PipelineTests(unittest.TestCase):
             def test(stage=stage):
                 commands.append(stage)
                 if stage in fails:
-                    raise Stop(f'{stage} broke')
+                    raise error(f'{stage} broke')
                 return 'fine'
             setattr(prepared, stage, test)
 
         def output(*command, cwd=None):
+            if command[1] == 'for-each-ref':
+                return held
             commands.append(' '.join(command[:3]))
             return 'https://github.com/x/actions/runs/5'
 
@@ -695,6 +719,15 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('soak', commands)
         self.assertNotIn('git worktree remove', commands)
         self.assertNotIn('Everything passed', said)
+        why, commands, _ = self.prepare(fails=['soak'], error=OSError)
+        self.assertIn('1 of 3 failed', why)
+
+    def test_a_fix_committed_where_the_tests_failed_is_kept(self):
+        (Path(self.folder) / 'Developer/atlas-prepare').mkdir(parents=True)
+        why, commands, _ = self.prepare(held='')
+        self.assertIn('on no branch', why)
+        self.assertEqual(commands, [])
+        self.assertEqual(self.prepare()[1][:2], ['git worktree remove', 'git worktree add'])
 
     def test_a_failed_step_fails_the_candidate(self):
         folder = Path(self.folder)
