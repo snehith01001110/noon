@@ -1269,12 +1269,14 @@ recreates both.
 **What no task answers for (NL7).** Once after the start and then every hour, while nothing
 works in a repository, each project's repository is looked through
 (`repository_leftovers.rs`). A worktree record or ISO entry of a workspace in this data
-folder, or an `atlas/<uuid>` branch that began at a commit, whose id is no task's, becomes
-an archived task titled by its last commit: it goes by itself if it holds nothing and is
-in `tasks` (below) if it does. A freed task's kept branch is tried again, `[branch
-"atlas/<uuid>"]` settings without a branch are dropped, and so are the two files above
-when nothing is registered. Left alone: whatever names another data folder, and a branch
-that began at a remote branch or is checked out elsewhere.
+folder whose id is no task's becomes an archived task titled by its last commit: it goes by
+itself if it holds nothing and is in `tasks` (below) if it does. If its folder is missing
+and this Noon didn't delete it (a data folder set aside, a disk used from two Macs), it
+always asks (code `away`). What a removal couldn't take is noted (metadata `left_behind`,
+with the kept branch's commit) and finished once it can be: a branch only while it is at
+that commit and in no checkout, rebase or bisect. `[branch "atlas/<uuid>"]` settings
+without a branch are dropped, and so are the two files above when nothing is registered.
+Any other `atlas/…` branch, and whatever names another data folder, is left alone.
 
 **Strays (NL8).** At the same pace, while no task runs, whatever is in
 `<data>/workspaces` and is no task's (what agents write to `../`) is deleted once nothing

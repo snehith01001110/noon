@@ -129,9 +129,10 @@ const OUTPUT_PAGE_BYTES: usize = 256 * 1024;
 mod wal;
 use wal::{has_retained_sidecars, validate_retained_wal};
 /// What the metadata keeps of one task, as `<name>:<task>`: gone with its record.
-const OF_A_TASK: [&str; 13] = [
+const OF_A_TASK: [&str; 14] = [
     "workspace_cleanup",
     "workspace_freed",
+    "workspace_away",
     "workspace_interrupted",
     "worktree_identity",
     "workspace_adoption",

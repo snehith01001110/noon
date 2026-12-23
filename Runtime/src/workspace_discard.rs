@@ -44,6 +44,14 @@ pub fn trash(data: &Path) -> PathBuf {
     data.join("removing")
 }
 
+/// Tests kill the runtime here, at each step of a removal (`test_nothing_left.py`).
+pub(crate) fn step(_name: &str) {
+    #[cfg(debug_assertions)]
+    if std::env::var("ATLAS_TEST_DISCARD_DIE").is_ok_and(|at| at == _name) {
+        std::process::abort();
+    }
+}
+
 /// What allows a workspace to go.
 #[derive(Clone, Debug)]
 pub enum Consent {
@@ -165,12 +173,22 @@ pub struct Failure {
     pub begun: bool,
 }
 
+/// What a removal couldn't take: finished later (`repository_leftovers`), which needs to
+/// know that it was this Noon's.
+#[derive(Debug)]
+pub struct Left {
+    pub id: String,
+    /// What was kept and why, for the user.
+    pub note: Option<String>,
+    /// The kept branch's commit: one that moved since is somebody's.
+    pub tip: Option<String>,
+}
+
 /// Deletes every target's workspace, registration, ISO entry and branch, after
-/// checking all of them. Repeating it after any interruption finishes it. The
-/// notes say what was kept and why.
-pub fn discard(targets: &[Target], data: &Path) -> std::result::Result<Vec<String>, Failure> {
+/// checking all of them. Repeating it after any interruption finishes it.
+pub fn discard(targets: &[Target], data: &Path) -> std::result::Result<Vec<Left>, Failure> {
     let mut begun = false;
-    let mut notes = Vec::new();
+    let mut left = Vec::new();
     let result = (|| -> Result<()> {
         // Refused as a whole before the first one changes.
         for target in targets {
@@ -183,12 +201,12 @@ pub fn discard(targets: &[Target], data: &Path) -> std::result::Result<Vec<Strin
             admit(target, data, patience, deadline)?;
         }
         for target in targets {
-            notes.extend(one(target, data, &mut begun)?);
+            left.extend(one(target, data, &mut begun)?);
         }
         Ok(())
     })();
     match result {
-        Ok(()) => Ok(notes),
+        Ok(()) => Ok(left),
         Err(error) => Err(Failure { error, begun }),
     }
 }
@@ -284,7 +302,7 @@ fn noted_records(data: &Path, id: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>> {
+fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<Left>> {
     let Target {
         session,
         repository,
@@ -313,6 +331,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         let aside = trash.join(format!("{ASIDE}{}", session.id));
         fs::rename(&path, &aside)
             .with_context(|| format!("{} couldn't be deleted", path.display()))?;
+        step("aside");
         let mut to = trash.join(&session.id);
         if fs::symlink_metadata(&to).is_ok() {
             to = trash.join(format!("{}.{}", session.id, uuid::Uuid::new_v4()));
@@ -325,6 +344,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
             return Err(error);
         }
         *begun = true;
+        step("renamed");
     }
     for record in noted_records(data, &session.id) {
         if !nested::is_inside(&record, &path) {
@@ -340,10 +360,15 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     }
     let _ = fs::remove_file(records_note(data, &session.id));
     let (Some(repository), Some(lock)) = (repository, lock) else {
-        return Ok(Some(format!(
-            "The project's folder couldn't be found. If it comes back, its repository still has the branch {} and a worktree record of this task.",
+        let note = format!(
+            "The project's folder couldn't be found. If it comes back, Noon removes the branch {} and the worktree record of this task from its repository.",
             session.branch
-        )));
+        );
+        return Ok(Some(Left {
+            id: session.id.clone(),
+            note: Some(note),
+            tip: None,
+        }));
     };
     lock.validate_held()?;
     // Whatever Git called them, also those an interruption left.
@@ -351,6 +376,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     {
         *begun |= nested::forget(&record, deadline)?;
     }
+    step("records");
     let intent = OwnerIntent::capture(
         &session.id,
         &session.project_id,
@@ -358,18 +384,26 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         repository.root(),
         repository.common(),
     )?;
-    match iso_code::restricted::forget_owned(&intent, || {
+    let entry = match iso_code::restricted::forget_owned(&intent, || {
         lock.validate_held()?;
         repository.validate_lock()
     }) {
-        Ok(_) => {}
-        // Passing: tried again. Any other refusal means the entry isn't this
-        // task's, and what isn't Noon's to delete can't keep the task.
+        Ok(_) => None,
+        // Passing: tried again. Any other refusal means that its owner isn't written as
+        // this task: then only the folder it names says whose it is.
         Err(error @ (WorktreeError::StateLockContention { .. } | WorktreeError::Io(_))) => {
             return Err(error.into())
         }
-        Err(error) => diag!("removing task {}: ISO entry kept: {error}", session.id),
+        Err(error) => match forget_entry_of(repository, &path, &session.branch, &lock) {
+            Ok(true) => None,
+            Ok(false) => Some(error.into()),
+            Err(why) => Some(why),
+        },
+    };
+    if let Some(error) = &entry {
+        diag!("removing task {}: ISO entry kept: {error:#}", session.id);
     }
+    step("entry");
     let elsewhere = match (consent, &loss.tip) {
         (Consent::Merged { into, .. }, Some(tip)) if loss.commits != Some(0) => {
             loss::within(&loss::project(repository, deadline)?, tip, into)?
@@ -383,6 +417,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     } else {
         forget_branch(repository, &session.branch, loss.tip.as_deref(), deadline)?
     };
+    step("branch");
     // NL7: with the last workspace, whether or not its project stays in Noon.
     if let Err(error) = forget_repository(repository, Some(&lock)) {
         diag!(
@@ -390,7 +425,80 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
             repository.common().display()
         );
     }
-    Ok(kept.map(|why| format!("The branch {} was kept: {why}.", session.branch)))
+    Ok((kept.is_some() || entry.is_some()).then(|| Left {
+        id: session.id.clone(),
+        tip: loss.tip.filter(|_| kept.is_some()),
+        note: kept.map(|why| format!("The branch {} was kept: {why}.", session.branch)),
+    }))
+}
+
+/// NL9: drops the ISO entry of `path`, a workspace of this data folder that is gone,
+/// whoever it says owned it: after a Mac was restored, or the data folder deleted by hand
+/// and made again, it names folders and a project that aren't these. No other Noon can
+/// have a workspace at this path.
+fn forget_entry_of(
+    repository: &Repository,
+    path: &Path,
+    branch: &str,
+    lock: &StateLock,
+) -> Result<bool> {
+    let home = repository.common().join("atlas-iso");
+    if fs::symlink_metadata(path).is_ok() || !fs::symlink_metadata(&home)?.is_dir() {
+        return Ok(false);
+    }
+    lock.validate_held()?;
+    // Of a runtime killed right here: no other writer is under this lock.
+    let _ = fs::remove_file(home.join("state.json.tmp"));
+    let mut found = false;
+    iso_code::state::with_state_timeout(repository.root(), Some(&home), 5000, |state| {
+        let entry = state.active_worktrees.get(branch);
+        found = entry.is_some_and(|entry| Path::new(&entry.path) == path && entry.branch == branch);
+        if found {
+            state.active_worktrees.remove(branch);
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// The branches in use and the checkout that uses each: checked out, or, as Git's own
+/// `branch -d` sees it, being rebased or bisected there with a detached HEAD.
+pub(crate) fn used_branches(root: &GitReader, common: &Path) -> Result<Vec<(PathBuf, String)>> {
+    let mut used = Vec::new();
+    let mut add = |at: &Path, name: &str| {
+        let name = name.trim();
+        let name = name.strip_prefix("refs/heads/").unwrap_or(name);
+        used.push((at.to_owned(), name.to_owned()));
+    };
+    let listing = root.bytes(&["worktree", "list", "--porcelain", "-z"])?;
+    let mut at = PathBuf::new();
+    for field in listing.split(|b| *b == 0) {
+        if let Some(path) = field.strip_prefix(b"worktree ") {
+            at = PathBuf::from(<std::ffi::OsStr as OsStrExt>::from_bytes(path));
+        } else if let Some(name) = field.strip_prefix(b"branch ") {
+            add(&at, &String::from_utf8_lossy(name));
+        }
+    }
+    let mut folders = nested::records(common, |_| true)?;
+    folders.push((common.to_owned(), PathBuf::new()));
+    for (folder, at) in folders {
+        for file in [
+            "rebase-merge/head-name",
+            "rebase-apply/head-name",
+            "BISECT_START",
+        ] {
+            if let Ok(name) = fs::read_to_string(folder.join(file)) {
+                add(&at, &name);
+            }
+        }
+        let moved = fs::read_to_string(folder.join("rebase-merge/update-refs"));
+        for name in moved.iter().flat_map(|text| text.lines()) {
+            if name.starts_with("refs/heads/") {
+                add(&at, name);
+            }
+        }
+    }
+    Ok(used)
 }
 
 /// Deletes the task's branch if it is still at `tip`; the reason it is kept
@@ -404,12 +512,8 @@ fn forget_branch(
     let root = GitReader::original_objects_until(repository.root(), deadline)?;
     if let Some(tip) = tip {
         let reference = format!("refs/heads/{branch}");
-        let listing = root.bytes(&["worktree", "list", "--porcelain", "-z"])?;
-        let checked_out = format!("branch {reference}");
-        if listing
-            .split(|b| *b == 0)
-            .any(|field| field == checked_out.as_bytes())
-        {
+        let used = used_branches(&root, repository.common())?;
+        if used.iter().any(|(_, name)| name == branch) {
             return Ok(Some("it is checked out in another worktree".into()));
         }
         root.bytes(&["update-ref", "--no-deref", "-d", &reference, tip])?;
@@ -441,6 +545,7 @@ pub fn empty_trash(data: &Path) {
             continue;
         }
         let deadline = Instant::now() + Duration::from_secs(60 * 60);
+        step("files");
         // A stray (NL8) can be a file or a link.
         let gone = match item.file_type() {
             Ok(kind) if !kind.is_dir() => fs::remove_file(item.path()).map_err(Into::into),

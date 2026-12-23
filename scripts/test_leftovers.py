@@ -47,12 +47,16 @@ class LeftoversTests(unittest.TestCase):
         done, held, bare, there = (self.ended(n) for n in ('done', 'held', 'bare', 'there'))
         self.merged(done); self.work(held); (Path(there['workspace']) / 'open.txt').write_text('x')
         for s in (done, held, bare): subprocess.run(['/bin/rm', '-rf', s['workspace']], check=True)
+        # A branch with nothing else says nothing of whose it is.
+        self.git('branch', other := f'atlas/{uuid.uuid4()}')
         self.git('config', f'branch.{done["branch"]}.remote', 'origin'); self.git('config', 'branch.atlas/' + str(uuid.uuid4()) + '.remote', 'origin')
         self.forget(done, held, bare, there); self.restart()
-        row = self.row(held, removed=True, asks=True, commits=1); self.assertEqual(row['title'], 'mine.txt'); self.row(there, removed=True, asks=True, files=1)
-        self.until(lambda: not [l for l in self.ours() if done['id'] in l or bare['id'] in l or 'branch "' in l], 'something stays')
-        self.until(lambda: {t['session_id'] for t in self.status()['tasks']} == {held['id'], there['id']}, 'the list')
-        self.delete(held); self.delete(there); self.assertEqual(self.ours(), []); self.assertEqual(self.status()['tasks'], [])
+        row = self.row(held, removed=True, asks=True, commits=1, code='away'); self.assertEqual(row['title'], 'mine.txt'); self.row(there, removed=True, asks=True, files=1)
+        # Their folders may only be away: nothing goes unasked.
+        for s in (done, bare): self.row(s, removed=True, asks=True, commits=0, code='away')
+        time.sleep(1); self.assertEqual({t['session_id'] for t in self.status()['tasks']}, {s['id'] for s in (done, held, bare, there)})
+        for s in (done, held, bare, there): self.assertIn(s['branch'], self.git('for-each-ref')); self.delete(s)
+        self.assertEqual(self.ours(), [f'refs/heads/{other}']); self.git('branch', '-D', other); self.assertEqual(self.status()['tasks'], [])
         # Nothing comes back.
         self.restart(ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); time.sleep(2); self.assertEqual((self.ours(), self.status()['tasks']), ([], []))
 
@@ -76,6 +80,38 @@ class LeftoversTests(unittest.TestCase):
         s = self.merged(self.ended('shared')); self.wgit(s, 'switch', '-q', '--detach'); away = self.root / 'mine'
         self.git('worktree', 'add', '-q', str(away), s['branch']); self.restart(); self.assert_freed_but_branch(s)
         self.git('worktree', 'remove', str(away)); self.restart(); self.until(lambda: self.ours() == [], 'the branch stays')
+
+    def test_a_data_folder_set_aside_finds_its_workspace_again(self):
+        s = self.ended('mine'); (Path(s['workspace']) / 'open.txt').write_text('x'); self.client.close(); aside = self.directory.with_name('aside'); self.directory.rename(aside)
+        self.client = free.runtime.Client(self.directory); self.client.call('hello'); self.client.call('project.add', {'path': str(self.repo)})
+        self.restart(ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); self.row(s, removed=True, asks=True, code='away'); time.sleep(1.5); self.client.close()
+        subprocess.run(['/bin/rm', '-rf', self.directory], check=True); aside.rename(self.directory); self.restart()
+        self.assertEqual(self.wgit(s, 'status', '--porcelain'), '?? open.txt'); self.row(s, code='workspace_dirty')
+
+    def test_a_freed_tasks_branch_somebody_took_over_is_theirs(self):
+        """Checked out again from the remote; and kept when freed, then moved, or being rebased."""
+        fast = dict(ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); again, moved, rebased = (self.ended(n) for n in ('again', 'moved', 'rebased'))
+        away = self.root / 'away'; subprocess.run(['git', 'init', '-q', '--bare', away], check=True); self.git('remote', 'add', 'origin', str(away))
+        for s in (again, moved, rebased): self.work(s, f'{s["id"]}.txt')
+        for s in (moved, rebased): self.wgit(s, 'switch', '-q', '--detach'); self.git('worktree', 'add', '-q', str(self.root / s['id']), s['branch'])
+        for s in (again, moved, rebased): self.git('merge', '-q', '--no-edit', s['branch'])
+        self.git('push', '-q', 'origin', again['branch']); self.restart()
+        for s in (again, moved, rebased): self.until(lambda: self.gone(Path(s['workspace'])) and f'workspace_freed:{s["id"]}' in self.metadata(), 'not freed')
+        self.git('fetch', '-q', 'origin'); self.git('branch', '-q', '--track', again['branch'], 'origin/' + again['branch'])
+        at = lambda s, *a: subprocess.run(['git', '-C', self.root / s['id'], *a], capture_output=True, text=True)
+        at(moved, 'commit', '-q', '--allow-empty', '-m', 'mine'); self.git('merge', '-q', '--no-edit', moved['branch']); at(moved, 'switch', '-q', '--detach')
+        at(rebased, '-c', "sequence.editor=printf 'break\\n' >", 'rebase', '-i', 'HEAD~1'); self.assertEqual(at(rebased, 'symbolic-ref', '-q', 'HEAD').returncode, 1)
+        self.restart(**fast); time.sleep(2.5); refs = self.git('for-each-ref', 'refs/heads/')
+        for s in (again, moved, rebased): self.assertIn(s['branch'], refs)
+        self.assertEqual(self.status()['tasks'], []); at(rebased, 'rebase', '--continue'); at(rebased, 'switch', '-q', '--detach')
+
+    def test_another_noons_kept_branch_is_left_alone(self):
+        theirs = free.runtime.Client(self.root / 'other data'); theirs.call('hello'); project = theirs.call('project.add', {'path': str(self.repo)})['id']; identity = str(uuid.uuid4())
+        theirs.call('session.start', dict(id=identity, project_id=project, title='Theirs', provider='Shell', program='/bin/sh', args=['-c', 'true'])); branch = f'atlas/{identity}'
+        self.until(lambda: next(s for s in theirs.call('snapshot')['sessions'] if s['id'] == identity)['state'] == 'exited', 'runs'); at = self.root / 'other data/workspaces' / identity
+        subprocess.run(['git', '-C', at, 'switch', '-q', '--detach'], check=True); mine = self.root / 'mine'; self.git('worktree', 'add', '-q', str(mine), branch)
+        seen = theirs.call('session.discard.preview', {'id': identity}); theirs.call('session.discard', {'id': identity, 'confirmed': True, 'states': {w['session_id']: w['state'] for w in seen['workspaces']}}); theirs.close()
+        self.git('worktree', 'remove', str(mine)); self.restart(ATLAS_TEST_LEFTOVERS_EVERY_MS='200'); time.sleep(2); self.assertIn(branch, self.git('for-each-ref')); self.assertEqual(self.status()['tasks'], [])
 
     def assert_freed_but_branch(self, s):
         self.until(lambda: self.gone(Path(s['workspace'])) and f'workspace_freed:{s["id"]}' in self.metadata(), 'not freed')

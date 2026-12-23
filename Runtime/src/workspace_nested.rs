@@ -171,6 +171,22 @@ pub fn forget(record: &Path, deadline: Instant) -> Result<bool> {
         }
         _ => {}
     }
+    crate::workspace_discard::step("index");
+    // And `gitdir` last: it says whose the record is, so the rest is found again.
+    if let Ok(identity) = iso_code::restricted::DirectoryIdentity::capture(record) {
+        for item in fs::read_dir(record)? {
+            let item = item?;
+            if item.file_name() == "gitdir" {
+                continue;
+            }
+            if item.file_type()?.is_dir() {
+                files::remove_folder(&identity, &item.file_name(), deadline)?;
+            } else {
+                fs::remove_file(item.path())?;
+            }
+        }
+        crate::workspace_discard::step("record");
+    }
     let removed = match iso_code::restricted::DirectoryIdentity::capture(worktrees) {
         Ok(identity) => files::remove_folder(
             &identity,

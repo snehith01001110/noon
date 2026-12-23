@@ -64,7 +64,7 @@ pub(super) struct Discarded {
     ids: Vec<String>,
     reason: Reason,
     free: Option<Free>,
-    result: std::result::Result<Vec<String>, workspace_discard::Failure>,
+    result: std::result::Result<Vec<workspace_discard::Left>, workspace_discard::Failure>,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -430,6 +430,7 @@ impl Server {
             self.reconciling.remove(&key);
         }
         self.discards.emptied = false;
+        workspace_discard::step("database");
         if let Some(free) = free {
             return self.free_done(&id, reason, free, result);
         }
@@ -438,10 +439,12 @@ impl Server {
             self.auto_free_resume();
         }
         let answer = match result {
-            Ok(notes) => self
-                .drop_records(&ids)
+            Ok(left) => self
+                .note_left(&left)
+                .and_then(|()| self.drop_records(&ids))
                 .map(|()| {
                     self.discards.retry.remove(&id);
+                    let notes: Vec<&String> = left.iter().filter_map(|l| l.note.as_ref()).collect();
                     json!({"id": id, "removed": true, "notes": notes})
                 })
                 .inspect_err(|error| {
@@ -467,12 +470,14 @@ impl Server {
         id: &str,
         reason: Reason,
         free: Free,
-        result: std::result::Result<Vec<String>, workspace_discard::Failure>,
+        result: std::result::Result<Vec<workspace_discard::Left>, workspace_discard::Failure>,
     ) {
         let answer = match result {
-            Ok(notes) => {
+            Ok(left) => {
+                let notes: Vec<String> = left.iter().filter_map(|l| l.note.clone()).collect();
                 let note = (!notes.is_empty()).then(|| notes.join(" "));
-                self.freed(id, &free, note.clone())
+                self.note_left(&left)
+                    .and_then(|()| self.freed(id, &free, note.clone()))
                     .map(|()| {
                         json!({"version":1,"session_id":id,"kind":"removed","mutation_performed":true,
                             "removed_file_bytes":free.bytes,

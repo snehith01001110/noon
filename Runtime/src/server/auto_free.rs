@@ -73,6 +73,8 @@ struct Mark {
     /// left. A task goes whole once none of its copies is left (`sweep`).
     bare: bool,
     sweep: bool,
+    /// Its folder is missing, and this Noon never had it (NL7).
+    away: bool,
 }
 
 /// What a look found, from its worker.
@@ -374,6 +376,8 @@ impl Server {
                         removed: true,
                         bare: true,
                         sweep: !with_task && !copies,
+                        away: metadata(&self.db, &format!("{}{}", super::leftovers::AWAY, s.id))?
+                            .is_some(),
                     };
                     candidates.push((s, mark, true));
                 }
@@ -440,6 +444,7 @@ impl Server {
                     removed,
                     bare: false,
                     sweep: false,
+                    away: false,
                 };
                 candidates.push((s, mark, free));
             }
@@ -674,6 +679,25 @@ fn look(
         // Its project's branches don't matter when nothing is lost.
         let loss =
             crate::workspace_loss::look(&session, Some(&repository), data, mark.made, deadline);
+        if mark.away {
+            if let Ok(loss) = &loss {
+                seen.commits = loss.commits;
+                seen.files = loss.changed.zip(loss.untracked).map(|(a, b)| a + b);
+                seen.holds = loss.holds();
+            }
+            seen.kept = Some(
+                "its folder is missing: it was deleted, or it is on another disk or computer"
+                    .into(),
+            );
+            seen.code = Some("away".into());
+            return Looked {
+                session,
+                seen,
+                free: None,
+                sweep: false,
+                error: None,
+            };
+        }
         if loss.is_ok_and(|loss| loss.nothing() && !loss.locked) {
             (seen.commits, seen.files) = (Some(0), Some(0));
             // A copy's branch and registration go; the task, when its copies have gone.
