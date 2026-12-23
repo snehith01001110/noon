@@ -1,41 +1,5 @@
 use super::*;
 
-#[test]
-fn carried_administration_refuses_index_edits_and_new_operation_markers() {
-    let directory = tempfile::tempdir().unwrap();
-    let index = directory.path().join("index");
-    fs::write(&index, b"original index").unwrap();
-    let proof = AdministrativeProof {
-        evidence: BTreeMap::from([(
-            index.clone(),
-            Some(stat(&fs::symlink_metadata(&index).unwrap())),
-        )]),
-        operation_directories: vec![directory.path().to_owned()],
-        deadline: Instant::now() + Duration::from_secs(30),
-    };
-    proof.validate().unwrap();
-    fs::write(directory.path().join("MERGE_HEAD"), b"new operation").unwrap();
-    assert!(proof.validate().is_err());
-    fs::remove_file(directory.path().join("MERGE_HEAD")).unwrap();
-    proof.validate().unwrap();
-    fs::write(&index, b"different index").unwrap();
-    assert!(proof.validate().is_err());
-}
-
-#[test]
-fn carried_administration_refuses_new_configuration_sources() {
-    let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("config.worktree");
-    let proof = AdministrativeProof {
-        evidence: BTreeMap::from([(config.clone(), None)]),
-        operation_directories: vec![directory.path().to_owned()],
-        deadline: Instant::now() + Duration::from_secs(30),
-    };
-    proof.validate().unwrap();
-    fs::write(config, b"[filter]\n").unwrap();
-    assert!(proof.validate().is_err());
-}
-
 const LONG_QUERY: &str = "WITH RECURSIVE many(x) AS (VALUES(0) UNION ALL \
     SELECT x+1 FROM many WHERE x<1000000000) SELECT sum(x) FROM many";
 

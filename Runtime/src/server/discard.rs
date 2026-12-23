@@ -123,15 +123,17 @@ impl Server {
             let session = self.db.session(id)?;
             let repository =
                 crate::repository_identity::load_record(&self.db.0, &session.project_id).ok();
-            targets.push((session, repository));
+            let half = crate::workspace_cleanup_journal::interrupted(&self.db.0, id)?.is_some();
+            targets.push((session, repository, half));
         }
         let data = self.dir.clone();
         self.queue_inspection(request.id.clone(), move || {
             let deadline = Instant::now() + Duration::from_secs(25);
             let mut found = Vec::new();
-            for (session, repository) in &targets {
+            for (session, repository, half) in &targets {
+                let repository = repository.as_ref();
                 found.push(
-                    workspace_discard::look(session, repository.as_ref(), &data, deadline)?
+                    workspace_discard::look(session, repository, &data, *half, deadline)?
                         .json(session),
                 );
             }
@@ -231,19 +233,13 @@ impl Server {
             bail!("Close external editors and terminals through deletion, then confirm");
         }
         let status = crate::workspace_cleanup_journal::status(&self.db.0, &id)?;
-        match status["kind"].as_str() {
-            Some("removed") => {
-                self.reply(Response::new(
-                    request.id.clone(),
-                    Ok(json!({"version":1,"session_id":id,"kind":"completed",
-                        "message":status["message"],"mutation_performed":false})),
-                ));
-                return Ok(());
-            }
-            Some("needs_attention") => {
-                bail!("Finish this workspace's interrupted cleanup first; no files removed")
-            }
-            _ => {}
+        if status["kind"] == "removed" {
+            self.reply(Response::new(
+                request.id.clone(),
+                Ok(json!({"version":1,"session_id":id,"kind":"completed",
+                    "message":status["message"],"mutation_performed":false})),
+            ));
+            return Ok(());
         }
         let ids = vec![id.clone()];
         self.discardable(&ids)?;
@@ -329,12 +325,8 @@ impl Server {
                     Permission::Free(_, wanted) => wanted.clone(),
                     _ => None,
                 },
-                retiring: retiring
-                    && !crate::workspace_cleanup_journal::cleanup_unfinished(
-                        &self.db.0,
-                        &session.project_id,
-                    )
-                    .unwrap_or(true),
+                half: crate::workspace_cleanup_journal::interrupted(&self.db.0, each)?.is_some(),
+                retiring,
                 session,
             });
         }

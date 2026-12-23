@@ -6,7 +6,7 @@ worktree registration, ISO entry and merged branch are removed. Work, other
 repositories' files and session history never are.
 """
 from contextlib import closing
-import json, os, sqlite3, subprocess, time, unittest, uuid
+import json, os, shutil, sqlite3, subprocess, time, unittest, uuid
 from pathlib import Path
 import test_runtime as runtime
 import test_workspace_cleanup_commit as commit
@@ -57,7 +57,7 @@ class FullCleanupTests(unittest.TestCase):
         before=self.records();source=(self.repo/'README.md').read_bytes()
         self.assertIn(s['workspace'],self.git('worktree','list','--porcelain'))
         answer=self.call_commit(r)
-        self.assertEqual(answer['kind'],'removed',answer);self.assertTrue(answer['branch_deleted'],answer)
+        self.assertEqual(answer['kind'],'removed',answer)
         self.assertFalse(p.exists())
         self.assertNotIn(s['workspace'],self.git('worktree','list','--porcelain'))
         self.assertNotIn(s['branch'],self.git('branch','--list','atlas/*'))
@@ -67,7 +67,7 @@ class FullCleanupTests(unittest.TestCase):
         self.assertEqual((self.repo/'README.md').read_bytes(),source);self.assertEqual(self.records(),before)
         status=self.client.call('session.workspace.cleanup.status',{'id':s['id']})
         self.assertEqual(status['kind'],'removed');self.assertIn('branch',status['message'])
-        again=self.call_commit(r);self.assertFalse(again['mutation_performed']);self.assertEqual(again['outcome']['kind'],'RemovedAll')
+        again=self.call_commit(r);self.assertFalse(again['mutation_performed']);self.assertEqual(again['kind'],'completed')
         self.assertIn(b'FULL_CLEANUP_HISTORY',self.output(s['id']))
         self.git('fsck','--no-progress')
 
@@ -82,7 +82,7 @@ class FullCleanupTests(unittest.TestCase):
     def test_branch_checked_out_elsewhere_is_kept_and_the_rest_removed(self):
         s=self.ended();a,r=self.request_for(s)
         other=self.root/'other';self.git('worktree','add','-q','--force',str(other),s['branch'])
-        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertFalse(answer['branch_deleted'])
+        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed')
         self.assertIn('checked out',answer['message'])
         self.assertIn(s['branch'],self.git('branch','--list','atlas/*'));self.assertTrue((other/'README.md').exists())
         self.assertNotIn(s['workspace'],self.git('worktree','list','--porcelain'));self.assertIsNone(self.entry(s))
@@ -94,33 +94,26 @@ class FullCleanupTests(unittest.TestCase):
         self.assertEqual(a['reason'],'workspace_dirty');(p/'notes.md').unlink()
         _,r=self.request_for(s);(p/'notes.md').write_text('unsaved after confirmation')
         refs=self.git('show-ref');iso=(self.iso/'state.json').read_bytes()
-        self.assertIn('retained',self.call_commit(r,error=True))
+        self.assertIn('uncommitted',self.call_commit(r,error=True))
         self.assertEqual((p/'notes.md').read_text(),'unsaved after confirmation');self.assertTrue((p/'build/run.log').exists())
         self.assertEqual(self.git('show-ref'),refs);self.assertEqual((self.iso/'state.json').read_bytes(),iso)
         (p/'notes.md').unlink();self.wgit(s,'commit','-q','--allow-empty','-m','unmerged')
         a=self.client.call('session.workspace.cleanup.preview',{'id':s['id']});self.assertEqual(a['reason'],'unmerged_commits')
 
-    def test_interrupted_bookkeeping_is_reported_and_an_explicit_retry_finishes(self):
+    def test_bookkeeping_that_failed_is_reported_and_finished_by_itself(self):
         s=self.ended();_,r=self.request_for(s)
         os.chmod(self.iso,0o500)
         try:
-            self.assertTrue(self.call_commit(r,error=True))
+            self.assertIn('finishes the rest by itself',self.call_commit(r,error=True))
         finally:
             os.chmod(self.iso,0o700)
         self.assertFalse(Path(s['workspace']).exists());self.assertIsNotNone(self.entry(s))
         status=self.client.call('session.workspace.cleanup.status',{'id':s['id']});self.assertEqual(status['kind'],'finishing',status)
         self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
-        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'finishing')
-        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertTrue(answer['branch_deleted'])
+        until=time.monotonic()+20
+        while time.monotonic()<until and self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind']!='removed':time.sleep(.05)
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed')
         self.assertIsNone(self.entry(s));self.assertNotIn(s['branch'],self.git('branch','--list','atlas/*'))
-
-    def test_version_one_requests_keep_r1_behavior(self):
-        s=self.ended();_,r=self.request_for(s);r['version']=1
-        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed')
-        self.assertIn(s['branch'],self.git('branch','--list','atlas/*'));self.assertIsNotNone(self.entry(s))
-        s=self.ended();p=Path(s['workspace']);(self.repo/'.git/info/exclude').write_text('build/\n');(p/'build').mkdir();(p/'build/x').write_text('x')
-        _,r=self.request_for(s);r['version']=1
-        self.assertIn('retained',self.call_commit(r,error=True));self.assertTrue((p/'build/x').exists())
 
     def test_twenty_thousand_ignored_files_are_removed_promptly(self):
         s=self.ended();p=Path(s['workspace']);(self.repo/'.git/info/exclude').write_text('target/\n')
@@ -150,7 +143,7 @@ class FullCleanupTests(unittest.TestCase):
         s=self.ended();a,r=self.request_for(s)
         began=time.monotonic();answer=self.call_commit(r);elapsed=time.monotonic()-began
         self.assertEqual(answer['kind'],'removed',answer);self.assertFalse(Path(s['workspace']).exists())
-        self.assertTrue(answer['branch_deleted']);self.assertLess(elapsed,60)
+        self.assertLess(elapsed,60)
         print(f'\n5,000 tracked files removed in {elapsed:.1f} s',end=' ')
 
     def test_a_cleaned_tasks_history_can_be_deleted_for_good_and_only_then(self):
@@ -169,7 +162,6 @@ class FullCleanupTests(unittest.TestCase):
         # The last task of a removed project takes the project record with it.
         self.client.call('project.remove',{'id':self.project})
         _,r=self.request_for(other);self.assertEqual(self.call_commit(r)['kind'],'removed')
-        self.client.call('session.delete',{'id':other['id']})
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM projects').fetchone()[0],0)
             self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE '%'||?",(self.project,)).fetchone()[0],0)
@@ -207,14 +199,11 @@ class FullCleanupTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM projects').fetchone()[0],0)
             self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE 'draft_%' OR key LIKE '%'||?",(self.project,)).fetchone()[0],0)
 
-    def test_a_workspace_folder_deleted_by_hand_or_a_version_one_cleanup_still_blocks_erase(self):
-        gone=self.ended();import shutil;shutil.rmtree(gone['workspace'])
-        old=self.ended();_,r=self.request_for(old);r['version']=1;self.assertEqual(self.call_commit(r)['kind'],'removed')
-        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':old['id']})['kind'],'files_removed')
-        self.assertIn('Clean up',self.client.call('session.delete',{'id':old['id']},error=True))
-        check=self.client.call('atlas.erase',{'check':True})
-        pending={p['id']:p for p in check['pending']}
-        self.assertEqual(set(pending),{gone['id'],old['id']});self.assertTrue(pending[gone['id']]['folder_missing'])
+    def test_a_workspace_folder_deleted_by_hand_still_blocks_erase(self):
+        gone=self.ended();shutil.rmtree(gone['workspace'])
+        self.assertIn('Clean up',self.client.call('session.delete',{'id':gone['id']},error=True))
+        pending=self.client.call('atlas.erase',{'check':True})['pending']
+        self.assertEqual([(p['id'],p['folder_missing']) for p in pending],[(gone['id'],True)])
         before=self.bookkeeping();self.assertFalse(self.client.call('atlas.erase',{})['erased']);self.assertEqual(self.bookkeeping(),before)
 
     def test_an_interrupted_cleanup_keeps_atlas_in_git_until_it_finishes_even_without_its_lock(self):
@@ -230,7 +219,7 @@ class FullCleanupTests(unittest.TestCase):
         self.assertEqual(sorted(self.bookkeeping()),['atlas-iso','atlas-operation.lock'])
         # Even if the lock disappears, the retry recreates it and finishes.
         (self.repo/'.git/atlas-operation.lock').unlink()
-        answer=self.call_commit(r1);self.assertEqual(answer['kind'],'removed');self.assertTrue(answer['branch_deleted'])
+        answer=self.call_commit(r1);self.assertEqual(answer['kind'],'removed')
         self.assertEqual(self.bookkeeping(),[]);self.assertEqual(self.git('branch','--list','atlas/*'),'')
 
     def bookkeeping(self):

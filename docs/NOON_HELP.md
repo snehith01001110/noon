@@ -887,16 +887,14 @@ tab offers **Free This Workspace…**, which opens the same window on that task.
   **Delete History of N Cleaned Tasks…** at the window's bottom left.
 - **Tasks from older Noon versions** need one confirmed **Check Older
   Tasks…** step first; the window says so above the list.
-- **If a cleanup can't be done,** for example because the project's branch
-  moved after the check, nothing of it is deleted, the window says how many
+- **If a cleanup can't be done,** for example because the workspace has new
+  work since the check, nothing of it is deleted, the window says how many
   weren't cleaned up, and their rows read "Needs another check": select one
   to see why, then **Check Again**.
-- **If cleanup is interrupted,** it says so and never retries the deletion on
-  its own; cleaning up again finishes an interrupted Git bookkeeping step. If
-  it stopped while deleting files, select the workspace and choose **Finish
-  Interrupted Cleanup…**: Noon puts back the deleted files of its last commit
-  (files Git ignores don't come back) so you can clean it up again, or, if
-  its folder is already gone, removes its Git registration and merged branch.
+- **If cleanup is interrupted,** Noon finishes it by itself, also after a
+  restart. A workspace that an earlier version of Noon left half deleted goes
+  the same way. If it holds work, it is kept and the window says why; to
+  delete it with that work, remove the task.
 - **There is no limit on workspaces** beyond your free disk space; other Git
   worktrees of the project don't count against Noon's tasks.
 

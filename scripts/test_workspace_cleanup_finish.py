@@ -1,255 +1,132 @@
 #!/usr/bin/env python3
-"""CL8: finishing a Workspace Cleanup interrupted while deleting, in
+"""NL2: what cleanups of earlier versions left half done finishes by itself, in
 disposable Git repositories with private data.
 
-A deletion is interrupted for real: a read-only tracked folder makes the
-removal fail after its first unlinks (journal phase Uncertain); a runtime
-killed mid-deletion leaves the same files with phase Deleting, which the
-tests write while the runtime is stopped. Finishing never deletes a file.
+Up to 0.6.0 a cleanup deleted a workspace in place and kept a journal; anything
+that moved in the repository stopped it partway, for good. These tests leave the
+workspace as such a deletion did and write its journal while no runtime runs.
 """
 from contextlib import closing
-import json, os, shutil, sqlite3, unittest
+import json, os, shutil, sqlite3, time, unittest, uuid
 from pathlib import Path
-import test_runtime as runtime
-import test_workspace_cleanup_full as full
+import test_auto_free as auto
 
-DELETED = ['a/deep/x.txt', 'deep/one/a.txt', 'deep/one/b.txt']
+FILES = ['a/deep/x.txt', 'deep/one/a.txt', 'deep/one/b.txt', 'kept/two.txt']
+STOPPED = [
+    {'phase': 'Deleting', 'manifest_digest': '0' * 64},
+    {'phase': 'Uncertain', 'reason': 'Original Git reference/index/configuration evidence changed; retained'},
+    {'phase': 'Readmitting', 'reason': 'interrupted'},
+]
 
-class FinishCleanupTests(unittest.TestCase):
-    setUp = full.FullCleanupTests.setUp
-    ended = full.FullCleanupTests.ended
-    launch = full.FullCleanupTests.launch
-    state = full.FullCleanupTests.state
-    wait_state = full.FullCleanupTests.wait_state
-    git = full.FullCleanupTests.git
-    wgit = full.FullCleanupTests.wgit
-    iso = full.FullCleanupTests.iso
-    output = full.FullCleanupTests.output
-    call_commit = full.FullCleanupTests.call_commit
-    request_for = full.FullCleanupTests.request_for
-    entry = full.FullCleanupTests.entry
-    bookkeeping = full.FullCleanupTests.bookkeeping
 
-    def tearDown(self):
-        # Read-only fixture folders must not stop the temporary tree's removal.
-        for folder in self.root.rglob('*'):
-            if folder.is_dir() and not folder.is_symlink():
-                os.chmod(folder, 0o755)
-        full.FullCleanupTests.tearDown(self)
+class FinishCleanupTests(auto.AutoFreeTests):
+    def task(self):
+        """A finished task whose work, some tracked files, is merged."""
+        s = self.ended('true'); p = Path(s['workspace'])
+        for name in FILES:
+            (p / name).parent.mkdir(parents=True, exist_ok=True); (p / name).write_text(f'{s["id"]} {name}\n')
+        self.wgit(s, 'add', '.'); self.wgit(s, 'commit', '-qm', 'files')
+        self.git('merge', '-q', '--no-edit', s['branch'])
+        return s
 
-    def tracked(self):
-        files = {name: ('content of %s\n' % name).encode() for name in DELETED + ['locked/two.txt']}
-        for name, content in files.items():
-            (self.repo/name).parent.mkdir(parents=True, exist_ok=True)
-            (self.repo/name).write_bytes(content)
-        self.git('add', '.')
-        if self.git('status', '--porcelain'):
-            self.git('commit', '-qm', 'tracked folders')
-        return files
-
-    def interrupted(self):
-        """A merged task whose cleanup stopped after its first unlinks."""
-        files = self.tracked()
-        s = self.ended(); p = Path(s['workspace'])
-        os.chmod(p/'locked', 0o500)
-        _, r = self.request_for(s)
-        answer = self.call_commit(r)
-        self.assertEqual(answer['kind'], 'needs_attention', answer)
-        for name in DELETED:
-            self.assertFalse((p/name).exists(), name)
-        self.assertFalse((p/'deep/one').exists())
-        self.assertTrue((p/'locked/two.txt').exists()); self.assertTrue((p/'.git').is_file())
-        return s, r, files
-
-    def journal(self, s):
-        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
-            row = db.execute('SELECT value FROM metadata WHERE key=?', ('workspace_cleanup:'+s['id'],)).fetchone()
-        return row[0] if row else None
-
-    def status(self, s):
-        return self.client.call('session.workspace.cleanup.status', {'id': s['id']})
-
-    def finish(self, s, error=False):
-        return self.client.call('session.workspace.cleanup.finish', {'id': s['id'], 'confirmed': True}, error=error, timeout=60)
-
-    def restart(self):
-        self.client.close(); self.client = runtime.Client(self.directory); self.client.call('hello')
-
-    def assert_whole(self, s, files):
-        p = Path(s['workspace'])
-        for name, content in files.items():
-            self.assertEqual((p/name).read_bytes(), content, name)
-        self.assertEqual((p/'README.md').read_text(), 'fixture\n')
-        self.assertEqual([x for x in p.rglob('.noon-restore-*')], [])
-        self.assertEqual(self.wgit(s, 'status', '--porcelain'), '')
-
-    def clean_normally(self, s):
-        os.chmod(Path(s['workspace'])/'locked', 0o755)
-        a, r = self.request_for(s)
-        self.assertEqual(self.call_commit(r)['kind'], 'removed')
-        self.assertFalse(Path(s['workspace']).exists())
-        self.assertNotIn(s['branch'], self.git('branch', '--list', 'atlas/*'))
-
-    def assert_erasable(self):
-        self.assertEqual(self.client.call('atlas.erase', {'check': True})['pending'], [])
-        answer = self.client.call('atlas.erase', {}); self.assertTrue(answer['erased'], answer)
-        self.assertEqual(self.bookkeeping(), []); self.assertEqual(self.git('branch', '--list', 'atlas/*'), '')
-
-    def test_interrupted_after_its_first_unlinks_is_put_back_then_cleaned_up_normally(self):
-        self.assertIn('workspace_cleanup_finish_v1', self.client.call('hello')['capabilities'])
-        s, r, files = self.interrupted()
-        status = self.status(s)
-        self.assertEqual(status['kind'], 'needs_attention'); self.assertTrue(status['finishable'], status)
-        # Today's dead end: no retry, no deletion of the task, erase blocked.
-        self.assertIn('separate recovery', self.call_commit(r, error=True))
-        self.assertIn('Clean up', self.client.call('session.delete', {'id': s['id']}, error=True))
-        self.assertFalse(self.client.call('atlas.erase', {})['erased'])
-        self.assertIn('confirm', self.client.call('session.workspace.cleanup.finish', {'id': s['id'], 'confirmed': False}, error=True).lower())
-        # Removing the task from the list first doesn't block finishing.
-        self.client.call('session.archive', {'id': s['id'], 'archived': True})
-        refs = self.git('show-ref'); entry = self.entry(s)
-        answer = self.finish(s)
-        self.assertEqual(answer['kind'], 'readmitted', answer); self.assertEqual(answer['restored_files'], len(DELETED))
-        self.assert_whole(s, files)
-        self.assertIsNone(self.journal(s)); self.assertEqual(self.status(s)['kind'], 'not_requested')
-        self.assertEqual(self.git('show-ref'), refs); self.assertEqual(self.entry(s), entry)
-        self.assertIn(s['workspace'], self.git('worktree', 'list', '--porcelain'))
-        self.assertIn('no interrupted cleanup', self.finish(s, error=True))
-        self.clean_normally(s)
-        self.assertEqual(self.finish(s)['kind'], 'completed')
-        self.client.call('session.delete', {'id': s['id']})
-        self.assert_erasable()
-
-    def test_a_task_with_a_cleanup_record_keeps_its_name(self):
-        # PL7 review: a rename would change the bytes the journal compares, so an
-        # interrupted cleanup could never be finished: the rename is refused and
-        # finishing still works; a cleaned-up task keeps its name too.
-        s, r, files = self.interrupted()
-        self.assertIn('cleanup record', self.client.call('session.rename', {'id': s['id'], 'title': 'Mine'}, error=True))
-        self.assertNotIn('user_title', self.state(s['id']))
-        self.assertEqual(self.finish(s)['kind'], 'readmitted')
-        renamed = self.client.call('session.rename', {'id': s['id'], 'title': 'Mine'})
-        self.assertEqual(renamed['user_title'], 'Mine')
-        self.client.call('session.rename', {'id': s['id'], 'title': ''})
-        self.clean_normally(s)
-        self.assertIn('cleanup record', self.client.call('session.rename', {'id': s['id'], 'title': 'Later'}, error=True))
-
-    def test_a_deletion_stopped_by_a_killed_runtime_is_finished_the_same_way(self):
-        s, r, files = self.interrupted()
+    def journal(self, tasks):
+        """Writes each task's journal, as 0.6.0 left it, and starts this version."""
         self.client.close()
-        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db, db:
-            key = 'workspace_cleanup:'+s['id']
-            journal = json.loads(db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()[0])
-            self.assertEqual(journal['phase']['phase'], 'Uncertain')
-            journal['phase'] = {'phase': 'Deleting', 'manifest_digest': '0'*64}
-            db.execute('UPDATE metadata SET value=? WHERE key=?', (json.dumps(journal), key))
-        self.client = runtime.Client(self.directory); self.client.call('hello')
-        status = self.status(s)
-        self.assertEqual(status['kind'], 'needs_attention'); self.assertTrue(status['finishable'])
-        self.assertIn('interrupted while deleting', status['message'])
-        self.assertIn('separate recovery', self.call_commit(r, error=True))
-        self.assertEqual(self.finish(s)['kind'], 'readmitted')
-        self.assert_whole(s, files); self.clean_normally(s)
-
-    def test_a_folder_already_gone_is_forgotten_like_a_completed_cleanup(self):
-        s, _, _ = self.interrupted()
-        os.chmod(Path(s['workspace'])/'locked', 0o755); shutil.rmtree(s['workspace'])
-        self.assertTrue(self.client.call('atlas.erase', {'check': True})['pending'])
-        answer = self.finish(s)
-        self.assertEqual(answer['kind'], 'removed', answer); self.assertTrue(answer['branch_deleted'], answer)
-        self.assertNotIn(s['workspace'], self.git('worktree', 'list', '--porcelain'))
-        self.assertFalse((self.repo/'.git/worktrees'/Path(s['workspace']).name).exists())
-        self.assertIsNone(self.entry(s)); self.assertNotIn(s['branch'], self.git('branch', '--list', 'atlas/*'))
-        self.assertEqual(self.status(s)['kind'], 'removed')
-        again = self.finish(s); self.assertEqual(again['kind'], 'completed'); self.assertFalse(again['mutation_performed'])
-        # A folder the deletion left empty (its Git link gone too) goes the same way.
-        t, _, _ = self.interrupted()
-        p = Path(t['workspace']); os.chmod(p/'locked', 0o755)
-        for child in p.iterdir():
-            shutil.rmtree(child) if child.is_dir() else child.unlink()
-        self.assertEqual(self.finish(t)['kind'], 'removed'); self.assertFalse(p.exists())
-        self.assertIsNone(self.entry(t))
-        for task in (s, t):
-            self.client.call('session.delete', {'id': task['id']})
-        self.assert_erasable()
-
-    def test_a_different_folder_at_the_workspace_path_is_refused_and_nothing_changes(self):
-        s, _, files = self.interrupted()
-        p = Path(s['workspace']); moved = self.root/'moved'
-        os.rename(p, moved); p.mkdir(); (p/'mine.txt').write_text('not the workspace')
-        def evidence():
-            with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
-                rows = db.execute('SELECT * FROM metadata ORDER BY 1').fetchall()
-            return (rows, self.git('show-ref'), self.git('worktree', 'list', '--porcelain'),
-                    (self.iso/'state.json').read_bytes(), sorted(str(x) for x in p.rglob('*')),
-                    sorted(str(x) for x in moved.rglob('*')))
-        before = evidence()
-        self.assertIn("isn't the one Noon was cleaning up", self.finish(s, error=True))
-        self.assertEqual(evidence(), before); self.assertEqual((p/'mine.txt').read_text(), 'not the workspace')
-        # Files in the original folder without its Git link can't be put back:
-        # the refusal names what it found.
-        shutil.rmtree(p); os.rename(moved, p); (p/'.git').rename(self.root/'link')
-        before = evidence()
-        message = self.finish(s, error=True)
-        self.assertIn('holds 4 items', message)
-        for name in ('README.md', 'a', 'deep', 'locked'):
-            self.assertIn(name, message)
-        self.assertNotIn('were added', message)
-        self.assertEqual(evidence(), before); self.assertEqual(self.status(s)['kind'], 'needs_attention')
-        # The original folder back where it was: finished as usual.
-        (self.root/'link').rename(p/'.git')
-        self.assertEqual(self.finish(s)['kind'], 'readmitted'); self.assert_whole(s, files)
-
-    def test_a_folder_left_with_only_finders_file_is_forgotten(self):
-        # Finder writes .DS_Store while a window shows the folder; the deletion
-        # then removes every manifest entry and stops at the leftover.
-        for keep_link in (False, True):
-            with self.subTest(keep_link=keep_link):
-                s, _, _ = self.interrupted()
-                p = Path(s['workspace']); os.chmod(p/'locked', 0o755)
-                for child in p.iterdir():
-                    if keep_link and child.name == '.git': continue
-                    shutil.rmtree(child) if child.is_dir() else child.unlink()
-                (p/'.DS_Store').write_bytes(b'Finder settings')
-                answer = self.finish(s)
-                self.assertEqual(answer['kind'], 'removed', answer); self.assertTrue(answer['branch_deleted'])
-                self.assertFalse(p.exists()); self.assertIsNone(self.entry(s))
-                self.assertNotIn(s['workspace'], self.git('worktree', 'list', '--porcelain'))
-                self.assertEqual(self.status(s)['kind'], 'removed')
-                self.client.call('session.delete', {'id': s['id']})
-        # A .DS_Store that isn't a plain file is named, and nothing changes.
-        s, _, _ = self.interrupted()
-        p = Path(s['workspace']); os.chmod(p/'locked', 0o755)
-        for child in p.iterdir():
-            shutil.rmtree(child) if child.is_dir() else child.unlink()
-        (p/'.DS_Store').mkdir(); (p/'.DS_Store/inside').write_text('kept')
-        journal = self.journal(s)
-        message = self.finish(s, error=True)
-        self.assertIn('.DS_Store', message); self.assertIn('holds 1 item', message)
-        self.assertEqual((p/'.DS_Store/inside').read_text(), 'kept'); self.assertEqual(self.journal(s), journal)
-        shutil.rmtree(p/'.DS_Store')
-        self.assertEqual(self.finish(s)['kind'], 'removed')
-        self.client.call('session.delete', {'id': s['id']})
-        self.assert_erasable()
-
-    def test_an_interrupted_finish_is_finished_again(self):
-        s, _, files = self.interrupted()
-        p = Path(s['workspace'])
-        os.chmod(p/'deep', 0o500)
-        self.assertTrue(self.finish(s, error=True))
-        self.assertEqual((p/'a/deep/x.txt').read_bytes(), files['a/deep/x.txt'])
-        self.assertFalse((p/'deep/one').exists())
-        self.assertEqual(json.loads(self.journal(s))['phase']['phase'], 'Readmitting')
-        status = self.status(s)
-        self.assertEqual(status['kind'], 'needs_attention'); self.assertTrue(status['finishable'])
-        self.assertIn("didn't complete", status['message'])
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db, db:
+            for s, phase in tasks:
+                head = self.git('rev-parse', s['branch'])
+                record = {'version': 1, 'phase': phase, 'request': {
+                    'version': 2, 'request_id': str(uuid.uuid4()), 'confirmed': True, 'session_id': s['id'],
+                    'workspace': s['workspace'], 'branch': s['branch'], 'base_commit': s['base_commit'],
+                    'expected_head': head, 'target_ref': 'refs/heads/main', 'expected_target': head}}
+                db.execute('INSERT INTO metadata(key,value) VALUES(?,?)', ('workspace_cleanup:' + s['id'], json.dumps(record)))
         self.restart()
-        os.chmod(p/'deep', 0o755)
-        answer = self.finish(s)
-        self.assertEqual(answer['kind'], 'readmitted'); self.assertEqual(answer['restored_files'], 2)
-        self.assert_whole(s, files); self.clean_normally(s)
+
+    def half(self, s):
+        for name in FILES[:3]: (Path(s['workspace']) / name).unlink()
+        shutil.rmtree(Path(s['workspace']) / 'deep/one')
+
+    def records(self):
+        with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db:
+            return [k for (k,) in db.execute("SELECT key FROM metadata WHERE key LIKE 'workspace_cleanup:%' OR key LIKE 'workspace_interrupted:%'")]
+
+    def kept_because(self, s, seconds=20):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            for kept in self.status()['kept']:
+                if kept['session_id'] == s['id']: return kept['reason']
+            time.sleep(.05)
+        self.fail(f'never looked at: {self.status()}')
+
+    def test_a_half_deleted_workspace_goes_whatever_the_setting(self):
+        self.client.call('workspace.auto_free.set', {'days': 0})
+        tasks = [(self.task(), phase) for phase in STOPPED]
+        for s, _ in tasks: self.half(s)
+        self.journal(tasks)
+        for s, _ in tasks: self.assert_freed(s)
+        self.assertEqual(self.records(), [])
+        self.assertEqual({f['session_id'] for f in self.status()['freed']}, {s['id'] for s, _ in tasks})
+
+    def test_one_that_holds_work_is_kept_and_noons_deletions_are_not_counted(self):
+        edited, committed = self.task(), self.task()
+        self.half(edited); (Path(edited['workspace']) / FILES[3]).write_text('mine\n'); (Path(edited['workspace']) / 'new.txt').write_text('mine\n')
+        (Path(committed['workspace']) / 'late.txt').write_text('mine\n')
+        self.wgit(committed, 'add', 'late.txt'); self.wgit(committed, 'commit', '-qm', 'late'); self.half(committed)
+        self.journal([(edited, STOPPED[1]), (committed, STOPPED[0])])
+        self.assertEqual(self.kept_because(edited), 'it has 2 uncommitted files')
+        self.assertIn('not merged into main', self.kept_because(committed))
+        self.assertEqual((Path(edited['workspace']) / FILES[3]).read_text(), 'mine\n')
+        self.assertTrue((Path(committed['workspace']) / 'late.txt').exists())
+        status = self.client.call('session.workspace.cleanup.status', {'id': edited['id']})
+        self.assertEqual(status['kind'], 'needs_attention'); self.assertIn('remove the task', status['message'])
+        # Remove says what it holds, without the files Noon deleted, and takes it whole.
+        asked = self.client.call('session.discard.preview', {'id': edited['id']})['workspaces'][0]
+        self.assertEqual((asked['changed_files'], asked['untracked_files'], asked['commits']), (1, 1, 0))
+        self.client.call('session.discard', {'id': edited['id'], 'confirmed': True, 'states': {edited['id']: asked['state']}}, timeout=60)
+        self.assertFalse(Path(edited['workspace']).exists()); self.assertNotIn(edited['id'], self.git('for-each-ref'))
+        # Its work merged since, the other one goes by itself.
+        self.git('merge', '-q', '--no-edit', committed['branch']); self.restart(); self.assert_freed(committed)
+
+    def test_deleted_files_of_a_whole_workspace_are_still_changes(self):
+        s = self.task(); self.half(s); self.restart()
+        self.assertEqual(self.kept_because(s), 'it has 3 uncommitted files'); self.assertTrue((Path(s['workspace']) / FILES[3]).exists())
+
+    def test_a_folder_already_gone_or_emptied_leaves_nothing(self):
+        gone, emptied, finder, forgetting, files_only = (self.task() for _ in range(5))
+        for s in (gone, forgetting, files_only): shutil.rmtree(s['workspace'])
+        for s in (emptied, finder):  # the deletion took everything, its Git link last
+            for child in Path(s['workspace']).iterdir(): shutil.rmtree(child) if child.is_dir() else child.unlink()
+        (Path(finder['workspace']) / '.DS_Store').write_bytes(b'Finder settings')
+        self.journal([(gone, STOPPED[0]), (emptied, STOPPED[1]), (finder, STOPPED[1]),
+                      (forgetting, {'phase': 'Forgetting', 'removed_file_bytes': 9}),
+                      (files_only, {'phase': 'Completed', 'outcome': {'kind': 'Removed'}})])
+        for s in (gone, emptied, finder, forgetting, files_only): self.assert_freed(s)
+        self.assertEqual(self.records(), [])
+
+    def test_files_in_a_folder_without_its_git_link_are_kept(self):
+        s = self.task(); (Path(s['workspace']) / '.git').unlink(); self.journal([(s, STOPPED[1])])
+        self.assertIn("couldn't read", self.kept_because(s)); self.assertTrue((Path(s['workspace']) / FILES[0]).exists())
+
+    def test_finished_and_not_begun_records_are_what_they_say(self):
+        self.client.call('workspace.auto_free.set', {'days': 0})
+        noted, asked, kept = (self.task() for _ in range(3))
+        self.git('worktree', 'remove', '--force', '--force', noted['workspace'])
+        self.journal([
+            (noted, {'phase': 'Completed', 'outcome': {'kind': 'RemovedAll', 'removed_file_bytes': 9, 'branch_retained': 'it is checked out'}}),
+            (asked, {'phase': 'Requested'}), (kept, {'phase': 'Completed', 'outcome': {'kind': 'Retained', 'reason': 'x'}})])
+        said = self.client.call('session.workspace.cleanup.status', {'id': noted['id']})
+        self.assertEqual(said['kind'], 'removed'); self.assertIn('it is checked out', said['message'])
+        for s in (asked, kept):
+            self.assertEqual(self.kind(s), 'not_requested'); self.assertTrue((Path(s['workspace']) / FILES[0]).exists())
+        self.assertEqual(self.records(), [])
+
+    def test_a_half_deleted_workspace_isnt_resumed(self):
+        s = self.task(); self.half(s); (Path(s['workspace']) / 'new.txt').write_text('mine\n'); self.journal([(s, STOPPED[1])])
+        self.assertTrue(self.client.call('session.resume', {'id': s['id']}, error=True)); self.assertEqual(self.kind(s), 'needs_attention')
+
 
 if __name__ == '__main__':
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(FinishCleanupTests)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    # Its own tests only, not the ones it inherits.
+    names = [n for n in vars(FinishCleanupTests) if n.startswith('test_')]
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FinishCleanupTests(n) for n in names))
     raise SystemExit(not result.wasSuccessful())

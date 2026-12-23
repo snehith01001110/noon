@@ -22,11 +22,8 @@ public struct WorkspaceCleanupItem: Sendable, Equatable, Identifiable {
         case requested(request: JSONValue, message: String)
         case cleaning
         case removed(String)
-        /// An earlier cleanup was interrupted while deleting; files are kept.
-        /// Finish Interrupted Cleanup (CL8) puts the workspace back, or
-        /// forgets it if its folder is gone; confirmed on its own.
-        case interrupted(String)
-        /// Kept for another recorded reason (an older version's cleanup).
+        /// Kept, being deleted, or half deleted by an older version (Noon finishes
+        /// those by itself, NL2): the sentence says which.
         case attention(String)
         case failed(String)
     }
@@ -49,7 +46,7 @@ public struct WorkspaceCleanupItem: Sendable, Equatable, Identifiable {
         case .checking: .checking
         case .running: .running
         case .removed: .removed
-        case .kept, .needsSetup, .requested, .interrupted, .attention, .failed: .kept
+        case .kept, .needsSetup, .requested, .attention, .failed: .kept
         }
     }
 
@@ -68,7 +65,6 @@ public struct WorkspaceCleanupItem: Sendable, Equatable, Identifiable {
         case "requested":
             guard case .object = status["request"] else { return .attention(message) }
             return .requested(request: status["request"], message: message)
-        case "needs_attention" where status["finishable"] == .bool(true): return .interrupted(message)
         case "needs_attention", "retained", "files_removed": return .attention(message)
         default: return nil
         }

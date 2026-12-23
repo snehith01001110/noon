@@ -206,7 +206,7 @@ public enum WorkspaceCleanupText {
         case .removed: return "Removed"
         case .resumable: return "Finishes an earlier cleanup"
         case .needsSetup: return "Needs a check"
-        case .requested, .interrupted: return "An earlier cleanup was interrupted"
+        case .requested: return "An earlier cleanup was interrupted"
         // Unsaved text in Noon, or an older version's cleanup: its sentence says which.
         case .attention: return "Needs attention"
         case .failed: return "Needs another check"

@@ -71,27 +71,17 @@ about copies.
 
 ## Cleanup
 
-Cleanup removes only an eligible workspace: one whose task is stopped,
-exited, failed or interrupted, with no runner, preparation or merge. The
-workspace must also be clean, with its HEAD merged into the named target
-commit, and its Git registration, owner metadata, branch and path must match
-exactly. The confirmation binds the exact snapshot it showed. The commit step
-rechecks every guard under the operation lock and records Deleting before any
-effect. An interrupted cleanup is retried only for that workspace and never
-deletes unknown replacement files.
-
-Full-trace cleanup (request version 2) removes the workspace's files,
-including ignored ones, then its worktree registration, its exact ISO entry
-(`forget_cleaned`) and its merged branch. When no workspace or unfinished
-cleanup is left, `remove_empty_home` and the runtime remove `atlas-iso` and
-`atlas-operation.lock` from `.git`. Version 1 requests keep the older
-files-only behavior. External editors and terminals must stay closed until
-cleanup finishes. There is no recovery copy. The runtime frees a merged
-workspace by itself once its agent has ended (Settings → Workspaces), through
-this same version 2 commit and proof (`auto_free.rs`); see PROTOCOL's "Freeing
-merged workspaces automatically". Removing a task needs no such proof, because
-the user confirmed what is lost: `workspace_discard.rs` deletes the folder, the
-registration, the entry (`forget_owned`) and the branch; see "Removing a task".
+Cleanup removes only a workspace whose task is stopped, exited, failed or interrupted,
+with no runner, preparation or merge, that holds no uncommitted work and whose commits
+are in the target branch. That is judged once, under the operation lock; the folder is
+then renamed into Noon's `removing` folder, and its worktree registration, its exact ISO
+entry (`forget_owned`) and its branch go (`workspace_discard.rs`). Nothing else that
+happens in the repository can stop it partway, and an interrupted one is finished by
+itself. When no workspace is left, `remove_empty_home` and the runtime remove `atlas-iso`
+and `atlas-operation.lock` from `.git`. There is no recovery copy. The runtime frees a
+merged workspace by itself once its agent has ended (Settings → Workspaces), with the
+same test; see PROTOCOL's "Freeing merged workspaces automatically". Removing a
+task needs no such test, because the user confirmed what is lost; see "Removing a task".
 
 ## Hardening in iso-code 0.2.0
 

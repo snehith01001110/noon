@@ -324,7 +324,7 @@ struct WorkspaceCleanupView: View {
         case .running: ("Running", AtlasTheme.muted)
         case .resumable: ("Cleanup not finished", AtlasTheme.amber)
         case .needsSetup: ("Needs a check", AtlasTheme.amber)
-        case .requested, .interrupted: ("Cleanup interrupted", AtlasTheme.amber)
+        case .requested: ("Cleanup interrupted", AtlasTheme.amber)
         case .attention: ("Kept", AtlasTheme.amber)
         case .failed: ("Needs another check", AtlasTheme.failure)
         case .kept: ("Kept", AtlasTheme.amber)
@@ -339,7 +339,6 @@ struct WorkspaceCleanupView: View {
         case .ready: Button("Free This Workspace…") { confirmCleanup([item]) }.disabled(idle)
         case .resumable: Button("Finish Cleanup…") { confirmCleanup([item]) }.disabled(idle)
         case .requested: Button("Retry This Cleanup…") { confirmRetry(item) }.disabled(idle)
-        case .interrupted: Button("Finish Interrupted Cleanup…") { confirmFinish(item) }.disabled(idle || !model.canFinish)
         case .needsSetup: Button("Check Older Tasks…") { pendingSetup = olderTasks }.disabled(idle)
         case .kept, .attention, .failed:
             Button("Check Again") { if let client { Task { await model.check(item.id, target: nil, client: client) } } }
@@ -373,7 +372,7 @@ struct WorkspaceCleanupView: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .cleaning: ProgressView("Cleaning up…").controlSize(.small)
         case .removed(let message): Text(message).fixedSize(horizontal: false, vertical: true)
-        case .interrupted(let message), .attention(let message):
+        case .attention(let message):
             Text(message.isEmpty ? "An earlier cleanup stopped partway. The remaining files are kept." : message)
                 .fixedSize(horizontal: false, vertical: true)
         case .failed(let message):
@@ -475,19 +474,6 @@ struct WorkspaceCleanupView: View {
     }
 
     /// CL8: finishing an interrupted cleanup is confirmed on its own.
-    private func confirmFinish(_ item: WorkspaceCleanupItem) {
-        guard let client else { return }
-        let alert = NSAlert()
-        alert.messageText = "Finish the interrupted cleanup?"
-        alert.informativeText = "An earlier cleanup stopped partway:\n\(store.record(item.id)?.workspace ?? "")\n\n"
-            + "If the folder is still there, Noon restores its committed files and keeps the workspace. Deleted ignored files don’t come back. "
-            + "If the folder is gone, Noon forgets the workspace and deletes its branch if merged."
-        alert.addButton(withTitle: "Finish Cleanup")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return } // modal: from the Finish Interrupted Cleanup button
-        Task { await model.finishInterrupted(item.id, client: client) }
-    }
-
     /// An interrupted cleanup deleted nothing yet; retrying is confirmed on its own.
     private func confirmRetry(_ item: WorkspaceCleanupItem) {
         guard let client else { return }

@@ -1234,33 +1234,41 @@ repository (outside `.build`, `SourcePackages` and `node_modules` caches), a mou
 than 2,000,000 entries or more than 120 levels refuses with
 `disposable_uncertain`. Disposable folders are measured without following links.
 
-## Explicit workspace file cleanup
+## Freeing a workspace (`workspace_cleanup_v2`)
 
-Negotiate `workspace_cleanup_v1`. The separate
-`session.workspace.cleanup.commit` parameters are
-`{request:{version:1,request_id,confirmed:true,session_id,workspace,branch,base_commit,expected_head,target_ref,expected_target},external_writers_closed:true}`.
-Only exact original stopped sessions and local direct integrated branch refs are
-eligible. The user must keep external editors/terminals/processes closed until
-deleting finishes. Runtime repeats current no-filter content/ownership proof;
-preview JSON or a UUID alone grants no removal authority. Unknown fields refuse.
+`session.workspace.cleanup.commit
+{request:{version:2,request_id,confirmed:true,session_id,workspace,branch,base_commit,expected_head,target_ref,expected_target},external_writers_closed:true}`
+frees one stopped task's workspace and keeps its record. Unknown fields, a version 1
+request and a `target_ref` that is the task's own branch are refused; `expected_target`
+is only checked for its form, because the target may move on.
 
-Results bind version/session ID and report `removed`, `completed` (historical
-identical result, mutation false), or `needs_attention`. Errors never authorize
-retry. `session.workspace.cleanup.status {id}` returns historical
-`not_requested|requested|removed|retained|needs_attention`, request and diagnostic
-where recorded; it performs no deletion. Requested can be explicitly retried
-with the original confirmation and current proof. Deleting/uncertain records
-refuse retry; startup never resumes them. Partial files remain discoverable;
-their status adds `finishable: true` (see Finishing an interrupted cleanup).
+NL1: it is deleted as a removed task's workspace is ("Removing a task"), judged once,
+under the project's operation lock: its HEAD is still `expected_head`; it holds no
+uncommitted, untracked or hidden file (Finder's `.DS_Store` and
+`.claude/settings.local.json` aside; Git LFS content also in the repository's Git LFS
+storage isn't a change); and the task's branch and HEAD are ancestors of the target. Its
+folder is then renamed into `<data>/removing`, which is what decides, and its
+registration, ISO entry and branch go. What the repository does meanwhile (a commit, a
+fetch, `git status`) stops nothing. A refusal ("Kept: …") changes nothing.
 
-Only original manifest file entries/root are unlinked, with pinned descriptor
-identity and per-entry validation. Git/ISO locked bookkeeping, branch, raw
-history/output and baseline remain; no prune/unlock/GC or configured programs.
-The immutable request precedes a durable Deleting marker; successful completion
-is recorded separately. A missing path alone is not success. Core holds the
-session/wire reservation on a soft timeout and leaves terminal controls alive.
+The reply is `{version:1, session_id, kind:"removed", removed_file_bytes, message,
+mutation_performed:true}`, or `kind:"completed"` with `mutation_performed:false` when it
+was freed before. The intent (`workspace_discard:<id>` with `free`) is recorded first: a
+freeing interrupted after the rename is finished by itself, now or after a restart; one
+interrupted before it is forgotten. `workspace_freed:<id>` records a freed workspace, and
+what was kept (a branch checked out elsewhere).
 
-### Full-trace cleanup (CL1, request `version:2`)
+`session.workspace.cleanup.status {id}` returns `kind`: `not_requested`, `removed`,
+`finishing` (being deleted) or `needs_attention`, with a `message`. A runtime up to
+0.6.0 also returns `requested`, `retained` and `files_removed`.
+
+**Half-deleted workspaces (NL2).** Up to 0.6.0 a cleanup deleted files in place, and one
+that stopped partway stayed so. At its start the runtime converts such a journal
+(`workspace_cleanup:<id>`): a finished one becomes `workspace_freed`, one that had
+deleted nothing is forgotten, any other becomes `workspace_interrupted:<id>
+{version,target}` (`needs_attention`). The scheduler below frees those whatever the
+setting, without counting the files that are missing as changes. One that holds work is
+kept with its reason, can't be resumed, and goes with Remove.
 
 PL25: the proof pins the configuration and attribute files Git reads by default,
 existing or not, from `git var GIT_CONFIG_SYSTEM`, `GIT_CONFIG_GLOBAL`,
@@ -1272,46 +1280,11 @@ holding a line break is refused, as before). `tools.check`'s `git` reports
 `{"available": false, "reason": "git_too_old", "version", "minimum": "2.39"}` for an
 older Git (merges need `merge-tree --write-tree`, 2.38).
 
-Negotiate `workspace_cleanup_v2`; the request fields are unchanged except
-`version:2`. Admission is the full-trace preview above. Disposable entries are
-pinned by identity (device, inode, type, owner) and removed with the workspace:
-a disposable folder is emptied descriptor-relative, never following links or
-crossing a mount, revalidating the journal and locks every 1,000 entries;
-read-only folders this user owns are made writable first. Tracked files keep
-the per-entry content proof. The effect deadline is 30 s plus 5 ms per manifest
-entry and 0.5 ms per disposable entry, at most 15 minutes.
-
-After the files, a durable `Forgetting {removed_file_bytes}` phase removes, in
-order and each only if still present: the task's worktree registration
-(`<common>/worktrees/<name>`, the recorded folder identity, with any recorded
-pointer files still present unchanged; an empty `worktrees` folder goes too),
-its exact Locked ISO entry, and `refs/heads/atlas/<id>` with `update-ref -d`
-against the cleaned HEAD (hooks disabled) when that ref still names it, it is
-a direct ref, the HEAD is an ancestor of the target today and no worktree has
-it checked out. Otherwise the branch is kept and the reason recorded. The
-outcome is `Completed {RemovedAll {removed_file_bytes,branch_retained}}`; the
-result adds `branch_deleted`. A completed version 1 cleanup has status
-`files_removed` (its registration and branch remain). An interrupted
-Forgetting has status `finishing`
-and finishes on an explicit commit with the original request; it never deletes
-files. Version 1 requests keep the R1 behavior exactly.
-
-A version 2 request whose `target_ref` is the task's own branch is invalid, and
-the preview refuses it (`target_invalid`): a branch is never merged into
-itself. The branch is deleted only if another ref still contains its HEAD.
-Full proof (journal, locks, administration) runs before the first and last
-removal and every 32 entries or 100 ms; each entry's identity, content and
-parent checks still run immediately before its unlink. The outcome transition
-has its own 20 s after the effect deadline, and Forgetting a fresh 60 s.
-
-When the cleaned task's project was removed and no Atlas workspace remains
-registered (`atlas-iso` state lists no worktree or lease and holds only
-`state.json`/`state.lock`), the runtime removes `<common>/atlas-iso` and
-`<common>/atlas-operation.lock` under the lock (CL3). `project.remove` does the
-same when nothing is registered. Neither runs while any task of the project has
-a cleanup journal that hasn't completed; retrying an interrupted Forgetting
-recreates the lock if it is gone. Waiters on the removed lock fail its identity
-check; a later Atlas recreates both.
+When the task's project was removed and no Atlas workspace remains registered
+(`atlas-iso` state lists no worktree or lease and holds only `state.json`/`state.lock`),
+the runtime removes `<common>/atlas-iso` and `<common>/atlas-operation.lock` under the
+lock (CL3). `project.remove` does the same when nothing is registered. Waiters on the
+removed lock fail its identity check; a later Atlas recreates both.
 
 ### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
 
@@ -1330,19 +1303,16 @@ The runtime looks at one finished workspace a minute, or every 3 s while there i
 something to free (never in its first minute, nor while a task prepares or stops, a
 merge, cleanup, Git write, save or repository operation runs). A workspace looked at in
 the last 30 minutes waits, unless it ended or merged since or its freeing is due. A look
-is this section's version 2 preview and holds no reconciliation key; only a freeing holds
-one, as the user's own cleanup does. The looks give the standing total. Days count from
+only reads, holds nothing, and has no limit on files or bytes; a freeing holds the
+workspace as a removal does. The looks give the standing total. Days count from
 the latest of the task's last completed Noon merge, the look that first found it merged
 at its current commit (`auto_free_merged:<id>` holds "<ms> <commit>") and its agent's
 end. A copy is judged by its task. A task whose agent ended because Noon quit (`quit_ended`, written at shutdown) or
 was `interrupted` waits a day whatever the setting. A task that made no commits and that
-Noon didn't merge is kept. A freeing commits a version 2 request (external writers taken
-as closed) with one rule on the commit's own admission: no process has its working folder
+Noon didn't merge is kept. A freeing also needs that no process has its working folder
 or an open file in the workspace (`workspace_holders`; the system's indexers and scanners
-aside). Otherwise nothing is removed and the reason is kept. Right before the first
-removal it asks once more: a changed setting, or a file of it now unsaved in the app,
-calls it off, and the request it had recorded is taken back. A journal left by an
-interrupted freeing excludes the workspace from later looks (CL8). Freed workspaces are
+aside); otherwise the reason is kept. Right before the rename it asks once more: a
+changed setting, or a file of it now unsaved in the app, calls it off. Freed workspaces are
 listed for 30 days (`auto_freed`).
 
 **Removed tasks (WL5).** An archived task (a removed project's, or one an older app
@@ -1353,49 +1323,11 @@ work stays, for Workspace Cleanup. Debug builds shorten the pace
 (`ATLAS_TEST_AUTO_FREE_START_MS`, `ATLAS_TEST_AUTO_FREE_EVERY_MS`,
 `ATLAS_TEST_AUTO_FREE_RELOOK_MS`) and move the clock (`ATLAS_TEST_NOW_OFFSET_MS`).
 
-### Finishing an interrupted cleanup (CL8)
-
-Negotiate `workspace_cleanup_finish_v1`. `session.workspace.cleanup.finish
-{id, confirmed:true}` acts only on a stopped task whose cleanup journal is
-`Deleting`, `Uncertain`, `Readmitting` or `Forgetting` (status
-`finishable: true`, or `finishing`), with the journal's original session,
-repository, owner and ISO entry; a session changed since only by its
-`archived`/`attention` flags is accepted and recorded. It deletes no file:
-
-- The workspace folder is absent, or is the original folder (same device and
-  inode) holding nothing but Finder's `.DS_Store` (a regular file with one
-  link) and the original `.git` link (its recorded identity and bytes): each
-  is unlinked descriptor-relative after an identity check, the folder is
-  removed, the phase becomes
-  `Forgetting {removed_file_bytes:0}` (a version 1 request: `Completed
-  {Removed}`) and the Forgetting steps above run. Result `removed`.
-- The original folder holds files and its original `.git` link (same inode
-  and bytes): Git's registration must still be locked to the task's branch,
-  and the branch must still name the journaled `expected_head` (else refused).
-  A durable `Readmitting {reason}` phase is recorded first; then each file of
-  that commit's tree (regular blobs only) whose path is absent is written from
-  Git's object (no filters), through a temporary name fixed by the request ID
-  and an exclusive rename, creating missing folders; nothing present is
-  replaced, and no link or file standing for a folder is followed. When every
-  tracked path is present the journal row is deleted, so the workspace is an
-  ordinary retained one: preview and cleanup recheck everything. Result
-  `readmitted` with `restored_files`. Ignored files that were deleted don't
-  come back.
-- Another folder at the path, files beside a missing `.git` link (the
-  refusal names up to five and the count), a moved branch or a
-  link/submodule in the commit refuse with a plain sentence and change
-  nothing.
-
-Each step skips work already done, so an interrupted finish (status
-`needs_attention`, `finishable`) is completed by finishing again. A completed
-journal returns `completed` (mutation false); a `Requested` one refuses (retry
-it instead).
-
 ## Task deletion and erasing Atlas's data (CL5, CL6)
 
 `session.delete {id}` (capability `session_delete_v1`) deletes a stopped task's
 record, events, output, activity, merge history, per-task metadata and the
-draft it was started from (unless another task uses it) for good, only after a full-trace cleanup completed (`RemovedAll`) and with no
+draft it was started from (unless another task uses it) for good, only after its workspace was freed and with no
 runner, merge or workspace operation in progress. A removed project whose last
 task it was leaves the database too.
 

@@ -422,10 +422,10 @@ class CleanupPreviewTests(unittest.TestCase):
     def test_prior_cleanup_intent_future_binding_and_corrupt_iso_never_grant_authority(self):
         s=self.ended()
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:
-            db.execute('INSERT INTO metadata(key,value) VALUES(?,?)',('workspace_cleanup:'+s['id'],'unknown prior intent'))
+            db.execute('INSERT INTO metadata(key,value) VALUES(?,?)',('workspace_interrupted:'+s['id'],'{"version":1,"target":null}'))
         self.assertEqual(self.preview(s)['reason'],'cleanup_intent_present')
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:
-            db.execute('DELETE FROM metadata WHERE key=?',('workspace_cleanup:'+s['id'],))
+            db.execute('DELETE FROM metadata WHERE key=?',('workspace_interrupted:'+s['id'],))
             key='worktree_identity:'+s['id'];raw=db.execute('SELECT value FROM metadata WHERE key=?',(key,)).fetchone()[0];value=json.loads(raw);value['version']=999
             db.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(value),key))
         self.assertNotEqual(self.preview(s)['kind'],'ready')

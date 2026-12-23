@@ -12,7 +12,7 @@ use crate::{
     repository_identity::{self, Repository},
     review::GitReader,
     workspace_lifecycle,
-    workspace_reconciliation::{equal, session, text, DatabaseFiles},
+    workspace_reconciliation::{equal, session, DatabaseFiles},
 };
 use anyhow::{bail, Context, Result};
 use iso_code::restricted::{OwnerIntent, OwnerRecord, OWNER_KEY};
@@ -46,12 +46,6 @@ fn refuse(reason: &'static str, message: &'static str) -> anyhow::Error {
 // Raw no-filter blob hashes below independently check index-cached contents.
 type Stat = (u64, u64, u64, u32, i64, i64, i64, i64);
 type Inventory = BTreeMap<PathBuf, Stat>;
-pub(crate) struct CleanupAdmission {
-    pub(crate) tree: crate::workspace_cleanup_files::Tree,
-    pub(crate) administration: AdministrativeProof,
-    /// Entries inside disposable folders, removed without their own manifest.
-    pub(crate) disposable_entries: u64,
-}
 /// Listed disposable entries, at most; the rest are counted.
 const DISPOSABLE_LISTED: usize = 64;
 /// Files that tools write into every checkout, never work: Finder's folder
@@ -61,45 +55,6 @@ pub(crate) fn litter(path: &Path) -> bool {
         || path == Path::new(".claude/settings.local.json")
 }
 
-// Carry the evidence that admitted raw files/index/HEAD through every effect.
-// The workspace manifest alone cannot detect a new Git operation or index edit.
-pub(crate) struct AdministrativeProof {
-    evidence: BTreeMap<PathBuf, Option<Stat>>,
-    operation_directories: Vec<PathBuf>,
-    deadline: Instant,
-}
-impl AdministrativeProof {
-    pub(crate) fn extend_deadline(&mut self, deadline: Instant) {
-        self.deadline = self.deadline.max(deadline);
-    }
-    pub(crate) fn validate(&self) -> Result<()> {
-        for (path, expected) in &self.evidence {
-            check_cancelled()?;
-            if Instant::now() >= self.deadline {
-                bail!("Cleanup administration check exceeded its deadline; retained");
-            }
-            let current = match fs::symlink_metadata(path) {
-                Ok(m) if m.is_dir() || m.is_file() && m.nlink() == 1 => Some(stat(&m)),
-                Ok(_) => bail!("Original Git administrative evidence changed; retained"),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e.into()),
-            };
-            if &current != expected {
-                bail!("Original Git reference/index/configuration evidence changed; retained");
-            }
-        }
-        for (n, directory) in self.operation_directories.iter().enumerate() {
-            check_cancelled()?;
-            // The first is the task's own registration.
-            if n == 0 {
-                own_operations(directory)?;
-            } else {
-                operations(directory)?;
-            }
-        }
-        Ok(())
-    }
-}
 fn stat(m: &fs::Metadata) -> Stat {
     (
         m.dev(),
@@ -488,44 +443,8 @@ pub fn preview(
     files: DatabaseFiles,
     target: Option<String>,
 ) -> Result<Value> {
-    Ok(preview_inner(
-        expected,
-        repository,
-        data,
-        files,
-        target,
-        None,
-        false,
-        true,
-        Instant::now() + Duration::from_secs(30),
-    )?
-    .0)
-}
-
-/// `full_trace` (request version 2) lists ignored and litter entries for
-/// removal; otherwise any entry outside the tracked tree refuses, as in R1.
-#[allow(clippy::too_many_arguments)] // Original inputs plus internal manifest/journal proof.
-pub(crate) fn for_cleanup(
-    expected: Session,
-    repository: Repository,
-    data: &Path,
-    files: DatabaseFiles,
-    target: String,
-    journal: Option<String>,
-    full_trace: bool,
-    deadline: Instant,
-) -> Result<(Value, Option<CleanupAdmission>)> {
-    preview_inner(
-        expected,
-        repository,
-        data,
-        files,
-        Some(target),
-        journal,
-        true,
-        full_trace,
-        deadline,
-    )
+    let deadline = Instant::now() + Duration::from_secs(30);
+    preview_inner(expected, repository, data, files, target, deadline)
 }
 
 /// The branch a cleanup checks against when none was named: where Noon merged
@@ -575,21 +494,14 @@ pub(crate) fn merged_into(conn: &Connection, session_id: &str) -> Result<Option<
         .optional()?)
 }
 
-#[allow(clippy::too_many_arguments)] // Original inputs plus internal manifest/journal proof.
 fn preview_inner(
     expected: Session,
     repository: Repository,
     data: &Path,
     files: DatabaseFiles,
     requested_target: Option<String>,
-    allowed_journal: Option<String>,
-    capture_manifest: bool,
-    full_trace: bool,
     deadline: Instant,
-) -> Result<(Value, Option<CleanupAdmission>)> {
-    let mut manifest = None;
-    let mut admission = None;
-    let mut disposable_entries = 0;
+) -> Result<Value> {
     let mut report = json!({"version":1,"session_id":expected.id,"workspace":expected.workspace,
         "branch":expected.branch,"base_commit":expected.base_commit,"target_ref":requested_target,
         "target_source":if requested_target.is_some() {"requested"} else {"unresolved"},
@@ -610,15 +522,13 @@ fn preview_inner(
         conn.busy_timeout(Duration::from_secs(2))?;
         let (current, original_session) = session(&conn, &expected)?;
         // Size for display only, whatever the outcome; never authority.
-        if !capture_manifest {
-            if let Ok(usage) = crate::workspace_cleanup_files::measure(
-                Path::new(&current.workspace),
-                Path::new(""),
-                deadline,
-                false,
-            ) {
-                report["workspace_bytes"] = json!(usage.bytes);
-            }
+        if let Ok(usage) = crate::workspace_cleanup_files::measure(
+            Path::new(&current.workspace),
+            Path::new(""),
+            deadline,
+            false,
+        ) {
+            report["workspace_bytes"] = json!(usage.bytes);
         }
         if current.base_commit != expected.base_commit
             || current.state != expected.state
@@ -643,10 +553,11 @@ fn preview_inner(
                 "An integration operation is unfinished; retained",
             ));
         }
-        if text(&conn, &format!("workspace_cleanup:{}", current.id))? != allowed_journal {
+        if crate::workspace_cleanup_journal::status(&conn, &current.id)?["kind"] != "not_requested"
+        {
             return Err(refuse(
                 "cleanup_intent_present",
-                "An earlier cleanup intent needs its separate recovery flow; retained",
+                "This workspace is being deleted, or an earlier cleanup of it stopped partway; retained",
             ));
         }
         repository.validate_until(deadline)?;
@@ -764,51 +675,42 @@ fn preview_inner(
         }
         // Ignored entries (a whole ignored folder is one entry) and litter.
         let mut disposable = BTreeSet::new();
-        if full_trace {
-            let parse = |raw: Vec<u8>| -> Result<Vec<PathBuf>> {
-                raw.split(|b| *b == 0)
-                    .filter(|x| !x.is_empty())
-                    .map(|record| {
-                        let text = std::str::from_utf8(record)
-                            .context("Non-UTF8 ignored path needs manual inspection")?;
-                        let path = PathBuf::from(text.trim_end_matches('/'));
-                        if path.as_os_str().is_empty()
-                            || path
-                                .components()
-                                .any(|c| !matches!(c, std::path::Component::Normal(_)))
-                            || path == Path::new(".git")
-                        {
-                            bail!("Invalid ignored path evidence; retained");
-                        }
-                        Ok(path)
-                    })
-                    .collect()
-            };
-            disposable.extend(parse(workspace.bytes(&[
-                "ls-files",
-                "-z",
-                "--others",
-                "--ignored",
-                "--exclude-standard",
-                "--directory",
-            ])?)?);
-            disposable.extend(
-                parse(workspace.bytes(&["ls-files", "-z", "--others", "--exclude-standard"])?)?
-                    .into_iter()
-                    .filter(|path| litter(path)),
-            );
-            // Git may list an ignored folder and a file inside it; the folder
-            // is removed as a whole, so only the outermost entry is kept.
-            let outer = disposable.clone();
-            disposable.retain(|path| !path.ancestors().skip(1).any(|a| outer.contains(a)));
-        }
-        if capture_manifest {
-            manifest = Some(crate::workspace_cleanup_files::Tree::capture(
-                Path::new(&current.workspace),
-                deadline,
-                disposable.clone(),
-            )?);
-        }
+        let parse = |raw: Vec<u8>| -> Result<Vec<PathBuf>> {
+            raw.split(|b| *b == 0)
+                .filter(|x| !x.is_empty())
+                .map(|record| {
+                    let text = std::str::from_utf8(record)
+                        .context("Non-UTF8 ignored path needs manual inspection")?;
+                    let path = PathBuf::from(text.trim_end_matches('/'));
+                    if path.as_os_str().is_empty()
+                        || path
+                            .components()
+                            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+                        || path == Path::new(".git")
+                    {
+                        bail!("Invalid ignored path evidence; retained");
+                    }
+                    Ok(path)
+                })
+                .collect()
+        };
+        disposable.extend(parse(workspace.bytes(&[
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+        ])?)?);
+        disposable.extend(
+            parse(workspace.bytes(&["ls-files", "-z", "--others", "--exclude-standard"])?)?
+                .into_iter()
+                .filter(|path| litter(path)),
+        );
+        // Git may list an ignored folder and a file inside it; the folder
+        // is removed as a whole, so only the outermost entry is kept.
+        let outer = disposable.clone();
+        disposable.retain(|path| !path.ancestors().skip(1).any(|a| outer.contains(a)));
         let before = inventory(Path::new(&current.workspace), deadline, &disposable)?;
         // Do not run status/diff on workspace contents: a new filter can be
         // configured after GitReader snapshots its overrides. Compare the exact
@@ -936,9 +838,8 @@ fn preview_inner(
             {
                 continue;
             }
-            if full_trace
-                && (disposable.contains(path)
-                    || mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR))
+            if disposable.contains(path)
+                || mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR)
             {
                 continue;
             }
@@ -985,7 +886,6 @@ fn preview_inner(
                     entries: 0,
                 }
             };
-            disposable_entries += usage.entries;
             disposable_bytes = disposable_bytes.saturating_add(usage.bytes);
             listed.push((path.clone(), usage, litter(path)));
         }
@@ -1104,7 +1004,8 @@ fn preview_inner(
             "SELECT EXISTS(SELECT 1 FROM integrations WHERE state IN ('requested','merging'))",
             [],
             |r| r.get::<_, bool>(0),
-        )? || text(&conn, &format!("workspace_cleanup:{}", current.id))? != allowed_journal
+        )? || crate::workspace_cleanup_journal::status(&conn, &current.id)?["kind"]
+            != "not_requested"
         {
             bail!("An integration or cleanup operation began during preview; retained");
         }
@@ -1142,26 +1043,6 @@ fn preview_inner(
         if Instant::now() >= deadline {
             bail!("Cleanup preview exceeded its inspection deadline; retained");
         }
-        if let Some(tree) = &manifest {
-            tree.verify()?;
-        }
-        if let Some(tree) = manifest.take() {
-            let administration = AdministrativeProof {
-                evidence: administrative_before,
-                operation_directories: vec![
-                    binding.git_dir().to_owned(),
-                    root_git_dir,
-                    repository.common().to_owned(),
-                ],
-                deadline,
-            };
-            administration.validate()?;
-            admission = Some(CleanupAdmission {
-                tree,
-                administration,
-                disposable_entries,
-            });
-        }
         report["kind"] = json!("ready");
         report["eligible"] = json!(true);
         report["reason"] = json!("clean_integrated_owned");
@@ -1173,14 +1054,13 @@ fn preview_inner(
         Ok(())
     })();
     if let Err(error) = checked {
-        admission = None;
         if let Some(Refusal(reason, _)) = error.downcast_ref::<Refusal>() {
             report["kind"] = json!("refused");
             report["reason"] = json!(reason);
         }
         report["message"] = json!(format!("{error:#}").chars().take(2048).collect::<String>());
     }
-    Ok((crate::graph::bounded(report, 32 * 1024)?, admission))
+    crate::graph::bounded(report, 32 * 1024)
 }
 
 #[cfg(test)]

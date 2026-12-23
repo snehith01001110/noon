@@ -60,6 +60,8 @@ struct Mark {
     /// A task without commits of its own still counts: Noon merged it, or the
     /// user removed it.
     without_commits: bool,
+    /// NL2: an earlier version deleted part of it, and this finishes that.
+    half: bool,
 }
 
 /// What a look found, from its worker.
@@ -329,11 +331,12 @@ impl Server {
                 }
                 continue;
             }
+            let status = crate::workspace_cleanup_journal::status(&self.db.0, &s.id);
+            let status = status.as_ref().ok().and_then(|c| c["kind"].as_str());
+            let half = status == Some("needs_attention");
             if s.base_commit.is_none()
-                || !Path::new(&s.workspace).is_dir()
-                || self.discard_pending(&s.id)?
-                || !crate::workspace_cleanup_journal::status(&self.db.0, &s.id)
-                    .is_ok_and(|c| c["kind"] == "not_requested")
+                || !half && !Path::new(&s.workspace).is_dir()
+                || !half && status != Some("not_requested")
             {
                 continue;
             }
@@ -362,6 +365,7 @@ impl Server {
             let judged = task.as_ref().unwrap_or(&s);
             // What the user removed goes whatever the setting, if it holds nothing.
             let free = (s.archived
+                || half
                 || auto_free::due(
                     judged,
                     merged_since,
@@ -378,7 +382,8 @@ impl Server {
                 let mark = Mark {
                     seen_since,
                     seen_head,
-                    without_commits: noon_merged || s.archived,
+                    without_commits: noon_merged || s.archived || half,
+                    half,
                 };
                 candidates.push((s, Some(mark), free));
             }
@@ -398,7 +403,11 @@ impl Server {
             return Ok(());
         };
         let repository = crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
-        let merged_into = crate::workspace_cleanup_preview::merged_into(&self.db.0, &session.id)?;
+        let begun = crate::workspace_cleanup_journal::interrupted(&self.db.0, &session.id)?;
+        let merged_into = match begun.and_then(|begun| begun.target) {
+            None => crate::workspace_cleanup_preview::merged_into(&self.db.0, &session.id)?,
+            target => target,
+        };
         self.auto_free.running = Some(session.id.clone());
         self.auto_free.called_off = Default::default();
         let data = self.dir.clone();
@@ -537,6 +546,7 @@ fn look(
         &repository,
         data,
         merged_into.as_deref(),
+        mark.half,
         deadline,
     );
     seen.bytes = crate::workspace_discard::size(&session);

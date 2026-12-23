@@ -74,7 +74,6 @@ public final class RuntimeClient: @unchecked Sendable {
     private var cleanupPreviewAvailable = false
     private var cleanupAvailable = false
     private var fullCleanupAvailable = false
-    private var cleanupFinishAvailable = false
     private var taskDeletionAvailable = false
     private var taskRemovalAvailable = false
     private var handshakeGeneration: UInt64 = 0
@@ -311,7 +310,6 @@ public final class RuntimeClient: @unchecked Sendable {
         cleanupPreviewAvailable = false
         cleanupAvailable = false
         fullCleanupAvailable = false
-        cleanupFinishAvailable = false
         taskDeletionAvailable = false; taskRemovalAvailable = false
         for continuation in waiting { continuation.resume(throwing: error) }
         try? input.fileHandleForWriting.close()
@@ -335,8 +333,7 @@ public final class RuntimeClient: @unchecked Sendable {
         let workspaceOperation = WorkspaceRecoveryOperation(method: method)
         let cleanupPreview = method == "session.workspace.cleanup.preview"
         let cleanupCommit = method == "session.workspace.cleanup.commit"
-        let cleanupFinish = method == "session.workspace.cleanup.finish"
-        let admittedWorkspace = workspaceOperation != nil || cleanupPreview || cleanupCommit || cleanupFinish
+        let admittedWorkspace = workspaceOperation != nil || cleanupPreview || cleanupCommit
         let admittedInspection = Self.inspectionMethods.contains(method)
         let admittedArchitecture = Self.architectureMethods.contains(method)
         let gitWriteSession = Self.gitWriteMethods.contains(method) ? (params["id"].string ?? "") : nil
@@ -455,15 +452,13 @@ public final class RuntimeClient: @unchecked Sendable {
                 if admittedWorkspace {
                     // Version 2 commits and target-less previews need full-trace cleanup.
                     let fullTrace = cleanupCommit ? params["request"]["version"] == .number(2) : cleanupPreview && params["target_ref"] == .null
-                    let supported = (cleanupCommit ? cleanupAvailable : cleanupFinish ? cleanupFinishAvailable : cleanupPreview ? cleanupPreviewAvailable : workspaceOperation.map(workspaceCapabilities.supports) == true)
+                    let supported = (cleanupCommit ? cleanupAvailable : cleanupPreview ? cleanupPreviewAvailable : workspaceOperation.map(workspaceCapabilities.supports) == true)
                         && (!fullTrace || fullCleanupAvailable)
                     guard supported else {
                         continuation.resume(throwing: RuntimeFailure("This runtime does not support this workspace action.")); return  // user-text: internal
                     }
                     let session: String?
                     if cleanupCommit { session = cleanupCommitSession(params) }
-                    else if cleanupFinish, case .object(let fields) = params, Set(fields.keys) == ["id", "confirmed"],
-                            fields["confirmed"] == .bool(true) { session = fields["id"]?.string }
                     else if case .object(let fields) = params,
                             cleanupPreview ? Set(fields.keys).isSubset(of: ["id", "target_ref"]) && fields["id"] != nil : fields.count == 1 { session = fields["id"]?.string }
                     else { session = nil }
@@ -538,7 +533,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if admittedWorkspace {
                         let message = workspaceOperation == .inspect || cleanupPreview
                             ? "Checking the workspace is taking longer than expected."
-                            : cleanupCommit || cleanupFinish ? "Cleanup is taking longer than expected and may still finish. Check again in a moment."
+                            : cleanupCommit ? "Cleanup is taking longer than expected and may still finish. Check again in a moment."
                             : "Recovery is taking longer than expected and may still finish. Check the workspace again in a moment."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message))
                     } else if watched {
@@ -568,7 +563,6 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = false
         cleanupAvailable = false
         fullCleanupAvailable = false
-        cleanupFinishAvailable = false
         taskDeletionAvailable = false; taskRemovalAvailable = false
                 continuation.resume(returning: handshakeGeneration)
             }
@@ -613,7 +607,6 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
                 fullCleanupAvailable = advertised.contains("workspace_cleanup_v2")
-                cleanupFinishAvailable = advertised.contains("workspace_cleanup_finish_v1")
                 taskDeletionAvailable = advertised.contains("session_delete_v1")
                 taskRemovalAvailable = advertised.contains(RuntimeCapability.sessionDiscardV1.rawValue)
                 filesAvailable = advertised.contains("files_v1")
@@ -687,24 +680,6 @@ public final class RuntimeClient: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: cleanupAvailable && fullCleanupAvailable) }
         }
-    }
-    /// Finishing a cleanup interrupted while deleting (CL8).
-    public func supportsCleanupFinish() async -> Bool {
-        await withCheckedContinuation { continuation in
-            queue.async { [self] in continuation.resume(returning: cleanupFinishAvailable) }
-        }
-    }
-    /// CL8: puts back an interrupted cleanup's workspace ("readmitted"), or
-    /// forgets it when its folder is gone ("removed"); "completed" if done.
-    public func finishInterruptedCleanup(sessionID: String, timeout: TimeInterval = 45) async throws -> JSONValue {
-        let response = try await request("session.workspace.cleanup.finish",
-                                         params: .object(["id": .string(sessionID), "confirmed": .bool(true)]), timeout: timeout)
-        guard response["version"] == .number(1), response["session_id"].string == sessionID,
-              let kind = response["kind"].string, ["readmitted", "removed", "completed"].contains(kind),
-              try JSONEncoder().encode(response).count <= 32 * 1024 else {
-            throw RuntimeFailure("Noon didn’t understand the cleanup result. Check again before continuing.")
-        }
-        return response
     }
     public func inspectWorkspace(sessionID: String, timeout: TimeInterval = 45) async throws -> WorkspaceInspection {
         let response = try await request(WorkspaceRecoveryOperation.inspect.method,

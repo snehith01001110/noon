@@ -1,13 +1,12 @@
-//! PL13: freeing merged workspaces without a click. One proof: every workspace goes
-//! through Workspace Cleanup's own preview and commit (`workspace_cleanup_journal`),
-//! which prove everything again; "automatic" adds rules the user's own cleanup
-//! doesn't need, checked on the commit's fresh admission before anything is removed:
+//! PL13: freeing merged workspaces without a click. One test: a workspace goes, as
+//! the user's own cleanup does it, only while it holds nothing
+//! (`workspace_discard`); "automatic" adds rules:
 //!
 //! 1. the agent has ended and the task is merged: at once unless the user chose to
 //!    wait 1, 3 or 7 days, or never (WL3); a task whose agent ended because Noon quit
 //!    waits a day, so it can be resumed. Noon never stops an agent to free its
 //!    workspace;
-//! 2. merged by ancestry (the cleanup's own proof; its branch is deleted only then).
+//! 2. merged by ancestry (its branch is deleted only then).
 //!    A task that committed nothing is kept until the user removes it;
 //! 3. no file of it is open and unsaved in Noon (the app says which), and no program
 //!    uses it.
@@ -20,7 +19,8 @@
 //! (every few seconds while there is something to free), never in the runtime's first
 //! minute nor while anything starts, merges or cleans; its looks also give the
 //! standing total ("12.4 GB in finished workspaces · 3 can be freed"). An interrupted
-//! freeing is CL8's: it needs attention and is never retried by itself.
+//! freeing is finished by itself, and so is one an earlier version left half done
+//! (NL2), whatever the setting.
 
 use crate::database::Session;
 use serde::{Deserialize, Serialize};

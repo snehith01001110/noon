@@ -569,9 +569,10 @@ terminals using the workspace until cleanup finishes. There is no recovery
 copy. Uncommitted, staged or untracked (not ignored) files, unmerged commits,
 tracked symbolic links and another Git repository inside an ignored folder
 keep a workspace, with the reason shown. Tasks from older Noon versions need
-one confirmed "Check Older Tasks" step first (the window offers it above the list). Interrupted cleanup reports needs
-attention and never automatically retries deletion; if only the Git
-bookkeeping step was interrupted, cleaning up again finishes it. After cleanup,
+one confirmed "Check Older Tasks" step first (the window offers it above the list). An interrupted cleanup
+finishes by itself, also one that an earlier version of Noon left half done, unless that
+workspace holds work: then it is kept with the reason, and removing the task deletes it.
+After cleanup,
 a task's history can be deleted for good from the same window ("Delete History of N Cleaned Tasks…").
 
 Gemini/OpenCode are experimental. Automatic cleanup, recovery

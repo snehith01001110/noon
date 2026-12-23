@@ -30,7 +30,6 @@ pub const ALL: &[&str] = &[
     "workspace_cleanup_preview_v1",
     "workspace_cleanup_v1",
     "workspace_cleanup_v2",
-    "workspace_cleanup_finish_v1",
     "session_delete_v1",
     // WL4: removing a task deletes everything it left (`session.discard`).
     "session_discard_v1",

@@ -12,8 +12,6 @@ final class WorkspaceCleanupModel: ObservableObject {
     @Published var notice: String?
     /// Whether the runtime can delete a cleaned-up task's history (CL5).
     @Published private(set) var canDeleteHistory = false
-    /// Whether the runtime can finish an interrupted cleanup (CL8).
-    @Published private(set) var canFinish = false
     private var generation = UUID()
     private var loading: Task<Void, Never>?
     /// Why a task's workspace must be kept although it could be cleaned: Noon holds
@@ -46,7 +44,6 @@ final class WorkspaceCleanupModel: ObservableObject {
         loading?.cancel()
         loading = Task {
             canDeleteHistory = await client.supportsTaskDeletion()
-            canFinish = await client.supportsCleanupFinish()
             guard await client.supportsFullWorkspaceCleanup() else {
                 notice = "This version of Noon can’t clean up workspaces. Reinstall Noon."; return
             }
@@ -152,7 +149,7 @@ final class WorkspaceCleanupModel: ObservableObject {
                     set(item.id, .removed(result["message"].string ?? "Workspace removed."))
                 default:
                     failed += 1
-                    set(item.id, .interrupted(result["message"].string ?? "Cleanup didn’t finish. The remaining files are kept."))
+                    set(item.id, .attention(result["message"].string ?? "Cleanup didn’t finish. The remaining files are kept."))
                 }
             } catch {
                 failed += 1
@@ -161,34 +158,6 @@ final class WorkspaceCleanupModel: ObservableObject {
             }
         }
         notice = WorkspaceCleanupText.outcome(cleaned: cleaned, freed: freed, failed: failed)
-    }
-
-    /// CL8: finishes a cleanup interrupted while deleting. The runtime puts
-    /// the workspace back (then it is checked again) or, if its folder is
-    /// gone, forgets its Git registration and merged branch. Nothing is deleted.
-    func finishInterrupted(_ id: String, client: RuntimeClient) async {
-        working = true; notice = nil; defer { working = false; progress = nil }
-        progress = "Finishing cleanup…"
-        set(id, .cleaning)
-        do {
-            let result = try await retrying(limit: Self.actionPatience) {
-                try await client.finishInterruptedCleanup(sessionID: id, timeout: WorkspaceCleanupFormat.commitTimeout)
-            }
-            switch result["kind"].string {
-            case "readmitted":
-                notice = "The workspace is restored from its last commit."
-                await check(id, target: nil, client: client)
-            default: set(id, .removed(result["message"].string ?? "Workspace removed."))
-            }
-        } catch {
-            // Nothing changes on a refusal; an interrupted finish can be finished again.
-            if let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])),
-               case .interrupted? = WorkspaceCleanupItem.state(fromStatus: status) {
-                set(id, .interrupted(AtlasIssue(error.localizedDescription).message))
-            } else {
-                set(id, .failed(error.localizedDescription))
-            }
-        }
     }
 
     /// A task deleted from here (WL4) is gone from the list too.

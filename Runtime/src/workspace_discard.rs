@@ -167,15 +167,32 @@ fn hidden_files(checkout: &GitReader, path: &Path) -> Result<bool> {
         }))
 }
 
-/// Read-only: what this workspace holds that nothing else does.
+/// Whether a half-deleted folder has only what no one made as work: nothing,
+/// or what tools write by themselves. Its `.git` link went last.
+fn emptied(path: &Path) -> bool {
+    fs::read_dir(path).is_ok_and(|mut listed| {
+        listed.all(|item| {
+            item.is_ok_and(|item| {
+                item.file_type().is_ok_and(|kind| kind.is_file())
+                    && crate::workspace_cleanup_preview::litter(Path::new(&item.file_name()))
+            })
+        })
+    })
+}
+
+/// Read-only: what this workspace holds that nothing else does. `half`: an
+/// earlier version of Noon deleted some of its files, which aren't changes.
 pub fn look(
     session: &Session,
     repository: Option<&Repository>,
     data: &Path,
+    half: bool,
     deadline: Instant,
 ) -> Result<Loss> {
     let path = own_path(session, data)?;
-    let folder = folder_exists(&path)?;
+    // What an interrupted deletion left of a folder holds nothing.
+    let there = folder_exists(&path)?;
+    let folder = there && !(half && emptied(&path));
     let repository = present(repository);
     let reference = format!("refs/heads/{}", session.branch);
     let root = repository.and_then(|r| GitReader::original_objects_until(r.root(), deadline).ok());
@@ -250,16 +267,22 @@ pub fn look(
             if truncated {
                 return None;
             }
-            if !bytes.split(|b| *b == 0).any(|r| r.starts_with(b" M")) {
+            let modified = bytes.split(|b| *b == 0).any(|r| r.starts_with(b" M"));
+            if !modified && !half {
                 return Some(bytes);
             }
-            let common = repository?.common();
-            let same =
+            let same = if modified {
+                let common = repository?.common();
                 crate::workspace_cleanup_preview::lfs_unchanged(checkout, common, &path, deadline)
-                    .ok()?;
+                    .ok()?
+            } else {
+                Default::default()
+            };
             let mut left = Vec::new();
             for record in bytes.split(|b| *b == 0).filter(|r| r.len() > 3) {
-                if !(record.starts_with(b" M") && same.contains(&record[3..])) {
+                if !(record.starts_with(b" M") && same.contains(&record[3..])
+                    || half && record.starts_with(b" D"))
+                {
                     left.extend_from_slice(record);
                     left.push(0);
                 }
@@ -302,7 +325,7 @@ pub fn look(
     ]
     .join(":");
     Ok(Loss {
-        folder,
+        folder: there,
         commits,
         changed: counts.map(|c| c.0),
         untracked: counts.map(|c| c.1),
@@ -360,12 +383,13 @@ pub fn standing(
     repository: &Repository,
     data: &Path,
     merged_into: Option<&str>,
+    half: bool,
     deadline: Instant,
 ) -> Result<Standing> {
     repository.validate_directories()?;
     let root = GitReader::original_objects_until(repository.root(), deadline)?;
     let (target, _) = crate::workspace_cleanup_preview::target(&root, merged_into)?;
-    let loss = look(session, Some(repository), data, deadline)?;
+    let loss = look(session, Some(repository), data, half, deadline)?;
     let kept = unmerged(&root, &loss, &target)?;
     Ok(Standing { loss, target, kept })
 }
@@ -410,7 +434,13 @@ pub fn size(session: &Session) -> Option<u64> {
 fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
     let session = &target.session;
     let path = own_path(session, data)?;
-    let loss = look(session, target.repository.as_ref(), data, deadline)?;
+    let loss = look(
+        session,
+        target.repository.as_ref(),
+        data,
+        target.half,
+        deadline,
+    )?;
     match &target.consent {
         Consent::Told(expected) if loss.nothing() || confirmed(expected, &loss) => {}
         Consent::Told(_) => bail!("This task's work changed since you were asked; nothing was deleted. Remove it again to see what it holds now."),
@@ -461,6 +491,8 @@ pub struct Target {
     pub unused: bool,
     /// Asked last, right before the folder goes: `false` keeps it.
     pub wanted: Option<Wanted>,
+    /// An earlier version of Noon deleted part of it (`look`).
+    pub half: bool,
     /// Its project was removed from Noon: Noon's own files in the
     /// repository's `.git` go once no workspace is registered there.
     pub retiring: bool,

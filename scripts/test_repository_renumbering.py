@@ -15,28 +15,23 @@ from pathlib import Path
 import test_runtime as runtime
 import test_repository_identity as identity
 import test_workspace_cleanup_finish as cleanup_finish
+import test_workspace_cleanup_full as full
 
 
 class RenumberingTests(unittest.TestCase):
-    setUp = cleanup_finish.FinishCleanupTests.setUp
-    tearDown = cleanup_finish.FinishCleanupTests.tearDown
-    git = cleanup_finish.FinishCleanupTests.git
-    wgit = cleanup_finish.FinishCleanupTests.wgit
-    iso = cleanup_finish.FinishCleanupTests.iso
-    entry = cleanup_finish.FinishCleanupTests.entry
-    launch = cleanup_finish.FinishCleanupTests.launch
-    state = cleanup_finish.FinishCleanupTests.state
-    wait_state = cleanup_finish.FinishCleanupTests.wait_state
-    output = cleanup_finish.FinishCleanupTests.output
-    ended = cleanup_finish.FinishCleanupTests.ended
-    call_commit = cleanup_finish.FinishCleanupTests.call_commit
-    request_for = cleanup_finish.FinishCleanupTests.request_for
-    tracked = cleanup_finish.FinishCleanupTests.tracked
-    interrupted = cleanup_finish.FinishCleanupTests.interrupted
-    status = cleanup_finish.FinishCleanupTests.status
-    finish = cleanup_finish.FinishCleanupTests.finish
-    assert_whole = cleanup_finish.FinishCleanupTests.assert_whole
-    clean_normally = cleanup_finish.FinishCleanupTests.clean_normally
+    setUp = full.FullCleanupTests.setUp
+    tearDown = full.FullCleanupTests.tearDown
+    git = full.FullCleanupTests.git
+    wgit = full.FullCleanupTests.wgit
+    iso = full.FullCleanupTests.iso
+    entry = full.FullCleanupTests.entry
+    launch = full.FullCleanupTests.launch
+    state = full.FullCleanupTests.state
+    wait_state = full.FullCleanupTests.wait_state
+    output = full.FullCleanupTests.output
+    ended = full.FullCleanupTests.ended
+    call_commit = full.FullCleanupTests.call_commit
+    request_for = full.FullCleanupTests.request_for
     database = identity.RepositoryIdentityTests.database
     renumber = identity.RepositoryIdentityTests.renumber
 
@@ -55,6 +50,9 @@ class RenumberingTests(unittest.TestCase):
         self.client.close()
         self.client = runtime.Client(self.directory)
         self.client.call('hello')
+
+    def status(self, s):
+        return self.client.call('session.workspace.cleanup.status', {'id': s['id']})
 
     def cleaned(self, s):
         _, r = self.request_for(s)
@@ -76,16 +74,6 @@ class RenumberingTests(unittest.TestCase):
         self.restart_renumbered()
         s = self.ended()
         self.cleaned(s)
-
-    def test_an_interrupted_cleanup_is_finished_across_the_renumbering(self):
-        s, _, files = self.interrupted()
-        self.restart_renumbered()
-        status = self.status(s)
-        self.assertEqual(status['kind'], 'needs_attention')
-        self.assertTrue(status['finishable'], status)
-        self.assertEqual(self.finish(s)['kind'], 'readmitted')
-        self.assert_whole(s, files)
-        self.clean_normally(s)
 
     def test_a_task_interrupted_by_the_restart_resumes(self):
         fake = self.root/'fake-claude-resume'
@@ -117,6 +105,27 @@ for line in sys.stdin:
         while b'"--resume"' not in self.output(session['id']) and time.monotonic() < deadline:
             time.sleep(.05)
         self.assertIn(b'"--resume"', self.output(session['id']))
+
+
+
+class RenumberedCleanupTests(cleanup_finish.FinishCleanupTests):
+    database = identity.RepositoryIdentityTests.database
+    renumber = identity.RepositoryIdentityTests.renumber
+
+    def test_an_interrupted_cleanup_is_finished_across_the_renumbering(self):
+        s = self.task()
+        self.half(s)
+        self.client.close()
+        self.assertGreater(self.renumber(), 2)
+        self.restart()
+        self.journal([(s, cleanup_finish.STOPPED[1])])
+        self.assert_freed(s)
+
+
+def load_tests(loader, _, __):
+    # Not the tests the second class inherits.
+    return unittest.TestSuite([loader.loadTestsFromTestCase(RenumberingTests), RenumberedCleanupTests(
+        'test_an_interrupted_cleanup_is_finished_across_the_renumbering')])
 
 
 if __name__ == '__main__':

@@ -567,11 +567,7 @@ impl Server {
                 // With no Atlas workspace left in the repository, Atlas's own
                 // folder and lock leave its .git too (CL3). Best effort.
                 if let Some(repository) = repository {
-                    if !crate::workspace_cleanup_journal::cleanup_unfinished(&self.db.0, id)
-                        .unwrap_or(true)
-                    {
-                        let _ = crate::workspace_discard::forget_repository(&repository, None);
-                    }
+                    let _ = crate::workspace_discard::forget_repository(&repository, None);
                 }
                 Ok(json!({}))
             }
@@ -1401,60 +1397,6 @@ impl Server {
         }
         if request.method == "session.discard.preview" {
             return self.discard_preview(request);
-        }
-        if request.method == "session.workspace.cleanup.finish" {
-            // CL8: the user's confirmed finish of a cleanup interrupted while
-            // deleting. It deletes no file (see `finish_interrupted`).
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct CleanupFinish {
-                id: String,
-                confirmed: bool,
-            }
-            let params: CleanupFinish = serde_json::from_value(request.params.clone())?;
-            protocol::nonempty(&params.id, "session id", 128)?;
-            if !params.confirmed {
-                bail!("Confirm finishing the interrupted cleanup; nothing was changed");
-            }
-            let files = self
-                .reconciliation_database
-                .as_ref()
-                .map_err(|error| anyhow::anyhow!("{error}"))?
-                .clone();
-            files.validate_connection(&self.db.0)?;
-            let session = self.db.session(&params.id)?;
-            if self.runners.contains_key(&params.id)
-                || !matches!(
-                    session.state.as_str(),
-                    "stopped" | "exited" | "failed" | "interrupted"
-                )
-            {
-                bail!("Stop the session before finishing its cleanup; nothing was changed");
-            }
-            if self.merging
-                || self.git_writing(&params.id)
-                || self
-                    .reconciling
-                    .values()
-                    .any(|pending| pending == &params.id)
-                || self.repository_operating(&session.project_id, false)
-            {
-                bail!("Merge or workspace operation in progress; refresh after it finishes");
-            }
-            let repository =
-                crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
-            let data = self.dir.clone();
-            let key = self.next_inspection;
-            let id = params.id.clone();
-            self.queue_inspection(request.id.clone(), move || {
-                crate::inspection::retained_operation(|| {
-                    crate::workspace_cleanup_journal::finish_interrupted(
-                        session, repository, &data, files,
-                    )
-                })
-            })?;
-            self.reconciling.insert(key, id);
-            return Ok(());
         }
         if request.method == "session.workspace.cleanup.preview" {
             #[derive(Deserialize)]

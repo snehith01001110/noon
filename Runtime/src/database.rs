@@ -472,6 +472,7 @@ impl Database {
         for prefix in [
             "workspace_cleanup",
             "workspace_freed",
+            "workspace_interrupted",
             "worktree_identity",
             "workspace_adoption",
             "workspace_incomplete",

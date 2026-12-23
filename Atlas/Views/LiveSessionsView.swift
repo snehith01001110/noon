@@ -230,7 +230,6 @@ struct RemoveAtlasDataView: View {
         case .kept(let preview)?: WorkspaceCleanupText.explanation(preview)
         case .needsSetup?: "from an older version of Noon; check it in Workspace Cleanup"
         case .requested?: "a cleanup stopped; retry it in Workspace Cleanup"
-        case .interrupted?: "a cleanup stopped; finish it in Workspace Cleanup"
         case .removed?: "partly cleaned up by an older version of Noon"
         case .attention(let message)?, .failed(let message)?: message
         default: "not checked yet"
