@@ -41,6 +41,7 @@ private func loss(_ commits: Int?, _ files: Int?) -> TaskLoss {
     #expect(said("no_commits") == "It made no commits" && said(nil).hasPrefix("Merged."))
     // Its copy in another project has some.
     #expect(said("no_commits", commits: 1) == "1 commit isn’t anywhere else")
+    #expect(FinishedTasksText.holds(FinishedTask(sessionID: "a", title: "A", commits: nil, files: nil, code: "no_commits", reason: "its task made no commits")) == "Noon couldn’t check all of it")
     #expect(said("stuck", "couldn't be deleted: Operation not permitted") == "Couldn’t be deleted: Operation not permitted")
     #expect(FinishedTasksText.holds(FinishedTask(sessionID: "a", title: "A", commits: nil, files: 1, code: "workspace_dirty")) == "1 uncommitted file isn’t anywhere else; part of it couldn’t be read")
     #expect(said("unreadable") == "Noon couldn’t check it" && said("x", deleting: true).hasPrefix("Removing…"))

@@ -67,7 +67,7 @@ public enum FinishedTasksText {
         case "unmerged_commits", "workspace_dirty", "no_commits":
             let commits = task.commits ?? 0, files = task.files ?? 0
             guard let work = work(commits: commits, files: files) else {
-                if code == "no_commits" { return "It made no commits" }
+                if code == "no_commits" { return task.commits == nil || task.files == nil ? "Noon couldn’t check all of it" : "It made no commits" }
                 break
             }
             return "\(work.prefix(1).uppercased())\(work.dropFirst()) \(commits + files == 1 ? "isn’t" : "aren’t") anywhere else"
@@ -102,7 +102,7 @@ public enum FinishedTasksText {
     /// The first question about removing a project with `finished` tasks.
     public static func removal(_ name: String, finished: Int) -> String {
         guard finished > 0 else { return "Remove \(name) from Noon? The project’s files stay on disk." }
-        return "Remove \(name) from Noon? Its \(Plural.count(finished, "finished task")) \(finished == 1 ? "goes" : "go") with it: workspaces, ignored files included, branches and history. You can’t undo this. If any holds work that isn’t merged, Noon asks first. The project’s own files stay on disk."
+        return "Remove \(name) from Noon? Its \(Plural.count(finished, "finished task")) \(finished == 1 ? "goes" : "go") with it: workspaces, ignored files included, branches and history. You can’t undo this. If any holds work that isn’t anywhere else, Noon asks first. The project’s own files stay on disk."
     }
 
     /// Removing a project some of whose finished tasks (`losses`) hold work; `unchecked`

@@ -64,7 +64,9 @@ class FinishedTasksTests(unittest.TestCase):
         self.assertEqual([t for t in self.status()['tasks'] if t['asks']], [])
         while not self.gone(Path(idle['workspace']), 0) and time.monotonic() < until:
             self.assertFalse(any(t['asks'] for t in self.status()['tasks'] if t['session_id'] == idle['id'])); time.sleep(.05)
-        self.row(held, asks=True, commits=1); self.assertEqual([t['session_id'] for t in self.status()['tasks']], [held['id']])
+        self.row(held, asks=True, commits=1)
+        while (listed := [t['session_id'] for t in self.status()['tasks']]) != [held['id']]:  # the record goes after the folder
+            self.assertLess(time.monotonic(), until, listed); time.sleep(.05)
 
     def test_a_removed_task_without_a_starting_commit_is_listed(self):
         held, empty = self.ended('held'), self.ended('empty'); self.work(held)
