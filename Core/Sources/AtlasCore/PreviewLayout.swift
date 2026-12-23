@@ -113,33 +113,36 @@ public enum PreviewReference: Equatable, Sendable {
     }
 }
 
-/// How far down the page each source line is drawn: a few known lines, and even steps
-/// between them. One pane's place is read as a line (12.5 is half way through line 12) and
-/// the other is put at that line.
-public struct PreviewScrollMap: Equatable, Sendable {
-    public private(set) var lines: [Double] = []
-    public private(set) var offsets: [Double] = []
-
-    /// `points` in the page's order, then its end. A line or an offset that goes back (a
-    /// footnote, an HTML block's pieces) is left out, so both rise together.
-    public init(points: [(line: Double, offset: Double)], endLine: Double, endOffset: Double) {
-        for point in [(line: 1, offset: 0)] + points + [(line: endLine, offset: endOffset)] {
-            guard let line = lines.last, let offset = offsets.last else { lines.append(point.line); offsets.append(point.offset); continue }
-            if point.line > line, point.offset >= offset { lines.append(point.line); offsets.append(point.offset) }
-        }
+/// The two panes scroll together by source line: one pane's place is read as a line (12.5
+/// is half way through line 12) and the other is put there. A pane knows where a block (or
+/// a line) starts and where the next does; between them it goes in even steps.
+public enum PreviewScroll {
+    public static func interpolate(_ value: Double, from: (Double, Double), to: (Double, Double)) -> Double {
+        guard value.isFinite, from.1 > from.0 else { return to.0 }
+        return to.0 + (to.1 - to.0) * min(1, max(0, (value - from.0) / (from.1 - from.0)))
     }
+    /// The last of `starts` (rising) at or before `value`; nil before the first.
+    public static func index<Value: Comparable>(of value: Value, in starts: [Value]) -> Int? {
+        guard let first = starts.first, value >= first else { return nil }
+        var low = 0, high = starts.count
+        while low + 1 < high { let middle = (low + high) / 2; if starts[middle] <= value { low = middle } else { high = middle } }
+        return low
+    }
+}
 
-    public func offset(line: Double) -> Double { Self.interpolate(line, from: lines, to: offsets) }
-    public func line(offset: Double) -> Double { Self.interpolate(offset, from: offsets, to: lines) }
-
-    private static func interpolate(_ value: Double, from: [Double], to: [Double]) -> Double {
-        guard let first = from.first, let last = from.last, value.isFinite else { return to.first ?? 0 }
-        if value <= first { return to[0] }
-        if value >= last { return to[to.count - 1] }
-        // The last known point at or before the value.
-        var low = 0, high = from.count - 1
-        while low + 1 < high { let middle = (low + high) / 2; if from[middle] <= value { low = middle } else { high = middle } }
-        let span = from[high] - from[low]
-        return span > 0 ? to[low] + (to[high] - to[low]) * (value - from[low]) / span : to[low]
+/// The preview's sentences.
+public enum PreviewWords {
+    public static let tooLong = "This file is too long to preview."
+    public static let partial = "Only part of this file could be read, so it has no preview."
+    public static let badPicture = "This image can’t be drawn yet."
+    public static func refused(_ link: String) -> String {
+        "Noon doesn’t open this link: \(link.count > 120 ? String(link.prefix(120)) + "…" : link)"
+    }
+    public static func title(_ choice: PreviewChoice) -> String {
+        switch choice {
+        case .source: "Source"
+        case .both: "Side by Side"
+        case .preview: "Preview"
+        }
     }
 }

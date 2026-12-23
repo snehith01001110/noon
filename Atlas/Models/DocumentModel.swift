@@ -220,6 +220,15 @@ final class DocumentModel: ObservableObject {
     var pendingReveal: Reveal? { revealRequest.flatMap { $0.serial == revealedSerial ? nil : $0 } }
     /// A view showed it (not published: views call this while they update).
     func revealed(_ serial: Int) { revealedSerial = max(revealedSerial, serial) }
+    // PV1: the file beside its preview.
+    /// The source line at the top of either pane, kept across tabs and switches.
+    var viewedLine: Double?
+    /// A `#heading` a link asked for, until the page shows it.
+    var previewAnchor: String?
+    /// The last place to show when the user last picked a pane: a newer one shows the source.
+    private var chosenReveal = 0
+    var isRevealing: Bool { (revealRequest?.serial ?? 0) > chosenReveal }
+    func previewChosen() { objectWillChange.send(); chosenReveal = revealRequest?.serial ?? 0 }
     private var cleanChangeCount = 0
     /// Reads observed before this (the runtime's clock) are older than what is shown.
     private var observedFloor: Int64 = .min

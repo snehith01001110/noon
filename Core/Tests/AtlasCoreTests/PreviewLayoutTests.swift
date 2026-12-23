@@ -43,12 +43,10 @@ struct PreviewLayoutTests {
     }
 
     @Test func thePanesMeetAtTheSameLine() {
-        let map = PreviewScrollMap(points: [(1, 0), (5, 100), (3, 120), (9, 90), (11, 400)], endLine: 21, endOffset: 1000)
-        #expect(map.lines == [1, 5, 11, 21], "a line or offset that goes back is left out")
-        #expect(map.offset(line: 3) == 50 && map.offset(line: 16) == 700)
-        #expect(map.line(offset: 50) == 3 && map.line(offset: 700) == 16)
-        #expect(map.offset(line: -4) == 0 && map.offset(line: 99) == 1000 && map.line(offset: .nan) == 1)
-        let empty = PreviewScrollMap(points: [], endLine: 1, endOffset: 0)
-        #expect(empty.offset(line: 5) == 0 && empty.line(offset: 5) == 1)
+        #expect(PreviewScroll.interpolate(3, from: (1, 5), to: (0, 100)) == 50)
+        #expect(PreviewScroll.interpolate(9, from: (1, 5), to: (0, 100)) == 100 && PreviewScroll.interpolate(-2, from: (1, 5), to: (0, 100)) == 0)
+        #expect(PreviewScroll.interpolate(2, from: (5, 5), to: (7, 9)) == 7 && PreviewScroll.interpolate(.nan, from: (1, 5), to: (7, 9)) == 7)
+        #expect([0, 1, 4, 5, 99].map { PreviewScroll.index(of: $0, in: [1, 5, 9]) } == [nil, 0, 0, 1, 2])
+        #expect(PreviewScroll.index(of: 1, in: [Int]()) == nil)
     }
 }

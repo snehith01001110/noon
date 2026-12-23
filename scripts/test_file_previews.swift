@@ -1,0 +1,367 @@
+import AppKit
+import AtlasCore
+import Network
+import SwiftUI
+
+// PV1: see test_file_previews.sh. No window is shown.
+
+private struct FixtureFailure: Error, CustomStringConvertible {
+    let message: String
+    var description: String { message }
+}
+private func check(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String) throws {
+    if try !value() { throw FixtureFailure(message: message()) }
+}
+private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
+private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+    if let match = view as? T { return match }
+    return view.subviews.lazy.compactMap { find(type, in: $0) }.first
+}
+
+@MainActor private final class Stage {
+    let document: DocumentModel
+    let window: NSWindow
+    let host: NSView
+    var opened: [String] = [], web: [URL] = [], reads: [String] = []
+    var pictures: [String: FileContent] = [:]
+    var markdown: MarkdownPreviewView { get throws { try find(MarkdownPreviewView.self, in: host) ?? { throw FixtureFailure(message: "no page") }() } }
+    var source: FileTextScrollView? { find(FileTextScrollView.self, in: host) }
+
+    init(_ path: String, _ text: String, width: CGFloat = 1000, height: CGFloat = 600, pictures: [String: FileContent] = [:]) {
+        let document = DocumentModel(key: FilesKey(root: .project("p"), id: id(path)))
+        self.document = document; self.pictures = pictures
+        document.setWritesAvailable(true)
+        host = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        window = NSWindow(contentRect: host.frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        document.load(Self.file(path, text, at: 1))
+        let actions = PreviewActions(read: { [weak self] key in
+            let path = String(decoding: Data(base64Encoded: key.id)!, as: UTF8.self)
+            self?.reads.append(path)
+            guard let file = self?.pictures[path] else { throw RuntimeFailure("File not found; refresh the list") }
+            return file
+        }, openFile: { [weak self] path, anchor, line in
+            self?.opened.append(String(decoding: path, as: UTF8.self) + (anchor.map { "#\($0)" } ?? "") + (line.map { ":\($0)" } ?? ""))
+        }, openWeb: { [weak self] in self?.web.append($0) })
+        let view = NSHostingView(rootView: SplitPreview(document: document, kind: PreviewedText(path: path)!, fontSize: 12, actions: actions) { moved in
+            FileTextEditor(document: document, buffer: document.buffer!, generation: document.generation, editable: true, fontSize: 12, wraps: true,
+                           position: .zero, onScroll: { _ in moved() }, reveal: document.pendingReveal)
+        })
+        view.frame = host.bounds; view.autoresizingMask = [.width, .height]
+        host.addSubview(view)
+    }
+    static func file(_ path: String, _ text: String, at: Int64) -> FileContent {
+        FileContent(id: id(path), path: path, size: Int64(text.utf8.count), kind: .text, observedAt: at, content: text,
+                    digest: TextFileFormat.digest(Data(text.utf8)))
+    }
+    func wait(_ what: String, seconds: Double = 10, _ done: () throws -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            host.layoutSubtreeIfNeeded()
+            if try done() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw FixtureFailure(message: "never happened: \(what)")
+    }
+    func ready() async throws { try await wait("the page is drawn") { try find(MarkdownPreviewView.self, in: host).map { !$0.page.blocks.isEmpty } ?? false && markdown.window != nil }; try await settle() }
+    func settle() async throws { for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) } }
+    func resize(_ width: CGFloat) async throws { window.setContentSize(NSSize(width: width, height: 600)); try await settle() }
+    func close() { host.subviews.forEach { $0.removeFromSuperview() }; window.close() }
+}
+
+/// A long document of headings, prose, lists, code and tables.
+private func long(_ sections: Int) -> String {
+    (1...sections).map { n in
+        "## Section \(n)\n\n" + String(repeating: "Words of section \(n) that wrap in a column. ", count: 6) + "\n\n- first \(n)\n- second\n\n"
+            + "```swift\nlet a = \(n)\nlet b = 2\nlet c = 3\n```\n\n| a | b |\n|---|---|\n| \(n) | x |\n\n> quoted \(n)\n>\n> more\n"
+    }.joined(separator: "\n")
+}
+
+@MainActor private func page() async throws {
+    let stage = Stage("docs/A.md", """
+    ---
+    name: x
+    ---
+
+    # Title
+
+    Text **bold** `code` [B](B.md#part) [up](../../../etc/passwd) [site](https://example.com).
+
+    - [x] done
+      - nested
+
+    > quote
+
+    | a | b |
+    |---|--:|
+    | 1 | 2 |
+
+    ```
+    let a = 1
+    ```
+
+    ---
+
+    End
+    """)
+    defer { stage.close() }
+    try await stage.ready()
+    let view = try stage.markdown
+    let text = view.textView.string
+    for wanted in ["name: x", "Title", "Text bold code B up site.", "☑\tdone", "•\tnested", "quote", "let a = 1", "End"] {
+        try check(text.contains(wanted), "the page lacks “\(wanted)”: \(text)")
+    }
+    try check(!text.contains("**") && !text.contains("|") && !text.contains("```"), "raw Markdown shows")
+    // The page draws something: more than one colour of pixel.
+    let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: rep)
+    var colours: Set<String> = []
+    for x in stride(from: 0, to: rep.pixelsWide, by: 3) { for y in stride(from: 0, to: min(600, rep.pixelsHigh), by: 3) { colours.insert(rep.colorAt(x: x, y: y)?.description ?? "") } }
+    try check(colours.count > 8, "the page is blank (\(colours.count) colours)")
+    // Code and quotes take the page's width (a text block with none is a letter wide).
+    let manager = view.textView.layoutManager!
+    for wanted in ["name: x", "quote", "let a = 1"] {
+        let at = manager.glyphIndexForCharacter(at: (text as NSString).range(of: wanted).location)
+        let line = manager.lineFragmentRect(forGlyphAt: at, effectiveRange: nil)
+        try check(line.width > view.contentSize.width / 2 && line.maxX <= view.contentSize.width, "“\(wanted)” is \(line) in a page \(view.contentSize.width) wide")
+    }
+    // Links: a file, the web, and a refusal; the view opens nothing itself.
+    func click(_ name: String) throws {
+        let range = (text as NSString).range(of: name)
+        let link = view.textView.textStorage!.attribute(.link, at: range.location, effectiveRange: nil)
+        try check(link is NSString && !(link is URL), "\(name) isn't a link as written")
+        try check(view.textView(view.textView, clickedOnLink: link!, at: range.location), "\(name) was left to AppKit")
+    }
+    try click("B up"); try click("up site"); try click("site.")
+    try check(stage.opened == ["docs/B.md#part"] && stage.web.map(\.absoluteString) == ["https://example.com"], "\(stage.opened) \(stage.web)")
+}
+
+@MainActor private func scrolling() async throws {
+    let stage = Stage("A.md", long(60))
+    defer { stage.close() }
+    try await stage.ready()
+    let view = try stage.markdown
+    let source = stage.source!
+    func heading(_ n: Int) -> Double { Double(view.page.blocks[view.page.block(anchor: "section-\(n)")!].lines.lowerBound) }
+    /// Where the section's heading is, from the pane's top.
+    func top(_ n: Int) -> CGFloat {
+        let at = (view.textView.string as NSString).range(of: "Section \(n)\n").location
+        let manager = view.textView.layoutManager!
+        return manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: at), effectiveRange: nil).minY
+            + view.textView.textContainerOrigin.y - view.contentView.bounds.minY
+    }
+    for n in [30, 5, 45] {
+        source.scroll(toLine: heading(n))
+        try await stage.settle()
+        try check(abs(top(n)) < 24, "the source at section \(n) left the page's heading \(top(n)) pt from the top")
+    }
+    // The other way: the user moves the page.
+    for n in [10, 50, 20] {
+        view.scroll(toLine: heading(n)); view.onScroll?()
+        try await stage.settle()
+        try check(abs(source.topLine - heading(n)) < 2, "the page at section \(n) left the source at line \(source.topLine), not \(heading(n))")
+    }
+    source.scrollToEnd(); try await stage.settle()
+    try check(view.isAtEnd, "the source's end (\(source.contentView.bounds.maxY) of \(source.textView.frame.height)) left the page at \(view.contentView.bounds.maxY) of \(view.textView.frame.height)")
+    source.scroll(toLine: 1); try await stage.settle()
+    try check(view.contentView.bounds.minY <= 0, "the source's start isn't the page's")
+
+    // An agent rewrites the file: 40 lines more above the place.
+    source.scroll(toLine: heading(30)); try await stage.settle()
+    view.scroll(toLine: heading(30))
+    let before = view.lastWritten
+    stage.document.receive(Stage.file("A.md", "Intro.\n\n" + long(60), at: 2))
+    try await stage.wait("the page follows the rewrite") { view.textView.string.hasPrefix("Intro.") }
+    try await stage.settle()
+    try check(view.lastWritten < before / 10, "two new lines wrote \(view.lastWritten) of \(before) characters again")
+    try check(view.contentView.bounds.minY > 1000, "the rewrite lost the place")
+    // What was written piece by piece is what a fresh page is.
+    let fresh = MarkdownPageWriter.write(view.page.blocks[...], style: MarkdownPageStyle(fontSize: 12), pictures: [:])
+    try check(fresh.text.string == view.textView.string, "the pieces don't make the page")
+
+    // Another width keeps the line.
+    let line = view.topLine
+    try await stage.resize(1400)
+    try check(abs(view.topLine - line) < 4, "wider: line \(line) became \(view.topLine)")
+}
+
+@MainActor private func panes() async throws {
+    let defaults = UserDefaults.standard
+    defer { for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey] { defaults.removeObject(forKey: key) } }
+    let stage = Stage("A.md", long(60))
+    defer { stage.close() }
+    try await stage.ready()
+    try check(stage.source != nil, "wide isn't side by side")
+    try await stage.resize(600)
+    try check(stage.source == nil, "narrow isn't the preview alone")
+    let view = try stage.markdown
+    let line = Double(view.page.blocks[view.page.block(anchor: "section-25")!].lines.lowerBound)
+    view.scroll(toLine: line); view.onScroll?()
+    // The switch to the source opens it at the same place.
+    defaults.set("source", forKey: PreviewLayout.narrowKey)
+    try await stage.wait("the source shows") { stage.source != nil }
+    try await stage.settle()
+    try check(abs(stage.source!.topLine - line) < 2, "the source opened at line \(stage.source!.topLine), not \(line)")
+    defaults.set("preview", forKey: PreviewLayout.narrowKey)
+    try await stage.wait("the preview shows") { stage.source == nil }
+    // A search result shows the source at its line, until the user picks again.
+    stage.document.show(line: 200, bytes: 0..<2)
+    try await stage.wait("the result's line shows") { stage.source.map { abs($0.topLine - 200) < 40 } ?? false }
+    stage.document.previewChosen()
+    try await stage.wait("the preview is back") { stage.source == nil }
+}
+
+@MainActor private func pictures() async throws {
+    // Anything that fetches reaches this listener.
+    let listener = try NWListener(using: .tcp, on: .any)
+    nonisolated(unsafe) var connections = 0
+    listener.newConnectionHandler = { connections += 1; $0.cancel() }
+    listener.start(queue: .global())
+    while listener.port == nil || listener.port == .any { try await Task.sleep(for: .milliseconds(10)) }
+    let base = "http://127.0.0.1:\(listener.port!.rawValue)"
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2000, pixelsHigh: 100, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                               isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let png = rep.representation(using: .png, properties: [:])!.base64EncodedString()
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='40' height='20'><style>@import url('\(base)/c.css');</style><rect width='40' height='20' fill='red'/><image href='\(base)/a.png' xlink:href='\(base)/b.png' width='9' height='9'/></svg>"
+    let stage = Stage("docs/A.md", "![web](\(base)/x.png) <img src='\(base)/y.png' alt='badge'>\n\n![wide](img/w.png)\n\n![gone](no.png)\n\n![out](../../x.png)\n\n![drawn](/d.svg)\n",
+                      pictures: ["docs/img/w.png": FileContent(id: id("docs/img/w.png"), path: "docs/img/w.png", size: 9, kind: .image, base64: png),
+                                 "d.svg": Stage.file("d.svg", svg, at: 1)])
+    defer { stage.close() }
+    try await stage.ready()
+    let view = try stage.markdown
+    func cells() -> [PreviewPictureCell] {
+        var found: [PreviewPictureCell] = []
+        let storage = view.textView.textStorage!
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+            if let cell = (value as? NSTextAttachment)?.attachmentCell as? PreviewPictureCell { found.append(cell) }
+        }
+        return found
+    }
+    try await stage.wait("the two pictures are drawn") { cells().count == 2 }
+    try check(stage.reads == ["docs/img/w.png", "docs/no.png", "d.svg"], "read \(stage.reads)")
+    let text = view.textView.string
+    try check(text.contains("web") && text.contains("badge") && text.contains("[gone]") && text.contains("[out]"), text)
+    let used = view.textView.layoutManager!.usedRect(for: view.textView.textContainer!)
+    try check(used.width <= view.contentSize.width, "a wide picture makes the page \(used.width) wide")
+    let drawn = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: drawn)
+
+    let drawing = Stage("a.svg", svg)
+    defer { drawing.close() }
+    try await drawing.settle(); try await drawing.settle()
+    let picture = drawing.host.bitmapImageRepForCachingDisplay(in: drawing.host.bounds)!
+    drawing.host.cacheDisplay(in: drawing.host.bounds, to: picture)
+    var red = 0
+    for x in stride(from: 0, to: picture.pixelsWide, by: 4) { for y in stride(from: 0, to: picture.pixelsHigh, by: 4) {
+        if let colour = picture.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), colour.redComponent > 0.8, colour.greenComponent < 0.3 { red += 1 }
+    } }
+    try check(red > 20, "the SVG isn't drawn")
+    try await Task.sleep(for: .milliseconds(500))
+    try check(connections == 0, "\(connections) connections: a preview fetched from the web")
+    listener.cancel()
+}
+
+/// A long file (about 400 KB): the main thread's share of an edit, and nothing drawn past the limit.
+@MainActor private func cost() async throws {
+    let stage = Stage("A.md", long(1100))
+    defer { stage.close() }
+    try await stage.wait("the long page", seconds: 60) { try find(MarkdownPreviewView.self, in: stage.host).map { !$0.page.blocks.isEmpty } ?? false }
+    try await stage.settle()
+    let view = try stage.markdown, source = stage.source!
+    let clock = ContinuousClock()
+    let middle = (source.textView.string as NSString).range(of: "Words of section 550 ").location
+    source.textView.setSelectedRange(NSRange(location: middle, length: 0))
+    let key = clock.measure { for _ in 0..<20 { source.textView.insertText("z", replacementRange: source.textView.selectedRange()) } } / 20
+    try await stage.wait("the edit shows", seconds: 30) { view.textView.string.contains("zzzzzzzzzzzzzzzzzzzz") }
+    try check(view.lastWritten < 3000, "an edit wrote \(view.lastWritten) characters again")
+    let page = view.page
+    var blocks = page.blocks
+    blocks[3000].text = [MarkdownInline("changed")]; blocks[3000].kind = .paragraph
+    let update = clock.measure { view.show(MarkdownPage(blocks: blocks), pictures: [:], style: MarkdownPageStyle(fontSize: 12)); view.layoutSubtreeIfNeeded() }
+    let scroll = clock.measure { for n in 1...50 { source.scroll(toLine: Double(n * 200)) } } / 50
+    let end = clock.measure { view.scrollToEnd() }
+    let again = clock.measure { view.scrollToEnd() }
+    print("a \(stage.document.buffer!.utf8Length / 1024) KB file: a key \(key), the page's update \(update), a scroll step \(scroll), its end \(end), then \(again)")
+    try check(key < .milliseconds(16), "a key took \(key)")
+    try check(update < .milliseconds(100), "the page's update took \(update)")
+    try check(scroll < .milliseconds(50), "a scroll step took \(scroll)")
+
+    let over = Stage("B.md", String(repeating: "word ", count: 120_000))
+    defer { over.close() }
+    try await over.settle(); try await over.settle()
+    try check(find(MarkdownPreviewView.self, in: over.host) == nil && over.source != nil, "a file past the limit has a page")
+}
+
+/// `--render DIR`: the panes as pictures, from made-up text.
+@MainActor private func render(to folder: URL) async throws {
+    let badge = "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='48'><rect width='120' height='48' rx='10' fill='#7daea3'/><circle cx='24' cy='24' r='12' fill='#0f0e0c'/></svg>"
+    let text = """
+    ---
+    name: webhook-retries
+    owner: ada
+    ---
+
+    <p align="center"><img src="logo.svg" width="96" alt="Logo"></p>
+
+    # Webhook retries
+
+    Failed deliveries are retried with **exponential backoff**, up to `maxAttempts`. See the [design](design.md) and
+    [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) for *status codes*, ~~not timeouts~~. ![build](https://example.com/badge.svg)
+
+    ## Steps
+
+    1. Record the attempt
+    2. Work out the delay
+       - [x] jitter
+       - [ ] a cap per host, which is long enough a sentence that it wraps onto a second line in a narrow column
+    3. Queue it again
+
+    > A delivery that answers `410 Gone` is never retried.
+    >
+    > Its endpoint is switched off instead.
+
+    ```swift
+    func delay(attempt: Int) -> Duration {
+        .seconds(min(3600, 1 << attempt))
+    }
+    ```
+
+    | Attempt | Delay | What happens |
+    |--------:|:-----:|--------------|
+    | 1 | 2 s | The first retry, sent from the same worker |
+    | 2 | 4 s | |
+    | 12 | 1 h | The last one: the endpoint's owner is told by mail, and the delivery is kept for a week |
+
+    ---
+
+    ### Limits
+
+    One queue per project.
+    """
+    for (name, path, body, width) in [("markdown", "docs/A.md", text, 1200.0), ("markdown-narrow", "docs/A.md", text, 620), ("svg", "logo.svg", badge, 1000)] {
+        let stage = Stage(path, body, width: width, height: 1000, pictures: ["docs/logo.svg": Stage.file("docs/logo.svg", badge, at: 1)])
+        for _ in 0..<4 { try await stage.settle() }
+        let rep = stage.host.bitmapImageRepForCachingDisplay(in: stage.host.bounds)!
+        stage.host.cacheDisplay(in: stage.host.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("\(name).png"))
+        stage.close()
+    }
+}
+
+@main struct Fixture {
+    @MainActor static func main() async {
+        _ = NSApplication.shared
+        NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        for key in [PreviewLayout.wideKey, PreviewLayout.narrowKey, "atlas.previewSplit"] { UserDefaults.standard.removeObject(forKey: key) }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render" {
+            do { try await render(to: URL(fileURLWithPath: CommandLine.arguments[2])); exit(0) } catch { print(error); exit(1) }
+        }
+        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("pictures", pictures), ("cost", cost)]
+        var failed = false
+        for (name, run) in cases {
+            do { try await run(); print("ok \(name)") } catch { failed = true; print("FAILED \(name): \(error)") }
+        }
+        exit(failed ? 1 : 0)
+    }
+}
