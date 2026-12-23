@@ -4,7 +4,9 @@
 //! where a user's own cleanup asks them to close those instead. Only processes this
 //! account may inspect are seen; the runtime itself is left out, and so are the
 //! system's own readers, which only index, scan or back up what they read
-//! (`SYSTEM_READERS`): Spotlight reads every new file in a workspace.
+//! (`SYSTEM_READERS`): Spotlight reads every new file in a workspace. NL3: Noon's own
+//! helpers and the `git` it runs itself are left out too (`noons_own`): Noon never
+//! tells the user to quit something of its own.
 
 /// Processes that read files only to index, scan or back them up.
 const SYSTEM_READERS: &[&str] = &[
@@ -40,16 +42,53 @@ fn system_reader(name: &str) -> bool {
 /// Up to `limit` processes using `folder`, as `(pid, name)`. An error when the
 /// folder or the process list can't be read: "nobody" is never a guess.
 pub fn using(folder: &Path, limit: usize) -> anyhow::Result<Vec<(u32, String)>> {
-    search(folder, limit, false)
+    let me = std::process::id();
+    let mine = name_of(me);
+    search(folder, limit, false, &|pid, name| {
+        noons_own(pid, name, me, &mine)
+    })
+}
+
+/// Another process of the runtime's program (an agent's `mcp`, an indexer), or a `git`
+/// with only such processes between it and this runtime. One an agent or a shell
+/// runs isn't: that program stands between them.
+fn noons_own(pid: u32, name: &str, me: u32, mine: &str) -> bool {
+    let git = |name: &str| name == "git" || name.starts_with("git-");
+    if name == mine {
+        return true;
+    }
+    if !git(name) {
+        return false;
+    }
+    let mut at = pid as i32;
+    for _ in 0..16 {
+        let Some(parent) = crate::platform::parent_of(at).filter(|p| *p > 1) else {
+            return false;
+        };
+        if parent as u32 == me {
+            return true;
+        }
+        let name = name_of(parent as u32);
+        if name != mine && !git(&name) {
+            return false;
+        }
+        at = parent;
+    }
+    false
 }
 
 /// As `using`, among this account's processes only (ST10: the Stop record's
 /// search on a shared host skips everyone else's before reading anything).
 pub fn using_own(folder: &Path, limit: usize) -> Vec<(u32, String)> {
-    search(folder, limit, true).unwrap_or_default()
+    search(folder, limit, true, &|_, _| false).unwrap_or_default()
 }
 
-fn search(folder: &Path, limit: usize, own: bool) -> anyhow::Result<Vec<(u32, String)>> {
+fn search(
+    folder: &Path,
+    limit: usize,
+    own: bool,
+    skip: &dyn Fn(u32, &str) -> bool,
+) -> anyhow::Result<Vec<(u32, String)>> {
     let folder = folder.canonicalize()?;
     let me = std::process::id();
     let all = pids();
@@ -71,7 +110,7 @@ fn search(folder: &Path, limit: usize, own: bool) -> anyhow::Result<Vec<(u32, St
         let _ = own;
         if paths_of(pid).iter().any(|p| p.starts_with(&folder)) {
             let name = name_of(pid);
-            if system_reader(&name) {
+            if system_reader(&name) || skip(pid, &name) {
                 continue;
             }
             found.push((pid, name));
@@ -269,6 +308,50 @@ fn name_of(pid: u32) -> String {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn a_git_this_process_runs_itself_isnt_seen_and_a_shells_is() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("w");
+        let git = crate::platform::git();
+        let made = Command::new(git).args(["init", "-q"]).arg(&folder).status();
+        assert!(made.unwrap().success());
+        let reader = |command: &mut Command| {
+            command
+                .stdin(std::process::Stdio::piped())
+                .current_dir(root.path())
+                .spawn()
+                .unwrap()
+        };
+        let mut own = reader(
+            Command::new(git)
+                .arg("-C")
+                .arg(&folder)
+                .args(["cat-file", "--batch"]),
+        );
+        let script = "\"$1\" -C \"$2\" cat-file --batch; :";
+        let mut shell = reader(
+            Command::new("/bin/sh")
+                .args(["-c", script, "sh"])
+                .arg(git)
+                .arg(&folder),
+        );
+        let inside = |pid: u32| {
+            let folder = folder.canonicalize().unwrap();
+            cwd(pid).is_some_and(|cwd| cwd.starts_with(folder))
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut seen = Vec::new();
+        while std::time::Instant::now() < deadline && !(inside(own.id()) && seen.len() == 1) {
+            seen = using(&folder, 8).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(inside(own.id()));
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert!(seen[0].0 != own.id() && seen[0].1.starts_with("git"));
+        drop((own.stdin.take(), shell.stdin.take()));
+        let _ = (own.wait(), shell.wait());
+    }
 
     #[test]
     fn a_process_in_the_folder_or_holding_a_file_there_is_seen() {

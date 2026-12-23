@@ -28,7 +28,7 @@ class AutoFreeTests(unittest.TestCase):
     def restart(self, offset_days=0, report=True, **more):
         self.client.close()
         env = dict(os.environ, ATLAS_TEST_AUTO_FREE_START_MS='0', ATLAS_TEST_AUTO_FREE_EVERY_MS='100', ATLAS_TEST_AUTO_FREE_RELOOK_MS='0',
-                   ATLAS_TEST_NOW_OFFSET_MS=str(int(offset_days * DAY_MS)), **more)
+                   ATLAS_TEST_NOW_OFFSET_MS=str(int(offset_days * DAY_MS))) | more
         self.client = runtime.Client(self.directory, env=env)
         self.client.call('hello')
         if report:  # the app says which workspaces hold unsaved files (none)
@@ -313,6 +313,26 @@ class AutoFreeTests(unittest.TestCase):
         self.restart(); self.assertEqual((p / 'saved.txt').read_text(), 'mine\n'); self.assertFalse((self.directory / 'removing').exists())
         self.assertEqual([f.read_text() for f in p.glob('written-during-cleanup-*/build/log')], ['theirs\n'])
         self.reason(s, '2 uncommitted files'); self.assertEqual(self.wgit(s, 'rev-parse', '--show-toplevel'), str(p.resolve()))
+
+    def test_noons_own_programs_never_keep_a_workspace(self):
+        # Another process of the runtime's program, as an agent's `mcp` still ending.
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
+        own = subprocess.Popen([str(runtime.BINARY), 'mcp', '--data-dir', str(self.directory), '--project', self.project, '--session', s['id']], cwd=p, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        self.addCleanup(lambda: (own.stdin.close(), own.kill(), own.wait()))
+        time.sleep(.5); self.assertIsNone(own.poll(), 'it runs'); self.restart(); self.assert_freed(s)
+
+    def test_gits_file_watcher_is_asked_to_end(self):
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
+        if subprocess.run(['/usr/bin/git', '-C', str(p), 'fsmonitor--daemon', 'start'], capture_output=True).returncode:
+            self.skipTest('this Git has no file watcher here')
+        self.addCleanup(lambda: subprocess.run(['/usr/bin/git', '-C', str(p), 'fsmonitor--daemon', 'stop'], capture_output=True) if p.exists() else None)
+        self.restart(); self.assert_freed(s)
+
+    def test_a_workspace_in_use_goes_soon_after_the_program_ends(self):
+        s = self.merged(self.ended('true')); p = Path(s['workspace']); holder = subprocess.Popen(['/bin/sleep', '600'], cwd=p)
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
+        self.restart(ATLAS_TEST_AUTO_FREE_RELOOK_MS='600000', ATLAS_TEST_AUTO_FREE_IN_USE_MS='500')
+        self.reason(s, 'in use by sleep'); self.assertTrue(p.exists()); holder.kill(); holder.wait(); self.assert_freed(s)
 
     def test_a_repository_made_in_a_tracked_folder_is_work(self):
         s = self.ended('true'); p = Path(s['workspace']); (p / 'tool/src').mkdir(parents=True); (p / 'tool/src/a.txt').write_text('a\n')

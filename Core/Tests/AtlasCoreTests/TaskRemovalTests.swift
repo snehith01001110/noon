@@ -8,6 +8,11 @@ private func loss(_ rows: [(Int?, Int?, Int?)]) -> TaskLoss {
     })
 }
 
+@Test func aFinishedRemovalWithANoteIsNoFailure() {
+    #expect(TaskRemovalText.removed("Fix login") == "“Fix login” was removed")
+    #expect(TaskRemovalText.stillStopping("Fix login").contains("nothing was deleted"))
+}
+
 @Test func removalSaysWhatWouldBeLost() throws {
     let raw = #"{"id":"s","workspaces":[{"session_id":"s","project_id":"p","folder":true,"commits":3,"changed_files":1,"untracked_files":1,"state":"x"}]}"#
     let read = try JSONDecoder().decode(TaskLoss.self, from: Data(raw.utf8))

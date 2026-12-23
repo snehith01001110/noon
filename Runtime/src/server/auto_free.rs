@@ -301,7 +301,7 @@ impl Server {
         let now = auto_free::now();
         // A workspace looked at lately waits (each look hashes its files), unless
         // it ended or was merged since, or its freeing is now due.
-        let relook = millis("ATLAS_TEST_AUTO_FREE_RELOOK_MS", 30 * 60 * 1000).as_millis() as i64;
+        let relook = relook();
         let mut candidates: Vec<(Session, Option<Mark>, bool)> = Vec::new();
         for s in sessions {
             if !matches!(
@@ -497,6 +497,11 @@ impl Server {
         if let Some(seen) = self.auto_free.seen.get_mut(id) {
             seen.can_free = called_off;
             seen.kept = (!called_off).then(|| why.trim_start_matches("Kept: ").to_owned());
+            if why.contains(crate::workspace_discard::IN_USE) {
+                // The program may end at any time.
+                let soon = millis("ATLAS_TEST_AUTO_FREE_IN_USE_MS", 5 * 60 * 1000).as_millis();
+                seen.at = auto_free::now() - (relook() - soon as i64).max(0);
+            }
         }
     }
 
@@ -524,6 +529,11 @@ impl Server {
         });
         set_metadata(&self.db, "auto_freed", &serde_json::to_string(&list)?)
     }
+}
+
+/// How long a look holds, unless something about the task changed.
+fn relook() -> i64 {
+    millis("ATLAS_TEST_AUTO_FREE_RELOOK_MS", 30 * 60 * 1000).as_millis() as i64
 }
 
 /// The worker: how the workspace stands, and with `free` whether it may go now.

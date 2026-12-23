@@ -210,6 +210,13 @@ class TaskRemoveTests(unittest.TestCase):
         subprocess.run(['/usr/bin/git', '-C', str(outside), 'worktree', 'remove', '--force', str(tree)], check=True)
         self.discard(s); self.assert_no_trace(s)
 
+    def test_what_a_stopped_task_ran_may_still_be_ending(self):
+        s = self.ended('true'); states = {s['id']: self.look(s)['state']}
+        holder = subprocess.Popen(['/bin/sleep', '2'], cwd=s['workspace'])  # NL3: waited for, not refused
+        try: self.discard(s, states)
+        finally: holder.kill(); holder.wait()
+        self.assert_no_trace(s)
+
     def test_a_missing_folder_or_broken_checkout_can_still_be_removed(self):
         s = self.ended('true'); self.work(s); subprocess.run(['/bin/rm', '-rf', s['workspace']], check=True)
         loss = self.look(s); self.assertEqual((loss['folder'], loss['commits'], loss['changed_files']), (False, 3, 0), loss)

@@ -511,8 +511,29 @@ pub fn size(session: &Session) -> Option<u64> {
     Some(usage.bytes)
 }
 
-/// Everything that can refuse, before anything changes.
-fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
+/// Why a workspace waits for a program to end; it is tried again soon.
+pub const IN_USE: &str = "it is in use by ";
+
+/// The programs using the workspace. Git's own file watcher (`core.fsmonitor`) runs for
+/// as long as the folder is there: it is asked to end, as Git does for its worktrees.
+fn holders(path: &Path) -> Result<Vec<(u32, String)>> {
+    let using = || {
+        crate::workspace_holders::using(path, 4)
+            .context("Noon couldn't tell which programs use this workspace; nothing was deleted")
+    };
+    let found = using()?;
+    if !found.iter().any(|(_, name)| name.starts_with("git")) {
+        return Ok(found);
+    }
+    if let Ok(git) = GitReader::until(path, Instant::now() + Duration::from_secs(5)) {
+        let _ = git.status_bytes(&["fsmonitor--daemon", "stop"], 4096);
+    }
+    using()
+}
+
+/// Everything that can refuse, before anything changes. Programs using it have
+/// `patience` to end.
+fn admit(target: &Target, data: &Path, patience: Duration, deadline: Instant) -> Result<Loss> {
     let session = &target.session;
     let path = own_path(session, data)?;
     // The slow checks first: what decides is read last, right before the rename.
@@ -521,13 +542,19 @@ fn admit(target: &Target, data: &Path, deadline: Instant) -> Result<Loss> {
         files::holds_no_outside_worktree(&path, deadline)?;
     }
     if folder && target.unused {
-        let using = crate::workspace_holders::using(&path, 4)
-            .context("Noon couldn't tell which programs use this workspace; nothing was deleted")?;
+        let until = Instant::now() + patience;
+        let using = loop {
+            let using = holders(&path)?;
+            if using.is_empty() || Instant::now() >= until {
+                break using;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        };
         if !using.is_empty() {
             let names: Vec<String> = using.iter().map(|(p, n)| format!("{n} ({p})")).collect();
             let names = names.join(", ");
-            if matches!(target.consent, Consent::Merged { .. }) {
-                bail!("Kept: it is in use by {names}");
+            if !matches!(target.consent, Consent::Told(_)) {
+                bail!("Kept: {IN_USE}{names}");
             }
             bail!("This task's workspace is in use by {names}. Quit it, then remove the task again. Nothing was deleted.");
         }
@@ -602,7 +629,13 @@ pub fn discard(targets: &[Target], data: &Path) -> std::result::Result<Vec<Strin
     let result = (|| -> Result<()> {
         // Refused as a whole before the first one changes.
         for target in targets {
-            admit(target, data, Instant::now() + Duration::from_secs(120))?;
+            // The user may have stopped the task a moment ago: what it ran is still ending.
+            let patience = match target.consent {
+                Consent::Told(_) => Duration::from_secs(5),
+                _ => Duration::ZERO,
+            };
+            let deadline = Instant::now() + Duration::from_secs(120);
+            admit(target, data, patience, deadline)?;
         }
         for target in targets {
             notes.extend(one(target, data, &mut begun)?);
@@ -727,7 +760,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         .map(|r| r.locked_within(Duration::from_secs(60)))
         .transpose()?;
     let deadline = Instant::now() + Duration::from_secs(120);
-    let loss = admit(target, data, deadline)?;
+    let loss = admit(target, data, Duration::ZERO, deadline)?;
     if loss.folder && wanted.as_ref().is_some_and(|wanted| !wanted()) {
         bail!("Kept: its freeing was called off");
     }

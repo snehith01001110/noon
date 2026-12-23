@@ -32,7 +32,13 @@ extension AtlasStore {
         }
         let notes = try await client.removeTask(sessionID: session.id, confirmed: loss)
         if selectedLiveSessionID == session.id { workspace.select(.none) }
-        if !notes.isEmpty { runtimeError = notes.joined(separator: " ") }
+        if !notes.isEmpty {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = TaskRemovalText.removed(session.headline)
+            alert.informativeText = notes.joined(separator: " ")
+            _ = await AlertSheet.ask(alert)
+        }
         return true
     }
 
@@ -107,7 +113,8 @@ extension AtlasStore {
         }
     }
 
-    /// Stops a task that is still live and waits until it has ended.
+    /// Stops a task that is still live and waits until it has ended (an agent can take
+    /// a while to save its work), at most a minute.
     private func stopped(_ session: SessionRecord, client: RuntimeClient) async throws {
         // Recheck the authoritative identity; navigation never invokes this path.
         // `snapshot()` decodes off the main actor (a large history is several ms).
@@ -116,11 +123,12 @@ extension AtlasStore {
             if current.state != .stopping {
                 _ = try await client.request("session.stop", params: .object(["id": .string(session.id)]))
             }
-            for _ in 0..<100 {
-                try await Task.sleep(for: .milliseconds(100))
+            for _ in 0..<240 {
+                try await Task.sleep(for: .milliseconds(250))
                 snapshot = try await client.snapshot()
-                if snapshot.sessions.first(where: { $0.id == session.id })?.state.isActive != true { break }
+                if snapshot.sessions.first(where: { $0.id == session.id })?.state.isActive != true { return }
             }
+            throw RuntimeFailure(TaskRemovalText.stillStopping(session.headline))
         }
     }
     /// Removes a task from the task list, stopping it first if it is still live.

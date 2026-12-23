@@ -1325,9 +1325,11 @@ the latest of the task's last completed Noon merge, the look that first found it
 at its current commit (`auto_free_merged:<id>` holds "<ms> <commit>") and its agent's
 end. A copy is judged by its task. A task whose agent ended because Noon quit (`quit_ended`, written at shutdown) or
 was `interrupted` waits a day whatever the setting. A task that made no commits and that
-Noon didn't merge is kept. A freeing also needs that no process has its working folder
-or an open file in the workspace (`workspace_holders`; the system's indexers and scanners
-aside); otherwise the reason is kept. Right before the rename it asks once more: a
+Noon didn't merge is kept. A freeing also needs that no program has its working folder
+or an open file in the workspace (`workspace_holders`); otherwise the reason is kept and it
+is tried again after 5 minutes. Left out are the system's indexers and scanners, other
+processes of the runtime's own program, and a `git` the runtime runs itself (NL3); Git's
+file watcher (`git fsmonitor--daemon`) is asked to end. Right before the rename it asks once more: a
 changed setting, or a file of it now unsaved in the app, calls it off. Freed workspaces are
 listed for 30 days (`auto_freed`).
 
@@ -1364,7 +1366,7 @@ workspace's folder, its registration in `.git/worktrees`, its ISO entry
 (`forget_owned`), its `atlas/<id>` branch with the branch's `[branch]` settings, and then
 the records, and replies `{id, removed: true, notes}` (a branch checked out elsewhere is
 kept and noted). It refuses, with nothing deleted, when the task runs, a state differs
-from the one given, a process uses the workspace, or an ignored folder holds a worktree
+from the one given, a program still uses the workspace after 5 s, or an ignored folder holds a worktree
 of a repository outside it; `busy` means ask again. The confirmation is recorded first
 (`workspace_discard:<id>`). Under the project's operation lock the folder is renamed to
 `<data>/removing/<id>` before anything else, and its files are deleted there without the
