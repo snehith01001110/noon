@@ -400,7 +400,7 @@ class CodegraphOverlayTests(unittest.TestCase):
             self.assertTrue(self.client.call('project.symbols.find', {'id': self.project, **bad}, error=True))
         # And those of text the app holds, whatever the file on disk says.
         text = self.client.call('files.symbols', {'path': 'src/tools.py', 'content': 'x = 1\nclass Tool:\n    def run(self):\n        pass\n'})
-        self.assertEqual(text, {'status': 'complete', 'symbols': [['Tool', 'class', 2, 4, None], ['run', 'function', 3, 4, 'Tool']]})
+        self.assertEqual(text, {'status': 'complete', 'symbols': [['x', 'constant', 1, 1, None], ['Tool', 'class', 2, 4, None], ['run', 'function', 3, 4, 'Tool']]})
         self.assertEqual(self.client.call('files.symbols', {'path': 'a.txt', 'content': 'x'}), {'status': 'unsupported', 'symbols': []})
 
 if __name__ == '__main__':
