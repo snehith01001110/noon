@@ -50,6 +50,17 @@ below pass. No readiness percentage or date.
   printing (1.6 ms for 64 KiB; it had become 2.3, over the gate's 2). New tests press the
   keys and feed random output. Reviewed: one major (keys with Shift), repaired and
   confirmed. Not yet seen.
+- **Every file opens in Noon, in an editor laid out as VS Code's (ED2–ED6;** `596955db`…`fc68e992`),
+  at the user's request. No "Open in Visual Studio Code" anywhere; what isn't text is
+  previewed in its tab (Quick Look). Breadcrumbs, indent guides, matching brackets, line and
+  column in the status bar, a minimap, sticky scroll (both with switches), coloured file
+  icons, and colours for JSON, Markdown, YAML and shell, in Noon's own colours (the user's
+  choice). Colouring runs in a child of the runtime (`atlas-runtime highlight`), so a file
+  that breaks a parser costs only its colours. The reviews' blockers (that one, a hang with
+  scroll bars always shown, pinned lines over the find bar) and majors are repaired. A
+  scrolled file's tab no longer comes back at line 1 (0.6.0 does that). The Linux helper
+  grew 2.2 MB (7 %); the child hasn't run on Linux. RC28 has none of this. Opus 5.6. Not
+  yet seen.
 - **Your own theme (TH1;** `883009d1`…): Settings → Appearance → Add Theme… takes a Zed
   theme file; the whole window and open terminals change at once, agents keep running
   (BRAND.md, "A user's theme"). The review found four majors (the phone's terminal size,
@@ -182,15 +193,20 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   1. Build 13 and its notes are on `main`; RC28 starts from there (December 23):
-      `pipeline.py status --rc 28`, and `resume` after a failure.
+   **Paused by the user (December 23)** until the editor (on `main` now), the previews
+   and the VS Code shortcuts are all on `main`; then it waits for their go.
+   1. **RC28** (build 13, `fc0b4098`) isn't published and `main` has moved past it. It passed
+      on the Mac, the soak too, but GitHub's "Runtime suites 1/3" failed on
+      `test_leftovers`. The fix (`bb171054`) and build 14 (`303c0dc6`) wait on
+      `atlas/e1321132-1b0b-49ad-855a-a7ea463cb621`: take both to `main` before RC29, and
+      bring the notes up to date.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
       Mac app's three long tests. The user declared Device ID in App Store Connect.
    3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
       because Apple's container service was off (now checked and started), then passed,
       as did the regression and GitHub's tests. Its soak failed (overlay p95 16 s against
-      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23. If
-      RC28's fails on a quiet Mac, it's the runtime: look there first.
+      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23, and
+      RC28's on a quieter Mac.
 
    The iPhone rehearsal passed; the Mac's (RC900) failed in two phone tests,
    which pass in GitHub's run 51140345231 on `f84ec6be`. The candidate's Linux
@@ -333,8 +349,8 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** you Approve 0.7.0 on GitHub once its candidate is ready, then the
-  iPhone app's upload (Next, 0).
+- **The next release:** say go for 0.7.0 once the previews and shortcuts are on `main` and
+  you've tried the editor; then Approve it on GitHub, and the iPhone app's upload (Next, 0).
 - **May agents run `pipeline.py prepare` without asking?** It only tests, about 75 minutes on
   this Mac, and makes the next release quick; AGENTS.md asks for your word before anything
   that starts `pipeline.py`.
@@ -359,6 +375,8 @@ sprint files and commits keep them.
 
 Say if any should change.
 
+- **The editor:** the minimap and sticky scroll are on until switched off; file icons take
+  the code's colours, but not on the map.
 - **Terminal keys (DP1):** Option-Left/Right, Page Up/Down and the number pad do what they
   did; Shift or Control with the arrows and function keys now reaches the program, and
   text a program marks as blinking blinks.
@@ -431,6 +449,9 @@ On `main` since 0.6.0:
   "A removed task's work", "Removing a project", "Stray files").
 - **The terminal (DP1),** press Play and build the iPhone app again: "The terminal on
   SwiftTerm 1.21.0".
+- **The editor (ED2–ED6):** "The editor's look", "Minimap and sticky scroll", "Previews" (a
+  PDF keeps its page, a video stops with its window), "Coloured file icons", "JSON, Markdown,
+  YAML and shell colours".
 - **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes"; first the four tasks
@@ -669,6 +690,11 @@ Published, never checked by hand:
   followed; files outside projects are read-only and not reopened after a quit; the
   phone app has none of this; a path on a dead network mount holds one of the two
   inspection slots until the system gives up.
+- **The editor:** sticky scroll goes by indentation, so a line indented oddly can pin the wrong
+  one; ⌥Page Down (which moves the caret) can pass a line or two under the pinned ones; the
+  first jump far down a 2 MiB file takes up to a second or two; code in a Markdown fence is plain;
+  a host's older helper sends no colours for JSON, Markdown, YAML and shell; text that takes
+  the parser over 4 s, or breaks it, stays plain.
 - **Find in Files:** one line a match; at most 2,000 lines; results don't follow
   later edits; no files over 8 MB, binary or ignored; a result far into a large
   file takes 0.2–0.5 s once.
