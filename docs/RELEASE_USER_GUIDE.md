@@ -6,6 +6,125 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.7.0 release notes
+
+Noon 0.7.0 cleans up after finished tasks by itself, tells your iPhone when an
+agent needs you, opens the files agents name with a ⌘-click, and keeps agents
+working side by side better informed.
+
+**Finished tasks clean up after themselves**
+- **Merged workspaces are now deleted automatically, by default.** Once a
+  task's work is merged and its agent has ended, Noon deletes its workspace and
+  branch, including files Git ignores (build output, dependencies, logs, local
+  `.env` files).
+  - This was off in 0.6.0. It starts soon after you update, including for tasks
+    already merged. Squashed and rebased merges count too.
+  - A 1, 3 or 7 day setting becomes "As soon as they're merged". Never stays
+    Never. Change it in Settings → "Free merged workspaces".
+  - Uncommitted or unmerged work is never deleted without asking you. A merged
+    task whose agent ended because you quit Noon waits a day.
+- **One list for what needs you.** When a finished task holds work that isn't
+  anywhere else, the foot of the task list says so. It opens File → Workspace
+  Cleanup, where each task shows what it holds and its size: Delete, Delete All
+  or Keep.
+- **Remove now deletes a task** instead of hiding it: workspace, branch and
+  history. Noon asks first and says what work would be lost. You can't undo it.
+  - Tasks you removed in earlier versions are also deleted if they hold no work
+    of their own. If they do, they're in the same list.
+- **A cleanup can't stop halfway.** A commit or fetch elsewhere in the repository
+  could leave a workspace half deleted for good. Noon finishes those by itself
+  now, also the ones 0.6.0 left.
+- **Nothing stays behind in your repository or in Noon's own folder:** worktree
+  records, branches and settings of finished tasks go, and so do stray files
+  agents left beside their workspaces, once nothing has touched them for a day
+  and no task is running.
+- **No more 20-workspace limit.** "Too many task workspaces" is gone.
+
+**Your iPhone**
+
+Most of this needs the new Noon for iPhone, which you build from the source. It
+isn't publicly on TestFlight or the App Store. An iPhone app built from 0.6.0
+still works, without the new features.
+
+- **A live card on the Lock Screen and in the Dynamic Island** shows what your
+  agents are doing. It sounds when one needs you, finishes or hits an error.
+  - Off until you press Turn On in the iPhone app. While you're using the Mac,
+    news waits.
+  - The Mac must be awake with Noon open. Starting a card while the app is
+    closed needs iOS 17.2 or later.
+- **Notification text is encrypted for your iPhone.** It passes through Noon's
+  server and Apple, which can't read task names or any text.
+  - They can see whether it says finished, needs you or error, plus its size and
+    time.
+  - The server also sees your Mac's IP address and your iPhone's address at
+    Apple. It stores and logs none of this. More at
+    [thenoonlight.com/privacy](https://thenoonlight.com/privacy/).
+- **A task opens on the phone at its final size,** instead of scrolling through
+  its history first.
+- **A task open on both devices fits both.** The one you used last sets the
+  size. The Mac shows "Open on <phone>" with "Use on This Mac". The phone offers
+  "Use iPhone Size".
+- **Scrolling in the phone's terminal** is reworked, and the keyboard can be
+  hidden.
+- **Bad networks:** the phone reconnects within seconds and says when typing may
+  not have arrived. A second, spare relay covers a failed one, and you can set
+  your own in Settings.
+- **Open Noon when you log in** (off until you choose it), so your phone can
+  reach the Mac after a restart.
+- **Copy Connection Details** on the phone, for reporting a connection problem.
+
+**Agents working side by side**
+- Agents hear about each other at their next tool call, once, by task name.
+- They're also told about your own commits and pulls on the main branch.
+- They're warned before a script edits a file another task changed.
+- Each agent is told the first line (up to 120 characters) of what you asked the
+  others. Don't put a password or key there.
+- Agents can now read another task's changes to a file, including uncommitted
+  ones.
+- Task rows show which Claude Code agents messaged each other.
+- A pull request merged on GitHub shows without pressing Fetch. To turn this
+  off: `git config noon.autoFetch false`.
+
+**In the app**
+- **⌘-click a file an agent names** in a terminal and it opens in Noon, at its
+  line, also on a computer over SSH. A file outside your projects opens
+  read-only.
+- An ended agent's terminal shows a large **Resume Agent** button.
+- "Needs approval" clears as soon as you answer. A refused or interrupted turn
+  reads Ready.
+- The status bar says when a computer is overloaded.
+
+**Fixes**
+- The map stopped colouring changed files after you deleted a finished task's
+  record.
+- An agent that had merged `main` could still be told its copy was old.
+- A subagent could use up news meant for the task's main agent.
+- iPhone pairing works with Mac user names longer than 21 characters.
+- One failed read of the paired-phones list could forget every phone.
+- A source file that hangs its parser no longer stops every project's map. A map
+  that failed because Git was slow is tried again.
+- Resizing Settings or Help no longer holds the main window's map still.
+- Switching to an ended terminal no longer trims its output.
+- Add Project over SSH says which repository it added when you picked a folder
+  inside one.
+- A task set to start after another is refused at once if it could never start.
+- A login shell no longer stays behind when Noon's background service quits
+  early.
+- Side-panel dividers no longer light up under the mouse.
+
+**Computers over SSH** get these changes once Noon's helper there updates, which
+needs no task running and no Noon terminal open.
+
+**Mac requirements** are unchanged: Apple silicon, macOS 27 (tested on 27.0.1),
+Apple's Command Line Tools. Noon → Check for Updates… offers 0.7.0 from 0.6.0
+and earlier (0.4.2 can't check: download it by hand).
+
+**Acceptance:** automated checks cover these changes. On a real locked iPhone,
+the live card sounded, named the task needing a response, cleared when answered
+on the Mac, came back after an app update and opened the task on a tap.
+Everything else here, the cleanup and ⌘-click included, hasn't been confirmed by
+hand yet.
+
 ## 0.6.0 release notes
 
 Noon 0.6.0 is the first release since Noon became open source, adds a way

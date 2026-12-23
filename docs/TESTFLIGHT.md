@@ -26,18 +26,16 @@ The home-screen name stays "Noon" whatever the store's name is.
   (TLS 1.3 and QUIC, through iroh) in addition to Apple's own. Leave France out of the
   app's countries for now: offering it there with this needs a French declaration.
   Apple also says a yearly self-classification report to the U.S. government may be due.
-- **App privacy: still open.** Noon itself collects nothing: no account, no analytics, no
-  ads. What is typed and shown goes between the iPhone and its Mac, encrypted from end to
-  end. But the relay sees both devices' IP addresses, their device keys, connection times
-  and how much data passes, and by default it is n0's. Apple counts what a partner whose
-  code is in the app keeps for longer than a request needs, and n0 doesn't say how long it
-  keeps this. Before answering "Data Not Collected": have n0's answer, or use a relay that
-  keeps nothing, or else declare it (likely Device ID) here and in `PrivacyInfo.xcprivacy`.
-- **Notifications (from PN1):** the phone's Apple push token goes to the user's own
-  Mac and passes through Noon's push server, which stores nothing and
-  holds the token in memory for some minutes, to limit how much is sent to it. Whether
-  that is "longer than needed to service the request" (Apple's wording for collected)
-  is the maintainer's to decide before the next upload, and add notifications to the privacy page.
+- **App privacy: declare Device ID,** for App Functionality, not linked to the user, not
+  for tracking; `PrivacyInfo.xcprivacy` says the same. Give this answer in App Store
+  Connect before the next upload. Noon itself has no account, analytics or ads, and what
+  is typed and shown goes between the iPhone and its Mac, encrypted from end to end. But:
+  - the relay sees both devices' IP addresses, their device keys, connection times and how
+    much data passes. By default it is n0's, which doesn't say how long it keeps this, and
+    Apple counts what a partner whose code is in the app keeps;
+  - with notifications on, the phone's Apple push token goes to the user's own Mac and
+    passes through Noon's push server, which stores nothing and holds the token in memory
+    for some minutes, to limit how much is sent to it.
 - **Privacy policy URL:** `https://thenoonlight.com/privacy/`
 
 ## For outside testers
