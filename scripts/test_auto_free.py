@@ -321,6 +321,14 @@ class AutoFreeTests(unittest.TestCase):
         self.addCleanup(lambda: (own.stdin.close(), own.kill(), own.wait()))
         time.sleep(.5); self.assertIsNone(own.poll(), 'it runs'); self.restart(); self.assert_freed(s)
 
+    def test_another_runtime_with_its_data_in_the_workspace_keeps_it(self):
+        # What an agent working on Noon can leave: a runtime of its own, its data in an ignored folder.
+        (self.repo / '.git/info/exclude').write_text('build/\n')
+        s = self.merged(self.ended('true')); data = Path(s['workspace']) / 'build/data'; data.mkdir(parents=True, mode=0o700)
+        other = runtime.Client(data); self.addCleanup(other.close); other.call('hello')
+        self.restart(ATLAS_TEST_AUTO_FREE_IN_USE_MS='500'); self.reason(s, 'in use by atlas-runtime'); self.assertTrue((data / 'atlas.sqlite3').exists())
+        other.close(); self.assert_freed(s)
+
     def test_gits_file_watcher_is_asked_to_end(self):
         s = self.merged(self.ended('true')); p = Path(s['workspace'])
         if subprocess.run(['/usr/bin/git', '-C', str(p), 'fsmonitor--daemon', 'start'], capture_output=True).returncode:
@@ -333,6 +341,14 @@ class AutoFreeTests(unittest.TestCase):
         self.addCleanup(lambda: (holder.kill(), holder.wait()))
         self.restart(ATLAS_TEST_AUTO_FREE_RELOOK_MS='600000', ATLAS_TEST_AUTO_FREE_IN_USE_MS='500')
         self.reason(s, 'in use by sleep'); self.assertTrue(p.exists()); holder.kill(); holder.wait(); self.assert_freed(s)
+
+    def test_a_workspace_in_use_isnt_looked_at_again_at_every_turn(self):
+        # It ended and was merged a moment ago, which is news once, not at every turn.
+        s = self.merged(self.ended('true')); holder = subprocess.Popen(['/bin/sleep', '600'], cwd=s['workspace'])
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
+        self.restart(ATLAS_TEST_AUTO_FREE_RELOOK_MS='1800000', ATLAS_TEST_AUTO_FREE_IN_USE_MS='300000')
+        self.reason(s, 'in use by sleep'); holder.kill(); holder.wait(); time.sleep(3)
+        self.assertTrue(Path(s['workspace']).exists(), 'its next look is in five minutes')
 
     def test_a_repository_made_in_a_tracked_folder_is_work(self):
         s = self.ended('true'); p = Path(s['workspace']); (p / 'tool/src').mkdir(parents=True); (p / 'tool/src/a.txt').write_text('a\n')

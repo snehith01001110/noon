@@ -44,20 +44,26 @@ fn system_reader(name: &str) -> bool {
 pub fn using(folder: &Path, limit: usize) -> anyhow::Result<Vec<(u32, String)>> {
     let me = std::process::id();
     let mine = name_of(me);
+    let program = program_of(me);
     search(folder, limit, false, &|pid, name| {
         noons_own(pid, name, me, &mine)
+            || name == mine && program.is_some() && {
+                program_of(pid) == program
+                    && first_argument(pid).is_some_and(|a| AGENTS_HELPERS.contains(&a.as_str()))
+            }
     })
 }
 
-/// Another process of the runtime's program (an agent's `mcp`, an indexer), or a `git`
-/// with only such processes between it and this runtime. One an agent or a shell
-/// runs isn't: that program stands between them.
+/// What an agent runs of this runtime's program: they hold nothing in a workspace. A
+/// `serve` there is somebody's own runtime, with its data.
+const AGENTS_HELPERS: &[&str] = &["mcp", "claude-event", "codex-event"];
+
+/// A process this runtime runs for its own work (an indexer, a `git`): only its own
+/// program and `git` stand between them. One an agent or a shell runs isn't: that
+/// program stands between them.
 fn noons_own(pid: u32, name: &str, me: u32, mine: &str) -> bool {
     let git = |name: &str| name == "git" || name.starts_with("git-");
-    if name == mine {
-        return true;
-    }
-    if !git(name) {
+    if name != mine && !git(name) {
         return false;
     }
     let mut at = pid as i32;
@@ -194,6 +200,57 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     {
         std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
     }
+}
+
+/// The file a process runs.
+fn program_of(pid: u32) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let path = {
+        use std::os::unix::ffi::OsStrExt;
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let read =
+            unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
+        PathBuf::from(std::ffi::OsStr::from_bytes(
+            path.get(..usize::try_from(read).ok().filter(|n| *n > 0)?)?,
+        ))
+    };
+    #[cfg(not(target_os = "macos"))]
+    let path = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    path.canonicalize().ok()
+}
+
+/// The first argument a process was started with.
+#[cfg(target_os = "macos")]
+fn first_argument(pid: u32) -> Option<String> {
+    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as i32];
+    let mut bytes = vec![0u8; 1024 * 1024];
+    let mut size = bytes.len();
+    let failed = unsafe {
+        libc::sysctl(
+            name.as_mut_ptr(),
+            name.len() as u32,
+            bytes.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0;
+    bytes.truncate(size);
+    if failed || bytes.len() < 4 || i32::from_ne_bytes(bytes[..4].try_into().ok()?) < 2 {
+        return None;
+    }
+    // The count, the program's path, zeros, then each argument with a zero after it.
+    let rest = &bytes[4..];
+    let rest = &rest[rest.iter().position(|b| *b == 0)?..];
+    let rest = &rest[rest.iter().position(|b| *b != 0)?..];
+    let argument = rest.split(|b| *b == 0).nth(1)?;
+    Some(String::from_utf8_lossy(argument).into_owned())
+}
+#[cfg(not(target_os = "macos"))]
+fn first_argument(pid: u32) -> Option<String> {
+    let bytes = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let argument = bytes.split(|b| *b == 0).nth(1)?;
+    Some(String::from_utf8_lossy(argument).into_owned())
 }
 
 /// A process's name (PL22).
@@ -351,6 +408,19 @@ mod tests {
         assert!(seen[0].0 != own.id() && seen[0].1.starts_with("git"));
         drop((own.stdin.take(), shell.stdin.take()));
         let _ = (own.wait(), shell.wait());
+    }
+
+    #[test]
+    fn a_processs_program_and_first_argument_are_read() {
+        let mut sleep = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        assert_eq!(
+            program_of(sleep.id()),
+            Path::new("/bin/sleep").canonicalize().ok()
+        );
+        assert_eq!(first_argument(sleep.id()).as_deref(), Some("30"));
+        sleep.kill().unwrap();
+        sleep.wait().unwrap();
+        assert_eq!(program_of(sleep.id()), None);
     }
 
     #[test]

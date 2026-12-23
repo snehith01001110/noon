@@ -312,7 +312,8 @@ impl Server {
                 continue;
             }
             let seen = self.auto_free.seen.get(&s.id);
-            let stale = seen.is_none_or(|seen| now - seen.at >= relook);
+            let stale =
+                seen.is_none_or(|seen| now >= seen.again.unwrap_or(seen.at.saturating_add(relook)));
             let folder = std::fs::symlink_metadata(&s.workspace).is_ok();
             // WL5: a removed task with no folder (freed, never created, deleted by
             // hand) leaves no record, registration or branch, unless the branch
@@ -500,7 +501,7 @@ impl Server {
             if why.contains(crate::workspace_discard::IN_USE) {
                 // The program may end at any time.
                 let soon = millis("ATLAS_TEST_AUTO_FREE_IN_USE_MS", 5 * 60 * 1000).as_millis();
-                seen.at = auto_free::now() - (relook() - soon as i64).max(0);
+                seen.again = Some(auto_free::now() + soon as i64);
             }
         }
     }

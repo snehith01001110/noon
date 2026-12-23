@@ -56,6 +56,8 @@ pub struct Seen {
     /// This look found it merged (the cleanup's preview was eligible).
     pub eligible: bool,
     pub at: i64,
+    /// A program was using it: when to look again, sooner than usual.
+    pub again: Option<i64>,
 }
 
 /// One freed workspace, for Cleanup's "Freed automatically" (30 days).
