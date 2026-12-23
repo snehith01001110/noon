@@ -69,7 +69,7 @@ import Testing
 }
 
 /// A row said to work is bound to those very keys; a row whose keys are Noon's is bound
-/// to the command it names; an unavailable or planned row's keys do nothing by accident.
+/// to the command it names; an unavailable row's keys do nothing by accident.
 @Test func theSheetSaysWhatTheTableDoes() {
     for section in VSCodeSheet.sections {
         for row in section.rows {
@@ -78,7 +78,7 @@ import Testing
                 #expect(!commands.isEmpty)
                 let bound = Set(commands.flatMap { KeyBindings.binding($0).chords })
                 for chord in row.chords { #expect(bound.contains(chord), "\(row.title): \(chord) isn’t bound to \(commands)") }
-            case .unavailable, .planned:
+            case .unavailable:
                 for chord in row.chords {
                     for binding in KeyBindings.all where binding.chords.contains(chord) {
                         // Noon's own key, taken by the file's meaning once that is built.

@@ -96,15 +96,22 @@ extension WorkbenchDocument: Codable {
     }
 }
 
-/// The open documents: the map first (never closed or moved), then at most 20 tabs (files,
-/// diffs and commits) in
-/// tab order; the active one; and which were activated most recently, for closing (the
+/// The open documents: the map (never closed), then at most 20 tabs (files, diffs and
+/// commits), in one group or in up to three (KB7, WorkbenchGroups.swift), each in its own
+/// order with its own active one; and which were activated most recently, for closing (the
 /// next most recent becomes active) and for the limit (the 21st file drops the least
-/// recently activated clean file that isn't active).
+/// recently activated clean file that isn't in sight).
 public struct WorkbenchState: Equatable, Sendable {
     public static let maximumFiles = 20
-    public private(set) var documents: [WorkbenchDocument] = [.map]
-    public private(set) var active: WorkbenchDocument = .map
+    /// One to three, in the order they stand; one of them has the map.
+    public internal(set) var groups = [WorkbenchGroup(id: 0, [.map], active: .map)]
+    public internal(set) var focusedID = 0
+    /// The groups are one above another, not side by side.
+    public internal(set) var isStacked = false
+    /// Every group once, the least recently used first.
+    var focusOrder = [0]
+    /// Each new group gets the next, so that no two ever share one.
+    var lastID = 0
     /// Every document once, least recently activated first.
     public private(set) var recency: [WorkbenchDocument] = [.map]
     /// The Explorer's expanded folders per root (WB2), by `FilesRoot.description`.
@@ -117,63 +124,87 @@ public struct WorkbenchState: Equatable, Sendable {
         let documents = [WorkbenchDocument.map] + files
         guard files.count <= Self.maximumFiles, files.allSatisfy(\.isFile), Set(documents).count == documents.count,
               documents.contains(active) else { return nil }
-        self.documents = documents
-        self.active = active
+        groups = [WorkbenchGroup(id: 0, documents, active: active)]
         recency = documents.filter { $0 != active } + [active]
         self.explorerExpanded = explorerExpanded
     }
 
-    public var files: [WorkbenchDocument] { Array(documents.dropFirst()) }
-    public func contains(_ document: WorkbenchDocument) -> Bool { documents.contains(document) }
+    /// Every open document once: the map, then the tabs group by group.
+    public var documents: [WorkbenchDocument] { [.map] + files }
+    public var files: [WorkbenchDocument] {
+        guard isSplit else { return groups[0].tabs }
+        var seen: Set<WorkbenchDocument> = []
+        return groups.flatMap(\.tabs).filter { seen.insert($0).inserted }
+    }
+    /// The focused group's.
+    public var active: WorkbenchDocument { focused.active }
+    public func contains(_ document: WorkbenchDocument) -> Bool { groups.contains { $0.contains(document) } }
     /// File documents, most recently activated first.
     public var recentFiles: [WorkbenchDocument] { recency.reversed().filter(\.isFile) }
 
     /// Opens a document (activating it, or just behind the active one) or activates it
-    /// when it's open already. A new file goes last. At the limit the least recently
-    /// activated file that is neither active nor dirty is closed first; when every one
-    /// is, nothing opens and this returns false.
+    /// when that group has it already: in the group given, or `openingGroup`. A new file goes
+    /// last. At the limit the least recently activated file that is neither in sight nor
+    /// dirty is closed first; when every one is, nothing opens and this returns false.
     @discardableResult
-    public mutating func open(_ document: WorkbenchDocument, activate: Bool = true,
+    public mutating func open(_ document: WorkbenchDocument, activate: Bool = true, in group: Int? = nil,
                               isDirty: (WorkbenchDocument) -> Bool = { _ in false }) -> Bool {
         guard document.isTab else { if activate { self.activate(.map) }; return true }
-        if documents.contains(document) {
-            if activate { self.activate(document) }
+        if !activate, contains(document) { return true }
+        let id = group ?? openingGroup
+        guard let target = index(of: id) else { return false }
+        if groups[target].contains(document) {
+            self.activate(document, in: id)
             return true
         }
-        if files.count >= Self.maximumFiles {
-            guard let evicted = recency.first(where: { $0.isTab && $0 != active && !isDirty($0) }) else { return false }
-            documents.removeAll { $0 == evicted }; recency.removeAll { $0 == evicted }
+        if !contains(document), files.count >= Self.maximumFiles {
+            let shown = shown
+            guard let evicted = recency.first(where: { $0.isTab && !shown.contains($0) && !isDirty($0) }) else { return false }
+            close(evicted)
         }
-        documents.append(document)
+        guard let target = index(of: id) else { return false }
+        groups[target].documents.append(document)
         if activate {
-            recency.append(document); active = document
+            self.activate(document, in: id)
         } else {
+            groups[target].recency.insert(document, at: max(0, groups[target].recency.count - 1))
             recency.insert(document, at: max(0, recency.count - 1))
         }
         return true
     }
 
-    /// Closes a tab; the map can't close. Closing the active one activates the most
-    /// recently activated of the rest.
+    /// Closes a tab, in one group or wherever it is; the map can't close. Closing the active
+    /// one of a group activates the most recently activated of the rest there; a group
+    /// without any goes.
     @discardableResult
-    public mutating func close(_ document: WorkbenchDocument) -> Bool {
-        guard document.isTab, documents.contains(document) else { return false }
-        documents.removeAll { $0 == document }; recency.removeAll { $0 == document }
-        if active == document { active = recency.last ?? .map }
+    public mutating func close(_ document: WorkbenchDocument, in group: Int? = nil) -> Bool {
+        guard document.isTab, contains(document) else { return false }
+        let before = active
+        for index in groups.indices where group == nil || groups[index].id == group { groups[index].remove(document) }
+        dropEmptyGroups()
+        if !contains(document) { recency.removeAll { $0 == document } }
+        if active != before { noteActivation(active) }
         return true
     }
 
-    public mutating func activate(_ document: WorkbenchDocument) {
-        guard documents.contains(document) else { return }
-        if recency.last != document { recency.removeAll { $0 == document }; recency.append(document) }
-        if active != document { active = document }
+    /// Brings a document to the front, in the group given or the one that has it, and
+    /// goes to that group.
+    public mutating func activate(_ document: WorkbenchDocument, in group: Int? = nil) {
+        guard let id = group ?? self.group(having: document), let index = index(of: id), groups[index].contains(document) else { return }
+        groups[index].activate(document)
+        focus(id)
+        noteActivation(document)
     }
-    /// The next (or previous) tab in tab order, wrapping around.
+    mutating func noteActivation(_ document: WorkbenchDocument) {
+        if recency.last != document { recency.removeAll { $0 == document }; recency.append(document) }
+    }
+    /// The next (or previous) tab of the focused group in tab order, wrapping around.
     public mutating func activateNext() { step(1) }
     public mutating func activatePrevious() { step(-1) }
     private mutating func step(_ offset: Int) {
+        let documents = focused.documents
         guard documents.count > 1, let index = documents.firstIndex(of: active) else { return }
-        activate(documents[(index + offset + documents.count) % documents.count])
+        activate(documents[(index + offset + documents.count) % documents.count], in: focusedID)
     }
 
     // MARK: The Explorer's folders (WB2)
@@ -222,11 +253,10 @@ public struct WorkbenchState: Equatable, Sendable {
         if explorerExpanded[key] != value { explorerExpanded[key] = value }
     }
 
-    /// Moves a tab to a tab position (1 is the first after the map).
-    public mutating func move(_ document: WorkbenchDocument, to index: Int) {
-        guard document.isTab, let from = documents.firstIndex(of: document) else { return }
-        documents.remove(at: from)
-        documents.insert(document, at: min(max(1, index), documents.count))
+    /// Moves a tab to a position in its group (0 is the first, the map's where it is).
+    public mutating func move(_ document: WorkbenchDocument, to position: Int) {
+        guard let id = group(having: document), let index = index(of: id) else { return }
+        groups[index].move(document, to: position)
     }
 
     /// Drops the documents (and Explorer folders) of tasks and projects that are gone;
@@ -301,7 +331,8 @@ public enum WorkbenchStorageError: Error, LocalizedError {
 }
 
 /// `workbench-v1.json` in the data folder: schema 1, exactly `schemaVersion`,
-/// `documents` (the map first), `active` and `explorerExpanded`; at most 256 KiB.
+/// `documents` (the map first), `active` and `explorerExpanded`; at most 256 KiB. A split
+/// area's groups are in a file beside it (`WorkbenchLayout`).
 /// Anything else fails to load (the caller shows defaults and keeps the file).
 public struct WorkbenchStorage: Sendable {
     public let fileURL: URL
@@ -332,8 +363,9 @@ public struct WorkbenchStorage: Sendable {
                   Set(dirs).count == dirs.count else { throw WorkbenchStorageError.invalid }
             expanded[key] = Set(dirs)
         }
-        guard let state = WorkbenchState(files: Array(document.documents.dropFirst()), active: document.active,
+        guard var state = WorkbenchState(files: Array(document.documents.dropFirst()), active: document.active,
                                          explorerExpanded: expanded) else { throw WorkbenchStorageError.invalid }
+        if let layout = WorkbenchLayout.load(from: WorkbenchLayout.url(beside: fileURL)) { state.arrange(layout) }
         return state
     }
 
@@ -367,5 +399,6 @@ public struct WorkbenchStorage: Sendable {
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
         try WorkspacePreferenceFile.write(bytes, to: fileURL)
+        try WorkbenchLayout.save(WorkbenchLayout(state), to: WorkbenchLayout.url(beside: fileURL))
     }
 }

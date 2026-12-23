@@ -17,8 +17,6 @@ public struct VSCodeShortcut: Equatable, Sendable {
         case noon([KeyCommand])
         /// Noon has nothing it could do.
         case unavailable(Reason)
-        /// Not built yet, and the ticket that will.
-        case planned(String)
     }
     public enum Reason: String, CaseIterable, Sendable {
         case languageServer, debugger, extensions, output, problems, oneWindow, closeFolder, previewTabs, replaceInFiles, markdown
@@ -118,7 +116,7 @@ public enum VSCodeSheet {
             Row("Format selection", ["⌘K ⌘F"], .unavailable(.languageServer)),
             Row("Go to Definition", ["F12"], .works([.goToDefinition])),
             Row("Peek Definition", ["⌥F12"], .works([.peekDefinition])),
-            Row("Open Definition to the side", ["⌘K F12"], .planned("KB7")),
+            Row("Open Definition to the side", ["⌘K F12"], .works([.definitionToSide])),
             Row("Quick Fix", ["⌘."], .unavailable(.languageServer)),
             Row("Show References", ["⇧F12"], .works([.showReferences])),
             Row("Rename Symbol", ["F2"], .unavailable(.languageServer)),
@@ -139,11 +137,11 @@ public enum VSCodeSheet {
         ("Editor management", [
             Row("Close editor", ["⌘W"], .works([.closeTab])),
             Row("Close folder", ["⌘K F"], .unavailable(.closeFolder)),
-            Row("Split editor", ["⌘\\"], .planned("KB7")),
+            Row("Split editor", ["⌘\\"], .works([.splitEditor])),
             Row("Focus into 1st, 2nd, 3rd editor group", ["⌘1", "⌘2", "⌘3"], .noon([.taskTerminal, .taskChanges, .revealTask])),
-            Row("Focus into previous/next editor group", ["⌘K ⌘←", "⌘K ⌘→"], .planned("KB7")),
-            Row("Move editor left/right", ["⌘K ⇧⌘←", "⌘K ⇧⌘→"], .planned("KB7")),
-            Row("Move active editor group", ["⌘K ←", "⌘K →"], .planned("KB7")),
+            Row("Focus into previous/next editor group", ["⌘K ⌘←", "⌘K ⌘→"], .works([.previousGroup, .nextGroup])),
+            Row("Move editor left/right", ["⌘K ⇧⌘←", "⌘K ⇧⌘→"], .works([.moveTabLeft, .moveTabRight])),
+            Row("Move active editor group", ["⌘K ←", "⌘K →"], .works([.moveGroupLeft, .moveGroupRight])),
         ]),
         ("File management", [
             Row("New File", ["⌘N"], .noon([.newTask])),
@@ -162,7 +160,7 @@ public enum VSCodeSheet {
         ]),
         ("Display", [
             Row("Toggle full screen", ["⌃⌘F"], .system),
-            Row("Toggle editor layout (horizontal/vertical)", ["⌥⌘0"], .planned("KB7")),
+            Row("Toggle editor layout (horizontal/vertical)", ["⌥⌘0"], .works([.toggleGroupLayout])),
             Row("Zoom in/out", ["⌘=", "⌘-"], .works([.biggerText, .smallerText])),
             Row("Toggle Sidebar visibility", ["⌘B"], .works([.toggleSidebar])),
             Row("Show Explorer / Toggle focus", ["⇧⌘E"], .works([.showExplorer])),

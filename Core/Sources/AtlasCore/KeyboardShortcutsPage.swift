@@ -37,7 +37,7 @@ public enum KeyboardShortcutsPage {
     private static func works(_ row: VSCodeShortcut) -> Bool {
         switch row.outcome {
         case .works, .editMenu, .system, .noon: true
-        case .unavailable, .planned: false
+        case .unavailable: false
         }
     }
     private static func note(_ row: VSCodeShortcut) -> String? {
@@ -48,7 +48,6 @@ public enum KeyboardShortcutsPage {
             let elsewhere = commands.contains(.newTask) ? " A new file: File → New File…" : ""
             return "In Noon: \(ListFormatter.localizedString(byJoining: names)).\(elsewhere)"
         case .unavailable(let reason): return reason.text
-        case .planned: return "Not in Noon yet."
         }
     }
     /// The rows whose name, keys or note have every word typed. "cmd k" finds ⌘K.

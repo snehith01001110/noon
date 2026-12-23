@@ -127,10 +127,12 @@ public enum KeyCommand: String, CaseIterable, Sendable {
     case findCase, findWord, findRegex, toggleSearchDetails, undoReplace, redoReplace
     case newFile, saveAs, reopenClosedTab, closeAllTabs, goBack, goForward, copyPath, revealInFinder, showExplorer, showSourceControl
     case goToLine, changeLanguage, goToSymbol, showSymbols
+    // Groups of tabs.
+    case splitEditor, previousGroup, nextGroup, moveTabLeft, moveTabRight, tabToPreviousGroup, tabToNextGroup, moveGroupLeft, moveGroupRight, toggleGroupLayout
     // A file's text.
     case copyLineDown, copyLineUp, moveLineDown, moveLineUp, deleteLine, insertLineBelow, insertLineAbove, indentLine, outdentLine
     case toggleLineComment, addLineComment, removeLineComment, toggleBlockComment, trimWhitespace
-    case goToDefinition, peekDefinition, showReferences
+    case goToDefinition, peekDefinition, showReferences, definitionToSide
     case addCursorAbove, addCursorBelow, addCursorsAtLineEnds, undoCursorMove, addNextOccurrence, moveToNextOccurrence, selectOccurrences
     case boxUp, boxDown, boxLeft, boxRight, boxPageUp, boxPageDown
     case fold, unfold, toggleFold, foldWithin, unfoldWithin, foldAll, unfoldAll
@@ -220,6 +222,17 @@ public enum KeyBindings {
         KeyBinding(.changeLanguage, "Change Language…", ["⌘K M"]),
         KeyBinding(.goToSymbol, "Go to Symbol in File…", ["⇧⌘O"], menu: true),
         KeyBinding(.showSymbols, "Go to Symbol in Project…", ["⌘T"], menu: true),
+        // The split editor (KB7).
+        KeyBinding(.splitEditor, "Split Editor", ["⌘\\"], menu: true),
+        KeyBinding(.toggleGroupLayout, "Editors Side by Side or Stacked", ["⌥⌘0"], menu: true),
+        KeyBinding(.previousGroup, "Go to Previous Editor", ["⌘K ⌘←"]),
+        KeyBinding(.nextGroup, "Go to Next Editor", ["⌘K ⌘→"]),
+        KeyBinding(.moveTabLeft, "Move Tab Left", ["⌘K ⇧⌘←"]),
+        KeyBinding(.moveTabRight, "Move Tab Right", ["⌘K ⇧⌘→"]),
+        KeyBinding(.tabToPreviousGroup, "Move Tab to Previous Editor", ["⌃⌘←"]),
+        KeyBinding(.tabToNextGroup, "Move Tab to Next Editor", ["⌃⌘→"]),
+        KeyBinding(.moveGroupLeft, "Move Editor Left", ["⌘K ←"]),
+        KeyBinding(.moveGroupRight, "Move Editor Right", ["⌘K →"]),
         KeyBinding(.findInWorkspace, "Find in Workspace…", ["⌘F"], menu: true),
         KeyBinding(.findInFiles, "Find in Files…", ["⇧⌘F"], menu: true),
         KeyBinding(.findInFile, "Find", ["⌘F"], in: .file, .find),
@@ -255,6 +268,7 @@ public enum KeyBindings {
         KeyBinding(.goToDefinition, "Go to Definition", ["F12"], in: .file),
         KeyBinding(.peekDefinition, "Peek Definition", ["⌥F12"], in: .file),
         KeyBinding(.showReferences, "Find References", ["⇧F12"], in: .file),
+        KeyBinding(.definitionToSide, "Open Definition to the Side", ["⌘K F12"], in: .file),
         KeyBinding(.jumpToBracket, "Go to Matching Bracket", ["⇧⌘\\"], in: .file),
         KeyBinding(.selectLine, "Select Line", ["⌘L"], in: .file),
         KeyBinding(.expandSelection, "Expand Selection", ["⌃⇧⌘→"], in: .file),
@@ -342,7 +356,7 @@ public enum KeyBindings {
         return all.filter { !left.contains($0.command) && !Set($0.contexts).isDisjoint(with: [.window, .file]) }
     }()
     /// A file's commands the app runs, not its text view: they look in other files too.
-    public static let lookups: Set<KeyCommand> = [.goToDefinition, .peekDefinition, .showReferences]
+    public static let lookups: Set<KeyCommand> = [.goToDefinition, .peekDefinition, .showReferences, .definitionToSide]
     /// A command's shown keys, for a tooltip: "⌘S".
     public static func keys(_ command: KeyCommand) -> String { binding(command).shown?.description ?? "" }
 

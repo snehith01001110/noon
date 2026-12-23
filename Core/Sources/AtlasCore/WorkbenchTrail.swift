@@ -21,7 +21,7 @@ public struct WorkbenchTrail: Equatable, Sendable {
 
     public struct Closed: Equatable, Sendable {
         public let place: WorkbenchPlace
-        /// Its tab position (1 is the first after the map).
+        /// Its position among its group's tabs (after the map, where that is).
         public let index: Int
     }
 

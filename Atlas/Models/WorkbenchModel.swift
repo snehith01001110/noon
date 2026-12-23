@@ -39,8 +39,11 @@ final class WorkbenchModel: ObservableObject {
     var active: WorkbenchDocument { state.active }
     /// The active file, if a file is active (not one whose task or project is gone: it
     /// has nothing to read).
-    var activeFile: FilesKey? {
-        guard case .file(let root, let id) = state.active else { return nil }
+    var activeFile: FilesKey? { readable(state.active) }
+    /// KB7: the files in sight, the active one first.
+    var shownFiles: [FilesKey] { state.shown.compactMap(readable) }
+    private func readable(_ document: WorkbenchDocument) -> FilesKey? {
+        guard case .file(let root, let id) = document else { return nil }
         let key = FilesKey(root: root, id: id)
         return models[key]?.detached == true ? nil : key
     }
@@ -165,9 +168,10 @@ final class WorkbenchModel: ObservableObject {
     }
     /// Closes without asking (Don't Save, or a clean document); the text is dropped.
     /// `remembering`: Reopen Closed Tab brings it back.
-    func closeNow(_ document: WorkbenchDocument, remembering: Bool = true) {
-        apply(remembering: remembering) { $0.close(document) }
-        if case .file(let root, let id) = document { dropModel(FilesKey(root: root, id: id)) }
+    /// `group`: only there (KB7); the text goes with the last tab that shows it.
+    func closeNow(_ document: WorkbenchDocument, in group: Int? = nil, remembering: Bool = true) {
+        apply(remembering: remembering) { $0.close(document, in: group) }
+        if case .file(let root, let id) = document, !state.contains(document) { dropModel(FilesKey(root: root, id: id)) }
     }
     private func dropModel(_ key: FilesKey) {
         models[key] = nil
@@ -175,8 +179,10 @@ final class WorkbenchModel: ObservableObject {
         if pendingClose == key { pendingClose = nil }
     }
     /// The file documents whose content is kept: the most recently activated, active first.
+    /// Those in sight are among them.
     var retainedFiles: [FilesKey] {
-        state.recentFiles.prefix(Self.retainedContents).compactMap { document in
+        let shown = state.shown.filter(\.isFile), recent = state.recentFiles.filter { !shown.contains($0) }
+        return (shown + recent).prefix(Self.retainedContents).compactMap { document in
             guard case .file(let root, let id) = document else { return nil }
             return FilesKey(root: root, id: id)
         }
@@ -240,33 +246,39 @@ final class WorkbenchModel: ObservableObject {
     }
     /// Why Remove All Noon Data must wait: its quit doesn't ask about unsaved files.
     var eraseRefusal: String? { dirtyDocuments.isEmpty ? nil : FileWriteText.eraseUnsaved(dirtyDocuments.count) }
-    func activate(_ document: WorkbenchDocument) { apply { $0.activate(document) }; focusText() }
+    func activate(_ document: WorkbenchDocument) { activate(document, in: nil) }
+    func activate(_ document: WorkbenchDocument, in group: Int?) { apply { $0.activate(document, in: group) }; focusText() }
     func focusText() { if activeFile != nil { onFocusText?() } }
     /// Whether the keyboard is in the file's text or its find bar, or nowhere.
     var textHasKeyboard: () -> Bool = { true }
-    /// Closes a tab; one with unsaved text asks first (`pendingClose`).
-    func close(_ document: WorkbenchDocument) {
-        if case .file(let root, let id) = document, dirtyDocuments.contains(FilesKey(root: root, id: id)) {
-            apply { $0.activate(document) }
+    /// Closes a tab, in one group or wherever it is; the last one of a file with unsaved
+    /// text asks first (`pendingClose`).
+    func close(_ document: WorkbenchDocument) { close(document, in: nil) }
+    func close(_ document: WorkbenchDocument, in group: Int?) {
+        let staysOpen = group != nil && state.groups.contains { $0.id != group && $0.contains(document) }
+        if !staysOpen, case .file(let root, let id) = document, dirtyDocuments.contains(FilesKey(root: root, id: id)) {
+            apply { $0.activate(document, in: group) }
             pendingClose = FilesKey(root: root, id: id)
             return
         }
-        closeNow(document)
+        closeNow(document, in: group)
     }
     /// ⌘W: closes the active file (the map doesn't close). The next one's text gets the
     /// keyboard only from this one's: someone typing to an agent goes on typing there.
     func closeActive() {
         let typing = textHasKeyboard()
-        close(state.active)
+        close(state.active, in: state.focusedID)
         if typing { focusText() }
     }
-    /// Closes every file but this one; files with unsaved text stay open.
-    func closeOthers(_ document: WorkbenchDocument) {
+    /// Closes every tab of its group (or of all) but this one; files with unsaved text
+    /// stay open.
+    func closeOthers(_ document: WorkbenchDocument) { closeOthers(document, in: nil) }
+    func closeOthers(_ document: WorkbenchDocument, in group: Int?) {
         let dirty = dirtyDocuments
         apply { state in
-            for other in state.files where other != document {
+            for other in group.flatMap({ state.group($0)?.tabs }) ?? state.files where other != document {
                 if case .file(let root, let id) = other, dirty.contains(FilesKey(root: root, id: id)) { continue }
-                state.close(other)
+                state.close(other, in: group)
             }
         }
     }
@@ -274,6 +286,26 @@ final class WorkbenchModel: ObservableObject {
     func closeAll() { closeOthers(.map) }
     func activateNext() { apply { $0.activateNext() }; focusText() }
     func activatePrevious() { apply { $0.activatePrevious() }; focusText() }
+
+    // MARK: Groups (KB7)
+
+    /// ⌘\: the tab in front in a new group beside this one. False when there is no room.
+    @discardableResult
+    func split(_ document: WorkbenchDocument? = nil, from group: Int? = nil) -> Bool {
+        var split = false
+        apply { split = $0.split(document, from: group) }
+        if split { focusText() }
+        return split
+    }
+    /// The user went to a group: clicked in it, or the keyboard is in its text.
+    func focus(group: Int) { apply { $0.focus(group) } }
+    func focusGroup(by offset: Int) { apply { $0.focusGroup(by: offset) }; focusText() }
+    func moveTab(by offset: Int) { apply { $0.moveTab(by: offset) } }
+    func moveToGroup(by offset: Int) { apply { $0.moveToGroup(by: offset) }; focusText() }
+    func moveGroup(by offset: Int) { apply { $0.moveGroup(by: offset) } }
+    func toggleStacked() { apply { $0.toggleStacked() } }
+    func setShares(_ shares: [Double]) { apply { $0.setShares(shares) } }
+    func evenShares() { apply { $0.evenShares() } }
 
     // MARK: Going back (KB3)
 
@@ -287,7 +319,9 @@ final class WorkbenchModel: ObservableObject {
     }
     /// A place's tab (opened again if it was closed), at its line.
     private func show(_ place: WorkbenchPlace, arriving: Bool = false) {
-        open(place.document, line: arriving ? place.line : nil)
+        // In the group that shows it still.
+        if state.contains(place.document) { apply { $0.activate(place.document) } }
+        else { open(place.document, line: arriving ? place.line : nil) }
         guard state.active == place.document else { return }
         if let line = place.line, case .file(let root, let id) = place.document {
             document(FilesKey(root: root, id: id)).show(line: line, bytes: 0..<0)
@@ -421,8 +455,10 @@ final class WorkbenchModel: ObservableObject {
         let before = state, leaving = self.line(of: before.active)
         follow { trail in
             if remembering {
-                for (index, document) in before.documents.enumerated() where !next.contains(document) {
-                    trail.close(document, line: self.line(of: document), index: index)
+                for group in before.groups {
+                    for (index, document) in group.documents.enumerated() where !next.contains(document) {
+                        trail.close(document, line: self.line(of: document), index: index)
+                    }
                 }
             }
             if next.active != before.active { trail.arrive(at: next.active, line: line, leaving: leaving) }
