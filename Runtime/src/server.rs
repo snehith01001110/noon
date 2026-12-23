@@ -71,6 +71,8 @@ enum Message {
     Repository(String, Option<Response>),
     /// PL13: a look at a finished workspace (and maybe its freeing) ended.
     AutoFree(Box<auto_free::Looked>),
+    /// NL7: a project's repository was looked through.
+    Leftovers(Box<leftovers::Settled>),
     /// WL4: a removed task's workspaces are deleted (or not).
     Discarded(Box<discard::Discarded>),
     /// OG1: a look at a project's branch, and what landed in it, ended.
@@ -109,6 +111,7 @@ mod task_setups;
 mod auto_free;
 mod discard;
 mod finished;
+mod leftovers;
 // ED0 and OG3: a task's watcher told what Noon writes.
 mod own_writes;
 // OG1: tasks merged into their project's branch by anyone, not only by Noon.
@@ -258,6 +261,7 @@ struct Server {
     terminals: terminals::Terminals,
     auto_free: auto_free::AutoFree,
     discards: discard::Discards,
+    leftovers: leftovers::Leftovers,
     landed: landed::Landed,
     upstream: upstream::Upstream,
     machine_load: crate::machine_load::Watch,
@@ -1213,6 +1217,7 @@ impl Server {
         let write_key = key.clone();
         let file_id = p.id;
         let session_task = session_id.clone();
+        let data = self.dir.clone();
         let thread = std::thread::Builder::new()
             .name("atlas-file-write".into())
             .spawn(move || {
@@ -1252,6 +1257,7 @@ impl Server {
                         &write,
                         &live,
                         crate::file_write::Hooks {
+                            data: Some(&data),
                             before_check: &mut || {},
                             before_swap: &mut announce,
                         },
@@ -2683,6 +2689,7 @@ pub fn run() -> Result<()> {
         terminals,
         auto_free: Default::default(),
         discards: Default::default(),
+        leftovers: Default::default(),
         landed: Default::default(),
         upstream: Default::default(),
         machine_load: Default::default(),
@@ -2795,6 +2802,11 @@ pub fn run() -> Result<()> {
             Ok(Message::AutoFree(looked)) => {
                 if let Err(error) = server.auto_free_done(*looked) {
                     diag!("recording a workspace's look failed: {error:#}");
+                }
+            }
+            Ok(Message::Leftovers(done)) => {
+                if let Err(error) = server.leftovers_done(*done) {
+                    diag!("recording what a project has left failed: {error:#}");
                 }
             }
             Ok(Message::Landed(found)) => server.landed_done(*found),

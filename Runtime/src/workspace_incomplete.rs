@@ -332,11 +332,10 @@ pub fn record(
         evidence(&annotation, deadline)?;
         database(&conn, &expected, &annotation, &files, &previous)
     };
-    let _lock = iso_code::lock::StateLock::acquire_existing_checked(
-        &annotation.repository.common().join("atlas-operation.lock"),
-        5000,
-        || validate().map_err(lock_error),
-    )?;
+    let _lock =
+        crate::repository_identity::operation_lock(annotation.repository.common(), 5000, || {
+            validate().map_err(lock_error)
+        })?;
     validate()?;
     iso_code::restricted::with_owned_creating_checked(
         owner,

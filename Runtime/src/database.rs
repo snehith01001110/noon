@@ -321,6 +321,21 @@ impl Database {
     pub fn save_session(&self, session: &Session) -> Result<()> {
         self.save_session_binding(session, None, false)
     }
+    /// NL7: a removed task again, for what a task without a record left. It never ran
+    /// here, so no event or activity says it did.
+    pub fn adopt_leftover(&self, session: &Session) -> Result<()> {
+        let mut stored = session.clone();
+        stored.ended_at = Some(now());
+        self.0.execute(
+            "INSERT INTO sessions(id,project_id,data) VALUES(?1,?2,?3)",
+            params![
+                session.id,
+                session.project_id,
+                serde_json::to_string(&stored)?
+            ],
+        )?;
+        Ok(())
+    }
     /// Commit the worker's historical identity and creation baseline together.
     pub fn save_prepared_session(
         &self,

@@ -325,11 +325,6 @@ impl Server {
         let mut targets = Vec::new();
         for each in &ids {
             let session = self.db.session(each)?;
-            let retiring: bool = self.db.0.query_row(
-                "SELECT EXISTS(SELECT 1 FROM metadata WHERE key=?1)",
-                [format!("removed_project:{}", session.project_id)],
-                |r| r.get(0),
-            )?;
             targets.push(Target {
                 repository: crate::repository_identity::load_record(
                     &self.db.0,
@@ -358,7 +353,6 @@ impl Server {
                     _ => None,
                 },
                 made: self.made(&session)?,
-                retiring,
                 session,
             });
         }

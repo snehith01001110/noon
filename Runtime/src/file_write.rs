@@ -114,8 +114,10 @@ pub fn valid_digest(text: &str) -> bool {
 /// Points where a caller acts during a write: `before_check` just before the
 /// open original is checked again (tests change the file there),
 /// `before_swap` just before the new file takes its name (the server tells
-/// the task's watcher the save is the user's, OwnWrite).
+/// the task's watcher the save is the user's, OwnWrite). `data` is where the save is
+/// noted until it ends (`save_notes`).
 pub struct Hooks<'a> {
+    pub data: Option<&'a Path>,
     pub before_check: &'a mut dyn FnMut(),
     pub before_swap: &'a mut dyn FnMut(),
 }
@@ -456,6 +458,18 @@ pub fn write_at(
     let token = uuid::Uuid::new_v4().simple().to_string();
     let mut temp_name = TEMP_PREFIX.to_vec();
     temp_name.extend_from_slice(token.as_bytes());
+    let mut noted = root.to_path_buf();
+    for part in parents.iter().chain([&temp_name.as_slice()]) {
+        noted.push(<std::ffi::OsStr as OsStrExt>::from_bytes(part));
+    }
+    // Dropped last, once the temporary file has gone.
+    let note = hooks
+        .data
+        .map(|data| {
+            let replaced = request.expected.as_deref();
+            crate::save_notes::Note::new(data, &noted, &request.content, replaced)
+        })
+        .transpose()?;
     let temp_name = CString::new(temp_name)?;
     let fd = unsafe {
         libc::openat(
@@ -511,6 +525,9 @@ pub fn write_at(
     live()?;
     (hooks.before_swap)();
     live()?;
+    if let Some(note) = &note {
+        note.swapping()?;
+    }
     // From here on the names have changed: the folder is flushed as a last
     // step, best effort, so its failure never hides what happened.
     let Some((original_file, stamp)) = original else {
@@ -633,6 +650,7 @@ mod tests {
             &request,
             &live,
             Hooks {
+                data: None,
                 before_check,
                 before_swap,
             },
@@ -688,6 +706,7 @@ mod tests {
             &request,
             &live,
             Hooks {
+                data: None,
                 before_check: &mut || {},
                 before_swap: &mut || {},
             },
@@ -888,6 +907,7 @@ mod tests {
             &request,
             &stopping,
             Hooks {
+                data: None,
                 before_check: &mut || {},
                 before_swap: &mut || {},
             },

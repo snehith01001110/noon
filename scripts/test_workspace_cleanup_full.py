@@ -34,7 +34,8 @@ class FullCleanupTests(unittest.TestCase):
         return a,dict(version=2,request_id=str(uuid.uuid4()),confirmed=True,session_id=s['id'],workspace=s['workspace'],branch=s['branch'],base_commit=s['base_commit'],expected_head=a['workspace_head'],target_ref=a['target_ref'],expected_target=a['target_commit'])
 
     def entry(self,s):
-        return json.loads((self.iso/'state.json').read_bytes())['active_worktrees'].get(s['branch'])
+        state=self.iso/'state.json'  # gone with the last workspace (NL7)
+        return json.loads(state.read_bytes())['active_worktrees'].get(s['branch']) if state.exists() else None
 
     def build_output(self,p,files=200):
         (self.repo/'.git/info/exclude').write_text('build/\n*.log\n')
@@ -227,7 +228,7 @@ class FullCleanupTests(unittest.TestCase):
 
     def test_removing_a_project_with_every_workspace_cleaned_takes_atlas_out_of_its_git(self):
         s=self.ended();_,r=self.request_for(s);self.assertEqual(self.call_commit(r)['kind'],'removed')
-        self.assertEqual(sorted(self.bookkeeping()),['atlas-iso','atlas-operation.lock'])
+        self.assertEqual(self.bookkeeping(),[])
         self.client.call('project.remove',{'id':self.project})
         self.assertEqual(self.bookkeeping(),[])
         self.assertEqual(self.git('worktree','list','--porcelain').count('worktree '),1)

@@ -1,0 +1,129 @@
+//! NL7: each project's repository looked through for what no task answers for
+//! (`crate::repository_leftovers`): soon after the start and every hour, one project at a
+//! time, only while nothing works in a repository. What may be work becomes a removed
+//! task, which the sweep deletes if it holds nothing and Workspace Cleanup lists if it does.
+
+use super::*;
+use crate::repository_leftovers::{self, Known, Orphan};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(super) struct Leftovers {
+    /// When each project was last looked through, in this runtime.
+    looked: HashMap<String, Instant>,
+    running: bool,
+}
+
+pub(super) struct Settled {
+    project: String,
+    found: Result<Vec<Orphan>>,
+}
+
+const EVERY: Duration = Duration::from_secs(60 * 60);
+
+impl Server {
+    /// Looks through the next project that is due; whether one was started or is running.
+    /// The caller made sure that nothing works in a repository.
+    pub(super) fn leftovers_tick(&mut self) -> Result<bool> {
+        if self.leftovers.running {
+            return Ok(true);
+        }
+        let every =
+            super::auto_free::millis("ATLAS_TEST_LEFTOVERS_EVERY_MS", EVERY.as_millis() as u64);
+        let projects: Vec<String> = self
+            .db
+            .0
+            .prepare_cached("SELECT id FROM projects ORDER BY id")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let due = |id: &String| {
+            self.leftovers
+                .looked
+                .get(id)
+                .is_none_or(|at| at.elapsed() >= every)
+        };
+        let Some(project) = projects.into_iter().find(due) else {
+            return Ok(false);
+        };
+        self.leftovers
+            .looked
+            .insert(project.clone(), Instant::now());
+        // Not confirmed, or its folder is away: the next time.
+        let Ok(repository) = crate::repository_identity::load_record(&self.db.0, &project) else {
+            return Ok(false);
+        };
+        if repository.validate_directories().is_err() {
+            return Ok(false);
+        }
+        let mut known = Known {
+            tasks: Default::default(),
+            freed: Vec::new(),
+        };
+        for session in self.db.sessions()? {
+            known.tasks.insert(session.id.clone());
+            if session.project_id == project
+                && !session.archived
+                && crate::workspace_cleanup_journal::fully_removed(&self.db.0, &session.id)?
+            {
+                let into = crate::workspace_cleanup_preview::merged_into(&self.db.0, &session.id)?;
+                known.freed.push((session, into));
+            }
+        }
+        let (data, tx) = (self.dir.clone(), self.tx.clone());
+        std::thread::Builder::new()
+            .name("atlas-leftovers".into())
+            .spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(120);
+                let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    repository_leftovers::settle(&repository, &data, &known, deadline)
+                }))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("The look ended unexpectedly")));
+                let _ = tx.send(Message::Leftovers(Box::new(Settled { project, found })));
+            })?;
+        self.leftovers.running = true;
+        Ok(true)
+    }
+
+    pub(super) fn leftovers_done(&mut self, done: Settled) -> Result<()> {
+        self.leftovers.running = false;
+        let found = match done.found {
+            Ok(found) => found,
+            Err(error) => {
+                diag!("what is left in project {}: {error:#}", done.project);
+                return Ok(());
+            }
+        };
+        let here: bool = self.db.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1)",
+            [&done.project],
+            |r| r.get(0),
+        )?;
+        for orphan in found.into_iter().filter(|_| here) {
+            // Its task may have been started meanwhile.
+            if self.db.session(&orphan.id).is_ok() {
+                continue;
+            }
+            diag!("{} is left of a task that is gone", orphan.id);
+            let session: Session = serde_json::from_value(json!({
+                "id": orphan.id,
+                "project_id": done.project,
+                "title": orphan.title.unwrap_or_else(|| "A removed task".into()),
+                "provider": "Shell",
+                "program": "",
+                "args": [],
+                "workspace": self.dir.join("workspaces").join(&orphan.id),
+                "branch": format!("atlas/{}", orphan.id),
+                "state": "exited",
+                "created_at": protocol::now(),
+                "exit_code": null,
+                "error": null,
+                "attention": false,
+                "archived": true,
+                "base_commit": orphan.commit,
+            }))?;
+            self.db.adopt_leftover(&session)?;
+            self.auto_free_soon();
+        }
+        Ok(())
+    }
+}

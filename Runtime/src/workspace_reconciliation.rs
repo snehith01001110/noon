@@ -424,10 +424,8 @@ pub fn reconcile(
             json!({"version":1,"session_id":expected.id,"kind":"retained","mutation_performed":false,"base_commit":journal.owner.base_commit}),
         );
     }
-    let _lock = iso_code::lock::StateLock::acquire_existing_checked(
-        &journal.repository.common().join("atlas-operation.lock"),
-        5000,
-        || {
+    let _lock =
+        crate::repository_identity::operation_lock(journal.repository.common(), 5000, || {
             (|| {
                 if Instant::now() >= deadline {
                     bail!("Reconciliation deadline exhausted; retained");
@@ -441,8 +439,7 @@ pub fn reconcile(
                 })
             })()
             .map_err(lock_error)
-        },
-    )?;
+        })?;
     evidence(&journal, &observed, deadline)?;
     files.validate_connection(&conn)?;
     if previous.is_none() {

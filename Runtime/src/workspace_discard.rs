@@ -155,9 +155,6 @@ pub struct Target {
     pub wanted: Option<Wanted>,
     /// What its missing files say.
     pub made: Made,
-    /// Its project was removed from Noon: Noon's own files in the
-    /// repository's `.git` go once no workspace is registered there.
-    pub retiring: bool,
 }
 
 pub type Wanted = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -292,7 +289,6 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         session,
         repository,
         consent,
-        retiring,
         wanted,
         ..
     } = target;
@@ -387,8 +383,12 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
     } else {
         forget_branch(repository, &session.branch, loss.tip.as_deref(), deadline)?
     };
-    if *retiring {
-        let _ = forget_repository(repository, Some(&lock));
+    // NL7: with the last workspace, whether or not its project stays in Noon.
+    if let Err(error) = forget_repository(repository, Some(&lock)) {
+        diag!(
+            "Noon's own files stay in {} for now: {error:#}",
+            repository.common().display()
+        );
     }
     Ok(kept.map(|why| format!("The branch {} was kept: {why}.", session.branch)))
 }
@@ -448,10 +448,10 @@ pub fn empty_trash(data: &Path) {
     let _ = fs::remove_dir(&trash);
 }
 
-/// CL3: once no Atlas workspace is registered in a repository (by any Atlas),
+/// CL3, NL7: once no Atlas workspace is registered in a repository (by any Atlas),
 /// remove the `atlas-iso` folder and `atlas-operation.lock` Atlas keeps in its
 /// `.git`. Holds (or briefly takes) the operation lock; a waiter on the removed
-/// lock file fails its identity check rather than sharing it. Returns whether
+/// lock file takes the next one (`operation_lock`). Returns whether
 /// anything was removed; anything still registered keeps both.
 pub(crate) fn forget_repository(repository: &Repository, held: Option<&StateLock>) -> Result<bool> {
     repository.validate_directories()?;
@@ -466,7 +466,9 @@ pub(crate) fn forget_repository(repository: &Repository, held: Option<&StateLock
         Some(lock) => lock,
         None => {
             acquired =
-                StateLock::acquire_present_checked(&lock_path, 300, || repository.validate_lock())?;
+                crate::repository_identity::operation_lock(repository.common(), 300, || {
+                    repository.validate_lock()
+                })?;
             &acquired
         }
     };

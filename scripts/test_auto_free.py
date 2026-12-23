@@ -219,7 +219,7 @@ class AutoFreeTests(unittest.TestCase):
             time.sleep(.05)
         self.assertEqual(self.kind(s), 'removed', self.status())
         self.assertFalse(Path(s['workspace']).exists()); self.assertFalse((self.directory / 'removing').exists())
-        for where in (self.git('worktree', 'list', '--porcelain'), self.git('for-each-ref'), (self.repo / '.git/atlas-iso/state.json').read_text()):
+        for where in (self.git('worktree', 'list', '--porcelain'), self.git('for-each-ref'), ''.join(p.read_text() for p in (self.repo / '.git').glob('atlas-iso/state.json'))):
             self.assertNotIn(s['id'], where)
         self.assertEqual(self.state(s['id'])['state'], state)
 
@@ -251,7 +251,13 @@ class AutoFreeTests(unittest.TestCase):
         mover = threading.Thread(target=move); mover.start(); self.addCleanup(lambda: (busy.set(), mover.join()))
         for s in tasks: self.assert_freed(s, seconds=90)
         busy.set(); mover.join(); self.assertGreater(moves[0], 5)
-        self.git('fsck', '--no-progress')
+        # Git's own packing (gc --auto, behind so many commits) takes loose objects away
+        # under a running fsck; what is really missing is missing the next time too.
+        for left in (2, 1, 0):
+            try: self.git('fsck', '--no-progress'); break
+            except subprocess.CalledProcessError:
+                if not left: raise
+                time.sleep(2)
         self.assertEqual({f['session_id'] for f in self.status()['freed']}, {s['id'] for s in tasks})
 
     def cut_short(self, s, renamed):

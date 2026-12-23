@@ -59,7 +59,7 @@ class CleanupCommitTests(unittest.TestCase):
         self.assertIn('older version',self.call_commit(dict(r,version=1),error=True));self.assertTrue(Path(s['workspace']).exists())
         answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertGreater(answer['removed_file_bytes'],0);self.assertFalse(Path(s['workspace']).exists())
         self.assertEqual(self.records(),before);self.assertEqual(Path(self.repo/'README.md').read_bytes(),source)
-        self.assertNotIn(s['id'],self.git('show-ref')+self.git('worktree','list','--porcelain')+(self.iso/'state.json').read_text())
+        self.assertNotIn(s['id'],self.git('show-ref')+self.git('worktree','list','--porcelain')+''.join(p.read_text() for p in self.iso.glob('state.json')))
         again=self.call_commit(r);self.assertFalse(again['mutation_performed']);self.assertEqual(again['kind'],'completed')
         self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed');self.assertEqual(self.records(),before)
@@ -131,7 +131,7 @@ class CleanupCommitTests(unittest.TestCase):
         self.client=runtime.Client(self.directory);self.client.call('hello');deadline=time.monotonic()+25
         while time.monotonic()<deadline and (trash.exists() or self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind']!='removed'):time.sleep(.05)
         self.assertFalse(trash.exists());self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed')
-        self.assertNotIn(s['id'],self.git('show-ref')+self.git('worktree','list','--porcelain')+(self.iso/'state.json').read_text())
+        self.assertNotIn(s['id'],self.git('show-ref')+self.git('worktree','list','--porcelain')+''.join(p.read_text() for p in self.iso.glob('state.json')))
         self.assertEqual(self.records(),before);self.git('fsck','--no-progress')
 
     def test_blocked_cleanup_keeps_input_stop_and_shutdown_responsive_without_effects(self):

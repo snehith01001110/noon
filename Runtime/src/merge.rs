@@ -1502,11 +1502,9 @@ fn hold(
     identity: Option<&crate::repository_identity::Repository>,
 ) -> Result<iso_code::lock::StateLock, Locked> {
     use iso_code::error::WorktreeError;
-    iso_code::lock::StateLock::acquire_existing_checked(
-        &common.join("atlas-operation.lock"),
-        LOCK_TIMEOUT_MS,
-        || identity.map_or(Ok(()), |value| value.validate_lock()),
-    )
+    crate::repository_identity::operation_lock(common, LOCK_TIMEOUT_MS, || {
+        identity.map_or(Ok(()), |value| value.validate_lock())
+    })
     .map_err(|error| match error {
         WorktreeError::StateLockContention { .. } => Locked::Busy,
         WorktreeError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => Locked::Missing,

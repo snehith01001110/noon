@@ -174,11 +174,9 @@ impl Repository {
             let left = timeout
                 .saturating_sub(start.elapsed())
                 .min(Duration::from_millis(250));
-            match iso_code::lock::StateLock::acquire_existing_checked(
-                &self.common().join("atlas-operation.lock"),
-                left.as_millis().max(1) as u64,
-                || self.validate_lock(),
-            ) {
+            match operation_lock(self.common(), left.as_millis().max(1) as u64, || {
+                self.validate_lock()
+            }) {
                 Err(iso_code::WorktreeError::StateLockContention { .. })
                     if start.elapsed() < timeout =>
                 {
@@ -195,6 +193,33 @@ impl Repository {
         };
         self.validate()?;
         Ok(lock)
+    }
+}
+
+/// The operation lock of the repository whose Git folder is `common`. NL7: the file goes
+/// with the repository's last workspace (`workspace_discard::forget_repository`), so
+/// whoever had it open just then finds it gone or replaced, and takes the new one.
+pub fn operation_lock(
+    common: &Path,
+    timeout_ms: u64,
+    validate: impl Fn() -> Result<(), iso_code::WorktreeError>,
+) -> Result<iso_code::lock::StateLock, iso_code::WorktreeError> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let path = common.join("atlas-operation.lock");
+    let mut tries = 0;
+    loop {
+        match iso_code::lock::StateLock::acquire_existing_checked(&path, timeout_ms, &validate) {
+            Err(iso_code::WorktreeError::Io(error))
+                if tries < 5
+                    && matches!(error.kind(), NotFound | InvalidData)
+                    && common.is_dir()
+                    && validate().is_ok() =>
+            {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other,
+        }
     }
 }
 
@@ -457,6 +482,31 @@ impl Worktree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lock_removed_by_its_holder_is_waited_for_and_never_shared() {
+        // NL7: each holder takes the file away before letting go, as the last workspace does.
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let temp = tempfile::tempdir().unwrap();
+        let (holders, common) = (AtomicU32::new(0), temp.path());
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..40 {
+                        let lock = operation_lock(common, 20_000, || Ok(())).unwrap();
+                        assert_eq!(holders.fetch_add(1, Ordering::SeqCst), 0);
+                        lock.validate_held().unwrap();
+                        holders.fetch_sub(1, Ordering::SeqCst);
+                        fs::remove_file(common.join("atlas-operation.lock")).unwrap();
+                        drop(lock);
+                    }
+                });
+            }
+        });
+        // A Git folder that is gone isn't made again.
+        let gone = common.join("gone");
+        assert!(operation_lock(&gone, 10, || Ok(())).is_err() && !gone.exists());
+    }
 
     #[test]
     fn a_renumbered_volume_keeps_a_directory_and_a_replacement_doesnt() {

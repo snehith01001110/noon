@@ -56,6 +56,7 @@ impl Timer {
 pub(super) fn open(dir: &Path) -> Result<(Database, Value)> {
     let unclean = !crate::database_check::take_clean_mark(dir);
     crate::workspace_discard::put_back_all(dir);
+    crate::save_notes::sweep(dir);
     let opened = Database::open_with(&dir.join("atlas.sqlite3"), unclean)?;
     if let Err(error) = opened.0.forget_gone_tasks() {
         diag!("clearing what is left of deleted tasks: {error:#}");

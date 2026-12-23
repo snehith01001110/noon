@@ -102,7 +102,7 @@ pub(super) fn set_metadata(db: &crate::database::Database, key: &str, value: &st
     Ok(())
 }
 
-fn millis(name: &str, default: u64) -> Duration {
+pub(super) fn millis(name: &str, default: u64) -> Duration {
     #[cfg(debug_assertions)]
     if let Some(ms) = std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok()) {
         return Duration::from_millis(ms);
@@ -142,6 +142,10 @@ impl Server {
             .flatten()
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default()
+    }
+    /// The next look follows soon: there is something new to look at.
+    pub(super) fn auto_free_soon(&mut self) {
+        self.auto_free.progress = true;
     }
     pub(super) fn auto_free_yield(&mut self) {
         self.auto_free.asked = Some(Instant::now());
@@ -299,6 +303,11 @@ impl Server {
             return Ok(());
         }
         self.auto_free.last_look = Some(Instant::now());
+        // First what no task answers for, a project at a time (NL7).
+        if self.leftovers_tick()? {
+            self.auto_free.progress = true;
+            return Ok(());
+        }
         self.auto_free.progress = false;
         self.restore_looks()?;
         let when = self.auto_free_when();
