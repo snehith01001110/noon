@@ -20,6 +20,7 @@ pub(super) fn is_inspection(method: &str) -> bool {
             | "project.graph.evidence"
             | "files.list"
             | "files.read"
+            | "files.bytes"
             | "files.find"
             | "files.locate"
             | "files.search"

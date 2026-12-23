@@ -78,6 +78,30 @@ impl Server {
             let limit = p.limit.unwrap_or(crate::files::FIND_LIMIT);
             let root = self.ready_root(p.root)?;
             self.queue_inspection(id, move || crate::files::find(root, &p.query, limit))
+        } else if request.method == "files.bytes" {
+            // PV2: a file in pieces.
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct FilesBytes {
+                root: FilesRoot,
+                id: String,
+                offset: u64,
+                limit: u64,
+                #[serde(default)]
+                version: Option<String>,
+            }
+            let p: FilesBytes = serde_json::from_value(request.params.clone())?;
+            let piece = crate::file_bytes::Piece {
+                offset: p.offset,
+                limit: p.limit,
+                version: p.version,
+            };
+            if matches!(p.root, FilesRoot::Computer) {
+                return self
+                    .queue_inspection(id, move || crate::file_bytes::read_computer(&p.id, &piece));
+            }
+            let root = self.ready_root(p.root)?;
+            self.queue_inspection(id, move || crate::file_bytes::read(root, &p.id, &piece))
         } else if request.method == "files.locate" {
             let query = self.locate_query(request)?;
             self.queue_inspection(id, move || crate::locate::locate(query))

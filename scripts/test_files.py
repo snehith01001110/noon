@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FV1: read-only file browsing (`files.list`, `files.read`) of a project checkout
+"""FV1: read-only file browsing (`files.list`, `files.read`, `files.bytes`) of a project checkout
 and a task's workspace, against real Git repositories and ISO workspaces.
 No installed agent runs; fixtures are disposable repositories under a private
 temporary directory. Nothing here writes to a repository through the runtime.
@@ -389,6 +389,46 @@ class FilesTests(unittest.TestCase):
         for path in paths:
             (base / path).parent.mkdir(parents=True, exist_ok=True)
             (base / path).write_text(path + '\n')
+
+    def test_a_file_in_pieces(self):
+        """PV2: `files.bytes`, also of the computer's own root."""
+        self.assertIn('files_bytes_v1', self.client.call('hello')['capabilities'])
+        whole = os.urandom(6 * 1024 * 1024 + 17)
+        (self.repo / 'a.pdf').write_bytes(whole)
+        largest = 4 * 1024 * 1024
+
+        def piece(root, path, offset=0, limit=largest, error=False, **options):
+            return self.client.call('files.bytes', dict(root=root, id=ident(path), offset=offset, limit=limit, **options), error=error)
+
+        computer = str(self.repo.resolve() / 'a.pdf')[1:]
+        for root, path in ((self.project_root(), 'a.pdf'), ('computer', computer)):
+            first = piece(root, path)
+            self.assertEqual((first['result'], first['size'], first['offset']), ('piece', len(whole), 0))
+            self.assertEqual(first['stamp'], self.client.call('files.read', dict(root=root, id=ident(path)))['stamp'])
+            rest = piece(root, path, largest, version=first['version'])
+            self.assertEqual(base64.b64decode(first['base64']) + base64.b64decode(rest['base64']), whole)
+        # Changed between two pieces: said so, with none of its bytes.
+        (self.repo / 'a.pdf').write_bytes(whole[:-1] + b'x')
+        changed = piece(root, path, largest, version=first['version'])
+        self.assertEqual(changed['result'], 'changed')
+        self.assertNotIn('base64', changed)
+        # Over 64 MiB nothing is sent.
+        with open(self.repo / 'big.pdf', 'wb') as big:
+            big.truncate(64 * 1024 * 1024 + 1)
+        large = piece(self.project_root(), 'big.pdf', limit=1)
+        self.assertEqual((large['result'], large['size']), ('too_large', 64 * 1024 * 1024 + 1))
+        self.assertNotIn('base64', large)
+        # Refused as `files.read` refuses, a link and a pipe too: there is nothing to say of them.
+        os.symlink('a.pdf', self.repo / 'link.pdf')
+        os.mkfifo(self.repo / 'pipe')
+        started = time.monotonic()
+        for name in ('link.pdf', 'pipe', '../outside', '/etc/hosts', '.git/config', '.GIT/HEAD', 'gone.pdf'):
+            self.assertNotIn('[core]', piece(self.project_root(), name, error=True), name)
+        self.assertLess(time.monotonic() - started, 5)
+        for options in (dict(offset=len(whole) + 1), dict(limit=0), dict(limit=largest + 1), dict(offset=-1), dict(surprise=1)):
+            piece(self.project_root(), 'a.pdf', error=True, **options)
+        self.assertEqual(self.client.call('files.bytes', dict(root='computer', id=ident(str(self.repo.resolve() / '.git/config')[1:]),
+                                                             offset=0, limit=9), error=True).count('[core]'), 0)
 
     def test_find_ranks_subsequence_matches_and_skips_ignored_files(self):
         self.assertIn('files_find_v1', self.client.call('hello')['capabilities'])
