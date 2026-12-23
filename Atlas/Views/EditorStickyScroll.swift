@@ -7,6 +7,8 @@ import AtlasCore
 
 @MainActor
 final class EditorStickyScroll: NSView {
+    /// Lines pinned at once.
+    static let most = 5
     /// Units of a pinned line that are drawn.
     private static let longest = 400
 
@@ -39,9 +41,11 @@ final class EditorStickyScroll: NSView {
     /// Pins what belongs at the top now; `limit`: the height it may take.
     func place(top: CGFloat, width: CGFloat, limit: CGFloat) {
         let view = scroll.textView, clip = scroll.contentView.bounds, height = lineHeight
-        let most = min(5, Int(limit / height))
-        // The first line wholly or partly on screen; nothing at the very top.
-        guard most > 0, clip.minY > view.textContainerInset.height, let first = view.lines(in: view.visibleRect)?.lowerBound else { hide(); return }
+        let most = min(Self.most, Int(limit / height))
+        // The first line wholly or partly on screen, under the find bar; nothing at the
+        // very top.
+        let textTop = clip.minY + scroll.contentView.contentInsets.top
+        guard most > 0, textTop > view.textContainerInset.height, let first = firstLine(at: textTop) else { hide(); return }
         if found.map({ $0.top == first && $0.version == version && $0.limit == most }) != true {
             found = (first, version, most)
             let next = EditorStructure.stickyLines(topLine: first, in: view.buffer.storage.string as NSString, starts: view.lineStarts, limit: most)
@@ -53,6 +57,27 @@ final class EditorStickyScroll: NSView {
         let next = NSRect(x: 0, y: top, width: width, height: CGFloat(lines.count) * height + 1)
         if frame != next { frame = next; needsDisplay = true }
         isHidden = false
+    }
+    private func firstLine(at y: CGFloat) -> Int? {
+        scroll.textView.lines(in: NSRect(x: 0, y: y, width: 1, height: lineHeight))?.lowerBound
+    }
+
+    /// Where the text's top goes for the next page: the last line shown right under the
+    /// lines that will be pinned there.
+    func nextPageTop() -> CGFloat {
+        let view = scroll.textView, clip = scroll.contentView.bounds, height = lineHeight
+        guard let last = view.lines(in: view.visibleRect)?.upperBound, let band = view.highlightRect(line: last) else { return clip.maxY - height }
+        let row = min(max(band.minY, clip.maxY - height), clip.maxY), text = view.buffer.storage.string as NSString
+        var count = 0
+        while count < Self.most, let top = firstLine(at: row - CGFloat(count) * height - 1),
+              EditorStructure.stickyLines(topLine: top, in: text, starts: view.lineStarts, limit: Self.most).count > count { count += 1 }
+        // Always further down, in a window a few lines high too.
+        return max(row - CGFloat(count) * height - 1, clip.minY + scroll.contentView.contentInsets.top + height)
+    }
+    /// Where the bottom goes for the previous page: under the first line shown whole.
+    func previousPageBottom() -> CGFloat {
+        let top = scroll.contentView.bounds.minY + scroll.contentView.contentInsets.top + (isHidden ? 0 : frame.height)
+        return min(top + lineHeight, scroll.contentView.bounds.maxY - lineHeight)
     }
     private func hide() { lines = []; found = nil; isHidden = true }
 

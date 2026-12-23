@@ -208,7 +208,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     /// ED4: the place shown, the text (or its colours or font), or the caret changed.
     var onPlace: (() -> Void)?
     var onText: (() -> Void)?
-    var onCaret: (() -> Void)?
+    var onCaret: ((_ moved: Int) -> Void)?
+    private var lastSelection = NSRange(location: 0, length: 0)
     private var desiredPosition: CGPoint = .zero
     private var restoring = false
     private var pendingRestore = false
@@ -432,8 +433,12 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     func textViewDidChangeSelection(_ notification: Notification) {
         if !restoring { textView.decorations.caretMoved() }
         guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
-        onSelection?(textView.selectedRange())
-        onCaret?()
+        let selection = textView.selectedRange()
+        // The end that moved: the start, unless only the length changed.
+        let moved = selection.location == lastSelection.location && selection.length != lastSelection.length ? NSMaxRange(selection) : selection.location
+        lastSelection = selection
+        onSelection?(selection)
+        onCaret?(moved)
     }
 
     func textDidChange(_ notification: Notification) {
@@ -525,6 +530,12 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
                   manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: end - 1), effectiveRange: nil).maxY < y else { return }
             lines *= 2
         }
+    }
+
+    /// The find bar came or went: it covers the text's top, and the clip view stays put.
+    override func tile() {
+        super.tile()
+        onPlace?()
     }
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {

@@ -915,7 +915,10 @@ labels.
 pinned lines over it; the scroll view tells it when the place, the text (or its
 colours) or the caret changes. The minimap draws tiles of 128 lines into bitmaps,
 only those shown, and again 150 ms after the text changes. The pinned lines are
-`EditorStructure.stickyLines`, found by indentation, so they need no parser. A
+`EditorStructure.stickyLines`, found by indentation, so they need no parser.
+They cover text AppKit takes for visible, so the caret, a selection's moving end
+and a turned page are placed clear of them, and they sit under the find bar (which
+insets the clip view). A
 jump (either one's click, a tab reopened far down) lays the text out from its
 start to the line first: the layout isn't contiguous, and an estimated height
 leaves the view too short to scroll there.

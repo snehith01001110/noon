@@ -32,7 +32,8 @@ final class CodeEditorView: NSView {
         scroll.onPlace = { [weak self] in self?.placeChanged() }
         scroll.onText = { [weak self] in self?.textChanged() }
         // Once the text view has scrolled to the caret, before the screen is drawn.
-        scroll.onCaret = { [weak self] in DispatchQueue.main.async { self?.uncoverCaret() } }
+        scroll.onCaret = { [weak self] moved in DispatchQueue.main.async { self?.uncover(moved) } }
+        scroll.textView.turnPage = { [weak self] down in self?.turnPage(down: down) ?? false }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -59,9 +60,8 @@ final class CodeEditorView: NSView {
     }
     private func placeSticky() {
         guard showsSticky else { sticky.isHidden = true; return }
-        // Under the find bar, which the scroll view puts above its clip view.
-        let top = convert(scroll.contentView.frame, from: scroll).minY
-        sticky.place(top: max(0, top), width: scroll.frame.width - (scroll.scrollerStyle == .legacy ? (scroll.verticalScroller?.frame.width ?? 0) : 0),
+        let clip = scroll.contentView
+        sticky.place(top: max(0, convert(clip.frame, from: scroll).minY + clip.contentInsets.top), width: scroll.frame.width - (scroll.scrollerStyle == .legacy ? (scroll.verticalScroller?.frame.width ?? 0) : 0),
                      limit: scroll.contentSize.height / 3)
     }
     override var isFlipped: Bool { true }
@@ -74,19 +74,39 @@ final class CodeEditorView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self else { return }
             refreshPending = false
-            if !minimap.isHidden { minimap.textChanged() }
+            // Hidden too: its pictures are of the old text.
+            minimap.textChanged()
             placeSticky()
         }
     }
 
-    /// Moving the caret up scrolls its line to the top, where pinned lines would cover it.
-    private func uncoverCaret() {
-        guard !sticky.isHidden, scroll.textView.selectedRange().length == 0, let line = scroll.textView.decorations.caretLine,
-              let band = scroll.textView.highlightRect(line: line) else { return }
-        let clip = scroll.contentView, hidden = clip.bounds.minY + sticky.frame.height - band.minY
-        guard hidden > 0, band.maxY > clip.bounds.minY, clip.bounds.minY > 0 else { return }
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: max(0, clip.bounds.minY - hidden)))
+    /// Shows the row the caret, or a selection's moving end, went to when it is on screen
+    /// but under the pinned lines: AppKit takes it for visible. Further up more lines can
+    /// be pinned, so it looks again after each scroll.
+    private func uncover(_ offset: Int) {
+        let view = scroll.textView, clip = scroll.contentView
+        for _ in 0...EditorStickyScroll.most {
+            guard !sticky.isHidden, let shown = view.lines(in: view.visibleRect), let row = view.rowRect(at: offset, among: shown),
+                  row.maxY > clip.bounds.minY else { return }
+            let hidden = clip.bounds.minY + clip.contentInsets.top + sticky.frame.height - row.minY
+            guard hidden > 0.5 else { return }
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: max(-clip.contentInsets.top, clip.bounds.minY - hidden)))
+            scroll.reflectScrolledClipView(clip)
+        }
+    }
+
+    /// A page down starts at the last line shown, a page up ends at the first, neither under
+    /// the pinned lines: AppKit turns by the whole height, which leaves lines out.
+    private func turnPage(down: Bool) -> Bool {
+        let view = scroll.textView, clip = scroll.contentView
+        guard showsSticky, let shown = view.lines(in: view.visibleRect) else { return false }
+        let bar = clip.contentInsets.top
+        if down { scroll.layOut(throughLine: shown.upperBound + shown.count) }
+        let wanted = down ? sticky.nextPageTop() - bar : sticky.previousPageBottom() - clip.bounds.height
+        let y = min(max(-bar, wanted), max(-bar, view.frame.height - clip.bounds.height))
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
         scroll.reflectScrolledClipView(clip)
+        return true
     }
 
     /// Shows a line at `offset` points under the top of the text.
@@ -95,7 +115,9 @@ final class CodeEditorView: NSView {
         let wanted = min(max(1, line), view.lineStarts.count)
         scroll.layOut(throughLine: wanted)
         guard let band = view.highlightRect(line: wanted) else { return }
-        let y = min(max(0, band.minY - offset), max(0, view.frame.height - clip.bounds.height))
+        // The find bar covers as much of the clip view as it insets it.
+        let bar = clip.contentInsets.top
+        let y = min(max(-bar, band.minY - offset - bar), max(-bar, view.frame.height - clip.bounds.height))
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
         scroll.reflectScrolledClipView(clip)
     }

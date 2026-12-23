@@ -54,6 +54,25 @@ final class FileTextView: NSTextView {
         return NSRect(x: 0, y: rect.minY + origin.y, width: bounds.width, height: rect.height)
     }
 
+    /// The row a character is drawn in (one of a wrapped line's), when its line is among
+    /// `shown`; nil elsewhere, without laying anything out.
+    func rowRect(at offset: Int, among shown: ClosedRange<Int>) -> NSRect? {
+        guard let manager = layoutManager else { return nil }
+        let length = (string as NSString).length, last = lineStarts.count
+        if offset >= length, EditorStructure.endsWithEmptyLine(string as NSString) {
+            guard shown.upperBound == last, !manager.extraLineFragmentRect.isEmpty else { return nil }
+            return manager.extraLineFragmentRect.offsetBy(dx: 0, dy: textContainerOrigin.y)
+        }
+        guard length > 0, shown.contains(lineNumber(atCharacter: min(offset, length - 1))) else { return nil }
+        let glyph = manager.glyphIndexForCharacter(at: min(offset, length - 1))
+        return manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: 0, dy: textContainerOrigin.y)
+    }
+
+    /// ED4: turns a page whose top lines are covered; false leaves it to AppKit.
+    var turnPage: ((_ down: Bool) -> Bool)?
+    override func scrollPageDown(_ sender: Any?) { if turnPage?(true) != true { super.scrollPageDown(sender) } }
+    override func scrollPageUp(_ sender: Any?) { if turnPage?(false) != true { super.scrollPageUp(sender) } }
+
     static func color(_ highlight: LineHighlight) -> NSColor {
         switch highlight {
         case .added: NSColor(AtlasTheme.success)

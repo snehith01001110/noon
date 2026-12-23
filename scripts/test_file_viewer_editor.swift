@@ -260,6 +260,95 @@ import SwiftUI
 
 /// ED4: the minimap marks what is on screen and scrolls to where it is pressed; the lines
 /// around the top of the screen are pinned; neither costs a keystroke or a scroll much.
+/// The review of ED4: the pinned lines never cover the find bar, the caret, a selection's
+/// moving end or lines a turned page skipped.
+@MainActor private func pinnedLinesMakeWay(_ editor: CodeEditorView, rest: () -> Void) throws {
+    let scroll = editor.scroll, view = scroll.textView, clip = scroll.contentView, pinned = editor.sticky
+    /// Runs what the last caret move queued.
+    func queued() {
+        var done = false
+        DispatchQueue.main.async { done = true }
+        while !done { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+    }
+    func covered() -> CGFloat { clip.bounds.minY + clip.contentInsets.top + (pinned.isHidden ? 0 : pinned.frame.height) }
+    func shown() throws -> ClosedRange<Int> { try view.lines(in: view.visibleRect).unwrap("nothing shown") }
+    func whole() throws -> [Int] { try shown().filter { line in view.highlightRect(line: line).map { $0.minY >= covered() - 1.5 && $0.maxY <= clip.bounds.maxY + 0.5 } ?? false } }
+
+    // ⌘F's bar, over the text's top.
+    CodeEditorView.scroll(scroll, toLine: 404, under: 0); rest()
+    view.showFindBar(); rest()
+    let bar = clip.contentInsets.top
+    if bar > 0 {
+        try check(!pinned.isHidden && pinned.frame.minY >= bar, "the pinned lines at \(pinned.frame) cover the find bar, \(bar) high")
+        try check(pinned.lines == EditorStructure.stickyLines(topLine: try whole().first! - pinned.lines.count, in: view.string as NSString, starts: view.lineStarts),
+                  "under the find bar \(pinned.lines) are pinned over \(try whole().first!)")
+    } else { print("NOTE no find bar in an unshown window") }
+    scroll.isFindBarVisible = false; rest()
+    try check(pinned.frame.minY == 0, "the find bar went, the pinned lines stay at \(pinned.frame)")
+
+    // ↑ through nested code, then ⇧↑; a selection made on a covered line.
+    for (selecting, steps) in [(false, 120), (true, 40)] {
+        CodeEditorView.scroll(scroll, toLine: 404, under: 0)
+        view.setSelectedRange(NSRange(location: view.lineStarts[414], length: 0)); rest()
+        for step in 1...steps {
+            if selecting { view.moveUpAndModifySelection(nil) } else { view.moveUp(nil) }
+            queued()
+            let line = view.lineNumber(atCharacter: view.selectedRange().location)
+            let row = try view.highlightRect(line: line).unwrap("no line \(line)")
+            try check(row.minY >= covered() - 1.5, "\(selecting ? "⇧↑" : "↑") \(step): line \(line) at \(row.minY) is under \(covered())")
+        }
+    }
+    CodeEditorView.scroll(scroll, toLine: 404, under: 0); rest()
+    view.setSelectedRange(NSRange(location: view.lineStarts[404] + 4, length: 3)); view.scrollRangeToVisible(view.selectedRange()); rest()
+    let match = try view.highlightRect(line: 405).unwrap("no line")
+    try check(match.minY >= covered() - 1.5, "a match at \(match.minY) is under \(covered())")
+    // Everything selected: the view stays.
+    let before = clip.bounds.minY
+    view.selectAll(nil); rest()
+    try check(clip.bounds.minY == before, "Select All scrolled from \(before) to \(clip.bounds.minY)")
+
+    // Turned pages leave no line out, down or up.
+    view.setSelectedRange(NSRange(location: 0, length: 0)); CodeEditorView.scroll(scroll, toLine: 1, under: 0); rest()
+    var last = try whole().last!
+    for page in 1...12 {
+        view.scrollPageDown(nil); rest()
+        let lines = try whole()
+        try check(lines.first! <= last + 1 && lines.last! > last, "page \(page) down starts at line \(lines.first!), after \(last)")
+        last = lines.last!
+    }
+    var first = try whole().first!
+    for page in 1...8 {
+        view.scrollPageUp(nil); rest()
+        let lines = try whole()
+        try check(lines.last! >= first - 1 && lines.first! < first, "page \(page) up ends at line \(lines.last!), before \(first)")
+        first = lines.first!
+    }
+    view.setSelectedRange(NSRange(location: 0, length: 0))
+}
+
+/// A caret in the middle of a long wrapped line stays where it was clicked.
+@MainActor func wrappedCaret() throws {
+    let text = "{\n  \"a\": {\n    \"long\": \"" + String(repeating: "some words ", count: 2_000) + "\"\n  }\n}\n"
+    let editor = CodeEditorView(), scroll = editor.scroll, view = scroll.textView, clip = scroll.contentView
+    let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("w.json")))
+    model.setWritesAvailable(true); model.load(highlightedRead(text, path: "w.json", spans: []))
+    scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: true, position: .zero, selection: NSRange(location: 0, length: 0),
+                  onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+    editor.show(minimap: true, sticky: true)
+    let host = window(editor, width: 700, height: 400)
+    defer { scroll.detach(); host.close() }
+    func rest() { settle(editor); RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+    rest(); scroll.layOut(throughLine: 3)
+    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 1_500)); scroll.reflectScrolledClipView(clip); rest()
+    try check(!editor.sticky.isHidden, "nothing is pinned inside the long line")
+    let place = clip.bounds.minY, offset = view.characterIndexForInsertion(at: NSPoint(x: 200, y: place + 250))
+    view.setSelectedRange(NSRange(location: offset, length: 0)); rest()
+    try check(clip.bounds.minY == place, "a click in a wrapped line moved the view from \(place) to \(clip.bounds.minY)")
+    for _ in 0..<5 { view.insertText("x", replacementRange: view.selectedRange()); rest() }
+    try check(abs(clip.bounds.minY - place) < 1, "typing in a wrapped line moved the view from \(place) to \(clip.bounds.minY)")
+    print("PASS a click and typing in a long wrapped line leave the view where it is")
+}
+
 @MainActor func editorExtras() throws {
     let block = "func f() {\n    if x {\n        one()\n        two()\n\n        three()\n    }\n}\n"
     let text = "class A {\n" + String(repeating: block, count: 100).split(separator: "\n", omittingEmptySubsequences: false)
@@ -318,9 +407,18 @@ import SwiftUI
     let band = try view.highlightRect(line: header).unwrap("no line"), covered = scroll.contentView.bounds.minY + (pinned.isHidden ? 0 : pinned.frame.height)
     try check(band.minY >= covered - 2, "line \(header) is under the pinned lines: \(band.minY) < \(covered)")
 
+    try pinnedLinesMakeWay(editor, rest: rest)
+
     // Narrow, or switched off: the text has the room.
     editor.setFrameSize(NSSize(width: 480, height: 500)); rest()
     try check(map.isHidden && scroll.frame.width == 480, "a narrow editor keeps the minimap")
+    // Text replaced while the map is away: it comes back with the new one's picture.
+    show("one\n"); rest()
+    editor.setFrameSize(NSSize(width: 800, height: 500)); rest()
+    let fresh = try draw(map)
+    let old = (20..<200).contains { y in (5..<40).contains { (fresh.colorAt(x: Int(CGFloat($0) * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.3 } }
+    try check(!old, "shown again, the minimap has the old text's picture")
+    show(text); rest()
     editor.setFrameSize(NSSize(width: 800, height: 500)); editor.show(minimap: false, sticky: false); rest()
     try check(map.isHidden && pinned.isHidden && scroll.frame.width == 800, "switched off, they still show")
 
