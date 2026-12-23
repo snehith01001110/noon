@@ -196,7 +196,7 @@ struct SessionInspector: View {
             SessionBanner(symbol: "externaldrive.badge.exclamationmark", color: AtlasTheme.amber,
                           text: AtlasIssue(error).message,
                           action: ("Open Workspace Cleanup", { store.showWorkspaceCleanup = true }))
-        } else if let error = session.error, !(session.canResume && session.state == .interrupted && (error.hasPrefix("Noon ") || error.hasPrefix("Atlas "))) {
+        } else if let error = session.error, !(session.canResume && endedWithNoon(session)) {
             AtlasIssueView(detail: error).padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.m)
         }
         if session.state == .running && session.agentState == "error" {
@@ -214,10 +214,16 @@ struct SessionInspector: View {
         store.resumeSession(session)
     }
 
+    /// Interrupted because Noon closed, not by a terminal lost or a resume that failed
+    /// while it was open (their error says which).
+    private func endedWithNoon(_ session: SessionRecord) -> Bool {
+        session.state == .interrupted && (session.error.map { $0.hasPrefix("Noon ") || $0.hasPrefix("Atlas ") } ?? true)
+    }
     /// Why the agent isn't running.
     private func resumeText(_ session: SessionRecord) -> String {
         let why = switch session.state {
-        case .interrupted: "\(session.provider) stopped when Noon closed."
+        case .interrupted where endedWithNoon(session): "\(session.provider) stopped when Noon closed."
+        case .interrupted: "\(session.provider) stopped unexpectedly."
         case .stopped: "\(session.provider) was stopped."
         default: "\(session.provider) exited."
         }

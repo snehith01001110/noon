@@ -296,9 +296,40 @@ impl Database {
                 session.attention = true;
                 session.agent_state = None;
                 db.save_session(&session)?;
+            } else if session.state == "failed" && !session.archived && db.ran(&session.id)? {
+                db.interrupt_failed(session)?;
             }
         }
         Ok((db, check))
+    }
+    /// Whether the task's agent ever ran: its history has every state it reached.
+    pub fn ran(&self, id: &str) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM events WHERE session_id=?1 AND state='running')",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+    /// Until 0.7.0 a task that lost its supervisor while its agent ran was left `failed`,
+    /// which Resume refuses. It becomes what it is now, `interrupted`; its error, when it
+    /// ended and whether the user saw it stay. No other path leaves `failed`.
+    fn interrupt_failed(&self, mut session: Session) -> Result<()> {
+        diag!(
+            "session {}: failed after its agent ran; interrupted now",
+            session.id
+        );
+        session.state = "interrupted".into();
+        session.agent_state = None;
+        let tx = self.0.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE sessions SET data=?2 WHERE id=?1",
+            params![session.id, serde_json::to_string(&session)?],
+        )?;
+        tx.execute(
+            "INSERT INTO events(session_id,at,state,detail) VALUES(?1,?2,?3,?4)",
+            params![session.id, now(), session.state, session.error],
+        )?;
+        Ok(tx.commit()?)
     }
     pub fn sessions(&self) -> Result<Vec<Session>> {
         let mut stmt = self
