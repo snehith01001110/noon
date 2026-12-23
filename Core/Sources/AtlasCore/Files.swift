@@ -523,6 +523,14 @@ public protocol DocumentFileIO: Sendable {
     func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?,
                    timeout: TimeInterval) async throws -> FileWriteResult
     func readFile(root: FilesRoot, fileID: String) async throws -> FileContent
+    /// PV2: the whole file's bytes, up to 64 MiB; `progress` gets the bytes so far and the size.
+    func fileBytes(root: FilesRoot, fileID: String, progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> FileBytes
+}
+
+extension DocumentFileIO {
+    public func fileBytes(root: FilesRoot, fileID: String, progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> FileBytes {
+        throw RuntimeFailure(FileBytes.unavailable, code: "unavailable")
+    }
 }
 
 extension RuntimeClient: DocumentFileIO {

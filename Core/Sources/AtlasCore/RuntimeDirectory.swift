@@ -117,6 +117,12 @@ public struct RoutedDocumentFileIO: DocumentFileIO {
     public func readFile(root: FilesRoot, fileID: String) async throws -> FileContent {
         try await directory.client(for: root).readFile(root: root, fileID: fileID)
     }
+    public func fileBytes(root: FilesRoot, fileID: String, progress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> FileBytes {
+        let client = try await directory.client(for: root)
+        guard await client.supportsFilesBytes() else { throw RuntimeFailure(FileBytes.unavailable, code: "unavailable") }
+        let local = try? await directory.client(for: .local)
+        return try await client.fileBytes(root: root, fileID: fileID, piece: client === local ? FileBytes.localPiece : FileBytes.hostPiece, progress: progress)
+    }
     public func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?, timeout: TimeInterval) async throws -> FileWriteResult {
         let client = try await directory.client(for: root)
         guard await client.supportsFilesWrite() else { throw RuntimeFailure("This computer’s version of Noon can’t save files yet.") }
