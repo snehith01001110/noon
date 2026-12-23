@@ -21,6 +21,9 @@ final class CodeEditorView: NSView {
     private var showsMinimap = false
     private var showsSticky = false
     private var refreshPending = false
+    private var placePending = false
+    /// How often the extras were placed (fixtures: it must come to rest).
+    private(set) var placed = 0
 
     init() {
         minimap = EditorMinimap(scroll: scroll)
@@ -54,9 +57,20 @@ final class CodeEditorView: NSView {
         placeChanged()
     }
 
+    /// Placed once AppKit is done, still before the screen is drawn. It calls this while it
+    /// places the clip view and its scrollers; asking there which lines show lays text out,
+    /// which, wrapped beside a scroller that takes room, changed the height, the scroller,
+    /// the width and the text again without end.
     private func placeChanged() {
-        if !minimap.isHidden { minimap.placeChanged() }
-        placeSticky()
+        guard !placePending else { return }
+        placePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            placePending = false
+            placed += 1
+            if !minimap.isHidden { minimap.placeChanged() }
+            placeSticky()
+        }
     }
     private func placeSticky() {
         guard showsSticky else { sticky.isHidden = true; return }
@@ -86,6 +100,7 @@ final class CodeEditorView: NSView {
     private func uncover(_ offset: Int) {
         let view = scroll.textView, clip = scroll.contentView
         for _ in 0...EditorStickyScroll.most {
+            placeSticky()
             guard !sticky.isHidden, let shown = view.lines(in: view.visibleRect), let row = view.rowRect(at: offset, among: shown),
                   row.maxY > clip.bounds.minY else { return }
             let hidden = clip.bounds.minY + clip.contentInsets.top + sticky.frame.height - row.minY
@@ -100,12 +115,14 @@ final class CodeEditorView: NSView {
     private func turnPage(down: Bool) -> Bool {
         let view = scroll.textView, clip = scroll.contentView
         guard showsSticky, let shown = view.lines(in: view.visibleRect) else { return false }
+        placeSticky()
         let bar = clip.contentInsets.top
         if down { scroll.layOut(throughLine: shown.upperBound + shown.count) }
         let wanted = down ? sticky.nextPageTop() - bar : sticky.previousPageBottom() - clip.bounds.height
         let y = min(max(-bar, wanted), max(-bar, view.frame.height - clip.bounds.height))
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
         scroll.reflectScrolledClipView(clip)
+        placeSticky()
         return true
     }
 

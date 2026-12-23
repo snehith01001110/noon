@@ -17,6 +17,8 @@ final class EditorStickyScroll: NSView {
     /// What `lines` were found for.
     private var found: (top: Int, version: Int, limit: Int)?
     private var version = 0
+    /// Lines the pane has room to pin.
+    private var room = most
     private var shownX: CGFloat = 0
     private var hovered: Int?
 
@@ -42,6 +44,7 @@ final class EditorStickyScroll: NSView {
     func place(top: CGFloat, width: CGFloat, limit: CGFloat) {
         let view = scroll.textView, clip = scroll.contentView.bounds, height = lineHeight
         let most = min(Self.most, Int(limit / height))
+        room = max(0, most)
         // The first line wholly or partly on screen, under the find bar; nothing at the
         // very top.
         let textTop = clip.minY + scroll.contentView.contentInsets.top
@@ -69,8 +72,8 @@ final class EditorStickyScroll: NSView {
         guard let last = view.lines(in: view.visibleRect)?.upperBound, let band = view.highlightRect(line: last) else { return clip.maxY - height }
         let row = min(max(band.minY, clip.maxY - height), clip.maxY), text = view.buffer.storage.string as NSString
         var count = 0
-        while count < Self.most, let top = firstLine(at: row - CGFloat(count) * height - 1),
-              EditorStructure.stickyLines(topLine: top, in: text, starts: view.lineStarts, limit: Self.most).count > count { count += 1 }
+        while count < room, let top = firstLine(at: row - CGFloat(count) * height - 1),
+              EditorStructure.stickyLines(topLine: top, in: text, starts: view.lineStarts, limit: room).count > count { count += 1 }
         // Always further down, in a window a few lines high too.
         return max(row - CGFloat(count) * height - 1, clip.minY + scroll.contentView.contentInsets.top + height)
     }

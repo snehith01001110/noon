@@ -1827,7 +1827,7 @@ private struct LineCosts {
             try previews()
             try editorLook()
             try reopenedPlace()
-            try wrappedCaret(); try editorExtras()
+            try shownScrollers(); try wrappedCaret(); try editorExtras()
             try drawsInsideItself()
             try displaysAndShowsColumnOne()
             try filesModel()

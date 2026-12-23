@@ -921,7 +921,9 @@ labels.
 
 `CodeEditorView` (ED4) holds that scroll view with the minimap beside it and the
 pinned lines over it; the scroll view tells it when the place, the text (or its
-colours) or the caret changes. The minimap draws tiles of 128 lines into bitmaps,
+colours) or the caret changes. A change of place is answered on the next turn of the
+main queue, never inside AppKit's own layout: asking which lines show lays text out,
+and beside a scroller that takes room that went round without end. The minimap draws tiles of 128 lines into bitmaps,
 only those shown, and again 150 ms after the text changes. The pinned lines are
 `EditorStructure.stickyLines`, found by indentation, so they need no parser.
 They cover text AppKit takes for visible, so the caret, a selection's moving end

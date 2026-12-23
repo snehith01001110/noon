@@ -260,16 +260,52 @@ import SwiftUI
 
 /// ED4: the minimap marks what is on screen and scrolls to where it is pressed; the lines
 /// around the top of the screen are pinned; neither costs a keystroke or a scroll much.
+/// Runs what was queued on the main queue so far.
+@MainActor private func queued() {
+    var done = false
+    DispatchQueue.main.async { done = true }
+    while !done { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+}
+
+/// The review of ED4: scrollers that take room, wrapped text about a screen high and the
+/// minimap: each changed the other without end.
+@MainActor func shownScrollers() throws {
+    let watchdog = DispatchSource.makeTimerSource(queue: .global())
+    watchdog.schedule(deadline: .now() + 60)
+    watchdog.setEventHandler { @Sendable in FileHandle.standardError.write(Data("FAIL laying out beside a shown scroller never ends\n".utf8)); exit(1) }
+    watchdog.resume(); defer { watchdog.cancel() }
+    var most = 0
+    for lines in [8, 11, 14, 17, 20, 26] {
+        for wide in [60, 85, 110] {
+            let text = String(repeating: "  " + String(repeating: "word ", count: wide / 5) + "\n", count: lines)
+            let editor = CodeEditorView(), scroll = editor.scroll
+            scroll.scrollerStyle = .legacy; scroll.autohidesScrollers = true
+            let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("s.txt")))
+            model.setWritesAvailable(true); model.load(highlightedRead(text, path: "s.txt", spans: []))
+            editor.show(minimap: true, sticky: true)
+            let host = window(editor, width: 800, height: 500)
+            scroll.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: true, position: .zero, selection: NSRange(location: 0, length: 0),
+                          onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+            for width in [800.0, 700, 560, 620] {
+                editor.setFrameSize(NSSize(width: width, height: 500)); settle(editor)
+                for _ in 0..<20 { queued(); editor.layoutSubtreeIfNeeded() }
+                let before = editor.placed
+                for _ in 0..<20 { queued(); editor.layoutSubtreeIfNeeded() }
+                most = max(most, editor.placed - before)
+                try check(editor.placed - before <= 2, "\(lines) lines \(wide) wide at \(width): placed \(editor.placed - before) times at rest")
+            }
+            scroll.textView.showFindBar(); settle(editor); queued()
+            scroll.isFindBarVisible = false; settle(editor); queued()
+            scroll.detach(); host.close()
+        }
+    }
+    print("PASS wrapped text beside a scroller that takes room comes to rest (placed \(most) times then)")
+}
+
 /// The review of ED4: the pinned lines never cover the find bar, the caret, a selection's
 /// moving end or lines a turned page skipped.
 @MainActor private func pinnedLinesMakeWay(_ editor: CodeEditorView, rest: () -> Void) throws {
     let scroll = editor.scroll, view = scroll.textView, clip = scroll.contentView, pinned = editor.sticky
-    /// Runs what the last caret move queued.
-    func queued() {
-        var done = false
-        DispatchQueue.main.async { done = true }
-        while !done { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
-    }
     func covered() -> CGFloat { clip.bounds.minY + clip.contentInsets.top + (pinned.isHidden ? 0 : pinned.frame.height) }
     func shown() throws -> ClosedRange<Int> { try view.lines(in: view.visibleRect).unwrap("nothing shown") }
     func whole() throws -> [Int] { try shown().filter { line in view.highlightRect(line: line).map { $0.minY >= covered() - 1.5 && $0.maxY <= clip.bounds.maxY + 0.5 } ?? false } }
@@ -434,6 +470,7 @@ import SwiftUI
     for step in 1...60 {
         let took = clock.measure {
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: CGFloat(step) * 55)); scroll.reflectScrolledClipView(clip)
+            queued()
             if let rep = map.bitmapImageRepForCachingDisplay(in: map.bounds) { map.cacheDisplay(in: map.bounds, to: rep) }
         }
         worst = max(worst, took); all += took
