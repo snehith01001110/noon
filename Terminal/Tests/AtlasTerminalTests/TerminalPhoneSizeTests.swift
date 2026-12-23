@@ -253,4 +253,52 @@ struct TerminalPhoneSizeTests {
         value.detach(from: host)
         #expect(registry.phoneSize(sessionID: "a")?.connection == 6)
     }
+
+    /// TH1: another theme builds the window again, and the terminal's view with it.
+    private func rebuild(_ registry: TerminalRegistry, _ value: TerminalPresentation, old: TerminalHostView, in window: NSWindow, focus: UInt64?) -> TerminalHostView {
+        registry.themeChanged()
+        old.detach()
+        let host = TerminalHostView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        window.contentView = host
+        host.bind(value); host.requestFocus(focus); host.layoutSubtreeIfNeeded()
+        return host
+    }
+
+    @Test func aRebuiltWindowLeavesThePhoneItsSizeAndTheKeyboardWhereItWas() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, first) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        first.bind(value); first.requestFocus(7); first.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 1 }
+        #expect(window.firstResponder === value.terminalView)
+        window.makeFirstResponder(nil) // the user went on in the composer
+
+        // The phone has the size: it keeps it.
+        let phone = TerminalGrid(columns: 50, rows: 40)
+        registry.phoneUses(sessionID: "a", connection: 1, phone: "p1", name: "iPhone", grid: phone)
+        let second = rebuild(registry, value, old: first, in: window, focus: 7)
+        #expect(value.phoneSize?.grid == phone && grid(value) == phone && second.showsPhoneNotice)
+        #expect(window.firstResponder !== value.terminalView, "an answered request took the keyboard again")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(transport.sizes.count == 1 && transport.inputs.isEmpty)
+
+        // This Mac has it, with the phone watching: this Mac keeps it.
+        value.useThisMac(); second.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 2 }
+        let third = rebuild(registry, value, old: second, in: window, focus: 7)
+        #expect(value.phoneSize == nil && !third.showsPhoneNotice)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(transport.sizes.count == 2, "the size went to the phone and back")
+        // A new request is answered, and opening the task again takes the size as before.
+        third.requestFocus(8); third.layoutSubtreeIfNeeded()
+        #expect(window.firstResponder === value.terminalView)
+        registry.phoneUses(sessionID: "a", connection: 1, phone: "p1", name: "iPhone", grid: phone)
+        third.detach(); third.bind(value); third.layoutSubtreeIfNeeded()
+        #expect(value.phoneSize == nil)
+        // No view follows (the window closed meanwhile): the phone watching gets the size.
+        registry.themeChanged(); third.detach()
+        #expect(value.phoneSize == nil)
+        try await eventually { value.phoneSize?.grid == phone }
+    }
 }

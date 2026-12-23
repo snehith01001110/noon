@@ -659,7 +659,7 @@ struct TerminalPresentationTests {
 }
 
 @MainActor @Test func terminalColorsAreTheThemesAndReadable() {
-    #expect(TerminalPresentation.ansiColors.count == 16)
+    #expect(ThemePalette.noonlight.ansi.count == 16)
     func luminance(_ color: NSColor) -> CGFloat {
         let rgb = color.usingColorSpace(.sRGB)!
         func linear(_ value: CGFloat) -> CGFloat { value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
@@ -679,8 +679,8 @@ struct TerminalPresentationTests {
     #expect(view.caretTextColor == TerminalPresentation.caretTextColor)
     let background = luminance(TerminalPresentation.backgroundColor)
     // Black (0) is meant to sit on the background; every other color carries text.
-    for (index, value) in TerminalPresentation.ansiColors.enumerated().dropFirst() {
-        let ratio = (luminance(TerminalPresentation.noonlight(value)) + 0.05) / (background + 0.05)
+    for (index, value) in ThemePalette.noonlight.ansi.enumerated().dropFirst() {
+        let ratio = (luminance(ThemePalette.color(value)) + 0.05) / (background + 0.05)
         #expect(ratio >= 4.5, "ANSI color \(index) has contrast \(ratio)")
     }
 }

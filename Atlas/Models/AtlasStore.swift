@@ -220,6 +220,20 @@ final class AtlasStore: ObservableObject, TickPublishing {
         terminalRegistry.font = codeFont
         terminalPanel.registry.font = codeFont
     }
+    /// The user's themes and the one in use (Settings → Appearance). Every open terminal
+    /// takes its colours; the windows are built again for it (`AtlasApp`).
+    @Published var themes = ThemeLibrary(defaults: .standard) {
+        didSet {
+            if themes != oldValue { themes.save(to: .standard) }
+            if themes.current != oldValue.current { applyTheme() }
+        }
+    }
+    private func applyTheme() {
+        ThemePalette.current = themes.current; AtlasTheme.use(themes.current)
+        terminalRegistry.themeChanged(); terminalPanel.registry.themeChanged()
+    }
+    /// The composer's unsent text, which outlives the window's views.
+    let composerText = ComposerText()
     static let defaultFontSize = 13.0
     private static func storedFontSize() -> Double {
         let stored = UserDefaults.standard.double(forKey: "atlas.terminalFontSize.v1")
@@ -303,7 +317,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
         workspace.workbench.onNotice = { [weak self] in self?.runtimeError = $0 }
         projectSetup.onAdded = { [weak self] id in self?.selectedProjectID = id; Task { try? await self?.refresh() } }
-        applyCodeFont()
+        applyCodeFont(); applyTheme()
         // SP0: each publish is counted by its origin (PerformanceLog).
         publishObservation = objectWillChange.sink { _ in PerformanceLog.shared.storePublished() }
         fileLookup.recents = { [weak self] in self?.workspace.workbench.state.recentFiles ?? [] }

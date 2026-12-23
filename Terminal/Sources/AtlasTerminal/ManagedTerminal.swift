@@ -60,7 +60,7 @@ public struct ManagedTerminal: NSViewRepresentable {
 public final class TerminalHostView: NSView {
     private(set) var presentation: TerminalPresentation?
     private var pendingFocus: UInt64?
-    private var consumedFocus: UInt64?
+    private(set) var consumedFocus: UInt64?
     /// PH15: the terminal was just put on screen here, by the user choosing its task; a
     /// phone's size gives way at the next layout.
     private var openedHere = false
@@ -113,15 +113,15 @@ public final class TerminalHostView: NSView {
         latestButton.isBordered = false
         latestButton.wantsLayer = true
         latestButton.layer?.cornerRadius = 11
-        latestButton.layer?.backgroundColor = TerminalPresentation.noonlight(0x211d18, alpha: 0.96).cgColor
-        latestButton.layer?.borderColor = TerminalPresentation.noonlight(0xebdbb2, alpha: 0.14).cgColor
+        latestButton.layer?.backgroundColor = TerminalPresentation.raisedColor(alpha: 0.96).cgColor
+        latestButton.layer?.borderColor = TerminalPresentation.textColor(alpha: 0.14).cgColor
         latestButton.layer?.borderWidth = 1
         latestButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
         latestButton.imagePosition = .imageLeading
-        latestButton.contentTintColor = TerminalPresentation.noonlight(0xebdbb2)
+        latestButton.contentTintColor = TerminalPresentation.textColor()
         latestButton.attributedTitle = NSAttributedString(string: " Latest", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: TerminalPresentation.noonlight(0xebdbb2)])
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: TerminalPresentation.textColor()])
         latestButton.target = self
         latestButton.action = #selector(scrollToLatest)
         latestButton.toolTip = "Scroll to the latest output"
@@ -172,6 +172,7 @@ public final class TerminalHostView: NSView {
         lastSizeChange = 0
         reportedColumns = nil
         openedHere = true
+        if let before = value.takeHostMemory() { consumedFocus = before.consumedFocus; openedHere = false }
         needsLayout = true
         updateLatestButton()
         updatePhoneNotice()
@@ -424,11 +425,11 @@ final class TerminalStartingNotice: NSView {
         spinner.isIndeterminate = true
         spinner.isDisplayedWhenStopped = false
         title.font = .systemFont(ofSize: 14, weight: .medium)
-        title.textColor = TerminalPresentation.noonlight(0xebdbb2)
+        title.textColor = TerminalPresentation.textColor()
         title.alignment = .center
         title.lineBreakMode = .byTruncatingTail
         detail.font = .systemFont(ofSize: 12)
-        detail.textColor = TerminalPresentation.noonlight(0xa89984)
+        detail.textColor = TerminalPresentation.mutedColor
         detail.alignment = .center
         detail.maximumNumberOfLines = 2
         for view in [spinner, title, detail] { addSubview(view) }
@@ -473,11 +474,11 @@ final class TerminalSizeBadge: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 7
-        layer?.backgroundColor = TerminalPresentation.noonlight(0x211d18, alpha: 0.92).cgColor
-        layer?.borderColor = TerminalPresentation.noonlight(0xebdbb2, alpha: 0.12).cgColor
+        layer?.backgroundColor = TerminalPresentation.raisedColor(alpha: 0.92).cgColor
+        layer?.borderColor = TerminalPresentation.textColor(alpha: 0.12).cgColor
         layer?.borderWidth = 1
         label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        label.textColor = TerminalPresentation.noonlight(0xebdbb2)
+        label.textColor = TerminalPresentation.textColor()
         addSubview(label)
         setAccessibilityElement(false)
     }
