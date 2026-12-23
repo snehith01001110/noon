@@ -14,6 +14,9 @@ enum FileActions {
     }
     static func copyPath(_ url: URL, root: FilesRoot, store: AtlasStore) {
         guard let path = pathText(url, root: root, store: store) else { return }
-        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(path, forType: .string)
+        copy(path)
+    }
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
     }
 }

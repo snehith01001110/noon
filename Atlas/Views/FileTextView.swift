@@ -79,6 +79,7 @@ final class FileTextView: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        decorations.draw(in: rect)
         highlightLookups = 0
         // Only the lines being drawn: looking up a band lays its text out, and a
         // file can have tens of thousands of highlighted lines.
@@ -93,6 +94,13 @@ final class FileTextView: NSTextView {
             band.fill()
         }
     }
+
+    // MARK: Decorations (ED3)
+
+    /// The caret's line, indent guides and matched brackets.
+    private(set) lazy var decorations = EditorDecorations(view: self)
+    /// A character's width in the font shown (the scroll view sets it with the font).
+    var columnWidth: CGFloat = 7
 
     // MARK: Syntax colours (HL1)
 

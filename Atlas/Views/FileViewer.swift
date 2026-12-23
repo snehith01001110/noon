@@ -105,6 +105,10 @@ final class LineNumberRuler: NSRulerView {
         let rect: NSRect
     }
     var font: NSFont = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    /// How far the text sits above where TextKit puts it (ED3, `CenteredLines`).
+    var lift: CGFloat = 0
+    /// Between the numbers and the text, and before them.
+    static let trailing: CGFloat = 18, leading: CGFloat = 14
 
     init(textView: FileTextView) {
         super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
@@ -122,7 +126,7 @@ final class LineNumberRuler: NSRulerView {
     func fit(lineCount: Int) {
         let digits = String(max(1, lineCount)).count
         let width = ("8" as NSString).size(withAttributes: [.font: font]).width
-        let thickness = ceil(CGFloat(max(2, digits)) * width + 18)
+        let thickness = ceil(CGFloat(max(3, digits)) * width + Self.leading + Self.trailing)
         if abs(ruleThickness - thickness) > 0.5 { ruleThickness = thickness }
     }
 
@@ -155,12 +159,14 @@ final class LineNumberRuler: NSRulerView {
     }
 
     override func drawHashMarksAndLabels(in rect: NSRect) {
-        NSColor(AtlasTheme.sidebar).setFill()
+        // ED3: the editor's own background, as in VS Code: one surface with the text.
+        NSColor(AtlasTheme.background).setFill()
         rect.intersection(bounds).fill()
         guard let textView else { return }
         let style = NSMutableParagraphStyle()
         style.alignment = .right
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(AtlasTheme.muted), .paragraphStyle: style]
+        let quiet: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(AtlasTheme.muted), .paragraphStyle: style]
+        let current = quiet.merging([.foregroundColor: NSColor(AtlasTheme.text)]) { $1 }
         for label in labels(in: rect) {
             if let highlight = textView.highlightedLines[label.number] {
                 FileTextView.color(highlight).setFill()
@@ -169,9 +175,10 @@ final class LineNumberRuler: NSRulerView {
             // PL21: on the line's baseline. A taller line height adds its room above the
             // text (TextKit), so the number sits as low as the text, not at the top.
             let textFont = (textView.typingAttributes[.font] as? NSFont) ?? textView.font ?? font
-            let baseline = label.rect.maxY + textFont.descender
-            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: baseline - font.ascender, width: ruleThickness - 8,
-                                                         height: font.ascender - font.descender), withAttributes: attributes)
+            let baseline = label.rect.maxY + textFont.descender - lift
+            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: baseline - font.ascender, width: ruleThickness - Self.trailing,
+                                                         height: font.ascender - font.descender),
+                                              withAttributes: label.number == textView.decorations.caretLine ? current : quiet)
         }
     }
 }
@@ -199,8 +206,25 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private var fontSize: CGFloat = 0
     /// PL21: the font last shown (the user's family and line height at `fontSize`).
     private var shown = CodeFont(size: 0)
+    /// ED3: files get roomier lines than a terminal, as VS Code's: at least 1.3.
+    static let lineHeight: CGFloat = 1.3
     private func code(_ size: CGFloat) -> CodeFont {
-        CodeFont(family: CodeFont.current.family, size: size, lineHeight: CodeFont.current.lineHeight)
+        CodeFont(family: CodeFont.current.family, size: size, lineHeight: max(Self.lineHeight, CodeFont.current.lineHeight))
+    }
+    private let centred = CenteredLines()
+    /// A new font: its colour and paragraph in the buffer, the gutter's font, a tab's width.
+    private func style(_ next: TextBuffer) {
+        let font = shown.font()
+        let column = ("0" as NSString).size(withAttributes: [.font: font]).width
+        let paragraph = shown.paragraphStyle.mutableCopy() as! NSMutableParagraphStyle
+        paragraph.tabStops = []
+        paragraph.defaultTabInterval = column * CGFloat(EditorStructure.tabColumns)
+        textView.columnWidth = column
+        centred.lift = ((font.ascender - font.descender + font.leading) * (shown.lineHeight - 1) / 2).rounded(.down)
+        ruler.font = shown.font(); ruler.lift = centred.lift
+        next.setStyle(font: font, color: NSColor(AtlasTheme.text), paragraph: paragraph)
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes = next.attributes
     }
     private(set) var wraps = false
     /// How many times the text was shown anew: a read-only replacement, a document
@@ -211,6 +235,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer = ownBuffer
         let manager = NSLayoutManager()
         manager.allowsNonContiguousLayout = true
+        manager.delegate = centred
         ownBuffer.storage.addLayoutManager(manager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         manager.addTextContainer(container)
@@ -254,6 +279,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         setWraps(false)
         textView.delegate = self
         ownBuffer.view = self
+        textView.decorations.onCaretLine = { [weak self] in self?.ruler.needsDisplay = true }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -270,16 +296,15 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         self.text = text; self.fontSize = fontSize; shown = code(fontSize)
         desiredPosition = position; pendingRestore = true
         restoring = true
-        ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
-        ownBuffer.setStyle(font: shown.font(), color: NSColor(AtlasTheme.text), paragraph: shown.paragraphStyle)
+        style(ownBuffer)
         if textChanged { ownBuffer.load(text) }
         // setAttributedString leaves the selection at the end; when the vertical
         // scroller appears AppKit scrolls to keep it visible, opening a file part way down.
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         rebuildCount += 1
-        textView.typingAttributes = ownBuffer.attributes
         ruler.fit(lineCount: textView.lineStarts.count)
         restoring = false
+        textView.decorations.textReplaced()
         needsLayout = true
         ruler.needsDisplay = true
     }
@@ -308,9 +333,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         restoring = true
         if switching || code(fontSize) != shown {
             self.fontSize = fontSize; shown = code(fontSize)
-            ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
-            next.setStyle(font: shown.font(), color: NSColor(AtlasTheme.text), paragraph: shown.paragraphStyle)
-            textView.typingAttributes = next.attributes
+            style(next)
         }
         if switching || reloaded {
             let wanted = reloaded ? (reloadSelection ?? textView.selectedRange()) : selection
@@ -332,6 +355,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         }
         ruler.fit(lineCount: next.lines.lineCount)
         restoring = false
+        textView.decorations.textReplaced()
+        if revealing { textView.decorations.caretMoved() }
         needsLayout = true
         ruler.needsDisplay = true
     }
@@ -387,6 +412,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer === ownBuffer ? nil : buffer.undoManager
     }
     func textViewDidChangeSelection(_ notification: Notification) {
+        // Mid-edit too: the storage and its line index are up to date by now (ED3).
+        if !restoring { textView.decorations.caretMoved() }
         guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
         onSelection?(textView.selectedRange())
     }
