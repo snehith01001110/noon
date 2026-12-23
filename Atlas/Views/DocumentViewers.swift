@@ -26,6 +26,7 @@ enum FileViewerKind: Equatable {
 /// A Markdown or SVG file's tab: its editor beside the page.
 struct DocumentSplitView<Editor: View>: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
     let document: DocumentModel
     let kind: PreviewedText
     let fontSize: CGFloat
@@ -43,6 +44,8 @@ struct DocumentSplitView<Editor: View>: View {
 /// A PDF's or a picture's tab.
 struct DocumentWholeFileView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     let document: DocumentModel
     let content: FileContent
     let kind: FileViewerKind
