@@ -51,8 +51,8 @@ const EVENTS: [&str; 7] = [
 /// searched. They are not Codex events: no hook is registered for them.
 const SHELL_EVENTS: [&str; 2] = ["ShellRead", "ShellSearch"];
 
-// The structured hook contract needs a Codex of 0.160.0 or later whose help
-// still offers the options Atlas passes and whose hooks feature is stable, so
+// The structured hook contract needs a Codex of 0.160.0 or later which
+// accepts the options Atlas passes and whose hooks feature is stable, so
 // a Codex update keeps it. Hook payloads were checked against 0.160.0, 0.162.1
 // and 0.169.0's source (see `scripts/check_codex_hooks_upstream.py`); anything the
 // helper can't read is dropped, never guessed. These probes never start an
@@ -78,7 +78,7 @@ pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
         })
 }
 /// The oldest Codex whose launch Atlas has checked. Newer versions are
-/// accepted while their help still offers the options Atlas passes, so a Codex
+/// accepted while they still accept the options Atlas passes, so a Codex
 /// update keeps working; one that drops them falls back to a plain terminal.
 const MINIMUM: (u64, u64, u64) = (0, 160, 0);
 
@@ -128,6 +128,10 @@ fn cli_version(output: &str) -> Option<((u64, u64, u64), String)> {
     parts.next().is_none().then(|| (version, text.to_owned()))
 }
 
+// Codex may hide --no-daemon from help. Pass it before --help so the
+// parser checks the flag without starting an interactive session.
+const FOREGROUND_HELP: &[&str] = &["--no-daemon", "--help"];
+
 /// Prompt submission and foreground ownership do not require hook observation.
 /// Versions without the checked options remain manual terminal launches.
 pub fn terminal_supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
@@ -170,9 +174,7 @@ fn terminal_with_probes(
     if !validate() {
         return Err(TerminalRefusal::Changed);
     }
-    if !run_probe(program, &["--help"], deadline)
-        .is_some_and(|s| s.contains("--no-daemon") && s.contains("[PROMPT]"))
-    {
+    if !run_probe(program, FOREGROUND_HELP, deadline).is_some_and(|s| s.contains("[PROMPT]")) {
         return Err(TerminalRefusal::MissingOptions(text));
     }
     if !validate() {
@@ -193,9 +195,8 @@ fn supported_with_probes(
             .and_then(|output| cli_version(&output))
             .is_some_and(|(version, _)| version >= MINIMUM)
         && validate()
-        && run_probe(program, &["--help"], deadline).is_some_and(|s| {
-            s.contains("--no-daemon") && s.contains("--config") && s.contains("[PROMPT]")
-        })
+        && run_probe(program, FOREGROUND_HELP, deadline)
+            .is_some_and(|s| s.contains("--config") && s.contains("[PROMPT]"))
         && validate()
         && run_probe(program, &["features", "list"], deadline).is_some_and(|s| {
             s.lines().any(|line| {

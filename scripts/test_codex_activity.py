@@ -79,7 +79,7 @@ for line in sys.stdin:
 /bin/sleep PROBE_DELAY
 case \"$*\" in
   --version) echo 'codex-cli VERSION'; exit 0;;
-  --help) echo '--no-daemon --config [PROMPT]'; exit 0;;
+  '--no-daemon --help') echo '--config [PROMPT]'; exit 0;;
   'features list') echo 'hooks stable ENABLED'; exit 0;;
 esac
 exec python3 BODY \"$0\" \"$@\"
@@ -480,7 +480,7 @@ exec python3 BODY \"$0\" \"$@\"
         for overrides in [dict(provider='Shell'), dict(args=['--model','fixture'])]:
             args = dict(original, **overrides)
             self.assertIn('supported matching provider', self.client.call('session.start', args, error=True))
-        fake.write_text(fake.read_text().replace('--no-daemon --config [PROMPT]', '--config [PROMPT]'))
+        fake.write_text(fake.read_text().replace("echo '--config [PROMPT]'; exit 0", 'exit 2'))
         self.assertIn('supported matching provider', self.client.call('session.start', original, error=True))
         for version in ['0.159.0', '0.163']:
             self.fake_provider(version)
