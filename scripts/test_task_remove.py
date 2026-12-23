@@ -308,5 +308,33 @@ class TaskRemoveTests(unittest.TestCase):
         self.assertNotIn(copy, run(other, 'for-each-ref') + run(other, 'worktree', 'list')); self.assertEqual(self.rows(both[1]), [])
 
 
+    def finished_row(self, task, wanted, seconds=20):
+        """The task's row in Workspace Cleanup's list, once `wanted` holds for it."""
+        deadline = time.time() + seconds
+        while True:
+            row = next((r for r in self.client.call('workspace.auto_free.get', {})['tasks'] if r['session_id'] == task), None)
+            if wanted(row): return row
+            self.assertLess(time.time(), deadline, f'never as wanted: {row}'); time.sleep(.1)
+
+    def test_a_removed_tasks_copy_without_a_folder_still_says_what_it_holds(self):
+        other, run, (task, copy) = self.pair('true'); self.wait_state(task, {'exited'})
+        both = self.state(task), self.state(copy); held = both[1]['workspace']
+        (Path(held) / 'w').write_text('w'); run(held, 'add', 'w'); run(held, 'commit', '-q', '-m', 'work')
+        for s in both: subprocess.run(['/bin/rm', '-rf', s['workspace']], check=True)
+        self.client.call('session.archive', {'id': task, 'archived': True}); self.restart()
+        row = self.finished_row(task, lambda r: r and r['commits'] == 1); self.assertTrue(row['asks'], row); self.assertNotEqual(row['code'], 'busy')
+        self.assertIn(both[1]['branch'], run(other, 'for-each-ref'))
+        # Merged by the user: both go by themselves.
+        run(other, 'merge', '-q', '--no-edit', both[1]['branch']); self.restart(); self.finished_row(task, lambda r: r is None)
+        self.assertNotIn(copy, run(other, 'for-each-ref') + run(other, 'worktree', 'list'))
+
+    def test_a_removed_projects_task_does_not_ask_about_an_empty_copy(self):
+        other, run, (task, copy) = self.pair('true'); self.wait_state(task, {'exited'}); s = self.state(copy)
+        self.client.call('project.remove', {'id': self.project}); self.restart(); deadline = time.time() + 20
+        while Path(s['workspace']).exists() or copy in run(other, 'for-each-ref'):
+            self.assertFalse(any(r['asks'] for r in self.client.call('workspace.auto_free.get', {})['tasks'])); self.assertLess(time.time(), deadline); time.sleep(.1)
+        self.finished_row(task, lambda r: r is None); self.assertNotIn(copy, run(other, 'for-each-ref') + run(other, 'worktree', 'list'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -70,6 +70,9 @@ pub struct Seen {
     /// user chose to keep them.
     #[serde(default)]
     pub holds: String,
+    /// Why its freeing was refused, and since when it has been that.
+    #[serde(default)]
+    pub refused: Option<(String, i64)>,
 }
 
 /// One freed workspace, for Cleanup's "Freed automatically" (30 days).

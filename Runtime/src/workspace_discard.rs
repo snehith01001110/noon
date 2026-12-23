@@ -330,18 +330,6 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         }
         *begun = true;
     }
-    let (Some(repository), Some(lock)) = (repository, lock) else {
-        return Ok(Some(format!(
-            "The project's folder couldn't be found. If it comes back, its repository still has the branch {} and a worktree record of this task.",
-            session.branch
-        )));
-    };
-    lock.validate_held()?;
-    // Whatever Git called them, also those an interruption left.
-    for (record, _) in nested::records(repository.common(), |checkout| checkout.starts_with(&path))?
-    {
-        *begun |= nested::forget(&record, deadline)?;
-    }
     for record in noted_records(data, &session.id) {
         if !nested::is_inside(&record, &path) {
             continue;
@@ -355,6 +343,18 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<String>>
         }
     }
     let _ = fs::remove_file(records_note(data, &session.id));
+    let (Some(repository), Some(lock)) = (repository, lock) else {
+        return Ok(Some(format!(
+            "The project's folder couldn't be found. If it comes back, its repository still has the branch {} and a worktree record of this task.",
+            session.branch
+        )));
+    };
+    lock.validate_held()?;
+    // Whatever Git called them, also those an interruption left.
+    for (record, _) in nested::records(repository.common(), |checkout| checkout.starts_with(&path))?
+    {
+        *begun |= nested::forget(&record, deadline)?;
+    }
     let intent = OwnerIntent::capture(
         &session.id,
         &session.project_id,

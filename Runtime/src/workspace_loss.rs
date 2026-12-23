@@ -81,8 +81,9 @@ pub struct Loss {
     pub mounted: Option<PathBuf>,
     /// The records of the worktrees inside it, in their repositories.
     pub records: Vec<PathBuf>,
-    /// `<branch commit>:<commits>:<digest of HEAD and which files>`, "?" for
-    /// what couldn't be read; compared before deleting (`confirmed`).
+    /// `<branch commit>:<commits>:<digest of HEAD and which files>:<digest of what is
+    /// staged where the folder is gone>`, "?" for what couldn't be read; compared
+    /// before deleting (`confirmed`).
     pub state: String,
 }
 impl Loss {
@@ -100,16 +101,12 @@ impl Loss {
     /// The branch's commit and the files: the same as long as nobody worked there,
     /// whatever other branches do meanwhile.
     pub fn holds(&self) -> String {
-        let mut parts = self.state.split(':');
-        let tip = parts.next().unwrap_or_default();
-        format!("{tip}:{}", parts.next_back().unwrap_or_default())
+        let parts: Vec<&str> = self.state.split(':').collect();
+        [parts[0], parts[2], parts[3]].join(":")
     }
     /// The digest of its files, unless they couldn't be read.
     pub fn files(&self) -> Option<&str> {
-        self.state
-            .rsplit(':')
-            .next()
-            .filter(|digest| *digest != "?")
+        self.state.split(':').nth(2).filter(|digest| *digest != "?")
     }
     /// Whether what the user confirmed covers what is there now: the same branch
     /// commit, no more commits to lose, and the same files. Something they were told
@@ -127,6 +124,10 @@ impl Loss {
             && (!self.folder
                 || part(expected, 2) == "?"
                 || part(expected, 2) == part(&self.state, 2) && !part(expected, 2).is_empty())
+            // An earlier version's has three parts.
+            && (!self.folder
+                || part(expected, 3).is_empty()
+                || part(expected, 3) == part(&self.state, 3))
     }
     /// Why this work isn't all in `target`, a branch of `root`; None when it is.
     pub fn unmerged(&self, root: &GitReader, target: &str) -> Result<Option<Kept>> {
@@ -272,18 +273,25 @@ pub fn within(root: &GitReader, tip: &str, target: &str) -> Result<bool> {
 
 /// What is staged in a worktree whose folder is gone (deleted, or moved away without
 /// telling Git): only its record has it.
-fn staged(repository: &Repository, record: &Path, deadline: Instant) -> Result<u64> {
+fn staged(repository: &Repository, record: &Path, deadline: Instant) -> Result<Vec<u8>> {
     if fs::symlink_metadata(record.join("index")).is_err() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     let mut git = GitReader::until(repository.root(), deadline)?.whole_deadline();
     git.overrides.extend(["--git-dir".into(), record.into()]);
-    let args = ["diff-index", "--cached", "--name-only", "-z", "HEAD"];
-    let (_, names, truncated) = git.status_bytes(&args, STATUS_LIMIT)?;
+    let args = [
+        "diff-index",
+        "--cached",
+        "--raw",
+        "-z",
+        "--no-renames",
+        "HEAD",
+    ];
+    let (_, listed, truncated) = git.status_bytes(&args, STATUS_LIMIT)?;
     if truncated {
         bail!("Too many staged files to list");
     }
-    Ok(names.iter().filter(|b| **b == 0).count() as u64)
+    Ok(listed)
 }
 
 /// Files Git was told not to look at (`--assume-unchanged`, `--skip-worktree`)
@@ -665,7 +673,7 @@ pub fn look(
     }
     let mut head = read.as_ref().and_then(|read| read.head.clone());
     // Staged where only a record of a folder that is gone has it.
-    let mut lost = 0;
+    let mut lost: Vec<Vec<u8>> = Vec::new();
     for (record, at) in &records {
         // Without its folder a detached HEAD is still in the record.
         if folder && *at == path || nested.iter().any(|n| path.join(&n.folder) == *at) {
@@ -674,7 +682,7 @@ pub fn look(
         if made != Made::Unfinished {
             why = why.or(cleanup::unfinished(record).map(str::to_owned));
         }
-        if *at != path {
+        if *at != path || !there && made == Made::Whole {
             let inside = files::short(at.strip_prefix(&path).unwrap_or(at));
             if fs::symlink_metadata(at).is_ok_and(|meta| meta.is_dir()) {
                 // Its files are there, and Git can't tell what they are.
@@ -683,7 +691,8 @@ pub fn look(
                 });
             } else {
                 match repository.map(|r| staged(r, record, deadline)) {
-                    Some(Ok(files)) => lost += files,
+                    Some(Ok(files)) if files.is_empty() => {}
+                    Some(Ok(files)) => lost.push(files),
                     _ => {
                         why.get_or_insert_with(|| {
                             format!("Noon couldn't read what is staged in {inside}")
@@ -742,11 +751,13 @@ pub fn look(
     if commits.is_none() {
         why.get_or_insert_with(|| "Noon couldn't read its commits".into());
     }
+    // ":<modes> <objects> <status> NUL <path> NUL"
+    let staged = lost.iter().flatten().filter(|b| **b == 0).count() as u64 / 2;
     let counts = if folder {
         read.as_ref()
-            .map(|read| (read.changed + lost, read.untracked))
+            .map(|read| (read.changed + staged, read.untracked))
     } else {
-        Some((lost, 0))
+        Some((staged, 0))
     };
     let files = match &read {
         Some(read) => read.digest.clone(),
@@ -770,6 +781,11 @@ pub fn look(
         tip.clone().unwrap_or_else(|| "-".into()),
         commits.map_or("?".into(), |(n, _)| n.to_string()),
         files,
+        if lost.is_empty() {
+            "-".into()
+        } else {
+            digest(&lost)
+        },
     ]
     .join(":");
     Ok(Loss {

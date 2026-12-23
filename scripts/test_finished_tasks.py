@@ -3,7 +3,7 @@
 removed ones too, and nothing is kept of the others; disposable repositories, private
 data."""
 from contextlib import closing
-import sqlite3, time, unittest
+import os, sqlite3, subprocess, time, unittest, uuid
 from pathlib import Path
 import test_auto_free as free
 
@@ -93,6 +93,28 @@ class FinishedTasksTests(unittest.TestCase):
         self.restart(); until = time.monotonic() + 20
         while time.monotonic() < until and self.status()['tasks']: time.sleep(.05)
         self.assertEqual(self.status()['tasks'], []); self.assertNotIn(s['id'], self.git('for-each-ref') + self.git('worktree', 'list'))
+
+    def test_a_workspace_the_user_freed_is_no_longer_listed(self):
+        s = self.merged(self.ended('freed')); self.restart(report=False); self.row(s); head = self.wgit(s, 'rev-parse', 'HEAD').strip()
+        request = {'version': 2, 'request_id': str(uuid.uuid4()), 'confirmed': True, 'session_id': s['id'], 'workspace': s['workspace'], 'branch': s['branch'],
+                   'base_commit': s['base_commit'], 'expected_head': head, 'target_ref': 'refs/heads/main', 'expected_target': self.git('rev-parse', 'main').strip()}
+        self.client.call('session.workspace.cleanup.commit', {'request': request, 'external_writers_closed': True}); self.assertEqual(self.status()['tasks'], [])
+
+    def test_what_cannot_be_read_is_not_called_nothing(self):
+        s = self.ended('hidden'); self.work(s); self.wgit(s, 'update-index', '--assume-unchanged', 'README.md'); (Path(s['workspace']) / 'README.md').write_text('mine')
+        self.drop(s); self.restart(); self.row(s, asks=True, code='unreadable', commits=None, files=None)
+
+    def test_what_is_staged_in_a_workspace_moved_away_is_work(self):
+        s = self.ended('moved'); away = self.root / 'mine'; Path(s['workspace']).rename(away); (away / 'st').write_text('x')
+        subprocess.run(['git', '-C', str(away), 'add', 'st'], check=True); self.drop(s); self.restart(); self.row(s, asks=True, files=1)
+        self.assertEqual(subprocess.run(['git', '-C', str(away), 'status', '--porcelain'], check=True, capture_output=True, text=True).stdout, 'A  st\n')
+
+    @unittest.skipUnless(os.uname().sysname == 'Darwin', 'chflags')
+    def test_a_freeing_refused_for_a_day_asks(self):
+        s = self.merged(self.ended('fixed')); subprocess.run(['chflags', 'uchg', s['workspace']], check=True)
+        try:
+            self.restart(); self.row(s, code='busy', asks=False); self.restart(offset_days=1.5); self.row(s, code='stuck', asks=True)
+        finally: subprocess.run(['chflags', 'nouchg', s['workspace']])
 
     def test_what_earlier_versions_left_of_gone_tasks_is_cleared(self):
         s = self.merged(self.ended('done')); self.restart(); self.assert_freed(s)

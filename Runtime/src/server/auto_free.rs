@@ -66,8 +66,12 @@ struct Mark {
     without_commits: bool,
     /// What its missing files say. A half-deleted one is finished off (NL2).
     made: Made,
-    /// A removed task without a folder: its records and branch are left.
+    /// The user removed the task (a copy's too).
+    removed: bool,
+    /// A removed task, or a copy of one, without a folder: its records and branch are
+    /// left. A task goes whole once none of its copies is left (`sweep`).
     bare: bool,
+    sweep: bool,
 }
 
 /// What a look found, from its worker.
@@ -319,22 +323,35 @@ impl Server {
             // WL5: a removed task with no folder (freed, never created, deleted by
             // hand) leaves no record, registration or branch, unless the branch
             // holds work. A copy goes with its task.
-            if s.archived && !folder {
+            let removed_task = s
+                .copy_of
+                .as_ref()
+                .and_then(|task| self.db.session(task).ok())
+                .is_some_and(|task| task.archived);
+            if (s.archived || removed_task) && !folder {
                 let with_task = s
                     .copy_of
                     .as_ref()
                     .is_some_and(|task| self.db.session(task).is_ok());
-                // Its copies' folders go first, each with the cleanup's own proof.
-                let copies = crate::copies::of(&self.db.0, &s.id)?
-                    .iter()
-                    .any(|copy| std::fs::symlink_metadata(&copy.workspace).is_ok());
-                if stale && !with_task && !copies && self.discards.idle() {
+                // Its copies go first, each looked at by itself.
+                let gone =
+                    |id: &str| crate::workspace_cleanup_journal::fully_removed(&self.db.0, id);
+                let mut copies = false;
+                for copy in crate::copies::of(&self.db.0, &s.id)? {
+                    copies |= !gone(&copy.id)?;
+                }
+                if with_task && gone(&s.id)? {
+                    continue;
+                }
+                if stale && self.discards.idle() {
                     let mark = Mark {
                         seen_since: None,
                         seen_head: None,
                         without_commits: true,
                         made: self.made(&s)?,
+                        removed: true,
                         bare: true,
+                        sweep: !with_task && !copies,
                     };
                     candidates.push((s, mark, true));
                 }
@@ -376,7 +393,8 @@ impl Server {
                 .and_then(|task| self.db.session(task).ok());
             let judged = task.as_ref().unwrap_or(&s);
             // What the user removed goes whatever the setting, if it holds nothing.
-            let free = (s.archived
+            let removed = s.archived || judged.archived;
+            let free = (removed
                 || half
                 || auto_free::due(
                     judged,
@@ -394,9 +412,11 @@ impl Server {
                 let mark = Mark {
                     seen_since,
                     seen_head,
-                    without_commits: noon_merged || s.archived || half || unfinished,
+                    without_commits: noon_merged || removed || half || unfinished,
                     made,
+                    removed,
                     bare: false,
+                    sweep: false,
                 };
                 candidates.push((s, mark, free));
             }
@@ -493,7 +513,9 @@ impl Server {
             )?;
         }
         let (bytes, head) = (looked.seen.bytes, looked.seen.head.clone());
-        self.remember_look(&id, looked.seen);
+        let mut seen = looked.seen;
+        seen.refused = self.auto_free.seen.get(&id).and_then(|s| s.refused.clone());
+        self.remember_look(&id, seen);
         if looked.sweep {
             self.auto_free.progress = true;
             if let Err(error) = self.sweep(&id) {
@@ -546,8 +568,21 @@ impl Server {
         if let Some(mut seen) = self.auto_free.seen.get(id).cloned() {
             seen.can_free = called_off;
             seen.kept = (!called_off).then(|| why.trim_start_matches("Kept: ").to_owned());
-            // Passing, and tried again: nothing for the user to decide.
-            seen.code = (!called_off).then(|| "busy".to_owned());
+            // Usually passing, and tried again: nothing for the user to decide, unless
+            // it was the same for a day.
+            let now = auto_free::now();
+            let since = seen
+                .refused
+                .take()
+                .filter(|(before, _)| *before == why)
+                .map_or(now, |(_, since)| since);
+            seen.refused = (!called_off).then(|| (why.clone(), since));
+            let code = if now - since >= auto_free::DAY_MS {
+                "stuck"
+            } else {
+                "busy"
+            };
+            seen.code = (!called_off).then(|| code.to_owned());
             if why.contains(crate::workspace_discard::IN_USE) {
                 seen.code = Some("in_use".into());
                 // The program may end at any time.
@@ -609,11 +644,14 @@ fn look(
         let loss =
             crate::workspace_loss::look(&session, Some(&repository), data, mark.made, deadline);
         if loss.is_ok_and(|loss| loss.nothing() && !loss.locked) {
+            (seen.commits, seen.files) = (Some(0), Some(0));
+            // A copy's branch and registration go; the task, when its copies have gone.
+            let copy = session.copy_of.is_some() && !mark.sweep;
             return Looked {
                 session,
                 seen,
-                free: None,
-                sweep: true,
+                free: copy.then_some(None),
+                sweep: mark.sweep,
                 error: None,
             };
         }
@@ -646,7 +684,7 @@ fn look(
     };
     // What the user removed goes once it holds nothing, wherever its commits are.
     // So does what a failed creation left.
-    let removed = (session.archived || mark.made == Made::Unfinished)
+    let removed = (mark.removed || mark.made == Made::Unfinished)
         && standing.loss.nothing()
         && !standing.loss.locked;
     seen.commits = standing.loss.commits;

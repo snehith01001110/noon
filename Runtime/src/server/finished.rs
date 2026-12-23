@@ -54,7 +54,13 @@ impl Server {
         let sessions = self.db.sessions()?;
         let now = auto_free::now();
         let mut rows = Vec::new();
-        for task in sessions.iter().filter(|s| !crate::copies::is_copy(s)) {
+        let known: std::collections::HashSet<&str> =
+            sessions.iter().map(|s| s.id.as_str()).collect();
+        for task in sessions.iter().filter(|s| {
+            s.copy_of
+                .as_ref()
+                .is_none_or(|task| !known.contains(task.as_str()))
+        }) {
             if !matches!(
                 task.state.as_str(),
                 "stopped" | "exited" | "failed" | "interrupted"
@@ -71,11 +77,13 @@ impl Server {
             if members.is_empty() && !deleting {
                 continue;
             }
+            let bytes: u64 = members.iter().filter_map(|(_, seen)| seen.bytes).sum();
+            // None when one of them couldn't be read: that isn't nothing.
             let sum = |part: fn(&Seen) -> Option<u64>| {
                 members
                     .iter()
-                    .filter_map(|(_, seen)| part(seen))
-                    .sum::<u64>()
+                    .map(|(_, seen)| part(seen))
+                    .sum::<Option<u64>>()
             };
             // What waits for the user comes before what passes.
             let why = members
@@ -101,7 +109,7 @@ impl Server {
                 "project": self.project_name(&task.project_id),
                 "removed": task.archived,
                 "deleting": deleting,
-                "bytes": sum(|seen| seen.bytes),
+                "bytes": bytes,
                 "commits": sum(|seen| seen.commits),
                 "files": sum(|seen| seen.files),
                 "code": why.and_then(|(_, seen)| seen.code.as_deref()),

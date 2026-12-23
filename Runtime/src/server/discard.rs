@@ -517,6 +517,7 @@ impl Server {
         )?;
         tx.commit()?;
         self.discards.retry.remove(id);
+        self.auto_free.seen.remove(id);
         self.forget_live_if_removed(id);
         // A failed creation without a folder took no space to tell of.
         if free.by_itself && (session.base_commit.is_some() || free.bytes.is_some()) {
