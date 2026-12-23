@@ -719,6 +719,13 @@ same root, a heading, or the web or mail on a click. Pictures are read through
 `files.read`, one at a time; one on the web is never fetched, so opening a README
 contacts no server.
 
+A file's text is anyone's, and drawing it must never hold the window up. A page draws so
+much at most (`MarkdownPage`'s limits): a larger table shows as its source, and a longer
+page only as source, with a sentence. An SVG is never drawn in the app: `SVGDrawing` starts
+the app's own executable again with `--draw-svg`, which `AtlasMain` answers before any
+window, menu or Dock icon is made; it reads the text, writes back a picture, and ends at 4 s
+of processor time or 512 MB. The app kills it after 20 s, or when the tab goes.
+
 A PDF (PV2) and an image over 4 MiB (PV3) come whole through `files.bytes`
 (`FileBytes.load`; a host too), again only when the polled stamp is another one.
 `WholeFileModel` keeps the bytes, the page and the zoom while the tab is open. PDFKit
