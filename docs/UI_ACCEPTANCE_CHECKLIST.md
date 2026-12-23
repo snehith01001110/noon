@@ -733,8 +733,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   4 MiB from the Explorer: each shows in its tab as Finder's Space bar shows it,
   with its size, Reveal in Finder and Copy Path under it. A PDF scrolls; a
   video plays, and stops when its tab closes. Replace the PDF with another: the
-  tab follows within about 3 seconds. On an SSH host the tab says Noon can't show
-  the file.
+  tab follows within about 3 seconds, on the page you were at. Closing the window
+  stops a playing video. With a PDF and a video open, removing their finished task
+  isn't refused as in use by Noon. On an SSH host the tab says Noon can't show the
+  file.
 - [ ] **Changes' file menu (FV3, GH2):**
   - Right-clicking a changed file offers Open Diff, View File (a document tab at that
     file in the center, WB1), Reveal in Finder and Copy Path; a deleted file offers only

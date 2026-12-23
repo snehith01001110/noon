@@ -22,6 +22,8 @@ struct FilePreview: View {
     let place: FilePlace
     /// The file checked and ready to show.
     @State private var shown: Shown?
+    /// The place last found to hold no regular file.
+    @State private var refused: URL?
 
     /// A file as it was read: another stamp (or size) shows it again.
     struct Shown: Equatable {
@@ -33,18 +35,23 @@ struct FilePreview: View {
 
     var body: some View {
         VStack(spacing: AtlasTheme.Space.zero) {
-            if let shown, shown == wanted {
+            // By place, not by stamp: a file that changed keeps its view (a PDF's page, a
+            // video) while it is checked again, and is then refreshed in it.
+            if let shown, shown.url == place.url {
                 QuickLookPreview(shown: shown).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let url = place.url, url != refused {
+                Color.clear // being checked
             } else {
                 EmptyState(icon: content.kind == .tooLarge ? "photo" : "doc", title: Self.title(content), detail: Self.detail(content))
             }
             bar
         }
         .task(id: wanted) {
-            guard let wanted else { shown = nil; return }
+            guard let wanted else { shown = nil; refused = nil; return }
             // Off the main actor: the path can be on a disk that answers slowly.
             let regular = await Task.detached { Self.isRegularFile(wanted.url) }.value
-            if !Task.isCancelled { shown = regular ? wanted : nil }
+            guard !Task.isCancelled else { return }
+            shown = regular ? wanted : nil; refused = regular ? nil : wanted.url
         }
     }
 
@@ -111,7 +118,12 @@ final class QuickLookContainer: NSView {
             addSubview(made)
             preview = made
         }
-        if changed { refreshes += 1; preview?.refreshPreviewItem() } else { preview?.previewItem = next.url as NSURL }
+        guard changed else { preview?.previewItem = next.url as NSURL; return }
+        refreshes += 1
+        // Where the reader was (a PDF's page) is asked for again.
+        let place = preview?.displayState
+        preview?.refreshPreviewItem()
+        if let place { preview?.displayState = place }
     }
 
     func close() {

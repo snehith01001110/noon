@@ -169,7 +169,8 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
         // The band drawn there is the visible line's tint.
         let band = try view.highlightRect(line: shown.lowerBound + 1).unwrap("no band")
         let scale = CGFloat(rep.pixelsWide) / visible.width
-        let pixel = rep.colorAt(x: Int((visible.width - 4) * scale), y: Int((band.midY - visible.minY) * scale))!.usingColorSpace(.sRGB)!
+        // Near the band's top: a long line's letters cross its middle at the right edge.
+        let pixel = rep.colorAt(x: Int((visible.width - 4) * scale), y: Int((band.minY + 2 - visible.minY) * scale))!.usingColorSpace(.sRGB)!
         let tint = (shown.lowerBound + 1).isMultiple(of: 2)
         try check(tint ? pixel.greenComponent > pixel.redComponent : pixel.redComponent > pixel.blueComponent,
                   "the visible highlighted line isn't tinted: \(pixel)")
@@ -259,7 +260,9 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     try check((container.preview?.previewItem as? NSURL) as URL? == pdf, "the preview shows another file")
     // Written again at the same size: only the stamp differs.
     host.rootView = view(read(2), pdf)
-    try wait("a changed file wasn't shown again") { find(QuickLookContainer.self, in: host)?.shown?.stamp == stamp(2) }
+    try wait("a changed file wasn't shown again") { container.shown?.stamp == stamp(2) }
+    try check(find(QuickLookContainer.self, in: host) === container && container.refreshes == 1 && container.preview != nil,
+              "a changed file rebuilt its preview: a PDF would lose its page, a video stop")
     // An oversized picture is previewed too; without a place on this Mac nothing is.
     host.rootView = view(read(2, kind: .tooLarge), pdf)
     try wait("an oversized picture built no preview") { find(QuickLookContainer.self, in: host)?.preview != nil }
@@ -270,6 +273,15 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     host.rootView = view(read(4), link)
     settle(host); settle(host)
     try check(find(QuickLookContainer.self, in: host) == nil, "a link was followed into a preview")
+    // A shown file that is replaced by a link closes.
+    let swapped = folder.appendingPathComponent("swapped.pdf")
+    try FileManager.default.copyItem(at: pdf, to: swapped)
+    host.rootView = view(read(5), swapped)
+    try wait("a second PDF built no preview") { find(QuickLookContainer.self, in: host)?.preview != nil }
+    try FileManager.default.removeItem(at: swapped)
+    try FileManager.default.createSymbolicLink(at: swapped, withDestinationURL: pdf)
+    host.rootView = view(read(6), swapped)
+    try wait("a file replaced by a link stayed in its preview") { find(QuickLookContainer.self, in: host) == nil }
 
     // The document takes a previewed file's new stamp, though it has no digest.
     let model = DocumentModel(key: FilesKey(root: .session("s"), id: id("a.pdf")))
