@@ -93,8 +93,15 @@ still works, without the new features.
 - "Needs approval" clears as soon as you answer. A refused or interrupted turn
   reads Ready.
 - The status bar says when a computer is overloaded.
+- **Your own theme:** Settings → Appearance → Add Theme… takes a Zed theme file with
+  a dark theme and recolours the whole window, open terminals included. Agents
+  keep running. Light themes aren't supported.
+- **More keys reach programs in a terminal:** Shift or Control with an arrow or
+  function key did nothing before. Text a program marks as blinking may now
+  blink.
 
 **Fixes**
+- **Codex 0.180.0 works:** Noon 0.6.0 couldn't start a chat with it.
 - The map stopped colouring changed files after you deleted a finished task's
   record.
 - An agent that had merged `main` could still be told its copy was old.

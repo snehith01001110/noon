@@ -29,7 +29,7 @@ Signing identities stay in local settings, never in the repository. See
 [release packaging](RELEASE_PACKAGING.md) for Developer ID signing and
 notarization. The built app needs neither Cargo nor a separate ISO checkout.
 
-`Core` is Foundation-only with no third-party dependencies. SwiftTerm 1.18.0
+`Core` is Foundation-only with no third-party dependencies. SwiftTerm 1.21.0
 is vendored under `Terminal/vendor/SwiftTerm` with its license, upstream
 hashes and a reversible macOS conceal-rendering patch.
 `scripts/check_swiftterm_vendor.py` verifies it.

@@ -29,6 +29,16 @@ struct TerminalLinkTests {
         return terminal
     }
 
+    /// OSC 8: the characters printed while a link is open, narrow and wide, and no others.
+    @Test func anOpenLinkCoversItsOwnText() throws {
+        func open(_ link: String) -> String { "\u{1b}]8;;\(link)\u{1b}\\" }
+        let terminal = shown("ab\(open("https://a.invalid"))cd日é\u{1b}[1mf\(open("https://b.invalid"))gh\(open(""))ij é")
+        let line = try #require(terminal.getLine(row: 0))
+        let links = (0..<14).map { column in line[column].hasPayload ? (line[column].getPayload() as? String ?? "?") : "" }
+        let a = ";https://a.invalid", b = ";https://b.invalid"
+        #expect(links == ["", "", a, a, a, a, a, a, b, b, "", "", "", ""])
+    }
+
     @Test(arguments: [
         ("see src/foo.rs:42 for it", "src/foo.rs", "src/foo.rs:42"),
         ("saved in /Users/ada/atlas/build/Next/notes.md, replacing", "/Users", "/Users/ada/atlas/build/Next/notes.md"),
