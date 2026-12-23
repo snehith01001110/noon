@@ -32,6 +32,9 @@ map tickets.
   folder is back the branch counts at any commit (filling it in at adoption closes it); a
   script run from a stray by an interpreter elsewhere could be seen by its arguments
   (`workspace_holders::first_argument`).
+- From the review of the slow-look fix (`bb171054`, December 23), a minor: no lasting test
+  looks for leftovers with a pause shorter than a look; the 20 ms check was made by hand
+  (`ATLAS_TEST_LEFTOVERS_EVERY_MS`), and GitHub's slow machines are the only regular one.
 - From the reviews of TL1 to TL3 (December 22), minors: a workspace whose `.git` link is
   gone is found by `files.locate` but `files.read` refuses it; no test says a task still
   `preparing` is left out; a `/System/Volumes/Data/…` spelling opens read-only, as outside
