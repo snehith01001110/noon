@@ -3,7 +3,7 @@ import AtlasCore
 import SwiftUI
 
 /// GH2: a task's changed file as a tab in the center, as an editor's diff tab shows one:
-/// a bar naming the task, Unified or Split, Open File and Open in Editor, then the file's
+/// a bar naming the task, Unified or Split, Open File, then the file's
 /// diff (PL8's rows: old and new numbers, syntax colours, changed words marked, folded
 /// unchanged stretches a click opens). Opened by double-clicking a file in Changes. Its
 /// patch is read every few seconds while the tab shows (`schedulePatches`).
@@ -34,7 +34,6 @@ struct ChangesDiffDocument: View {
     }
     private var file: ChangedFile? { changes?.files.first { $0.id == fileID } }
     private var root: FilesRoot { .session(sessionID) }
-    private var local: Bool { store.isLocalRoot(root) }
 
     var body: some View {
         VStack(spacing: AtlasTheme.Space.zero) {
@@ -80,9 +79,11 @@ struct ChangesDiffDocument: View {
             Button { openFile() } label: { Image(systemName: "doc.text") }
                 .buttonStyle(AtlasIconButtonStyle()).disabled(!canOpenFile)
                 .help("Open File").accessibilityLabel("Open File")
-            Button { openOutside() } label: { Image(systemName: local ? "arrow.up.forward.app" : "terminal") }
-                .buttonStyle(AtlasIconButtonStyle()).disabled(file.map(FilesNavigation.existsInWorkingTree) != true)
-                .help(local ? "Open in Editor" : "Open in Terminal").accessibilityLabel(local ? "Open in Editor" : "Open in Terminal")
+            if !store.isLocalRoot(root) {
+                Button { openTerminal() } label: { Image(systemName: "terminal") }
+                    .buttonStyle(AtlasIconButtonStyle()).disabled(file.map(FilesNavigation.existsInWorkingTree) != true)
+                    .help("Open in Terminal").accessibilityLabel("Open in Terminal")
+            }
         }
         .padding(.horizontal, AtlasTheme.Space.l).frame(height: 34)
         .background(AtlasTheme.sidebar)
@@ -96,11 +97,10 @@ struct ChangesDiffDocument: View {
         guard let raw = FilesNavigation.rawPath(fileID: FilesNavigation.fileID(changesID: fileID)) else { return }
         store.workspace.showFile(sessionID: sessionID, path: raw)
     }
-    private func openOutside() {
+    private func openTerminal() {
         guard let session = store.record(sessionID),
               let url = FilesNavigation.url(rootPath: session.workspace, fileID: FilesNavigation.fileID(changesID: fileID)) else { return }
-        if local { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: root) }
-        else { store.openTerminal(root: root, path: url.deletingLastPathComponent().path) }
+        store.openTerminal(root: root, path: url.deletingLastPathComponent().path)
     }
 
     /// PL8: a folded stretch's lines, read from the workspace's file (they're unchanged,

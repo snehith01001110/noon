@@ -185,7 +185,7 @@ struct FileSearchRail: View {
         return Button { model.toggle(fileID: file.id) } label: {
             HStack(spacing: AtlasTheme.Space.s) {
                 RowChevron(open: open)
-                RowIcon(symbol: "doc.text", height: .compact)
+                FileTypeIcon(name: name)
                 Text(name).font(.system(size: AtlasTheme.TextSize.small, weight: .medium)).foregroundStyle(AtlasTheme.text).lineLimit(1)
                 if !folder.isEmpty {
                     Text(folder).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)

@@ -4,30 +4,25 @@ import SwiftUI
 // WB3: the map inspector's "Files (N)" and the Go to File panel (⌘P). Both read only
 // their own models and act through closures, so neither observes the store.
 
-/// What a file row does: open it in a document tab, reveal it in the Explorer, open
-/// it in the user's editor, copy its full path.
+/// What a file row does: open it in a document tab, reveal it in the Explorer, copy its
+/// full path (and, on a host, open a terminal at its folder).
 struct FileLookupActions {
     let open: (FilesRoot, String) -> Void
     let reveal: (FilesRoot, String) -> Void
-    /// "Open in <editor>"'s name.
-    let editorName: String
-    let openInEditor: (FilesRoot, String) -> Void
     let copyPath: (FilesRoot, String) -> Void
-    var canOpenInEditor = true
     var openInTerminal: ((FilesRoot, String) -> Void)? = nil
 
-    /// Open and Reveal through the workspace (a document tab, the Explorer); the editor
-    /// and the path through the caller (they need the file's place on disk).
+    /// Open and Reveal through the workspace (a document tab, the Explorer); the path
+    /// through the caller (it needs the file's place on disk).
     @MainActor
-    static func workspace(_ workspace: WorkspaceModel, editorName: String, openInEditor: @escaping (FilesRoot, String) -> Void,
-                          copyPath: @escaping (FilesRoot, String) -> Void, canOpenInEditor: Bool = true,
+    static func workspace(_ workspace: WorkspaceModel, copyPath: @escaping (FilesRoot, String) -> Void,
                           openInTerminal: ((FilesRoot, String) -> Void)? = nil) -> FileLookupActions {
         FileLookupActions(
             open: { [weak workspace] root, fileID in
                 if let raw = FilesNavigation.rawPath(fileID: fileID) { workspace?.showFile(root: root, path: raw) }
             },
             reveal: { [weak workspace] root, fileID in workspace?.revealInExplorer(root: root, fileID: fileID) },
-            editorName: editorName, openInEditor: openInEditor, copyPath: copyPath, canOpenInEditor: canOpenInEditor, openInTerminal: openInTerminal)
+            copyPath: copyPath, openInTerminal: openInTerminal)
     }
 }
 
@@ -43,8 +38,7 @@ struct FileLookupRow: View {
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.s) {
-            Image(systemName: FileIcon.symbol(name: name, kind: kind)).font(.system(size: AtlasTheme.TextSize.caption))
-                .foregroundStyle(AtlasTheme.muted).frame(width: 14)
+            FileTypeIcon(name: name, kind: kind)
             Text(name).font(.system(size: AtlasTheme.TextSize.small, weight: boldName ? .semibold : .regular))
                 .lineLimit(1).truncationMode(.middle).layoutPriority(1)
             if !folder.isEmpty {
@@ -121,7 +115,6 @@ struct EntityFilesSection: View {
         .contextMenu {
             Button("Open") { actions.open(root, file.id) }
             Button("Reveal in Explorer") { actions.reveal(root, file.id) }
-            if actions.canOpenInEditor { Button("Open in \(actions.editorName)") { actions.openInEditor(root, file.id) } }
             if let open = actions.openInTerminal { Button("Open in Terminal") { open(root, file.id) } }
             Button("Copy Path") { actions.copyPath(root, file.id) }
         }

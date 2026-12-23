@@ -1237,7 +1237,7 @@ final class InspectionCoordinator: ObservableObject {
                 guard filesKeyWanted(key) else { break }
                 let value = try reply.file?.get() ?? json.decode(FileContent.self)
                 let stored = cost / 3
-                let tooLarge = RuntimeFailure("This file is too large to show here. Open it in an editor.")
+                let tooLarge = RuntimeFailure("This file is too large to show here.")
                 // One read serves the active document and Changes' File mode showing the same file.
                 let document = FilesKey(root: root, id: fileID)
                 if activeDocument == document {
@@ -1304,7 +1304,7 @@ final class InspectionCoordinator: ObservableObject {
                     if try files.publishDocument(value, key: document, cost: stored) {
                         workspace.workbench.receive(value, for: document, highlighted: true)
                     }
-                } else { files.failDocument(key: document, error: RuntimeFailure("This file is too large to show here. Open it in an editor.")) }
+                } else { files.failDocument(key: document, error: RuntimeFailure("This file is too large to show here.")) }
             case .highlight(let request):
                 // Dropped when the document or its text moved on (an edit since it was sent).
                 if let model = workspace.workbench.existingDocument(request.document) {

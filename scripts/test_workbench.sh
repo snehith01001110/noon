@@ -17,6 +17,6 @@ swiftc -swift-version 6 -parse-as-library -D DEBUG -I "$task_directory" -L "$tas
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkbenchModel.swift Atlas/Models/DocumentModel.swift \
     Atlas/Models/SessionReviewModel.swift Atlas/Models/ChangesPatchModel.swift Atlas/Models/FilesModel.swift Atlas/Models/InspectionQueue.swift \
     Atlas/Models/InspectionCoordinator*.swift Atlas/Models/FileLookupModels.swift Atlas/Models/RepositoryModel.swift Atlas/Views/AtlasTheme.swift Atlas/Views/AtlasRow.swift \
-    Atlas/Views/DocumentArea.swift Atlas/Views/FileTreeView.swift Atlas/Views/ExplorerView.swift \
+    Atlas/Views/DocumentArea.swift Atlas/Views/FileTreeView.swift Atlas/Views/FileMark.swift Atlas/Views/ExplorerView.swift \
     scripts/test_workbench.swift scripts/test_workbench_outside.swift -o "$task_directory/workbench-fixture"
 ATLAS_WORKBENCH_FIXTURE_DIR="$task_directory" "$task_directory/workbench-fixture"

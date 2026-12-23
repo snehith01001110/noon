@@ -12,7 +12,10 @@ its map from a scripts/dump_map.py dump (publication.json, files.json, summary.j
 file_edges.json), served as the runtime serves them. Methods the fixture lacks, and requests it fails on, are
 answered with an error and named in LOG (render_screens --check fails on any)."""
 import base64
+import hashlib
 import json
+import re
+import struct
 import sys
 from pathlib import Path
 
@@ -58,12 +61,34 @@ def map_answer(method, params):
 
 
 def new_text(path):
-    """A file's text: the new side of its patch in "_patches", else a made-up line."""
+    """A file's text: the fixture's own (files/<name>, ED3), the new side of its patch in
+    "_patches", else a made-up line."""
+    own = fixture_dir / 'files' / Path(path).name
+    if own.exists():
+        return own.read_text()
     patch = fixture.get('_patches', {}).get(path)
     if patch:
         body = patch.split('\n@@', 1)[1].split('\n', 1)[1]
         return ''.join(line[1:] + '\n' for line in body.split('\n') if line and line[0] in ' +')
     return f'// {path}: made-up content for the renders.\n'
+
+
+TOKENS = re.compile(r"""(?P<comment>//[^\n]*|/\*.*?\*/)|(?P<string>"[^"\n]*"|'[^'\n]*'|`[^`]*`)"""
+                    r"""|(?P<keyword>\b(?:import|from|export|const|let|class|interface|function|return|if|else|for|of|new|async|await|"""
+                    r"""private|readonly|constructor|this|type|try|catch|switch|case|default|get|throw)\b)"""
+                    r"""|(?P<constant>\b(?:true|false|null|undefined)\b)|(?P<number>\b\d[\d_]*\b)"""
+                    r"""|(?P<type>\b[A-Z][A-Za-z]*[a-z][A-Za-z]*\b)|(?P<function>\b[a-z]\w*(?=\())|(?P<property>(?<=\.)[a-z]\w*)""", re.S)
+CLASSES = ('keyword', 'string', 'comment', 'number', 'function', 'type', 'constant', 'property')
+
+
+def toy_spans(text):
+    """Syntax spans as files.read sends them (base64 of packed start, end, class): enough of
+    TypeScript for a render, not what the real runtime computes."""
+    spans = b''
+    for found in TOKENS.finditer(text):
+        start = len(text[:found.start()].encode())
+        spans += struct.pack('<IIB', start, start + len(found.group().encode()), CLASSES.index(found.lastgroup))
+    return base64.b64encode(spans).decode()
 
 
 def answer(method, params):
@@ -130,10 +155,16 @@ def answer(method, params):
         # A file's text: the new side of its patch in "_patches", else a made-up line.
         file_id = params['id']
         path = base64.b64decode(file_id.removeprefix('untracked:')).decode()
+        if path.endswith('.pdf'):
+            # ED2: a file Noon can't show as text; made up, so there is nothing to preview.
+            return {'id': file_id, 'path': path, 'size': 184320, 'kind': 'binary', 'truncated': False, 'lossy': False,
+                    'observed_at': 1794800600000}
         text = new_text(path)
         if params['root'] == 'computer':
             path = '/' + path
-        return {'id': file_id, 'path': path, 'size': len(text.encode()), 'kind': 'text', 'truncated': False,
+        coloured = params.get('highlight') and path.endswith('.ts')
+        return {**({'highlights': toy_spans(text), 'digest': hashlib.sha256(text.encode()).hexdigest()} if coloured else {}),
+                'id': file_id, 'path': path, 'size': len(text.encode()), 'kind': 'text', 'truncated': False,
                 'lossy': False, 'observed_at': 1794800600000, 'content': text, 'line_count': text.count('\n'),
                 'language': 'typescript' if path.endswith('.ts') else None, 'highlights_truncated': False}
     if method == 'files.search':

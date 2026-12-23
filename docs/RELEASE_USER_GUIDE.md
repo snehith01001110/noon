@@ -10,7 +10,8 @@ where each version's SHA-256 checksum is listed. Support:
 
 Noon 0.7.0 cleans up after finished tasks by itself, tells your iPhone when an
 agent needs you, opens the files agents name with a ⌘-click, and keeps agents
-working side by side better informed.
+working side by side better informed. Files open in a new editor laid out like
+VS Code's.
 
 **Finished tasks clean up after themselves**
 - **Merged workspaces are now deleted automatically, by default.** Once a
@@ -84,6 +85,22 @@ still works, without the new features.
 - Task rows show which Claude Code agents messaged each other.
 - A pull request merged on GitHub shows without pressing Fetch. To turn this
   off: `git config noon.autoFetch false`.
+
+**The editor**
+- **Files open in a layout you know from VS Code,** in Noon's own colours: the
+  folder path on top, indent guides, matching brackets, and line, column,
+  indentation and language in the status bar.
+- **A minimap, and sticky scroll,** which keeps the enclosing lines at the top.
+  Both are on; switch them off in Settings → Appearance.
+- **PDFs, images, videos and other files that aren't text** are previewed in
+  their tab, for projects on this Mac.
+- **Coloured file icons,** and colours for JSON, Markdown, YAML and shell files.
+- **"Open in Visual Studio Code" is gone,** and so are the buttons for other
+  editors. Reveal in Finder and Copy Path stay.
+- A scrolled file could come back at line 1 when you returned to its tab. It
+  keeps its place now.
+- A file its colouring can't handle now shows without colours. In 0.6.0 it could
+  end Noon's background service.
 
 **In the app**
 - **⌘-click a file an agent names** in a terminal and it opens in Noon, at its

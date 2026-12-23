@@ -166,8 +166,7 @@ private struct SectionHost: View {
                 Text("What it is").font(.headline)
                 EntityFilesSection(model: coordinator.entityFiles, projectID: "p", publicationID: "pub", entityID: entityID, fileCount: 203,
                                    note: EntityFilesText.includesSystems,
-                                   actions: FileLookupActions.workspace(workspace, editorName: "An Editor With A Long Name",
-                                                                        openInEditor: { _, _ in }, copyPath: { _, _ in }),
+                                   actions: FileLookupActions.workspace(workspace, copyPath: { _, _ in }),
                                    show: { coordinator.showEntityFiles(projectID: "p", publicationID: "pub", entityID: entityID) },
                                    hide: { coordinator.hideEntityFiles(projectID: "p", publicationID: "pub", entityID: entityID) })
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -203,7 +202,7 @@ private struct SectionHost: View {
               "Load More sent \(String(describing: keys.last))")
     try check(coordinator.entityFiles.listing?.isComplete == true && coordinator.entityFiles.listing?.files.count == 203, "after Load More")
     // A row opens its tab (project root), Reveal shows it in the Explorer.
-    let actions = FileLookupActions.workspace(workspace, editorName: "Editor", openInEditor: { _, _ in }, copyPath: { _, _ in })
+    let actions = FileLookupActions.workspace(workspace, copyPath: { _, _ in })
     actions.open(.project("p"), id("src/f007.swift"))
     try check(workspace.workbench.active == .file(.project("p"), fileID: id("src/f007.swift")), "a row didn't open its tab: \(workspace.workbench.active)")
     actions.reveal(.project("p"), id("src/z1.swift"))
@@ -673,9 +672,24 @@ private struct SectionHost: View {
 }
 
 @main struct EntityFilesFixture {
+    /// ED5: every kind of file has a mark that can be drawn, and none is the red of a failure.
+    @MainActor private static func marks() throws {
+        let names = ["a.swift", "a.ts", "a.js", "a.json", "a.md", "a.yml", "a.sh", "a.png", ".gitignore", "Dockerfile", "Makefile", "a.toml",
+                     "a.sql", "a.proto", "Cargo.lock", "package-lock.json", "a.pdf", "LICENSE", "a.html", "a.css", "a.py", "a.go", "a.rs"]
+        for mark in names.map(FileMark.init(name:)) {
+            if case .symbol(let symbol) = mark.shape {
+                try check(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "no symbol named \(symbol)")
+            }
+            try check(mark.tint != .keyword && mark.tint != .tag, "\(mark) reads as a failure")
+        }
+        try check(FileMark(name: "A.TS").shape == .letters("TS") && FileMark(name: "a.json").shape == .letters("{}"), "a file's letters")
+        try check(FileMark(name: "yarn.lock").shape == .symbol("lock") && FileMark(name: "LICENSE").tint == nil, "a lock's, an unknown file's")
+    }
+
     @MainActor static func main() async {
         _ = NSApplication.shared
         do {
+            try marks()
             try await inspectorFiles()
             try await inspectorLayout()
             try await goToFile()

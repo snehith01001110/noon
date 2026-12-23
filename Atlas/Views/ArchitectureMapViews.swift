@@ -719,8 +719,6 @@ struct ArchitectureInspector: View {
     @State private var shownAll: Set<String> = []; @State private var shownFor: String? // FB1: kept across republishes of one selection
     static let listCap = 50
     @State private var content: Content?
-    /// "Open in <editor>" in a file row's menu: the remembered editor, read once on appear.
-    @State private var editorName = "Editor"
 
     /// Details computed once per publication, scene and selection, off the main actor.
     enum Content: Equatable {
@@ -764,7 +762,6 @@ struct ArchitectureInspector: View {
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
         }.background(AtlasTheme.sidebar)
-            .onAppear { editorName = FileActions.primaryEditor.name }
             .onExitCommand { store.workspace.hideDetails() }
             .task(id: key) {
                 if shownFor != key.selection { shownAll = []; shownFor = key.selection }
@@ -900,11 +897,11 @@ struct ArchitectureInspector: View {
                 .flatMap { FilesNavigation.url(rootPath: $0.path, fileID: fileID) }
         }
         return FileLookupActions.workspace(
-            store.workspace, editorName: editorName,
-            openInEditor: { _, fileID in if let url = url(fileID) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .project(projectID)) } },
+            store.workspace,
             copyPath: { _, fileID in if let url = url(fileID) { FileActions.copyPath(url, root: .project(projectID), store: store) } },
-            canOpenInEditor: store.isLocalRoot(.project(projectID)),
-            openInTerminal: { _, fileID in if let url = url(fileID) { store.openTerminal(root: .project(projectID), path: url.deletingLastPathComponent().path) } })
+            openInTerminal: store.isLocalRoot(.project(projectID)) ? nil : { _, fileID in
+                if let url = url(fileID) { store.openTerminal(root: .project(projectID), path: url.deletingLastPathComponent().path) }
+            })
     }
 
     @ViewBuilder private func edgeView(_ details: ArchitectureEdgeDetails) -> some View {

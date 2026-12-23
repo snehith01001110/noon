@@ -3,7 +3,7 @@ import AtlasCore
 import SwiftUI
 
 /// One file of a task's workspace, read-only (FV2): text with line numbers, find and
-/// wrapping, an image, or a sentence saying what the file is with "Open in …".
+/// wrapping, an image, a Quick Look preview (ED2), or a sentence saying what the file is.
 struct FileContentView: View {
     let content: FileContent
     let fontSize: CGFloat
@@ -11,8 +11,7 @@ struct FileContentView: View {
     var highlightedLines: [Int: LineHighlight] = [:]
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
-    let openTitle: String
-    let open: () -> Void
+    var place = FilePlace()
 
     var body: some View {
         switch content.kind {
@@ -26,12 +25,8 @@ struct FileContentView: View {
             }
         case .image:
             FileImageViewer(base64: content.base64 ?? "").frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .binary:
-            EmptyState(icon: "doc", title: FilesText.binary(size: content.size),
-                       detail: "Open it in another app to see it.",
-                       actionTitle: openTitle, action: open)
-        case .tooLarge:
-            EmptyState(icon: "photo", title: "Image too large", detail: FilesText.tooLargeImage, actionTitle: openTitle, action: open)
+        case .binary, .tooLarge:
+            FilePreview(content: content, place: place)
         case .symlink:
             EmptyState(icon: "arrow.up.right.square", title: "Link", detail: FilesText.symlink(target: content.target ?? "?"))
         case .dir:
@@ -60,14 +55,18 @@ struct FileTextViewer: NSViewRepresentable {
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
 
-    func makeNSView(context: Context) -> FileTextScrollView { FileTextScrollView() }
-    func updateNSView(_ scroll: FileTextScrollView, context: Context) {
-        scroll.configure(text: text, fontSize: fontSize, wraps: wraps, highlightedLines: highlightedLines,
+    @AppStorage(EditorExtras.minimapKey) private var minimap = true
+    @AppStorage(EditorExtras.stickyKey) private var sticky = true
+
+    func makeNSView(context: Context) -> CodeEditorView { CodeEditorView() }
+    func updateNSView(_ view: CodeEditorView, context: Context) {
+        view.show(minimap: minimap, sticky: sticky)
+        view.scroll.configure(text: text, fontSize: fontSize, wraps: wraps, highlightedLines: highlightedLines,
                          position: position, onScroll: onScroll)
     }
-    static func dismantleNSView(_ scroll: FileTextScrollView, coordinator: ()) {
-        scroll.savePosition()
-        scroll.onScroll = nil
+    static func dismantleNSView(_ view: CodeEditorView, coordinator: ()) {
+        view.scroll.savePosition()
+        view.scroll.onScroll = nil
     }
 }
 
@@ -86,316 +85,21 @@ struct FileTextEditor: NSViewRepresentable {
     /// FF1: a search result to show (a new one makes SwiftUI update the view).
     var reveal: DocumentModel.Reveal? = nil
 
-    func makeNSView(context: Context) -> FileTextScrollView { FileTextScrollView() }
-    func updateNSView(_ scroll: FileTextScrollView, context: Context) {
+    @AppStorage(EditorExtras.minimapKey) private var minimap = true
+    @AppStorage(EditorExtras.stickyKey) private var sticky = true
+
+    func makeNSView(context: Context) -> CodeEditorView { CodeEditorView() }
+    func updateNSView(_ view: CodeEditorView, context: Context) {
         let document = self.document
-        scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
+        view.show(minimap: minimap, sticky: sticky)
+        view.scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
                       selection: document.selection, onScroll: onScroll,
                       onSelection: { [weak document] in document?.selection = $0 }, reveal: document.pendingReveal,
                       onRevealed: { [weak document] in document?.revealed($0) })
     }
-    static func dismantleNSView(_ scroll: FileTextScrollView, coordinator: ()) {
-        scroll.savePosition()
-        scroll.detach()
-    }
-}
-
-/// The text view: draws highlighted lines' tints across its width, and takes ⌘F for
-/// its own find bar while it (or its find bar) has keyboard focus. Otherwise ⌘F stays
-/// the window's "Find in Workspace…". Edits a document's buffer when editable (ED1).
-@MainActor
-final class FileTextView: NSTextView {
-    /// The text shown and its line index (the scroll view sets it).
-    var buffer = TextBuffer()
-    /// UTF-16 offset of each line's first character; line N (1-based) starts at index N-1.
-    var lineStarts: [Int] { buffer.lines.starts }
-    var highlightedLines: [Int: LineHighlight] = [:] {
-        didSet { if oldValue != highlightedLines { needsDisplay = true } }
-    }
-
-    /// Where each line begins: after "\n", after a "\r" not followed by "\n", and after
-    /// U+2028/U+2029, the paragraph breaks the layout manager breaks lines at.
-    static func lineStarts(_ text: String) -> [Int] { LineStartIndex(text).starts }
-
-    /// The 1-based line holding a character.
-    func lineNumber(atCharacter index: Int) -> Int { buffer.lines.lineNumber(atCharacter: index) }
-
-    /// Return types the file's own line break (a CRLF file stays CRLF, ED1).
-    override func insertNewline(_ sender: Any?) {
-        guard isEditable, buffer.lineEnding != "\n" else { return super.insertNewline(sender) }
-        insertText(buffer.lineEnding, replacementRange: selectedRange())
-    }
-
-    /// The text's character range of a 1-based line, its line break included.
-    func characterRange(ofLine line: Int) -> NSRange? {
-        guard line >= 1, line <= lineStarts.count else { return nil }
-        let start = lineStarts[line - 1]
-        let end = line < lineStarts.count ? lineStarts[line] : (string as NSString).length
-        return NSRange(location: start, length: max(0, end - start))
-    }
-
-    /// A highlighted line's band in this view's coordinates: its wrapped fragments,
-    /// the view's whole width.
-    func highlightRect(line: Int) -> NSRect? {
-        guard let range = characterRange(ofLine: line), let manager = layoutManager else { return nil }
-        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-        let rect: NSRect
-        if glyphs.length == 0 {
-            guard range.location >= (string as NSString).length, !manager.extraLineFragmentRect.isEmpty else { return nil }
-            rect = manager.extraLineFragmentRect
-        } else {
-            let first = manager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
-            let last = manager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
-            rect = first.union(last)
-        }
-        let origin = textContainerOrigin
-        return NSRect(x: 0, y: rect.minY + origin.y, width: bounds.width, height: rect.height)
-    }
-
-    static func color(_ highlight: LineHighlight) -> NSColor {
-        switch highlight {
-        case .added: NSColor(AtlasTheme.success)
-        case .modified: NSColor(AtlasTheme.amber)
-        }
-    }
-
-    /// How many lines' bands the last draw looked up (fixtures).
-    private(set) var highlightLookups = 0
-
-    /// The 1-based lines with glyphs in `rect` (this view's coordinates); laying out
-    /// only that part of the text.
-    func lines(in rect: NSRect) -> ClosedRange<Int>? {
-        guard let manager = layoutManager, let container = textContainer else { return nil }
-        let origin = textContainerOrigin
-        let band = NSRect(x: 0, y: rect.minY - origin.y, width: max(1, bounds.width), height: rect.height)
-        let glyphs = manager.glyphRange(forBoundingRect: band, in: container)
-        guard glyphs.length > 0 else { return string.isEmpty ? 1...1 : nil }
-        let first = lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyphs.location))
-        let last = lineNumber(atCharacter: manager.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1))
-        return first...max(first, last)
-    }
-
-    override func drawBackground(in rect: NSRect) {
-        super.drawBackground(in: rect)
-        highlightLookups = 0
-        // Only the lines being drawn: looking up a band lays its text out, and a
-        // file can have tens of thousands of highlighted lines.
-        guard !highlightedLines.isEmpty, let visible = lines(in: rect) else { return }
-        let candidates: [(Int, LineHighlight)] = visible.count <= highlightedLines.count
-            ? visible.compactMap { line in highlightedLines[line].map { (line, $0) } }
-            : highlightedLines.filter { visible.contains($0.key) }.map { ($0.key, $0.value) }
-        for (line, highlight) in candidates {
-            highlightLookups += 1
-            guard let band = highlightRect(line: line), band.intersects(rect) else { continue }
-            Self.color(highlight).withAlphaComponent(0.16).setFill()
-            band.fill()
-        }
-    }
-
-    // MARK: Syntax colours (HL1)
-
-    /// Character ranges whose temporary colours match the buffer's spans. Colours are
-    /// layout-manager temporary attributes, never the storage's (no undo, no full-file
-    /// pass), set only for text about to be drawn and redone around each edit.
-    private(set) var coloured = IndexSet()
-    /// A temporary colour may be set somewhere (removed before a range is coloured again).
-    private var hasTemporaryColours = false
-    /// Work per drawing pass: the rest is coloured on the next pass (a minified file's
-    /// one long line, a huge window).
-    static let colourUnitsPerPass = 65_536
-    static let colourSpansPerPass = 6_000
-    /// A line longer than this (UTF-16 units) stays plain, as VS Code's
-    /// `maxTokenizationLineLength` (a minified file's one line).
-    static let longestColouredLine = 10_000
-    /// A line with more coloured spans than this stays plain too: after an edit AppKit
-    /// lays its line out again and re-typesets every colour run it draws, and the cost
-    /// follows the runs, not the length (minified code changes colour every character or
-    /// two, ordinary code every few words). Wrapped, an edited line redraws the part of
-    /// it on screen; unwrapped, a line is one fragment, drawn whole wherever the view
-    /// is, so its limit is lower. Measured in test_file_viewer (`colourLineLimits`):
-    /// with lines just under these, a keystroke costs at most about 4.5 ms more than
-    /// plain (less for ordinary code) and a sideways step under 4 ms.
-    static let mostSpansPerLine = 120
-    static let mostSpansPerUnwrappedLine = 40
-    /// Spans applied and units coloured, in total (fixtures).
-    private(set) var colourApplications = 0
-    private(set) var colouredUnits = 0
-    private var colourContinues = false
-
-    /// The spans were replaced (or the text): every range is coloured again when drawn.
-    func resetColours() {
-        coloured = IndexSet()
-        if hasTemporaryColours, let manager = layoutManager, buffer.length > 0 {
-            manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: buffer.length))
-        }
-        hasTemporaryColours = false
-        needsDisplay = true
-    }
-
-    /// After an edit (the buffer's spans already moved): text around it keeps its
-    /// colours (the layout manager moves temporary attributes with the text). Only the
-    /// edited text and the colour runs touching it are coloured again from the moved
-    /// spans, so a span the edit touched goes plain and inserted text takes no colour
-    /// from its neighbour; recolouring the whole line made AppKit redraw every run on it.
-    func coloursEdited(_ range: NSRange, changeInLength delta: Int) {
-        guard !coloured.isEmpty else { return }
-        let oldEnd = NSMaxRange(range) - delta
-        if oldEnd > range.location { coloured.remove(integersIn: range.location..<oldEnd) }
-        coloured.shift(startingAt: max(range.location, oldEnd), by: delta)
-        // Within the edited lines.
-        let lines = buffer.lines
-        let first = lines.lineNumber(atCharacter: range.location), last = lines.lineNumber(atCharacter: NSMaxRange(range))
-        let lineStart = lines.starts[first - 1], lineEnd = last < lines.starts.count ? lines.starts[last] : buffer.length
-        var lower = range.location, upper = NSMaxRange(range)
-        // The layout manager hears of the edit after the storage's delegate: its
-        // temporary attributes are still where the old text had them.
-        let oldLength = buffer.length - delta
-        func moved(_ offset: Int) -> Int {
-            offset <= range.location ? offset : offset >= oldEnd ? offset + delta : NSMaxRange(range)
-        }
-        if hasTemporaryColours, let manager = layoutManager, oldLength > 0 {
-            let within = NSRange(location: 0, length: oldLength)
-            for probe in [range.location - 1, range.location, oldEnd] where probe >= 0 && probe < oldLength {
-                var run = NSRange(location: 0, length: 0)
-                if manager.temporaryAttribute(.foregroundColor, atCharacterIndex: probe, longestEffectiveRange: &run, in: within) != nil {
-                    lower = min(lower, moved(run.location)); upper = max(upper, moved(NSMaxRange(run)))
-                }
-            }
-        }
-        lower = max(lower, lineStart); upper = min(upper, lineEnd)
-        if upper > lower { coloured.remove(integersIn: lower..<upper) }
-        else if range.location < buffer.length { coloured.remove(range.location) }
-    }
-
-    /// Colours the text in `rect` (this view's coordinates) that isn't yet, within the
-    /// per-pass budget; lines over `longestColouredLine`, or with more coloured spans
-    /// than `mostSpansPerLine` (`mostSpansPerUnwrappedLine` unwrapped), stay plain. Every range coloured starts and ends between
-    /// composed characters, so a byte count never splits a surrogate pair.
-    func applyColours(in rect: NSRect) {
-        guard !buffer.spans.isEmpty, buffer.length > 0, let manager = layoutManager, let container = textContainer,
-              !rect.isEmpty else { return }
-        let origin = textContainerOrigin
-        let band = NSRect(x: rect.minX - origin.x, y: rect.minY - origin.y, width: max(1, rect.width), height: rect.height)
-        let glyphs = manager.glyphRange(forBoundingRect: band, in: container)
-        guard glyphs.length > 0 else { return }
-        let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        guard characters.length > 0 else { return }
-        var missing = IndexSet(integersIn: characters.location..<NSMaxRange(characters))
-        missing.subtract(coloured)
-        guard !missing.isEmpty else { return }
-        let text = buffer.storage.string as NSString
-        let spans = buffer.spans
-        let palette = AtlasTheme.syntaxColors
-        var units = 0, applied = 0, unfinished = false
-        let lines = buffer.lines
-        let mostSpans = container.widthTracksTextView ? Self.mostSpansPerLine : Self.mostSpansPerUnwrappedLine
-        // The last line found short enough (its spans counted once per pass).
-        var acceptedLine = -1
-        passes: for range in missing.rangeView {
-            // From the start of the composed character holding it.
-            var start = text.rangeOfComposedCharacterSequence(at: range.lowerBound).location
-            // The byte offset of `start`, looked up after a skipped line.
-            var byte: Int?
-            while start < range.upperBound {
-                let line = lines.lineNumber(atCharacter: start)
-                let lineStart = lines.starts[line - 1]
-                let lineEnd = line < lines.starts.count ? lines.starts[line] : buffer.length
-                var plain = lineEnd - lineStart > Self.longestColouredLine
-                // A line long enough to hold too many spans is counted (once per pass).
-                if !plain, lineStart != acceptedLine, lineEnd - lineStart > mostSpans {
-                    if let lower = buffer.byteOffset(ofUnit: lineStart), let upper = buffer.byteOffset(ofUnit: lineEnd) {
-                        plain = spans.count(overlapping: lower, upper, limit: mostSpans + 1) {
-                            palette[AtlasTheme.syntaxIndex($0)] != nil
-                        } > mostSpans
-                    }
-                    if !plain { acceptedLine = lineStart }
-                }
-                if plain {
-                    // Too long or dense to colour: the whole line plain (an edit may just
-                    // have made it so), not visited again until edited.
-                    let line = NSRange(location: lineStart, length: lineEnd - lineStart)
-                    if hasTemporaryColours { manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: line) }
-                    coloured.insert(integersIn: lineStart..<lineEnd)
-                    start = max(start, min(range.upperBound, lineEnd)); byte = nil
-                    if start < lineEnd { start = lineEnd }
-                    continue
-                }
-                guard units < Self.colourUnitsPerPass, applied < Self.colourSpansPerPass else { unfinished = true; break passes }
-                if byte == nil { byte = buffer.byteOffset(ofUnit: start) }
-                guard let chunkByte = byte else { return }
-                // Up to 4 Ki units, within this line (a long line after it is skipped),
-                // ending after a whole composed character (never inside a surrogate pair).
-                var end = min(range.upperBound, lineEnd, start + 4096)
-                if end < lineEnd { end = min(lineEnd, max(end, NSMaxRange(text.rangeOfComposedCharacterSequence(at: end - 1)))) }
-                let chunk = NSRange(location: start, length: end - start)
-                if hasTemporaryColours { manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: chunk) }
-                byte = SyntaxSpanMapping.ranges(in: text, range: chunk, byteStart: chunkByte, spans: spans) { part, kind in
-                    guard let colour = palette[AtlasTheme.syntaxIndex(kind)] else { return }
-                    manager.addTemporaryAttribute(.foregroundColor, value: colour, forCharacterRange: part)
-                    applied += 1
-                }
-                hasTemporaryColours = true
-                coloured.insert(integersIn: start..<end)
-                units += end - start
-                start = end
-            }
-        }
-        colourApplications += applied; colouredUnits += units
-        if unfinished, !colourContinues {
-            colourContinues = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                colourContinues = false
-                setNeedsDisplay(visibleRect)
-            }
-        }
-    }
-
-    /// What the next drawing will show: the visible text and what AppKit prepared
-    /// around it for scrolling (at most a screen above and below).
-    var colourRect: NSRect {
-        let visible = visibleRect
-        guard !visible.isEmpty else { return visible }
-        let around = visible.insetBy(dx: 0, dy: -visible.height)
-        return visible.union(preparedContentRect.intersection(around))
-    }
-
-    override func viewWillDraw() {
-        if !buffer.spans.isEmpty { applyColours(in: colourRect) }
-        super.viewWillDraw()
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        // Usually done in viewWillDraw (for the same rect); a tile drawn without it is
-        // coloured here.
-        if !buffer.spans.isEmpty {
-            let rect = colourRect
-            applyColours(in: rect.contains(dirtyRect) ? rect : dirtyRect)
-        }
-        super.draw(dirtyRect)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "f", hasKeyboardFocus {
-            showFindBar()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-
-    /// This view, or a field of its find bar, has keyboard focus.
-    var hasKeyboardFocus: Bool {
-        guard let responder = window?.firstResponder else { return false }
-        if responder === self { return true }
-        guard let view = responder as? NSView, let scroll = enclosingScrollView else { return false }
-        return view.isDescendant(of: scroll)
-    }
-
-    func showFindBar() {
-        let item = NSMenuItem()
-        item.tag = NSTextFinder.Action.showFindInterface.rawValue
-        performTextFinderAction(item)
+    static func dismantleNSView(_ view: CodeEditorView, coordinator: ()) {
+        view.scroll.savePosition()
+        view.scroll.detach()
     }
 }
 
@@ -409,6 +113,10 @@ final class LineNumberRuler: NSRulerView {
         let rect: NSRect
     }
     var font: NSFont = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    /// How far the text sits above where TextKit puts it (ED3, `CenteredLines`).
+    var lift: CGFloat = 0
+    /// Between the numbers and the text, and before them.
+    static let trailing: CGFloat = 18, leading: CGFloat = 14
 
     init(textView: FileTextView) {
         super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
@@ -426,7 +134,7 @@ final class LineNumberRuler: NSRulerView {
     func fit(lineCount: Int) {
         let digits = String(max(1, lineCount)).count
         let width = ("8" as NSString).size(withAttributes: [.font: font]).width
-        let thickness = ceil(CGFloat(max(2, digits)) * width + 18)
+        let thickness = ceil(CGFloat(max(3, digits)) * width + Self.leading + Self.trailing)
         if abs(ruleThickness - thickness) > 0.5 { ruleThickness = thickness }
     }
 
@@ -449,22 +157,24 @@ final class LineNumberRuler: NSRulerView {
             let local = self.convert(inText, from: textView)
             labels.append(Label(number: lineIndex + 1, rect: NSRect(x: 0, y: local.minY, width: self.ruleThickness, height: local.height)))
         }
-        // An empty file is one empty line.
-        if textView.string.isEmpty, !manager.extraLineFragmentRect.isEmpty {
-            let fragment = manager.extraLineFragmentRect
+        // An empty file is one empty line; one follows a last line break (ED3).
+        let empty = textView.string.isEmpty, fragment = manager.extraLineFragmentRect
+        if empty || EditorStructure.endsWithEmptyLine(textView.string as NSString), !fragment.isEmpty, empty || fragment.intersects(visible) {
             let local = convert(NSRect(x: 0, y: fragment.minY + origin.y, width: 1, height: fragment.height), from: textView)
-            labels.append(Label(number: 1, rect: NSRect(x: 0, y: local.minY, width: ruleThickness, height: local.height)))
+            labels.append(Label(number: empty ? 1 : starts.count + 1, rect: NSRect(x: 0, y: local.minY, width: ruleThickness, height: local.height)))
         }
         return labels
     }
 
     override func drawHashMarksAndLabels(in rect: NSRect) {
-        NSColor(AtlasTheme.sidebar).setFill()
+        // ED3: the editor's own background, as in VS Code: one surface with the text.
+        NSColor(AtlasTheme.background).setFill()
         rect.intersection(bounds).fill()
         guard let textView else { return }
         let style = NSMutableParagraphStyle()
         style.alignment = .right
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(AtlasTheme.muted), .paragraphStyle: style]
+        let quiet: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(AtlasTheme.muted), .paragraphStyle: style]
+        let current = quiet.merging([.foregroundColor: NSColor(AtlasTheme.text)]) { $1 }
         for label in labels(in: rect) {
             if let highlight = textView.highlightedLines[label.number] {
                 FileTextView.color(highlight).setFill()
@@ -473,9 +183,10 @@ final class LineNumberRuler: NSRulerView {
             // PL21: on the line's baseline. A taller line height adds its room above the
             // text (TextKit), so the number sits as low as the text, not at the top.
             let textFont = (textView.typingAttributes[.font] as? NSFont) ?? textView.font ?? font
-            let baseline = label.rect.maxY + textFont.descender
-            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: baseline - font.ascender, width: ruleThickness - 8,
-                                                         height: font.ascender - font.descender), withAttributes: attributes)
+            let baseline = label.rect.maxY + textFont.descender - lift
+            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: baseline - font.ascender, width: ruleThickness - Self.trailing,
+                                                         height: font.ascender - font.descender),
+                                              withAttributes: label.number == textView.decorations.caretLine ? current : quiet)
         }
     }
 }
@@ -494,6 +205,11 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private var shownGeneration = -1
     /// The selection to restore after a document's text was replaced under the view.
     private var reloadSelection: NSRange?
+    /// ED4: the place shown, the text (or its colours or font), or the caret changed.
+    var onPlace: (() -> Void)?
+    var onText: (() -> Void)?
+    var onCaret: ((_ moved: Int) -> Void)?
+    private var lastSelection = NSRange(location: 0, length: 0)
     private var desiredPosition: CGPoint = .zero
     private var restoring = false
     private var pendingRestore = false
@@ -503,8 +219,25 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private var fontSize: CGFloat = 0
     /// PL21: the font last shown (the user's family and line height at `fontSize`).
     private var shown = CodeFont(size: 0)
+    /// ED3: files get roomier lines than a terminal, as VS Code's: at least 1.3.
+    static let lineHeight: CGFloat = 1.3
     private func code(_ size: CGFloat) -> CodeFont {
-        CodeFont(family: CodeFont.current.family, size: size, lineHeight: CodeFont.current.lineHeight)
+        CodeFont(family: CodeFont.current.family, size: size, lineHeight: max(Self.lineHeight, CodeFont.current.lineHeight))
+    }
+    private let centred = CenteredLines()
+    /// A new font: its colour and paragraph in the buffer, the gutter's font, a tab's width.
+    private func style(_ next: TextBuffer) {
+        let font = shown.font()
+        let column = ("0" as NSString).size(withAttributes: [.font: font]).width
+        let paragraph = shown.paragraphStyle.mutableCopy() as! NSMutableParagraphStyle
+        paragraph.tabStops = []
+        paragraph.defaultTabInterval = column * CGFloat(EditorStructure.tabColumns)
+        textView.columnWidth = column
+        centred.lift = ((font.ascender - font.descender + font.leading) * (shown.lineHeight - 1) / 2).rounded(.down)
+        ruler.font = shown.font(); ruler.lift = centred.lift
+        next.setStyle(font: font, color: NSColor(AtlasTheme.text), paragraph: paragraph)
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes = next.attributes
     }
     private(set) var wraps = false
     /// How many times the text was shown anew: a read-only replacement, a document
@@ -515,6 +248,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer = ownBuffer
         let manager = NSLayoutManager()
         manager.allowsNonContiguousLayout = true
+        manager.delegate = centred
         ownBuffer.storage.addLayoutManager(manager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         manager.addTextContainer(container)
@@ -558,6 +292,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         setWraps(false)
         textView.delegate = self
         ownBuffer.view = self
+        textView.decorations.onCaretLine = { [weak self] in self?.ruler.needsDisplay = true }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -574,16 +309,16 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         self.text = text; self.fontSize = fontSize; shown = code(fontSize)
         desiredPosition = position; pendingRestore = true
         restoring = true
-        ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
-        ownBuffer.setStyle(font: shown.font(), color: NSColor(AtlasTheme.text), paragraph: shown.paragraphStyle)
+        style(ownBuffer)
         if textChanged { ownBuffer.load(text) }
         // setAttributedString leaves the selection at the end; when the vertical
         // scroller appears AppKit scrolls to keep it visible, opening a file part way down.
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         rebuildCount += 1
-        textView.typingAttributes = ownBuffer.attributes
         ruler.fit(lineCount: textView.lineStarts.count)
         restoring = false
+        textView.decorations.textReplaced()
+        onText?()
         needsLayout = true
         ruler.needsDisplay = true
     }
@@ -612,9 +347,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         restoring = true
         if switching || code(fontSize) != shown {
             self.fontSize = fontSize; shown = code(fontSize)
-            ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
-            next.setStyle(font: shown.font(), color: NSColor(AtlasTheme.text), paragraph: shown.paragraphStyle)
-            textView.typingAttributes = next.attributes
+            style(next)
         }
         if switching || reloaded {
             let wanted = reloaded ? (reloadSelection ?? textView.selectedRange()) : selection
@@ -636,6 +369,9 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         }
         ruler.fit(lineCount: next.lines.lineCount)
         restoring = false
+        textView.decorations.textReplaced()
+        onText?()
+        if revealing { textView.decorations.caretMoved() }
         needsLayout = true
         ruler.needsDisplay = true
     }
@@ -648,6 +384,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     private func use(_ next: TextBuffer) {
         guard let manager = textView.layoutManager else { return }
+        // For a moment the view is empty and at its top: not the place to come back to.
+        let was = restoring
+        restoring = true
+        defer { restoring = was }
         if buffer.view === self { buffer.view = nil }
         buffer.storage.removeLayoutManager(manager)
         next.storage.addLayoutManager(manager)
@@ -677,7 +417,11 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     func bufferEdited(_ editedRange: NSRange, changeInLength delta: Int) {
         textView.coloursEdited(editedRange, changeInLength: delta)
     }
-    func bufferSpansReplaced() { textView.resetColours() }
+    func bufferSpansReplaced() {
+        textView.resetColours()
+        onText?()
+        if !restoring { textView.decorations.caretMoved() } // strings and comments are known now: other brackets match
+    }
     /// The model is about to replace the text: keep where the user was.
     func bufferWillReload() {
         guard buffer !== ownBuffer else { return }
@@ -691,8 +435,20 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         buffer === ownBuffer ? nil : buffer.undoManager
     }
     func textViewDidChangeSelection(_ notification: Notification) {
+        if !restoring { textView.decorations.caretMoved() }
         guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
-        onSelection?(textView.selectedRange())
+        let selection = textView.selectedRange()
+        // The end that moved: the start, unless only the length changed.
+        let moved = selection.location == lastSelection.location && selection.length != lastSelection.length ? NSMaxRange(selection) : selection.location
+        lastSelection = selection
+        onSelection?(selection)
+        onCaret?(moved)
+    }
+
+    func textDidChange(_ notification: Notification) {
+        // The selection's notice comes while the edit is being processed: this one after it.
+        textView.decorations.caretMoved()
+        onText?()
     }
 
     /// The width the text gets: the clip view less the gutter and scroller insets.
@@ -704,6 +460,10 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private func setWraps(_ wraps: Bool) {
         self.wraps = wraps
         guard let container = textView.textContainer else { return }
+        // Resizing the text can show another place for a moment (see `use`).
+        let was = restoring
+        restoring = true
+        defer { restoring = was }
         if wraps {
             hasHorizontalScroller = false
             textView.isHorizontallyResizable = false
@@ -740,9 +500,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             revealed = true
         }
         if pendingRestore, contentSize.height > 0, contentSize.width > 0 {
-            if let manager = textView.layoutManager, let container = textView.textContainer {
-                manager.ensureLayout(forBoundingRect: NSRect(origin: desiredPosition, size: contentSize), in: container)
-            }
+            layOut(downTo: desiredPosition.y + contentSize.height)
             textView.sizeToFit()
             // Positions are kept from the text's left edge; the clip view starts left of
             // it by the gutter's inset, so restoring .zero shows column 1. (The top inset
@@ -756,10 +514,43 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if revealed { savePosition() }
     }
 
+    /// Lays the text out through a line and a screen after it, and grows the view to it:
+    /// what a jump to that line needs. Lines laid out before cost nothing again.
+    func layOut(throughLine line: Int) {
+        guard let manager = textView.layoutManager else { return }
+        let starts = buffer.lines.starts, last = max(1, line) + Int(max(0, contentSize.height) / 10)
+        manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: last < starts.count ? starts[last] : buffer.length))
+        textView.sizeToFit()
+    }
+
+    /// Lays the text out from its start to `y`, so the view is tall enough to scroll there:
+    /// asked only for the lines there, a layout that isn't contiguous left the view as tall
+    /// as the window, and a tab opened again far down showed nothing (ED3).
+    private func layOut(downTo y: CGFloat) {
+        guard let manager = textView.layoutManager, buffer.length > 0 else { return }
+        let starts = buffer.lines.starts
+        // About as many lines as fit above `y`; twice as many while that was too few.
+        var lines = max(1, Int(max(0, y) / 10) + 1) // `y` can be above the text while it bounces
+        while true {
+            let end = lines < starts.count ? starts[lines] : buffer.length
+            manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: end))
+            guard end < buffer.length,
+                  manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: end - 1), effectiveRange: nil).maxY < y else { return }
+            lines *= 2
+        }
+    }
+
+    /// The find bar came or went: it covers the text's top, and the clip view stays put.
+    override func tile() {
+        super.tile()
+        onPlace?()
+    }
+
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         ruler.needsDisplay = true
         if !restoring, !pendingRestore { savePosition() }
+        onPlace?()
     }
 
     /// FF1: scrolls a search result to the middle (and into view sideways), and points at it.
