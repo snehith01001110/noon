@@ -1,3 +1,4 @@
+import AppKit
 import AtlasCore
 import SwiftUI
 
@@ -159,7 +160,7 @@ struct LanguagePanel: View {
     let current: FileLanguage
     let choose: (FileLanguage?) -> Void
     let close: () -> Void
-    static let choices = [Choice(language: nil)] + FileLanguage.allCases.sorted { $0.title < $1.title }.map { Choice(language: $0) }
+    static let choices = [Choice(language: nil)] + FileLanguage.allCases.filter { $0 != .image }.sorted { $0.title < $1.title }.map { Choice(language: $0) }
 
     var body: some View {
         PickPanel(title: "Language of \(name)", placeholder: "Search languages", none: { "No language matches “\($0)”." },
@@ -242,8 +243,16 @@ struct NewFilePanel: View {
                 .disabled(working || path.isEmpty)
         }
         .frame(width: 460)
-        .onAppear { path = new.path; focused = true }
+        .onAppear { path = new.path; focused = true; DispatchQueue.main.async { selectName() } }
         .interactiveDismissDisabled(working)
+    }
+    /// The folder is kept and the name typed over, its extension too only when it's typed:
+    /// a field that gets the keyboard selects everything.
+    private func selectName() {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor, editor.string == path else { return }
+        let text = path as NSString, name = text.lastPathComponent as NSString
+        let start = path.hasSuffix("/") ? text.length : text.length - name.length
+        editor.setSelectedRange(NSRange(location: start, length: path.hasSuffix("/") ? 0 : (name.deletingPathExtension as NSString).length))
     }
     private func submit() {
         guard !working else { return }

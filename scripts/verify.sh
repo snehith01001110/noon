@@ -229,6 +229,8 @@ if runs app; then
   # The store against fixture hosts (SSH, copies, names), linked to the same private
   # Debug build render_screens just made current: run here so it keeps linking.
   mac_step env ATLAS_PRIVATE_BUILD="${ATLAS_PRIVATE_BUILD:-${PWD}/build/PrivateDebug}" bash scripts/test_store_hosts.sh > /dev/null
+  # KB3: the palette, going back, closed tabs, Zen Mode, New File and Save As (same build).
+  step bash scripts/test_window_commands.sh
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
   mac_step bash scripts/measure_terminal_path.sh --enforce > /dev/null

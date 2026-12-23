@@ -600,6 +600,20 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
                    let model = renderHelp(anchor: "cleaning-up-workspaces"); model.query = "cleanup"
                    return AnyView(HelpWindow(model: model))
                }),
+        // KB3: the panels the shortcuts open, and the shortcuts page.
+        Screen(name: "command-palette", summary: "The command palette", size: CGSize(width: 560, height: 420), prepare: { _ in },
+               view: { _ in AnyView(CommandPalette(commands: KeyBindings.palette, choose: { _ in }, close: {}).atlasSheet()) }),
+        Screen(name: "change-language", summary: "Change Language", size: CGSize(width: 560, height: 420), prepare: { _ in },
+               view: { _ in AnyView(LanguagePanel(name: "retry.ts", chosen: nil, current: .css, choose: { _ in }, close: {}).atlasSheet()) }),
+        Screen(name: "go-to-line", summary: "Go to Line", size: CGSize(width: 360, height: 200), prepare: { _ in },
+               view: { _ in AnyView(GoToLinePanel(name: "retry.ts", lineCount: 214, current: 12, choose: { _ in }, close: {}).atlasSheet()) }),
+        Screen(name: "save-as", summary: "Save As", size: CGSize(width: 460, height: 260), prepare: { _ in },
+               view: { _ in AnyView(NewFilePanel(new: .init(root: .project(projectAPI), path: "src/webhooks/retry.ts",
+                                                            source: FilesKey(root: .project(projectAPI), id: retryFileID)),
+                                                 scopes: [GoToFileScope(root: .project(projectAPI), title: "Project · api")],
+                                                 make: { _, _ in nil }, close: {}).atlasSheet()) }),
+        Screen(name: "keyboard-shortcuts", summary: "The Keyboard Shortcuts page", size: CGSize(width: 700, height: 720), prepare: { _ in },
+               view: { _ in AnyView(KeyboardShortcutsView()) }),
         Screen(name: "feedback", summary: "Send Feedback", size: CGSize(width: 520, height: 520), prepare: { _ in },
                view: { _ in AnyView(FeedbackSheet(request: FeedbackRequest())) }),
         Screen(name: "attention", summary: "The Attention list", size: CGSize(width: 420, height: 360), prepare: { _ in },

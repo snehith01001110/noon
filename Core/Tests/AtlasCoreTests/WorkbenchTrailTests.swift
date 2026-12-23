@@ -111,3 +111,17 @@ private func file(_ name: String, in project: String = "p") -> WorkbenchDocument
     other = panes; other.toggleNavigator(); #expect(other.focusMode == .workspace && other.navigatorVisible)
     other = panes; other.revealDetails(); #expect(other.focusMode == .workspace && other.detailsVisible(hasSelection: true))
 }
+
+@Test func theShortcutsPage() {
+    let sections = KeyboardShortcutsPage.all
+    #expect(sections.dropLast().map(\.rows.count).reduce(0, +) == 114)
+    let rows = sections.flatMap(\.rows)
+    #expect(Set(rows.map(\.id)).count == rows.count)
+    // Every shortcut of Noon's is on it, and a row that does nothing says why.
+    #expect(rows.allSatisfy { $0.works || $0.note != nil })
+    let own = Set(sections.last?.rows.map(\.title) ?? [])
+    #expect(own.contains("Next Task") && !own.contains("Zen Mode"))
+    func titles(_ query: String) -> [String] { KeyboardShortcutsPage.sections(matching: query).flatMap(\.rows).map(\.title) }
+    #expect(titles("cmd k z") == ["Zen Mode (Esc Esc to exit)"] && titles("⌘K⌘S").contains("Keyboard Shortcuts"))
+    #expect(titles("debugger").count == 6 && titles("no such thing").isEmpty)
+}
