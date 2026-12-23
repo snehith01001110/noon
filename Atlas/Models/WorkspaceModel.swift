@@ -339,6 +339,11 @@ final class WorkspaceModel: ObservableObject {
         focus(.project(projectID))
         if focusMap { self.focusMap() }
     }
+    /// KB3: Zen Mode (⌘K Z): only the documents; again, or any pane asked for, ends it.
+    func toggleZen() {
+        if panes.focusMode == .zen { panes.restore() } else { panes.focusDocuments() }
+        onPresentationChange?()
+    }
     func focusDetails() { panes.focusDetails(hasSelection: hasDetailContent); onPresentationChange?() }
     func restoreWorkspace() { panes.restore(); onPresentationChange?() }
     func showTasks() {

@@ -118,7 +118,9 @@ public final class TerminalRegistry {
     /// T1: one of the user's own terminals (`terminal.*`); `state` is `.running` until its
     /// shell exits.
     public func terminalPresentation(client: RuntimeClient, terminalID: String, state: SessionState) -> TerminalPresentation {
-        presentation(identity: client, transport: RuntimeTerminalTransport(client, kind: .terminal), sessionID: terminalID, state: state)
+        let own = presentation(identity: client, transport: RuntimeTerminalTransport(client, kind: .terminal), sessionID: terminalID, state: state)
+        (own.terminalView as? AccessibleTerminalView)?.clears = true
+        return own
     }
 
     /// T1: the states of one client's terminals; one not listed has ended.

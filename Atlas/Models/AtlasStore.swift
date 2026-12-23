@@ -80,6 +80,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let workspace = WorkspaceModel()
     /// KB0: the window's shortcuts, and what the window can do now (not published: read at a key press).
     let keys = KeyRouter()
+    /// KB3: the command palette and the other small panels the shortcuts open.
+    let panels = CommandPanels()
     var windowActions: AtlasWorkspaceActions?
     let fileLookup = GoToFileModel()
     let fileSearch = FileSearchModel()

@@ -340,6 +340,13 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         ruler.needsDisplay = true
     }
 
+    /// KB3: selects a place and brings it to the middle (Go to Line).
+    func reveal(_ range: NSRange) {
+        textView.setSelectedRange(range)
+        pendingReveal = range
+        needsLayout = true
+    }
+
     /// Gives a document's buffer back (the view is going away).
     func detach() {
         if buffer !== ownBuffer { use(ownBuffer) }

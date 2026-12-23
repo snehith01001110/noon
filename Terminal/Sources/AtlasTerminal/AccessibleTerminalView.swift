@@ -12,6 +12,9 @@ final class AccessibleTerminalView: TerminalView {
         set { super.hasFocus = newValue; onFocusChange?(newValue) }
     }
 
+    /// ⌘K clears it (KB3): one of the user's own terminals, never an agent's.
+    var clears = false
+
     /// Bumped after output is parsed (`TerminalPresentation.feed`): the screen's text
     /// may have changed. Scrolling, resizing and the alternate screen are in the key.
     private var contentGeneration = 0

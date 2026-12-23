@@ -55,7 +55,7 @@ struct ContentView: View {
                     WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
                 }
             } inspector: { inspector }
-            TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard, keys: store.keys)
+            if paneState.focusMode != .zen { TerminalStatusBar(panel: store.terminalPanel, board: store.agentBoard, keys: store.keys) }
         }
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)
@@ -178,6 +178,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().atlasStore(store).atlasSheet() }
         .modifier(GoToFileSheet(isPresented: $showGoToFile, store: store, scopes: { goToFileScopes.scope })).modifier(ProjectSetupPresenter(model: store.projectSetup))
+        .modifier(CommandPanelPresenter(store: store, panels: store.panels, zen: paneState.focusMode == .zen, places: { goToFileScopes }))
     }
 
     /// Go to File's scopes: the projects, then running tasks' and the selected task's

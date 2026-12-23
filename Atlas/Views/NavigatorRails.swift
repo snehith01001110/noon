@@ -47,10 +47,12 @@ struct WorkspaceActionsPublisher: View {
                     guard files.indices.contains(next) else { return }
                     let current = WorkbenchDocument.changes(sessionID: sessionID, fileID: fileID)
                     workbench.open(.changes(sessionID: sessionID, fileID: files[next]))
-                    workbench.closeNow(current)
+                    workbench.closeNow(current, remembering: false)
                 }
             }
         }
+        filled.showExplorer = { [weak store] in store?.showExplorer() }
+        filled.more = { [weak store, shown = filled.documentsVisible] in store?.appAction($0, documentsVisible: shown) }
         // KB0: the key router runs the same actions as the menus.
         let _ = { store.windowActions = filled }()
         return Color.clear.allowsHitTesting(false).accessibilityHidden(true)

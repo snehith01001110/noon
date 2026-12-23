@@ -76,6 +76,12 @@ final class TerminalPanelModel: ObservableObject {
         visible = false; defaults.set(false, forKey: Self.visibleKey)
     }
     func toggle() { visible ? hide() : show() }
+    /// KB3: put away for Zen Mode, and back after it; how it was is what the next launch finds.
+    private var aside = false
+    func setAside(_ away: Bool) {
+        if away, visible { visible = false; aside = true }
+        else if !away, aside { aside = false; visible = true }
+    }
     /// The panel's height as dragged (kept between launches); never under the minimum.
     func setHeight(_ value: Double) {
         let next = max(Self.minimumHeight, value.rounded())

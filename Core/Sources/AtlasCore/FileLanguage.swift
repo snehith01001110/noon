@@ -38,6 +38,16 @@ public enum FileLanguage: String, CaseIterable, Sendable {
     ]
 
     /// Its name, as VS Code's status bar has it.
+    /// The name `files.highlight` knows it by; nil when it colours no such text.
+    public var highlightName: String? {
+        let name = switch self {
+        case .javaScript, .javaScriptReact: "javascript"
+        case .typeScript: "typescript"
+        case .typeScriptReact: "tsx"
+        default: rawValue.lowercased()
+        }
+        return HighlightLimits.languages.contains(name) ? name : nil
+    }
     public var title: String {
         switch self {
         case .swift: "Swift"

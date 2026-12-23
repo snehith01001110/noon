@@ -35,8 +35,20 @@ extension AtlasWorkspaceActions {
         case .save: return when(canSave, save)
         case .saveAll: return when(canSaveAll, saveAll)
         case .closeTab: return when(closesTab, closeTab)
-        // The app's or a file's own, not the window's.
-        default: return nil
+        case .focusMap: return focusMap
+        case .restoreWorkspace: return when(focusMode != .workspace, restoreWorkspace)
+        case .resetLayout: return resetLayout
+        case .fitMap: return when(mapVisible, fitMap)
+        case .mapCoverage: return when(mapVisible, showCoverage)
+        case .openSystem: return when(canOpenSystem && mapVisible, openSystem)
+        case .defaultTextSize: return resetTextSize
+        case .projectFiles: return when(hasProject && filesAvailable, showProjectFiles)
+        case .showExplorer: return when(filesAvailable, showExplorer)
+        // The selected task's changes, else the project's repository.
+        case .showSourceControl:
+            return hasSession ? showChanges : when(hasProject && repositoryAvailable, showProjectRepository)
+        // The app's, or the active file's (AtlasStore+Commands.swift).
+        default: return more(command)
         }
     }
 }
@@ -63,6 +75,9 @@ extension AtlasStore {
         keys.perform = { [weak self] in self?.perform($0) ?? false }
         keys.isTerminal = TerminalFocus.isTerminal
         keys.searchHasFocus = { [weak self] in self?.fileSearch.hasFocus ?? false }
+        keys.inZenMode = { [weak self] in self?.workspace.panes.focusMode == .zen }
+        panels.sheetShown = { [weak self] in self?.keys.window?.attachedSheet != nil }
+        workspace.workbench.onFocusText = { [weak self] in self?.focusActiveText() }
     }
 }
 

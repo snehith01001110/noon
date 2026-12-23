@@ -66,6 +66,7 @@ struct AtlasApp: App {
             }
             CommandGroup(replacing: .help) {
                 HelpMenuItems(notices: false)
+                KeyboardShortcutsMenuItem()
                 Button("Show the Guide Again") { store.guide.reopen() }
                 Divider()
                 // PL23: nothing is sent without a click.
@@ -89,6 +90,9 @@ struct AtlasApp: App {
         // PL15: Help, drawn from the bundled Markdown.
         Window("Noon Help", id: HelpModel.windowID) { ThemedContents(theme: store.themes.current) { HelpWindow(model: .shared) } }
             .defaultSize(width: 980, height: 680)
+        // KB3: every shortcut (⌘K ⌘S, or the Help menu).
+        Window("Keyboard Shortcuts", id: KeyboardShortcutsView.windowID) { ThemedContents(theme: store.themes.current) { KeyboardShortcutsView() } }
+            .defaultSize(width: 700, height: 720)
         // AC4: Noon → Settings… (⌘,).
         Settings {
             AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store, updater: updater)
@@ -147,7 +151,11 @@ struct AtlasWorkspaceCommands: Commands {
             .keyboardShortcut(.closeWindows)
             Divider()
             // ED1: the active document, and every document with unsaved text.
+            WindowCommandButton(command: .newFile, actions: actions)
+            WindowCommandButton(command: .reopenClosedTab, actions: actions)
+            Divider()
             WindowCommandButton(command: .save, actions: actions)
+            WindowCommandButton(command: .saveAs, actions: actions)
             WindowCommandButton(command: .saveAll, actions: actions)
         }
         // Noon prints nothing: ⌘P is Go to File (WB3), hidden without the runtime's search.
@@ -157,41 +165,46 @@ struct AtlasWorkspaceCommands: Commands {
             }
         }
         CommandGroup(after: .sidebar) {
+            WindowCommandButton(command: .commandPalette, actions: actions)
+            Divider()
             // ⌘B as VS Code; ⌘0 does the same (the key router).
             WindowCommandButton(command: .toggleSidebar, actions: actions,
                                 title: actions?.navigatorVisible == true ? "Hide Project Navigator" : "Show Project Navigator")
+            WindowCommandButton(command: .showExplorer, actions: actions)
             Divider()
             WindowCommandButton(command: .toggleDetails, actions: actions,
                                 title: actions?.detailsVisible == true ? "Hide Details" : "Show Details")
             Divider()
-            Button("Focus Map") { actions?.focusMap() }.disabled(actions == nil)
+            WindowCommandButton(command: .focusMap, actions: actions)
             WindowCommandButton(command: .focusDetails, actions: actions,
                                 title: actions?.focusMode == .details ? "Restore Map Beside Details" : "Focus Details")
-            Button("Restore Workspace") { actions?.restoreWorkspace() }.disabled(actions == nil || actions?.focusMode == .workspace)
-            Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
+            WindowCommandButton(command: .zenMode, actions: actions, title: actions?.focusMode == .zen ? "Leave Zen Mode" : "Zen Mode")
+            WindowCommandButton(command: .restoreWorkspace, actions: actions)
+            WindowCommandButton(command: .resetLayout, actions: actions)
             Divider()
             // ⌃Tab and ⌃⇧Tab do the same (the key router).
             WindowCommandButton(command: .nextTab, actions: actions)
             WindowCommandButton(command: .previousTab, actions: actions)
+            WindowCommandButton(command: .goBack, actions: actions)
+            WindowCommandButton(command: .goForward, actions: actions)
             Divider()
-            WindowCommandButton(command: .mapBack, actions: actions, title: "Back")
+            WindowCommandButton(command: .mapBack, actions: actions)
             // No shortcut: ⌘↓ and Return belong to text fields; Return opens on the focused map.
-            Button("Open Selected System") { actions?.openSystem() }.disabled(actions?.canOpenSystem != true || actions?.mapVisible != true)
-            Button("Fit Map") { actions?.fitMap() }.disabled(actions?.mapVisible != true)
-            Button("Map Coverage") { actions?.showCoverage() }.disabled(actions?.mapVisible != true)
+            WindowCommandButton(command: .openSystem, actions: actions)
+            WindowCommandButton(command: .fitMap, actions: actions)
+            WindowCommandButton(command: .mapCoverage, actions: actions)
             Divider()
             // ⌘= here; ⌘+ (⌘⇧= or the keypad) through the key router.
             WindowCommandButton(command: .biggerText, actions: actions)
             WindowCommandButton(command: .smallerText, actions: actions)
-            Button("Default Text Size") { actions?.resetTextSize() }.disabled(actions == nil)
+            WindowCommandButton(command: .defaultTextSize, actions: actions)
             Divider()
             WindowCommandButton(command: .taskTerminal, actions: actions)
             WindowCommandButton(command: .taskChanges, actions: actions)
             WindowCommandButton(command: .toggleTerminal, actions: actions)
             WindowCommandButton(command: .newTerminal, actions: actions)
             WindowCommandButton(command: .revealTask, actions: actions)
-            Button("Browse Project Files") { actions?.showProjectFiles() }
-                .disabled(actions?.hasProject != true || actions?.filesAvailable != true)
+            WindowCommandButton(command: .projectFiles, actions: actions)
             WindowCommandButton(command: .projectRepository, actions: actions)
             WindowCommandButton(command: .nextTask, actions: actions)
             WindowCommandButton(command: .previousTask, actions: actions)

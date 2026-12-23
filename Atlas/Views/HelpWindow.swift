@@ -198,6 +198,12 @@ enum HelpInline {
     }
 }
 
+/// KB3: Help → Keyboard Shortcuts (⌘K ⌘S, which a menu can't show).
+struct KeyboardShortcutsMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View { Button("Keyboard Shortcuts") { openWindow(id: KeyboardShortcutsView.windowID) } }
+}
+
 /// The Help menu's items that open the Help window (a view, so `openWindow` comes from
 /// the scene's environment).
 struct HelpMenuItems: View {

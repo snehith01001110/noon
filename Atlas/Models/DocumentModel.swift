@@ -118,6 +118,11 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
         spansVersion = editVersion
         view?.bufferSpansReplaced()
     }
+    /// No colours, and none current: the text is highlighted again.
+    func forgetSpans() {
+        spans = SyntaxSpanStore(); byteIndex = nil; spansVersion = -1
+        view?.bufferSpansReplaced()
+    }
     /// The text's size in UTF-8 bytes (what `files.highlight` would send).
     var utf8Length: Int {
         byteIndex?.byteLength ?? UTF8Count.bytes(in: storage.string as NSString, range: NSRange(location: 0, length: storage.length))
@@ -203,7 +208,16 @@ final class DocumentModel: ObservableObject {
     private(set) var format = TextFileFormat()
     private(set) var buffer: TextBuffer?
     /// The text view's selection, for Open in at the current line and switching back.
-    var selection = NSRange(location: 0, length: 0)
+    var selection = NSRange(location: 0, length: 0) {
+        didSet {
+            guard selection.location != oldValue.location, let onJump, let buffer else { return }
+            let lines = buffer.lines, last = buffer.length
+            let from = lines.lineNumber(atCharacter: min(oldValue.location, last)), to = lines.lineNumber(atCharacter: min(selection.location, last))
+            if from != to { onJump(from, to) }
+        }
+    }
+    /// KB3: the cursor went to another line (Go Back returns from far ones).
+    var onJump: ((_ from: Int, _ to: Int) -> Void)?
     /// FF1: a place to show once (a search result): a line and bytes in it, counted as
     /// the runtime counts them. Each request has its own number, so the same place can
     /// be shown again.
@@ -298,11 +312,32 @@ final class DocumentModel: ObservableObject {
     /// file (byte offsets move back past a byte order mark, which the buffer doesn't hold).
     private func takeReadSpans(_ read: FileContent) {
         highlightedDigest = read.digest
+        if let chosenLanguage { colour(as: chosenLanguage); return }
         guard read.kind == .text, let buffer, !isDirty, read.digest == diskDigest else { return }
         language = read.language
         highlightsTruncated = read.highlightsTruncated
         buffer.setSpans(read.highlights ?? [], skippingBytes: format.hasBOM ? 3 : 0)
     }
+    /// KB3: the language chosen for this file (⌘K M), until its tab closes; nil: its name's.
+    private(set) var chosenLanguage: FileLanguage?
+    func choose(_ language: FileLanguage?) {
+        guard let buffer, let content else { return }
+        chosenLanguage = language
+        let named = FileLanguage(fileName: (content.path as NSString).lastPathComponent)
+        buffer.language = language ?? named
+        colour(as: language ?? named)
+    }
+    /// Colours the buffer as this language: asked for at once, plain until then.
+    private func colour(as language: FileLanguage) {
+        self.language = language.highlightName
+        highlightsTruncated = false
+        buffer?.forgetSpans()
+        highlightTimer?.cancel()
+        failedHighlightVersion = nil
+        highlightDue = self.language != nil
+        if highlightDue { onWantsHighlight?() }
+    }
+
     /// A highlighted read failed: polls don't ask again until the file changes.
     func readHighlightsFailed() { highlightedDigest = diskDigest }
 
@@ -387,7 +422,7 @@ final class DocumentModel: ObservableObject {
             format = TextFileFormat.detect(text)
             let buffer = self.buffer ?? makeBuffer()
             buffer.lineEnding = format.lineEnding.rawValue
-            buffer.language = FileLanguage(fileName: (read.path as NSString).lastPathComponent)
+            buffer.language = chosenLanguage ?? FileLanguage(fileName: (read.path as NSString).lastPathComponent)
             let kept = selection
             buffer.load(TextFileFormat.displayText(text))
             selection = NSRange(location: min(kept.location, buffer.length), length: 0)

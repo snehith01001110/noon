@@ -22,7 +22,13 @@ final class WorkbenchModel: ObservableObject {
     private var writesBlocked = false
     private var saved: WorkbenchState?
 
-    init(saves: CoalescingWriter) { self.saves = saves }
+    init(saves: CoalescingWriter) { self.saves = saves; trail.arrive(at: .map) }
+
+    /// KB3: where the user has been, and the tabs they closed.
+    @Published private(set) var trail = WorkbenchTrail()
+    /// The active file's text should have the keyboard: the user went to it (not a file
+    /// opened by a click elsewhere, such as in the Explorer).
+    var onFocusText: (() -> Void)?
 
     var active: WorkbenchDocument { state.active }
     /// The active file, if a file is active (not one whose task or project is gone: it
@@ -74,6 +80,9 @@ final class WorkbenchModel: ObservableObject {
         }
         model.onSaved = { [weak self] in self?.onSaved?(key) }
         model.onWantsHighlight = { [weak self] in self?.onHighlightWanted?() }
+        model.onJump = { [weak self] from, to in
+            self?.follow { $0.jump(in: .file(key.root, fileID: key.id), from: from, to: to) }
+        }
         models[key] = model
         return model
     }
@@ -149,8 +158,9 @@ final class WorkbenchModel: ObservableObject {
         }
     }
     /// Closes without asking (Don't Save, or a clean document); the text is dropped.
-    func closeNow(_ document: WorkbenchDocument) {
-        apply { $0.close(document) }
+    /// `remembering`: Reopen Closed Tab brings it back.
+    func closeNow(_ document: WorkbenchDocument, remembering: Bool = true) {
+        apply(remembering: remembering) { $0.close(document) }
         if case .file(let root, let id) = document { dropModel(FilesKey(root: root, id: id)) }
     }
     private func dropModel(_ key: FilesKey) {
@@ -185,6 +195,7 @@ final class WorkbenchModel: ObservableObject {
         // A reconnect never closes a document with unsaved text (ED1).
         for key in dirtyDocuments.sorted(by: { $0.id < $1.id }) { next.open(.file(key.root, fileID: key.id), activate: false) }
         if state != next { state = next }
+        trail = WorkbenchTrail(); trail.arrive(at: next.active)
         for key in models.keys where !state.contains(.file(key.root, fileID: key.id)) { dropModel(key) }
         onChange?()
     }
@@ -221,7 +232,8 @@ final class WorkbenchModel: ObservableObject {
     }
     /// Why Remove All Noon Data must wait: its quit doesn't ask about unsaved files.
     var eraseRefusal: String? { dirtyDocuments.isEmpty ? nil : FileWriteText.eraseUnsaved(dirtyDocuments.count) }
-    func activate(_ document: WorkbenchDocument) { apply { $0.activate(document) } }
+    func activate(_ document: WorkbenchDocument) { apply { $0.activate(document) }; focusText() }
+    func focusText() { if activeFile != nil { onFocusText?() } }
     /// Closes a tab; one with unsaved text asks first (`pendingClose`).
     func close(_ document: WorkbenchDocument) {
         if case .file(let root, let id) = document, dirtyDocuments.contains(FilesKey(root: root, id: id)) {
@@ -232,7 +244,7 @@ final class WorkbenchModel: ObservableObject {
         closeNow(document)
     }
     /// ⌘W: closes the active file (the map doesn't close).
-    func closeActive() { close(state.active) }
+    func closeActive() { close(state.active); focusText() }
     /// Closes every file but this one; files with unsaved text stay open.
     func closeOthers(_ document: WorkbenchDocument) {
         let dirty = dirtyDocuments
@@ -243,8 +255,75 @@ final class WorkbenchModel: ObservableObject {
             }
         }
     }
-    func activateNext() { apply { $0.activateNext() } }
-    func activatePrevious() { apply { $0.activatePrevious() } }
+    /// ⌘K ⌘W: every tab but those with unsaved text.
+    func closeAll() { closeOthers(.map) }
+    func activateNext() { apply { $0.activateNext() }; focusText() }
+    func activatePrevious() { apply { $0.activatePrevious() }; focusText() }
+
+    // MARK: Going back (KB3)
+
+    func goBack() { travel { $0.back(leaving: $1) } }
+    func goForward() { travel { $0.forward(leaving: $1) } }
+    private func travel(_ step: (inout WorkbenchTrail, Int?) -> WorkbenchPlace?) {
+        var next = trail
+        guard let place = step(&next, line(of: state.active)) else { return }
+        trail = next
+        show(place)
+    }
+    /// A place's tab (opened again if it was closed), at its line.
+    private func show(_ place: WorkbenchPlace) {
+        open(place.document)
+        guard state.active == place.document else { return }
+        if let line = place.line, case .file(let root, let id) = place.document {
+            document(FilesKey(root: root, id: id)).show(line: line, bytes: 0..<0)
+        }
+        focusText()
+    }
+    var canReopen: Bool { trail.canReopen(open: state.documents) }
+    /// ⇧⌘T: the last tab closed, where it was.
+    func reopenClosed() {
+        var next = trail
+        guard let closed = next.reopen(open: state.documents) else { return }
+        trail = next
+        show(closed.place)
+        move(closed.place.document, to: closed.index)
+    }
+    private func line(of document: WorkbenchDocument) -> Int? {
+        guard case .file(let root, let id) = document else { return nil }
+        return models[FilesKey(root: root, id: id)]?.currentLine
+    }
+    private func follow(_ change: (inout WorkbenchTrail) -> Void) {
+        var next = trail
+        change(&next)
+        if next != trail { trail = next }
+    }
+
+    // MARK: New files (KB3)
+
+    /// Creates a file that must not exist. Nil when it is there with this text; otherwise
+    /// a sentence saying why not.
+    func create(_ key: FilesKey, data: Data, executable: Bool = false) async -> String? {
+        guard let io, canWriteRoot?(key.root) ?? writesAvailable else { return NewFileText.unavailable }
+        guard data.count <= FileWriteLimits.contentBytes else { return FileWriteText.tooLarge }
+        let digest = TextFileFormat.digest(data)
+        do {
+            let result = try await io.writeFile(root: key.root, fileID: key.id, data: data, expectedDigest: nil, mode: executable ? 0o755 : 0o644,
+                                                timeout: FileWriteLimits.timeout)
+            switch result.outcome {
+            case .written where result.digest == digest: onSaved?(key); return nil
+            case .refused: return NewFileText.refusal(result)
+            default: break
+            }
+        } catch let failure as RuntimeFailure where failure.code == "not_sent" || failure.code == RuntimeFailure.requestTooLarge {
+            return failure.message
+        } catch let failure as RuntimeFailure where failure.code == "busy" {
+            return FileWriteText.busy
+        } catch {}
+        // The reply was lost: the file itself says whether it was made.
+        guard let read = try? await io.readFile(root: key.root, fileID: key.id), read.digest == digest else { return NewFileText.uncertain }
+        onSaved?(key)
+        return nil
+    }
     func move(_ document: WorkbenchDocument, to index: Int) { apply { $0.move(document, to: index) } }
     // The Explorer's expanded folders (WB2): the ones the user opened, saved per root
     // with the tabs, and the ones a Reveal in Explorer opened above its file, kept only
@@ -293,7 +372,8 @@ final class WorkbenchModel: ObservableObject {
         // The tab bar shows such a tab as deleted.
         if detachedChanged { objectWillChange.send() }
         let before = state
-        apply { $0.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs, keeping: keeping) }
+        apply(remembering: false) { $0.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs, keeping: keeping) }
+        follow { $0.forget { $0.owner.map(kept) == false } }
         // `apply` already told the coordinator when the tabs changed.
         if detachedChanged, state == before { onChange?() }
     }
@@ -301,7 +381,8 @@ final class WorkbenchModel: ObservableObject {
     /// TL2: a removed computer's files outside every project close with it (they are
     /// read-only, so none holds unsaved text).
     func closeFiles(of root: FilesRoot) {
-        apply { state in for document in state.files where document.owner == root { state.close(document) } }
+        apply(remembering: false) { state in for document in state.files where document.owner == root { state.close(document) } }
+        follow { $0.forget { $0.owner == root } }
     }
 
     /// Reset Layout: the current tabs may replace an unreadable saved file.
@@ -311,10 +392,20 @@ final class WorkbenchModel: ObservableObject {
         persist()
     }
 
-    private func apply(_ change: (inout WorkbenchState) -> Void) {
+    /// `remembering`: a tab that closes can be opened again (⇧⌘T).
+    private func apply(remembering: Bool = true, _ change: (inout WorkbenchState) -> Void) {
         var next = state
         change(&next)
         guard next != state else { return }
+        let before = state, leaving = line(of: before.active)
+        follow { trail in
+            if remembering {
+                for (index, document) in before.documents.enumerated() where !next.contains(document) {
+                    trail.close(document, line: line(of: document), index: index)
+                }
+            }
+            if next.active != before.active { trail.arrive(at: next.active, leaving: leaving) }
+        }
         state = next
         // A document no longer open drops its model (only clean ones ever close this way).
         for key in models.keys where !state.contains(.file(key.root, fileID: key.id)) { dropModel(key) }

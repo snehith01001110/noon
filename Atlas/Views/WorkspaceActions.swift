@@ -68,6 +68,10 @@ struct AtlasWorkspaceActions {
     /// T1: View → Terminal (⌃`) and New Terminal (⌃⇧`).
     var toggleTerminal: () -> Void = {}
     var newTerminal: () -> Void = {}
+    /// KB3: ⇧⌘E shows the sidebar's Explorer, at the active file.
+    var showExplorer: () -> Void = {}
+    /// What the other commands do now, by name (`AtlasStore.appAction`).
+    var more: (KeyCommand) -> (() -> Void)? = { _ in nil }
     /// ⌘W closes the active file tab; on the map it closes the window, as before.
     var closesTab: Bool { documentsVisible && activeFileTab }
     var switchesTabs: Bool { documentsVisible && hasOtherTabs }

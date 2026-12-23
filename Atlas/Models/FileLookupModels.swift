@@ -182,6 +182,6 @@ final class GoToFileModel: ObservableObject {
     /// (⌘Return, ⌥Return).
     static func perform(_ row: GoToFileList.Row, reveal: Bool, workspace: WorkspaceModel) {
         if reveal { workspace.revealInExplorer(root: row.root, fileID: row.fileID) }
-        else if let raw = FilesNavigation.rawPath(fileID: row.fileID) { workspace.showFile(root: row.root, path: raw) }
+        else if let raw = FilesNavigation.rawPath(fileID: row.fileID) { workspace.showFile(root: row.root, path: raw); workspace.workbench.focusText() }
     }
 }

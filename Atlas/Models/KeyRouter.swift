@@ -20,6 +20,11 @@ final class KeyRouter: ObservableObject {
     var isTerminal: @MainActor (NSResponder) -> Bool = { _ in false }
     /// Whether the sidebar's Search tab has the keyboard.
     var searchHasFocus: @MainActor () -> Bool = { false }
+    /// Zen Mode is on (KB3).
+    var inZenMode: @MainActor () -> Bool = { false }
+    private var lastEscape: TimeInterval?
+    /// Two presses this close are "twice".
+    static let twice: TimeInterval = 0.6
 
     /// ⌃⇧M: in a file, Tab goes to the next control instead of typing one.
     @Published private(set) var tabMovesFocus = false
@@ -58,6 +63,7 @@ final class KeyRouter: ObservableObject {
             if press.modifiers.isEmpty { window.selectNextKeyView(nil) } else { window.selectPreviousKeyView(nil) }
             return true
         }
+        if focus != .terminal, let press = presses.first, press == KeyStroke(.escape), !event.isARepeat, leavesZen(at: event.timestamp) { return true }
         switch KeyBindings.match(presses, focus: focus) {
         case .none:
             return false
@@ -72,10 +78,24 @@ final class KeyRouter: ObservableObject {
         }
     }
 
+    func toggleTabFocus() { tabMovesFocus.toggle() }
     private func run(_ binding: KeyBinding, _ focus: KeyFocus, _ responder: NSResponder?) -> Bool {
-        if binding.command == .toggleTabFocus { tabMovesFocus.toggle(); return true }
-        let isFiles = (focus == .file && binding.contexts.contains(.file)) || (focus == .find && binding.contexts.contains(.find))
-        return isFiles ? Self.target(of: responder)?.perform(binding.command) ?? false : perform(binding.command)
+        if binding.command == .toggleTabFocus { toggleTabFocus(); return true }
+        let own = switch focus {
+        case .file: binding.contexts.contains(.file)
+        case .find: binding.contexts.contains(.find)
+        case .terminal: binding.contexts.contains(.terminal)
+        default: false
+        }
+        return own ? Self.target(of: responder)?.perform(binding.command) ?? false : perform(binding.command)
+    }
+
+    /// Esc twice ends Zen Mode (KB3); the first is the text's or its find bar's.
+    private func leavesZen(at time: TimeInterval) -> Bool {
+        guard inZenMode() else { return false }
+        defer { lastEscape = time }
+        guard let lastEscape, time - lastEscape < Self.twice else { return false }
+        return perform(.zenMode)
     }
 
     /// Bigger Text's other keys work in every window (Settings shows the size).
@@ -111,7 +131,7 @@ final class KeyRouter: ObservableObject {
         if searchHasFocus() { return .search }
         return responder is NSText ? .text : .other
     }
-    /// The file's text the keyboard is in, or whose find bar it is in.
+    /// The file's text the keyboard is in (or whose find bar it is in), or the terminal.
     static func target(of responder: NSResponder?) -> (any KeyCommandTarget)? {
         if let target = responder as? any KeyCommandTarget { return target }
         var view = (responder as? NSView)?.superview
@@ -252,9 +272,10 @@ struct KeyWindowAnchor: NSViewRepresentable {
 }
 
 extension View {
-    /// A command's shown key, from the one table.
+    /// A command's shown key, from the one table; none for one only the router runs.
     func keyboardShortcut(_ command: KeyCommand) -> some View {
-        keyboardShortcut(KeyBindings.binding(command).shown.flatMap(KeyboardShortcut.init))
+        let binding = KeyBindings.binding(command)
+        return keyboardShortcut(binding.inMenu ? binding.shown.flatMap(KeyboardShortcut.init) : nil)
     }
 }
 extension KeyboardShortcut {
