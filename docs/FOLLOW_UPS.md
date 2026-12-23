@@ -23,6 +23,15 @@ map tickets.
   scrolled to its end, the first key typed takes about 0.3 s (again after a width change
   when lines wrap); a tab behind another in its group comes back at the line number it was
   left at, though lines were added above it in the other editor (its cursor does follow).
+- From KB4's last review (December 23): F12 on a Java or Kotlin lambda's parameter right after
+  its arrow (`rows.map(name -> name.a())`) opens another file's `name`: `EditorText.name(at:)`
+  takes `->` for C's and PHP's member access in every language. Common, so first of these.
+  Minors: Python arguments set in no further than the call, with blanks around `=` and no last
+  comma, are taken for variables; `let   {` 1,700 times on one line takes a minute (invented,
+  not new).
+- From the review of the previews in the split editor (December 23), a minor: a text tab moved to
+  another group and back goes to its older line there; PDFs, pictures and previews take their
+  place along (`WorkbenchModel.carryPlace`; text would need `FilesModel.scrollPlace` too).
 - **Also failing on a busy Mac** (KB, December 23; all pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, the Terminal suite's
   `aCommandClickReachesTheApp…`, once beside a build and two other suites, and Core's

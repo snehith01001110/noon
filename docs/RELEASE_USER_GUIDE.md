@@ -92,6 +92,12 @@ still works, without the new features.
   indentation and language in the status bar.
 - **A minimap, and sticky scroll,** which keeps the enclosing lines at the top.
   Both are on; switch them off in Settings → Appearance.
+- **VS Code's Mac shortcuts work,** except those for things Noon doesn't have, such as
+  a debugger. Help → Keyboard Shortcuts (⌘K ⌘S) lists every one and what it does.
+  ⌘N, ⌘O, ⌘1 to ⌘3 and ⇧⌘W keep their meaning in Noon.
+- **New with them:** a command palette (⇧⌘P), several cursors, folding, find and
+  replace with regular expressions, Go to Definition (F12), and up to three editors
+  side by side (⌘\).
 - **Markdown and SVG files open beside their preview,** which follows what you
   type. The two sides scroll together, and links open in tabs. Show both, the
   source or the preview.

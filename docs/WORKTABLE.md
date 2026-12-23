@@ -50,6 +50,14 @@ below pass. No readiness percentage or date.
   printing (1.6 ms for 64 KiB; it had become 2.3, over the gate's 2). New tests press the
   keys and feed random output. Reviewed: one major (keys with Shift), repaired and
   confirmed. Not yet seen.
+- **VS Code's key bindings (KB0–KB7;** `e096bf5b`…`0b50b2a4`), at the user's request: every
+  row of VS Code's Mac shortcut sheet works, keeps Noon's meaning or is listed as not
+  available (Help → Keyboard Shortcuts, ⌘K ⌘S). New with them: a command palette, Noon's own
+  find bar with regular expressions and replace, several cursors, folding, Go to Definition
+  and symbols, Go Back, Save As, Zen Mode and a split editor of up to three groups, each with
+  a preview of its own (ARCHITECTURE.md, "Shortcuts"; "The split editor"). F12 was measured
+  against TypeScript's and Python's own answers: over 99 % of a function's own names in whole
+  files. Reviewed ticket by ticket, the findings repaired. Opus 5.6. Not yet seen.
 - **Markdown, SVG, PDFs and pictures open in Noon's own viewers (PV1–PV3;** `0273bd7a`…),
   at the user's request, their choices: Markdown and SVG beside their page (a switch gives
   Source, Side by Side or Preview; the two scroll together and the page follows typing), and
@@ -147,11 +155,6 @@ below pass. No readiness percentage or date.
   reliability sprint (PH16–PH24): versions needn't
   match, a pairing is never lost, slow and changing networks, two relays, an
   hour-long soak. Scrolling and hiding the keyboard are fixed (`b412309f`).
-- **Also:** a pull request merged on GitHub shows by itself (`a9f97716`); six
-  batches of follow-ups (`02896f5f`…`f10f0010`); side-panel dividers stay plain
-  under the mouse (`2dd47a1b`); an early-exiting runtime leaves no login shell
-  stuck (`9083262e`); the iPhone app's TestFlight side (`dc4886ff`…`313ff87e`;
-  0.1.0 build 1 uploaded).
 
 **Published: Noon 0.6.0 / build 11 / RC26** (December 21, frozen `a18ac579`;
 ZIP SHA-256
@@ -198,8 +201,8 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   **Paused by the user (December 23)** until the editor, the previews (both on `main`
-   now) and the VS Code shortcuts are all on `main`; then it waits for their go.
+   **Paused by the user (December 23)** until the editor, the previews and the VS Code
+   shortcuts were on `main`. All three are; it waits for their go.
    1. **RC28** (build 13, `fc0b4098`) isn't published and `main` has moved past it. It passed
       on the Mac, the soak too, but GitHub's "Runtime suites 1/3" failed three times on
       `test_leftovers`. The fix (`bb171054`) and build 14 are on `main` (GitHub's release
@@ -354,8 +357,8 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** say go for 0.7.0 once the shortcuts are on `main` and you've tried
-  the editor and the previews; then Approve it on GitHub, and the iPhone app's upload (Next, 0).
+- **The next release:** say go for 0.7.0 once you've tried the editor, the previews
+  and the shortcuts (all on `main`); then Approve it on GitHub, and the iPhone app's upload (Next, 0).
 - **May agents run `pipeline.py prepare` without asking?** It only tests, about 75 minutes on
   this Mac, and makes the next release quick; AGENTS.md asks for your word before anything
   that starts `pipeline.py`.
@@ -382,6 +385,10 @@ Say if any should change.
 
 - **The editor:** the minimap and sticky scroll are on until switched off; file icons take
   the code's colours, but not on the map.
+- **Shortcuts (KB):** ⌘N, ⌘O, ⌘1–3 and ⇧⌘W keep Noon's meaning, as you chose; Tab with a
+  caret or a selection in one line types a tab; left out: Replace in Files, hover, New Window.
+- **Split editor (KB7):** the map is in one group; what opens while the map is in use goes
+  beside it.
 - **Previews:** Markdown and SVG open side by side in a wide tab and as the page alone in
   a narrow one, until switched; pictures on the web show as links, never loaded.
 - **Terminal keys (DP1):** Option-Left/Right, Page Up/Down and the number pad do what they
@@ -459,6 +466,9 @@ On `main` since 0.6.0:
 - **The editor (ED2–ED6):** "The editor's look", "Minimap and sticky scroll", "Previews
   by Quick Look" (a video stops with its window), "Coloured file icons", "JSON, Markdown, YAML
   and shell colours".
+- **Shortcuts (KB0–KB7):** the rows under "Keyboard shortcuts (KB)", above all "Another
+  keyboard layout", "Several cursors", "Folding", "The split editor", "The map beside a file",
+  "Previews and the split editor".
 - **Previews (PV1–PV3):** "Markdown beside its page", "An SVG" (no second Dock icon), "PDFs"
   (sharp pages, one an agent writes again, one on an SSH host), "Pictures".
 - **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
@@ -708,6 +718,18 @@ Published, never checked by hand:
   footnotes aren't made; the page can't be edited; PDF forms can't be filled in; no before
   and after for pictures in Changes; Markdown and SVG over 512 KiB show as source, PDFs and
   pictures over 64 MiB not at all; the iPhone app has none of this.
+- **Editing:** folding goes by indentation and `#region`, isn't kept after a quit and is shared
+  by two editors of one file; several cursors aren't kept across a tab switch and VoiceOver
+  reads the main one; a box selection in wrapped text goes by whole lines; ⇧⌘T doesn't bring
+  back one of two tabs of a file that is still open.
+- **Go to Definition:** by name, without a compiler; what is uncommitted in the project's own
+  folder is found only by text search, which can take another kind of line for a definition.
+  Of a function's own names it can miss: after a loop without braces, the loop's name; Java
+  and Kotlin lambda parameters right after `->`; Kotlin lambdas inside a string's `${…}`; Ruby
+  blocks inside a heredoc; Go's `var ( … )`; names C#, C++ and PHP take apart; closure
+  parameters over several lines in Swift and Rust; Python's `match` patterns and `global`;
+  shell variables; some in minified files and in code left half typed.
+- **Your own terminal's ⌘K:** text cleared can come back when the terminal is attached again.
 - **Find in Files:** one line a match; at most 2,000 lines; results don't follow
   later edits; no files over 8 MB, binary or ignored; a result far into a large
   file takes 0.2–0.5 s once.
