@@ -551,7 +551,10 @@ final class DocumentModel: ObservableObject {
         return buffer
     }
     private func edited(_ range: NSRange, delta: Int) {
-        // A tab behind another in its group: no view of it moves its cursor.
+        // A tab behind another in its group: no view of it moves its cursor. `selection` can be
+        // such a tab's too, until the view typed in says where its own is.
+        let jump = onJump
+        onJump = nil; selection = selection.moved(byEdit: range, delta: delta); onJump = jump
         if !selections.isEmpty { selections = selections.mapValues { $0.moved(byEdit: range, delta: delta) } }
         if !isDirty { setDirty(true) }
         scheduleHighlight()

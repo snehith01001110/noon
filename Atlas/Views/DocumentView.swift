@@ -62,8 +62,9 @@ struct WorkbenchDocumentArea: View {
                 default: EmptyView()
                 }
             }
+            // Not over its tabs: a tab's × leaves the keyboard where it is.
+            .background(GroupClicks(isOn: state.isSplit) { workbench.enter(group: group.id) })
         }
-        .background(GroupClicks(isOn: state.isSplit) { workbench.enter(group: group.id) })
     }
 
     /// A file tab's place on its computer.

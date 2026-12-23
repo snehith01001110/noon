@@ -91,20 +91,22 @@ extension AtlasStore {
     }
     /// Gives the active file's text the keyboard, once it is on screen: a tab's view is made
     /// (and its file perhaps read) after it became active. Given up when the user puts the
-    /// keyboard elsewhere meanwhile, or two seconds after the file was read.
+    /// keyboard elsewhere meanwhile, or two seconds after the file was read; a file that isn't
+    /// takes it only from nowhere by then, not from an agent's terminal in mid-sentence.
     func focusActiveText() {
         guard let window = keys.window else { return }
         // Until then, and when what is in use has no text, nothing goes to the file beside it.
         if let text = KeyRouter.target(of: window.firstResponder) as? FileTextView, text !== activeTextView { window.makeFirstResponder(nil) }
         let before = window.firstResponder
         guard let file = workbench.activeFile else { return }
+        let isNowhere = before == nil || before === window
         Task { @MainActor [weak self, weak window, weak before] in
             var left = 40, waits = 1_200
             while left > 0, waits > 0 {
                 // The tab's old text leaves the window first.
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self, let window, workbench.activeFile == file else { return }
-                if workbench.activeDocumentModel?.content == nil { waits -= 1 } else { left -= 1 }
+                if isNowhere, workbench.activeDocumentModel?.content == nil { waits -= 1 } else { left -= 1 }
                 let now = window.firstResponder
                 guard now === before || now === window || now == nil else { return }
                 if let view = activeTextView, view.window === window { if now !== view { window.makeFirstResponder(view) }; return }

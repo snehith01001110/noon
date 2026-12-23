@@ -1,11 +1,15 @@
 import AppKit
 import AtlasCore
 import Foundation
+import SwiftUI
 @testable import Atlas
 
 // KB7: the split editor in the app's own window, off screen: what its shortcuts do, that the
 // keyboard is always in the group in use, and that no text is lost. Part of
 // scripts/test_window_commands.sh. NOON_GROUPS_PICTURE=<folder> keeps pictures of it.
+
+/// Stands in for an agent's terminal: it takes the keyboard.
+private final class Terminal: NSView { override var acceptsFirstResponder: Bool { true } }
 
 @MainActor func splitEditor(_ bench: Bench) async throws {
     let store = bench.store, workbench = bench.workbench
@@ -152,15 +156,46 @@ import Foundation
     try await bench.load("right.py"); try await settle(); try expect("map left* | [right*]", "the file read at last")
     workbench.closeActive(); try await settle(); try expect("[map left*]", "one before the last")
 
-    // A tab behind another keeps its cursor at its text while that is edited elsewhere.
-    let leftModel = workbench.document(key("src/left.swift"))
-    store.go(to: LineAndColumn("150", lineCount: 200)!, in: key("src/left.swift")); try await command(.splitEditor)
+    // Someone typing to an agent goes on typing there: a file read late doesn't take the
+    // keyboard, nor does the × of a tab in the other group; a click in its text does.
+    let terminal = Terminal(frame: NSRect(x: 0, y: 0, width: 10, height: 10)); host.addSubview(terminal); defer { terminal.removeFromSuperview() }
+    /// A click `above` a text's top edge, or in it.
+    func click(_ text: NSView, above: CGFloat) throws {
+        func all(_ view: NSView) -> [GroupClicks.Watcher] { (view as? GroupClicks.Watcher).map { [$0] } ?? view.subviews.flatMap(all) }
+        let watchers = all(host).filter { $0.window === window && $0.isOn }, frame = text.convert(text.bounds, to: nil)
+        try check(watchers.count == workbench.state.groups.count, "\(watchers.count) groups see clicks")
+        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: frame.minX + 60, y: frame.maxY + above), modifierFlags: [], timestamp: time,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        for watcher in watchers { watcher.clicked(event) }
+    }
+    func expectTerminal(_ wanted: String, _ step: String) throws {
+        try check(groups() == wanted && window.firstResponder === terminal, "\(step): \(groups()), the keyboard in \(String(describing: window.firstResponder))")
+    }
+    window.makeFirstResponder(terminal)
+    workbench.open(tab("right.py"), beside: true); workbench.focusText()
+    try await Task.sleep(for: .milliseconds(2_600)); try expectTerminal("map left* | [right*]", "a file not read yet, asked for from a terminal")
+    try await bench.load("right.py"); try await settle(); try expectTerminal("map left* | [right*]", "the file read while typing to an agent")
+    let other = texts()[workbench.state.groups[0].id]!
+    try click(other, above: EditorHeader<EmptyView>.height + DocumentTabBar.height / 2); try await settle(); try expectTerminal("map left* | [right*]", "a click over the other group’s tabs")
+    try click(other, above: EditorHeader<EmptyView>.height / 2); try await settle(); try expect("[map left*] | right*", "a click in the other group")
+    window.makeFirstResponder(terminal)
+    workbench.close(tab("right.py"), in: workbench.state.groups[1].id); try await settle(); try expectTerminal("[map left*]", "× in the other group")
+
+    // A tab behind another keeps its cursor at its text while that is edited elsewhere: from
+    // the first letter typed there, without a click before it.
+    let leftModel = workbench.document(key("src/left.swift")), wholeText = leftModel.buffer!.storage
+    func line(of text: FileTextScrollView) -> String {
+        (wholeText.string as NSString).substring(with: (wholeText.string as NSString).lineRange(for: text.textView.selectedRange())).trimmingCharacters(in: .newlines)
+    }
+    store.go(to: LineAndColumn("2", lineCount: 200)!, in: key("src/left.swift")); try await command(.splitEditor)
+    store.go(to: LineAndColumn("150", lineCount: 200)!, in: key("src/left.swift")); try await settle()
     workbench.open(tab("right.py")); try await bench.load("right.py"); try await settle()
     workbench.focusGroup(by: -1); try await settle()
-    texts()[workbench.state.focusedID]!.textView.insertText("1\n2\n3\n4\n5\n", replacementRange: NSRange(location: 0, length: 0))
+    try check(line(of: texts()[workbench.state.focusedID]!) == "let left2 = 2", "the first group’s cursor is on \(line(of: texts()[workbench.state.focusedID]!))")
+    let typedIn = texts()[workbench.state.focusedID]!.textView
+    typedIn.insertText("1\n2\n3\n4\n5\n", replacementRange: NSRange(location: NSNotFound, length: 0))
     workbench.focusGroup(by: 1); workbench.activate(tab("src/left.swift"), in: workbench.state.focusedID); try await settle()
-    let line = (leftModel.buffer!.storage.string as NSString).substring(with: (leftModel.buffer!.storage.string as NSString).lineRange(for: texts()[workbench.state.focusedID]!.textView.selectedRange()))
-    try check(line == "let left150 = 150\n", "the cursor of a tab behind another is on \(line)")
+    try check(line(of: texts()[workbench.state.focusedID]!) == "let left150 = 150", "the cursor of a tab behind another is on \(line(of: texts()[workbench.state.focusedID]!))")
     while workbench.state.isSplit { workbench.closeActive(); try await settle() }
     workbench.closeNow(tab("right.py")); try await settle(); try expect("[map left*]", "one at last")
 
