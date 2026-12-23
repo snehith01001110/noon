@@ -283,6 +283,14 @@ class FilesTests(unittest.TestCase):
         found = self.spans_by_text(ts, self.spans(read['highlights']))
         for text, kind in [('interface', 'keyword'), ('const', 'keyword'), ('string', 'type'), ('"n"', 'string')]:
             self.assertEqual(found.get(text), kind, text)
+        # ED6: what isn't code, by extension or by name.
+        for name, language, text, piece, kind in [
+                ('c.json', 'json', '{"key": 1}\n', '"key"', 'property'), ('d.md', 'markdown', '# T\n\nan **é** one\n', 'é', 'type'),
+                ('e.yml', 'yaml', 'key: true\n', 'key', 'property'), ('.zshrc', 'shell', 'if true; then ls; fi\n', 'if', 'keyword')]:
+            (self.repo / name).write_text(text)
+            read = self.read(root, name, highlight=True)
+            self.assertEqual((read['language'], read['highlights_truncated']), (language, False))
+            self.assertEqual(self.spans_by_text(text, self.spans(read['highlights'])).get(piece), kind, name)
         # Not asked, or no known language: no highlighting fields.
         self.assertNotIn('language', self.read(root, 'a.swift'))
         (self.repo / 'notes.txt').write_text('func x\n')

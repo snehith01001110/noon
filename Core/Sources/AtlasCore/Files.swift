@@ -339,7 +339,8 @@ public enum HighlightLimits {
     /// Text past this many UTF-8 bytes gets no spans.
     public static let contentBytes = 512 * 1024
     /// The languages `files.highlight` takes.
-    public static let languages: Set<String> = ["javascript", "typescript", "tsx", "html", "css", "swift", "python", "go", "rust"]
+    public static let languages: Set<String> = ["javascript", "typescript", "tsx", "html", "css", "swift", "python", "go", "rust",
+                                                 "json", "markdown", "yaml", "shell"]
 }
 
 extension RuntimeClient {

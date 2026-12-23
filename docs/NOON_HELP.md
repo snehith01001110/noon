@@ -550,7 +550,8 @@ without hooks can report process exits, but not response completion or input.
   file at the very moment you saved, your text keeps the file's name and
   Noon tells you where the other version was kept beside it.
 - **Syntax colours:** Swift, JavaScript (with JSX), TypeScript, TSX, HTML,
-  CSS, Python, Go and Rust files are coloured by their file name's
+  CSS, Python, Go, Rust, JSON, Markdown, YAML and shell files are coloured by
+  their file name's
   extension: keywords red, strings green, comments grey, numbers and
   constants pink, functions yellow-green, types amber. Colours follow your typing:
   text you just changed shows plain for a moment, and the file is coloured

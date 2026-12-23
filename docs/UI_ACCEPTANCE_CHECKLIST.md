@@ -743,6 +743,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The status bar shows line and column, how much is selected, indentation, encoding,
     line endings and the language, and follows the caret without lag.
   - Notices (changed on disk, read-only, a failed save) are thin bars over the code.
+- [ ] **JSON, Markdown, YAML and shell colours (ED6, pending):** open one of each, also
+  `.zshrc`: keys, strings, comments and keywords are coloured, and a Markdown file's
+  headings, bold, links and code; code in a fence stays plain. Their diffs too.
 - [ ] **Coloured file icons (ED5, pending):** the Explorer, tabs, the path over a file, Go
   to File and Search show a small coloured mark by language (TS, JS, `{}`, `<>`, `#`, a
   Swift bird, `M↓`, `$`, a lock…), readable at that size; folders and links as before; the

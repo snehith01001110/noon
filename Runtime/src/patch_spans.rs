@@ -185,7 +185,8 @@ mod tests {
         let patch = "New file: a.py\n+x = 1\n+y = 'z'\n";
         let got = texts(patch, &spans(b"a.py", patch).unwrap());
         assert!(got.contains(&("'z'".into(), Class::String)), "{got:?}");
-        assert!(spans(b"README.md", patch).is_none());
+        assert!(spans(b"README.txt", patch).is_none());
+        assert!(spans(b"README.md", patch).is_some());
         // A span crossing lines splits at each line's place in the patch.
         let patch = "@@ -1,2 +1,2 @@\n+ab\n+cd\n";
         let found = spans_with(patch, |text| {
