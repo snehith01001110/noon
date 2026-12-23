@@ -581,15 +581,17 @@ class PipelineTests(unittest.TestCase):
         self.assertIn(hour, workflow)
         self.assertIn(hour, (ROOT / '.github/workflows/runtime.yml').read_text())
 
-    def soaking(self, tools='rust 1', breaks=False, load=(3,), worst=20):
+    def soaking(self, tools='rust 1', breaks=False, load=(3,), worst=20, run='1', report=None):
         """The real soak stage on a made-up source; (what it said, how often it ran)."""
         source, ran = Path(self.folder), []
         release = Pretend(self.folder, GitHub())
 
         def run_script(log, *command):
             ran.append(command)
-            (source / 'build/Soak/1').mkdir(parents=True, exist_ok=True)
-            (source / 'build/Soak/1/report.json').write_text(json.dumps({'load_max': worst}))
+            if run:
+                (source / 'build/Soak' / run).mkdir(parents=True, exist_ok=True)
+                (source / 'build/Soak' / run / 'report.json').write_text(
+                    json.dumps({'load_max': worst, 'failures': ['too slow'] if breaks else []}) if report is None else report)
             if breaks:
                 raise Stop('exit 1')
         release.run_script = run_script
@@ -606,7 +608,7 @@ class PipelineTests(unittest.TestCase):
                 return str(why), len(ran)
 
     def test_a_soak_counts_again_only_for_the_same_files_and_tools(self):
-        self.assertEqual(self.soaking(breaks=True), ('exit 1', 1))
+        self.assertEqual(self.soaking(breaks=True), ('exit 1; too slow', 1))
         said, ran = self.soaking()
         self.assertEqual((ran, 'same files' in said), (1, False), 'a failed one is never kept')
         said, ran = self.soaking()
@@ -629,8 +631,14 @@ class PipelineTests(unittest.TestCase):
         said, ran = self.soaking(tools='rust 2', load=[50] * 60)
         self.assertEqual(ran, 0)
         self.assertIn('too busy', said)
-        self.assertIn('reached 93 on 18 cores', self.soaking(tools='rust 2', breaks=True, worst=93.2)[0])
-        self.assertEqual(self.soaking(tools='rust 2', breaks=True, worst=23.4)[0], 'exit 1', 'a quiet failure is the runtime\'s')
+        self.assertEqual(self.soaking(tools='rust 2', breaks=True, worst=93.2, run='2')[0],
+                         'exit 1; too slow; the load reached 93 on 18 cores, which may be why')
+        self.assertEqual(self.soaking(tools='rust 2', breaks=True, worst=23.4, run='3')[0], 'exit 1; too slow')
+        # Stopped before its first sample, or before any report: the plain reason stays.
+        self.assertEqual(self.soaking(tools='rust 2', breaks=True, worst=None, run='4')[0], 'exit 1; too slow')
+        for number, report in enumerate(('', '{', '[]', 'null', '{"load_max": "high"}'), 5):
+            self.assertEqual(self.soaking(tools='rust 2', breaks=True, run=str(number), report=report)[0], 'exit 1', report)
+        self.assertEqual(self.soaking(tools='rust 2', breaks=True, run=None)[0], 'exit 1', 'an older run\'s load is not this one\'s')
 
     def test_what_the_mac_lacks_is_said_at_once_and_first(self):
         class Unready(Pretend):

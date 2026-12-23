@@ -76,7 +76,7 @@ stages doing nothing. State and logs are in `build/RC<n>/` (`pipeline.json`,
 builds, signs and publishes nothing.
 
 ```sh
-scripts/release/pipeline.py prepare   # logs in build/Prepare
+caffeinate -i scripts/release/pipeline.py prepare   # logs in build/Prepare
 ```
 
 It runs the full regression and the soak on this Mac and "Release checks" on GitHub, each

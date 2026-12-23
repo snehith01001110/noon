@@ -310,14 +310,21 @@ class Release:
         raise Stop(f'the Mac stayed too busy to measure for {minutes} minutes (load {load:.0f} on {cores} cores): '
                    'let the other builds finish, then go on')
 
-    def busy(self):
-        """What the failed soak's own report says of the Mac's load, if that may be why."""
+    def soak_runs(self):
+        folder = self.source / 'build/Soak'
+        return set(folder.iterdir()) if folder.is_dir() else set()
+
+    def why_soak_failed(self, earlier):
+        """What the failed soak's own report says, and the Mac's load if that may be why.
+        A run that wrote no report, or half of one, adds nothing to the reason there is."""
         try:
-            last = max((self.source / 'build/Soak').iterdir(), key=lambda run: run.name)
-            load = json.loads((last / 'report.json').read_text())['load_max']
-        except (OSError, ValueError, KeyError):
+            last = max(self.soak_runs() - earlier, key=lambda run: run.name)
+            report = json.loads((last / 'report.json').read_text())
+            found, load, cores = report.get('failures') or [], report.get('load_max') or 0, os.cpu_count()
+            said = f'; {found[0]}' if found else ''
+            return said + (f'; the load reached {load:.0f} on {cores} cores, which may be why' if load > 2 * cores else '')
+        except Exception:  # never in the way of the failure itself
             return ''
-        return f'; the load reached {load:.0f} on {os.cpu_count()} cores, so try again on a quiet Mac' if load > 2 * os.cpu_count() else ''
 
     def soak(self):
         """Reused, as the regression is, from a pass on the same files with the same tools."""
@@ -333,10 +340,11 @@ class Release:
             shutil.copytree(kept / 'soak', self.out / 'soak', dirs_exist_ok=True)
             return f'{said} (on {record["passed"]}, the same files and tools)'
         self.wait_for_quiet()
+        earlier = self.soak_runs()
         try:
             self.run_script('soak.log', self.source / 'scripts/verify.sh', 'soak')
         except Stop as why:
-            raise Stop(f'{why}{self.busy()}')
+            raise Stop(f'{why}{self.why_soak_failed(earlier)}')
         shutil.copytree(self.source / 'build/Soak', self.out / 'soak', dirs_exist_ok=True)
         self.check_source()
         try:

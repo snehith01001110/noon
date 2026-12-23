@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From the review of `pipeline.py prepare` (December 23), minors: a commit made in its kept
+  folder and then left by checking out another one isn't noticed when the folder goes; a
+  `prepare` killed while Git makes that folder needs `git worktree unlock` first; `prepare`
+  holds the release's lock while it waits for GitHub; `gh run rerun --failed` with the
+  page's new job conditions wasn't tried.
 - From the reviews of NL7 to NL9 (December 23), minors: a stray that is a file, with
   something new at its place while it is looked at, stays in `removing/checking-<name>` and
   each start logs it; a dangling link in the workspaces folder never goes; a task deleted
