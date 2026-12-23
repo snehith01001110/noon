@@ -731,6 +731,12 @@ the app's own executable again with `--draw-svg`, which `AtlasMain` answers befo
 window, menu or Dock icon is made; it reads the text, writes back a picture, and ends at 4 s
 of processor time or 512 MB. The app kills it after 20 s, or when the tab goes.
 
+`FileViewerKind` (`DocumentViewers.swift`) decides what an open file gets: the editor beside
+its page, the PDF or picture viewer, or, for anything else and for what a viewer can't open,
+Quick Look. The header's `PreviewSwitch` and the panes read the same two saved choices.
+A link opens a tab of the same root (`WorkspaceModel.openLinked`). `scripts/test_preview_tabs.sh`
+checks this in the window's own file tab, `scripts/test_file_previews.sh` the viewers.
+
 A PDF (PV2) and an image over 4 MiB (PV3) come whole through `files.bytes`
 (`FileBytes.load`; a host too), again only when the polled stamp is another one.
 `WholeFileModel` keeps the bytes, the page and the zoom while the tab is open. PDFKit
@@ -844,7 +850,7 @@ with unsaved text asks before closing, is never closed by the 20-tab limit or
 Close Others, survives a reconnect, and stays as a read-only "(deleted)" tab
 when its task or project is removed; `applicationShouldTerminate` asks about
 unsaved documents before the Git-write and running-task questions. Noon hands a file to no
-other app (ED2): one it can't show as text or a picture is previewed in its tab by Quick Look
+other app (ED2): one it can't show as text, a page, a PDF or a picture is previewed in its tab by Quick Look
 (`FilePreview`, on this Mac only, after checking that the path is a regular file and not a
 link; read again when its stamp changes, closed with the tab).
 
