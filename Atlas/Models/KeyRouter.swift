@@ -127,7 +127,7 @@ final class KeyRouter: ObservableObject {
     /// types without modifiers (with ⌘, the one the keyboard gives ⌘), then the shifted
     /// character itself ("+" for ⇧=). With ⌘ also the character ⌥ types (a German
     /// keyboard's "[" is ⌥5, so ⌥⌘5 is ⌘[) and the key at the same place on a US
-    /// keyboard: for letters that aren't Latin, and for ⇧⌘[ and ⇧⌘]. Never without ⌘:
+    /// keyboard: for letters that aren't Latin, digits that need ⇧, and ⇧⌘[ and ⇧⌘]. Never without ⌘:
     /// a terminal has a use for each of those as it is typed.
     static func strokes(_ event: NSEvent) -> [KeyStroke] {
         let flags = event.modifierFlags, modifiers = Self.modifiers(flags)
@@ -153,10 +153,11 @@ final class KeyRouter: ObservableObject {
         if modifiers.contains(.shift) {
             if let typed, typed != base, !typed.isLetter { add(typed, modifiers.subtracting(.shift)) }
         } else { add(typed, modifiers) }
-        if modifiers.contains(.command), modifiers.contains(.option) {
+        if modifiers.isSuperset(of: [.command, .option]) {
             let shift: NSEvent.ModifierFlags = modifiers.contains(.shift) ? .shift : []
-            if let optional = printable(event.characters(byApplyingModifiers: shift.union(.option))), optional.isASCII,
-               !optional.isLetter, !optional.isNumber { add(optional, modifiers.subtracting([.option, .shift])) }
+            if let press = signWithOption(printable(event.characters(byApplyingModifiers: shift.union(.option))), modifiers), !found.contains(press) {
+                found.append(press)
+            }
         }
         for press in places(for: event.keyCode, base: base, flags: flags) where !found.contains(press) { found.append(press) }
         return found
@@ -167,7 +168,15 @@ final class KeyRouter: ObservableObject {
         let modifiers = modifiers(flags)
         guard modifiers.contains(.command), let place = places[code] else { return [] }
         let bracket = (place == "[" || place == "]") && modifiers == [.command, .shift]
-        return bracket || base.map(isForeign) == true ? [KeyStroke(.character(place), modifiers)] : []
+        // A French keyboard's digits need ⇧: ⌘ with the key that types "à" is ⌘0.
+        let digit = place.isNumber && modifiers == .command && base.map { !$0.isASCII && !$0.isNumber } == true
+        return bracket || digit || base.map(isForeign) == true ? [KeyStroke(.character(place), modifiers)] : []
+    }
+    /// A sign this keyboard types only with ⌥, in a shortcut that has no ⌥: a German
+    /// keyboard's ⌥⌘5 is ⌘[. Only the brackets and the backslash, which shortcuts use.
+    static func signWithOption(_ typed: Character?, _ modifiers: KeyStroke.Modifiers) -> KeyStroke? {
+        guard let typed, "[]\\".contains(typed) else { return nil }
+        return KeyStroke(.character(typed), modifiers.subtracting([.option, .shift]))
     }
     private static func modifiers(_ flags: NSEvent.ModifierFlags) -> KeyStroke.Modifiers {
         var modifiers: KeyStroke.Modifiers = []

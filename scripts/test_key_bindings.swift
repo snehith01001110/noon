@@ -314,6 +314,10 @@ private struct Key {
     try check(KeyRouter.places(for: 30, base: "+", flags: [.command, .shift]) == [KeyStroke("⇧⌘]")!], "⇧⌘] on a German keyboard")
     try check(KeyRouter.places(for: 27, base: "ß", flags: .command).isEmpty && KeyRouter.places(for: 33, base: "ü", flags: .command).isEmpty,
               "an accented Latin letter is its own")
+    try check(KeyRouter.places(for: 29, base: "à", flags: .command) == [KeyStroke("⌘0")!], "⌘0 on a French keyboard")
+    try check(KeyRouter.places(for: 29, base: "à", flags: .control).isEmpty && KeyRouter.places(for: 27, base: "ß", flags: .command).isEmpty, "⌃à, ⌘ß")
+    try check(KeyRouter.signWithOption("[", [.command, .option]) == KeyStroke("⌘["), "⌥⌘5 on a German keyboard")
+    try check(KeyRouter.signWithOption("-", [.command, .option]) == nil && KeyRouter.signWithOption("“", [.command, .option]) == nil, "⌥'s other signs")
     try check(KeyRouter.places(for: 1, base: "ы", flags: .command) == [KeyStroke("⌘S")!], "⌘S on a Russian keyboard")
     try check(KeyRouter.places(for: 44, base: "z", flags: .command).isEmpty, "a moved Latin key")
     // ⇧⌘] by its place, whatever the shifted bracket types here.

@@ -117,6 +117,11 @@ private extension VSCodeShortcut {
     #expect(command("⌃Tab", .terminal) == .nextTab)
     for text in ["⌃-", "⌃G", "⌥Z", "F1", "F12", "⌃C", "⌃K"] { #expect(command(text, .terminal) == nil, "\(text) was taken from a terminal") }
     #expect(KeyBindings.match([KeyStroke("⌘Q")!], focus: .file) == .none)
+    // The exact reading first, though it is the window's and the other the file's.
+    guard case .command(let exact, _) = KeyBindings.match([KeyStroke("⌥⌘S")!, KeyStroke("⌘[")!], focus: .file) else {
+        Issue.record("⌥⌘S wasn’t read"); return
+    }
+    #expect(exact.command == .saveAll)
     // The second way to read a key counts when the first means nothing.
     guard case .command(let binding, let chord) = KeyBindings.match([KeyStroke("⇧⌘1")!, KeyStroke("⌘+")!], focus: .other) else {
         Issue.record("⌘+ wasn’t read"); return

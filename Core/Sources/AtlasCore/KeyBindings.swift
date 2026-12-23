@@ -270,8 +270,9 @@ public enum KeyBindings {
     /// on this keyboard, the most exact first; `after` is a sequence's first key, already
     /// pressed.
     public static func match(_ candidates: [KeyStroke], after prefix: KeyStroke? = nil, focus: KeyFocus) -> KeyMatch {
-        for context in focus.contexts {
-            for press in candidates {
+        // A less exact reading never comes before a more exact one, wherever each applies.
+        for press in candidates {
+            for context in focus.contexts {
                 let chord = KeyChord((prefix.map { [$0] } ?? []) + [press])
                 if let binding = byChord[context]?[chord], focus != .terminal || context == .terminal || leavesTerminal(chord) {
                     return .command(binding, chord)
