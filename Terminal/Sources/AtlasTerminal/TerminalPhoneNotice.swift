@@ -29,11 +29,11 @@ final class TerminalPhoneNotice: NSView {
         icon.contentTintColor = TerminalPresentation.caretColor
         icon.setAccessibilityElement(false)
         title.font = .systemFont(ofSize: 17, weight: .semibold)
-        title.textColor = TerminalPresentation.noonlight(0xebdbb2)
+        title.textColor = TerminalPresentation.textColor()
         title.maximumNumberOfLines = 2
         let detail = NSTextField(wrappingLabelWithString: "The agent keeps working.\nClick or press any key to continue here.")
         detail.font = .systemFont(ofSize: 13)
-        detail.textColor = TerminalPresentation.noonlight(0xa89984)
+        detail.textColor = TerminalPresentation.mutedColor
         for label in [title, detail] {
             label.alignment = .center
             label.isSelectable = false

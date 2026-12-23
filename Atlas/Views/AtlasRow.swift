@@ -36,7 +36,7 @@ enum AtlasRowHeight {
 
 extension AtlasTheme {
     /// The pointer over a row: quieter than a selection, never amber.
-    static let hover = raised.opacity(0.45)
+    static var hover: Color { raised.opacity(0.45) }
     /// A row's fill: selected, else under the pointer (or the keyboard's place), else none.
     static func rowFill(selected: Bool, hovering: Bool) -> Color {
         selected ? selection : hovering ? hover : .clear

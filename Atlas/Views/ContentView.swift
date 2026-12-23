@@ -3,10 +3,10 @@ import AtlasCore
 import SwiftUI
 
 struct ContentView: View {
-    /// The composer's text, kept while the Tasks list is hidden (not read here).
-    @State private var composerText = ComposerText()
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var store: AtlasStore
+    /// The composer's text, kept while the Tasks list is hidden (not read here).
+    private var composerText: ComposerText { store.composerText }
     /// SP4b: the window observes the store's own properties, the workspace and the
     /// workbench (none publishes while idle); what the inspections, Changes, files and
     /// the map publish redraws only the parts that read them (NavigatorRails.swift).
@@ -58,7 +58,6 @@ struct ContentView: View {
         // PL14: the first session's guide, beside the control each step is about.
         .guideCallouts(store.guide, store: store)
         .sheet(item: $store.feedbackRequest) { FeedbackSheet(request: $0) }
-        .task { await store.offerCrashReports() }
         .onReceive(store.guide.$suggestion) { suggestion in
             guard let suggestion else { return }
             composerText.text = suggestion; composerText.focusRequest += 1

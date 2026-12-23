@@ -21,6 +21,8 @@ public final class TerminalRegistry {
     public var font = CodeFont() {
         didSet { if font != oldValue { for entry in entries.values { entry.presentation.setFont(font) } } }
     }
+    /// The user picked another theme (`ThemePalette.current`): every terminal takes it.
+    public func themeChanged() { for entry in entries.values { entry.presentation.applyTheme() } }
 
     /// PH15: the tasks a paired phone has open, and whose size each one's PTY has.
     private var sizes = TerminalSizeBook()
