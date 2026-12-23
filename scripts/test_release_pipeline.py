@@ -629,7 +629,7 @@ class PipelineTests(unittest.TestCase):
         said, ran = self.soaking(tools='rust 2', load=[50] * 60)
         self.assertEqual(ran, 0)
         self.assertIn('too busy', said)
-        self.assertIn('reached 93 on 18 cores', self.soaking(tools='rust 2', breaks=True, worst=93.5)[0])
+        self.assertIn('reached 93 on 18 cores', self.soaking(tools='rust 2', breaks=True, worst=93.2)[0])
         self.assertEqual(self.soaking(tools='rust 2', breaks=True, worst=23.4)[0], 'exit 1', 'a quiet failure is the runtime\'s')
 
     def test_what_the_mac_lacks_is_said_at_once_and_first(self):
