@@ -215,9 +215,10 @@ struct SessionInspector: View {
     }
 
     /// Interrupted because Noon closed, not by a terminal lost or a resume that failed
-    /// while it was open (their error says which).
+    /// while it was open (their error says which). The last is what 0.6.0 and older said.
     private func endedWithNoon(_ session: SessionRecord) -> Bool {
-        session.state == .interrupted && (session.error.map { $0.hasPrefix("Noon ") || $0.hasPrefix("Atlas ") } ?? true)
+        guard session.state == .interrupted, let error = session.error else { return session.state == .interrupted }
+        return ["Noon ", "Atlas ", "Terminal disconnected during shutdown"].contains { error.hasPrefix($0) }
     }
     /// Why the agent isn't running.
     private func resumeText(_ session: SessionRecord) -> String {

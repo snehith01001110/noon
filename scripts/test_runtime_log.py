@@ -72,9 +72,9 @@ class RuntimeLogTests(unittest.TestCase):
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        self.wait_state(record['id'], {'failed'})
+        self.wait_state(record['id'], {'interrupted'})
         self.logged(f'session {record["id"]}: its terminal supervisor disconnected')
-        self.logged(f'session {record["id"]}: failed: Terminal supervisor disconnected')
+        self.logged(f'session {record["id"]}: interrupted: Terminal supervisor disconnected')
 
     def test_the_runtime_stops_its_tasks_cleanly_when_the_app_vanishes(self):
         """The app crashing or being stopped closes the runtime's stdin, stdout

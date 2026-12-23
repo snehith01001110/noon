@@ -410,7 +410,8 @@ class AutoFreeTests(unittest.TestCase):
         self.client.process.kill(); self.client.process.wait()
         with closing(sqlite3.connect(self.directory / 'atlas.sqlite3')) as db:
             data = json.loads(db.execute('SELECT data FROM sessions WHERE id=?', (s['id'],)).fetchone()[0]) | {'state': 'failed', 'base_commit': None, 'error': 'killed'}
-            db.execute('UPDATE sessions SET data=? WHERE id=?', (json.dumps(data), s['id'])); db.execute('DELETE FROM output WHERE session_id=?', (s['id'],)); db.commit()
+            db.execute('UPDATE sessions SET data=? WHERE id=?', (json.dumps(data), s['id'])); db.execute('DELETE FROM output WHERE session_id=?', (s['id'],))
+            db.execute("DELETE FROM events WHERE session_id=? AND state='running'", (s['id'],)); db.commit()
         for n in range(20, 40): (p / f'f{n}.txt').unlink()
         (record / 'index').rename(record / 'index.lock'); (record / 'locked').write_text('initializing'); change(p)
         return s
