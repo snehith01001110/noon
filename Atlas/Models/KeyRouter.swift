@@ -38,6 +38,8 @@ final class KeyRouter: ObservableObject {
         if (window.firstResponder as? any NSTextInputClient)?.hasMarkedText() == true { return false }
         let responder = window.firstResponder
         let focus = focus(of: responder)
+        // The keyboard went to a terminal meanwhile: the key is the shell's.
+        if prefix != nil, focus == .terminal { cancel() }
         if let prefix {
             // The first key held down repeats.
             if event.isARepeat, presses.contains(prefix) { return true }
@@ -58,16 +60,13 @@ final class KeyRouter: ObservableObject {
             return true
         case .command(let binding, let chord):
             // The menu's own key as this keyboard types it: the menu runs it.
-            if binding.inMenu, chord == binding.shown, chord.presses.first == presses.first { return false }
+            if binding.menuTakesKey, chord == binding.shown, chord.presses.first == presses.first { return false }
             return run(binding, responder)
         }
     }
 
     private func run(_ binding: KeyBinding, _ responder: NSResponder?) -> Bool {
-        switch binding.context {
-        case .file, .find: Self.target(of: responder)?.perform(binding.command) ?? false
-        case .window, .search, .terminal: perform(binding.command)
-        }
+        binding.contexts.contains(.file) ? Self.target(of: responder)?.perform(binding.command) ?? false : perform(binding.command)
     }
 
     /// Bigger Text's other keys work in every window (Settings shows the size).
@@ -118,15 +117,12 @@ final class KeyRouter: ObservableObject {
 
     /// The ways to read a key press, the most exact first: the character this keyboard
     /// types without modifiers (with ⌘, the one the keyboard gives ⌘), then the shifted
-    /// character itself ("+" for ⇧=), then, on keyboards without Latin letters or
-    /// brackets, the key at the same place on a US keyboard.
+    /// character itself ("+" for ⇧=). With ⌘ also the character ⌥ types (a German
+    /// keyboard's "[" is ⌥5, so ⌥⌘5 is ⌘[) and the key at the same place on a US
+    /// keyboard: for letters that aren't Latin, and for ⇧⌘[ and ⇧⌘]. Never without ⌘:
+    /// a terminal has a use for each of those as it is typed.
     static func strokes(_ event: NSEvent) -> [KeyStroke] {
-        let flags = event.modifierFlags
-        var modifiers: KeyStroke.Modifiers = []
-        if flags.contains(.control) { modifiers.insert(.control) }
-        if flags.contains(.option) { modifiers.insert(.option) }
-        if flags.contains(.shift) { modifiers.insert(.shift) }
-        if flags.contains(.command) { modifiers.insert(.command) }
+        let flags = event.modifierFlags, modifiers = Self.modifiers(flags)
         if let named = namedKeys[event.keyCode] { return [KeyStroke(named, modifiers)] }
 
         func printable(_ text: String?) -> Character? {
@@ -149,8 +145,34 @@ final class KeyRouter: ObservableObject {
         if modifiers.contains(.shift) {
             if let typed, typed != base, !typed.isLetter { add(typed, modifiers.subtracting(.shift)) }
         } else { add(typed, modifiers) }
-        if let place = places[event.keyCode], base?.isASCII != true || "[]\\`".contains(place) { add(place, modifiers) }
+        if modifiers.contains(.command), modifiers.contains(.option) {
+            let shift: NSEvent.ModifierFlags = modifiers.contains(.shift) ? .shift : []
+            if let optional = printable(event.characters(byApplyingModifiers: shift.union(.option))), optional.isASCII,
+               !optional.isLetter, !optional.isNumber { add(optional, modifiers.subtracting([.option, .shift])) }
+        }
+        for press in places(for: event.keyCode, base: base, flags: flags) where !found.contains(press) { found.append(press) }
         return found
+    }
+
+    /// The key at the same place on a US keyboard, where that is what is meant.
+    static func places(for code: UInt16, base: Character?, flags: NSEvent.ModifierFlags) -> [KeyStroke] {
+        let modifiers = modifiers(flags)
+        guard modifiers.contains(.command), let place = places[code] else { return [] }
+        let bracket = (place == "[" || place == "]") && modifiers == [.command, .shift]
+        return bracket || base.map(isForeign) == true ? [KeyStroke(.character(place), modifiers)] : []
+    }
+    private static func modifiers(_ flags: NSEvent.ModifierFlags) -> KeyStroke.Modifiers {
+        var modifiers: KeyStroke.Modifiers = []
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.command) { modifiers.insert(.command) }
+        return modifiers
+    }
+    /// A letter of another script (Greek, Cyrillic, Hebrew…), not an accented Latin one.
+    private static func isForeign(_ character: Character) -> Bool {
+        guard character.isLetter, let value = character.unicodeScalars.first?.value else { return false }
+        return value >= 0x370 && !(0x1E00...0x1EFF).contains(value)
     }
 
     private static let namedKeys: [UInt16: KeyStroke.Key] = [

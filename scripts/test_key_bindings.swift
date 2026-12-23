@@ -101,7 +101,8 @@ private struct Key {
     // The find bar's field belongs to the file, not to other text fields.
     if let bar = bench.scroll.findBarView, let responder = bench.window.firstResponder as? NSView, responder.isDescendant(of: bar) {
         try check(bench.router.focus(of: responder) == .find, "the find bar isn't the file's")
-    }
+        try check(bench.press("⌘F") && bench.ran.isEmpty, "⌘F in the find bar left the file")
+    } else { throw FixtureFailure(message: "the find bar didn't take the keyboard") }
     try check(bench.window.makeFirstResponder(bench.field), "the field refused focus")
     try check(bench.router.focus(of: bench.window.firstResponder) == .text, "a text field isn't text")
     // The menu's own key is left to the menu; a command's second key is the router's.
@@ -110,6 +111,8 @@ private struct Key {
     try check(bench.runs("⌘0") == [.toggleSidebar], "⌘0 didn't toggle the sidebar")
     try check(bench.runs("⌃Tab") == [.nextTab] && bench.runs("⌃⇧Tab") == [.previousTab], "⌃Tab")
     try check(bench.runs("⇧⌘=") == [.biggerText], "⌘+ as ⇧⌘=")
+    // Shifted signs, which a menu item can miss, are the router's.
+    try check(bench.runs("⇧⌘]") == [.nextTab] && bench.runs("⇧⌘[") == [.previousTab] && bench.runs("⌃⇧`") == [.newTerminal], "a shifted sign")
     bench.refused = [.nextTab]
     try check(!bench.press("⌃Tab"), "a command that can't run took its key")
     try check(!bench.press("⌘Q") && !bench.press("a"), "an unbound key was taken")
@@ -155,6 +158,20 @@ private struct Key {
         KeyRouter.strokes(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
                                            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!)
     }
+    // Key 50 types "\\" on a Czech keyboard, "<" on a German one, "]" on a Russian one:
+    // with ⌃ that is the shell's, never ⌃`.
+    for (typed, flags) in [("\\", NSEvent.ModifierFlags.control), ("<", .control), (">", [.control, .shift]), ("]", .control)] {
+        // By a code no layout here gives a backtick, then by the real one with its place added.
+        let read = strokes(50, typed, flags)
+        try check(!KeyRouter.places(for: 50, base: Character(typed), flags: flags).contains { $0.key == .character("`") },
+                  "⌃\(typed) was read as ⌃` (\(read))")
+    }
+    try check(KeyRouter.places(for: 30, base: "]", flags: [.command, .shift]) == [KeyStroke("⇧⌘]")!], "⇧⌘] by place")
+    try check(KeyRouter.places(for: 30, base: "+", flags: [.command, .shift]) == [KeyStroke("⇧⌘]")!], "⇧⌘] on a German keyboard")
+    try check(KeyRouter.places(for: 27, base: "ß", flags: .command).isEmpty && KeyRouter.places(for: 33, base: "ü", flags: .command).isEmpty,
+              "an accented Latin letter is its own")
+    try check(KeyRouter.places(for: 1, base: "ы", flags: .command) == [KeyStroke("⌘S")!], "⌘S on a Russian keyboard")
+    try check(KeyRouter.places(for: 44, base: "z", flags: .command).isEmpty, "a moved Latin key")
     // ⇧⌘] by its place, whatever the shifted bracket types here.
     try check(strokes(30, "}", [.command, .shift]).contains(KeyStroke("⇧⌘]")!), "⇧⌘] by place")
     try check(strokes(24, "+", [.command, .shift]).contains(KeyStroke("⌘+")!), "the shifted character itself")

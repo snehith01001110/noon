@@ -23,8 +23,14 @@ import Testing
         #expect(!binding.title.isEmpty)
         #expect(Set(binding.chords).count == binding.chords.count, "\(binding.command) lists a key twice")
         // A menu item holds one key press, and applies in the whole window.
-        if binding.inMenu { #expect(binding.context == .window && binding.shown?.isSequence == false) }
+        if binding.inMenu { #expect(binding.contexts == [.window] && binding.shown?.isSequence == false) }
     }
+}
+
+/// The router runs a shifted sign itself; every other menu key is the menu's.
+@Test func theMenuTakesItsOwnKeys() {
+    #expect(KeyBindings.binding(.save).menuTakesKey && KeyBindings.binding(.findInFiles).menuTakesKey && KeyBindings.binding(.focusDetails).menuTakesKey)
+    for command in [KeyCommand.nextTab, .previousTab, .newTerminal, .findInFile] { #expect(!KeyBindings.binding(command).menuTakesKey) }
 }
 
 /// Two commands may share a key only when one is more particular about where it applies
@@ -33,15 +39,17 @@ import Testing
     var seen: [KeyContext: [KeyChord: KeyCommand]] = [:]
     for binding in KeyBindings.all {
         for chord in binding.chords {
-            if let other = seen[binding.context, default: [:]][chord] { Issue.record("\(chord) is both \(other) and \(binding.command)") }
-            seen[binding.context, default: [:]][chord] = binding.command
+            for context in binding.contexts {
+                if let other = seen[context, default: [:]][chord] { Issue.record("\(chord) is both \(other) and \(binding.command)") }
+                seen[context, default: [:]][chord] = binding.command
+            }
         }
     }
     // A sequence's first key is no shortcut of its own where the sequence applies: it would never run.
     for binding in KeyBindings.all {
         for chord in binding.chords where chord.isSequence {
             let first = KeyChord([chord.presses[0]])
-            for context in [binding.context, .window] {
+            for context in Set(binding.contexts + [.window]) {
                 #expect(seen[context]?[first] == nil, "\(first) starts \(chord) and is \(String(describing: seen[context]?[first]))")
             }
         }
@@ -76,7 +84,7 @@ import Testing
                     }
                 }
             case .system:
-                for chord in row.chords { #expect(!KeyBindings.all.contains { $0.chords.contains(chord) && $0.context != .terminal }) }
+                for chord in row.chords { #expect(!KeyBindings.all.contains { $0.chords.contains(chord) && $0.contexts != [.terminal] }) }
             }
         }
     }
@@ -101,6 +109,7 @@ private extension VSCodeShortcut {
         return binding.command
     }
     #expect(command("⌘F", .file) == .findInFile)
+    #expect(command("⌘F", .find) == .findInFile)
     #expect(command("⌘F", .other) == .findInWorkspace)
     #expect(command("⌘F", .terminal) == .findInWorkspace)
     #expect(command("⌘S", .file) == .save)

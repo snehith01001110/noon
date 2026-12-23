@@ -138,16 +138,25 @@ public struct KeyBinding: Equatable, Sendable {
     public let command: KeyCommand
     /// The command's name, as its menu item and the palette write it.
     public let title: String
-    public let context: KeyContext
+    /// Where it applies.
+    public let contexts: [KeyContext]
     /// The first is the one shown; the others do the same.
     public let chords: [KeyChord]
     /// A menu item holds the first key: the menu runs it (and says when it can't).
     public let inMenu: Bool
 
-    init(_ command: KeyCommand, _ title: String, _ chords: [KeyChord], in context: KeyContext = .window, menu: Bool = false) {
-        self.command = command; self.title = title; self.chords = chords; self.context = context; inMenu = menu
+    init(_ command: KeyCommand, _ title: String, _ chords: [KeyChord], in contexts: KeyContext..., menu: Bool = false) {
+        self.command = command; self.title = title; self.chords = chords; inMenu = menu
+        self.contexts = contexts.isEmpty ? [.window] : contexts
     }
     public var shown: KeyChord? { chords.first }
+    /// The menu item takes the shown key itself. Not a shifted sign: what ⇧ makes of it
+    /// ("}" for ⇧⌘]) isn't what the item holds, and items missed it (WB1); the router runs those.
+    public var menuTakesKey: Bool {
+        guard inMenu, let press = shown?.presses.first else { return false }
+        if case .character(let character) = press.key, press.modifiers.contains(.shift), !character.isLetter { return false }
+        return true
+    }
 }
 
 /// What a key press means.
@@ -180,7 +189,7 @@ public enum KeyBindings {
         KeyBinding(.previousTab, "Show Previous Tab", ["⇧⌘[", "⌃⇧Tab"], menu: true),
         KeyBinding(.findInWorkspace, "Find in Workspace…", ["⌘F"], menu: true),
         KeyBinding(.findInFiles, "Find in Files…", ["⇧⌘F"], menu: true),
-        KeyBinding(.findInFile, "Find", ["⌘F"], in: .file),
+        KeyBinding(.findInFile, "Find", ["⌘F"], in: .file, .find),
 
         KeyBinding(.toggleSidebar, "Show or Hide Project Navigator", ["⌘B", "⌘0"], menu: true),
         KeyBinding(.toggleDetails, "Show or Hide Details", ["⇧⌘W"], menu: true),
@@ -202,13 +211,13 @@ public enum KeyBindings {
 
     private static let byChord: [KeyContext: [KeyChord: KeyBinding]] = {
         var table: [KeyContext: [KeyChord: KeyBinding]] = [:]
-        for binding in all { for chord in binding.chords { table[binding.context, default: [:]][chord] = binding } }
+        for binding in all { for context in binding.contexts { for chord in binding.chords { table[context, default: [:]][chord] = binding } } }
         return table
     }()
     /// The first keys of the longer shortcuts, by where they apply.
     private static let prefixes: [KeyContext: Set<KeyStroke>] = {
         var table: [KeyContext: Set<KeyStroke>] = [:]
-        for binding in all { for chord in binding.chords where chord.isSequence { table[binding.context, default: []].insert(chord.presses[0]) } }
+        for binding in all { for context in binding.contexts { for chord in binding.chords where chord.isSequence { table[context, default: []].insert(chord.presses[0]) } } }
         return table
     }()
 
