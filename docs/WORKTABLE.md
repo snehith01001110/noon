@@ -50,6 +50,14 @@ below pass. No readiness percentage or date.
   printing (1.6 ms for 64 KiB; it had become 2.3, over the gate's 2). New tests press the
   keys and feed random output. Reviewed: one major (keys with Shift), repaired and
   confirmed. Not yet seen.
+- **Markdown, SVG, PDFs and pictures open in Noon's own viewers (PV1–PV3;** `0273bd7a`…),
+  at the user's request, their choices: Markdown and SVG beside their page (a switch gives
+  Source, Side by Side or Preview; the two scroll together and the page follows typing), and
+  a real PDF viewer, on SSH hosts too (`files.bytes`). Quick Look stays for the rest. A file's
+  text is anyone's: nothing on the web is fetched, an SVG is drawn in a child process, and a
+  page has limits (ARCHITECTURE.md). The reviews' findings are repaired, the last a page
+  that moved itself and pulled the source off a search result. No off-screen render shows a
+  PDF's pages, and no real host was tried. Opus 5.6. Not yet seen.
 - **Every file opens in Noon, in an editor laid out as VS Code's (ED2–ED6;** `596955db`…`fc68e992`),
   at the user's request. No "Open in Visual Studio Code" anywhere; what isn't text is
   previewed in its tab (Quick Look). Breadcrumbs, indent guides, matching brackets, line and
@@ -102,9 +110,6 @@ below pass. No readiness percentage or date.
 - **An ended agent's terminal says so** (`01a74e23`): a large Resume Agent card over the
   dimmed terminal instead of a thin bar, which stays on Changes. The user's choice: the
   old output can't be scrolled or copied with the pointer until it is resumed.
-- **The map keeps colouring after a task is removed** (`85a16a1b`): a removed task's
-  activity records leave holes in the sequence, and since October 16 the app stopped
-  reading activity at the first one after each launch (0.6.0 too). It reads past them now.
 - **A task open on the phone shows a notice on the Mac (PH25;** `4e0b6b34`…), at the
   user's request: "Open on <phone>" with "Use on This Mac" in place of the phone's
   narrow screen in a wide pane; a click or a key (not sent) brings the terminal back.
@@ -193,8 +198,8 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   **Paused by the user (December 23)** until the editor (on `main` now), the previews
-   and the VS Code shortcuts are all on `main`; then it waits for their go.
+   **Paused by the user (December 23)** until the editor, the previews (both on `main`
+   now) and the VS Code shortcuts are all on `main`; then it waits for their go.
    1. **RC28** (build 13, `fc0b4098`) isn't published and `main` has moved past it. It passed
       on the Mac, the soak too, but GitHub's "Runtime suites 1/3" failed three times on
       `test_leftovers`. The fix (`bb171054`) and build 14 are on `main` (GitHub's release
@@ -349,8 +354,8 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** say go for 0.7.0 once the previews and shortcuts are on `main` and
-  you've tried the editor; then Approve it on GitHub, and the iPhone app's upload (Next, 0).
+- **The next release:** say go for 0.7.0 once the shortcuts are on `main` and you've tried
+  the editor and the previews; then Approve it on GitHub, and the iPhone app's upload (Next, 0).
 - **May agents run `pipeline.py prepare` without asking?** It only tests, about 75 minutes on
   this Mac, and makes the next release quick; AGENTS.md asks for your word before anything
   that starts `pipeline.py`.
@@ -377,6 +382,8 @@ Say if any should change.
 
 - **The editor:** the minimap and sticky scroll are on until switched off; file icons take
   the code's colours, but not on the map.
+- **Previews:** Markdown and SVG open side by side in a wide tab and as the page alone in
+  a narrow one, until switched; pictures on the web show as links, never loaded.
 - **Terminal keys (DP1):** Option-Left/Right, Page Up/Down and the number pad do what they
   did; Shift or Control with the arrows and function keys now reaches the program, and
   text a program marks as blinking blinks.
@@ -449,9 +456,11 @@ On `main` since 0.6.0:
   "A removed task's work", "Removing a project", "Stray files").
 - **The terminal (DP1),** press Play and build the iPhone app again: "The terminal on
   SwiftTerm 1.21.0".
-- **The editor (ED2–ED6):** "The editor's look", "Minimap and sticky scroll", "Previews" (a
-  PDF keeps its page, a video stops with its window), "Coloured file icons", "JSON, Markdown,
-  YAML and shell colours".
+- **The editor (ED2–ED6):** "The editor's look", "Minimap and sticky scroll", "Previews
+  by Quick Look" (a video stops with its window), "Coloured file icons", "JSON, Markdown, YAML
+  and shell colours".
+- **Previews (PV1–PV3):** "Markdown beside its page", "An SVG" (no second Dock icon), "PDFs"
+  (sharp pages, one an agent writes again, one on an SSH host), "Pictures".
 - **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes"; first the four tasks
@@ -695,6 +704,10 @@ Published, never checked by hand:
   first jump far down a 2 MiB file takes up to a second or two; code in a Markdown fence is plain;
   a host's older helper sends no colours for JSON, Markdown, YAML and shell; text that takes
   the parser over 4 s, or breaks it, stays plain.
+- **Previews:** Mermaid and formulas show as their code, code in the page has no colours,
+  footnotes aren't made; the page can't be edited; PDF forms can't be filled in; no before
+  and after for pictures in Changes; Markdown and SVG over 512 KiB show as source, PDFs and
+  pictures over 64 MiB not at all; the iPhone app has none of this.
 - **Find in Files:** one line a match; at most 2,000 lines; results don't follow
   later edits; no files over 8 MB, binary or ignored; a result far into a large
   file takes 0.2–0.5 s once.

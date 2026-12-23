@@ -111,4 +111,6 @@ pub const ALL: &[&str] = &[
     crate::shells::CAPABILITY,
     // TL1: `files.locate`, and `files.read` of the `computer` root.
     crate::locate::CAPABILITY,
+    // PV2: `files.bytes` (a file in pieces, for a PDF or a large picture).
+    crate::file_bytes::CAPABILITY,
 ];

@@ -159,6 +159,10 @@ def answer(method, params):
             # ED2: a file Noon can't show as text; made up, so there is nothing to preview.
             return {'id': file_id, 'path': path, 'size': 184320, 'kind': 'binary', 'truncated': False, 'lossy': False,
                     'observed_at': 1794800600000}
+        if path.endswith('.png'):
+            data = (fixture_dir / 'files' / Path(path).name).read_bytes()
+            return {'id': file_id, 'path': path, 'size': len(data), 'kind': 'image', 'truncated': False, 'lossy': False,
+                    'observed_at': 1794800600000, 'base64': base64.b64encode(data).decode()}
         text = new_text(path)
         if params['root'] == 'computer':
             path = '/' + path

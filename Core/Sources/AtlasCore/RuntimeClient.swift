@@ -61,6 +61,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var framesV2Available = false
     private var filesWriteAvailable = false
     private var filesHighlightAvailable = false
+    private var filesBytesAvailable = false
     private var projectSetupAvailable = false
     private var outputWaitAvailable = false
     private var agentIdentitiesAvailable = false
@@ -88,7 +89,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private static let inspectionMethods: Set<String> = [
         "project.graph", "project.graph.files", "project.graph.evidence", "host.folders",
         "session.changes", "session.diff", "session.integration.preflight",
-        "project.architecture.evidence", "files.list", "files.read", "files.locate", "project.repository.status", "project.repository.log",
+        "project.architecture.evidence", "files.list", "files.read", "files.bytes", "files.locate", "project.repository.status", "project.repository.log",
         "files.find", "project.architecture.files", "files.highlight", "project.repository.commit", "project.repository.commit_diff",
         // LM8a review: the whole map's reads run on the same two workers.
         "project.map.files", "project.map.edges", "project.map.live",
@@ -596,6 +597,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 framesV2Available = false
                 filesWriteAvailable = false
                 filesHighlightAvailable = false
+                filesBytesAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -618,6 +620,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 // A save needs the large frame for anything but a small file.
                 filesWriteAvailable = framesV2Available && advertised.contains("files_write_v1")
                 filesHighlightAvailable = advertised.contains("files_highlight_v1")
+                filesBytesAvailable = advertised.contains(RuntimeCapability.filesBytesV1.rawValue)
                 projectSetupAvailable = advertised.contains(RuntimeCapability.projectSetupV1.rawValue)
                 outputWaitAvailable = advertised.contains(RuntimeCapability.outputWaitV1.rawValue)
                 if case .array(let capabilities) = hello["capabilities"] {
@@ -729,6 +732,10 @@ public final class RuntimeClient: @unchecked Sendable {
         return try await request("tools.check", as: ToolsStatus.self)
     }
     /// SP1: whether `session.output` takes `wait_ms` (SH7), so a terminal waits for output instead of sleeping.
+    /// PV2: `files.bytes`.
+    public func supportsFilesBytes() async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: filesBytesAvailable) } }
+    }
     public func supportsOutputWait() async -> Bool {
         await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: outputWaitAvailable) } }
     }

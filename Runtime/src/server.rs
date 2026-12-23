@@ -1635,7 +1635,7 @@ impl Server {
         }
         if matches!(
             request.method.as_str(),
-            "files.list" | "files.read" | "files.find" | "files.locate"
+            "files.list" | "files.read" | "files.bytes" | "files.find" | "files.locate"
         ) {
             return self.inspect_files(request);
         }

@@ -3,7 +3,8 @@ import AtlasCore
 import SwiftUI
 
 /// One file of a task's workspace, read-only (FV2): text with line numbers, find and
-/// wrapping, an image, a Quick Look preview (ED2), or a sentence saying what the file is.
+/// wrapping, a Quick Look preview (ED2), or a sentence saying what the file is. An open
+/// document's page, PDF or picture has its own (`DocumentViewers`).
 struct FileContentView: View {
     let content: FileContent
     let fontSize: CGFloat
@@ -23,9 +24,7 @@ struct FileContentView: View {
                                highlightedLines: highlightedLines, position: position, onScroll: onScroll)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        case .image:
-            FileImageViewer(base64: content.base64 ?? "").frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .binary, .tooLarge:
+        case .binary, .tooLarge, .image:
             FilePreview(content: content, place: place)
         case .symlink:
             EmptyState(icon: "arrow.up.right.square", title: "Link", detail: FilesText.symlink(target: content.target ?? "?"))
@@ -576,38 +575,5 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         let origin = contentView.bounds.origin
         desiredPosition = CGPoint(x: origin.x + contentView.contentInsets.left, y: origin.y)
         onScroll?(desiredPosition)
-    }
-}
-
-// MARK: Images
-
-/// An image file, scaled down to fit and never up. Decoded once per content.
-struct FileImageViewer: NSViewRepresentable {
-    let base64: String
-    func makeNSView(context: Context) -> FileImageView { FileImageView() }
-    func updateNSView(_ view: FileImageView, context: Context) { view.show(base64: base64) }
-}
-
-@MainActor
-final class FileImageView: NSImageView {
-    private var shown: String?
-    init() {
-        super.init(frame: .zero)
-        imageScaling = .scaleProportionallyDown
-        imageAlignment = .alignCenter
-        isEditable = false
-        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        setContentHuggingPriority(.defaultLow, for: .horizontal)
-        setContentHuggingPriority(.defaultLow, for: .vertical)
-        setAccessibilityLabel("Image")
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
-
-    func show(base64: String) {
-        guard shown != base64 else { return }
-        shown = base64
-        image = Data(base64Encoded: base64).flatMap(NSImage.init(data:))
     }
 }

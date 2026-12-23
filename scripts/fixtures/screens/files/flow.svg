@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="110" font-family="Helvetica" font-size="14">
+  <rect width="460" height="110" rx="10" fill="#1d1a17"/>
+  <g fill="#2c2824" stroke="#7daea3">
+    <rect x="20" y="35" width="110" height="40" rx="8"/>
+    <rect x="175" y="35" width="110" height="40" rx="8"/>
+    <rect x="330" y="35" width="110" height="40" rx="8"/>
+  </g>
+  <g stroke="#d8a657" stroke-width="2" fill="none">
+    <path d="M130 55h40m-7-5l7 5-7 5"/>
+    <path d="M285 55h40m-7-5l7 5-7 5"/>
+  </g>
+  <g fill="#ddc7a1" text-anchor="middle">
+    <text x="75" y="60">Event</text>
+    <text x="230" y="60">Attempt</text>
+    <text x="385" y="60">Endpoint</text>
+  </g>
+</svg>

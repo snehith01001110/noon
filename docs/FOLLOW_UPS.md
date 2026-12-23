@@ -9,6 +9,9 @@ map tickets.
 
 ## Open follow-ups
 
+- **The minimap takes width beside a preview** (PV1's renders, December 23): side by side in a
+  1,360 pt window the source keeps its minimap (hidden only under 500 pt), so long lines are
+  cut unless wrapped. Hide it while the page shows.
 - **A signal to Noon's whole process group skips the supervisors' own ending** (December 23,
   found with "Launch failed" after Noon closed; from the code, not measured): a supervisor
   has no SIGTERM handler, so it goes at once and never ends what its agent started, as Stop

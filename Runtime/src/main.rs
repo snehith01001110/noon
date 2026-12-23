@@ -46,6 +46,7 @@ mod coordination;
 mod database;
 mod database_check;
 mod durability;
+mod file_bytes;
 mod file_write;
 mod files;
 mod git_activity;

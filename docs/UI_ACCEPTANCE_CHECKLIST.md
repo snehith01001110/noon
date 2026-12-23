@@ -779,14 +779,31 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     caret's line clear of them; ⌘F's bar stays above them.
   - Each is switched off and on in the ⋯ menu and in Settings, for every open file.
   - A file near 2 MiB scrolls and takes typing as before.
-- [ ] **Previews (ED2, pending):** open a PDF, a video, a font and a picture over
-  4 MiB from the Explorer: each shows in its tab as Finder's Space bar shows it,
-  with its size, Reveal in Finder and Copy Path under it. A PDF scrolls; a
-  video plays, and stops when its tab closes. Replace the PDF with another: the
-  tab follows within about 3 seconds, on the page you were at. Closing the window
-  stops a playing video. With a PDF and a video open, removing their finished task
-  isn't refused as in use by Noon. On an SSH host the tab says Noon can't show the
-  file.
+- [ ] **Previews by Quick Look (ED2, pending):** open a video and a font from the
+  Explorer: each shows in its tab as Finder's Space bar shows it, with its size, Reveal
+  in Finder and Copy Path under it. A video plays, and stops when its tab or the window
+  closes. With a PDF and a video open, removing their finished task isn't refused as in
+  use by Noon. On an SSH host the tab says Noon can't show the file.
+- [ ] **Markdown beside its page (PV1, pending):** open a README, and a plan an agent
+  names in its terminal (⌘-click).
+  - The source is on the left, the page on the right; scrolling either moves the other,
+    without a jump. The switch above the file gives Source, Side by Side and Preview, and
+    another Markdown file opens the same way.
+  - Type in the source: the page follows after a moment, and typing stays smooth. Have an
+    agent rewrite the file while you read half way down: you stay there.
+  - Narrow the window: Source or Preview only. Widen it: side by side is back.
+  - Click a link to another file, to a heading, and to a web page. Select across
+    paragraphs and copy. ⌘F finds in the side you clicked.
+  - Open a result of Find in Files in a Markdown file: the source shows at its line.
+  - `render_screens.sh --only document-markdown,document-svg,document-picture`.
+- [ ] **An SVG (PV1, pending):** its drawing follows what you type. No second Noon icon
+  appears in the Dock, not even for a moment.
+- [ ] **PDFs (PV2, pending;** no off-screen check sees the pages on a screen): the pages are
+  sharp, scrolling and pinching are smooth, Fit Width and ⌘F work, text selects. Have an
+  agent write the PDF again: the tab follows within about 3 seconds, on your page. Open
+  one on an SSH host: it shows how much is read, and typing in a terminal there stays quick.
+- [ ] **Pictures (PV3, pending):** a photo, one over 4 MiB and a GIF: each fits its tab,
+  zooms by pinch and double-click around the pointer, and 100% shows it at its own size.
 - [ ] **Changes' file menu (FV3, GH2):**
   - Right-clicking a changed file offers Open Diff, View File (a document tab at that
     file in the center, WB1), Reveal in Finder and Copy Path; a deleted file offers only

@@ -4,7 +4,7 @@ import Combine
 import SwiftUI
 
 // FV2: the Files tab's viewer and data, off screen (no window is shown). The gutter's
-// numbers, wrapping, line tints, images, ⌘F, late replies and when Files reads run.
+// numbers, wrapping, line tints, ⌘F, late replies and when Files reads run.
 
 struct FixtureFailure: Error, CustomStringConvertible {
     let message: String
@@ -132,29 +132,15 @@ func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     print("PASS 30,000 highlighted lines draw at the end of a 32,000-line file looking up only visible lines, wrapped or not")
 }
 
-/// The SwiftUI viewer: an image builds an NSImageView; ⌘F opens the find bar only while
+/// The SwiftUI viewer: a binary file builds no text view; ⌘F opens the find bar only while
 /// the text has focus.
 @MainActor private func hostedViewer() throws {
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
-                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    let png = rep.representation(using: .png, properties: [:])!
-    let image = FileContent(id: id("a.png"), path: "a.png", size: Int64(png.count), kind: .image, observedAt: 1, base64: png.base64EncodedString())
-    let imageHost = NSHostingView(rootView: FileContentView(content: image, fontSize: 12, wraps: false, position: .zero,
-                                                            onScroll: { _ in }).frame(width: 400, height: 300))
-    let imageWindow = window(imageHost, width: 400, height: 300)
-    settle(imageHost)
-    let imageView = try find(FileImageView.self, in: imageHost).unwrap("no image view for an image file")
-    try check(imageView.image?.size == NSSize(width: 3, height: 2) && imageView.imageScaling == .scaleProportionallyDown,
-              "the image view didn't show the image scaled down only")
-    try check(find(FileTextView.self, in: imageHost) == nil, "an image built a text view")
-    imageWindow.close()
-
     let binary = FileContent(id: id("b.bin"), path: "b.bin", size: 4096, kind: .binary, observedAt: 1)
     let binaryHost = NSHostingView(rootView: FileContentView(content: binary, fontSize: 12, wraps: false, position: .zero,
                                                              onScroll: { _ in }).frame(width: 400, height: 300))
     let binaryWindow = window(binaryHost, width: 400, height: 300)
     settle(binaryHost)
-    try check(find(FileTextView.self, in: binaryHost) == nil && find(FileImageView.self, in: binaryHost) == nil, "a binary file built a viewer")
+    try check(find(FileTextView.self, in: binaryHost) == nil, "a binary file built a text view")
     binaryWindow.close()
 
     let text = FileContent(id: id("t.txt"), path: "t.txt", size: 12, kind: .text, observedAt: 1, content: "alpha\nbeta\ngamma\n", lineCount: 3)
@@ -177,7 +163,7 @@ func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     try check(textWindow.performKeyEquivalent(with: commandF), "⌘F in the focused viewer wasn't handled")
     try check(scroll.isFindBarVisible && textView.usesFindBar && textView.isIncrementalSearchingEnabled, "⌘F didn't show the find bar")
     try check(!textView.isEditable && textView.isSelectable, "the viewer is editable")
-    print("PASS an image builds an NSImageView, a binary file no viewer, and ⌘F opens the find bar only while the text has focus")
+    print("PASS ⌘F opens the find bar only while the text has focus")
 }
 
 /// Late and stale replies never replace what is shown; unchanged ones publish nothing.

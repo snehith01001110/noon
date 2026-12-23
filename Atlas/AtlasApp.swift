@@ -3,6 +3,13 @@ import AtlasCore
 import SwiftUI
 
 @main
+enum AtlasMain {
+    static func main() {
+        SVGDrawing.runIfAsked()
+        AtlasApp.main()
+    }
+}
+
 struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AtlasApplicationDelegate.self) private var delegate
     static let minimumWindow = AtlasTheme.minimumWindow

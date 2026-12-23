@@ -21,6 +21,13 @@ protocol TextBufferView: AnyObject {
     func bufferSpansReplaced()
 }
 
+/// What a file's own viewer keeps with its document.
+@MainActor
+protocol DocumentViewerState: AnyObject {
+    /// The document's content is dropped: whatever can be read again goes too.
+    func release()
+}
+
 /// The text of one document (or of a read-only viewer): an `NSTextStorage` the text
 /// view lays out, its undo history, and where its lines start, kept up to date from
 /// each edit (`LineStartIndex.update`) rather than recomputed per keystroke.
@@ -239,12 +246,25 @@ final class DocumentModel: ObservableObject {
     private var revealedSerial = 0
     func show(line: Int, bytes: Range<Int>) {
         Self.reveals += 1
+        viewedLine = nil // the panes go to the place asked for, not back to the kept line
         revealRequest = Reveal(line: line, bytes: bytes, serial: Self.reveals)
     }
     /// The request no view has shown yet.
     var pendingReveal: Reveal? { revealRequest.flatMap { $0.serial == revealedSerial ? nil : $0 } }
     /// A view showed it (not published: views call this while they update).
     func revealed(_ serial: Int) { revealedSerial = max(revealedSerial, serial) }
+    // PV1: the file beside its preview.
+    /// The source line at the top of either pane, kept across tabs and switches.
+    var viewedLine: Double?
+    /// A `#heading` a link asked for, until the page shows it.
+    var previewAnchor: String?
+    /// The last place to show when the user last picked a pane: a newer one shows the source.
+    private var chosenReveal = 0
+    var isRevealing: Bool { (revealRequest?.serial ?? 0) > chosenReveal }
+    /// PV2, PV3: what a PDF's or a picture's tab keeps while it is open: the file's bytes,
+    /// the page and the zoom.
+    var viewerState: (any DocumentViewerState)?
+    func previewChosen() { objectWillChange.send(); chosenReveal = revealRequest?.serial ?? 0 }
     private var cleanChangeCount = 0
     /// Reads observed before this (the runtime's clock) are older than what is shown.
     private var observedFloor: Int64 = .min
@@ -428,6 +448,7 @@ final class DocumentModel: ObservableObject {
         guard !isDirty, !isBusy, content != nil else { return }
         content = nil; diskDigest = nil; diskStamp = nil
         buffer?.onEdit = nil; buffer = nil
+        viewerState?.release()
         conflict = nil; unconfirmed = []; saveState = .idle
         observedFloor = .min
         highlightedDigest = nil; highlightTimer?.cancel(); highlightDue = false
