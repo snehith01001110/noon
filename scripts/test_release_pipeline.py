@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -19,7 +20,9 @@ sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'scripts/release')]
 import cargo_test_again
 import iphone
 import pipeline
+import ready
 import swift_test_again
+import tested_before
 import wait_for_mac
 from pipeline import Stop
 
@@ -101,6 +104,7 @@ class GitHub:
 
 class Pretend(pipeline.Release):
     """A release on that GitHub whose stages only say they ran."""
+    checks = (lambda: None,)
 
     def __init__(self, folder, github, fail=(), rehearsal=False):
         self.main, self.rc, self.out, self.github = Path(folder), 900, Path(folder), github
@@ -130,7 +134,15 @@ class Pretend(pipeline.Release):
 
 class PretendIPhone(iphone.IPhoneRelease):
     """The iPhone app's, on the same GitHub."""
+    checks = Pretend.checks
     __init__, stage, workflow, output = Pretend.__init__, Pretend.stage, Pretend.workflow, Pretend.output
+
+
+def tests_run(number=5, sha='c' * 40, **changed):
+    """A run of the release's tests as GitHub lists it."""
+    return {'id': number, 'path': '.github/workflows/runtime.yml', 'status': 'completed', 'conclusion': 'success',
+            'head_sha': sha, 'head_repository': {'full_name': pipeline.REPO}, 'html_url': f'https://runs/{number}',
+            'created_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), **changed}
 
 
 class PipelineTests(unittest.TestCase):
@@ -507,6 +519,182 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('with Apple', upload())
         self.assertIn('with Apple', upload())
         self.assertEqual(ran, ['upload-1.log'], 'what arrived is not sent again')
+
+    def test_only_a_recent_pass_on_the_same_files_counts_for_a_release(self):
+        now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        run = tests_run(created_at='2026-12-20T12:00:00Z')
+
+        def refusal(tree='t', **changed):
+            return tested_before.refusal({**run, **changed}, 't', tree, pipeline.REPO, now)
+        self.assertIsNone(refusal())
+        self.assertIsNone(refusal(path='.github/workflows/release.yml@main'))
+        for changed in ({'tree': 'other'}, {'tree': None}, {'path': '.github/workflows/fast.yml'}, {'path': '.github/workflows/iphone.yml'},
+                        {'conclusion': 'failure'}, {'conclusion': None, 'status': 'in_progress'}, {'conclusion': 'cancelled'},
+                        {'head_repository': {'full_name': 'someone/noon'}}, {'head_repository': None},
+                        {'created_at': '2026-12-16T11:00:00Z'}):
+            self.assertTrue(refusal(**changed), changed)
+        self.assertTrue(tested_before.refusal(run, None, None, pipeline.REPO, now), 'two unknown trees are not the same')
+
+    def test_the_run_found_has_the_candidate_s_own_files(self):
+        """The commit may differ (a branch tested before it landed); the tree may not."""
+        trees = {'c' * 40: 'same', 'b' * 40: 'same', 'd' * 40: 'other'}
+
+        def output(*command, cwd=None):
+            tree = trees.get(command[-1].split('^')[0])
+            if not tree:
+                raise Stop('unknown commit')
+            return tree
+        release = Pretend(self.folder, GitHub())
+        for runs, found in (([], None), ([tests_run(1, 'd' * 40), tests_run(2, 'e' * 40)], None),
+                            ([tests_run(1, 'd' * 40), tests_run(3, 'b' * 40), tests_run(4)], 3)):
+            with mock.patch.multiple(pipeline, api=lambda path: {'workflow_runs': runs}, output=output), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(release.tested('c' * 40), found)
+
+    def test_the_page_is_told_which_run_tested_it(self):
+        for app, tested in ((Pretend, None), (Pretend, 5), (PretendIPhone, 5)):
+            asked = []
+
+            def output(*command, cwd=None):
+                asked.append(command)
+                return 'https://github.com/x/actions/runs/7'
+            with tempfile.TemporaryDirectory() as folder:
+                release = app(folder, GitHub())
+                release.state['tested'] = tested
+                with mock.patch.object(pipeline, 'output', output):
+                    release.begin_workflow()
+            self.assertEqual('tested=5' in asked[0], bool(tested), asked)
+            self.assertIn('rehearsal=false', asked[0])
+
+    def test_the_iphone_s_skipped_tests_are_in_the_mac_app_s(self):
+        workflow = (ROOT / '.github/workflows/iphone.yml').read_text()
+        self.assertIn('?*/interruptions|?*/versions|?*/soak)', workflow)
+        app_tier = (ROOT / 'scripts/verify.sh').read_text().split('if runs app; then')[1].split('\nfi\n')[0]
+        self.assertIn('  step bash scripts/test_phone_link.sh --interruptions\n', app_tier)
+        self.assertIn('  step bash scripts/test_phone_versions.sh\n', app_tier)
+        hour = 'soak) scripts/test_phone_link.sh --soak 3600 ;;'
+        self.assertIn(hour, workflow)
+        self.assertIn(hour, (ROOT / '.github/workflows/runtime.yml').read_text())
+
+    def soaking(self, tools='rust 1', breaks=False):
+        """The real soak stage on a made-up source; (what it said, how often it ran)."""
+        source, ran = Path(self.folder), []
+        release = Pretend(self.folder, GitHub())
+
+        def run_script(log, *command):
+            ran.append(command)
+            (source / 'build/Soak/1').mkdir(parents=True, exist_ok=True)
+            (source / 'build/Soak/1/report.json').write_text('held')
+            if breaks:
+                raise Stop('exit 1')
+        release.run_script = run_script
+
+        def output(*command, cwd=None):
+            return tools if command[0] == 'bash' else {'HEAD^{tree}': 'tree', 'HEAD': 'c' * 40}.get(command[2], '')
+        with mock.patch.object(pipeline, 'output', output):
+            try:
+                return pipeline.Release.soak(release), len(ran)
+            except Stop as why:
+                return str(why), len(ran)
+
+    def test_a_soak_counts_again_only_for_the_same_files_and_tools(self):
+        self.assertEqual(self.soaking(breaks=True), ('exit 1', 1))
+        said, ran = self.soaking()
+        self.assertEqual((ran, 'same files' in said), (1, False), 'a failed one is never kept')
+        said, ran = self.soaking()
+        self.assertEqual((ran, 'same files' in said), (0, True))
+        self.assertTrue((Path(self.folder) / 'soak/1/report.json').exists(), 'its report travels with the candidate')
+        self.assertEqual(self.soaking(tools='rust 2')[1], 1)
+        record = Path(self.folder) / 'build/soak-passed/tree/record.json'
+        for broken in ('', '{'):
+            record.write_text(broken)
+            self.assertEqual(self.soaking(tools='rust 2')[1], 1)
+
+    def test_what_the_mac_lacks_is_said_at_once_and_first(self):
+        class Unready(Pretend):
+            checks = (lambda: 'plug the Mac in', lambda: None, lambda: 'open the lid')
+        github = GitHub()
+        release = Unready(self.folder, github)
+        said = self.play(release, resume=True)
+        self.assertIn('plug the Mac in; open the lid', said)
+        self.assertEqual((release.ran, github.log), ([], []))
+        # Published halfway: what's left needs no test, so nothing is asked.
+        release.state['done'] = {stage: {'said': 'fine', 'seconds': 1} for stage in pipeline.BEFORE}
+        self.assertIsNone(self.play(release, resume=True))
+
+    def test_each_check_of_the_mac_can_fail(self):
+        answers = {}
+
+        def said(*command, timeout=0):
+            return next((answer for words, answer in answers.items() if words in ' '.join(command)), (0, 'AC Power'))
+        with mock.patch.object(ready, 'said', said), mock.patch.object(ready.shutil, 'which', lambda name, path=None: name != 'docker' and name != 'podman'):
+            self.assertEqual(ready.problems([c for c in ready.RELEASE if c is not ready.room]), [])
+            for check, words, answer in ((ready.power, 'pmset', (0, "Now drawing from 'Battery Power'")),
+                                         (ready.lid, 'ioreg', (0, '"AppleClamshellState" = Yes')),
+                                         (ready.signing, 'codesign', (1, 'no identity found')),
+                                         (ready.notary, 'notarytool', (69, 'HTTP status code: 403. A required agreement is missing')),
+                                         (ready.update_key, 'security', (44, 'not found')),
+                                         (ready.containers, 'container system', (1, 'not running'))):
+                answers.clear()
+                answers[words] = answer
+                self.assertEqual(len(ready.problems([check])), 1, check.__name__)
+        with mock.patch.object(ready.shutil, 'which', lambda name, path=None: None):
+            self.assertEqual(len(ready.problems([ready.tools, ready.containers])), 2)
+        with mock.patch.object(ready.shutil, 'disk_usage', lambda _: mock.Mock(free=5e9)):
+            self.assertIn('5 GB left', ready.room())
+        self.assertIn('Developer ID Application', ready.setting('IDENTITY'))
+        self.assertTrue(ready.setting('NOTARY_PROFILE'))
+        self.assertEqual(ready.said('sleep', '5', timeout=0.1)[0], 1, 'a hang is a failure')
+
+    def prepare(self, github='success', fails=(), passed=None, moved=False):
+        """`prepare` with stand-ins; (what it raised, the commands it gave)."""
+        commands, home = [], Path(self.folder)
+        prepared = pipeline.Prepared.__new__(pipeline.Prepared)
+        prepared.main, prepared.rc, prepared.state, prepared.out = home, 'prepare', None, home / 'out'
+        prepared.checks = Pretend.checks
+        heads = iter(['c' * 40, 'e' * 40 if moved else 'c' * 40])
+        prepared.latest_main = lambda: next(heads)
+        prepared.releasable = lambda commit: ('9.9.9', '1', 'New.')
+        prepared.tested, prepared.check_source = lambda commit: passed, lambda: None
+        for stage in ('regression', 'soak'):
+            def test(stage=stage):
+                commands.append(stage)
+                if stage in fails:
+                    raise Stop(f'{stage} broke')
+                return 'fine'
+            setattr(prepared, stage, test)
+
+        def output(*command, cwd=None):
+            commands.append(' '.join(command[:3]))
+            return 'https://github.com/x/actions/runs/5'
+
+        def api(path):
+            return {'workflow_runs': []} if 'head_sha=' in path else tests_run(conclusion=github)
+        said = io.StringIO()
+        with mock.patch.multiple(pipeline, api=api, output=output), mock.patch.object(pipeline.Path, 'home', lambda: home), \
+                mock.patch.object(ready, 'RELEASE', prepared.checks), contextlib.redirect_stdout(said):
+            try:
+                prepared.prepare()
+            except Stop as why:
+                return str(why), commands, said.getvalue()
+        return None, commands, said.getvalue()
+
+    def test_preparing_runs_every_test_and_releases_nothing(self):
+        why, commands, said = self.prepare()
+        self.assertIsNone(why)
+        self.assertEqual(commands, ['git worktree add', 'gh workflow run', 'regression', 'soak', 'git worktree remove'])
+        self.assertIn('Everything passed', said)
+        self.assertNotIn('gh workflow run', self.prepare(passed=5)[1], 'what passed on GitHub isn\'t run again')
+        self.assertIn('main has moved', self.prepare(moved=True)[2])
+
+    def test_a_failed_preparation_names_everything_and_keeps_its_folder(self):
+        why, commands, said = self.prepare(github='failure', fails=['regression'])
+        self.assertIn('2 of 3 failed', why)
+        self.assertIn('regression broke', why)
+        self.assertIn('https://runs/5', why)
+        self.assertIn('soak', commands)
+        self.assertNotIn('git worktree remove', commands)
+        self.assertNotIn('Everything passed', said)
 
     def test_a_failed_step_fails_the_candidate(self):
         folder = Path(self.folder)
