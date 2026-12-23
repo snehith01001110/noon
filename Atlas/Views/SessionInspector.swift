@@ -218,7 +218,7 @@ struct SessionInspector: View {
     /// while it was open (their error says which). The last is what 0.6.0 and older said.
     private func endedWithNoon(_ session: SessionRecord) -> Bool {
         guard session.state == .interrupted, let error = session.error else { return session.state == .interrupted }
-        return ["Noon ", "Atlas ", "Terminal disconnected during shutdown"].contains { error.hasPrefix($0) }
+        return ["Noon ", "Atlas ", "Terminal disconnected during shutdown"].contains { error.hasPrefix($0) } // user-text: internal
     }
     /// Why the agent isn't running.
     private func resumeText(_ session: SessionRecord) -> String {
