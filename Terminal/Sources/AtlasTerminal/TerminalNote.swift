@@ -26,11 +26,11 @@ final class TerminalNote: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 7
-        layer?.backgroundColor = TerminalPresentation.noonlight(0x211d18, alpha: 0.96).cgColor
-        layer?.borderColor = TerminalPresentation.noonlight(0xebdbb2, alpha: 0.14).cgColor
+        layer?.backgroundColor = TerminalPresentation.raisedColor(alpha: 0.96).cgColor
+        layer?.borderColor = TerminalPresentation.textColor(alpha: 0.14).cgColor
         layer?.borderWidth = 1
         label.font = .systemFont(ofSize: 12)
-        label.textColor = TerminalPresentation.noonlight(0xebdbb2)
+        label.textColor = TerminalPresentation.textColor()
         label.lineBreakMode = .byTruncatingMiddle
         addSubview(label)
         isHidden = true

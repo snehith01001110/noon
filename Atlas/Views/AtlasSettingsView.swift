@@ -114,10 +114,15 @@ private struct AppearanceSettings: View {
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
     @AppStorage("noon.changes.sideBySide") private var sideBySide = false
     @AppStorage(NotchFullScreen.settingKey) private var aroundCamera = false
+    /// The store's (not observed here), for the theme section and the font's preview.
+    @State private var themes = ThemeLibrary()
 
     var body: some View {
         SettingsForm {
-            if let store { CodeFontSection(store: store) }
+            if let store {
+                ThemeSection(store: store, themes: themes).onReceive(store.$themes) { themes = $0 }
+                CodeFontSection(store: store).id(themes.current)
+            }
             Section("Window") {
                 Toggle(isOn: $aroundCamera) {
                     Text("Use the area beside the camera in full screen")

@@ -50,6 +50,16 @@ a warm near-black, cream text, and amber light. Names below are the theme's.
 | Success, new files | `#a9b665` | `created` |
 | Error, deleted files | `#ea6962` | `error` |
 
+**A user's theme** (Settings → Appearance) is a Zed theme file, read by
+`ThemePalette` in AtlasCore; `AtlasTheme` and the terminals draw in the one
+chosen. The keys above give its colours, and what a file leaves out comes from
+its nearest colour. The meanings below hold in every theme: `warning` is the
+accent too, never the theme's own `text.accent`, which in many is blue like an
+agent at work; agents' colours never change. Dark themes only. New drawing code
+reads `AtlasTheme` where it draws, never into a stored property;
+`render_screens.sh --theme scripts/fixtures/themes/blueprint.json` shows what
+doesn't follow.
+
 **What each colour means:**
 - **Amber** is what's waiting for you (a question, an approval, attention, a
   warning, a modified file) and the primary action. On the map it also outlines

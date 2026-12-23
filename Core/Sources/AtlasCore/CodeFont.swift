@@ -2,7 +2,7 @@ import AppKit
 
 /// PL21: the user's font for terminals, diffs, files and the editor: a fixed-width
 /// family installed on this Mac (the system's monospaced font by default, and whenever
-/// the chosen one is gone), a size and a line height. The colours stay Noon's.
+/// the chosen one is gone), a size and a line height. The colours are `ThemePalette`'s.
 /// `current` is the app's choice, set by the store, read by the views that draw code.
 public struct CodeFont: Equatable, Sendable {
     /// A font family's name; nil is the system's monospaced font.

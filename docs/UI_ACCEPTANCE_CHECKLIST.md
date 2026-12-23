@@ -76,6 +76,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Grey text from Claude Code and Codex is readable in the terminal.
   - Alerts: if the default button uses Noon's darker amber, its white label
     is readable.
+- [ ] **Your own theme (TH1, pending):** with an agent working, a file with
+  unsaved text open and words in the composer, Settings → Appearance → Add
+  Theme… and choose a Zed theme (`~/.config/zed/themes/Moonlander.json`).
+  - The whole window changes at once: toolbar, sidebar, map, editor, diffs,
+    Changes, the terminal and Help. Nothing keeps an old colour.
+  - The agent keeps working, its terminal keeps its text and size, and the
+    unsaved text, the composer's words and the map's place are still there.
+  - Settings stays on Appearance. Switching to Noonlight and back works, and
+    the theme is still there after a relaunch, from the first frame.
+  - Remove goes back to Noonlight. A light theme's file, or one that isn't a
+    theme, says so in red and changes nothing.
+  - With New Task open, the theme can't be changed and Settings says why.
 - [ ] **Controls where they are drawn (UI4):** the toolbar reads "Attention
   (2)" with two tasks waiting, and "Reconnect" (then "Reconnecting…") when
   the task service is lost. Clicking where an inactive tab's × would be
