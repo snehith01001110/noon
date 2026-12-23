@@ -38,8 +38,7 @@ struct FileLookupRow: View {
 
     var body: some View {
         HStack(spacing: AtlasTheme.Space.s) {
-            Image(systemName: FileIcon.symbol(name: name, kind: kind)).font(.system(size: AtlasTheme.TextSize.caption))
-                .foregroundStyle(AtlasTheme.muted).frame(width: 14)
+            FileTypeIcon(name: name, kind: kind)
             Text(name).font(.system(size: AtlasTheme.TextSize.small, weight: boldName ? .semibold : .regular))
                 .lineLimit(1).truncationMode(.middle).layoutPriority(1)
             if !folder.isEmpty {

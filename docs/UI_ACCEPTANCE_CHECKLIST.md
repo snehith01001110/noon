@@ -743,6 +743,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The status bar shows line and column, how much is selected, indentation, encoding,
     line endings and the language, and follows the caret without lag.
   - Notices (changed on disk, read-only, a failed save) are thin bars over the code.
+- [ ] **Coloured file icons (ED5, pending):** the Explorer, tabs, the path over a file, Go
+  to File and Search show a small coloured mark by language (TS, JS, `{}`, `<>`, `#`, a
+  Swift bird, `M↓`, `$`, a lock…), readable at that size; folders and links as before; the
+  map's files stay plain.
 - [ ] **Minimap and sticky scroll (ED4, pending):** open a file of a few hundred lines.
   - The minimap at the right shows it in small in its colours, the part on screen
     marked; a click goes there, dragging the marked part scrolls without stutter, and

@@ -79,7 +79,7 @@ final class EditorDecorations {
         let near = max(1, line - 40)...max(1, min(starts.count, line + 40))
         guard near.upperBound <= starts.count else { nearLevels = nil; return }
         let levels = self.levels(near)
-        if let old = nearLevels, old.first == near.lowerBound, old.levels != levels { redrawAll() }
+        if let old = nearLevels, old.first == near.lowerBound, zip(old.levels, levels).contains(where: { $0 != $1 }) { redrawAll() }
         nearLevels = (near.lowerBound, levels)
     }
 

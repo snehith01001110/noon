@@ -48,6 +48,7 @@ struct EditorBreadcrumbs: View {
                 if let folder = step.folderID, let reveal {
                     BreadcrumbFolder(name: step.name) { reveal(folder) }
                 } else {
+                    if step.id == steps.last?.id { FileMarkView(name: step.name) }
                     Text(step.name).foregroundStyle(step.id == steps.last?.id ? AtlasTheme.text : AtlasTheme.muted)
                 }
             }

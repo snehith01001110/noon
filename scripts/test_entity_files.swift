@@ -672,9 +672,24 @@ private struct SectionHost: View {
 }
 
 @main struct EntityFilesFixture {
+    /// ED5: every kind of file has a mark that can be drawn, and none is the red of a failure.
+    @MainActor private static func marks() throws {
+        let names = ["a.swift", "a.ts", "a.js", "a.json", "a.md", "a.yml", "a.sh", "a.png", ".gitignore", "Dockerfile", "Makefile", "a.toml",
+                     "a.sql", "a.proto", "Cargo.lock", "package-lock.json", "a.pdf", "LICENSE", "a.html", "a.css", "a.py", "a.go", "a.rs"]
+        for mark in names.map(FileMark.init(name:)) {
+            if case .symbol(let symbol) = mark.shape {
+                try check(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "no symbol named \(symbol)")
+            }
+            try check(mark.tint != .keyword && mark.tint != .tag, "\(mark) reads as a failure")
+        }
+        try check(FileMark(name: "A.TS").shape == .letters("TS") && FileMark(name: "a.json").shape == .letters("{}"), "a file's letters")
+        try check(FileMark(name: "yarn.lock").shape == .symbol("lock") && FileMark(name: "LICENSE").tint == nil, "a lock's, an unknown file's")
+    }
+
     @MainActor static func main() async {
         _ = NSApplication.shared
         do {
+            try marks()
             try await inspectorFiles()
             try await inspectorLayout()
             try await goToFile()

@@ -66,6 +66,10 @@ a warm near-black, cream text, and amber light. Names below are the theme's.
 - **Red** in the interface is what failed (errors, refused operations, a
   failed merge) and deletions; never amber. In code it's the theme's keyword
   colour.
+- **A file's mark** (ED5: the Explorer, tabs, the path over a file, Go to File,
+  Search) takes the code palette's colours, by language, as VS Code's file icons
+  do; never its red, which beside a name would read as a failure. On the map
+  files keep plain symbols: colour there is an agent.
 
 **Text on amber is dark, never white.** White on amber has a contrast of 2.2:1;
 dark has 8.7:1. Use `AtlasProminentButtonStyle` and `AtlasSegmentedControl`, not

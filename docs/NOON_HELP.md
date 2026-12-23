@@ -500,6 +500,9 @@ without hooks can report process exits, but not response completion or input.
   indent guides show the blocks, and the bracket at the caret is boxed with
   its partner. The status bar at the window's foot has the line and column,
   what is selected, the indentation, encoding, line endings and language.
+- **File icons** are coloured by language in the Explorer, the tabs, the path,
+  Go to File and Search. On the map they stay plain: colour there means an
+  agent.
 - **The minimap** at the right shows the whole file in small, with the part
   on screen marked: click a place to go there, or drag the marked part. The
   editor hides it when it is narrow. **Sticky scroll** keeps the lines you

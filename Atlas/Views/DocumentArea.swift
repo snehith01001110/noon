@@ -15,8 +15,8 @@ struct DocumentTabItem: Identifiable, Equatable {
     let tooltip: String
     /// The document has unsaved text (ED1): a dot where the × is, until hovered.
     var dirty = false
-    /// GH1/GH2: a diff's or a commit's symbol; a file's page otherwise.
-    var symbol = "doc.text"
+    /// GH1/GH2: a diff's or a commit's symbol; nil for a file, which shows its own mark.
+    var symbol: String?
     var id: WorkbenchDocument { document }
 }
 
@@ -110,7 +110,11 @@ private struct DocumentTabView: View {
         HStack(spacing: AtlasTheme.Space.xs) {
             Button(action: activate) {
                 HStack(spacing: AtlasTheme.Space.xs) {
-                    Image(systemName: tab.symbol).font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
+                    if let symbol = tab.symbol {
+                        Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
+                    } else {
+                        FileMarkView(name: tab.title.name)
+                    }
                     Text(tab.title.name).font(.system(size: AtlasTheme.TextSize.small, weight: active ? .semibold : .regular))
                         .foregroundStyle(active ? AtlasTheme.text : AtlasTheme.muted)
                         .lineLimit(1).truncationMode(.middle)
