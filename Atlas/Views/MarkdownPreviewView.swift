@@ -17,7 +17,15 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
     private var moving = false
     /// A place asked for before the page had a size.
     private var wantedLine: Double?
-    private var moveObserver: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
+    /// Where the page was last put, by the reader or by `scroll(toLine:)`: AppKit moves it
+    /// too, as it lays more of the text out, and that is undone and never told.
+    private enum Place { case line(Double), end }
+    private var place: Place?
+    /// The text got another size in this turn of the main queue: moves in it are the layout's.
+    private var laidOut = false
+    private var putBacks = 0
+    static let mostPutBacks = 8
     /// Characters written by the last `show` (fixtures: an edit rewrites its own blocks).
     private(set) var lastWritten = 0
 
@@ -47,29 +55,66 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         textView.delegate = self
         documentView = textView
         contentView.postsBoundsChangedNotifications = true
-        moveObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: contentView, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, !self.moving, self.wantedLine == nil else { return }
-                self.moved()
-            }
-        }
+        textView.postsFrameChangedNotifications = true
+        observers = [
+            NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: textView, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.textResized() }
+            },
+            NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: contentView, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.moving, self.wantedLine == nil else { return }
+                    if self.laidOut { self.putBack() } else { self.moved() }
+                }
+            },
+        ]
     }
-    private var movePending = false
-    /// Told once AppKit is done: filling a gap in the layout above, it moves the page to keep
-    /// the same text in view, and in the middle of that the top reads as another line.
+    private func textResized() {
+        guard !laidOut else { return }
+        laidOut = true
+        DispatchQueue.main.async { [weak self] in self?.laidOut = false }
+    }
+
+    private var movePending = false, putBackPending = false
+    /// The reader moved the page. Told once AppKit is done: in the middle of its layout the
+    /// top reads as another line.
     private func moved() {
+        putBacks = 0
         guard !movePending else { return }
         movePending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             movePending = false
-            if wantedLine == nil { onScroll?() }
+            guard wantedLine == nil else { return }
+            place = isAtEnd ? .end : .line(topLine)
+            onScroll?()
         }
+    }
+    /// The layout moved the page: back to its place, unless the reader is moving it too. A
+    /// layout comes to rest after a few; one that didn't would be left where it is.
+    private func putBack() {
+        guard !putBackPending, !movePending, putBacks < Self.mostPutBacks else { return }
+        putBackPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            putBackPending = false
+            guard !movePending, wantedLine == nil, let place else { return }
+            let count = putBacks + 1
+            switch place {
+            case .line(let line): scroll(toLine: line)
+            case .end: scrollToEnd()
+            }
+            putBacks = count
+        }
+    }
+    /// The line to come back to after the text or its width changes.
+    private var keptLine: Double {
+        if !movePending, case .line(let line) = place { return line }
+        return topLine
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func close() {
-        if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
-        moveObserver = nil; onScroll = nil; onLink = nil
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []; onScroll = nil; onLink = nil
     }
 
     // MARK: Writing the page
@@ -78,7 +123,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
     /// written again, so typing in a long file costs what was typed.
     func show(_ next: MarkdownPage, pictures nextPictures: [String: PreviewPicture], style nextStyle: MarkdownPageStyle) {
         guard next != page || nextPictures != pictures || nextStyle != style else { return }
-        let place = wantedLine ?? (page.blocks.isEmpty ? nil : topLine)
+        let kept = wantedLine ?? (page.blocks.isEmpty ? nil : keptLine)
         let old = page.blocks, new = next.blocks
         var head = 0, tail = 0
         if nextStyle == style {
@@ -105,7 +150,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         lastWritten = written.text.length
         page = next; pictures = nextPictures; style = nextStyle
         needsLayout = true
-        if let place { scroll(toLine: place) }
+        if let kept { scroll(toLine: kept) }
     }
 
     private static func sources(_ block: MarkdownBlock) -> [String] { MarkdownPage(blocks: [block]).images }
@@ -170,6 +215,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         guard contentSize.height > 0, contentSize.width > 0, window != nil else { wantedLine = line; return }
         wantedLine = nil
         guard !page.blocks.isEmpty else { return }
+        place = .line(line); putBacks = 0
         moving = true
         defer { moving = false }
         var offset = 0.0
@@ -188,6 +234,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         reflectScrolledClipView(contentView)
     }
     func scrollToEnd() {
+        place = .end; putBacks = 0
         moving = true
         defer { moving = false }
         textView.layOutEnd()
@@ -205,7 +252,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
 
     /// The place is read before the text gets its new width, and gone back to in `layout`.
     override func setFrameSize(_ size: NSSize) {
-        if size.width != frame.width, wantedLine == nil, !page.blocks.isEmpty, window != nil, textView.frame.width > 1 { wantedLine = topLine }
+        if size.width != frame.width, wantedLine == nil, !page.blocks.isEmpty, window != nil, textView.frame.width > 1 { wantedLine = keptLine }
         let was = moving
         moving = true
         super.setFrameSize(size)
@@ -217,7 +264,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         // A readable column, centred in a wide pane. The place is kept by its line.
         let inset = NSSize(width: max(20, ((width - MarkdownPageStyle.column) / 2).rounded(.down)), height: 18)
         let resized = abs(textView.frame.width - width) > 0.5 || textView.textContainerInset != inset
-        let place = resized && !page.blocks.isEmpty && wantedLine == nil && window != nil && textView.frame.width > 1 ? topLine : nil
+        let kept = resized && !page.blocks.isEmpty && wantedLine == nil && window != nil && textView.frame.width > 1 ? keptLine : nil
         let was = moving
         moving = true
         super.layout()
@@ -227,7 +274,7 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         }
         textView.minSize = NSSize(width: 0, height: contentSize.height)
         moving = was
-        if let line = wantedLine ?? place { scroll(toLine: line) }
+        if let line = wantedLine ?? kept { scroll(toLine: line) }
     }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsLayout = true }
 

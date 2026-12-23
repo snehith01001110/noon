@@ -236,6 +236,66 @@ private struct Front: View {
     try check(document.isDirty && document.buffer!.storage.string.hasPrefix("# Mine\n\n## Part 1"), "another tab lost unsaved text")
 }
 
+/// A search result, and a long jump by either side, in a tab just opened: the layout still
+/// settles then, and the page must not take that for the reader's move and pull the source
+/// away. Hardest where the end of the file shows nothing: a changelog's link definitions.
+@MainActor private func jumps(_ tabs: Tabs) async throws {
+    try await tabs.open("A.md"); try await tabs.pageReady()
+    if tabs.shown != "source+page" { try await tabs.choose(1) }
+    let changelog = (1...40).map { "## [1.\($0).0]\n\n### Added\n\n- Thing \($0) that is new and worth a line of its own in the list\n- Another\n\n### Fixed\n\n- A fault\n" }.joined(separator: "\n")
+        + "\n" + (1...40).map { "[1.\($0).0]: https://example.com/compare/\($0)\n" }.joined()
+    let definitions = page + "\n" + (1...120).map { "[r\($0)]: https://example.com/\($0)\n" }.joined()
+    var wrong: [String] = []
+    var made = 0
+    func fresh() -> String {
+        made += 1
+        let path = "jump\(made).md"
+        tabs.store.workspace.showFile(root: tabs.root, path: Array(path.utf8))
+        return path
+    }
+    func inView(_ line: Int) -> Bool {
+        guard let source = tabs.view(FileTextScrollView.self), let rect = source.textView.highlightRect(line: line) else { return false }
+        return source.contentView.bounds.intersects(rect)
+    }
+    func rest() async throws { for _ in 0..<25 { tabs.host.layoutSubtreeIfNeeded(); tabs.host.displayIfNeeded(); try await Task.sleep(for: .milliseconds(20)) } }
+    for wraps in [false, true] {
+        UserDefaults.standard.set(wraps, forKey: "atlas.fileViewerWraps")
+        for (name, text, lines) in [("a changelog", changelog, [30, 200, 440, 470]), ("definitions", definitions, [100, 231, 270, 310])] {
+            let count = text.split(separator: "\n", omittingEmptySubsequences: false).count
+            for line in lines where line < count {
+                // As Find in Files does: the tab, the line asked for, then the text arrives.
+                let path = fresh()
+                tabs.document(path).show(line: line, bytes: 0..<0)
+                try await tabs.write(path, tabs.text(path, text)); try await tabs.pageReady(); try await rest()
+                if !inView(line) { wrong.append("\(name), wraps \(wraps): result \(line) leaves the source at \(tabs.view(FileTextScrollView.self)!.topLine)") }
+                // The source dragged there by its scroller.
+                let dragged = fresh()
+                try await tabs.write(dragged, tabs.text(dragged, text)); try await tabs.pageReady()
+                let source = tabs.view(FileTextScrollView.self)!
+                source.scroll(toLine: Double(line))
+                let at = source.topLine
+                try await rest()
+                if abs(source.topLine - at) > 1.5 { wrong.append("\(name), wraps \(wraps): the source dragged to \(at) went to \(source.topLine)") }
+                // And the page by its own.
+                let turned = fresh()
+                try await tabs.write(turned, tabs.text(turned, text)); try await tabs.pageReady()
+                let view = tabs.view(MarkdownPreviewView.self)!
+                let y = view.textView.frame.height * CGFloat(line) / CGFloat(count)
+                view.contentView.scroll(to: NSPoint(x: 0, y: min(y, view.textView.frame.height - view.contentSize.height))); view.reflectScrolledClipView(view.contentView)
+                // A scroller names a height, and the text there gets its own only once laid out.
+                try await Task.sleep(for: .milliseconds(20))
+                let turnedTo = view.topLine
+                try await rest()
+                if abs(view.topLine - turnedTo) > 1.5 { wrong.append("\(name), wraps \(wraps): the page dragged to \(turnedTo) went to \(view.topLine)") }
+                let left = tabs.view(FileTextScrollView.self)!
+                if !left.isAtEnd, !view.isAtEnd, abs(left.topLine - view.topLine) > 3 { wrong.append("\(name), wraps \(wraps): the page at \(view.topLine) has the source at \(left.topLine)") }
+            }
+        }
+    }
+    UserDefaults.standard.removeObject(forKey: "atlas.fileViewerWraps")
+    try check(wrong.isEmpty, "\(wrong.count) wrong:\n    " + wrong.joined(separator: "\n    "))
+}
+
 @main private struct PreviewTabs {
     @MainActor static func main() async {
         SVGDrawing.runIfAsked()
@@ -245,7 +305,8 @@ private struct Front: View {
         defaults.register(defaults: [AgentNotificationService.enabledKey: false])
         let tabs = Tabs(store: AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults)), width: 1100)
         var failed = false
-        for (name, run) in [("each file its viewer", kinds), ("the switch and a search result", switches), ("links between tabs", links), ("places and unsaved text kept", kept)] {
+        for (name, run) in [("each file its viewer", kinds), ("the switch and a search result", switches), ("links between tabs", links), ("places and unsaved text kept", kept),
+                            ("long jumps stay where they went", jumps)] {
             do { try await run(tabs); print("PASS \(name)") } catch { failed = true; print("FAILED \(name): \(error)") }
         }
         for name in [suite, ProcessInfo.processInfo.processName] { UserDefaults.standard.removePersistentDomain(forName: name) }
