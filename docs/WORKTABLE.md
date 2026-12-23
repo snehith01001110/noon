@@ -38,6 +38,11 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **Your own theme (TH1;** `883009d1`…): Settings → Appearance → Add Theme… takes a Zed
+  theme file; the whole window and open terminals change at once, agents keep running
+  (BRAND.md, "A user's theme"). The review found four majors (the phone's terminal size,
+  the keyboard, the composer's project, a sheet opened meanwhile), all repaired. Landed
+  after 0.7.0's notes were written: they don't name it yet. Not yet seen.
 - **Codex 0.180.0 can start chats again** (`fb575d98`, `02435608`, `b7378fc8`).
   Noon probes foreground flag acceptance directly and accepts the longer feature list.
   Rust Codex tests (27), disposable Codex activity suite (19 passed, historical
@@ -343,6 +348,8 @@ sprint files and commits keep them.
 
 Say if any should change.
 
+- **Themes:** Zed files only, dark only, kept on this Mac; `warning` is the accent, not the
+  theme's own; agents' colours and the iPhone app don't change.
 - **Files named in a terminal:** ⌘-click, as web links work; files outside your projects
   can't be edited in Noon.
 - **Managed agents:** landings are looked for at every tool call, forecasts once a
@@ -408,6 +415,7 @@ On `main` since 0.6.0:
 - **Cleanup (NL2–NL8), press Play:** "What an earlier version left half deleted", the rows
   under "Workspace Cleanup" ("The foot", "The list", "Show, Keep, Delete…", "Delete All",
   "A removed task's work", "Removing a project", "Stray files").
+- **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
 - **Resume Agent over an ended terminal:** "Resume after Noon closes".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
@@ -637,6 +645,8 @@ Published, never checked by hand:
   a quit; a host's end 15 minutes after Noon leaves; a shell's exit shows within
   1.5 s; a hidden terminal keeps 1 MiB of output; a timed-out close can bring its
   tab back once.
+- **Themes:** a change closes popovers and takes the keyboard from the terminal (click it
+  again); macOS's own text fields and system sheets keep their greys.
 - **Files named in a terminal:** ⌘-click only; a name with no folder (`app.ts`) isn't a
   link; a path whose first word ends like an extension stops at the space after it
   (`docs/v1.2 notes/a.md`); an agent that changed folder and prints paths relative to it isn't
