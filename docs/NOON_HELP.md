@@ -423,6 +423,18 @@ without hooks can report process exits, but not response completion or input.
   closes one. Files with the same name show the folder that tells them
   apart; point at a tab for its full path and task or project. Open tabs
   come back when you open Noon again.
+- **Split editor:** ⌘\ (View → Split Editor, or a tab's menu) shows the tab a
+  second time beside itself, so you can see two places of one file, two files,
+  or the map beside a file. Up to three editors fit, each with its own tabs;
+  the map stays in one of them. ⌥⌘0 puts them one above another, or side by
+  side again; drag the line between two to resize them, double-click it to
+  make them even. The bright line over a tab marks the editor in use: what you
+  open opens there (or beside it, while it shows the map), and shortcuts act
+  there. ⌘K ⌘← and ⌘K ⌘→ go to the editor beside it, ⌃⌘← and ⌃⌘→ take the
+  tab along, ⌘K ⇧⌘← and ⌘K ⇧⌘→ move the tab among its neighbours, ⌘K ← and
+  ⌘K → move the whole editor. Closing an editor's last tab closes the editor.
+  One file in two editors is one text: what you type in one shows in the other,
+  and closing one of its tabs loses nothing.
 - **The Explorer** (the sidebar's third tab, beside Projects and Agents)
   shows files without starting a task: your project's own folder (with All
   projects, one section per project), then the workspace of each running
@@ -604,7 +616,7 @@ without hooks can report process exits, but not response completion or input.
   in Finder.
 - **Definitions:** F12 goes to where the name at the cursor is defined, ⌥F12
   shows that place over the text (Return opens it, ← and → go through several,
-  Esc closes it), and ⇧F12 lists every place the word stands in the Search tab.
+  Esc closes it), ⌘K F12 opens it in the editor beside this one, and ⇧F12 lists every place the word stands in the Search tab.
   If several definitions fit, a list asks which. Noon goes by names and doesn't
   run your language's compiler: it looks among the function's own variables and
   parameters, then in the file, unsaved text included, then in the project or

@@ -170,7 +170,8 @@ schema fails closed and is never replaced with an empty store.
   `session.rename`, else the agent's conversation title, else the
   instructions' first line); the runtime tells other agents the same name.
   A name the file held from before is given to its task once. Open document tabs are app-side too, in
-  `workbench-v1.json` (by root and file ID, never file content).
+  `workbench-v1.json` (by root and file ID, never file content); how they are
+  split into groups is in `workbench-groups-v1.json` beside it.
 
 ## Hosts over SSH
 
@@ -705,9 +706,40 @@ to the Tasks list. Every "open this file" link opens a document tab
 (`WorkspaceModel.showFile`). The tabs and the active one are app-side state
 (`WorkbenchState`, saved in `workbench-v1.json` through the presentation
 writer; an unreadable file gives defaults and waits for Reset Layout). Only
-the active document is read (`files.read` every 3 s while the center shows,
+the documents in sight are read (`files.read` every 3 s while the center shows,
 whatever the details pane shows); the 8 most recently active keep their
-content, others are read again when activated.
+content, those in sight always, others are read again when activated.
+
+The split editor (KB7) is one to three groups of tabs (`WorkbenchGroups.swift` in
+AtlasCore, pure; `DocumentGroups` draws them). One group has the map, whose view is
+never made again when groups come, go, move or stack. `focusedID` is the group in use:
+commands, Go Back and what opens act there. It follows the keyboard (a text view says
+when it gets it) and clicks (`GroupClicks`), and a group in use without a text takes the
+keyboard out of the others' (`WorkbenchModel.focusText`). The groups are saved apart, in
+`workbench-groups-v1.json`: `workbench-v1.json` keeps its form, so an older Noon opens the
+same tabs in one group; a groups file that no longer fits the tabs is arranged to them.
+
+A `TextBuffer` can be in several text views, one layout manager each
+(`FileTextSharing.swift`): one text, one undo history and one set of folds, but a
+selection, cursors, find bar and place per view. The last in `views` is the one in front,
+where commands and undo act. AppKit scrolls the other views when the text above them
+changes height, and lets undo select in the storage's first view whichever has the
+keyboard, so each other view notes its first visible character before an edit and goes
+back to it. Places are kept by line, not height (`ScrollPlace`): heights are estimates
+until everything above is laid out.
+
+Shortcuts (KB0–KB7) come from one table, `KeyBindings` in AtlasCore: menus, the key router,
+the command palette, the Keyboard Shortcuts page and the tests all read it, and
+`KeyBindingsSheet` says for each row of VS Code's Mac sheet what Noon does. `KeyRouter`
+sees a key before the menus: it decides by where the keyboard is (a file, its find bar, the
+Search tab, a terminal, elsewhere), holds the first key of a ⌘K sequence, and lets an
+input method's and a terminal's keys through. A menu's key comes before the terminal, so a
+key a shell reads is never a menu's. What edits do is pure (`EditorCommands`,
+`EditorCursors`, `EditorFolds`: text and selections in, replacements and selections out);
+`FileTextView` applies each as one undo step. AppKit has no several insertion points:
+`FileTextCursors.swift` keeps, draws and types at them. Folded lines are hidden by the
+layout manager's delegate and stay in the text. Definitions come from the runtime's map
+(`project.symbols.find`) joined with the unsaved text's own symbols (`SymbolLookupModel`).
 
 A path ⌘-clicked in a terminal opens the same way (TL3). The app never looks at the
 path itself, because the file may be on a host: `TerminalPresentation` hands every

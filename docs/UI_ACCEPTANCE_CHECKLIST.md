@@ -1683,6 +1683,16 @@ each step should look like.
 - [ ] **Symbols (KB4):** ⇧⌘O lists the file's, with the one you are in selected;
   ⌘T finds one in the project as you type, and Return pressed at once opens the
   first. Both are in the File menu.
+- [ ] **The split editor (KB7):** ⌘\ on a file shows it twice; scroll one, type in
+  the other: the first shows the text and stays where it was, and ⌘Z in either
+  takes it back. Click in each: the bright line over its tab follows, and ⌘F, ⌘W
+  and F12 act there. Drag the line between them, double-click it. ⌥⌘0 stacks
+  them. ⌘K ⌘← ⌘K ⌘→, ⌃⌘← ⌃⌘→, ⌘K ← ⌘K → and ⌘K F12 do what Help → Browsing
+  files says.
+- [ ] **The map beside a file (KB7):** with a file split off, the map goes on
+  drawing while you type beside it; a click on the map, then a letter, types
+  nothing into the file. Dragging the line between them is smooth. Quit and open
+  Noon: the editors come back as they were.
 - [ ] **A terminal's keys (KB3):** in your own terminal ⌘K leaves only the
   prompt's line, with what you had typed; ⌘↑ ⌘↓ ⌘Home ⌘End scroll, in a
   task's terminal too, where ⌘K does nothing.
