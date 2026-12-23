@@ -146,8 +146,9 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
   (the user's answer, December 22); NL10–NL13 follow it. `scripts/leftover_audit.py`
   (read-only) lists what tasks left behind.
 
-0. **The next releases, after NL9, once the user has judged the live card and says go**
-   (their answers, December 22): the Mac app 0.7.0 (build 12) first, then the
+0. **The next releases, right after NL9.** The user gave the go for the Mac app 0.7.0
+   (build 12) and for publishing the privacy text first (their answers, December 22,
+   evening); start it once NL9 is on `main`, without asking again. Then the
    iPhone app 0.1.0 (build 2) on TestFlight, internal testers only.
    1. Publish the privacy text (`build/NextRelease/privacy-page-draft.md` of the
       main checkout; update it for PN3's key file) and check it live. Declare
@@ -244,8 +245,8 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** the live card works on your iPhone; say go once the cleanup
-  sprint's NL9 is in (Next, 0).
+- **The next release:** 0.7.0 starts once the cleanup sprint's NL9 is in; you Approve it
+  on GitHub (Next, 0). The iPhone app's upload after it needs its own yes.
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.
