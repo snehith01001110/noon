@@ -175,14 +175,70 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 2. **MG13**, the managed agents sprint's "after": measure an ordinary session of
    five or more tasks on this build (`scripts/measure_managed_agents.py`) ([Opus 5.5 or 5.6, high+]; waits for the
    user's session).
-3. **PA9 and PA10, the paid measurements**
+3. **Six Claude Code tasks on one project (MP1–MP5, proposed only).** December 23,
+   01:31–01:56 PST, Xcode Debug (0.6.0 version string). Five new tasks started
+   from `3e199e55`. The sixth installed the iPhone build, went back to review,
+   then resumed on a message. At 01:52 the editor, shortcuts, themes and previews
+   shared ten paths. Noon warned the editor and shortcuts agents before the
+   editor agent resolved two test script conflicts. Previews used `noon_file`
+   to build on the editor's Quick Look work. No landing on `main` in this
+   window to score for MG13.
+
+   **Where the release warning came from.** The dependency agent found the
+   release agent with Claude Code's `ListAgents`. Claude delivered the decision
+   via `SendMessage`. The recipient checked the local pipeline and GitHub,
+   found the run still active and corrected the sender. Noon supplied task names
+   and [recorded the two deliveries](../Runtime/src/messages.rs) at 01:54:15 and
+   01:54:44. Only sender, recipient and time belong in that record.
+
+   Work in this order, with six stand-ins in disposable workspaces.
+
+   - **MP1 — Recover missing forecasts.** The Git ignore check timed out on four
+     shortcut files at 01:48:34. Three pairs lost their forecasts. Shortcuts
+     stayed incomplete until a commit triggered a rescan over seven minutes
+     later. The [indexer](../Runtime/src/codegraph/indexer.rs)
+     retries a failed listing but treats unread paths as done. Retry transient
+     failures at the existing bounded pace. Inject one timeout, then no edits.
+     All three forecasts must return without a commit or refresh. Repeat across
+     restart and with a persistent error. Keep prior data and check that retries
+     don't delay other tasks (one editor update already took 29 s under load).
+   - **MP2 — Say whose changes are missing.** During that gap `noon_status` said
+     “As of just now” and ranked five of six without explaining the omission.
+     Carry `tracking_limited` through [agent facts](../Runtime/src/codegraph/facts.rs).
+     Check the brief and all three tools with one incomplete task and five fresh
+     ones. Name the gap even in a short reply, qualify negative results and
+     merge order, and clear the warning only after a successful rescan.
+   - **MP3 — Shorten workspace preparation.** Five starts took 18.9–33.7 s.
+     About 11–26 s elapsed under the project lock before ISO's creation record.
+     The first task waited another 12.1 s behind the second checkout at launch.
+     Extend [the start probe](../scripts/measure_task_start.py) with large ignored
+     build folders in sibling worktrees. Time ISO's aggregate disk walk separately
+     from Git, then fix the measured cost. Compare one and five starts before and
+     after. A ready task should launch before the next slow checkout. Preserve
+     disk limits, ownership, baselines and cancellation under contention.
+   - **MP4 — Make Claude handoffs clear.** Two sends to old names failed after
+     previews and themes were renamed. Both retries worked after `ListAgents`.
+     Give peers that knew the old name one rename notice at the next eligible
+     hook. Point them to Claude's live list to confirm the recipient. Name
+     Claude Code as the messenger in the task row help. Check duplicate
+     names, rapid renames, a missed hook and a two-way exchange.
+     Never guess a recipient, send a message or store its text.
+   - **MP5 — Warn working agents when builds overlap under load.** Editor and
+     shortcuts builds overlapped the theme renders and a separate release check.
+     Previews and dependencies saw load 62 and 75 on 18 cores via `noon_status`.
+     The three building tasks last asked before the warnings. A terminal test
+     timed out for an unknown reason. Deliver MG11's sustained overload warning
+     at the next tool completion, once per active task per episode. Test a spike,
+     sustained load, recovery and recurrence. Give conflict news priority.
+     Never queue or stop work.
+4. **PA9 and PA10, the paid measurements**
    ([PARALLEL_SPRINT.md](PARALLEL_SPRINT.md)), at the user's word.
-4. **TP8** of the terminal sprint waits for the user's Release performance
+5. **TP8** of the terminal sprint waits for the user's Release performance
    report.
-5. **Later blog posts** only at the user's word (candidates:
+6. **Later blog posts** only at the user's word (candidates:
    `git show 64f278da:docs/BLOG_SPRINT.md`, "Later posts"; copy
    `tools/post-template.html` in the site's repository).
-6. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
+7. **[FOLLOW_UPS.md](FOLLOW_UPS.md)**, newest first.
 
 Each item goes as AGENTS.md says: its own workspace, checks, one fresh review,
 the worktable in the last commit, then `scripts/land.sh`.
