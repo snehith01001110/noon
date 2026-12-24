@@ -540,11 +540,12 @@ class PipelineTests(unittest.TestCase):
                 except build.Stop as why:
                     return sent, str(why)
             return sent, None
-        good = (0, 'No errors')
+        good = (0, 'VERIFY SUCCEEDED with no errors')
         self.assertEqual(send(good, good), (['--validate-app', '--upload-package'], None))
         self.assertEqual(send(good, rehearsal=True), (['--validate-app'], None))
-        self.assertIn('refused', send((1, 'x'))[1])
-        self.assertIn('refused', send((0, '*** Error: x'))[1])
+        self.assertEqual(send(good, (0, 'ERROR DELETING RESUME FILE\nUPLOAD SUCCEEDED with no errors'))[1], None)
+        for bad in ((1, 'x'), (0, '*** Error: x'), (0, ''), (1, good[1])):
+            self.assertIn('succeeded', send(bad)[1])
         self.assertIn('TestFlight', send(good, (1, 'The bundle version must be higher than the previously uploaded version.'))[1])
         with mock.patch.object(build, 'OUT', Path(self.folder)), mock.patch.object(build, 'sign') as sign:
             (build.OUT / 'Noon.xcarchive.tar').write_bytes(b'another')

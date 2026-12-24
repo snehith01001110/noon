@@ -243,15 +243,15 @@ def send(package, version, build, keys, private, rehearsal):
     key.write_text(keys['APPLE_API_KEY'])
     access = ['--api-key', keys['APPLE_API_KEY_ID'], '--api-issuer', keys['APPLE_API_ISSUER'], '--p8-file-path', key]
     for what in ('--validate-app', *(() if rehearsal else ('--upload-package',))):
-        # altool can print an error and exit 0; it says so in as many words when it's done.
+        # altool can print an error and exit 0, and a warning beside a success: only this counts.
         done = subprocess.run(['xcrun', 'altool', what, str(package), *map(str, access)], stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, errors='replace')
         print(done.stdout[-6000:], flush=True)
         if TAKEN.search(done.stdout):
             raise Stop(f'Apple has a build {build} already. If an earlier attempt here was cut off while uploading, '
                        'that is this one: look in TestFlight. Otherwise raise the build number')
-        if done.returncode or re.search(r'\bERROR\b|\*\*\* Error', done.stdout):
-            raise Stop(f'Apple refused it (altool {what})')
+        if done.returncode or not re.search(r'\bSUCCEEDED with|\bNo errors (?:uploading|validating)', done.stdout):
+            raise Stop(f'altool {what} didn\'t say it succeeded: read its words above')
     said = (f'Rehearsal: {version} ({build}) is signed and Apple accepts it; nothing was sent' if rehearsal
             else f'{version} ({build}) is with Apple; TestFlight has it once processed')
     print(said)
