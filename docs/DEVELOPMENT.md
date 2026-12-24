@@ -21,6 +21,14 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build build
 ```
 
+Play (the shared **atlas** scheme) starts Noon without the debugger ("Debug
+executable" is off). Twice, on November 8 and December 23, Noon froze under it: idle
+worker threads had been suspended and never resumed, and CoreAnimation waited for
+one of them. Nothing in Noon suspends threads, and Xcode's `debugserver` was the only
+program found attached that can; that it did so was not observed. To debug, use
+Debug → Attach to Process → Noon. Turning "Debug executable" back on edits the shared
+scheme, and `scripts/land.sh` refuses while the main checkout has changes.
+
 Debug builds use the active architecture. Release builds target arm64 and
 macOS 14.0 (Debug too; the runtime takes the same minimum), keep the hardened runtime and drop injected debugging
 entitlements. Release Cargo profiles disable LLVM debug stripping to avoid
@@ -273,8 +281,11 @@ Test notes:
   nothing. The first Xcode build resolves the package from GitHub. Release
   steps: [Release packaging](RELEASE_PACKAGING.md), "Updates (Sparkle)".
 - The app watches its main thread (PF2, `MainThreadWatchdog` in AtlasCore):
-  a ping every 100 ms, answered with a timestamp taken on the main thread
-  (the clock stops while the Mac sleeps). An answer later than 250 ms is a
+  a ping every 100 ms from a thread of its own, answered with a timestamp taken
+  on the main thread (the clock stops while the Mac sleeps). It uses no dispatch
+  queue up to the line and the start of the sample: in the freeze of December 23 a
+  queue's timer was held with the worker threads, and nothing was logged
+  (`scripts/test_stall_watch.sh` suspends them). An answer later than 250 ms is a
   stall in `Logs/runtime.log`: `Atlas: main thread stalled N s (in
   <activity>)` at once for 1 s or more, stalls under 1 s summed into one
   line per 10 s, and `not answering for N s so far` the moment a stall
@@ -340,8 +351,8 @@ The speed sprint (SP0–SP7, November 10) is judged on numbers from a Release
 build that the user brings back, and on offline harnesses. Agents never launch the app.
 
 - **The scheme.** Measure with the shared scheme **Noon (Release)** (Run in
-  Release, `-O` and whole-module; GPU frame capture and Metal validation off,
-  as for the November 8 hang). Pick it in Xcode's scheme menu, press Play,
+  Release, `-O` and whole-module; GPU frame capture and Metal validation off; it
+  still runs under the debugger). Pick it in Xcode's scheme menu, press Play,
   and switch back to **atlas** afterwards: the default Play scheme stays
   Debug, which is slower than what users get and is never the bar. It is
   signed ad hoc, uses the same data folder as Play, and builds without zig

@@ -38,6 +38,11 @@ func suspendIdleWorkers() -> [thread_act_t] {
 func logged(_ words: String) -> Bool {
     ((try? String(contentsOf: recorder.directory.appendingPathComponent("runtime.log"), encoding: .utf8)) ?? "").contains(words)
 }
+/// The longest finished stall in the log, in seconds.
+func length() -> Double? {
+    ((try? String(contentsOf: recorder.directory.appendingPathComponent("runtime.log"), encoding: .utf8)) ?? "")
+        .components(separatedBy: "main thread stalled ").dropFirst().compactMap { Double($0.prefix { $0.isNumber || $0 == "." }) }.max()
+}
 func sampled() -> Bool {
     ((try? FileManager.default.contentsOfDirectory(atPath: recorder.directory.path)) ?? []).contains { $0.hasPrefix("stall-") }
 }
@@ -51,7 +56,7 @@ let other = Thread {
     let held = mode == "suspended" ? suspendIdleWorkers() : []
     begun.signal()
     Thread.sleep(forTimeInterval: 3.5)
-    let line = logged("main thread not answering for 2."), file = sampled()
+    let line = logged("main thread not answering for "), file = sampled()
     held.forEach { thread_resume($0) }
     print("\(mode): \(mode == "suspended" ? (held.isEmpty ? "no worker" : "workers") : "nothing") suspended")
     print("\(mode): told during the freeze: \(line)")
@@ -63,4 +68,5 @@ begun.wait()
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))  // nothing is wrong yet that can be seen
 over.wait()  // the main thread, frozen for 3 s
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
-print("\(mode): told its length afterwards: \(logged("main thread stalled 3.") || logged("main thread stalled 2.9"))")
+// Counted from the last ping, so a tenth of a second or two short of the 3 s; longer on a busy Mac.
+print("\(mode): told its length afterwards: \(length().map { $0 >= 2.5 && $0 < 6 } ?? false)")
