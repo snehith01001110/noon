@@ -18,7 +18,7 @@ public enum SSHLinkError: LocalizedError, Equatable {
         switch self {
         case .hostKeyChanged: "This Mac’s SSH identity changed. Pair again from Noon’s Settings on the Mac."
         case .refused: "The Mac didn’t accept this phone. Pair again from Noon’s Settings on the Mac."
-        case let .unreachable(reason): "Can’t reach the Mac: \(reason)"
+        case let .unreachable(reason): reason
         case .closed: "The connection to the Mac closed."
         }
     }
@@ -101,12 +101,54 @@ public final class SSHLink: @unchecked Sendable {
         channel.close(promise: nil)
     }
 
+    /// What to tell the user when no SSH connection was made: never NIO's own words, but
+    /// what happened and what to do about it.
     static func describe(_ error: Error) -> String {
         if let known = error as? SSHLinkError { return known.errorDescription ?? "\(known)" }
-        if error is ChannelError, case ChannelError.connectTimeout = error { return "it didn’t answer in time." }
-        if let io = error as? IOError { return io.description }
-        let text = (error as NSError).localizedDescription
-        return text.isEmpty ? "\(error)" : text
+        return Unreachable(error).message
+    }
+}
+
+/// Why a connection couldn't be made, from what the socket said.
+struct Unreachable {
+    enum Kind { case refused, noRoute, timedOut, notFound, other }
+    let kind: Kind
+
+    init(_ error: Error) { kind = Self.kind(of: error) }
+
+    var message: String {
+        switch kind {
+        case .refused:
+            "The Mac answered, but its SSH server didn’t. Turn on Remote Login on the Mac (System Settings → General → Sharing)."
+        case .noRoute:
+            "This iPhone can’t reach the Mac on this network. Check that Noon may use the local network (Settings → Privacy & Security → Local Network), or turn on Tailscale on the Mac and this iPhone, then pair again."
+        case .timedOut:
+            "The Mac didn’t answer. If both are on the same Wi-Fi, the network may keep devices apart (many offices, schools and some mesh systems do): turn on Tailscale on the Mac and this iPhone, then pair again. Also check the Mac is awake."
+        case .notFound:
+            "This iPhone couldn’t find the Mac by its name on this network. Turn on Tailscale on the Mac and this iPhone, then pair again."
+        case .other:
+            "This iPhone couldn’t connect to the Mac. Check the Mac is awake and Remote Login is on; away from its network, turn on Tailscale on both and pair again."
+        }
+    }
+
+    private static func kind(of error: Error) -> Kind {
+        if let connection = error as? NIOConnectionError {
+            let kinds = connection.connectionErrors.map { kind(of: $0.error) }
+            // The most telling: a Mac that answered, then a route problem, then silence.
+            for preferred in [Kind.refused, .noRoute, .timedOut] where kinds.contains(preferred) { return preferred }
+            return kinds.isEmpty ? .notFound : (kinds.first ?? .other)
+        }
+        if let channel = error as? ChannelError, case .connectTimeout = channel { return .timedOut }
+        if let io = error as? IOError {
+            switch io.errnoCode {
+            case ECONNREFUSED: return .refused
+            case EHOSTUNREACH, ENETUNREACH, ENETDOWN, EHOSTDOWN, EPERM, EACCES: return .noRoute
+            case ETIMEDOUT: return .timedOut
+            default: return .other
+            }
+        }
+        if error is SocketAddressError { return .notFound }
+        return .other
     }
 }
 

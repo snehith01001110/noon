@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NIOCore
 import Observation
 #if canImport(UIKit)
 import UIKit
@@ -349,7 +350,7 @@ private final class Race: @unchecked Sendable {
             }
             guard !won, remaining == 0, let continuation else { return nil }
             self.continuation = nil
-            return (continuation, best ?? SSHLinkError.unreachable("no address answered."))
+            return (continuation, best ?? SSHLinkError.unreachable(Unreachable(ChannelError.connectTimeout(.seconds(0))).message))
         }
         if let (continuation, error) = finish { continuation.resume(throwing: error) }
     }
