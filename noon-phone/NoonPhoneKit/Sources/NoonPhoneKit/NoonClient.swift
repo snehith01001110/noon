@@ -121,6 +121,9 @@ public final class NoonClient {
     /// `yours`: the terminal has this phone's size, as far as the Mac said (PH15).
     /// `end`: what the screen shows of its output, for going on from there (PH19).
     private var terminal: (id: String, columns: Int, rows: Int, yours: Bool, end: PhoneOutputPosition?, sink: (TerminalEvent) -> Void)?
+    /// While locked the display is gone. Keep who owned its size, and
+    /// openTerminal for the task ID and any typing answer still on its way.
+    private var ownedSizeBeforeLock: Bool?
     /// PH26: opened, and not yet `caughtUp`.
     private var catchingUp = false
     /// The Mac pings every 10 s; this long without a byte and the link is dead (25 s;
@@ -233,12 +236,13 @@ public final class NoonClient {
     /// notifications. The link outlives `disconnect` for a moment, so the words get there.
     private func leave() {
         if welcomed, let link {
-            if let terminal { link.send(PhoneMessage.close(id: terminal.id).encoded()) }
+            if let openTerminal { link.send(PhoneMessage.close(id: openTerminal.id).encoded()) }
             link.send(PhoneMessage.push(PhonePushRegistration(key: Data(count: 32), sandbox: false)).encoded())
             self.link = nil
             Task { try? await Task.sleep(for: .seconds(1)); link.close() }
         }
         push = nil; heard = nil; pushUnanswered = false; pushAnswered = false
+        if ownedSizeBeforeLock != nil { ownedSizeBeforeLock = nil; openTerminal = nil }
         onPairingEnded()
     }
 
@@ -278,8 +282,8 @@ public final class NoonClient {
     /// one's for a while. Returns the link that carries the words, for the caller to close
     /// a moment later, unless it stays for notifications.
     private func closeTerminalOnMac() -> NoonLink? {
-        guard welcomed, let link, let terminal else { return nil }
-        link.send(PhoneMessage.close(id: terminal.id).encoded())
+        guard welcomed, let link, let openTerminal else { return nil }
+        link.send(PhoneMessage.close(id: openTerminal.id).encoded())
         guard !delivering else { return nil }
         self.link = nil
         return link
@@ -693,14 +697,28 @@ public final class NoonClient {
 
     // MARK: The terminal on screen
 
+    /// Before SwiftUI dismantles the locked screen, detach its sink. The
+    /// subsequent close from that view is a no-op. leaveScreen still waits
+    /// for pending typing and returns the size to the Mac as usual.
+    public func lockTerminal() {
+        guard let terminal else { return }
+        ownedSizeBeforeLock = terminal.yours
+        self.terminal = nil
+        reopen?.cancel(); reopen = nil
+    }
+
     public func openTerminal(_ id: String, columns: Int, rows: Int, sink: @escaping (TerminalEvent) -> Void) {
-        if let previous = terminal, previous.id != id { send(.close(id: previous.id)) }
-        terminal = (id, columns, rows, true, nil, sink)
+        if let previous = openTerminal, previous.id != id { send(.close(id: previous.id)) }
+        let returning = ownedSizeBeforeLock != nil && openTerminal?.id == id
+        let take = returning ? ownedSizeBeforeLock == true : true
+        ownedSizeBeforeLock = nil
+        terminal = (id, columns, rows, take, nil, sink)
         catchingUp = true
-        openTerminal = OpenTerminal(id: id)
+        if returning { openTerminal?.state = .loading }
+        else { openTerminal = OpenTerminal(id: id) }
         reopen?.cancel(); reopen = nil
         reopens = 0; endedAt = nil; sawItStopped = false
-        if welcomed { send(.open(id: id, cols: columns, rows: rows)) }
+        if welcomed { send(.open(id: id, cols: columns, rows: rows, take: take)) }
     }
 
     /// Asks for the open terminal again: for what's new, or, from a Mac before PH19, all of
@@ -768,7 +786,7 @@ public final class NoonClient {
 
     /// Whether what's typed now would reach the agent.
     public var canType: Bool {
-        guard status == .connected else { return false }
+        guard terminal != nil, status == .connected else { return false }
         switch openTerminal?.state {
         case .live?, .loading?: return true
         default: return false

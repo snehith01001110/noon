@@ -1,5 +1,6 @@
 import NoonPhoneKit
 import Observation
+import SwiftUI
 import UIKit
 import UserNotifications
 
@@ -17,12 +18,40 @@ final class PhoneNavigation {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     let client = NoonClient(log: ConnectionLog(defaults: .standard))
     let navigation = PhoneNavigation()
+    let lock = PhoneLock()
     private(set) lazy var notifications = PhoneNotifications(client: client)
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        let center = NotificationCenter.default
+        for name in [UIScene.willDeactivateNotification, UIScene.didEnterBackgroundNotification] {
+            center.addObserver(self, selector: #selector(cover), name: name, object: nil)
+        }
+        center.addObserver(self, selector: #selector(uncover), name: UIScene.didActivateNotification, object: nil)
         notifications.begin()
         return true
+    }
+
+    // UIKit takes the app switcher snapshot just after backgrounding. Cover
+    // the window synchronously, above presentations and without a transition.
+    private final class Cover: UIView {}
+
+    @objc private func cover(_ note: Notification) {
+        guard let scene = note.object as? UIWindowScene else { return }
+        for window in scene.windows where !window.isHidden {
+            let cover = window.subviews.first { $0 is Cover } ?? Cover(frame: window.bounds)
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.backgroundColor = UIColor(Theme.background)
+            cover.accessibilityViewIsModal = true
+            window.addSubview(cover)
+        }
+    }
+
+    @objc private func uncover(_ note: Notification) {
+        guard let scene = note.object as? UIWindowScene else { return }
+        for window in scene.windows {
+            for cover in window.subviews where cover is Cover { cover.removeFromSuperview() }
+        }
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
@@ -40,7 +69,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let task = notification.request.content.userInfo["task"] as? String
         DispatchQueue.main.async {
             // The task on screen says it itself.
-            let onScreen = MainActor.assumeIsolated { task != nil && self.navigation.path.last == task }
+            let onScreen = MainActor.assumeIsolated { !self.lock.locked && task != nil && self.navigation.path.last == task }
             done(onScreen ? [] : [.banner, .list, .sound])
         }
     }

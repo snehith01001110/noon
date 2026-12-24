@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- **The iPhone's words when it can't reach the Mac** (December 18; found unsaved and committed
+  December 23): the branch `phone/unreachable-words` (`6802f1d7`) says what happened and what to
+  do instead of the network library's own text, with tests. Not built or reviewed, and older
+  than the iPhone app's relays: check its advice (Remote Login, Tailscale) still fits.
 - From the reviews of KB1 and KB2 (December 23), minors: ⌘/ on a CSS or HTML line that ends
   in a comment only beeps; where ⌥Z is a dead key (German – Standard and others) it still
   switches wrapping; Changes' File preview still keeps its place as a height, so it
@@ -32,6 +36,9 @@ map tickets.
 - From the review of the previews in the split editor (December 23), a minor: a text tab moved to
   another group and back goes to its older line there; PDFs, pictures and previews take their
   place along (`WorkbenchModel.carryPlace`; text would need `FilesModel.scrollPlace` too).
+- **`test_key_bindings.sh` uses the Mac's own clipboard** (December 23): it puts back what was
+  there, but two copies at once fail and can leave test text in it. The text view takes
+  `NSPasteboard.general`; one it is given would close it.
 - **Also failing on a busy Mac** (KB, December 23; all pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, and Core's
   `concurrentValidHandshake…`, whose stand-in runtime (Python) gets 3 s to start.

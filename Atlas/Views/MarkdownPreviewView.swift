@@ -45,7 +45,9 @@ final class MarkdownPreviewView: NSScrollView, NSTextViewDelegate {
         textView = PreviewTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 100), textContainer: container)
         super.init(frame: .zero)
         clipsToBounds = true; textView.clipsToBounds = true
-        hasVerticalScroller = true; autohidesScrollers = true
+        // Never hidden for a page that fits: with scroll bars always shown (a mouse) the bar takes
+        // room, and hiding it wraps the text again, which can bring it back, without end.
+        hasVerticalScroller = true; autohidesScrollers = false
         drawsBackground = true; backgroundColor = NSColor(AtlasTheme.background)
         textView.isEditable = false; textView.isSelectable = true; textView.isRichText = true
         textView.usesFindBar = true; textView.isIncrementalSearchingEnabled = true

@@ -590,6 +590,9 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         let was = restoring
         restoring = true
         defer { restoring = was }
+        // Wrapped, the bar is never hidden for a text that fits: where bars take room (a mouse),
+        // hiding it wraps the text again, which can bring it back, without end.
+        autohidesScrollers = !wraps
         if wraps {
             hasHorizontalScroller = false
             textView.isHorizontallyResizable = false

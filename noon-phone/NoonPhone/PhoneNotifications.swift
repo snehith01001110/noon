@@ -230,6 +230,15 @@ final class PhoneNotifications {
         changed()
     }
 
+    /// iOS may keep a rendered card until the Mac next sends something. Replace
+    /// it even if the phone is offline, and clear earlier banners with names.
+    func previewsChanged(hideNames: Bool) {
+        if hideNames { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
+        endCards()
+        changed()
+        tasksChanged()
+    }
+
     private func endCards() {
         cardID = nil; cardToken = nil
         for activity in Activity<NoonActivityAttributes>.activities {
