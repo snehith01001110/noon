@@ -37,6 +37,18 @@ private let installed = """
     #expect(try terminal.retryMode(for: .codexTerminal) == .codexTerminal)
 }
 
+@Test func codexModelChoicesComeFromTheRuntimeAndUseTheExactModelID() throws {
+    let older = AgentLaunch.choices(providers: try providers(installed), git: nil)
+    #expect(older[1].models.isEmpty)
+    let catalog = #""models":["fixture-sol","fixture-astra"],"name":"Codex""#
+    let found = try providers(installed.replacingOccurrences(of: #""name":"Codex""#, with: catalog))
+    let choices = AgentLaunch.choices(providers: found, git: nil)
+    #expect(choices[0].models == ["fable", "opus", "sonnet"])
+    #expect(choices[1].models == ["fixture-sol", "fixture-astra"])
+    let selected = try #require(choices[1].models.last)
+    #expect(try AgentOptions(model: selected).arguments(agent: "Codex") == ["--model", "fixture-astra"])
+}
+
 @Test func missingOrUnsupportedAgentsSayWhatToDo() throws {
     let missing = try providers(#"[{"name":"Claude Code","program":null,"capabilities":["terminal"],"structured_attention":false,"resume":false}]"#)
     let choices = AgentLaunch.choices(providers: missing, git: nil)

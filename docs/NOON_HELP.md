@@ -235,7 +235,10 @@ up, and does nothing until you click **Set Up and Add**:
 ## Working with tasks
 
 - **Model, mode and effort:** New Task has **Model** (the agent's default,
-  the names its help offers, or Other… for any name), **Mode**: Plan first,
+  Claude Code's aliases or the models from the Codex CLI installed on the
+  project's computer). Choose **Other…** to enter a model ID by hand, including
+  models from a custom provider. Account access can vary for the listed Codex
+  models. **Mode** lets you choose Plan first,
   Ask before edits, Edit without asking, or Work without asking (Claude
   Code's `--permission-mode` plan, manual, acceptEdits or auto; Codex's
   sandbox and approval options), and **Effort**: low, medium, high, xhigh or

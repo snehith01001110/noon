@@ -3,6 +3,7 @@
 //! the agent (moved out of `codex.rs` whole, XP4).
 use super::*;
 use crate::hook_limit::{Answer, Progress};
+use std::io::Read;
 
 /// The hook's work, run by `hook_limit::run`: its events are sent here, what it
 /// tells the agent is returned.

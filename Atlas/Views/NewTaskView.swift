@@ -103,18 +103,21 @@ struct NewTaskView: View {
     }
     private func loadOptions() {
         options = store.agentOptions(projectID: projectKey, agent: taskAgent.name)
-        customModel = options.model.map { !AgentOptions.modelAliases(agent: taskAgent.name).contains($0) } ?? false
+        customModel = false
+    }
+    private var showsCustomModel: Bool {
+        customModel || options.model.map { !$0.isEmpty && !taskAgent.models.contains($0) } == true
     }
     /// PL5: Model, Mode and Other options beside the agent menu.
     @ViewBuilder private var agentOptionsFields: some View {
         if (taskAgent.name == "Claude Code" || taskAgent.name == "Codex") && connection.agentOptionsAvailable {
             HStack(spacing: AtlasTheme.Space.l) {
-                Picker("Model", selection: Binding(get: { customModel ? "\u{1}" : (options.model ?? "") }, set: { value in
+                Picker("Model", selection: Binding(get: { showsCustomModel ? "\u{1}" : (options.model ?? "") }, set: { value in
                     if value == "\u{1}" { customModel = true; options.model = options.model ?? "" }
                     else { customModel = false; options.model = value.isEmpty ? nil : value }
                 })) {
                     Text("Agent’s default").tag("")
-                    ForEach(AgentOptions.modelAliases(agent: taskAgent.name), id: \.self) { Text($0).tag($0) }
+                    ForEach(taskAgent.models, id: \.self) { Text($0).tag($0) }
                     Text("Other…").tag("\u{1}")
                 }
                 Picker("Mode", selection: $options.mode) {
@@ -128,8 +131,8 @@ struct NewTaskView: View {
                     ForEach(effortChoices, id: \.self) { Text($0).tag($0) }
                 }
             }
-            if customModel {
-                TextField("Model name", text: Binding(get: { options.model ?? "" }, set: { options.model = $0 }))
+            if showsCustomModel {
+                TextField("Model ID", text: Binding(get: { options.model ?? "" }, set: { customModel = true; options.model = $0 }))
                     .textFieldStyle(.roundedBorder)
             }
             TextField("Other options, like --verbose", text: $options.other).textFieldStyle(.roundedBorder)

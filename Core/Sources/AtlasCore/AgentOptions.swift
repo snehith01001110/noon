@@ -57,9 +57,7 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         }
     }
 
-    /// The model names an agent's own help offers (the rest is "Other…"); none built
-    /// in for an agent whose help names none. Checked on Claude Code 2.1.325 and
-    /// Codex 0.169.0 (`scripts/check_*_hooks_installed.py` checks they still appear).
+    /// Claude Code's built-in aliases. Codex's picker reads the installed CLI's catalog.
     public static func modelAliases(agent: String) -> [String] {
         agent == "Claude Code" ? ["fable", "opus", "sonnet"] : []
     }

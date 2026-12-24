@@ -252,7 +252,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   first, run a Claude Code task: its terminal shows plan mode and the model.
   Start another task in the project: the same choices are remembered. Set
   Mode in the composer's agent menu. A Codex task with Ask before edits asks
-  before its first edit. Other options `--plugin-dir /x` is refused with a
+  before its first edit. Choose a specific Codex model in the composer's agent
+  menu and in New Task, and check the terminal shows the chosen model. Close
+  and reopen New Task to check the project remembers it. Choose Other… in
+  New Task to enter a model ID by hand and Agent’s default to clear it.
+  Other options `--plugin-dir /x` is refused with a
   plain line. **Effort (EF1):** set Effort high in New Task and xhigh in the
   composer's agent menu: Claude Code's terminal shows that effort, and a
   Codex task's status line shows its reasoning level; Effort plus

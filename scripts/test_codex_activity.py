@@ -80,12 +80,13 @@ for line in sys.stdin:
 case \"$*\" in
   --version) echo 'codex-cli VERSION'; exit 0;;
   '--no-daemon --help') echo '--config [PROMPT]'; exit 0;;
+  'debug models --bundled') exec /bin/cat CATALOG;;
   'features list')
     printf '%FEATURE_PADDINGs\\n' ''
     echo 'hooks stable ENABLED'; exit 0;;
 esac
 exec python3 BODY \"$0\" \"$@\"
-'''.replace('PROBE_DELAY', str(probe_delay)).replace('FEATURE_PADDING', str(feature_padding)).replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))))
+'''.replace('PROBE_DELAY', str(probe_delay)).replace('FEATURE_PADDING', str(feature_padding)).replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))).replace('CATALOG', shlex.quote(str(fake.with_suffix('.catalog')))))
         fake.chmod(0o700)
         return fake
 
@@ -506,6 +507,36 @@ exec python3 BODY \"$0\" \"$@\"
         # As a user's profile does (`brew shellenv`): Homebrew's python3 before the system's.
         (dotfiles/'.zprofile').write_text(f'export PATH="{self.root}:{os.environ["PATH"]}"\n')
         return Client(self.directory, env=dict(os.environ, ZDOTDIR=str(dotfiles), PATH=str(self.root)+os.pathsep+os.environ['PATH']))
+    def test_discovery_lists_bundled_codex_models_and_rescans(self):
+        fake = self.fake_provider('0.180.0', hooks=False)
+        catalog = fake.with_suffix('.catalog')
+        catalog.write_text(json.dumps({'models': [
+            {'slug': 'fixture-second', 'visibility': 'list', 'priority': 2, 'metadata': 'x' * (1024 * 1024)},
+            {'slug': 'fixture-hidden', 'visibility': 'hide', 'priority': 0},
+            {'slug': 'fixture-first', 'visibility': 'list', 'priority': 1},
+            {'slug': 'fixture-first', 'visibility': 'list', 'priority': 3},
+            {'slug': 'bad\nmodel', 'visibility': 'list', 'priority': 0},
+        ]}))
+        (self.root/'codex').symlink_to(fake)
+        self.client.close()
+        self.client = self.client_finding_codex_here()
+        provider = next(p for p in self.client.call('providers') if p['name'] == 'Codex')
+        self.assertEqual(provider['models'], ['fixture-first', 'fixture-second'])
+
+        # A broken or oversized catalog must not prevent Codex from starting.
+        for bad_catalog in ('{broken', 'x' * (4 * 1024 * 1024 + 1)):
+            catalog.write_text(bad_catalog)
+            tools = self.client.call('tools.check')
+            provider = next(p for p in tools['providers'] if p['name'] == 'Codex')
+            self.assertEqual(provider['models'], [])
+            self.assertIn('codex_terminal_v1', provider['capabilities'])
+            self.assertIsNone(provider['problem'])
+
+        catalog.write_text(json.dumps({'models': [{'slug': 'fixture-new', 'visibility': 'list', 'priority': 1}]}))
+        tools = self.client.call('tools.check')
+        provider = next(p for p in tools['providers'] if p['name'] == 'Codex')
+        self.assertEqual(provider['models'], ['fixture-new'])
+
     def test_current_discovery_advertises_prompt_but_not_structured_observation(self):
         import os
         (self.root/'codex').symlink_to(self.root/'fake-codex')
