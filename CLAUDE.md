@@ -1,5 +1,5 @@
 @AGENTS.md
-@docs/WORKTABLE.md
+@docs/DECISIONS.md
 
 The two sections below are the maintainer's, for sessions on their Mac:
 they apply only where `~/Developer/atlas-play` exists. Contributors: see

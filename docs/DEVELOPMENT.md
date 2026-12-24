@@ -151,7 +151,7 @@ set is kept in `build/PL0/before/` for comparisons.
   branches while the app's polling runs (`scripts/soak.py`). Two profiles:
   `realistic` (20,000 files, 3 agents, 15 minutes: what the first users run,
   and the gate a release candidate must pass) and `--profile stress`
-  (100,000 files, 8 agents, 30 minutes: reported in the worktable, not
+  (100,000 files, 8 agents, 30 minutes: reported in the release's issue, not
   required). It checks:
   - a new file reaching its task's overlay within 5 s, at p95 for the
     slowest task (the 3 s delta cap, the 1 s poll, the apply), and none

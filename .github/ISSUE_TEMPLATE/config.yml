@@ -1,5 +1,6 @@
-# Noon's issue tracker lives with its downloads (noon-releases), where the
-# app's Help → Report an Issue and the site already point.
+# People report to the tracker beside Noon's downloads (noon-releases), where the
+# app's Help → Report an Issue and the site point. The issues in this repository
+# are the maintainer's own work (AGENTS.md, "Issues").
 blank_issues_enabled: false
 contact_links:
   - name: Report a bug or suggest an idea

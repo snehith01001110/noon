@@ -15,8 +15,9 @@ operation. The code still uses Noon's codename, Atlas.
   [SECURITY.md](SECURITY.md).
 - **For a large change, open an issue first.** A new feature, a protocol
   change or anything touching workspaces, Git, persistence or process
-  ownership counts as large. [The worktable](docs/WORKTABLE.md) shows what
-  is planned and what was decided against.
+  ownership counts as large. [The maintainer's issues](https://github.com/snehith01001110/noon/issues)
+  show what is planned, and [Scope and decisions](docs/DECISIONS.md) what was
+  decided against.
 - **Small fixes** can go straight to a pull request.
 
 ## Set up

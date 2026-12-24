@@ -134,8 +134,8 @@ privately, as [SECURITY.md](SECURITY.md) says. Everyone taking part follows
 the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 This repository is also worked on by coding agents. [AGENTS.md](AGENTS.md)
-holds their rules, and [the worktable](docs/WORKTABLE.md) holds the
-maintainer's current state, plans and decisions.
+holds their rules, [the issues here](https://github.com/snehith01001110/noon/issues)
+what is planned, and [Scope and decisions](docs/DECISIONS.md) what was settled.
 
 ## Layout
 

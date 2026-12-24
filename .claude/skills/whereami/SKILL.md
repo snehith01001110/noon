@@ -12,10 +12,9 @@ without a one-line meaning.
 
 ## Gather (read only; don't start or stop anything)
 
-1. `docs/WORKTABLE.md`: **Release scope** (what v1 promises), **State** (what
-   is published and what landed since), **Next** (the current sprint or
-   plan), **Waiting on the user**.
-2. The sprint or plan file Next names (for example `docs/SSH_TYPING_SPRINT.md`),
+1. `docs/DECISIONS.md`: **Release scope** (what v1 promises) and **Published**.
+2. The open issues on GitHub: `gh issue list` with `--label "in progress"`,
+   `--label next` and `--label "needs maintainer"`; the current `sprint` issue
    only for where it is and why it matters.
 3. One or two real numbers that show the current work's effect, newest first
    (`build/Density/*/table.txt`, `build/Soak/*/report.json`); never invented.
@@ -44,7 +43,7 @@ get no line unless one failed in a way that changes the picture.
 
 ## Rules
 
-- Product state from the worktable, numbers from files just read; say "not
+- Product state from the issues and `git log`, numbers from files just read; say "not
   measured" when there is none.
 - Never present planned or in-review work as done; "published", "merged"
   and "planned" are different words.

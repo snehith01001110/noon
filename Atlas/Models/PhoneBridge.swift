@@ -56,7 +56,7 @@ final class PhoneBridge: ObservableObject {
 
     /// Noon's default relays: the nearest two that answer become the main one and the
     /// spare, at the first pairing. Empty: n0's public relays, meant for testing, until the
-    /// default is decided (WORKTABLE.md, "Waiting on the user").
+    /// default is decided (the issue on default relays).
     static let defaultRelays: [String] = []
     /// The phone pings every 10 s; this long without a line and its connection closes.
     static let silenceLimit: Duration = .seconds(30)
