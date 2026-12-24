@@ -1,13 +1,14 @@
 //! Codex structured metadata through hooks, and the terminal launch contract,
 //! for 0.160.0 and later. No transcript or patch inference; the files a finished
 //! shell command plainly read come from its literal command (`shell_reads`).
+use crate::probe_cache::Support;
 use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     os::unix::net::UnixDatagram,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -58,22 +59,45 @@ const SHELL_EVENTS: [&str; 2] = ["ShellRead", "ShellSearch"];
 pub fn supported(program: &Path) -> bool {
     supported_checked(program, || true)
 }
-/// PL2: Codex's own settings, where its hooks are turned on or off (`features
-/// list` reports them): a cached answer is asked again when they change.
-fn config_files() -> Vec<std::path::PathBuf> {
-    let home = std::env::var_os("CODEX_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".codex")));
-    home.map(|h| vec![h.join("config.toml")])
-        .unwrap_or_default()
+
+/// Use the same login environment as the capability probe and the agent.
+fn home() -> Option<PathBuf> {
+    crate::login_env::variable_now("CODEX_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| crate::login_env::variable_now("HOME").map(|h| Path::new(&h).join(".codex")))
+        .filter(|path| path.is_absolute())
 }
+
+/// Reuse the launch check. On resume after a restart, or if the CLI or
+/// settings changed during workspace preparation, ask again before launch.
+pub fn plugin_home(
+    program: &Path,
+    options: &[String],
+    validate: impl Fn() -> bool,
+) -> Option<PathBuf> {
+    if !plugin::compatible_options(options) {
+        return None;
+    }
+    let home = home()?;
+    let support = checked_support(program, Some(&home), validate)?;
+    support.plugins.then_some(home)
+}
+
 pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
-    // PL2: the probes once per binary (`probe_cache`); the checks every time.
-    validate()
-        && crate::probe_cache::remembered_with("codex.hooks", program, &config_files(), || {
-            let deadline = Instant::now() + CAPABILITY_BUDGET;
-            supported_with_probes(program, &validate, deadline, probe)
-        })
+    validate() && checked_support(program, home().as_deref(), validate).is_some()
+}
+
+fn checked_support(
+    program: &Path,
+    home: Option<&Path>,
+    validate: impl Fn() -> bool,
+) -> Option<Support> {
+    let files = home.map(|h| h.join("config.toml"));
+    crate::probe_cache::support("codex.hooks", program, files.as_slice(), || {
+        let deadline = Instant::now() + CAPABILITY_BUDGET;
+        supported_with_probes(program, validate, deadline, probe)
+    })
 }
 /// The oldest Codex whose launch Atlas has checked. Newer versions are
 /// accepted while they still accept the options Atlas passes, so a Codex
@@ -187,21 +211,27 @@ fn supported_with_probes(
     validate: impl Fn() -> bool,
     deadline: Instant,
     mut run_probe: impl FnMut(&Path, &[&str], Instant) -> Option<String>,
-) -> bool {
-    validate()
-        && run_probe(program, &["--version"], deadline)
-            .and_then(|output| cli_version(&output))
-            .is_some_and(|(version, _)| version >= MINIMUM)
-        && validate()
-        && run_probe(program, FOREGROUND_HELP, deadline)
-            .is_some_and(|s| s.contains("--config") && s.contains("[PROMPT]"))
-        && validate()
-        && run_probe(program, &["features", "list"], deadline).is_some_and(|s| {
-            s.lines().any(|line| {
-                let fields: Vec<_> = line.split_whitespace().collect();
-                fields == ["hooks", "stable", "true"]
-            })
-        })
+) -> Option<Support> {
+    if !validate() {
+        return None;
+    }
+    let (version, _) = cli_version(&run_probe(program, &["--version"], deadline)?)?;
+    if version < MINIMUM || !validate() {
+        return None;
+    }
+    let help = run_probe(program, FOREGROUND_HELP, deadline)?;
+    if !help.contains("--config") || !help.contains("[PROMPT]") || !validate() {
+        return None;
+    }
+    let features = run_probe(program, &["features", "list"], deadline)?;
+    let enabled = |name: &str| {
+        features
+            .lines()
+            .any(|line| line.split_whitespace().eq([name, "stable", "true"]))
+    };
+    enabled("hooks").then(|| Support {
+        plugins: enabled("plugins"),
+    })
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -397,6 +427,8 @@ struct PendingApproval {
 }
 
 pub struct Observer {
+    /// Drop the plugin link before the observer folder it points at.
+    server: Option<plugin::Server>,
     directory: crate::private_tmp::Folder,
     socket: UnixDatagram,
     owner: String,
@@ -413,8 +445,6 @@ pub struct Observer {
     gap: bool,
     gap_reason: &'static str,
     gap_reported: bool,
-    /// AC4: Noon's MCP server, declared to Codex in `hook_args`.
-    server: Option<toml::Value>,
     /// XP8: the task's copies, each a writable working folder (`--add-dir`).
     add_dirs: Vec<std::path::PathBuf>,
     answers: crate::provider::waiting::Answers,
@@ -453,7 +483,12 @@ impl Observer {
     }
     /// AC4: declares Noon's read-only MCP server for this task, its tools
     /// approved in its own options (`default_tools_approval_mode`).
-    pub fn declare(&mut self, data: &Path, project: &str) -> Result<()> {
+    pub fn declare(
+        &mut self,
+        data: &Path,
+        project: &str,
+        plugin_home: Option<&Path>,
+    ) -> Result<()> {
         let server = crate::agents::mcp::declaration(
             data,
             project,
@@ -461,7 +496,11 @@ impl Observer {
             &self.directory.path().join("events.sock"),
             "codex",
         )?;
-        self.server = Some(toml::Value::try_from(server)?);
+        self.server = Some(plugin::Server::declare(
+            plugin_home,
+            self.directory.path(),
+            server,
+        )?);
         Ok(())
     }
     /// `--no-daemon` and the hook configuration, without a prompt (for `codex
@@ -478,19 +517,7 @@ impl Observer {
             args.extend(["--add-dir".into(), folder.to_string_lossy().into_owned()]);
         }
         if let Some(server) = &self.server {
-            // Each a `-c` of Codex's `mcp_servers.noon` (not hooks: no trust prompt).
-            args.extend([
-                "-c".into(),
-                format!("mcp_servers.noon.command={}", server["command"]),
-                "-c".into(),
-                format!("mcp_servers.noon.args={}", server["args"]),
-                "-c".into(),
-                "mcp_servers.noon.startup_timeout_sec=5".into(),
-                "-c".into(),
-                "mcp_servers.noon.tool_timeout_sec=5".into(),
-                "-c".into(),
-                "mcp_servers.noon.default_tools_approval_mode=\"approve\"".into(),
-            ]);
+            server.add_args(&mut args);
         }
         for event in EVENTS {
             // Codex gathers hook sources per config layer; this invocation layer
@@ -895,6 +922,7 @@ impl Observer {
 }
 
 mod hook;
+mod plugin;
 mod probe;
 pub(crate) use probe::{bundled_models, probe};
 mod typed;

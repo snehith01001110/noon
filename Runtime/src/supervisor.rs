@@ -6,6 +6,7 @@ use std::{
     fs::File,
     io::{BufReader, Write},
     os::fd::{AsRawFd, FromRawFd},
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -432,18 +433,21 @@ fn run_owned() -> Result<()> {
         Some(Observer::Codex(o)) => o.add_dirs(folders.clone()),
         None => {}
     }
-    // AC4: Noon's read-only MCP server for the agent, its tools pre-approved,
-    // unless the task was started with them off (never for a terminal task).
+    // The tool choice is frozen on the task, including on Resume.
     let declared = match (
         spec["data_dir"].as_str(),
         session.agent_tools,
         &mut observer,
     ) {
-        (Some(data), None | Some(true), Some(Observer::Claude(o))) => o
-            .declare(std::path::Path::new(data), &session.project_id)
-            .is_ok(),
+        (Some(data), None | Some(true), Some(Observer::Claude(o))) => {
+            o.declare(Path::new(data), &session.project_id).is_ok()
+        }
         (Some(data), None | Some(true), Some(Observer::Codex(o))) => o
-            .declare(std::path::Path::new(data), &session.project_id)
+            .declare(
+                Path::new(data),
+                &session.project_id,
+                spec["codex_plugin_home"].as_str().map(Path::new),
+            )
             .is_ok(),
         _ => false,
     };
@@ -487,8 +491,7 @@ fn run_owned() -> Result<()> {
         session.integration.as_deref(),
         Some("codex_hooks" | "codex_terminal")
     );
-    // N11: a Claude task that moved to another conversation (`/clear`,
-    // `/resume`) resumes that one, its hooks following it from the start.
+    // N11: resume the Claude conversation the task last moved to.
     if resume {
         if let (Some(Observer::Claude(o)), Some(data)) = (&mut observer, spec["data_dir"].as_str())
         {
@@ -505,9 +508,7 @@ fn run_owned() -> Result<()> {
         command.args(&session.agent_options);
     }
     if resume {
-        // The task's conversation continues without its prompt being sent again:
-        // Claude Code by the session id Atlas gave it, Codex by its latest
-        // session in this workspace (Codex filters `--last` by folder).
+        // Claude resumes by id. Codex filters `--last` by workspace.
         match &observer {
             Some(Observer::Claude(observer)) => command.args(observer.resume_args()),
             Some(Observer::Codex(observer)) => {

@@ -74,24 +74,26 @@ pub fn validate(options: &[String], provider: &str) -> Result<()> {
         if claude {
             continue;
         }
-        // Codex: `-c KEY=VALUE`, `-c=KEY=VALUE`, `-cKEY=VALUE`, `--config[=]KEY=VALUE`.
-        let config = if option == "-c" || option == "--config" {
-            options.get(index + 1).map(String::as_str)
-        } else {
-            option.strip_prefix("--config=").or_else(|| {
-                option
-                    .strip_prefix("-c")
-                    .filter(|_| !option.starts_with("--"))
-            })
-        };
-        if let Some(value) = config {
-            let key = value.trim_start_matches(['=', '"', '\'', ' ']).trim();
+        if let Some(key) = codex_config(options, index) {
             if OWNED_CONFIG.iter().any(|owned| key.starts_with(owned)) {
                 bail!("Noon sets that part of Codex's configuration itself");
             }
         }
     }
     Ok(())
+}
+
+/// Codex: `-c KEY=VALUE`, `-c=KEY=VALUE`, `-cKEY=VALUE`, `--config[=]KEY=VALUE`.
+pub fn codex_config(options: &[String], index: usize) -> Option<&str> {
+    let option = options.get(index)?;
+    let value = if option == "-c" || option == "--config" {
+        options.get(index + 1)?.as_str()
+    } else {
+        option
+            .strip_prefix("--config=")
+            .or_else(|| option.strip_prefix("-c"))?
+    };
+    Some(value.trim_start_matches(['=', '"', '\'', ' ']).trim())
 }
 
 #[cfg(test)]

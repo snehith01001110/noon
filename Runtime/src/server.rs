@@ -1291,6 +1291,15 @@ impl Server {
         resume: bool,
     ) -> Result<()> {
         let id = session.id.as_str();
+        let codex_plugin_home = if session.integration.as_deref() == Some("codex_hooks")
+            && session.agent_tools != Some(false)
+        {
+            crate::codex::plugin_home(Path::new(&session.program), &session.agent_options, || {
+                identity.validate_directories().is_ok()
+            })
+        } else {
+            None
+        };
         let mut child = Command::new(std::env::current_exe()?)
             .arg("supervise")
             .stdin(Stdio::piped())
@@ -1328,6 +1337,9 @@ impl Server {
         if session.integration.as_deref() == Some("claude_hooks") {
             specification["claude_newer"] =
                 json!(crate::tools::newer_hooks(Path::new(&session.program)));
+        }
+        if let Some(home) = codex_plugin_home {
+            specification["codex_plugin_home"] = json!(home);
         }
         specification["git_common_dir"] = json!(identity.common());
         let copies = self.copy_specs(id)?;

@@ -34,8 +34,10 @@ fixture = pathlib.Path(sys.argv.pop(1))
 fixture.with_suffix('.argv').write_text(json.dumps(sys.argv[1:]))
 hooks = {}
 for index, arg in enumerate(sys.argv):
-    # Noon's hooks; AC4's `mcp_servers.noon.*` options are other tables.
-    if arg == '-c': hooks.update(tomllib.loads(sys.argv[index+1]).get('hooks', {}))
+    # Codex splits -c paths on dots. Plugin keys may include @, which a
+    # whole TOML document would require quoted. Only parse hook declarations.
+    if arg == '-c' and sys.argv[index+1].startswith('hooks.'):
+        hooks.update(tomllib.loads(sys.argv[index+1])['hooks'])
 if not hooks:
     print('TERMINAL_FALLBACK', flush=True)
     for line in sys.stdin: print('ECHO:'+line.strip(), flush=True)
@@ -164,6 +166,68 @@ exec python3 BODY \"$0\" \"$@\"
                 return records
             cursor = page['next_cursor']
 
+    def test_codex_plugin_is_private_to_a_chat_and_recreated_on_resume(self):
+        home = self.root / 'private codex'
+        home.mkdir()
+        cache = home / 'plugins/cache'
+        config = home / 'config.toml'
+        config.write_text('model = "fixture"\n')
+        (self.root / '.zprofile').write_text(f'export PATH="{os.environ["PATH"]}"\n')
+        env = dict(os.environ, ZDOTDIR=str(self.root), CODEX_HOME=str(home))
+        self.client.close()
+        self.client = Client(self.directory, env=env)
+        fake = self.fake_provider('0.180.0')
+        fake.write_text(fake.read_text().replace("echo 'hooks stable true'", """
+    if grep -q 'plugins = false' "$CODEX_HOME/config.toml"; then
+        echo 'plugins stable false'
+    else
+        echo 'plugins stable true'
+    fi
+    echo 'hooks stable true'"""))
+
+        def declaration(session):
+            argv = json.loads(fake.with_suffix('.argv').read_text())
+            self.assertIn('tui.terminal_title=["thread-title"]', argv)
+            self.assertFalse(any(a.startswith('mcp_servers.') for a in argv))
+            key, = [a for a in argv if a.startswith('plugins.noon@')]
+            path = cache / key.split('@')[1].removesuffix('.enabled=true')
+            self.assertTrue(path.is_symlink())
+            mcp = json.loads((path / 'noon/local/.mcp.json').read_text())
+            args = mcp['mcpServers']['noon']['args']
+            self.assertEqual(args[args.index('--session') + 1], session['id'])
+            self.assertEqual(args[args.index('--project') + 1], self.project)
+            self.assertTrue(Path(args[args.index('--events') + 1]).is_socket())
+            return path
+
+        first, _ = self.start_codex(fake)
+        original = declaration(first)
+        second, _ = self.start_codex(fake)
+        other = declaration(second)
+        self.assertNotEqual(original, other)
+        self.client.call('session.stop', {'id': second['id']})
+        self.wait_state(second['id'], {'stopped', 'exited'})
+        self.assertTrue(original.is_dir())
+        self.assertFalse(other.is_symlink())
+        # A private runtime dying under Xcode, then reopening the task.
+        self.client.process.kill()
+        self.client.process.wait(timeout=5)
+        self.client.close()
+        self.client = Client(self.directory, env=env)
+        self.assertEqual(self.state(first['id'])['state'], 'interrupted')
+        self.client.call('session.resume', {'id': first['id']})
+        self.wait_agent(first, 'working')
+        resumed = declaration(first)
+        self.assertNotEqual(original, resumed)
+        self.assertFalse(original.is_symlink())
+        self.assertEqual(config.read_text(), 'model = "fixture"\n')
+        # The same CLI with its plugin feature disabled still gets the server.
+        config.write_text('[features]\nplugins = false\n')
+        self.start_codex(fake)
+        argv = json.loads(fake.with_suffix('.argv').read_text())
+        self.assertTrue(any(a.startswith('mcp_servers.noon.command=') for a in argv))
+        self.assertFalse(any(a.startswith('plugins.noon@') for a in argv))
+        self.assertEqual(list(cache.iterdir()), [resumed])
+
     def test_codex_title_replaces_placeholder_with_tools_off(self):
         fake = self.fake_provider()
         body = fake.with_suffix('.py')
@@ -176,6 +240,7 @@ print('\033]0;Original prompt\007', flush=True)
         session, _ = self.start_codex(fake, agent_tools=False, title='Original prompt')
         argv = json.loads(fake.with_suffix('.argv').read_text())
         self.assertFalse(any(a.startswith('mcp_servers.noon.') for a in argv))
+        self.assertFalse(any(a.startswith('plugins.noon@') for a in argv))
         self.assertIn('tui.terminal_title=["thread-title"]', argv)
 
         def expect_title(title):

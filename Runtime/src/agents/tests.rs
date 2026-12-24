@@ -1831,7 +1831,9 @@ fn codex_gets_noon_s_server_approved_in_its_own_options() {
         !plain.iter().any(|a| a.starts_with("mcp_servers.")),
         "{plain:?}"
     );
-    observer.declare(Path::new("/data dir"), "p1").unwrap();
+    observer
+        .declare(Path::new("/data dir"), "p1", None)
+        .unwrap();
     let args = observer.hook_args().unwrap();
     let declared: Vec<&str> = args
         .iter()

@@ -25,6 +25,9 @@ model provider is a stand-in server on 127.0.0.1, in a throwaway repository.
 7. SK0: a skill mentioned in the first message (`$<skill>`, Noon's
    instructions) runs in Codex's own terminal interface, from the repository
    and from the user's folder (`agent_skill_probe.py`).
+8. PL6: Codex publishes a generated title with and without Noon's tools.
+   With tools, the same task must also receive the answer to noon_status.
+   The private home retains its config and no task plugin links after exit.
 
     check_codex_hooks_installed.py [--codex PATH]
 
@@ -53,9 +56,9 @@ EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
 
 
 class StandInModel(http.server.BaseHTTPRequestHandler):
-    """Asks for one shell command (by default one that reads README.md), then
-    answers; never reads the request."""
+    """Ask for one tool call, then answer. Handle Codex's title turn separately."""
     requests = 0
+    call_noon = False
     arguments = {'cmd': 'echo atlas-hooks-check; cat README.md'}
     # AC2: every request body, in order.
     bodies = []
@@ -84,6 +87,9 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
         if title_request:
             item = {'type': 'message', 'role': 'assistant', 'id': 'atlas-title',
                     'content': [{'type': 'output_text', 'text': '{"title":"Check installed hooks"}'}]}
+        elif number == 1 and StandInModel.call_noon:
+            item = {'type': 'function_call', 'call_id': 'atlas-noon-status',
+                    'namespace': 'mcp__noon', 'name': 'noon_status', 'arguments': '{}'}
         usage = {'input_tokens': 0, 'input_tokens_details': None, 'output_tokens': 0,
                  'output_tokens_details': None, 'total_tokens': 0}
         events = [{'type': 'response.created', 'response': {'id': f'r{number}'}},
@@ -387,8 +393,10 @@ trust_level = "trusted"
                 raise RuntimeError(f'Title probe task {identity} did not stop')
 
             stop_and_wait(session)
+            before = (home / 'config.toml').read_bytes()
             for tools, identity in title_sessions.items():
-                StandInModel.requests = 0
+                StandInModel.requests, StandInModel.bodies = 0, []
+                StandInModel.call_noon = tools
                 client.call('session.start', dict(id=identity, project_id=project, title='atlas title probe',
                                                   provider='Codex', program=options.codex, args=[],
                                                   integration='codex_hooks', agent_tools=tools))
@@ -403,13 +411,31 @@ trust_level = "trusted"
                         time.sleep(.2)
                     check(task.get('agent_state') == 'review',
                           f'The title probe reaches Review with cross-task tools {"on" if tools else "off"}')
-                    received = task.get('agent_title') == 'Check installed hooks'
+                    check(task.get('agent_title') == 'Check installed hooks'
+                          and task.get('agent_title_source') == 'terminal'
+                          and task['title'] == 'atlas title probe',
+                          f'Codex publishes its generated title with cross-task tools {"on" if tools else "off"}')
+                    first = StandInModel.bodies[0] if StandInModel.bodies else {}
+                    offered = {tool.get('name') for namespace in first.get('tools', [])
+                               if namespace.get('name') == 'mcp__noon' for tool in namespace.get('tools', [])}
+                    check(offered == ({'noon_file', 'noon_find', 'noon_status'} if tools else set()),
+                          'The first turn offers exactly the requested Noon tools', repr(offered))
                     if tools:
-                        print('  Native Codex titles with cross-task tools:', received)
-                    else:
-                        check(received, 'Codex publishes its generated title without cross-task tools')
+                        result = any(item.get('type') == 'function_call_output'
+                                     and item.get('call_id') == 'atlas-noon-status'
+                                     and 'Your task:' in str(item.get('output'))
+                                     for body in StandInModel.bodies[1:] for item in body.get('input', []))
+                        asked = any(e.get('session_id') == identity and e['kind'] == 'asked'
+                                    and e['value'] == 'noon_status'
+                                    for e in client.call('activity.read')['events'])
+                        check(result and asked, 'The same chat receives a real noon_status reply for its task')
                 finally:
+                    StandInModel.call_noon = False
                     stop_and_wait(identity)
+            check((home / 'config.toml').read_bytes() == before,
+                  'Launching the two title probes leaves Codex settings unchanged')
+            check(not list((home / 'plugins/cache').glob('noon-atlas-codex-*')),
+                  'Stopping the title probes removes their temporary plugin links')
 
             StandInModel.requests = 0
             StandInModel.arguments = {'cmd': 'sleep 8', 'yield_time_ms': 1500}

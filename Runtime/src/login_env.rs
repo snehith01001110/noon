@@ -176,6 +176,20 @@ pub fn apply(command: &mut Command) {
     }
 }
 
+/// Lookup with the same precedence as `apply`, including during discovery.
+pub fn variable_now(name: &str) -> Option<OsString> {
+    let (lock, _) = shared();
+    let state = lock.lock().unwrap_or_else(|e| e.into_inner());
+    state
+        .environment
+        .iter()
+        .flatten()
+        .rev()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| OsString::from(value))
+        .or_else(|| std::env::var_os(name))
+}
+
 /// The account's login shell (Users & Groups), else `$SHELL`, else zsh.
 pub(crate) fn login_shell() -> PathBuf {
     let mut record: libc::passwd = unsafe { std::mem::zeroed() };

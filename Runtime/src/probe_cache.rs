@@ -51,7 +51,12 @@ fn file_state(path: &Path) -> Option<Binary> {
 }
 
 type Key = (&'static str, Binary, Vec<Option<Binary>>);
-static ANSWERS: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
+/// A successful check can also identify optional support on the same CLI.
+#[derive(Clone, Copy, Default)]
+pub struct Support {
+    pub plugins: bool,
+}
+static ANSWERS: Mutex<Option<HashMap<Key, Support>>> = Mutex::new(None);
 
 /// `probe`'s answer for `program`, from an earlier start of the same binary when
 /// it said yes. The probe runs without the lock held (it can take seconds).
@@ -66,6 +71,15 @@ pub fn remembered_with(
     files: &[PathBuf],
     probe: impl FnOnce() -> bool,
 ) -> bool {
+    support(kind, program, files, || probe().then(Support::default)).is_some()
+}
+
+pub fn support(
+    kind: &'static str,
+    program: &Path,
+    files: &[PathBuf],
+    probe: impl FnOnce() -> Option<Support>,
+) -> Option<Support> {
     let Some(binary) = Binary::of(program) else {
         return probe();
     };
@@ -76,19 +90,19 @@ pub fn remembered_with(
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .and_then(|answers| answers.get(&key).copied());
-    if known == Some(true) {
-        return true;
+    if known.is_some() {
+        return known;
     }
-    let answer = probe();
+    let answer = probe()?;
     // Kept only if the binary is still the one that answered.
-    if answer && Binary::of(program).as_ref() == Some(&key.1) && state() == key.2 {
+    if Binary::of(program).as_ref() == Some(&key.1) && state() == key.2 {
         ANSWERS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get_or_insert_with(HashMap::new)
-            .insert(key, true);
+            .insert(key, answer);
     }
-    answer
+    Some(answer)
 }
 
 /// A Rescan: every binary is asked again.

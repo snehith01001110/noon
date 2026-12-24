@@ -646,7 +646,11 @@ fn review_capability_budget_is_shared_independent_of_test_scheduling() {
                 )
             },
         );
-        assert_eq!(supported, expected, "stage durations {durations:?}");
+        assert_eq!(
+            supported.is_some(),
+            expected,
+            "stage durations {durations:?}"
+        );
         assert_eq!(calls, expected_calls, "probing must stop at the deadline");
     }
 }
