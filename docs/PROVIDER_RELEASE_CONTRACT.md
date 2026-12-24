@@ -9,7 +9,7 @@ acceptance.
 | Provider/version | Atlas launch and observation contract | Current evidence |
 | --- | --- | --- |
 | Claude Code, any version (installed 2.1.318; earlier 2.1.299, 2.1.296) | Literal prompt, isolated CWD, session-only hook plugin, existing login/permissions. Base hook observations remain; PostToolBatch is enabled from the inspected 2.1.289 contract onward. A turn that ends while a subagent it started runs in the background stays Working; one that leaves only shells or monitors running shows Running in background (Stop's `background_tasks`; observed on 2.1.301, shells on 2.1.303). Files: Read/Edit/Write/Grep/Glob, and the files a finished Bash command plainly read or searched. | Installed version checked, and the installed 2.1.299 binary names the PostToolBatch event; base prompt, attention, privacy and concurrent terminal fixtures pass. Real authenticated tasks on 2.1.318 (`verify.sh agents`): it asks to trust every new task workspace, with "No, exit" selected (Noon shows Needs input meanwhile), but not again on Resume; Working, the tool and the watched write, Review; Running in background for a background shell, which Stop ends; Resume shows the earlier conversation and continues into a next prompt. |
-| Codex 0.160.0 and later with stable hooks (installed 0.169.0; source reviewed through 0.169.0) | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, and the files a finished shell command plainly read or searched (never edits). A turn that leaves a command running shows Running in background until it ends (the agent's process tree; checked end to end on 0.162.1). Hook definitions are identical for every task, so the user trusts them once. | Adapter regression fixtures pass, including identical definitions across tasks. Version/help/features admission; installed 0.166.0 discovery checked (`check_codex_hooks_installed.py`, all checks). Upstream hook files compared between 0.160.0, 0.162.1 and 0.169.0. Real authenticated tasks on 0.166.0 (`verify.sh agents`): it asks to trust the repository root once. On 0.162.1 it then asked to review Noon's seven hooks, with "Review hooks" selected; until they're trusted Noon sees only writes ("connecting", Needs input). Since AG-R4a the hooks' definitions are the same for every runtime build, so they're trusted once (checked by `check_codex_hooks_installed.py` with a second build); the first task after updating from an earlier build asks once more, and switching between an earlier build and a newer one asks each time. Then Working, the hooks' turn and shell command, the watched write, Review. On 0.166.0, a `nohup … &` command it ran was never seen running once its shell command returned (polled every 0.2 s), so Stop had nothing to end; whether Codex ended it or it never started isn't known. Resume shows the earlier conversation, but no hook fires until the next prompt (Noon shows "connecting" meanwhile). On Resume, an update offer can appear with "Update now" (`npm install -g`) selected. |
+| Codex 0.160.0 and later with stable hooks (installed 0.180.0, source reviewed through 0.180.0) | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, and the files a finished shell command plainly read or searched (never edits). A turn that leaves a command running shows Running in background until it ends (the agent's process tree; checked end to end on 0.162.1). Hook definitions are identical for every task, so the user trusts them once. | Adapter regression fixtures pass, including identical definitions across tasks. Version/help/features admission; installed 0.166.0 discovery checked (`check_codex_hooks_installed.py`, all checks). Upstream hook files compared through 0.180.0. The installed 0.180.0 check also received a generated title and a Noon tool reply in the same chat. Real authenticated tasks on 0.166.0 (`verify.sh agents`): it asks to trust the repository root once. On 0.162.1 it then asked to review Noon's seven hooks, with "Review hooks" selected; until they're trusted Noon sees only writes ("connecting", Needs input). Since AG-R4a the hooks' definitions are the same for every runtime build, so they're trusted once (checked by `check_codex_hooks_installed.py` with a second build); the first task after updating from an earlier build asks once more, and switching between an earlier build and a newer one asks each time. Then Working, the hooks' turn and shell command, the watched write, Review. On 0.166.0, a `nohup … &` command it ran was never seen running once its shell command returned (polled every 0.2 s), so Stop had nothing to end; whether Codex ended it or it never started isn't known. Resume shows the earlier conversation, but no hook fires until the next prompt (Noon shows "connecting" meanwhile). On Resume, an update offer can appear with "Update now" (`npm install -g`) selected. |
 | Codex 0.160.0 and later whose hooks aren't stable | `codex_terminal`: `--no-daemon -- <literal prompt>`, isolated CWD, terminal replies/approvals and process status. No hook/config/permission override is added. Files the agent writes are observed from its workspace (AM4); reads need hooks. | Disposable launch/input/stop/restart/scope fixtures pass, including a newer fixture version. |
 | Codex older than 0.160.0 or without the options, custom commands, Gemini/OpenCode | Manual terminal/process fallback; no inferred structured activity beyond files the agent writes, observed from its workspace (AM4); reads need hooks. User supplies instructions/options. Background/daemon behavior of arbitrary commands is outside the managed provider contract. | Experimental; no exhaustive version compatibility claim. |
 
@@ -209,17 +209,20 @@ afterwards) it is only the next baseline. A removed setting (`/model default`) r
 
 **When Codex ships a release,** run two checks:
 - `scripts/check_codex_hooks_upstream.py` compares the upstream files that
-  define what Atlas's hooks receive and how they are configured, trusted and
-  run, between the last reviewed release (`REVIEWED`, now `rust-v0.169.0`) and
-  the new one. If none changed, record the new tag; otherwise review the
-  listed diffs (`--diff`) against `Runtime/src/codex.rs`.
+  define hook payloads, configuration, trust, execution, thread titles,
+  terminal output and plugin loading against the last reviewed release
+  (`REVIEWED`, now `rust-v0.180.0`). Review the listed diffs (`--diff`)
+  against `Runtime/src/codex.rs`, `codex/plugin.rs` and `agent_title.rs`.
 - `scripts/check_codex_hooks_installed.py` runs the installed Codex, after
   updating it, with a private `CODEX_HOME` and a stand-in model server on
   127.0.0.1 (no account, no settings changed). It checks that Codex lists
   Atlas's seven hooks without warnings, that trust given once covers a later
   task, that every hook Atlas reads (including an approval request) reaches
   the task's socket, and that a task through Atlas's runtime is observed from
-  ready to review. On 0.169.0 all checks pass (`build/Codex-0.169/`).
+  ready to review. It requires a generated title both with and without
+  Noon's tools. With tools, the first turn must offer all three and receive
+  a real `noon_status` reply recorded against that same task. Check both
+  scripts before updating `REVIEWED`. Both passed on 0.180.0.
 
 Until a change is reviewed, a payload whose form Atlas can't read (not JSON, an
 unknown event, a field Atlas needs missing or of another type) becomes a minimal
@@ -237,12 +240,21 @@ control characters, at most 80 characters, never used in a path or command).
 Claude Code 2.1.325 sets it within 1–2 s of the first prompt ("✳ <title>");
 Codex 0.169.0 does with `-c tui.terminal_title=["thread-title"]`, which Noon
 passes (its thread's id first, the title about 5 s in). Codex 0.180.0
-can fail to generate a title with CLI-supplied MCP servers (openai/codex#53087).
-Settings → General → Prioritize Codex chat titles omits Noon's server for
-new Codex tasks only. The choice persists on Resume. Keep the default off.
-Check both paths with check_codex_hooks_installed.py after Codex updates.
-Noon reads nothing
-else of a conversation; transcripts aren't read.
+can show the first prompt while it names the chat. Its
+[temporary title thread](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/temporary_structured_request.rs#L76-L125)
+replaces command-line MCP server definitions with disabled entries, which
+can lose their transport and prevent the title request
+([openai/codex#53087](https://github.com/openai/codex/issues/53087)).
+It disables plugins separately. Noon supplies its tools through a
+task-specific plugin when available (AC4 below). The chat keeps the tools
+and Codex generates the title. Noon reads the updated terminal title and
+leaves any user rename in place. It never reads the transcript or asks
+another model for a title.
+
+Settings → General → Skip cross-task tools for Codex is off by default.
+It preserves the former “Prioritize Codex chat titles” opt-out. It can help
+when plugins are unavailable and the direct server declaration keeps Codex
+from naming a chat. Only new Codex tasks use the changed setting.
 Folder trust (PL4, November 16): a task's workspace is a Git worktree, and both
 agents trust a worktree when they trust the repository's own folder (checked on
 Claude Code 2.1.325 and Codex 0.169.0), so each asks once per project and Noon
@@ -489,11 +501,21 @@ characters, instructions 290 and 282); with two copies the brief is one
 
 **Noon's own server, declared (AC4).** Every observed task's agent gets
 Noon's read-only MCP server (`atlas-runtime mcp`, three tools: `noon_status`,
-`noon_file`, `noon_find`), its tools pre-approved in the runtime's own
-options (Claude Code: `--mcp-config` and `--allowedTools mcp__noon__*`;
-Codex: `-c mcp_servers.noon.*` with `default_tools_approval_mode="approve"`),
-on start and on Resume, unless the user turned it off in Settings. Measured
-without an account (`measure_agent_channels.py --call mcp__noon__noon_status`):
+`noon_file`, `noon_find`) on start and Resume unless disabled at launch.
+Claude Code uses `--mcp-config` and `--allowedTools mcp__noon__*`. Codex uses
+`default_tools_approval_mode="approve"` only for Noon's server. When
+`features list` reports `plugins stable true`, Noon enables a temporary
+[local plugin](https://developers.openai.com/plugins/build/plugins) on this
+invocation with `-c plugins.noon@<market>.enabled=true`. The observer owns
+the manifest and `.mcp.json` alongside its socket. A unique link in
+`$CODEX_HOME/plugins/cache` exposes `<market>/noon/local` until the observer
+exits. A later launch removes matching dangling links after a crash.
+Noon never edits Codex's settings or installs a marketplace. A custom profile,
+plugin feature override, unavailable plugins or an unsafe or unwritable cache
+keeps the direct `-c mcp_servers.noon.*` method. This preserves tools, though
+Codex may keep the prompt as its title on that path.
+
+Measured without an account (`measure_agent_channels.py --call mcp__noon__noon_status`):
 Claude Code 2.1.319 carries the three tools' names (65 characters) in every
 request and loads them with ToolSearch before a call, which its print mode
 then answers (the pattern pre-approves); Codex 0.166.0 carries the
@@ -529,8 +551,8 @@ second (the folder-trust dialog was the usual one).
   either way.
 - **So** Noon declares its server read-only with its own tools pre-approved:
   for Claude Code, `--mcp-config` with `--allowedTools` naming its tools;
-  for Codex, `-c mcp_servers.noon.*` with `default_tools_approval_mode`
-  `"approve"`. A tool that writes would rightly need the agent's approval
+  for Codex, the plugin or direct declaration above with
+  `default_tools_approval_mode="approve"`. A tool that writes would rightly need the agent's approval
   and isn't part of the read-only server (AG3 holds). The runtime observes a
   task only with the agent's default arguments, so the declaration is the
   runtime's own options, never the user's.
