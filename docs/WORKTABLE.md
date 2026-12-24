@@ -208,9 +208,12 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
       `test_leftovers`. The fix (`bb171054`) and build 14 are on `main` (GitHub's release
       checks passed with them on RC28's code, run 51345470452): RC29 is built from there,
       as 0.7.0 (build 14). The notes are up to date. At the user's word (December 23),
-      `pipeline.py prepare` tests the `main` that this line landed in; what passed or failed
-      is in `build/Prepare/`. **Land nothing on `main` until 0.7.0 is out,** docs included,
-      unless a test fails or the user finds something: any change means testing again.
+      `pipeline.py prepare` tested `eb9f4303`: the soak passed, the regression failed on one
+      Terminal test that looked between a click's press and release (fixed, `9ddaeed2`; logs
+      in `build/Prepare/`). Next: the user tries the app, then `prepare` again on `main` (with
+      Noon left open: it runs inside the task), then their go. **Land nothing on `main` until
+      0.7.0 is out,** docs included, unless a test fails or the user finds something: any
+      change means testing again.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
       Mac app's three long tests. The user declared Device ID in App Store Connect.
    3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
