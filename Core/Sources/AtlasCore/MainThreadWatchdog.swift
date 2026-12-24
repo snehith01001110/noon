@@ -161,6 +161,8 @@ public final class StallRecorder: @unchecked Sendable {
 
     private let log: RuntimeLogFile
     private let lock = NSLock()
+    /// Only for the summary's delay. Its own queue, not a global one: a busy pool can't hold it up.
+    private let summaries = DispatchQueue(label: "dev.thenoonlight.atlas.stalls", qos: .utility)
     private let processID: Int32
     private let sampler: URL
     private let summaryInterval: TimeInterval
@@ -194,7 +196,7 @@ public final class StallRecorder: @unchecked Sendable {
                 if stall.seconds > (shortLongest?.seconds ?? 0) { shortLongest = stall }
                 guard !summaryScheduled else { return }
                 summaryScheduled = true
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + summaryInterval) { [self] in
+                summaries.asyncAfter(deadline: .now() + summaryInterval) { [self] in
                     lock.withLock { writeSummary() }
                 }
             }

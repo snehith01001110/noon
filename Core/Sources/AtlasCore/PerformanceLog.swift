@@ -314,7 +314,7 @@ public final class PerformanceLog: @unchecked Sendable {
             state.probeOffSince = now
         }
         sampling.sync {
-            probe?.stop(); probe = nil
+            endProbe()
             cpuTimer?.cancel()
             let timer = DispatchSource.makeTimerSource(queue: sampling)
             timer.schedule(deadline: .now(), repeating: .seconds(5), leeway: .milliseconds(100))
@@ -328,7 +328,7 @@ public final class PerformanceLog: @unchecked Sendable {
     public func stopRecording() {
         state.withLock { $0.recording = false; $0.probeRunning = false }
         sampling.sync {
-            probe?.stop(); probe = nil
+            endProbe()
             cpuTimer?.cancel(); cpuTimer = nil
         }
     }
@@ -359,11 +359,18 @@ public final class PerformanceLog: @unchecked Sendable {
             let stop = state.withLock { state -> Bool in
                 guard state.probeRunning, Self.gesture(state, at: now, launchStart: launchStartInstant) == .idle,
                       (state.lastActive ?? state.sinceInstant) + Self.probeTail <= now else { return false }
-                state.probeRunning = false; state.probeOffSince = now; state.lastProbe = nil
+                state.probeRunning = false; state.probeOffSince = now
                 return true
             }
-            if stop { probe?.stop(); probe = nil }
+            if stop { endProbe() }
         }
+    }
+
+    /// On `sampling`. The probe takes a last answer as it stops, which `recordProbe` notes:
+    /// cleared after it, so the next probe's gesture doesn't count from there.
+    private func endProbe() {
+        probe?.stop(); probe = nil
+        state.withLock { $0.lastProbe = nil }
     }
 
     public var isProbing: Bool { state.withLock { $0.probeRunning } }

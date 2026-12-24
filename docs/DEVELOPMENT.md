@@ -27,7 +27,8 @@ worker threads had been suspended and never resumed, and CoreAnimation waited fo
 one of them. Nothing in Noon suspends threads, and Xcode's `debugserver` was the only
 program found attached that can; that it did so was not observed. To debug, use
 Debug → Attach to Process → Noon. Turning "Debug executable" back on edits the shared
-scheme, and `scripts/land.sh` refuses while the main checkout has changes.
+scheme: `scripts/land.sh` refuses while the main checkout has changes, and leaves a
+Play folder that has any where it is.
 
 Debug builds use the active architecture. Release builds target arm64 and
 macOS 14.0 (Debug too; the runtime takes the same minimum), keep the hardened runtime and drop injected debugging

@@ -165,6 +165,24 @@ struct PerformanceLogTests {
         #expect(report.cpu.idle_note.contains("probe off"))
     }
 
+    /// The probe takes a last answer as it stops; the next gesture must not count from it.
+    /// On the main actor, so the main queue that answers the probe is served.
+    @MainActor @Test func theTimeBetweenTwoGesturesIsNotTheSecondOnes() async throws {
+        let log = PerformanceLog(processStart: Date().addingTimeInterval(-60))
+        log.stamp(.terminal)  // launch over
+        log.startRecording(); defer { log.stopRecording() }
+        log.note(.typing)
+        for _ in 0..<200 where log.isProbing { try await Task.sleep(for: .milliseconds(50)) }
+        try #require(!log.isProbing)
+        let first = log.report(context).gesture_seconds["typing"] ?? 0
+        #expect(first > 0.5, "the probe wasn't answered: \(first) s")
+        try await Task.sleep(for: .seconds(2))
+        log.note(.typing)
+        try await Task.sleep(for: .milliseconds(100))
+        let both = log.report(context).gesture_seconds["typing"] ?? 0
+        #expect(both - first < 1.5, "the gap counted as typing: \(first) s, then \(both) s")
+    }
+
     @Test func logsKeepTheNewestFiveReports() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("perf-prune-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
