@@ -49,6 +49,7 @@ struct NoonPhoneApp: App {
                     await delegate.lock.becameActive()
                 }
             case .background:
+                if delegate.lock.settings.requireUnlock { client.lockTerminal() }
                 delegate.lock.enteredBackground()
                 // What was just typed gets a moment to arrive (PH18), then the Mac hears
                 // what it hasn't about notifications.
