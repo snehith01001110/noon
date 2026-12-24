@@ -91,12 +91,14 @@ below pass. No readiness percentage or date.
   (BRAND.md, "A user's theme"). The review found four majors (the phone's terminal size,
   the keyboard, the composer's project, a sheet opened meanwhile), all repaired. Not yet
   seen.
-- **Codex 0.180.0 can start chats again** (`fb575d98`, `02435608`, `b7378fc8`).
-  Noon probes foreground flag acceptance directly and accepts the longer feature list.
-  Rust Codex tests (27), disposable Codex activity suite (19 passed, historical
-  archive case skipped), installed 0.180.0 discovery with the bundled runtime, and
-  private Debug build exited 0. Fresh reviews found no blockers or majors.
-  GPT-6. Hands-on chat acceptance is pending.
+- **Codex starts chats and offers specific models** (`fb575d98`, `02435608`,
+  `b7378fc8`, `267e6298`, `70fa7bce`). Noon accepts 0.180.0's longer feature
+  list and uses the project's Codex CLI catalog in both Mac pickers. The shipped
+  CLI listed 12 visible IDs in both discovery endpoints. Swift tests (14), Rust
+  tests (26), Codex activity suite (21 passed, historical archive case skipped),
+  tool discovery tests (2), private Debug build and static checks exited 0.
+  Review found two process ownership and responsiveness issues, repaired and
+  confirmed. GPT-6. Hands-on checks pending.
 - **Nothing is left behind (NL0–NL9;** `e68ac6b4`…; PROTOCOL.md, "Removing a task" on):
   every cleanup goes one way: the workspace is renamed away, looked at once more, then
   deleted, and an interruption finishes by itself, also what 0.6.0 left. Noon never waits
@@ -360,6 +362,12 @@ sprint files and commits keep them.
 
 ### Answers only you can give
 
+- **Codex generated titles and Noon's cross-task tools:** Codex 0.180.0 fails
+  with an invalid MCP transport when starting its title request with Noon's
+  launch flags. With those tools off, a disposable task received its generated
+  title and its normal activity hooks still reached Review. The user is
+  choosing the default for new Codex chats.
+  [Codex issue #53087](https://github.com/openai/codex/issues/53087)
 - **The default relays for everyone** (recommended: Noon's own, with n0's as the
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
