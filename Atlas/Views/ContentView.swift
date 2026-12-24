@@ -536,9 +536,7 @@ private struct QuickTaskComposer: View {
                 PromptEditor(text: $draft.text, placeholder: placeholder, canSubmit: canSendQuickTask, focusRequest: draft.focusRequest,
                              onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 },
                              inset: Self.editorInset, hooks: skills.hooks)
-                    // Exactly the text's height (one line at least, as measured), so
-                    // adding or deleting a line moves the box by that line only.
-                    .frame(height: min(max(editorHeight, 20), 168))
+                    .frame(height: editorHeight)
                 HStack(spacing: AtlasTheme.Space.s) {
                     // Fits a narrow sidebar: the agent chip drops its name, then the
                     // project name truncates. Fixed-size chips made the row wider than
