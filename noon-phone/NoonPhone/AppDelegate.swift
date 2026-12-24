@@ -18,6 +18,7 @@ final class PhoneNavigation {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     let client = NoonClient(log: ConnectionLog(defaults: .standard))
     let navigation = PhoneNavigation()
+    let lock = PhoneLock()
     private(set) lazy var notifications = PhoneNotifications(client: client)
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -68,7 +69,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let task = notification.request.content.userInfo["task"] as? String
         DispatchQueue.main.async {
             // The task on screen says it itself.
-            let onScreen = MainActor.assumeIsolated { task != nil && self.navigation.path.last == task }
+            let onScreen = MainActor.assumeIsolated { !self.lock.locked && task != nil && self.navigation.path.last == task }
             done(onScreen ? [] : [.banner, .list, .sound])
         }
     }

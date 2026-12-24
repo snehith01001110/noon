@@ -8,14 +8,19 @@ public struct PhonePrivacy: Codable, Equatable, Sendable {
 
     public init() {}
 
-    private static var file: URL {
-        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PhonePushKey.group)
-            ?? URL.applicationSupportDirectory
+    private static func file() throws -> URL {
+        let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PhonePushKey.group)
+        #if targetEnvironment(simulator)
+        // Unsigned builds have no App Group.
+        let folder = group ?? URL.applicationSupportDirectory
+        #else
+        guard let folder = group else { throw CocoaError(.fileReadNoPermission) }
+        #endif
         return folder.appendingPathComponent("noon-privacy.json")
     }
 
-    public static func load() throws -> Self { try read(file) }
-    public func save() throws { try write(Self.file) }
+    public static func load() throws -> Self { try read(file()) }
+    public func save() throws { try write(Self.file()) }
 
     static func read(_ url: URL) throws -> Self {
         do { return try JSONDecoder().decode(Self.self, from: Data(contentsOf: url)) }

@@ -16,49 +16,40 @@ struct NoonPhoneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(client)
-                .environment(delegate.navigation)
-                .environment(delegate.notifications)
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
-                // The system camera opens the Mac's QR code here. A link can come from
-                // anywhere, so it asks first.
-                .onOpenURL { url in
-                    if let task = PhoneTaskLink.task(url) {
-                        if client.pairing != nil { delegate.navigation.open(task) }
-                        return
-                    }
-                    switch PairingCode(url: url) {
-                    case let .code(link): offered = link
-                    case let .problem(words): problem = words
-                    }
+            Group {
+                if delegate.lock.locked {
+                    LockedView()
+                } else {
+                    unlocked
                 }
-                .alert("Pair with \(offered?.mac ?? "another Mac")?", isPresented: Binding(
-                    get: { offered != nil }, set: { if !$0 { offered = nil } })) {
-                    Button("Pair", role: .destructive) { if let offered { client.pair(offered) }; offered = nil }
-                    Button("Cancel", role: .cancel) { offered = nil }
-                } message: {
-                    Text(Self.replaceMessage(current: client.previous ?? client.pairing, offered: offered))
+            }
+            .environment(delegate.lock)
+            .preferredColorScheme(.dark)
+            .tint(Theme.accent)
+            // The system camera opens the Mac's QR code here. A link can come from
+            // anywhere, so it asks first.
+            .onOpenURL { url in
+                if let task = PhoneTaskLink.task(url) {
+                    if client.pairing != nil { delegate.navigation.open(task) }
+                    return
                 }
-                .alert("Can’t pair with this code", isPresented: Binding(
-                    get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(problem ?? "")
+                switch PairingCode(url: url) {
+                case let .code(link): offered = link
+                case let .problem(words): problem = words
                 }
-                .alert("Noon", isPresented: Binding(get: { client.notice != nil }, set: { if !$0 { client.notice = nil } })) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(client.notice ?? "")
-                }
+            }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // Inactive is a glance away (Notification Centre, a system question): the
             // connection stays. It's let go only in the background.
             switch phase {
-            case .active: client.setActive(true); delegate.notifications.setActive(true)
+            case .active:
+                Task { @MainActor in
+                    guard UIApplication.shared.applicationState == .active else { return }
+                    await delegate.lock.becameActive()
+                }
             case .background:
+                delegate.lock.enteredBackground()
                 // What was just typed gets a moment to arrive (PH18), then the Mac hears
                 // what it hasn't about notifications.
                 let app = UIApplication.shared
@@ -72,6 +63,36 @@ struct NoonPhoneApp: App {
             default: break
             }
         }
+        .onChange(of: scenePhase == .active && !delegate.lock.locked, initial: true) { _, ready in
+            if ready { client.setActive(true); delegate.notifications.setActive(true) }
+        }
+    }
+
+    // Keep the navigation path and incoming links, but mount no terminal,
+    // scanner, confirmation or pairing prompt until authentication succeeds.
+    private var unlocked: some View {
+        RootView()
+            .environment(client)
+            .environment(delegate.navigation)
+            .environment(delegate.notifications)
+            .alert("Pair with \(offered?.mac ?? "another Mac")?", isPresented: Binding(
+                get: { offered != nil }, set: { if !$0 { offered = nil } })) {
+                Button("Pair", role: .destructive) { if let offered { client.pair(offered) }; offered = nil }
+                Button("Cancel", role: .cancel) { offered = nil }
+            } message: {
+                Text(Self.replaceMessage(current: client.previous ?? client.pairing, offered: offered))
+            }
+            .alert("Can’t pair with this code", isPresented: Binding(
+                get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(problem ?? "")
+            }
+            .alert("Noon", isPresented: Binding(get: { client.notice != nil }, set: { if !$0 { client.notice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(client.notice ?? "")
+            }
     }
 }
 
