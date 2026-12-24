@@ -32,6 +32,9 @@ map tickets.
 - From the review of the previews in the split editor (December 23), a minor: a text tab moved to
   another group and back goes to its older line there; PDFs, pictures and previews take their
   place along (`WorkbenchModel.carryPlace`; text would need `FilesModel.scrollPlace` too).
+- **`test_key_bindings.sh` uses the Mac's own clipboard** (December 23): it puts back what was
+  there, but two copies at once fail and can leave test text in it. The text view takes
+  `NSPasteboard.general`; one it is given would close it.
 - **Also failing on a busy Mac** (KB, December 23; all pass alone): `test_file_viewer.sh`'s
   millisecond limits, on old and new code alike, and Core's
   `concurrentValidHandshake…`, whose stand-in runtime (Python) gets 3 s to start.
