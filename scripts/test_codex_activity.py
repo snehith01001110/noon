@@ -556,6 +556,37 @@ exec python3 BODY \"$0\" \"$@\"
             else:
                 self.assertEqual(provider['problem'], 'Codex 0.159.0 is older than Noon supports. Update Codex to 0.160.0 or later, then click Rescan.')
 
+    def test_discovery_does_not_hold_control_or_leave_a_catalog_process_at_shutdown(self):
+        fake = self.fake_provider()
+        catalog_pid = self.root/'catalog.pid'
+        catalog = shlex.quote(str(fake.with_suffix('.catalog')))
+        fake.write_text(fake.read_text().replace(f'exec /bin/cat {catalog}',
+            f'echo $$ > {shlex.quote(str(catalog_pid))}; exec /bin/sleep 90'))
+        (self.root/'codex').symlink_to(fake)
+        self.client.close()
+        for method in ('providers', 'tools.check'):
+            with self.subTest(method=method):
+                catalog_pid.unlink(missing_ok=True)
+                self.client = self.client_finding_codex_here()
+                # Keep discovery pending while making a normal control request
+                # on the same connection. An in-order discovery reply would
+                # also fail Client.call's request-ID assertion.
+                self.client.process.stdin.write(json.dumps(dict(
+                    version=1, id='pending', method=method, params={})).encode() + b'\n')
+                self.client.process.stdin.flush()
+                deadline = time.monotonic() + 8
+                try:
+                    while time.monotonic() < deadline:
+                        if catalog_pid.exists() and catalog_pid.stat().st_size:
+                            break
+                        time.sleep(.01)
+                    pid = int(catalog_pid.read_text())
+                    self.client.call('snapshot')
+                finally:
+                    self.client.close()
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+
     def test_codex_probes_run_once_per_binary_until_it_changes_or_a_rescan(self):
         # PL2: a start asks Codex its version, help and features only when this
         # binary hasn't answered yes before; an update (the file changes) or a
