@@ -129,6 +129,9 @@ still works, without the new features.
 
 **Fixes**
 - **Codex 0.180.0 works:** Noon 0.6.0 couldn't start a chat with it.
+- **Tasks stuck at "Launch failed":** a task whose agent was running when Noon was
+  ended abruptly could read "Launch failed" and couldn't be resumed. It can now,
+  also one that 0.6.0 left that way.
 - The map stopped colouring changed files after you deleted a finished task's
   record.
 - An agent that had merged `main` could still be told its copy was old.
