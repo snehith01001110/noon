@@ -38,6 +38,12 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **Privacy Mode on iPhone** (`1b314a08`…`2e7a16dc`). The app switcher always
+  hides Noon. In the task list’s … menu, choose app lock and private notifications
+  independently. The review found unlocking could take the Mac’s terminal size
+  and lose a typing warning. Repair confirmed. GPT-6. Phone link tests (94),
+  device and simulator Debug builds, static, link and diff checks exited 0.
+  Hands-on checks pending.
 - **Tasks that read "Launch failed" after Noon closed can be resumed** (`5bc4407a`,
   `f27634b3`), at the user's report: four on their Mac, December 23. A signal to Noon's
   whole process group ends the tasks' supervisors before they report, and the runtime took
@@ -153,11 +159,6 @@ below pass. No readiness percentage or date.
   user's request: `pipeline.py prepare` tests `main` ahead of time and a release of the
   same files reuses what passed; the Mac is checked first (`ready.py`); the soak waits for
   a quiet Mac. The page's job order was tried on GitHub in six cases.
-- **Noon for iPhone (PH15–PH24;** `8f0d1313`…`0699900c`): one terminal size for
-  both screens (PH15), and the
-  reliability sprint (PH16–PH24): versions needn't
-  match, a pairing is never lost, slow and changing networks, two relays, an
-  hour-long soak. Scrolling and hiding the keyboard are fixed (`b412309f`).
 
 **Published: Noon 0.6.0 / build 11 / RC26** (December 21, frozen `a18ac579`;
 ZIP SHA-256
@@ -478,6 +479,8 @@ On `main` since 0.6.0:
   that read "Launch failed".
 - **The map's colours after a removed task:** press Play, resume the agent, and see a
   file it edits take its colour; Recent activity's clock isn't amber.
+- **Privacy Mode:** on a new iPhone build, check app switcher previews, Face ID
+  cancellation and retry, the live card and ordinary alerts under “Noon for iPhone”.
 - **Opening a task on the iPhone (PH26):** press Play, build the iPhone app again, then the
   row "Opening a task on the iPhone".
 - **A task open on both (PH25):** the row "One task open on both".
