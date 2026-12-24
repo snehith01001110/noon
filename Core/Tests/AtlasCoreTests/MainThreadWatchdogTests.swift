@@ -145,17 +145,18 @@ private final class OSAllocatedUnfairLockBox: @unchecked Sendable {
     let first = OSAllocatedUnfairLockBox(true)
     let main = DispatchQueue(label: "fake main")
     let dog = MainThreadWatchdog(threshold: .milliseconds(40), sampleAfter: .seconds(60), interval: .milliseconds(8),
-                                 ping: { answer in main.asyncAfter(deadline: .now() + (first.take() ? 0.1 : 0.001), execute: answer) },
+                                 ping: { answer in main.asyncAfter(deadline: .now() + (first.take() ? 1 : 0.001), execute: answer) },
                                  activityName: { "terminal output" }, report: { _ in },
                                  observe: { waited, activity in seen.add(waited, activity) })
     dog.start()
-    // Until five answers came: a slow Mac needs longer for them.
+    // Until five answers came: a slow Mac needs longer for them, and looks less often, so the
+    // first takes a whole second.
     let end = ContinuousClock.now + .seconds(15)
     while seen.all.count < 5, .now < end { try await Task.sleep(for: .milliseconds(20)) }
     dog.stop()
     let all = seen.all
     #expect(all.count >= 5, "\(all.count) answers")
-    #expect(all.first.map { $0.0 >= .milliseconds(90) && $0.1 == "terminal output" } == true)
+    #expect(all.first.map { $0.0 >= .milliseconds(900) && $0.1 == "terminal output" } == true)
     #expect(all.dropFirst().allSatisfy { $0.0 >= .milliseconds(40) || $0.1 == nil })
 }
 

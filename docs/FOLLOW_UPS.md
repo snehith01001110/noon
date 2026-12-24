@@ -839,9 +839,11 @@ map tickets.
   a binary search over the owner runs, found November 6.)
 - **Flaky tests:**
   - `concurrentValidHandshakeKeepsNewestIndependentCapabilities` and its neighbour (3 s for a
-    stand-in to start) and `watchdogAnswersOnTimeAndObserversNeverWait` (the layout helper within
-    3.4 s) each fail now and then when the whole Core suite runs at once: on plain `main` in 2 of
-    6 runs (December 23, `5b47c60b`).
+    stand-in to start) fail now and then when the whole Core suite runs at once (December 23,
+    `5b47c60b`). `aLongLineOfFunctions` (2 s) took 2.3 s once on GitHub, and passed alone.
+  - To try a test as a slow Mac runs it: `taskpolicy -b` before its program.
+- A file opened from an agent's terminal can take the keyboard from it for 40 waits of 50 ms
+  (`focusActiveText()`): two seconds, more on a slow or busy Mac. A clock would keep it to two.
 - `test_codegraph_job.py`'s changed-files test is skipped under a release
   runtime (no knob to hold the watcher off), so a release regression no
   longer covers it.

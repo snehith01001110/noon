@@ -235,11 +235,15 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   **The user said go for both on December 24.** RC29, 0.7.0 (build 14), is started from
-   `main` with `pipeline.py start --rc 29 --version 0.7.0 --build 14`; its state is in
-   `build/RC29/` of the main checkout (`pipeline.py status --rc 29`).
+   **The user said go for both on December 24.** RC30, 0.7.0 (build 15), is started from
+   `main` with `pipeline.py start --rc 30 --version 0.7.0 --build 15`; its state is in
+   `build/RC30/` of the main checkout (`pipeline.py status --rc 30`). **RC29** (build 14,
+   `dbbafa83`) isn't published: it passed everything on the Mac, but GitHub's slow Macs
+   failed two tests that waited a fixed time. They wait for the result now; under
+   `taskpolicy -b`, which slows a program as those Macs are slow, the old window test
+   failed 3 of 3 and the new one passed 8 of 8.
    1. **Land nothing until the iPhone's release has started too.** After a failure,
-      `resume --rc 29` on the same commit; a change to the source needs RC30. **RC28**
+      `resume --rc 30` on the same commit; a change to the source needs RC31. **RC28**
       (build 13, `fc0b4098`) isn't published. The faults `prepare` found on December 23 are
       fixed: a Terminal test (`9ddaeed2`), the Markdown freeze above and three runtime
       tests too strict for GitHub's slow Macs (`163c5fb4`). Noon stays open, the lid too.
