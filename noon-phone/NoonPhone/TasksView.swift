@@ -6,6 +6,7 @@ struct TasksView: View {
     @Environment(NoonClient.self) private var client
     @State private var confirmingUnpair = false
     @State private var showingLicenses = false
+    @State private var showingPrivacy = false
     @State private var showingNotifications = false
     @Environment(PhoneNotifications.self) private var notifications
 
@@ -38,6 +39,7 @@ struct TasksView: View {
         .navigationTitle(client.macName ?? "Noon")
         .navigationDestination(for: String.self) { task in TerminalScreen(taskID: task).id(task) }
         .navigationDestination(isPresented: $showingNotifications) { NotificationsView() }
+        .navigationDestination(isPresented: $showingPrivacy) { PrivacyView() }
         .navigationDestination(isPresented: $showingLicenses) { LicensesView() }
         .refreshable { client.reconnect() }
         .toolbar {
@@ -45,9 +47,10 @@ struct TasksView: View {
                 Menu {
                     Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
                     Button("Notifications", systemImage: "bell") { showingNotifications = true }
+                    Button("Privacy Mode", systemImage: "lock.shield") { showingPrivacy = true }
                     CopyConnectionDetails()
                     Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
-                    Link(destination: LicensesView.privacyPolicy) { Label("Privacy", systemImage: "hand.raised") }
+                    Link(destination: LicensesView.privacyPolicy) { Label("Privacy Policy", systemImage: "hand.raised") }
                     if let goBack {
                         Button(goBack, systemImage: "arrow.uturn.backward") { client.goBack() }
                     } else {

@@ -15,14 +15,16 @@ struct NoonCardBundle: WidgetBundle {
 struct NoonCard: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: NoonActivityAttributes.self) { context in
-            let card = context.state.card
+            let original = context.state.card
+            let card = original?.preview(showDetails: PhonePrivacy.showsDetails)
             PhoneCardView(card: card, stale: context.isStale)
                 .activityBackgroundTint(PhoneCardView.background(card).opacity(0.9))
                 .activitySystemActionForegroundColor(Theme.accent)
-                .widgetURL(card?.tapped.map(PhoneTaskLink.url))
+                .widgetURL(original?.tapped.map(PhoneTaskLink.url))
                 .environment(\.colorScheme, .dark)
         } dynamicIsland: { context in
-            let card = context.state.card
+            let original = context.state.card
+            let card = original?.preview(showDetails: PhonePrivacy.showsDetails)
             // Large when the card calls the user, or is held; small otherwise.
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { PhoneCardNumber(card: card, size: 42).padding(.leading, 6) }
@@ -43,7 +45,7 @@ struct NoonCard: Widget {
             } minimal: {
                 PhoneCardDot(card: card)
             }
-            .widgetURL(card?.tapped.map(PhoneTaskLink.url))
+            .widgetURL(original?.tapped.map(PhoneTaskLink.url))
             .keylineTint(PhoneCardView.keyline(card))
         }
     }
