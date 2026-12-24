@@ -106,6 +106,9 @@ this Mac for its 15 minutes.
 - Unset `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` and `TERM_SESSION_ID` for release
   runs, and run them under `caffeinate -i` with `ATLAS_SUITE_JOBS=4`, the Mac on
   power with its lid open.
+- From tmux or another shell outside the desktop session (`launchctl managername` doesn't
+  say `Aqua`), put `launchctl asuser $(id -u)` before the command: elsewhere Apple's
+  `container system status` says its running service isn't there, and the release refuses.
 - It needs zig and cargo-zigbuild (see "Bundled Linux helper checks"), and the
   Linux-tier VM needs `-m 12G` (`build/RC16/`).
 - Keep the upgrade probes from older runtimes. After publishing, update the

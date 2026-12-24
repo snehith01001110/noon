@@ -44,12 +44,13 @@ The home-screen name stays "Noon" whatever the store's name is.
 
 > Noon for iPhone shows the coding agents running in Noon on your Mac. See which ones
 > are working and which are waiting for you, open a task's terminal, and answer from
-> your phone. You need a Mac with Noon 0.6.0 or later (free, thenoonlight.com).
+> your phone. You need a Mac with Noon 0.7.0 or later (free, thenoonlight.com).
 
 **What to test**
 
 > Pair with your Mac: Noon → Settings → iPhone → Pair iPhone…, then scan the code.
-> Open a task and type to its agent. Leave Wi-Fi and see whether it stays connected.
+> Open a task and type to its agent. Turn on notifications, lock the iPhone and see
+> whether the live card follows your agents. Leave Wi-Fi and see whether it stays connected.
 > Tell us what the app said when it couldn't reach your Mac.
 
 **Notes for Apple's reviewer**

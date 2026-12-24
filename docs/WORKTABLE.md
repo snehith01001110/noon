@@ -235,16 +235,14 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   **Stopped by the user (December 23, evening): "I will tell you when to release."** Until
-   then: no `prepare`, no candidate, no asking for a go. Stability comes first: fix what is
-   found and finish the open sessions; fixes land on `main` as usual.
-   1. **When they say so:** RC29, 0.7.0 (build 14), from `main` as it then is. **RC28** (build
-      13, `fc0b4098`) isn't published. `prepare` ran on two earlier states of `main`; nothing it
-      passed counts for the present one. What it found is fixed: a Terminal test (`9ddaeed2`),
-      the Markdown freeze above (GitHub's "App and Swift packages" stood in it for 43 minutes)
-      and three runtime tests too strict for GitHub's slow Macs (`163c5fb4`). Logs are in
-      `build/Prepare/` of the main checkout. It runs inside the task: Noon stays open, the
-      lid too (the Mac slept through one run). Once it has started, land nothing.
+   **The user said go for both on December 24.** RC29, 0.7.0 (build 14), is started from
+   `main` with `pipeline.py start --rc 29 --version 0.7.0 --build 14`; its state is in
+   `build/RC29/` of the main checkout (`pipeline.py status --rc 29`).
+   1. **Land nothing until the iPhone's release has started too.** After a failure,
+      `resume --rc 29` on the same commit; a change to the source needs RC30. **RC28**
+      (build 13, `fc0b4098`) isn't published. The faults `prepare` found on December 23 are
+      fixed: a Terminal test (`9ddaeed2`), the Markdown freeze above and three runtime
+      tests too strict for GitHub's slow Macs (`163c5fb4`). Noon stays open, the lid too.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
       Mac app's three long tests. The user declared Device ID in App Store Connect.
    3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed

@@ -72,6 +72,9 @@ still works, without the new features.
   your own in Settings.
 - **Open Noon when you log in** (off until you choose it), so your phone can
   reach the Mac after a restart.
+- **Privacy Mode,** in the task list's … menu: ask for Face ID (or the device's own
+  unlock) to open Noon, and hide task names in notifications and on the live card. Both
+  are off until you choose them. The app switcher always hides Noon's screen.
 - **Copy Connection Details** on the phone, for reporting a connection problem.
 
 **Agents working side by side**
@@ -129,6 +132,12 @@ still works, without the new features.
 
 **Fixes**
 - **Codex 0.180.0 works:** Noon 0.6.0 couldn't start a chat with it.
+- **Codex chats get their own titles** while Noon's tools stay available to them. To
+  leave those tools out: Settings → General → Skip cross-task tools for Codex.
+- **New Task lists Codex's models,** read from the Codex installed on the project's
+  computer. Other… still takes any model ID.
+- **Long drafts** no longer make the task box jump: it grows to a limit, then scrolls, and
+  shows the cursor after a paste.
 - **Tasks stuck at "Launch failed":** a task whose agent was running when Noon was
   ended abruptly could read "Launch failed" and couldn't be resumed. It can now,
   also one that 0.6.0 left that way.
