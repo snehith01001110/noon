@@ -124,6 +124,9 @@ def read_profile(path):
 def archive(version, build):
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
+    # The notices are both apps', read from what cargo has here.
+    for crates in ('Runtime', 'noon-phone/link'):
+        run('cargo', 'fetch', '--locked', '--manifest-path', f'{crates}/Cargo.toml', quiet=True)
     run('python3', 'scripts/generate-notices.py', '--check')
     run('bash', 'scripts/build-noon-link-xcframework.sh')
     run('xcodebuild', '-quiet', '-project', PROJECT, '-scheme', 'NoonPhone', '-configuration', 'Release',
