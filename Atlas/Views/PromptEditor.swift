@@ -10,7 +10,9 @@ struct PromptEditor: NSViewRepresentable {
     /// Changing it puts the keyboard focus in the editor.
     var focusRequest = 0
     var onSubmit: () -> Void
-    /// The text's height in points, insets included, for an editor that grows with it.
+    /// The viewport stops growing at this height. AppKit still scrolls the full draft.
+    var maximumHeight: CGFloat = 168
+    /// The viewport's height in points, insets included, for an editor that grows.
     var onHeightChange: ((CGFloat) -> Void)? = nil
     var onFocusChange: ((Bool) -> Void)? = nil
     /// Space around the text; the composer lines its text up with the chips beneath.
@@ -23,7 +25,9 @@ struct PromptEditor: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        // Reserve a stable gutter for legacy scrollbars. If the gutter comes and
+        // goes with overflow, it changes wrapping while SwiftUI is resizing us.
+        scroll.autohidesScrollers = false
         let editor = PromptTextView(frame: .zero)
         editor.focusesWhenAttached = focusOnAppear
         editor.isRichText = false
@@ -47,7 +51,6 @@ struct PromptEditor: NSViewRepresentable {
         hooks?.textView = editor
         editor.setAccessibilityLabel("Task instructions")
         editor.setAccessibilityHelp("Return sends. Shift-Return inserts a new line.")
-        editor.onContentHeight = { [weak coordinator = context.coordinator] in coordinator?.parent.onHeightChange?($0) }
         editor.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.parent.onFocusChange?($0) }
         context.coordinator.focusRequest = focusRequest
         scroll.documentView = editor
@@ -57,9 +60,13 @@ struct PromptEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let editor = scroll.documentView as? PromptTextView else { return }
+        let sizingChanged = (editor.onContentHeight == nil && onHeightChange != nil) || editor.maximumReportedHeight != maximumHeight
+        editor.maximumReportedHeight = maximumHeight
+        editor.onContentHeight = onHeightChange
         if editor.string != text && !editor.hasMarkedText() {
             editor.string = text
-            // Set from outside (a suggestion, or cleared after sending): measure again.
+            editor.reportHeight()
+        } else if sizingChanged {
             editor.reportHeight()
         }
         editor.placeholder = placeholder
@@ -97,7 +104,9 @@ final class PromptTextView: NSTextView {
     var focusesWhenAttached = false
     var onContentHeight: ((CGFloat) -> Void)?
     var onFocusChange: ((Bool) -> Void)?
+    var maximumReportedHeight: CGFloat = 168
     private var deliveredHeight: CGFloat = -1
+    private var heightReportPending = false
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if focusesWhenAttached, let window {
@@ -146,7 +155,9 @@ final class PromptTextView: NSTextView {
     override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         pasting = true
         defer { pasting = false }
-        return super.readSelection(from: pboard, type: type)
+        guard super.readSelection(from: pboard, type: type) else { return false }
+        scrollRangeToVisible(selectedRange())
+        return true
     }
     override func didChangeText() {
         super.didChangeText()
@@ -162,19 +173,32 @@ final class PromptTextView: NSTextView {
         // Rewrapping at a new width changes the height.
         if widthChanged { reportHeight() }
     }
-    /// Reports the laid-out text's height (at least one line): at once for typing, else
-    /// after the current update (SwiftUI may be laying out or updating this view), measured
-    /// again then. Only a height not yet delivered is reported, so a deferred report (a
-    /// scroller appearing narrows the text) neither hides a typed one nor undoes it later.
+    /// Report typing immediately. Coalesce width and binding updates until after the
+    /// current SwiftUI layout, then measure using the latest text and width.
     func reportHeight(now: Bool = false) {
         guard onContentHeight != nil else { return }
-        if now { deliverHeight() } else { DispatchQueue.main.async { [weak self] in self?.deliverHeight() } }
+        if now {
+            deliverHeight()
+        } else if !heightReportPending {
+            heightReportPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.heightReportPending = false
+                self.deliverHeight()
+            }
+        }
     }
     private func deliverHeight() {
-        guard let report = onContentHeight, let layoutManager, let textContainer else { return }
-        layoutManager.ensureLayout(for: textContainer)
+        guard let report = onContentHeight, let layoutManager, let textContainer, textContainer.size.width > 0 else { return }
+        let verticalInsets = textContainerInset.height * 2
         let lineHeight = layoutManager.defaultLineHeight(for: font ?? .systemFont(ofSize: AtlasTheme.TextSize.body))
-        let height = ceil(max(layoutManager.usedRect(for: textContainer).height, lineHeight) + textContainerInset.height * 2)
+        let measuringRect = NSRect(x: 0, y: 0, width: textContainer.size.width,
+                                   height: max(lineHeight, maximumReportedHeight - verticalInsets))
+        layoutManager.ensureLayout(forBoundingRect: measuringRect, in: textContainer)
+        let usedHeight = layoutManager.usedRect(for: textContainer).maxY
+        // A final newline puts the insertion point in an empty fragment.
+        let trailingHeight = layoutManager.extraLineFragmentTextContainer === textContainer ? layoutManager.extraLineFragmentRect.maxY : 0
+        let height = min(maximumReportedHeight, ceil(max(usedHeight, trailingHeight, lineHeight) + verticalInsets))
         guard height != deliveredHeight else { return }
         deliveredHeight = height
         report(height)

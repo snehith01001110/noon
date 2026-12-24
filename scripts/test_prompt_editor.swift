@@ -14,6 +14,22 @@ private struct ComposerProbe: View {
     }
 }
 
+@MainActor private final class GrowingDraft: ObservableObject {
+    @Published var text = "Short draft"
+    @Published var width: CGFloat = 300
+}
+
+private struct GrowingComposerProbe: View {
+    @ObservedObject var draft: GrowingDraft
+    @State private var height: CGFloat = 36
+    static let maximumHeight: CGFloat = 168
+
+    var body: some View {
+        PromptEditor(text: $draft.text, canSubmit: true, onSubmit: {}, maximumHeight: Self.maximumHeight, onHeightChange: { height = $0 })
+            .frame(width: draft.width, height: height)
+    }
+}
+
 /// SK3: a sheet's Cancel, its Escape shortcut off while suggestions show (NewTaskView).
 @MainActor private final class SheetProbeState { var cancels = 0; var showing = true; var dismissed = 0 }
 private struct SheetProbe: View {
@@ -126,6 +142,46 @@ private struct SheetProbe: View {
                      "A typed line must be reported at once with classic scroll bars: \(boxedHeights)")
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         precondition(boxedHeights.count == 1, "A deferred report must not repeat or undo the typed one: \(boxedHeights)")
+        // Exercise the SwiftUI frame and native scroller together, including the width
+        // changes that a space-taking scrollbar used to cause as a draft grew and shrank.
+        let draft = GrowingDraft()
+        let growingHost = NSHostingView(rootView: GrowingComposerProbe(draft: draft))
+        growingHost.frame.size = NSSize(width: 400, height: 300)
+        func settleComposer() {
+            growingHost.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            growingHost.layoutSubtreeIfNeeded()
+        }
+        settleComposer()
+        let field = findEditor(growingHost)!
+        let scroll = field.enclosingScrollView!
+        scroll.scrollerStyle = .legacy
+        settleComposer()
+        let shortHeight = scroll.frame.height
+        let shortWidth = scroll.contentSize.width
+        let paste = NSPasteboard(name: NSPasteboard.Name("atlas-prompt-long-\(getpid())"))
+        paste.clearContents()
+        let long = String(repeating: "日本語 👩🏽‍💻 paste\n", count: 2500) + String(repeating: "x", count: 4000) + "\n"
+        paste.setString(long, forType: .string)
+        field.selectAll(nil)
+        precondition(field.readSelection(from: paste, type: .string))
+        paste.releaseGlobally()
+        settleComposer()
+        precondition(field.string == long && draft.text == long, "A large paste must be preserved in the draft")
+        precondition(scroll.frame.height == GrowingComposerProbe.maximumHeight, "The viewport must stop growing")
+        precondition(scroll.contentSize.width == shortWidth, "Overflow must not change wrapping width")
+        let end = NSRange(location: long.utf16.count, length: 0)
+        precondition(field.selectedRange() == end, "Paste must leave the caret at the end")
+        precondition(scroll.contentView.bounds.minY > 0 && field.frame.height > scroll.contentSize.height,
+                     "The caret must be visible after pasting")
+        draft.width = 220
+        settleComposer()
+        precondition(scroll.frame.height == GrowingComposerProbe.maximumHeight && field.selectedRange() == end,
+                     "Resizing must preserve the capped height and caret")
+        draft.text = ""
+        settleComposer()
+        precondition(field.string.isEmpty && scroll.frame.height == shortHeight && scroll.contentView.bounds.minY == 0,
+                     "Clearing the draft must restore the one-line viewport at the top")
         // SK3: a suggestion list takes Up, Down, Return, Tab and Escape first; with no
         // list (the hook declines) every key behaves as before.
         let listed = PromptTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
@@ -203,6 +259,7 @@ private struct SheetProbe: View {
         print("PASS the composer reports its height as lines are added")
         print("PASS with classic scroll bars a typed line is reported once, at once")
         print("PASS typing and deleting a line report the new height in the same update")
+        print("PASS large Unicode paste, stable wrapping width, capped scrolling, resize and clear")
         print("PASS hosted button/key-equivalent dispatch cannot bypass IME composition")
         print("PASS Return, Command-Return, keypad Enter, Shift-Return, retained text and IME composition")
     }

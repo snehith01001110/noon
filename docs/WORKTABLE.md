@@ -38,6 +38,12 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **Long drafts in the Mac task box** (`4f99286b`, recovered from `949a4171`).
+  The box grows to 168 points, keeps a steady wrapping width with classic
+  scrollbars and scrolls to the caret after paste. The prompt editor fixture
+  (including a large Unicode paste, resize and clear), private Debug build,
+  static checks and diff check exited 0. Fresh review found no blockers or
+  majors. GPT-6. Hands-on acceptance pending.
 - **Play starts Noon without the debugger, and a freeze is always logged** (`c0a3f2b2`…`0aef2ced`),
   at the user's report: Noon froze December 23, 20:49, on the same stack as November 8. Six idle
   worker threads had been suspended and CoreAnimation waited for one; resuming them brought the
