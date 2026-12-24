@@ -58,6 +58,12 @@ let root = FilesRoot.project(project)
 func key(_ path: String) -> FilesKey { FilesKey(root: root, id: FilesNavigation.fileID(rawPath: Array(path.utf8))) }
 func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(path).id) }
 
+/// Waits for what is to happen, however slow the Mac; the check after it says what is missing.
+@MainActor func wait(until happened: () -> Bool) async throws {
+    let end = ContinuousClock.now + .seconds(15)
+    while !happened(), .now < end { try await Task.sleep(for: .milliseconds(20)) }
+}
+
 @MainActor final class Bench {
     let store: AtlasStore
     let disk = Disk()
@@ -195,6 +201,7 @@ func tab(_ path: String) -> WorkbenchDocument { .file(root, fileID: key(path).id
         next.frame = NSRect(x: 0, y: 0, width: 100, height: 100); bench.window.contentView?.addSubview(next)
         next.attach(document: model.buffer!, editable: true, fontSize: 12, wraps: false, place: ScrollPlace(), selection: model.selection, onPlace: { _ in }, onSelection: { _, _ in })
         try await Task.sleep(for: .milliseconds(250))
+        if typing { try await wait { bench.window.firstResponder === next.textView } }
         try check(typing ? bench.window.firstResponder === next.textView : bench.window.firstResponder === before, "after ⌘W the keyboard is in \(String(describing: bench.window.firstResponder))")
         next.detach()
     }
@@ -362,7 +369,7 @@ private func uneven(_ path: String, _ count: Int) -> String {
     let text = { bench.workbench.activeDocumentModel?.buffer?.string }
     try check(store.panels.panel == nil && text() == "one\ntwo\n", "the command ran before the panel closed")
     // From the run loop, as a click would.
-    store.panels.closed(); try await Task.sleep(for: .milliseconds(100))
+    store.panels.closed(); try await wait { text() != "one\ntwo\n" }
     try check(text() == "// one\ntwo\n", "the command didn’t run in the file: \(String(describing: text()))")
     try check(store.paletteCommands().first?.command == .toggleLineComment, "the last command used isn’t first")
     store.panels.closed(); try await Task.sleep(for: .milliseconds(100))
@@ -377,7 +384,7 @@ private func uneven(_ path: String, _ count: Int) -> String {
     try await Task.sleep(for: .milliseconds(100))
     try check(store.panels.panel == nil, "a panel opened under the last one’s sheet")
     attached = false
-    try await Task.sleep(for: .milliseconds(100))
+    try await wait { store.panels.panel != nil }
     guard case .goToLine? = store.panels.panel else { throw Failure(description: "the panel chosen in the palette didn’t open") }
     store.panels.panel = nil; store.panels.sheetShown = shown
     try bench.sequence(1, "s", .command)
@@ -398,11 +405,11 @@ private func uneven(_ path: String, _ count: Int) -> String {
         store.terminalPanel.show()
         try await Task.sleep(for: .milliseconds(100))
         workspace.toggleZen()
-        try await Task.sleep(for: .milliseconds(150))
+        try await wait { !workspace.navigatorShown && !workspace.detailsVisible && !store.terminalPanel.visible }
         try check(!workspace.navigatorShown && !workspace.detailsVisible && !store.terminalPanel.visible, "Zen Mode left a pane")
         try check(UserDefaults.standard.bool(forKey: TerminalPanelModel.visibleKey), "Zen Mode forgot that the terminal panel shows")
         workspace.toggleZen()
-        try await Task.sleep(for: .milliseconds(150))
+        try await wait { store.terminalPanel.visible && workspace.panes.focusMode == .workspace }
         try check(store.terminalPanel.visible && workspace.panes.focusMode == .workspace, "leaving Zen Mode didn’t bring the terminal back")
         store.terminalPanel.hide()
     }
@@ -427,7 +434,7 @@ private func uneven(_ path: String, _ count: Int) -> String {
     let text = store.activeTextView
     bench.window.makeFirstResponder(nil)
     bench.workbench.activate(tab("src/deep.ts"))
-    try await Task.sleep(for: .milliseconds(200))
+    try await wait { text != nil && bench.window.firstResponder === text }
     try check(text != nil && bench.window.firstResponder === text, "a tab gone to doesn’t have the keyboard")
     let field = NSTextField(string: ""); field.frame = NSRect(x: 0, y: 0, width: 50, height: 20); text?.addSubview(field)
     bench.window.makeFirstResponder(nil)

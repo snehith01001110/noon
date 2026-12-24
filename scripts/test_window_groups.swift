@@ -33,6 +33,9 @@ private final class Terminal: NSView { override var acceptsFirstResponder: Bool 
         return Dictionary(all(host).filter { $0.window === window && !$0.isHiddenOrHasHiddenAncestor }.map { ($0.group, $0) }, uniquingKeysWith: { first, _ in first })
     }
     func settle() async throws { for _ in 0..<12 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) } }
+    /// Longer than `focusActiveText()` goes on for a file not read yet: 40 waits of 50 ms, which
+    /// a slow Mac stretches, so this counts the same waits and not the seconds.
+    func outwait() async throws { for _ in 0..<60 { try await Task.sleep(for: .milliseconds(50)) } }
     /// Presses a shortcut (a sequence when two) and waits for the window to follow.
     func press(_ keys: (UInt16, String, NSEvent.ModifierFlags)...) async throws {
         for (code, characters, flags) in keys {
@@ -152,7 +155,7 @@ private final class Terminal: NSView { override var acceptsFirstResponder: Bool 
 
     // A file that takes long to read gets the keyboard once it is there, and nobody meanwhile.
     workbench.open(tab("right.py"), beside: true); workbench.focusText()
-    try await Task.sleep(for: .milliseconds(2_600)); try expectNoKeyboard("map left* | [right*]", "a file not read yet")
+    try await outwait(); try expectNoKeyboard("map left* | [right*]", "a file not read yet")
     try await bench.load("right.py"); try await settle(); try expect("map left* | [right*]", "the file read at last")
     workbench.closeActive(); try await settle(); try expect("[map left*]", "one before the last")
 
@@ -173,7 +176,7 @@ private final class Terminal: NSView { override var acceptsFirstResponder: Bool 
     }
     window.makeFirstResponder(terminal)
     workbench.open(tab("right.py"), beside: true); workbench.focusText()
-    try await Task.sleep(for: .milliseconds(2_600)); try expectTerminal("map left* | [right*]", "a file not read yet, asked for from a terminal")
+    try await outwait(); try expectTerminal("map left* | [right*]", "a file not read yet, asked for from a terminal")
     try await bench.load("right.py"); try await settle(); try expectTerminal("map left* | [right*]", "the file read while typing to an agent")
     let other = texts()[workbench.state.groups[0].id]!
     try click(other, above: EditorHeader<EmptyView>.height + DocumentTabBar.height / 2); try await settle(); try expectTerminal("map left* | [right*]", "a click over the other group’s tabs")

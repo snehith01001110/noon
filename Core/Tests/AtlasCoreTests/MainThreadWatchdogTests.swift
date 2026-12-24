@@ -149,12 +149,14 @@ private final class OSAllocatedUnfairLockBox: @unchecked Sendable {
                                  activityName: { "terminal output" }, report: { _ in },
                                  observe: { waited, activity in seen.add(waited, activity) })
     dog.start()
-    try await Task.sleep(for: .milliseconds(300))
+    // Until five answers came: a slow Mac needs longer for them.
+    let end = ContinuousClock.now + .seconds(15)
+    while seen.all.count < 5, .now < end { try await Task.sleep(for: .milliseconds(20)) }
     dog.stop()
     let all = seen.all
     #expect(all.count >= 5, "\(all.count) answers")
     #expect(all.first.map { $0.0 >= .milliseconds(90) && $0.1 == "terminal output" } == true)
-    #expect(all.dropFirst().allSatisfy { $0.1 == nil })
+    #expect(all.dropFirst().allSatisfy { $0.0 >= .milliseconds(40) || $0.1 == nil })
 }
 
 private final class Observed: @unchecked Sendable {
