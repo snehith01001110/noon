@@ -58,6 +58,7 @@ public struct AgentChoice: Equatable, Sendable, Identifiable {
     public let program: String?
     public let mode: AgentLaunchMode?
     public let problem: String?
+    public let models: [String]
     public var id: String { name }
     public var available: Bool { problem == nil }
 
@@ -108,7 +109,9 @@ public enum AgentLaunch {
                 let maker = name == "Claude Code" ? "Anthropic’s" : "OpenAI’s"
                 problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan."
             }
-            return AgentChoice(name: name, program: program, mode: problem == nil ? mode : nil, problem: problem ?? gitProblem)
+            let models = name == "Codex" ? descriptor?.models ?? [] : AgentOptions.modelAliases(agent: name)
+            return AgentChoice(name: name, program: program, mode: problem == nil ? mode : nil,
+                               problem: problem ?? gitProblem, models: models)
         }
     }
 

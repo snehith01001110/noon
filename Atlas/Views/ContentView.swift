@@ -618,7 +618,7 @@ private struct QuickTaskComposer: View {
                 let options = store.agentOptions(projectID: key, agent: agentName)
                 Divider()
                 Menu("Model: \(options.model ?? "Agent's default")") {
-                    ForEach([nil] + AgentOptions.modelAliases(agent: agentName).map(Optional.some), id: \.self) { model in
+                    ForEach([nil] + agent.models.map(Optional.some), id: \.self) { model in
                         Button { store.updateAgentOptions(projectID: key, agent: agentName) { $0.model = model } } label: {
                             if model == options.model { Label(model ?? "Agent's default", systemImage: "checkmark") } else { Text(model ?? "Agent's default") }
                         }

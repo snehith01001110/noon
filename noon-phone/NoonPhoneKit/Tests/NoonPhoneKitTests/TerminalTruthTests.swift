@@ -212,6 +212,35 @@ import XCTest
         }
     }
 
+    func testUnlockingAWatcherKeepsTheMacSizeAndTypingWarning() async throws {
+        let (client, screen) = try await opened()
+        mac.typing = .unanswered
+        XCTAssertTrue(client.sendInput("t1", Data("y".utf8)))
+        try await eventually { self.mac.typed == ["y"] }
+        mac.tellSize("t1", 150, 44, yours: false)
+        try await eventually { screen.sizes.last == "150x44 theirs" }
+
+        client.lockTerminal()
+        client.closeTerminal("t1") // the locked view was dismantled
+        XCTAssertFalse(client.canType)
+        XCTAssertFalse(client.sendInput("t1", Data("n".utf8)))
+        _ = await client.leaveScreen(waiting: .milliseconds(50))
+        try await eventually { self.mac.closed == ["t1"] }
+        XCTAssertEqual(client.openTerminal?.typingNotice, OpenTerminal.typingUnsure)
+
+        client.setActive(true)
+        try await eventually { client.status == .connected }
+        let next = Screen()
+        client.openTerminal("t1", columns: 45, rows: 20) { next.add($0) }
+        try await eventually { next.text == "history" }
+        XCTAssertEqual(mac.opened.map(\.take), [true, false])
+        XCTAssertEqual(mac.typed, ["y"])
+        XCTAssertEqual(client.openTerminal?.typingNotice, OpenTerminal.typingUnsure)
+        client.closeTerminal("t1")
+        XCTAssertNil(client.openTerminal)
+        client.setActive(false)
+    }
+
     /// Leaving the app right after typing waits for it to arrive, not for long; coming
     /// back meanwhile keeps the link.
     func testLeavingWaitsForWhatWasTyped() async throws {

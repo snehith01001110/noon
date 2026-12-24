@@ -167,7 +167,13 @@ fn providers_on(search: &OsStr) -> Vec<Value> {
         if let (None, Some(Err(refusal))) = (&problem, &terminal) {
             problem = Some(refusal.message());
         }
-        json!({"name":name,"program":path,"capabilities":capabilities,"structured_attention":observed && problem.is_none(),"resume":false,"problem":problem})
+        let mut descriptor = json!({"name":name,"program":path,"capabilities":capabilities,"structured_attention":observed && problem.is_none(),"resume":false,"problem":problem});
+        if *name == "Codex" && codex_terminal && problem.is_none() {
+            if let Some(program) = &path {
+                descriptor["models"] = json!(crate::codex::bundled_models(program));
+            }
+        }
+        descriptor
     }).collect()
 }
 

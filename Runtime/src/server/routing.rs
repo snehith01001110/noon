@@ -46,6 +46,7 @@ pub(super) fn is_inspection(method: &str) -> bool {
             | "project.repository.commit"
             | "project.repository.commit_diff"
             | "tools.check"
+            | "providers"
             | "agent.skills"
     )
 }

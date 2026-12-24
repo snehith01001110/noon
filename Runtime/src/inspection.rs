@@ -228,25 +228,48 @@ impl CommandChild {
         }
         result
     }
+    /// Observe the leader's exit without reaping it so its group stays owned
+    /// while we terminate any descendants that still hold its pipes.
+    pub fn try_wait_and_clean_group(&mut self) -> io::Result<Option<ExitStatus>> {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.child.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result != 0 {
+            let error = io::Error::last_os_error();
+            self.reaped = error.raw_os_error() == Some(libc::ECHILD);
+            return Err(error);
+        }
+        if unsafe { info.si_pid() } == 0 {
+            return Ok(None);
+        }
+        self.kill_and_wait().map(Some)
+    }
     pub fn terminate(&mut self) {
         if !self.reaped {
-            unsafe {
-                let pid = self.child.id() as i32;
-                libc::kill(
-                    if shares_caller_group() { pid } else { -pid },
-                    libc::SIGKILL,
-                );
-            }
-            let result = self.child.wait();
-            if result.is_ok()
-                || result
-                    .as_ref()
-                    .err()
-                    .is_some_and(|e| e.raw_os_error() == Some(libc::ECHILD))
-            {
-                self.reaped = true;
-            }
+            let _ = self.kill_and_wait();
         }
+    }
+    fn kill_and_wait(&mut self) -> io::Result<ExitStatus> {
+        unsafe {
+            let pid = self.child.id() as i32;
+            libc::kill(
+                if shares_caller_group() { pid } else { -pid },
+                libc::SIGKILL,
+            );
+        }
+        let result = self.child.wait();
+        self.reaped = result.is_ok()
+            || result
+                .as_ref()
+                .err()
+                .is_some_and(|e| e.raw_os_error() == Some(libc::ECHILD));
+        result
     }
 }
 impl Drop for CommandChild {

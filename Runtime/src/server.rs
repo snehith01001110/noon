@@ -400,10 +400,6 @@ impl Server {
                 reply["coordination"] = coordination;
                 Ok(reply)
             }
-            "providers" => {
-                crate::login_env::environment();
-                Ok(json!(crate::tools::providers()))
-            }
             "project.architecture.refresh" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -1385,6 +1381,13 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         if request.method == "tools.check" {
             return self.tools_check(&request.id);
+        }
+        if request.method == "providers" {
+            return self.agent_lane(
+                &request.id,
+                "Noon is already checking for agents; try again shortly",
+                || Ok(json!(crate::tools::providers())),
+            );
         }
         if request.method == "session.discard" {
             return self.discard(request);

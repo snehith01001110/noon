@@ -252,7 +252,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   first, run a Claude Code task: its terminal shows plan mode and the model.
   Start another task in the project: the same choices are remembered. Set
   Mode in the composer's agent menu. A Codex task with Ask before edits asks
-  before its first edit. Other options `--plugin-dir /x` is refused with a
+  before its first edit. Choose a specific Codex model in the composer's agent
+  menu and in New Task, and check the terminal shows the chosen model. Close
+  and reopen New Task to check the project remembers it. Choose Other… in
+  New Task to enter a model ID by hand and Agent’s default to clear it.
+  Other options `--plugin-dir /x` is refused with a
   plain line. **Effort (EF1):** set Effort high in New Task and xhigh in the
   composer's agent menu: Claude Code's terminal shows that effort, and a
   Codex task's status line shows its reasoning level; Effort plus
@@ -1914,6 +1918,21 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   press a key (not sent to the agent): the terminal fills its pane again, and the phone shows the Mac's screen whole,
   small, with "Use iPhone Size". Type on the phone: its own size again. Leave
   the task on the phone: the Mac's size.
+- [ ] With a terminal and keyboard open, enter the app switcher in both orientations.
+  The preview hides the whole screen, even with both Privacy Mode switches off.
+- [ ] In the task list’s … → Privacy Mode, turn on Require Face ID. Leave and
+  reopen Noon, then try a cold launch and a notification tap. Cancel unlock each
+  time. No terminal, task name, pairing prompt or keyboard input is available.
+  Retry, including with a passcode. The right task opens, with its agent still
+  running. Check Control Center alone doesn’t trigger another prompt. While the
+  Mac controls the terminal size, leave and reopen Noon. Unlocking alone keeps
+  the Mac’s size and any warning about unconfirmed typing.
+- [ ] With a named live card and previous alerts, turn on Hide names. The old
+  alerts disappear. Check the Lock Screen, expanded and compact Dynamic Island,
+  and VoiceOver with one agent waiting and then two. Only counts and activity
+  appear, including “2 agents need your attention”. Turn Live card off and check
+  an ordinary alert gives a generic message and opens the right task after
+  unlock. Relaunch to check both settings persist, then turn Hide names off.
 - [ ] The live card follows what you do on the Mac (PN3): with the phone locked, one agent
   works: its title, "Agent working" and the Mac's name, no number (one working and one
   finished: the same, the finished one below). Start a second agent on the Mac with the

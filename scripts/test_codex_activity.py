@@ -80,12 +80,13 @@ for line in sys.stdin:
 case \"$*\" in
   --version) echo 'codex-cli VERSION'; exit 0;;
   '--no-daemon --help') echo '--config [PROMPT]'; exit 0;;
+  'debug models --bundled') exec /bin/cat CATALOG;;
   'features list')
     printf '%FEATURE_PADDINGs\\n' ''
     echo 'hooks stable ENABLED'; exit 0;;
 esac
 exec python3 BODY \"$0\" \"$@\"
-'''.replace('PROBE_DELAY', str(probe_delay)).replace('FEATURE_PADDING', str(feature_padding)).replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))))
+'''.replace('PROBE_DELAY', str(probe_delay)).replace('FEATURE_PADDING', str(feature_padding)).replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))).replace('CATALOG', shlex.quote(str(fake.with_suffix('.catalog')))))
         fake.chmod(0o700)
         return fake
 
@@ -506,6 +507,36 @@ exec python3 BODY \"$0\" \"$@\"
         # As a user's profile does (`brew shellenv`): Homebrew's python3 before the system's.
         (dotfiles/'.zprofile').write_text(f'export PATH="{self.root}:{os.environ["PATH"]}"\n')
         return Client(self.directory, env=dict(os.environ, ZDOTDIR=str(dotfiles), PATH=str(self.root)+os.pathsep+os.environ['PATH']))
+    def test_discovery_lists_bundled_codex_models_and_rescans(self):
+        fake = self.fake_provider('0.180.0', hooks=False)
+        catalog = fake.with_suffix('.catalog')
+        catalog.write_text(json.dumps({'models': [
+            {'slug': 'fixture-second', 'visibility': 'list', 'priority': 2, 'metadata': 'x' * (1024 * 1024)},
+            {'slug': 'fixture-hidden', 'visibility': 'hide', 'priority': 0},
+            {'slug': 'fixture-first', 'visibility': 'list', 'priority': 1},
+            {'slug': 'fixture-first', 'visibility': 'list', 'priority': 3},
+            {'slug': 'bad\nmodel', 'visibility': 'list', 'priority': 0},
+        ]}))
+        (self.root/'codex').symlink_to(fake)
+        self.client.close()
+        self.client = self.client_finding_codex_here()
+        provider = next(p for p in self.client.call('providers') if p['name'] == 'Codex')
+        self.assertEqual(provider['models'], ['fixture-first', 'fixture-second'])
+
+        # A broken or oversized catalog must not prevent Codex from starting.
+        for bad_catalog in ('{broken', 'x' * (4 * 1024 * 1024 + 1)):
+            catalog.write_text(bad_catalog)
+            tools = self.client.call('tools.check')
+            provider = next(p for p in tools['providers'] if p['name'] == 'Codex')
+            self.assertEqual(provider['models'], [])
+            self.assertIn('codex_terminal_v1', provider['capabilities'])
+            self.assertIsNone(provider['problem'])
+
+        catalog.write_text(json.dumps({'models': [{'slug': 'fixture-new', 'visibility': 'list', 'priority': 1}]}))
+        tools = self.client.call('tools.check')
+        provider = next(p for p in tools['providers'] if p['name'] == 'Codex')
+        self.assertEqual(provider['models'], ['fixture-new'])
+
     def test_current_discovery_advertises_prompt_but_not_structured_observation(self):
         import os
         (self.root/'codex').symlink_to(self.root/'fake-codex')
@@ -524,6 +555,37 @@ exec python3 BODY \"$0\" \"$@\"
                 self.assertIsNone(provider['problem'])
             else:
                 self.assertEqual(provider['problem'], 'Codex 0.159.0 is older than Noon supports. Update Codex to 0.160.0 or later, then click Rescan.')
+
+    def test_discovery_does_not_hold_control_or_leave_a_catalog_process_at_shutdown(self):
+        fake = self.fake_provider()
+        catalog_pid = self.root/'catalog.pid'
+        catalog = shlex.quote(str(fake.with_suffix('.catalog')))
+        fake.write_text(fake.read_text().replace(f'exec /bin/cat {catalog}',
+            f'echo $$ > {shlex.quote(str(catalog_pid))}; exec /bin/sleep 90'))
+        (self.root/'codex').symlink_to(fake)
+        self.client.close()
+        for method in ('providers', 'tools.check'):
+            with self.subTest(method=method):
+                catalog_pid.unlink(missing_ok=True)
+                self.client = self.client_finding_codex_here()
+                # Keep discovery pending while making a normal control request
+                # on the same connection. An in-order discovery reply would
+                # also fail Client.call's request-ID assertion.
+                self.client.process.stdin.write(json.dumps(dict(
+                    version=1, id='pending', method=method, params={})).encode() + b'\n')
+                self.client.process.stdin.flush()
+                deadline = time.monotonic() + 8
+                try:
+                    while time.monotonic() < deadline:
+                        if catalog_pid.exists() and catalog_pid.stat().st_size:
+                            break
+                        time.sleep(.01)
+                    pid = int(catalog_pid.read_text())
+                    self.client.call('snapshot')
+                finally:
+                    self.client.close()
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
 
     def test_codex_probes_run_once_per_binary_until_it_changes_or_a_rescan(self):
         # PL2: a start asks Codex its version, help and features only when this

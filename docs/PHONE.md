@@ -520,6 +520,32 @@ pane: a notice stands in the terminal's place (`TerminalPhoneNotice`).
 The phone's emulator doesn't answer terminal queries while it replays output.
 The Mac's view of the task gives those answers.
 
+## Privacy mode
+
+Noon covers its windows as soon as they become inactive so the app switcher
+doesn’t show a terminal, a task list or a pairing code. This is always on.
+
+The task list’s **… → Privacy Mode** has two independent switches. Both start
+off and stay on this device across changes of Mac.
+
+- **Require Face ID** uses device authentication, with Touch ID on supported
+  devices and the device passcode as a fallback. Changing the switch also
+  requires authentication. On launch or return from the background, the task
+  list, terminal and pairing prompts wait for a successful unlock. Cancelling
+  leaves **Unlock Noon** available. A system prompt or Control Center alone
+  doesn’t trigger another unlock. The Mac’s agents keep running.
+- **Hide names** clears delivered Noon alerts and replaces the current live
+  card. The Lock Screen and Dynamic Island show counts and activity only,
+  such as “2 agents need your attention”. An ordinary alert concerns one
+  task and keeps the push server’s generic wording, such as “An agent needs
+  you.” Taps still open the task, after unlocking if required. Switch this
+  on separately even if you’ve enabled Face ID.
+
+The phone and its extensions read `noon-privacy.json` in the App Group.
+When they can’t read the settings, the app waits for a retry and the
+extensions omit details. The Mac’s setting for including titles still
+controls what it sends inside the encrypted message.
+
 ## Notifications
 
 PN1, off until turned on in the app. **One live card does everything** (PN2, the
@@ -583,12 +609,12 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
   - What didn't get through is tried again after 2, 10 and 60 s, either way, while
     it's still true, unseen on the Mac and the newest about its task; the card's then
     goes as an alert.
-- **What the card says** (`PhoneCard`, `PhoneCardView`): on red, the one agent
+- **What the card says with Hide names off** (`PhoneCard`, `PhoneCardView`): on red, the one agent
   that needs a response (or hit an error) by its title, with "Needs a response" or "Needs
   approval"; with more, "2 agents need a response"; else the same for who works ("Agent
   working" under its title, without a number; "3 agents working"), or that all are done.
   A number is said from two, in the Dynamic Island too, and a tap opens the task named
-  largest. With titles off, one at work is "Agent working" alone. Always the Mac's name, whole; then a bar
+  largest. With titles off, one at work is "Agent working" alone. The Mac’s name comes next, followed by a bar
   with a piece for each agent, and up to three tasks by name, who needs you first, then
   what ended, then who works. A task that ended stays named until you open it on the
   Mac or it works again, an hour at most. iOS cuts a card taller than 160 points, so with

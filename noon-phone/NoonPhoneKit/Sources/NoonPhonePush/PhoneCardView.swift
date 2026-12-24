@@ -107,7 +107,7 @@ public struct PhoneCardNumber: View {
 }
 
 /// "agents need a response", or the title of the one that does and what it needs, or of the
-/// one that works; under it, always, the Mac they're on.
+/// one that works; under it, the Mac when names are shown.
 public struct PhoneCardHeadline: View {
     let card: PhoneCard?
     let stale: Bool
@@ -121,10 +121,15 @@ public struct PhoneCardHeadline: View {
                 Text(card.calls ? one.status : card.headline).cardFont(16, .semibold).foregroundStyle(card.color).lineLimit(1)
             } else {
                 // Nil: iOS lets it be read only once the phone was unlocked after a restart.
-                Text(card?.headline ?? "Open Noon to see your agents").cardFont(size, .bold).foregroundStyle(Theme.foreground)
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(card?.previewHeadline ?? "Open Noon to see your agents").cardFont(size, .bold).foregroundStyle(Theme.foreground)
+                    .lineLimit(card?.mac.isEmpty == true ? 2 : 1).minimumScaleFactor(0.7)
             }
-            if let card { from(card) }
+            if let card {
+                if !card.mac.isEmpty { from(card) }
+                else if stale || !card.others.isEmpty {
+                    Text(stale ? "Not updated lately" : card.others).cardFont(13, .medium).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
