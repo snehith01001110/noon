@@ -17,3 +17,6 @@ swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directo
     Atlas/Views/PDFPreview.swift Atlas/Views/ImagePreview.swift \
     scripts/test_file_previews_support.swift scripts/test_file_previews_viewers.swift scripts/test_file_previews.swift -o "$task_directory/file-previews-fixture"
 "$task_directory/file-previews-fixture" "$@"
+if [ $# -eq 0 ]; then # scroll bars as with a mouse, whatever this Mac has
+    "$task_directory/file-previews-fixture" scrollBars -AppleShowScrollBars Always
+fi

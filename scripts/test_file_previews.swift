@@ -478,8 +478,9 @@ private func footprint() -> UInt64 {
     try check(find(MarkdownPreviewView.self, in: over.host) == nil && over.source != nil, "a file past the limit has a page")
 }
 
-/// Scroll bars always shown (a mouse, or the setting) take room: a page about a pane high hid
-/// its bar, wrapped wider, needed it again, and laid itself out without end.
+/// Scroll bars always shown (a mouse, or the setting) take room: a pane whose text is about its
+/// height hid its bar, wrapped wider, needed it again, and laid itself out without end. The
+/// script runs this once more with the setting, so that the panes also open that way.
 @MainActor private func scrollBars() async throws {
     let watchdog = DispatchSource.makeTimerSource(queue: .global())
     watchdog.schedule(deadline: .now() + 60)
@@ -490,13 +491,14 @@ private func footprint() -> UInt64 {
         let stage = Stage("docs/A.md", whole.prefix(lines).joined(separator: "\n") + "\n")
         defer { stage.close() }
         try await stage.ready()
-        let view = try stage.markdown
-        view.scrollerStyle = .legacy
+        let view = try stage.markdown, source = stage.source!
+        view.scrollerStyle = .legacy; source.scrollerStyle = .legacy
         for width in [1000.0, 860, 700, 640, 1360] {
             try await stage.resize(width)
-            let shown = view.contentSize.width
+            let shown = view.contentSize.width, beside = source.contentSize.width
             try await stage.settle()
             try check(view.contentSize.width == shown && abs(view.textView.frame.width - shown) < 1, "\(lines) lines at \(width): the page's width doesn't rest")
+            try check(source.contentSize.width == beside && abs(source.textView.frame.width - source.textWidth) < 1, "\(lines) lines at \(width): the source's width doesn't rest")
         }
     }
 }

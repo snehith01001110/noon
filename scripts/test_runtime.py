@@ -260,6 +260,7 @@ class RuntimeTests(unittest.TestCase):
         for args in (['init','-q','-b','main'], ['-c','user.email=a@b','-c','user.name=t','commit','-q','--allow-empty','-m','x']):
             subprocess.run(['/usr/bin/git','-C',str(repo),*args], check=True, capture_output=True)
         env = {'HOME':str(home), 'PATH':self.FINDER_PATH, 'USER':os.environ.get('USER',''), 'LOGNAME':os.environ.get('LOGNAME','')}
+        self.login_started = time.monotonic()  # no later than its login shell's start
         client = Client(self.root/f'state-{name}', env=env, terminal=terminal)
         self.addCleanup(client.close)
         client.call('hello')
@@ -349,9 +350,13 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(subprocess.run(['/usr/bin/pgrep','-f','sleep 31.25'], capture_output=True).stdout, b'', 'the hung shell and its children are ended')
         self.assertIn('login shell environment unavailable', client.diagnostic_text())
         client, project, _ = self.login_runtime('export RG1_PROFILE=from-profile\nexit 3\n')
+        # Waiting out the shell's 5 s can't end sooner; without the task's start, a slow
+        # machine has most of that to spare.
+        while not client.call('snapshot')['login_environment_ready'] and time.monotonic()-self.login_started < 10:
+            time.sleep(.02)
+        self.assertLess(time.monotonic()-self.login_started, 5, 'a failing profile falls back at once')
         _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
-        # Its own reason, not the deadline's: how long a busy machine takes says nothing.
-        self.assertRegex(client.diagnostic_text(), r'login shell environment unavailable: \S+ exited with', 'a failing profile falls back at once')
+        self.assertRegex(client.diagnostic_text(), r'login shell environment unavailable: \S+ exited with')
         self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
     def test_a_login_shell_still_being_read_ends_with_the_runtime(self):
         """The runtime can exit before its login shell answers; the shell and what its
