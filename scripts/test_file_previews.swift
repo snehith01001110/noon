@@ -478,6 +478,31 @@ private func footprint() -> UInt64 {
     try check(find(MarkdownPreviewView.self, in: over.host) == nil && over.source != nil, "a file past the limit has a page")
 }
 
+/// Scroll bars always shown (a mouse, or the setting) take room: a pane whose text is about its
+/// height hid its bar, wrapped wider, needed it again, and laid itself out without end. The
+/// script runs this once more with the setting, so that the panes also open that way.
+@MainActor private func scrollBars() async throws {
+    let watchdog = DispatchSource.makeTimerSource(queue: .global())
+    watchdog.schedule(deadline: .now() + 60)
+    watchdog.setEventHandler { @Sendable in print("FAILED scrollBars: laying out a page beside a shown scroll bar never ends"); exit(1) }
+    watchdog.resume(); defer { watchdog.cancel() }
+    let whole = long(6).components(separatedBy: "\n")
+    for lines in stride(from: 12, through: 60, by: 6) {
+        let stage = Stage("docs/A.md", whole.prefix(lines).joined(separator: "\n") + "\n")
+        defer { stage.close() }
+        try await stage.ready()
+        let view = try stage.markdown, source = stage.source!
+        view.scrollerStyle = .legacy; source.scrollerStyle = .legacy
+        for width in [1000.0, 860, 700, 640, 1360] {
+            try await stage.resize(width)
+            let shown = view.contentSize.width, beside = source.contentSize.width
+            try await stage.settle()
+            try check(view.contentSize.width == shown && abs(view.textView.frame.width - shown) < 1, "\(lines) lines at \(width): the page's width doesn't rest")
+            try check(source.contentSize.width == beside && abs(source.textView.frame.width - source.textWidth) < 1, "\(lines) lines at \(width): the source's width doesn't rest")
+        }
+    }
+}
+
 /// `--render DIR`: the panes as pictures, from made-up text.
 @MainActor private func render(to folder: URL) async throws {
     let badge = "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='48'><rect width='120' height='48' rx='10' fill='#7daea3'/><circle cx='24' cy='24' r='12' fill='#0f0e0c'/></svg>"
@@ -553,7 +578,7 @@ func crash(_ kind: String) -> Never {
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render" {
             do { let folder = URL(fileURLWithPath: CommandLine.arguments[2]); try await render(to: folder); try await renderViewers(to: folder); exit(0) } catch { print(error); exit(1) }
         }
-        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("gaps", gaps), ("tabs", tabs), ("hostile", hostile), ("pictures", pictures), ("cost", cost),
+        let cases: [(String, @MainActor () async throws -> Void)] = [("page", page), ("scrolling", scrolling), ("panes", panes), ("gaps", gaps), ("tabs", tabs), ("hostile", hostile), ("pictures", pictures), ("cost", cost), ("scrollBars", scrollBars),
                                                                     ("pdfs", pdfs), ("images", images)]
         var failed = false
         for (name, run) in cases where CommandLine.arguments.count == 1 || CommandLine.arguments.contains(name) {

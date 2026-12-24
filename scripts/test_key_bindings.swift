@@ -74,6 +74,9 @@ struct Key {
         window.isReleasedWhenClosed = false
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         scroll.frame = NSRect(x: 0, y: 40, width: 600, height: 360)
+        // Scroll bars that take no room, whatever this Mac has: with a mouse a fresh view wraps
+        // for a bar it hasn't shown yet (test_file_viewer_editor.swift tries those that do).
+        scroll.scrollerStyle = .overlay
         field.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
         for view in [scroll, field, terminal] { content.addSubview(view) }
         window.contentView = content

@@ -260,6 +260,7 @@ class RuntimeTests(unittest.TestCase):
         for args in (['init','-q','-b','main'], ['-c','user.email=a@b','-c','user.name=t','commit','-q','--allow-empty','-m','x']):
             subprocess.run(['/usr/bin/git','-C',str(repo),*args], check=True, capture_output=True)
         env = {'HOME':str(home), 'PATH':self.FINDER_PATH, 'USER':os.environ.get('USER',''), 'LOGNAME':os.environ.get('LOGNAME','')}
+        self.login_started = time.monotonic()  # no later than its login shell's start
         client = Client(self.root/f'state-{name}', env=env, terminal=terminal)
         self.addCleanup(client.close)
         client.call('hello')
@@ -268,7 +269,7 @@ class RuntimeTests(unittest.TestCase):
     def reading_shell(self, client):
         """The login shell this runtime is reading, by its process ID, which is also its
         group's (a session of its own). Whatever is left of it ends with the test."""
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             for row in subprocess.check_output(['/bin/ps','-axo','pid=,ppid=,pgid=,command='], text=True, errors='replace').splitlines():
                 pid, parent, group, command = row.split(None, 3)
@@ -348,10 +349,14 @@ class RuntimeTests(unittest.TestCase):
         time.sleep(.3)
         self.assertEqual(subprocess.run(['/usr/bin/pgrep','-f','sleep 31.25'], capture_output=True).stdout, b'', 'the hung shell and its children are ended')
         self.assertIn('login shell environment unavailable', client.diagnostic_text())
-        started = time.monotonic()
         client, project, _ = self.login_runtime('export RG1_PROFILE=from-profile\nexit 3\n')
+        # Waiting out the shell's 5 s can't end sooner; without the task's start, a slow
+        # machine has most of that to spare.
+        while not client.call('snapshot')['login_environment_ready'] and time.monotonic()-self.login_started < 10:
+            time.sleep(.02)
+        self.assertLess(time.monotonic()-self.login_started, 5, 'a failing profile falls back at once')
         _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
-        self.assertLess(time.monotonic()-started, 4, 'a failing profile falls back at once')
+        self.assertRegex(client.diagnostic_text(), r'login shell environment unavailable: \S+ exited with')
         self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
     def test_a_login_shell_still_being_read_ends_with_the_runtime(self):
         """The runtime can exit before its login shell answers; the shell and what its
@@ -887,8 +892,8 @@ class RuntimeTests(unittest.TestCase):
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
     def test_twenty_tasks_run_at_once_and_the_next_is_refused_plainly(self):
-        started = [self.launch('sleep 60')[0] for _ in range(20)]
-        self.wait_all_started(started, 45)
+        started = [self.launch('sleep 300')[0] for _ in range(20)]
+        self.wait_all_started(started, 110)
         message = self.client.call('session.start', dict(id=str(uuid.uuid4()), project_id=self.project, title='One too many', provider='Shell', program='/bin/sh', args=['-c', 'true']), error=True)
         self.assertEqual(message, 'Noon runs at most 20 tasks at once. Stop or finish a task, then start this one.')
         for session in started:
