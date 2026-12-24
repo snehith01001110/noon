@@ -18,7 +18,8 @@ the user and hands-on checks. Never track work in a file in the repository.
 [DECISIONS.md](docs/DECISIONS.md) holds the release scope and what was
 decided, [KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md) what we accept for now. Read
 the scope before you choose work. In the commands below, add
-`-R snehith01001110/noon` when you aren't in a checkout.
+`-R snehith01001110/noon` when you aren't in a checkout; `gh issue list` shows 30
+unless you add `-L 500`.
 
 - **Find work.** When the user says "keep working", "continue" or similar
   without more: finish what you have in progress, else take the first open
