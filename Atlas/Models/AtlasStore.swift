@@ -608,7 +608,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if let mode, let selected {
             launchModes[launchID] = AgentLaunchAttempt(
                 requested: mode, selected: selected, toolsEnabled: AtlasSettingsView.agentToolsOn,
-                preferCodexTitles: UserDefaults.standard.bool(forKey: AtlasSettingsView.preferCodexTitlesKey))
+                skipCodexTools: UserDefaults.standard.bool(forKey: AtlasSettingsView.skipCodexToolsKey))
         }
         return selected
     }

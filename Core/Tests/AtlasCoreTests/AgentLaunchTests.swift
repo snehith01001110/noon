@@ -22,10 +22,12 @@ private let installed = """
     #expect(AgentLaunch.choices(providers: hooks, git: nil)[1].mode == .codexHooks)
 }
 
-@Test func codexTitlePreferenceOnlySuppressesCodexTools() {
+@Test func codexKeepsToolsByDefaultAndRespectsBothOptOuts() {
     #expect(AgentLaunchAttempt(requested: .codexHooks, selected: .codexHooks).agentTools)
-    #expect(!AgentLaunchAttempt(requested: .codexTerminal, selected: .codexHooks, preferCodexTitles: true).agentTools)
-    #expect(AgentLaunchAttempt(requested: .claudeHooks, selected: .claudeHooks, preferCodexTitles: true).agentTools)
+    #expect(AgentLaunchAttempt(requested: .codexTerminal, selected: .codexHooks).agentTools)
+    #expect(!AgentLaunchAttempt(requested: .codexHooks, selected: .codexHooks, toolsEnabled: false).agentTools)
+    #expect(!AgentLaunchAttempt(requested: .codexTerminal, selected: .codexHooks, skipCodexTools: true).agentTools)
+    #expect(AgentLaunchAttempt(requested: .claudeHooks, selected: .claudeHooks, skipCodexTools: true).agentTools)
     #expect(!AgentLaunchAttempt(requested: .claudeHooks, selected: .claudeHooks, toolsEnabled: false).agentTools)
 }
 

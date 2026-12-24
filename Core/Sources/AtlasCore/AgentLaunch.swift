@@ -42,8 +42,8 @@ public struct AgentLaunchAttempt: Sendable {
     public let selected: AgentLaunchMode
     public let agentTools: Bool
     public init(requested: AgentLaunchMode, selected: AgentLaunchMode,
-                toolsEnabled: Bool = true, preferCodexTitles: Bool = false) {
-        agentTools = toolsEnabled && !(selected == .codexHooks && preferCodexTitles)
+                toolsEnabled: Bool = true, skipCodexTools: Bool = false) {
+        agentTools = toolsEnabled && !(selected == .codexHooks && skipCodexTools)
         self.requested = requested; self.selected = selected
     }
     public func retryMode(for mode: AgentLaunchMode?) throws -> AgentLaunchMode {

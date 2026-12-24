@@ -22,7 +22,8 @@ struct AtlasSettingsView: View {
     /// keeps what it started with.
     static let agentToolsKey = "noon.agentTools"
 
-    static let preferCodexTitlesKey = "noon.preferCodexTitles"
+    /// Honor the earlier “Prioritize Codex chat titles” opt-out on upgrade.
+    static let skipCodexToolsKey = "noon.preferCodexTitles"
 
     /// The switch as a task starts: on unless turned off.
     static var agentToolsOn: Bool {
@@ -72,7 +73,7 @@ struct SettingNote: View {
 private struct GeneralSettings: View {
     let updater: AppUpdater?
     @AppStorage(AtlasSettingsView.agentToolsKey) private var agentTools = true
-    @AppStorage(AtlasSettingsView.preferCodexTitlesKey) private var preferCodexTitles = false
+    @AppStorage(AtlasSettingsView.skipCodexToolsKey) private var skipCodexTools = false
     /// AL1: whether a tile an agent stands on shows its connections.
     @AppStorage(MapAgentLines.settingKey) private var agentFileLines = true
 
@@ -84,9 +85,9 @@ private struct GeneralSettings: View {
                     SettingNote("Agents can ask Noon which tasks touch the same files. Applies to new tasks.")
                 }
                 if agentTools {
-                    Toggle(isOn: $preferCodexTitles) {
-                        Text("Prioritize Codex chat titles")
-                        SettingNote("Noon omits its cross-task tools for new Codex chats so Codex can generate titles. Claude keeps its tools.")
+                    Toggle(isOn: $skipCodexTools) {
+                        Text("Skip cross-task tools for Codex")
+                        SettingNote("Codex can generate chat titles with these tools on. If your version keeps the prompt as the title, try this for new Codex chats.")
                     }
                 }
             }
