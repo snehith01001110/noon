@@ -372,12 +372,13 @@ func watchdogAnswersOnTimeAndObserversNeverWait() async throws {
     let input = try sceneFixture("fastapi-overview")
     let client = LayoutHelperClient(configuration: configuration(hooks: true, deadline: 3_000))
     defer { client.shutdown() }
-    _ = try await client.layout(input)
     let clock = ContinuousClock()
     var took: [Duration] = []
     // The strict watchdog answers within a few tens of milliseconds of the deadline. With the
     // whole suite running at once this process can be late to see it, so one of three must be.
     while took.count < 3, took.last.map({ $0 >= .milliseconds(3_400) }) ?? true {
+        // A helper that has loaded: the one before ended with its deadline.
+        _ = try await client.layout(input)
         let start = clock.now
         let pending = Task { try await client.layout(input, order: .canonical, hook: .javaScriptHang) }
         try await Task.sleep(for: .milliseconds(200))
