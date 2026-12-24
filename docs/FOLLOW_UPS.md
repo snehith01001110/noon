@@ -33,8 +33,7 @@ map tickets.
   another group and back goes to its older line there; PDFs, pictures and previews take their
   place along (`WorkbenchModel.carryPlace`; text would need `FilesModel.scrollPlace` too).
 - **Also failing on a busy Mac** (KB, December 23; all pass alone): `test_file_viewer.sh`'s
-  millisecond limits, on old and new code alike, the Terminal suite's
-  `aCommandClickReachesTheApp…`, once beside a build and two other suites, and Core's
+  millisecond limits, on old and new code alike, and Core's
   `concurrentValidHandshake…`, whose stand-in runtime (Python) gets 3 s to start.
 - **The minimap takes width beside a preview** (PV1's renders, December 23): side by side in a
   1,360 pt window the source keeps its minimap (hidden only under 500 pt), so long lines are

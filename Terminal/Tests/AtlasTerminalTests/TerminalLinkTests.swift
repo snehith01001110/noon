@@ -117,9 +117,9 @@ struct TerminalLinkTests {
         #expect(pages.map(\.absoluteString) == ["https://example.com/x"] && links.count == 1)
         try await Task.sleep(for: .milliseconds(50))
         #expect(transport.inputs.isEmpty, "a link's click was reported to the program: \(transport.inputs.map { String(decoding: $0, as: UTF8.self).debugDescription })")
-        // Elsewhere the program still gets the whole click.
+        // Elsewhere the program still gets the whole click: the press, then the release.
         try click(view, at: row(1), in: window)
-        try await eventually { !transport.inputs.isEmpty }
+        try await eventually { transport.inputs.count >= 2 }
         let sent = String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self)
         #expect(sent.hasPrefix("\u{1b}[<") && transport.inputs.count == 2 && links.count == 1, "\(sent.debugDescription) \(links.map(\.text))")
 
