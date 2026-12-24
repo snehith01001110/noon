@@ -368,7 +368,25 @@ trust_level = "trusted"
                   'ready, working, the tool, its read and the finished turn are observed in order')
             reads = [base64.b64decode(e['file_id']).decode() for e in observed if e['kind'] == 'read']
             check(reads == ['README.md'], 'the read names the workspace’s README.md', json.dumps(reads))
-            client.call('session.stop', {'id': session})
+            def task_snapshot(identity):
+                return next(s for s in client.call('snapshot')['sessions'] if s['id'] == identity)
+
+            finished = {'exited', 'stopped', 'failed'}
+
+            def stop_and_wait(identity):
+                state = task_snapshot(identity)['state']
+                if state in finished:
+                    return
+                if state != 'stopping':
+                    client.call('session.stop', {'id': identity})
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if task_snapshot(identity)['state'] in finished:
+                        return
+                    time.sleep(.1)
+                raise RuntimeError(f'Title probe task {identity} did not stop')
+
+            stop_and_wait(session)
             for tools, identity in title_sessions.items():
                 StandInModel.requests = 0
                 client.call('session.start', dict(id=identity, project_id=project, title='atlas title probe',
@@ -377,17 +395,21 @@ trust_level = "trusted"
                 try:
                     deadline = time.monotonic() + 35
                     while time.monotonic() < deadline:
-                        task = next(s for s in client.call('snapshot')['sessions'] if s['id'] == identity)
-                        if task.get('agent_title') == 'Check installed hooks':
+                        task = task_snapshot(identity)
+                        if task['state'] in finished or (
+                            task.get('agent_state') == 'review' and task.get('agent_title') == 'Check installed hooks'
+                        ):
                             break
                         time.sleep(.2)
+                    check(task.get('agent_state') == 'review',
+                          f'The title probe reaches Review with cross-task tools {"on" if tools else "off"}')
                     received = task.get('agent_title') == 'Check installed hooks'
                     if tools:
                         print('  Native Codex titles with cross-task tools:', received)
                     else:
                         check(received, 'Codex publishes its generated title without cross-task tools')
                 finally:
-                    client.call('session.stop', {'id': identity})
+                    stop_and_wait(identity)
 
             StandInModel.requests = 0
             StandInModel.arguments = {'cmd': 'sleep 8', 'yield_time_ms': 1500}
