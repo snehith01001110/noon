@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 
@@ -29,9 +30,11 @@ public enum MainThreadActivity {
 }
 
 /// Notices when the main thread stops answering (PF2). It is pinged every
-/// `interval` from a queue of its own; the main thread stamps its answer, so
-/// a busy watchdog queue never counts, and the clock stops while the Mac
-/// sleeps. An answer later than `threshold` is a stall, reported with its
+/// `interval` from a thread of its own; the main thread stamps its answer, so
+/// a busy watchdog never counts, and the clock stops while the Mac sleeps.
+/// A thread, not a dispatch queue: in the freeze of December 23 the process's
+/// idle worker threads had been suspended, and a queue's timer went with them
+/// (scripts/test_stall_watch.sh). An answer later than `threshold` is a stall, reported with its
 /// length and what the main thread was doing when it crossed the threshold.
 /// A stall still going after `sampleAfter` is reported at once as ongoing
 /// (a freeze that never ends still leaves a line) and asks for one sample.
@@ -43,7 +46,6 @@ public final class MainThreadWatchdog: @unchecked Sendable {
         public var ongoing = false
     }
 
-    private let queue = DispatchQueue(label: "dev.thenoonlight.atlas.watchdog", qos: .userInitiated)
     private let clock = SuspendingClock()
     private let threshold: Duration, sampleAfter: Duration, interval: Duration
     private let ping: @Sendable (@escaping @Sendable () -> Void) -> Void
@@ -52,8 +54,13 @@ public final class MainThreadWatchdog: @unchecked Sendable {
     private let sample: (@Sendable (String?) -> Void)?
     /// Every answer's wait, with the activity when it passed `threshold` (SP0's probe).
     private let observe: (@Sendable (Duration, String?) -> Void)?
-    // Touched only on `queue`.
-    private var timer: DispatchSourceTimer?
+    /// The main thread's last answer. It only stamps it: a report never runs, or is waited for, there.
+    private let answer = OSAllocatedUnfairLock<(sent: SuspendingClock.Instant, at: SuspendingClock.Instant)?>(initialState: nil)
+    /// Held for a whole turn, reports included: once `stop()` returns, nothing more is reported.
+    private let turn = NSLock()
+    // Touched only while holding `turn`.
+    private var run: UInt?
+    private var runs: UInt = 0
     private var sent: SuspendingClock.Instant?
     private var activity: String?
     private var sampled = false
@@ -69,50 +76,73 @@ public final class MainThreadWatchdog: @unchecked Sendable {
     }
 
     public func start() {
-        queue.async { [self] in
-            guard timer == nil else { return }
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            let nanoseconds = Int(interval.components.seconds * 1_000_000_000 + interval.components.attoseconds / 1_000_000_000)
-            timer.schedule(deadline: .now(), repeating: .nanoseconds(nanoseconds), leeway: .nanoseconds(min(10_000_000, nanoseconds / 2)))
-            timer.setEventHandler { [weak self] in self?.tick() }
-            timer.resume()
-            self.timer = timer
-        }
-    }
-
-    public func stop() {
-        queue.sync { timer?.cancel(); timer = nil; sent = nil }
-    }
-
-    private func tick() {
-        let now = clock.now
-        guard let sent else {
-            sent = now; activity = nil; sampled = false
-            let clock = clock
-            ping { [weak self] in
-                let answeredAt = clock.now  // on the main thread
-                guard let self else { return }
-                queue.async { self.answered(sentAt: now, at: answeredAt) }
+        turn.withLock {
+            guard run == nil else { return }
+            runs += 1
+            run = runs
+            let thread = Thread { [weak self, interval, runs] in
+                let step = Self.ticks(interval)
+                var next = mach_absolute_time()
+                while autoreleasepool(invoking: { self?.tick(runs) == true }) {
+                    next = max(next + step, mach_absolute_time())
+                    mach_wait_until(next)
+                }
             }
-            return
-        }
-        let waited = sent.duration(to: now)
-        if waited >= threshold, activity == nil { activity = activityName() }
-        if waited >= sampleAfter, !sampled {
-            sampled = true
-            let name = activity ?? activityName()
-            report(Stall(seconds: Self.seconds(waited), activity: name, ongoing: true))
-            sample?(name)
+            thread.name = "dev.thenoonlight.atlas.watchdog"
+            thread.qualityOfService = .userInitiated
+            thread.start()
         }
     }
 
-    private func answered(sentAt: SuspendingClock.Instant, at answeredAt: SuspendingClock.Instant) {
-        guard sent == sentAt else { return }
-        sent = nil
-        let waited = sentAt.duration(to: answeredAt)
+    /// Its thread ends by itself within `interval`.
+    public func stop() {
+        turn.withLock {
+            guard run != nil else { return }
+            takeAnswer()
+            run = nil; sent = nil
+        }
+    }
+
+    /// One look; false once this run was stopped.
+    private func tick(_ run: UInt) -> Bool {
+        turn.withLock {
+            guard self.run == run else { return false }
+            takeAnswer()
+            let now = clock.now
+            guard let sent else {
+                sent = now; activity = nil; sampled = false
+                ping { [answer, clock] in
+                    let answeredAt = clock.now  // on the main thread
+                    answer.withLock { $0 = (now, answeredAt) }
+                }
+                return true
+            }
+            let waited = sent.duration(to: now)
+            if waited >= threshold, activity == nil { activity = activityName() }
+            if waited >= sampleAfter, !sampled {
+                sampled = true
+                let name = activity ?? activityName()
+                report(Stall(seconds: Self.seconds(waited), activity: name, ongoing: true))
+                sample?(name)
+            }
+            return true
+        }
+    }
+
+    /// Reports the ping's wait if the main thread has answered it.
+    private func takeAnswer() {
+        guard let sent, let answered = answer.withLock({ $0 }), answered.sent == sent else { return }
+        self.sent = nil
+        let waited = sent.duration(to: answered.at)
         observe?(waited, waited >= threshold ? activity : nil)
         guard waited >= threshold else { return }
         report(Stall(seconds: Self.seconds(waited), activity: activity ?? activityName()))
+    }
+
+    private static func ticks(_ duration: Duration) -> UInt64 {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        return UInt64(max(0, seconds(duration)) * 1e9 * Double(base.denom) / Double(base.numer))
     }
 
     private static func seconds(_ duration: Duration) -> Double {
@@ -122,16 +152,19 @@ public final class MainThreadWatchdog: @unchecked Sendable {
 
 /// Writes stalls into the app's log (`Logs/runtime.log`, the file Help → Reveal
 /// Logs shows) and keeps a few samples of long ones beside it (PF2). Samples
-/// come from `/usr/bin/sample`; when macOS refuses one, the log says so.
+/// come from `/usr/bin/sample`; when macOS refuses one, the log says so. A stall
+/// is written, and its sample started, on the caller's thread (the watchdog's), so
+/// that a freeze is told also when no worker thread is there to do it.
 public final class StallRecorder: @unchecked Sendable {
     public static let sampleLimit = 3
     public static let sampleSpacing: TimeInterval = 600
 
     private let log: RuntimeLogFile
-    private let queue = DispatchQueue(label: "dev.thenoonlight.atlas.stalls", qos: .utility)
+    private let lock = NSLock()
     private let processID: Int32
     private let sampler: URL
     private let summaryInterval: TimeInterval
+    // Touched only while holding `lock`, as is `log`.
     private var lastSample: Date?
     // Stalls under a second, written as one line per `summaryInterval` so
     // frequent short ones never push the task history out of the log.
@@ -150,7 +183,7 @@ public final class StallRecorder: @unchecked Sendable {
     public var directory: URL { log.directory }
 
     public func record(_ stall: MainThreadWatchdog.Stall) {
-        queue.async { [self] in
+        lock.withLock {
             let place = stall.activity.map { " (in \($0))" } ?? ""
             if stall.ongoing {
                 log.note(String(format: "main thread not answering for %.2f s so far", stall.seconds) + place)
@@ -161,7 +194,9 @@ public final class StallRecorder: @unchecked Sendable {
                 if stall.seconds > (shortLongest?.seconds ?? 0) { shortLongest = stall }
                 guard !summaryScheduled else { return }
                 summaryScheduled = true
-                queue.asyncAfter(deadline: .now() + summaryInterval) { [self] in writeSummary() }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + summaryInterval) { [self] in
+                    lock.withLock { writeSummary() }
+                }
             }
         }
     }
@@ -179,32 +214,33 @@ public final class StallRecorder: @unchecked Sendable {
     /// Samples the app for 3 s into `Logs/stall-<time>.txt`, at most once every
     /// ten minutes, keeping the newest three.
     public func sample(during activity: String?) {
-        queue.async { [self] in
+        let place = activity.map { " (in \($0))" } ?? ""
+        let chosen: URL? = lock.withLock {
             let now = Date()
-            if let lastSample, now.timeIntervalSince(lastSample) < Self.sampleSpacing { return }
+            if let lastSample, now.timeIntervalSince(lastSample) < Self.sampleSpacing { return nil }
             lastSample = now
-            guard FileManager.default.fileExists(atPath: log.directory.path) else { return }
+            guard FileManager.default.fileExists(atPath: log.directory.path) else { return nil }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyyMMdd-HHmmss"
-            let file = log.directory.appendingPathComponent("stall-\(formatter.string(from: now)).txt")
-            let process = Process()
-            process.executableURL = sampler
-            process.arguments = [String(processID), "3", "-file", file.path]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { [self] finished in
-                let saved = finished.terminationStatus == 0 && FileManager.default.fileExists(atPath: file.path)
-                queue.async { [self] in
-                    let place = activity.map { " (in \($0))" } ?? ""
-                    log.note(saved ? "sampled the stall\(place) into \(file.lastPathComponent)"
-                                   : "couldn't sample the stall\(place) (sample exited \(finished.terminationStatus))")
-                    prune()
-                }
+            return log.directory.appendingPathComponent("stall-\(formatter.string(from: now)).txt")
+        }
+        guard let file = chosen else { return }
+        let process = Process()
+        process.executableURL = sampler
+        process.arguments = [String(processID), "3", "-file", file.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [self] finished in
+            let saved = finished.terminationStatus == 0 && FileManager.default.fileExists(atPath: file.path)
+            lock.withLock {
+                log.note(saved ? "sampled the stall\(place) into \(file.lastPathComponent)"
+                               : "couldn't sample the stall\(place) (sample exited \(finished.terminationStatus))")
+                prune()
             }
-            do { try process.run() } catch {
-                log.note("couldn't sample the stall\(activity.map { " (in \($0))" } ?? ""): \(error.localizedDescription)")
-            }
+        }
+        do { try process.run() } catch {
+            lock.withLock { log.note("couldn't sample the stall\(place): \(error.localizedDescription)") }
         }
     }
 
@@ -217,6 +253,6 @@ public final class StallRecorder: @unchecked Sendable {
         }
     }
 
-    /// Waits until queued writes are done (tests).
-    func drain() { queue.sync {} }
+    /// Waits until a write under way is done (tests).
+    func drain() { lock.withLock {} }
 }

@@ -201,6 +201,7 @@ if runs app; then
   step bash scripts/test_architecture_map.sh
   step bash scripts/test_file_cards.sh
   step bash scripts/test_modal_hold.sh
+  step bash scripts/test_stall_watch.sh
   # PH13: Noon for iPhone through interruptions (relay and gateway restarts, the path
   # moving, two phones on one task, quiet phones and a quiet Mac).
   step bash scripts/test_phone_link.sh --interruptions
