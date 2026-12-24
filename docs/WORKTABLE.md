@@ -29,7 +29,7 @@ below pass. No readiness percentage or date.
 | Distribution | Signed, notarized direct download from noon-releases. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. The source is public at github.com/snehith01001110/noon (renamed from `atlas`, November 30). |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
-| Prompts and transcripts | Today Noon reads neither, so a task row shows no generated title or last message. The user's decision, November 14: Noon reads the title an agent gives its conversation (PL6), and the promise never to read prompts or transcripts is withdrawn from the docs and the site when PL6 lands; nothing else of them is read. |
+| Prompts and transcripts | Noon reads the conversation title Claude Code or Codex sets on its terminal (PL6). A user's own task name takes precedence. The original instructions remain available. Noon does not read conversation transcripts to name tasks. |
 | After a task | A local merge today. The user's decision, November 14: also a pushed branch with a readable name and its pull request opened in the browser (PL12). |
 | Business | Free now, paid later (the user's decision, November 14). The site no longer says so: its buttons read "Download Public Beta" and the free/paid line is gone (the user's request, November 19). No accounts or billing before launch. Open source under Apache-2.0 since November 30 (the user's decision). Anything paid can only come from what isn't the code: signed builds, the Noon name, services. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
@@ -113,16 +113,20 @@ below pass. No readiness percentage or date.
   tool discovery tests (2), private Debug build and static checks exited 0.
   Review found two process ownership and responsiveness issues, repaired and
   confirmed. GPT-6. Hands-on checks pending.
-- **Codex chat titles** (`72f71603`, `5427b12c`). Settings → General →
-  Prioritize Codex chat titles leaves Noon's cross-task tools off for new
-  Codex chats. Codex 0.180.0 sent its title and reached Review in the installed
-  probe with tools off. It reached Review without a generated title with tools on
-  ([upstream issue #53087](https://github.com/openai/codex/issues/53087)).
-  The opt-in leaves the default and Claude's tools as before. Swift tests (12),
-  Codex activity (22 passed, 1 skipped), agent options (5), installed Codex
-  probe, private Debug build and static checks exited 0. Review found one
-  probe sequencing issue, repaired and confirmed. GPT-6.2 Sol. Hands-on
-  Xcode Play acceptance pending.
+- **Codex chat titles and cross-task tools** (`53fb80b9`, `db44dacf`,
+  `a2fb6664`, `a3c4bdcf`). New Codex chats get both by default. The earlier
+  opt-out is now Settings → General → Skip cross-task tools for Codex.
+  With plugins disabled, the direct server works but 0.180.0 can keep the
+  prompt as the title. See the [provider contract](PROVIDER_RELEASE_CONTRACT.md).
+  Two concurrent chats on the private Debug runtime with installed Codex
+  0.180.0 and a local test model got distinct generated titles and real
+  `noon_status` replies. A rename survived restart. Rust (72 passed, two
+  benchmarks ignored), Swift (12), Codex activity (24 passed, historical
+  archive unavailable), agent options (5), MCP (3), discovery (2), installed
+  and upstream checks, Clippy, static and private Debug build exited 0.
+  Review found one blocker and three majors on isolation, configuration
+  and test setup, all repaired and confirmed. GPT-6. Hands-on Xcode Play
+  acceptance pending.
 - **Nothing is left behind (NL0–NL9;** `e68ac6b4`…; PROTOCOL.md, "Removing a task" on):
   every cleanup goes one way: the workspace is renamed away, looked at once more, then
   deleted, and an interruption finishes by itself, also what 0.6.0 left. Noon never waits
@@ -338,10 +342,10 @@ FOLLOW_UPS.md or Known limits the same day.
 
 **Decisions that hold:**
 
-- **How Noon declares its MCP server:** read-only, its tools pre-approved in the
-  runtime's own options (Claude Code `--mcp-config` and `--allowedTools`; Codex
-  `-c mcp_servers.noon.*` and `default_tools_approval_mode="approve"`); no tool
-  that writes.
+- **Noon's MCP server** offers three pre-approved read-only tools. Claude
+  Code uses `--mcp-config` and `--allowedTools`. Codex uses an invocation-only
+  local plugin when supported, with `-c mcp_servers.noon.*` as fallback.
+  Both Codex paths set `default_tools_approval_mode="approve"` for Noon.
 - **How agents learn about each other**
   ([provider contract](PROVIDER_RELEASE_CONTRACT.md), "What Noon tells agents"):
   Noon carries no messages between agents (it shows that theirs happened); it
