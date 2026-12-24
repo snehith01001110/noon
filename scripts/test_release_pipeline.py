@@ -544,6 +544,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(send(good, good), (['--validate-app', '--upload-package'], None))
         self.assertEqual(send(good, rehearsal=True), (['--validate-app'], None))
         self.assertEqual(send(good, (0, 'ERROR DELETING RESUME FILE\nUPLOAD SUCCEEDED with no errors'))[1], None)
+        self.assertEqual(send(good, (0, 'Upload succeeded.'))[1], None)
         for bad in ((1, 'x'), (0, '*** Error: x'), (0, ''), (1, good[1])):
             self.assertIn('succeeded', send(bad)[1])
         self.assertIn('TestFlight', send(good, (1, 'The bundle version must be higher than the previously uploaded version.'))[1])

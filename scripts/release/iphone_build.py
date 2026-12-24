@@ -250,7 +250,7 @@ def send(package, version, build, keys, private, rehearsal):
         if TAKEN.search(done.stdout):
             raise Stop(f'Apple has a build {build} already. If an earlier attempt here was cut off while uploading, '
                        'that is this one: look in TestFlight. Otherwise raise the build number')
-        if done.returncode or not re.search(r'\bSUCCEEDED with|\bNo errors (?:uploading|validating)', done.stdout):
+        if done.returncode or not re.search(r'\b(?:SUCCEEDED with|(?:Upload|Verify) succeeded\.|No errors (?:uploading|validating))', done.stdout):
             raise Stop(f'altool {what} didn\'t say it succeeded: read its words above')
     said = (f'Rehearsal: {version} ({build}) is signed and Apple accepts it; nothing was sent' if rehearsal
             else f'{version} ({build}) is with Apple; TestFlight has it once processed')
