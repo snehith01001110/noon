@@ -215,5 +215,5 @@ line when a change makes it untrue.
 - **Hosts:** Linux x86_64 and aarch64; 13 Linux-suite skips
   (`scripts/linux/skips.txt`); a Debug build without zig carries no host runtime.
 - **Before 0.6.0,** About and Help say "All rights reserved".
-- **Two old freezes** aren't proved fixed (the issue on CoreAnimation freezes). If Noon freezes,
+- **Two old freezes** aren't proved fixed (issue #165). If Noon freezes,
   `sample <pid> 2` before quitting: threads at `start_wqthread + 0` are the sign.
