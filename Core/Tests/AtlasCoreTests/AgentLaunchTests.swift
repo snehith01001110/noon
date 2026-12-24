@@ -22,6 +22,13 @@ private let installed = """
     #expect(AgentLaunch.choices(providers: hooks, git: nil)[1].mode == .codexHooks)
 }
 
+@Test func codexTitlePreferenceOnlySuppressesCodexTools() {
+    #expect(AgentLaunchAttempt(requested: .codexHooks, selected: .codexHooks).agentTools)
+    #expect(!AgentLaunchAttempt(requested: .codexTerminal, selected: .codexHooks, preferCodexTitles: true).agentTools)
+    #expect(AgentLaunchAttempt(requested: .claudeHooks, selected: .claudeHooks, preferCodexTitles: true).agentTools)
+    #expect(!AgentLaunchAttempt(requested: .claudeHooks, selected: .claudeHooks, toolsEnabled: false).agentTools)
+}
+
 @Test func pendingLaunchKeepsItsIntegrationWithoutOverridingObservationOff() throws {
     let upgraded = AgentLaunchAttempt(requested: .codexTerminal, selected: .codexHooks)
     #expect(try upgraded.retryMode(for: .codexTerminal) == .codexHooks)

@@ -22,6 +22,8 @@ struct AtlasSettingsView: View {
     /// keeps what it started with.
     static let agentToolsKey = "noon.agentTools"
 
+    static let preferCodexTitlesKey = "noon.preferCodexTitles"
+
     /// The switch as a task starts: on unless turned off.
     static var agentToolsOn: Bool {
         UserDefaults.standard.object(forKey: agentToolsKey) as? Bool ?? true
@@ -70,6 +72,7 @@ struct SettingNote: View {
 private struct GeneralSettings: View {
     let updater: AppUpdater?
     @AppStorage(AtlasSettingsView.agentToolsKey) private var agentTools = true
+    @AppStorage(AtlasSettingsView.preferCodexTitlesKey) private var preferCodexTitles = false
     /// AL1: whether a tile an agent stands on shows its connections.
     @AppStorage(MapAgentLines.settingKey) private var agentFileLines = true
 
@@ -79,6 +82,12 @@ private struct GeneralSettings: View {
                 Toggle(isOn: $agentTools) {
                     Text("Let agents see other tasks")
                     SettingNote("Agents can ask Noon which tasks touch the same files. Applies to new tasks.")
+                }
+                if agentTools {
+                    Toggle(isOn: $preferCodexTitles) {
+                        Text("Prioritize Codex chat titles")
+                        SettingNote("Noon omits its cross-task tools for new Codex chats so Codex can generate titles. Claude keeps its tools.")
+                    }
                 }
             }
             Section("Map") {

@@ -69,16 +69,21 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get('content-length') or 0))
-        try:
-            StandInModel.bodies.append(json.loads(raw or b'{}'))
-        except ValueError:
-            pass
-        StandInModel.requests += 1
+        # Title requests can race the main turn. Keep their count separate.
+        request = json.loads(raw or b'{}')
+        schema = (request.get('text') or {}).get('format') or {}
+        title_request = 'title' in (schema.get('schema') or {}).get('properties', {})
+        if not title_request:
+            StandInModel.bodies.append(request)
+            StandInModel.requests += 1
         number = StandInModel.requests
         item = ({'type': 'function_call', 'call_id': 'atlas-check-call', 'name': 'exec_command',
                  'arguments': json.dumps(StandInModel.arguments)} if number == 1 else
                 {'type': 'message', 'role': 'assistant', 'id': 'atlas-check-message',
                  'content': [{'type': 'output_text', 'text': 'done'}]})
+        if title_request:
+            item = {'type': 'message', 'role': 'assistant', 'id': 'atlas-title',
+                    'content': [{'type': 'output_text', 'text': '{"title":"Check installed hooks"}'}]}
         usage = {'input_tokens': 0, 'input_tokens_details': None, 'output_tokens': 0,
                  'output_tokens_details': None, 'total_tokens': 0}
         events = [{'type': 'response.created', 'response': {'id': f'r{number}'}},
@@ -247,6 +252,7 @@ def main():
         state = root / 'state'
         state.mkdir()
         session, left_running, told = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+        title_sessions = {tools: str(uuid.uuid4()) for tools in (False, True)}
         workspace = state / 'workspaces' / session
         home = root / 'codex-home'
         home.mkdir()
@@ -269,6 +275,9 @@ trust_level = "trusted"
 [projects."{state / 'workspaces' / told}"]
 trust_level = "trusted"
 ''')
+        with (home / 'config.toml').open('a') as config:
+            for identity in title_sessions.values():
+                config.write(f'[projects."{state / "workspaces" / identity}"]\ntrust_level = "trusted"\n')
         environment = {k: v for k, v in os.environ.items()
                        if k not in {'OPENAI_API_KEY', 'CODEX_API_KEY'} and not k.startswith('ATLAS_CODEX_')}
 
@@ -360,6 +369,25 @@ trust_level = "trusted"
             reads = [base64.b64decode(e['file_id']).decode() for e in observed if e['kind'] == 'read']
             check(reads == ['README.md'], 'the read names the workspace’s README.md', json.dumps(reads))
             client.call('session.stop', {'id': session})
+            for tools, identity in title_sessions.items():
+                StandInModel.requests = 0
+                client.call('session.start', dict(id=identity, project_id=project, title='atlas title probe',
+                                                  provider='Codex', program=options.codex, args=[],
+                                                  integration='codex_hooks', agent_tools=tools))
+                try:
+                    deadline = time.monotonic() + 35
+                    while time.monotonic() < deadline:
+                        task = next(s for s in client.call('snapshot')['sessions'] if s['id'] == identity)
+                        if task.get('agent_title') == 'Check installed hooks':
+                            break
+                        time.sleep(.2)
+                    received = task.get('agent_title') == 'Check installed hooks'
+                    if tools:
+                        print('  Native Codex titles with cross-task tools:', received)
+                    else:
+                        check(received, 'Codex publishes its generated title without cross-task tools')
+                finally:
+                    client.call('session.stop', {'id': identity})
 
             StandInModel.requests = 0
             StandInModel.arguments = {'cmd': 'sleep 8', 'yield_time_ms': 1500}

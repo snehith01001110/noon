@@ -164,6 +164,37 @@ exec python3 BODY \"$0\" \"$@\"
                 return records
             cursor = page['next_cursor']
 
+    def test_codex_title_replaces_placeholder_with_tools_off(self):
+        fake = self.fake_provider()
+        body = fake.with_suffix('.py')
+        marker = "print('PROMPT:'+sys.argv[-1], flush=True)"
+        body.write_text(body.read_text().replace(marker, marker + r"""
+print('\033]0;Original prompt\007', flush=True)
+""").replace('    event = json.loads(line)', r"""
+    print('\033]2;Fix login redirect\007', flush=True)
+    event = json.loads(line)"""))
+        session, _ = self.start_codex(fake, agent_tools=False, title='Original prompt')
+        argv = json.loads(fake.with_suffix('.argv').read_text())
+        self.assertFalse(any(a.startswith('mcp_servers.noon.') for a in argv))
+        self.assertIn('tui.terminal_title=["thread-title"]', argv)
+
+        def expect_title(title):
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                record = self.state(session['id'])
+                if record.get('agent_title') == title:
+                    self.assertEqual(record['agent_title_source'], 'terminal')
+                    self.assertEqual(record['title'], 'Original prompt')
+                    return
+                time.sleep(.05)
+            self.fail('Missing title ' + title)
+
+        expect_title('Original prompt')
+        self.emit(session, 'Stop')
+        self.wait_agent(session, 'review')
+        expect_title('Fix login redirect')
+        self.client.call('session.stop', {'id': session['id']})
+
     def test_literal_launch_trust_configuration_and_idempotency(self):
         session, args = self.start_codex()
         workspace = Path(session['workspace'])

@@ -605,7 +605,11 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
         // A timed-out launch may already exist in the runtime. Its exact
         // integration must survive retries even if discovery changes meanwhile.
-        if let mode, let selected { launchModes[launchID] = AgentLaunchAttempt(requested: mode, selected: selected) }
+        if let mode, let selected {
+            launchModes[launchID] = AgentLaunchAttempt(
+                requested: mode, selected: selected, toolsEnabled: AtlasSettingsView.agentToolsOn,
+                preferCodexTitles: UserDefaults.standard.bool(forKey: AtlasSettingsView.preferCodexTitlesKey))
+        }
         return selected
     }
     var launchModes: [String: AgentLaunchAttempt] = [:]
@@ -690,7 +694,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             ]
             // A saved draft launches with exactly the systems it captured.
             if let context = draft.requestedContext { start["requested_context"] = try JSONValue.encode(context) }
-            if !AtlasSettingsView.agentToolsOn { start["agent_tools"] = .bool(false) }
+            if !(self.launchModes[sessionID]?.agentTools ?? AtlasSettingsView.agentToolsOn) { start["agent_tools"] = .bool(false) }
             let result = try await client.request("session.start", params: .object(start))
             self.launchModes[sessionID] = nil
             self.selectedLiveSessionID = result["id"].string

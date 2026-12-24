@@ -236,7 +236,12 @@ its terminal (OSC 0 and 2, never changing the bytes; cleaned of spinners and
 control characters, at most 80 characters, never used in a path or command).
 Claude Code 2.1.325 sets it within 1–2 s of the first prompt ("✳ <title>");
 Codex 0.169.0 does with `-c tui.terminal_title=["thread-title"]`, which Noon
-passes (its thread's id first, the title about 5 s in). Noon reads nothing
+passes (its thread's id first, the title about 5 s in). Codex 0.180.0
+can fail to generate a title with CLI-supplied MCP servers (openai/codex#53087).
+Settings → General → Prioritize Codex chat titles omits Noon's server for
+new Codex tasks only. The choice persists on Resume. Keep the default off.
+Check both paths with check_codex_hooks_installed.py after Codex updates.
+Noon reads nothing
 else of a conversation; transcripts aren't read.
 Folder trust (PL4, November 16): a task's workspace is a Git worktree, and both
 agents trust a worktree when they trust the repository's own folder (checked on

@@ -120,7 +120,7 @@ import Foundation
             // PL5: sent only when chosen, so a default launch is what it was.
             if !agentArguments.isEmpty { start["agent_options"] = .array(agentArguments.map { .string($0) }) }
             // AC4: sent only when off, so a default launch is what it was.
-            if !AtlasSettingsView.agentToolsOn { start["agent_tools"] = .bool(false) }
+            if !(self.launchModes[sessionID]?.agentTools ?? AtlasSettingsView.agentToolsOn) { start["agent_tools"] = .bool(false) }
             // XP9: sent only when it isn't empty (`task_copies_v1`); the copies' ids are
             // minted with the task's and kept with them while the launch is pending.
             if !also.isEmpty {

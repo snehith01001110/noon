@@ -40,7 +40,10 @@ public enum AgentLaunchMode: String, Equatable, Sendable {
 public struct AgentLaunchAttempt: Sendable {
     public let requested: AgentLaunchMode
     public let selected: AgentLaunchMode
-    public init(requested: AgentLaunchMode, selected: AgentLaunchMode) {
+    public let agentTools: Bool
+    public init(requested: AgentLaunchMode, selected: AgentLaunchMode,
+                toolsEnabled: Bool = true, preferCodexTitles: Bool = false) {
+        agentTools = toolsEnabled && !(selected == .codexHooks && preferCodexTitles)
         self.requested = requested; self.selected = selected
     }
     public func retryMode(for mode: AgentLaunchMode?) throws -> AgentLaunchMode {
