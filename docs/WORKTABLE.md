@@ -107,6 +107,16 @@ below pass. No readiness percentage or date.
   tool discovery tests (2), private Debug build and static checks exited 0.
   Review found two process ownership and responsiveness issues, repaired and
   confirmed. GPT-6. Hands-on checks pending.
+- **Codex chat titles** (`72f71603`, `5427b12c`). Settings → General →
+  Prioritize Codex chat titles leaves Noon's cross-task tools off for new
+  Codex chats. Codex 0.180.0 sent its title and reached Review in the installed
+  probe with tools off. It reached Review without a generated title with tools on
+  ([upstream issue #53087](https://github.com/openai/codex/issues/53087)).
+  The opt-in leaves the default and Claude's tools as before. Swift tests (12),
+  Codex activity (22 passed, 1 skipped), agent options (5), installed Codex
+  probe, private Debug build and static checks exited 0. Review found one
+  probe sequencing issue, repaired and confirmed. GPT-6.2 Sol. Hands-on
+  Xcode Play acceptance pending.
 - **Nothing is left behind (NL0–NL9;** `e68ac6b4`…; PROTOCOL.md, "Removing a task" on):
   every cleanup goes one way: the workspace is renamed away, looked at once more, then
   deleted, and an interruption finishes by itself, also what 0.6.0 left. Noon never waits
@@ -370,12 +380,6 @@ sprint files and commits keep them.
 
 ### Answers only you can give
 
-- **Codex generated titles and Noon's cross-task tools:** Codex 0.180.0 fails
-  with an invalid MCP transport when starting its title request with Noon's
-  launch flags. With those tools off, a disposable task received its generated
-  title and its normal activity hooks still reached Review. The user is
-  choosing the default for new Codex chats.
-  [Codex issue #53087](https://github.com/openai/codex/issues/53087)
 - **The default relays for everyone** (recommended: Noon's own, with n0's as the
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
