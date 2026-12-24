@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'scripts/release')]
 import cargo_test_again
 import iphone
+import iphone_build
 import pipeline
 import ready
 import swift_test_again
@@ -130,12 +131,6 @@ class Pretend(pipeline.Release):
             self.github.rerun()
             return ''
         return {'rev-parse': self.head, 'status': ''}[command[1]]
-
-
-class PretendIPhone(iphone.IPhoneRelease):
-    """The iPhone app's, on the same GitHub."""
-    checks = Pretend.checks
-    __init__, stage, workflow, output = Pretend.__init__, Pretend.stage, Pretend.workflow, Pretend.output
 
 
 def tests_run(number=5, sha='c' * 40, **changed):
@@ -450,75 +445,125 @@ class PipelineTests(unittest.TestCase):
                                ('candidate-driver.log', 'notices check exit 0', 'notices check exit 1')):
             self.assertTrue(pipeline.candidate_problems({**good, name: good[name].replace(old, new, 1)}), (name, new))
 
-    def test_the_iphone_app_goes_the_same_way(self):
-        for stage in (None, 'archive', 'upload'):
-            with self.subTest(stage), tempfile.TemporaryDirectory() as self.folder:
-                github = GitHub(app=iphone.IPhoneRelease)
-                release = PretendIPhone(self.folder, github, fail=[stage] if stage else [])
-                self.assertEqual(self.play(release), f'{stage} broke' if stage else None)
-                if stage:
-                    self.assertIsNone(self.play(PretendIPhone(self.folder, github), resume=True))
-                self.assertEqual((self.ended(github), len(github.reviews)), ('success', 1))
-                self.assertIn('Noon for iPhone 9.9.9 build 1', self.gates())
-        with tempfile.TemporaryDirectory() as self.folder:
-            github = GitHub(approves=False, app=iphone.IPhoneRelease)
-            github.reviews = [review('rejected')]
-            release = PretendIPhone(self.folder, github)
-            self.assertIn('rejected', self.play(release))
-            self.assertEqual(release.ran, ['archive'])
-
-    def test_an_iphone_build_is_new_and_is_the_one_approved(self):
+    def test_an_iphone_build_is_a_new_one(self):
         self.assertEqual(iphone.next_build({('0.1.0', '2')}, [1]), ('0.1.0', 2))
         self.assertRaises(Stop, iphone.next_build, {('0.1.0', '1')}, [1])
         self.assertRaises(Stop, iphone.next_build, {('0.1.0', '2'), ('0.1.0', '3')}, [1])
         named = pipeline.project_versions((ROOT / iphone.PROJECT / 'project.pbxproj').read_text())
         self.assertEqual(len(named), 1, 'the project reads')
-        info = {'CFBundleIdentifier': iphone.BUNDLE, 'CFBundleShortVersionString': '0.1.0', 'CFBundleVersion': '2'}
-        self.assertEqual(iphone.app_problems(info, '0.1.0', 2), [])
-        self.assertEqual(len(iphone.app_problems(info, '0.1.0', 3)), 1)
-        # The app and both extensions are signed for the folder with the notifications' key.
-        for name in ('NoonPhone', 'NoonExtension'):
-            rights = plistlib.loads((ROOT / f'noon-phone/{name}.entitlements').read_bytes())
-            self.assertEqual(iphone.group_problems(rights, name), [])
-        self.assertEqual(iphone.group_problems({}, 'NoonCard.appex'), [f'NoonCard.appex isn\'t in {iphone.GROUP}'])
-        self.assertIn(f'"{iphone.GROUP}"', (ROOT / 'noon-phone/NoonPhoneKit/Sources/NoonPhonePush/PhonePushKey.swift').read_text())
-        release = PretendIPhone(self.folder, GitHub(app=iphone.IPhoneRelease))
-        app = release.archived / 'Products/Applications/Noon.app'
-        app.mkdir(parents=True)
-        (app / 'Info.plist').write_text('approved')
-        release.state['archive'] = iphone.digest(release.archived / 'Products')
-        ran = []
+        runs = [{'display_title': title, 'conclusion': conclusion} for title, conclusion in (
+            ('Release iPhone 0.1.0 (2)', 'success'), ('Rehearsal iPhone 0.1.0 (3)', 'success'),
+            ('Release iPhone 0.1.0 (4)', 'failure'), ('Release iPhone 0.1.0 (5)', None))]
+        self.assertEqual(iphone.builds(runs, 'success'), [2])
+        self.assertEqual(iphone.builds(runs, 'under way'), [5])
 
-        def sending(said, stops=False):
-            def send(log, *command):
-                ran.append(log)
-                (release.out / log).write_text(said)
-                if stops:
-                    raise Stop('exit 70')
-            release.run_script = send
-        taken = 'The bundle version must be higher than the previously uploaded version.'
-        upload = lambda: iphone.IPhoneRelease.upload(release)
-        sending('Starting upload\nProgress 40%', stops=True)
-        self.assertRaises(Stop, upload)
-        (release.archived / 'Info.plist').write_text('Xcode notes the upload here')
-        sending('Starting upload\n' + taken, stops=True)
-        self.assertIn('with Apple', upload())
-        cut, refused, early = 'Starting upload', 'Starting upload\n' + taken, 'No account'
-        for logs, there in (([refused], False), ([refused, refused], False), ([early, refused], False),
-                            ([refused, cut, refused], False), ([cut], False), ([cut, refused], True),
-                            ([early, cut, cut, refused, refused], True)):
-            self.assertEqual(iphone.arrived(logs), there, logs)
-        for log in release.out.glob('upload-*.log'):
-            log.unlink()
-        (app / 'Info.plist').write_text('another')
-        ran.clear()
-        self.assertRaises(Stop, upload)
-        self.assertEqual(ran, [], 'a changed archive is never sent')
-        (app / 'Info.plist').write_text('approved')
-        sending('Progress 100%: Upload succeeded.', stops=True)
-        self.assertIn('with Apple', upload())
-        self.assertIn('with Apple', upload())
-        self.assertEqual(ran, ['upload-1.log'], 'what arrived is not sent again')
+    def test_starting_an_iphone_release(self):
+        """What GitHub is asked to run, and what stops it before that."""
+        secrets = [*iphone_build.SECRETS, *(part[3] for part in iphone_build.PARTS)]
+        version, build = next(iter(pipeline.project_versions((ROOT / iphone.PROJECT / 'project.pbxproj').read_text())))
+
+        def start(there=secrets, head='c' * 40, runs=(), rehearsal=False):
+            sent, release = [], iphone.IPhoneRelease.__new__(iphone.IPhoneRelease)
+            release.main, release.state = ROOT, None
+            release.latest_main, release.tested = lambda: 'c' * 40, lambda commit: 5
+
+            def api(path):
+                if '/secrets' in path:
+                    return {'secrets': [{'name': name} for name in there]}
+                return {'workflow_runs': runs} if path.endswith('runs?per_page=100') else {'head_sha': head}
+
+            def output(*command, cwd=None):
+                sent.append(command)
+                return (ROOT / iphone.PROJECT / 'project.pbxproj').read_text() if command[0] == 'git' else 'https://github.com/x/actions/runs/7'
+            with mock.patch.object(iphone, 'api', api), mock.patch.object(iphone, 'output', output), \
+                    mock.patch.object(pipeline, 'output', output), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    release.start(rehearsal)
+                except Stop as why:
+                    return str(why), sent
+            return None, sent
+        why, sent = start()
+        self.assertIsNone(why)
+        for wanted in ('iphone.yml', f'version={version}', f'build={build}', 'rehearsal=false', 'tested=5'):
+            self.assertIn(wanted, sent[-1])
+        self.assertIn('rehearsal=true', start(rehearsal=True)[1][-1])
+        for changed, said in (({'there': secrets[1:]}, secrets[0]),
+                              ({'runs': [{'display_title': f'Release iPhone {version} ({build})', 'conclusion': 'success'}]}, 'uploaded already'),
+                              ({'runs': [{'display_title': f'Release iPhone {version} ({build})', 'conclusion': None}]}, 'under way')):
+            why, sent = start(**changed)
+            self.assertIn(said, why)
+            self.assertEqual([command[0] for command in sent], ['git'], 'nothing was started')
+        why, sent = start(head='d' * 40)
+        self.assertIn('moved', why)
+        self.assertEqual(sent[-1][:3], ('gh', 'run', 'cancel'))
+
+    def test_what_the_iphone_app_is_signed_as(self):
+        build = iphone_build
+        info = {'CFBundleIdentifier': build.BUNDLE, 'CFBundleShortVersionString': '0.1.0', 'CFBundleVersion': '2'}
+        self.assertEqual(build.app_problems(info, '0.1.0', 2), [])
+        self.assertEqual(len(build.app_problems(info, '0.1.0', 3)), 1)
+        self.assertIn(f'"{build.GROUP}"', (ROOT / 'noon-phone/NoonPhoneKit/Sources/NoonPhonePush/PhonePushKey.swift').read_text())
+        now, expires = datetime(2026, 12, 24), datetime(2027, 12, 24)
+        for _, bundle, name, _ in build.PARTS:
+            rights = build.rights_for(name, bundle)
+            self.assertNotIn('$(', str(rights))
+            shipped = {**rights, **({'aps-environment': 'production'} if 'aps-environment' in rights else {})}
+            self.assertEqual(build.signed_problems(shipped, name, bundle), [])
+            self.assertEqual(len(build.signed_problems({**shipped, 'get-task-allow': True}, name, bundle)), 1)
+            for lost in rights:
+                self.assertTrue(build.signed_problems({k: v for k, v in shipped.items() if k != lost}, name, bundle), lost)
+            profile = {'Entitlements': shipped, 'ExpirationDate': expires, 'DeveloperCertificates': [b'ours']}
+            self.assertEqual(build.profile_problems(profile, bundle, b'ours', now), [])
+            for changed in ({'ExpirationDate': now}, {'DeveloperCertificates': [b'other']}, {'ProvisionedDevices': ['x']},
+                            {'IsXcodeManaged': True}, {'Entitlements': {**shipped, 'application-identifier': 'T.other'}},
+                            {'Entitlements': {**shipped, 'com.apple.security.application-groups': []}}):
+                self.assertEqual(len(build.profile_problems({**profile, **changed}, bundle, b'ours', now)), 1, changed)
+        self.assertIn('aps-environment', build.rights_for('NoonPhone', build.BUNDLE))
+        self.assertTrue(build.signed_problems(build.rights_for('NoonPhone', build.BUNDLE), 'NoonPhone', build.BUNDLE),
+                        'notifications for development are not for the store')
+
+    def test_the_upload_sends_only_what_was_approved(self):
+        build, keys = iphone_build, {'APPLE_API_KEY': 'key', 'APPLE_API_KEY_ID': 'ID', 'APPLE_API_ISSUER': 'issuer'}
+
+        def send(*replies, rehearsal=False):
+            sent, left = [], list(replies)
+
+            def altool(command, **options):
+                sent.append(command[2])
+                code, text = left.pop(0)
+                return subprocess.CompletedProcess(command, code, text)
+            with mock.patch.object(build.subprocess, 'run', altool), mock.patch.dict(os.environ), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                os.environ.pop('GITHUB_STEP_SUMMARY', None)
+                try:
+                    build.send('Noon.ipa', '0.1.0', '2', keys, Path(self.folder), rehearsal)
+                except build.Stop as why:
+                    return sent, str(why)
+            return sent, None
+        good = (0, 'No errors')
+        self.assertEqual(send(good, good), (['--validate-app', '--upload-package'], None))
+        self.assertEqual(send(good, rehearsal=True), (['--validate-app'], None))
+        self.assertIn('refused', send((1, 'x'))[1])
+        self.assertIn('refused', send((0, '*** Error: x'))[1])
+        self.assertIn('TestFlight', send(good, (1, 'The bundle version must be higher than the previously uploaded version.'))[1])
+        with mock.patch.object(build, 'OUT', Path(self.folder)), mock.patch.object(build, 'sign') as sign:
+            (build.OUT / 'Noon.xcarchive.tar').write_bytes(b'another')
+            self.assertRaisesRegex(build.Stop, 'approved', build.upload, '0.1.0', '2', 'a' * 64, False)
+            with mock.patch.dict(os.environ, {name: '' for name in build.SECRETS}):
+                self.assertRaisesRegex(build.Stop, 'lacks IPHONE_CERTIFICATE', build.upload, '0.1.0', '2',
+                                       build.sha256(build.OUT / 'Noon.xcarchive.tar'), False)
+            sign.assert_not_called()
+
+    def test_only_the_approved_job_names_the_iphone_s_keys(self):
+        workflow = (ROOT / '.github/workflows/iphone.yml').read_text()
+        jobs, approved = workflow.split('\n  testflight:\n')
+        self.assertNotIn('secrets.', jobs)
+        self.assertNotIn('environment:', jobs)
+        self.assertIn('\n    needs: [tests, build]\n', approved)
+        self.assertIn('\n    environment: release\n', approved)
+        self.assertNotIn('*tools', approved, 'nothing is built beside the keys')
+        for name in [*iphone_build.SECRETS, *(part[3] for part in iphone_build.PARTS)]:
+            self.assertIn(f'{name}: ${{{{ secrets.{name} }}}}', approved)
 
     def test_only_a_recent_pass_on_the_same_files_counts_for_a_release(self):
         now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
@@ -557,7 +602,7 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(release.tested('c' * 40), found)
 
     def test_the_page_is_told_which_run_tested_it(self):
-        for app, tested in ((Pretend, None), (Pretend, 5), (PretendIPhone, 5)):
+        for app, tested in ((Pretend, None), (Pretend, 5)):
             asked = []
 
             def output(*command, cwd=None):

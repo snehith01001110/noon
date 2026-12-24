@@ -38,6 +38,26 @@ The home-screen name stays "Noon" whatever the store's name is.
     for some minutes, to limit how much is sent to it.
 - **Privacy policy URL:** `https://thenoonlight.com/privacy/`
 
+## The keys on GitHub
+
+Once, by the maintainer, and again each year when they expire. No agent should see these
+files. Put the five of them in one new folder, for example `~/NoonKeys`:
+
+1. **The certificate.** Xcode → Settings → Accounts → the team → Manage Certificates… → + →
+   Apple Distribution. Then Keychain Access → login → My Certificates → right-click "Apple
+   Distribution" → Export…, as a `.p12` with a new password.
+2. **Three profiles.** developer.apple.com → Certificates, Identifiers & Profiles → Profiles
+   → + → App Store Connect, once for each ID, choosing that certificate (the newest, if two
+   are listed): `dev.thenoonlight.noon`, `dev.thenoonlight.noon.card` and
+   `dev.thenoonlight.noon.alerts`. Download each.
+3. **The upload key.** App Store Connect → Users and Access → Integrations → App Store
+   Connect API → Team Keys → +, access **App Manager**. Download `AuthKey_….p8` (Apple gives
+   it once) and copy the issuer ID above the list.
+
+Then, in Terminal, `scripts/release/iphone_keys.py ~/NoonKeys`: it checks that they belong
+together and work, and stores them in the `release` environment. Keep the `.p12` and its
+password somewhere safe and delete the folder. If one leaks, revoke it where it was made.
+
 ## For outside testers
 
 **Beta app description**

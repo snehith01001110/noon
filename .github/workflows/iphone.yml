@@ -1,8 +1,8 @@
 name: Release iPhone
-# One page for an iPhone app release, as release.yml is for the Mac app: the tests on
-# GitHub's runners, the archive on the release Mac, the maintainer's Approve, the upload to
-# TestFlight. Started by scripts/release/iphone.py on that Mac; the jobs named "Mac" only
-# wait for its reports, and no signing key is here. See docs/RELEASE_PACKAGING.md.
+# One page for an iPhone app release, all of it here: the tests and the build, the
+# maintainer's Approve, then signing and the upload to TestFlight. Started by
+# scripts/release/iphone.py. The keys are the `release` environment's secrets, which only
+# the last job names. See docs/RELEASE_PACKAGING.md.
 run-name: ${{ inputs.rehearsal && 'Rehearsal' || 'Release' }} iPhone ${{ inputs.version }} (${{ inputs.build }})
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ on:
         description: The build number
         required: true
       rehearsal:
-        description: Go through every stage and upload nothing
+        description: Do everything but the upload
         type: boolean
         default: false
       tested:
@@ -23,7 +23,6 @@ on:
 permissions:
   actions: read
   contents: read
-  statuses: read
 jobs:
   tests:
     name: Tests · ${{ matrix.title }}
@@ -38,14 +37,15 @@ jobs:
           - { part: soak, title: An hour on a bad network }
     runs-on: xcode-27
     timeout-minutes: 110
-    env:
+    env: &xcode
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       RUST: 1.94.1
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # test_phone_versions.sh builds Noon 0.6.0's side from its commit
-      - name: The tools
+      - &tools
+        name: The tools
         run: |
           rustup toolchain install "$RUST" --profile minimal -t aarch64-apple-ios,aarch64-apple-ios-sim
           rustup default "$RUST"
@@ -75,33 +75,57 @@ jobs:
             versions) scripts/test_phone_versions.sh ;;
             soak) scripts/test_phone_link.sh --soak 3600 ;;
           esac
-  mac:
-    name: Mac · Build and sign
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
+  build:
+    name: Build
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env: *xcode
+    outputs:
+      digest: ${{ steps.archive.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - *tools
+      - name: The app, not signed
+        id: archive
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+        run: python3 scripts/release/iphone_build.py archive "$VERSION" "$BUILD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-archive
+          path: build/iphone/Noon.xcarchive.tar
+          if-no-files-found: error
+  testflight:
+    # Waits for the maintainer's Approve. Only then does a machine get the keys, and it runs
+    # Apple's tools and iphone_build.py alone, on the archive built above.
+    name: Your approval, then TestFlight
+    needs: [tests, build]
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: release
     env:
-      STAGE: archive
-    steps: &wait
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/release/wait_for_mac.py
-          sparse-checkout-cone-mode: false
-      - name: What the Mac reports
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: iphone-archive
+          path: build/iphone
+      - name: Sign, check and upload
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release/wait_for_mac.py "$STAGE"
-  approve:
-    name: Your approval
-    needs: [tests, mac]
-    runs-on: ubuntu-latest
-    environment: release
-    steps:
-      - run: echo "Approved. The Mac uploads now."
-  upload:
-    name: Mac · Upload to TestFlight
-    needs: approve
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    env:
-      STAGE: upload
-    steps: *wait
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          REHEARSAL: ${{ inputs.rehearsal && '--rehearsal' || '' }}
+          IPHONE_CERTIFICATE: ${{ secrets.IPHONE_CERTIFICATE }}
+          IPHONE_CERTIFICATE_PASSWORD: ${{ secrets.IPHONE_CERTIFICATE_PASSWORD }}
+          IPHONE_PROFILE_APP: ${{ secrets.IPHONE_PROFILE_APP }}
+          IPHONE_PROFILE_CARD: ${{ secrets.IPHONE_PROFILE_CARD }}
+          IPHONE_PROFILE_ALERTS: ${{ secrets.IPHONE_PROFILE_ALERTS }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: python3 scripts/release/iphone_build.py upload "$VERSION" "$BUILD" "$DIGEST" $REHEARSAL

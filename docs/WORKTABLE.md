@@ -36,7 +36,7 @@ below pass. No readiness percentage or date.
 
 ## State (December 23, 2026)
 
-**On `main`, not yet in a release** (acceptance is the user's):
+**In 0.7.0** (acceptance is the user's):
 
 - **Long drafts in the Mac task box** (`4f99286b`, recovered from `949a4171`).
   The box grows to 168 points, keeps a steady wrapping width with classic
@@ -184,19 +184,21 @@ below pass. No readiness percentage or date.
   iPhone. An installed 0.6.0 sends nothing. PN1 (notifications themselves,
   `708b7897`) is under it.
 - **Both apps release from one GitHub page** (`a83da333`…, `0c633d3c`…):
-  `scripts/release/pipeline.py` and `iphone.py` (RELEASE_PACKAGING.md). No real
-  release has gone through either yet. **Faster since December 23** (`ba37e3b2`…), at the
+  `scripts/release/pipeline.py` and `iphone.py` (RELEASE_PACKAGING.md). 0.7.0
+  went through the first; the second runs on GitHub alone since December 24. **Faster since December 23** (`ba37e3b2`…), at the
   user's request: `pipeline.py prepare` tests `main` ahead of time and a release of the
   same files reuses what passed; the Mac is checked first (`ready.py`); the soak waits for
   a quiet Mac. The page's job order was tried on GitHub in six cases.
 
-**Published: Noon 0.6.0 / build 11 / RC26** (December 21, frozen `a18ac579`;
+**Published: Noon 0.7.0 / build 15 / RC30** (December 24, frozen `9f1d52f9`;
 ZIP SHA-256
-`ed544f2247147762da6949fa7661a9694ba439a45d9b40dfabaefb49e6f3d092`; gates in
-`build/RC26/gates.txt` of the main checkout). No gate opens the app: a release's
+`3e0e18466ab5ff471d6c96a7f88a259472098be6cb07beae68cb8c71555be587`; gates in
+`build/RC30/gates.txt` of the main checkout). RC29 (build 14) failed on GitHub's slow Macs, in
+tests that waited a fixed time. No gate opens the app: a release's
 first launch is the user's. Earlier releases, each with its evidence in
 `build/RC<N>/`:
 
+- 0.6.0 (RC26, `a18ac579`)
 - 0.5.1 (RC21, `a5adb201`), 0.5.0 (RC20, `90af7417`), 0.4.3 (RC18, `801a05e3`)
 - 0.4.2 (RC17, `11f0f080`; freezes at launch and can't update itself),
   0.4.1 (RC16, `ea5f28ff`), 0.4.0 (RC15, `732fc75c`)
@@ -232,34 +234,13 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
   the task, a temporary folder per task, uninstalling and hosts, the old deleter out.
   `scripts/leftover_audit.py` (read-only) lists what tasks left behind.
 
-0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
-   internal testers only: the user said yes to both (December 23), each with their own
-   Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   **The user said go for both on December 24.** RC30, 0.7.0 (build 15), is started from
-   `main` with `pipeline.py start --rc 30 --version 0.7.0 --build 15`; its state is in
-   `build/RC30/` of the main checkout (`pipeline.py status --rc 30`). **RC29** (build 14,
-   `dbbafa83`) isn't published: it passed on the Mac (the regression at its second run), but GitHub's
-   slow Macs failed two tests that waited a fixed time. They wait for the result now; under
-   `taskpolicy -b`, which slows a program as those Macs are slow, the old window test
-   failed 3 of 3 and the new one passed 8 of 8.
-   1. **Land nothing until the iPhone's release has started too.** After a failure,
-      `resume --rc 30` on the same commit; a change to the source needs RC31. **RC28**
-      (build 13, `fc0b4098`) isn't published. The faults `prepare` found on December 23 are
-      fixed: a Terminal test (`9ddaeed2`), the Markdown freeze above and three runtime
-      tests too strict for GitHub's slow Macs (`163c5fb4`). Noon stays open, the lid too.
-   2. Once it's published, `iphone.py start` before anything else lands: it then takes the
-      Mac app's three long tests. The user declared Device ID in App Store Connect.
-   3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
-      because Apple's container service was off (now checked and started), then passed,
-      as did the regression and GitHub's tests. Its soak failed (overlay p95 16 s against
-      5) beside other agents' builds, the load at 93 on 18 cores; 0.6.0's passed at 23, and
-      RC28's on a quieter Mac.
-
-   The iPhone rehearsal passed; the Mac's (RC900) failed in two phone tests,
-   which pass in GitHub's run 51140345231 on `f84ec6be`. The candidate's Linux
-   tier is the first to run the last two follow-up batches on Linux. Later,
-   PH14: outside testers need Apple's review, a short video, the public link on
-   the site and a choice of relay.
+0. **The iPhone app 0.1.0 (build 2) on TestFlight,** internal testers only: the user said go
+   (December 24), then asked for its release to run on GitHub alone first
+   (RELEASE_PACKAGING.md, "The iPhone app's release"). It needs the user's keys there once
+   (TESTFLIGHT.md, "The keys on GitHub"), then `iphone.py start` and their Approve. They
+   declared Device ID in App Store Connect. Signing with the real keys is untried. The next
+   Mac release needs a new version, build and notes section first. Later, PH14: outside
+   testers need Apple's review, a short video, the public link on the site and a choice of relay.
 1. **The SSH typing sprint** ([SSH_TYPING_SPRINT.md](SSH_TYPING_SPRINT.md),
    ST0–ST11; [Opus 5.5 or Fable 5.2, high+]): typing over SSH was still slow on
    0.5.0. ST10 shipped in 0.5.1. ST1 (a measurement that can fail) is next, ST2

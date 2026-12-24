@@ -681,7 +681,7 @@ Noon.app: PhonePushService ──HTTPS, sealed──> noon-push ──> Apple �
 - Two extensions (PN1): `NoonCard` draws the live card, `NoonAlerts` opens an alert
   before it's shown. They link only `NoonPhonePush` (the seal, the card's look, the
   shared key), not the link. The app's ID needs Apple's Push Notifications
-  capability, all three the App Group (`iphone.py` stops a release without it), and each extension its own ID (`dev.thenoonlight.noon.card`,
+  capability, all three the App Group (a release stops without it), and each extension its own ID (`dev.thenoonlight.noon.card`,
   `.alerts`); automatic signing makes them.
 
 Build and install on a connected iPhone:

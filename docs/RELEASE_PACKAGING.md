@@ -117,24 +117,30 @@ this Mac for its 15 minutes.
   signature and the live pages.
 - Don't claim macOS 14 or 15 before second-Mac acceptance.
 
-## The iPhone app's pipeline
+## The iPhone app's release
 
-The same, for TestFlight, once `main`'s iPhone project has a new build number
-(`CURRENT_PROJECT_VERSION` in `noon-phone/NoonPhone.xcodeproj`):
+All on GitHub, for TestFlight, once `main`'s iPhone project has a new build number
+(`CURRENT_PROJECT_VERSION` in `noon-phone/NoonPhone.xcodeproj`). Only the command that
+starts it runs here; no Mac has to stay on:
 
 ```sh
 scripts/release/iphone.py start
-scripts/release/iphone.py resume --build 2   # after a failure, on the same commit
 ```
 
-Its page is the "Release iPhone" workflow (`.github/workflows/iphone.yml`):
-**Tests** on GitHub's runners (the app and its terminal, pairing, lost
-connections, the released Mac app, an hour on a bad network); **Mac:** build and sign, beside them; **your approval**, the same
-`release` environment; **Mac:** upload that very archive to TestFlight, with the
-Apple account signed in to Xcode. State and logs are in `build/iPhone<build>/`.
-Apple then processes the build, and App Store Connect may ask the user its
-encryption question ([TESTFLIGHT.md](TESTFLIGHT.md)). `--rehearsal` uploads
-nothing. One release runs at a time on this Mac, either app's.
+Its page is the "Release iPhone" workflow (`.github/workflows/iphone.yml`): the **tests**
+(the app and its terminal, pairing, lost connections, the released Mac app, an hour on a
+bad network; the last three taken from a Mac release of the same files) and, beside them,
+the **build**, not signed; then **your approval**, the same `release` environment; then a
+fresh machine signs that very archive, looks at what Apple would get, has Apple check it
+and uploads it (`iphone_build.py`). After a failure, "Re-run failed jobs" on the page; a
+change to the source starts again. `--rehearsal` does it all but the upload.
+
+The keys are secrets of the `release` environment, which opens only to a run on `main` that
+the user approved: an Apple Distribution certificate, three profiles and an App Store
+Connect key ([TESTFLIGHT.md](TESTFLIGHT.md), "The keys on GitHub"). Only the last job
+names them; it builds nothing and runs no package's code. The Mac app's keys, Sparkle's
+above all, stay on the Mac. Apple then processes the build, and App Store Connect may ask
+the user its encryption question.
 
 ## Build and inspect
 
