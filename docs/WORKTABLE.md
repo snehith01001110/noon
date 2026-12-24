@@ -206,8 +206,11 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
    1. **RC28** (build 13, `fc0b4098`) isn't published and `main` has moved past it. It passed
       on the Mac, the soak too, but GitHub's "Runtime suites 1/3" failed three times on
       `test_leftovers`. The fix (`bb171054`) and build 14 are on `main` (GitHub's release
-      checks passed with them on RC28's code, run 51345470452): RC29 is built from there.
-      Bring the notes up to date first.
+      checks passed with them on RC28's code, run 51345470452): RC29 is built from there,
+      as 0.7.0 (build 14). The notes are up to date. At the user's word (December 23),
+      `pipeline.py prepare` tests the `main` that this line landed in; what passed or failed
+      is in `build/Prepare/`. **Land nothing on `main` until 0.7.0 is out,** docs included,
+      unless a test fails or the user finds something: any change means testing again.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
       Mac app's three long tests. The user declared Device ID in App Store Connect.
    3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
