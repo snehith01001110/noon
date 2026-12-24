@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- **The iPhone's words when it can't reach the Mac** (December 18; found unsaved and committed
+  December 23): the branch `phone/unreachable-words` (`6802f1d7`) says what happened and what to
+  do instead of the network library's own text, with tests. Not built or reviewed, and older
+  than the iPhone app's relays: check its advice (Remote Login, Tailscale) still fits.
 - From the reviews of KB1 and KB2 (December 23), minors: ⌘/ on a CSS or HTML line that ends
   in a comment only beeps; where ⌥Z is a dead key (German – Standard and others) it still
   switches wrapping; Changes' File preview still keeps its place as a height, so it

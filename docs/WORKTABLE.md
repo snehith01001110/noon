@@ -64,8 +64,11 @@ below pass. No readiness percentage or date.
   a real PDF viewer, on SSH hosts too (`files.bytes`). Quick Look stays for the rest. A file's
   text is anyone's: nothing on the web is fetched, an SVG is drawn in a child process, and a
   page has limits (ARCHITECTURE.md). The reviews' findings are repaired, the last a page
-  that moved itself and pulled the source off a search result. No off-screen render shows a
-  PDF's pages, and no real host was tried. Opus 5.6. Not yet seen.
+  that moved itself and pulled the source off a search result. With scroll bars that take
+  room (a mouse; this Mac shows them), opening a Markdown file side by side could hang Noon:
+  fixed December 23 (`f3c7c9cd`, `e9ac9260`), the review having found the first repair to be
+  half of it. No off-screen render shows a PDF's pages, and no real host was tried. Opus 5.6.
+  Not yet seen.
 - **Every file opens in Noon, in an editor laid out as VS Code's (ED2–ED6;** `596955db`…`fc68e992`),
   at the user's request. No "Open in Visual Studio Code" anywhere; what isn't text is
   previewed in its tab (Quick Look). Breadcrumbs, indent guides, matching brackets, line and
@@ -201,19 +204,16 @@ Opus 5.5 at high effort is the standing executor and reviewer selection
 0. **The next releases.** Mac 0.7.0, then the iPhone app 0.1.0 (build 2) on TestFlight,
    internal testers only: the user said yes to both (December 23), each with their own
    Approve. The SwiftTerm update 0.7.0 waited for is on `main` (DP1).
-   **Paused by the user (December 23)** until the editor, the previews and the VS Code
-   shortcuts were on `main`. All three are; it waits for their go.
-   1. **RC28** (build 13, `fc0b4098`) isn't published and `main` has moved past it. It passed
-      on the Mac, the soak too, but GitHub's "Runtime suites 1/3" failed three times on
-      `test_leftovers`. The fix (`bb171054`) and build 14 are on `main` (GitHub's release
-      checks passed with them on RC28's code, run 51345470452): RC29 is built from there,
-      as 0.7.0 (build 14). The notes are up to date. At the user's word (December 23),
-      `pipeline.py prepare` tested `eb9f4303`: the soak passed, the regression failed on one
-      Terminal test that looked between a click's press and release (fixed, `9ddaeed2`; logs
-      in `build/Prepare/`). Next: the user tries the app, then `prepare` again on `main` (with
-      Noon left open: it runs inside the task), then their go. **Land nothing on `main` until
-      0.7.0 is out,** docs included, unless a test fails or the user finds something: any
-      change means testing again.
+   **Stopped by the user (December 23, evening): "I will tell you when to release."** Until
+   then: no `prepare`, no candidate, no asking for a go. Stability comes first: fix what is
+   found and finish the open sessions; fixes land on `main` as usual.
+   1. **When they say so:** RC29, 0.7.0 (build 14), from `main` as it then is. **RC28** (build
+      13, `fc0b4098`) isn't published. `prepare` ran on two earlier states of `main`; nothing it
+      passed counts for the present one. What it found is fixed: a Terminal test (`9ddaeed2`),
+      the Markdown freeze above (GitHub's "App and Swift packages" stood in it for 43 minutes)
+      and three runtime tests too strict for GitHub's slow Macs (`163c5fb4`). Logs are in
+      `build/Prepare/` of the main checkout. It runs inside the task: Noon stays open, the
+      lid too (the Mac slept through one run). Once it has started, land nothing.
    2. Once it's published, `iphone.py start` before anything else lands: it then takes the
       Mac app's three long tests. The user declared Device ID in App Store Connect.
    3. **RC27** (`3e199e55`) was dropped, nothing published. Its candidate first failed
@@ -363,11 +363,6 @@ sprint files and commits keep them.
   spare; about $5 a month and a DNS record at GoDaddy, `deploy/relay/` has
   everything), or n0's shared relays at $19 a month. 0.6.0 ships n0's free public
   ones, meant for testing. One line: `PhoneBridge.defaultRelays`.
-- **The next release:** say go for 0.7.0 once you've tried the editor, the previews
-  and the shortcuts (all on `main`); then Approve it on GitHub, and the iPhone app's upload (Next, 0).
-- **May agents run `pipeline.py prepare` without asking?** It only tests, about 75 minutes on
-  this Mac, and makes the next release quick; AGENTS.md asks for your word before anything
-  that starts `pipeline.py`.
 - **Paid measuring runs (PA9, PA10):** build the driver (free), then one paid run
   to measure the cost, reported before any more (about 60 and 140 runs). None
   made.
@@ -475,7 +470,7 @@ On `main` since 0.6.0:
 - **Shortcuts (KB0–KB7):** the rows under "Keyboard shortcuts (KB)", above all "Another
   keyboard layout", "Several cursors", "Folding", "The split editor", "The map beside a file",
   "Previews and the split editor".
-- **Previews (PV1–PV3):** "Markdown beside its page", "An SVG" (no second Dock icon), "PDFs"
+- **Previews (PV1–PV3):** "Markdown beside its page" (also short files, with a mouse), "An SVG" (no second Dock icon), "PDFs"
   (sharp pages, one an agent writes again, one on an SSH host), "Pictures".
 - **Themes (TH1):** "Your own theme"; also whether the toolbar flickers at the change.
 - **Files named in a terminal (TL3):** "⌘-click a file an agent names".
