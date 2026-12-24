@@ -838,6 +838,10 @@ map tickets.
   a fast lookup from a file index to its frame, landed: `tile(ofFile:)` is
   a binary search over the owner runs, found November 6.)
 - **Flaky tests:**
+  - `concurrentValidHandshakeKeepsNewestIndependentCapabilities` and its neighbour (3 s for a
+    stand-in to start) and `watchdogAnswersOnTimeAndObserversNeverWait` (the layout helper within
+    3.4 s) each fail now and then when the whole Core suite runs at once: on plain `main` in 2 of
+    6 runs (December 23, `5b47c60b`).
 - `test_codegraph_job.py`'s changed-files test is skipped under a release
   runtime (no knob to hold the watcher off), so a release regression no
   longer covers it.

@@ -38,6 +38,14 @@ below pass. No readiness percentage or date.
 
 **On `main`, not yet in a release** (acceptance is the user's):
 
+- **Play starts Noon without the debugger, and a freeze is always logged** (`c0a3f2b2`…`0aef2ced`),
+  at the user's report: Noon froze December 23, 20:49, on the same stack as November 8. Six idle
+  worker threads had been suspended and CoreAnimation waited for one; resuming them brought the
+  app back with its agent running. Xcode's debugger is the likely cause, by elimination
+  (DEVELOPMENT.md); GPU frame capture, blamed in November, was already off. The freeze detector
+  ran on the same threads and wrote nothing; it has a thread of its own now
+  (`scripts/test_stall_watch.sh`; the old one fails it). Reviewed: one major (the performance
+  report counted idle time as a gesture's), repaired and confirmed. Opus 5.6. Not yet seen.
 - **Privacy Mode on iPhone** (`1b314a08`…`2e7a16dc`). The app switcher always
   hides Noon. In the task list’s … menu, choose app lock and private notifications
   independently. The review found unlocking could take the Mac’s terminal size
@@ -468,6 +476,8 @@ ticket.
 
 On `main` since 0.6.0:
 
+- **Play without the debugger:** press Play: Noon starts, its console still shows in Xcode, and
+  Stop ends it. None of the three was tried.
 - **Cleanup (NL2–NL8), press Play:** "What an earlier version left half deleted", the rows
   under "Workspace Cleanup" ("The foot", "The list", "Show, Keep, Delete…", "Delete All",
   "A removed task's work", "Removing a project", "Stray files").
@@ -759,11 +769,11 @@ Published, never checked by hand:
 - **Before 0.6.0,** About and Help say "All rights reserved".
 - **Flaky tests** on a busy Mac are in FOLLOW_UPS.md; also the `listen::` socket
   test and `git_ops`' signal tests.
-- **Old freezes, not proved fixed:** the October 18 hang (the app's freeze
-  detector leaves a line in `Logs/runtime.log`), and November 8's in CoreAnimation
-  under Xcode's GPU frame capture, now off in the shared scheme
-  (`build/Hang-20261108/`). If it freezes under Play, `sample <pid> 2` before
-  quitting.
+- **Old freezes, not proved fixed:** the October 18 hang; and November 8's and December 23's
+  in CoreAnimation, with worker threads left suspended (evidence in `build/Hang-20261108/` and
+  `build/Hang-20261223/`). Play runs without the debugger since; the **Noon (Release)** scheme
+  still has it. If Noon freezes, `sample <pid> 2` before quitting: threads at
+  `start_wqthread + 0` are the sign, and `resume-threads.c` in the second folder brings it back.
 
 ## Deferred until after release
 
