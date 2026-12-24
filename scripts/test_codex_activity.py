@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import socket
 import subprocess
 import time
@@ -166,14 +167,14 @@ exec python3 BODY \"$0\" \"$@\"
                 return records
             cursor = page['next_cursor']
 
-    def test_codex_plugin_is_private_to_a_chat_and_recreated_on_resume(self):
+    def plugin_provider(self):
         home = self.root / 'private codex'
         home.mkdir()
-        cache = home / 'plugins/cache'
         config = home / 'config.toml'
         config.write_text('model = "fixture"\n')
-        (self.root / '.zprofile').write_text(f'export PATH="{os.environ["PATH"]}"\n')
-        env = dict(os.environ, ZDOTDIR=str(self.root), CODEX_HOME=str(home))
+        path = os.pathsep.join([str(Path(shutil.which('python3')).parent), '/usr/bin', '/bin', '/usr/sbin', '/sbin'])
+        (self.root / '.zprofile').write_text(f'export PATH={shlex.quote(path)}\n')
+        env = dict(HOME=str(self.root), ZDOTDIR=str(self.root), CODEX_HOME=str(home), PATH=path)
         self.client.close()
         self.client = Client(self.directory, env=env)
         fake = self.fake_provider('0.180.0')
@@ -184,6 +185,12 @@ exec python3 BODY \"$0\" \"$@\"
         echo 'plugins stable true'
     fi
     echo 'hooks stable true'"""))
+        return fake, home, env
+
+    def test_codex_plugin_is_private_to_a_chat_and_recreated_on_resume(self):
+        fake, home, env = self.plugin_provider()
+        cache = home / 'plugins/cache'
+        config = home / 'config.toml'
 
         def declaration(session):
             argv = json.loads(fake.with_suffix('.argv').read_text())
@@ -192,6 +199,7 @@ exec python3 BODY \"$0\" \"$@\"
             key, = [a for a in argv if a.startswith('plugins.noon@')]
             path = cache / key.split('@')[1].removesuffix('.enabled=true')
             self.assertTrue(path.is_symlink())
+            self.assertEqual(path.resolve().parent, self.directory / 'codex-plugins')
             mcp = json.loads((path / 'noon/local/.mcp.json').read_text())
             args = mcp['mcpServers']['noon']['args']
             self.assertEqual(args[args.index('--session') + 1], session['id'])
@@ -227,6 +235,45 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertTrue(any(a.startswith('mcp_servers.noon.command=') for a in argv))
         self.assertFalse(any(a.startswith('plugins.noon@') for a in argv))
         self.assertEqual(list(cache.iterdir()), [resumed])
+
+    def test_project_overrides_and_existing_noon_servers_keep_the_task_server_pinned(self):
+        fake, home, _ = self.plugin_provider()
+        config = self.repo / '.codex/config.toml'
+        config.parent.mkdir()
+        config.write_text('[features]\nplugins = false\n')
+        self.git('add', '.codex/config.toml')
+        self.git('commit', '-qm', 'Project plugin policy')
+        session, _ = self.start_codex(fake)
+        saved = Path(session['workspace']) / '.codex/config.toml'
+        user = home / 'config.toml'
+        identity = session['id']
+
+        def assert_direct():
+            args = json.loads(fake.with_suffix('.argv').read_text())
+            self.assertFalse(any(a.startswith('plugins.noon@') for a in args))
+            self.assertTrue(any(a.startswith('mcp_servers.noon.command=') and str(BINARY) in a for a in args))
+            self.assertTrue(any(a.startswith('mcp_servers.noon.args=') and identity in a for a in args))
+
+        def restart(project_config):
+            self.client.call('session.stop', {'id': identity})
+            self.wait_state(identity, {'stopped', 'exited'})
+            saved.write_text(project_config)
+            self.client.call('session.resume', {'id': identity})
+            self.wait_agent(session, 'working')
+            self.assertEqual(saved.read_text(), project_config)
+
+        assert_direct()
+        restart('[features]\nplugins = true\n')
+        self.assertTrue(any(a.startswith('plugins.noon@') for a in json.loads(fake.with_suffix('.argv').read_text())))
+        restart('[features]\nplugins = false\n')
+        assert_direct()
+        other = '[mcp_servers.noon]\ncommand = "/usr/bin/false"\n'
+        restart(other)
+        assert_direct()
+        user.write_text(other)
+        restart('')
+        assert_direct()
+        self.assertEqual(user.read_text(), other)
 
     def test_codex_title_replaces_placeholder_with_tools_off(self):
         fake = self.fake_provider()

@@ -40,6 +40,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import shlex
 import shutil
 import socket
 import subprocess
@@ -48,6 +49,7 @@ import tempfile
 import threading
 import time
 import uuid
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_runtime import BINARY, Client  # noqa: E402
@@ -234,9 +236,25 @@ def main():
     if not options.codex or not BINARY.exists():
         print('Needs an installed Codex and a built runtime (cargo build --manifest-path Runtime/Cargo.toml).', file=sys.stderr)
         return 1
+    options.codex = os.path.abspath(options.codex)
+    with tempfile.TemporaryDirectory(prefix='atlas-hooks-check-', dir='/tmp') as temp:
+        root = Path(temp).resolve()
+        home = root / 'codex-home'
+        home.mkdir()
+        # The runtime resolves the login environment. Keep both the CLI and
+        # that shell away from real settings, startup scripts and credentials.
+        path = os.pathsep.join([str(Path(options.codex).parent), str(Path(sys.executable).parent),
+                                '/usr/bin', '/bin', '/usr/sbin', '/sbin'])
+        (root / '.zprofile').write_text(f'export PATH={shlex.quote(path)}\n')
+        environment = dict(HOME=str(root), ZDOTDIR=str(root), CODEX_HOME=str(home),
+                           PATH=path, LANG='en_US.UTF-8', NO_PROXY='127.0.0.1,localhost')
+        with patch.dict(os.environ, environment, clear=True):
+            return check_installed(options, root, home, environment)
+
+
+def check_installed(options, root, home, environment):
     version = subprocess.run([options.codex, '--version'], capture_output=True, text=True).stdout.strip()
     print(f'{version}, runtime {BINARY}')
-    root = Path(tempfile.mkdtemp(prefix='atlas-hooks-check-', dir='/tmp')).resolve()
     model = http.server.ThreadingHTTPServer(('127.0.0.1', 0), StandInModel)
     threading.Thread(target=model.serve_forever, daemon=True).start()
     failures = []
@@ -260,8 +278,6 @@ def main():
         session, left_running, told = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
         title_sessions = {tools: str(uuid.uuid4()) for tools in (False, True)}
         workspace = state / 'workspaces' / session
-        home = root / 'codex-home'
-        home.mkdir()
         # The stand-in model, and the task's workspace trusted as a folder so
         # Codex doesn't ask about it.
         (home / 'config.toml').write_text(f'''model = "atlas-check"
@@ -284,9 +300,6 @@ trust_level = "trusted"
         with (home / 'config.toml').open('a') as config:
             for identity in title_sessions.values():
                 config.write(f'[projects."{state / "workspaces" / identity}"]\ntrust_level = "trusted"\n')
-        environment = {k: v for k, v in os.environ.items()
-                       if k not in {'OPENAI_API_KEY', 'CODEX_API_KEY'} and not k.startswith('ATLAS_CODEX_')}
-
         server = AppServer(options.codex, home, repo, environment)
         listing, hooks = server.atlas_hooks(repo)
         check(sorted(h['eventName'] for h in hooks) == sorted(e[0].lower() + e[1:] for e in EVENTS)
@@ -340,10 +353,7 @@ trust_level = "trusted"
         check(read_files == ['README.md'], 'the file the shell command read follows its return', json.dumps(read_files))
         StandInModel.requests = 0
 
-        os.environ.update(CODEX_HOME=str(home))
-        for name in ['OPENAI_API_KEY', 'CODEX_API_KEY']:
-            os.environ.pop(name, None)
-        client = Client(state)
+        client = Client(state, env=environment)
         try:
             client.call('hello')
             project = client.call('project.add', {'path': str(repo)})['id']
@@ -434,8 +444,9 @@ trust_level = "trusted"
                     stop_and_wait(identity)
             check((home / 'config.toml').read_bytes() == before,
                   'Launching the two title probes leaves Codex settings unchanged')
-            check(not list((home / 'plugins/cache').glob('noon-atlas-codex-*')),
-                  'Stopping the title probes removes their temporary plugin links')
+            check(not list((home / 'plugins/cache').glob('noon-atlas-codex-*'))
+                  and not list((state / 'codex-plugins').glob('noon-atlas-codex-*')),
+                  'Stopping the title probes removes their temporary plugin files and links')
 
             StandInModel.requests = 0
             StandInModel.arguments = {'cmd': 'sleep 8', 'yield_time_ms': 1500}
@@ -464,7 +475,7 @@ trust_level = "trusted"
         check(False, 'the check ran', f'{type(error).__name__}: {error}')
     finally:
         model.shutdown()
-        shutil.rmtree(root, ignore_errors=True)
+        model.server_close()
     # SK0: a skill named in the first message (the task box's text) runs, from the
     # repository (committed, so in the task's worktree) and from the user's own folder.
     import agent_skill_probe
@@ -474,7 +485,7 @@ trust_level = "trusted"
     # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
     # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe
-    alone, covered = agent_trust_probe.asks_in_worktree('codex', False), agent_trust_probe.asks_in_worktree('codex', True)
+    alone, covered = (agent_trust_probe.asks_in_worktree('codex', trusted, options.codex) for trusted in (False, True))
     check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
           json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
     # PL5: Codex still parses each mode's options (Core/Sources/AtlasCore/AgentOptions.swift,
@@ -483,17 +494,17 @@ trust_level = "trusted"
     refused = []
     for sandbox, approval in (('read-only', 'never'), ('read-only', 'on-request'), ('workspace-write', 'on-request'), ('workspace-write', 'never')):
         for prefix in ([], ['resume']):
-            argv = ['codex', *prefix, '--model', 'x', '--sandbox', sandbox, '--ask-for-approval', approval, '--help']
+            argv = [options.codex, *prefix, '--model', 'x', '--sandbox', sandbox, '--ask-for-approval', approval, '--help']
             if _subprocess.run(argv, capture_output=True, timeout=30).returncode != 0:
                 refused.append(' '.join(argv[1:-1]))
     check(not refused, "Codex still takes each mode's sandbox and approval options (PL5)", json.dumps(refused))
     # EF1: Codex parses the effort override for a new task and a resume, and every
     # level Noon's Effort menu offers is one its bundled catalog lists for some model
     # (`--bundled` reads no account and sends nothing; checked on Codex 0.169.0).
-    effort_refused = [' '.join(argv[1:-1]) for argv in (['codex', *prefix, '-c', 'model_reasoning_effort="high"', '--help']
+    effort_refused = [' '.join(argv[1:-1]) for argv in ([options.codex, *prefix, '-c', 'model_reasoning_effort="high"', '--help']
                                                          for prefix in ([], ['resume']))
                       if _subprocess.run(argv, capture_output=True, timeout=30).returncode != 0]
-    catalog = _subprocess.run(['codex', 'debug', 'models', '--bundled'], capture_output=True, text=True, timeout=30)
+    catalog = _subprocess.run([options.codex, 'debug', 'models', '--bundled'], capture_output=True, text=True, timeout=30)
     try:
         listed = {level.get('effort') for model in json.loads(catalog.stdout).get('models', [])
                   for level in model.get('supported_reasoning_levels') or [] if isinstance(level, dict)}

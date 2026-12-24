@@ -1061,7 +1061,9 @@ terminal task), with its tools pre-approved: for Claude Code, a
 temporary local plugin when its probe reports `plugins stable true`. This
 lets the CLI disable plugins for title generation without losing the
 interactive chat's tools. If unavailable, including a custom profile,
-plugin feature override or unusable cache, Noon uses `-c mcp_servers.noon.*`.
+plugin feature override, conflicting server definition or unusable cache,
+Noon uses `-c mcp_servers.noon.*`. The supervisor checks the project's
+and user's settings after setup and checks again on Resume.
 Both paths set `default_tools_approval_mode="approve"` only on Noon's server.
 The same choice of whether to offer tools holds on Resume. The session
 record keeps `agent_tools: false` only when off; a running task keeps what

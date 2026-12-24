@@ -506,14 +506,20 @@ Claude Code uses `--mcp-config` and `--allowedTools mcp__noon__*`. Codex uses
 `default_tools_approval_mode="approve"` only for Noon's server. When
 `features list` reports `plugins stable true`, Noon enables a temporary
 [local plugin](https://developers.openai.com/plugins/build/plugins) on this
-invocation with `-c plugins.noon@<market>.enabled=true`. The observer owns
-the manifest and `.mcp.json` alongside its socket. A unique link in
+invocation with `-c plugins.noon@<market>.enabled=true`. The observer keeps
+the manifest and `.mcp.json` in a locked folder under Noon's private
+`codex-plugins` app data, outside the workspace and scratch space. A unique link in
 `$CODEX_HOME/plugins/cache` exposes `<market>/noon/local` until the observer
-exits. A later launch removes matching dangling links after a crash.
-Noon never edits Codex's settings or installs a marketplace. A custom profile,
-plugin feature override, unavailable plugins or an unsafe or unwritable cache
-keeps the direct `-c mcp_servers.noon.*` method. This preserves tools, though
-Codex may keep the prompt as its title on that path.
+exits. A later launch can remove abandoned folders and matching links after
+a crash. Noon never edits Codex's settings or installs a marketplace.
+
+At launch and Resume, after setup, Noon checks both user and worktree
+configuration for disabled plugins and explicit `mcp_servers.noon` entries
+that would take precedence over the plugin. Either case, an unreadable
+configuration, a custom profile, a conflicting command-line option or an
+unusable cache keeps the direct `-c mcp_servers.noon.*` declaration. This
+pins the command and task arguments. Codex may keep the prompt as its title
+on that path.
 
 Measured without an account (`measure_agent_channels.py --call mcp__noon__noon_status`):
 Claude Code 2.1.319 carries the three tools' names (65 characters) in every

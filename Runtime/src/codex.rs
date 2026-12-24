@@ -497,8 +497,8 @@ impl Observer {
             "codex",
         )?;
         self.server = Some(plugin::Server::declare(
-            plugin_home,
-            self.directory.path(),
+            plugin_home.filter(|home| plugin::compatible_config(home, &self.workspace)),
+            data,
             server,
         )?);
         Ok(())
