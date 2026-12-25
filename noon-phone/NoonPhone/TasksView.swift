@@ -51,7 +51,8 @@ struct TasksView: View {
                         Button("Privacy Mode", systemImage: "lock.shield") { showingPrivacy = true }
                         CopyConnectionDetails()
                         Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
-                        Link(destination: LicensesView.privacyPolicy) { Label("Privacy Policy", systemImage: "hand.raised") }
+                        Link(destination: NoonWebsite.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
+                        Link(destination: NoonWebsite.support) { Label("Support", systemImage: "questionmark.circle") }
                         if let goBack {
                             Button(goBack, systemImage: "arrow.uturn.backward") { client.goBack() }
                         } else {

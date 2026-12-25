@@ -4,9 +4,6 @@ import SwiftUI
 /// The open-source components in this app with their license texts, from Licenses.json
 /// (scripts/generate-notices.py writes it).
 struct LicensesView: View {
-    /// Shown beside Licenses; Apple asks for it inside the app.
-    static let privacyPolicy = URL(string: "https://thenoonlight.com/privacy/")!
-
     @State private var list: LicenseList?
 
     var body: some View {
