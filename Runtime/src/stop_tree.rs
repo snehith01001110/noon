@@ -145,8 +145,13 @@ impl Record {
     /// At Stop: what the agent's tree holds now (before any signal).
     pub fn stopping(&mut self, agent: i32) {
         self.look(agent, true);
-        self.at_stop = tree(agent).into_iter().map(|(pid, _)| pid).collect();
-        self.session = unsafe { libc::getsid(agent) };
+        self.at_stop
+            .extend(tree(agent).into_iter().map(|(pid, _)| pid));
+        // Asked twice (the runtime gone during a Stop): the agent may be gone by then.
+        let session = unsafe { libc::getsid(agent) };
+        if session > 0 {
+            self.session = session;
+        }
     }
 
     /// Whether Stop ends this recorded process (see the module's notes).

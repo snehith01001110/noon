@@ -69,6 +69,46 @@ class StopTreeTests(unittest.TestCase):
         self.assertNotIn(session['id'], snapshot.get('commands', {}))
         self.assertNotIn(session['id'], snapshot.get('left_after_stop', {}))
 
+    def with_a_server(self):
+        """A running task whose agent started a server in a session of its own."""
+        marks = self.root / 'marks'; marks.mkdir()
+        session, _ = self.launch(f"/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{marks}/server\"); print F $$; close F; sleep 600' & "
+                                 f"echo $$ > {marks}/agent; sleep 600")
+        self.wait_state(session['id'], {'running'})
+        pids = {name: self.pid(marks / name) for name in ('agent', 'server')}
+        for pid in pids.values():
+            self.addCleanup(lambda pid=pid: os.kill(pid, signal.SIGKILL) if alive(pid) else None)
+        out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True).stdout
+        rows = [line.split(None, 2) for line in out.splitlines()]
+        supervisor, = [int(r[0]) for r in rows if r[1] == str(self.client.process.pid) and 'supervise' in r[2]]
+        return session, pids, supervisor
+
+    def ended(self, pids, seconds=8):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until and any(alive(p) for p in pids.values()):
+            time.sleep(.05)
+        self.assertEqual({n: alive(p) for n, p in pids.items()}, {n: False for n in pids})
+
+    def test_a_signal_to_the_supervisor_ends_what_the_agent_started(self):
+        for signaled in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signaled=signaled):
+                session, pids, supervisor = self.with_a_server()
+                os.kill(supervisor, signaled)
+                self.ended(pids | {'supervisor': supervisor})
+                self.wait_state(session['id'], {'stopped', 'exited', 'interrupted'})
+                (self.root / 'marks').rename(self.root / f'marks-{signaled}')
+
+    def test_a_signal_to_noon_and_its_supervisors_ends_what_the_agents_started(self):
+        # As one to the whole process group arrives: the runtime goes at once.
+        _, pids, supervisor = self.with_a_server()
+        os.kill(self.client.process.pid, signal.SIGTERM); os.kill(supervisor, signal.SIGTERM)
+        self.ended(pids | {'supervisor': supervisor})
+
+    def test_a_runtime_that_is_killed_takes_what_the_agents_started_with_it(self):
+        _, pids, supervisor = self.with_a_server()
+        os.kill(self.client.process.pid, signal.SIGKILL)
+        self.ended(pids | {'supervisor': supervisor})
+
     def test_an_agent_that_exits_by_itself_leaves_its_commands_as_before(self):
         # Only Stop ends them: an agent's own exit (a finished script) leaves them.
         marks = self.root / 'marks'; marks.mkdir()
