@@ -116,6 +116,7 @@ mod swift_semantic;
 mod task_context;
 mod task_scope;
 mod task_setup;
+mod task_temp;
 mod tools;
 mod upstream_fetch;
 mod workspace;

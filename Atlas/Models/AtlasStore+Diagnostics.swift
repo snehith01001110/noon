@@ -104,7 +104,8 @@ import Foundation
                 .appendingPathComponent(destination.deletingPathExtension().lastPathComponent)
             defer { try? FileManager.default.removeItem(at: staging.deletingLastPathComponent()) }
             do {
-                try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
                 try bundle.write(to: staging)
                 try? FileManager.default.removeItem(at: destination)
                 let zip = Process()

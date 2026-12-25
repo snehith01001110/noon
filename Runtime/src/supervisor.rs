@@ -555,7 +555,6 @@ fn run_owned() -> Result<()> {
     }
     command.cwd(&session.workspace);
     command.env("TERM", "xterm-256color");
-    command.env("ATLAS_SESSION_ID", &session.id);
     if let Some((target, prefix)) = git_observer
         .as_ref()
         .and_then(|o| o.trace_environment.as_ref())
@@ -586,6 +585,7 @@ fn run_owned() -> Result<()> {
     if stop() {
         return before_launch();
     }
+    crate::task_temp::apply(&mut command, &session, spec["data_dir"].as_str())?;
     let mut early = early.into_inner();
     let spawn_began = std::time::Instant::now();
     let child = pair.slave.spawn_command(command)?;

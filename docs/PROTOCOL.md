@@ -1399,7 +1399,7 @@ count. `state` is opaque; the counts are part of it, and what is staged where th
 is gone, so more to lose than was shown refuses. Automatic freeing pauses for a minute after a preview.
 
 `session.discard {id, confirmed: true, states: {<session_id>: <state>}}` deletes each
-workspace's folder, its registration in `.git/worktrees`, its ISO entry
+workspace's folder, its task-specific temporary files, its registration in `.git/worktrees`, its ISO entry
 (`forget_owned`), its `atlas/<id>` branch with the branch's `[branch]` settings, and then
 the records, and replies `{id, removed: true, notes}` (a branch checked out elsewhere is
 kept and noted). It refuses, with nothing deleted, when the task runs, a state differs

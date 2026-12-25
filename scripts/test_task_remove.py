@@ -245,6 +245,22 @@ class TaskRemoveTests(unittest.TestCase):
             self.client = runtime.Client(self.directory); self.client.call('hello')
             self.assert_no_trace(s)
 
+    def test_each_task_gets_a_private_temp_directory_removed_with_its_workspace(self):
+        first = self.ended('printf temporary > "$TMPDIR/result"')
+        other = self.ended('printf independent > "$TMPDIR/result"')
+        task_temps = self.directory / 'task-temp'
+        removed = task_temps / first['id']
+        kept = task_temps / other['id']
+        self.assertEqual((removed / 'result').read_text(), 'temporary')
+        self.assertEqual((kept / 'result').read_text(), 'independent')
+        self.assertEqual(removed.stat().st_mode & 0o777, 0o700)
+        self.discard(first)
+        self.assertFalse(removed.exists())
+        self.assertEqual((kept / 'result').read_text(), 'independent')
+        self.merged(other)
+        self.restart()
+        self.assertTrue(auto.AutoFreeTests.gone(self, kept))
+
     def test_provider_history_matches_the_workspace_even_after_restart(self):
         task = self.ended('true')
         other = self.ended('true')

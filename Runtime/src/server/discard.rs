@@ -423,7 +423,23 @@ impl Server {
                         free.bytes =
                             workspace_loss::size(&targets[0].session, Duration::from_secs(120));
                     }
+                    for id in &ids {
+                        crate::task_temp::check_unused(&data, id).map_err(|error| {
+                            workspace_discard::Failure {
+                                error,
+                                begun: false,
+                            }
+                        })?;
+                    }
                     let left = workspace_discard::discard(&targets, &data)?;
+                    for id in &ids {
+                        crate::task_temp::remove(&data, id).map_err(|error| {
+                            workspace_discard::Failure {
+                                error: error.context("Removing the task's temporary files"),
+                                begun: true,
+                            }
+                        })?;
+                    }
                     if !histories.is_empty() {
                         workspace_discard::step("agent_history");
                         crate::agent_history::remove(&histories)
