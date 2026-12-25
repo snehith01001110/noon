@@ -66,6 +66,14 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
                 throw RuntimeFailure("The fixture should have refused the explicit snapshot")
             } catch let failure as RuntimeFailure where failure.message == "Fixture snapshot apply refused" {}
             try await wait { applications > beforeRetry }
+            let touch = root.appendingPathComponent(remoteID + "-touch")
+            try Data(#"{"file_id":"YS50eHQ=","kind":"edit","at":42,"seq":3}"#.utf8).write(to: touch, options: .atomic)
+            try await wait { connection.snapshot?.lastTouches?[remoteID]?.seq == 3 }
+            try require(try String(contentsOf: log, encoding: .utf8).contains("snapshot-touches"), "The fixture did not send a touch-only reply")
+            try require(connection.snapshot?.projects.first?.id == remoteID && connection.sessions.count == 2,
+                        "A touch-only update replaced the host's inventory")
+            try FileManager.default.removeItem(at: touch)
+            try await wait { connection.snapshot?.lastTouches?.isEmpty == true }
             connection.onSnapshot = snapshotApplied
         }
         try require(store.projects.filter { !$0.isDemo }.count == 2, "A host snapshot pruned another computer's projects")
