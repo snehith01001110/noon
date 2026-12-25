@@ -223,6 +223,7 @@ private final class Recorder {
         var pages = 0, bytes = 0
         var cursor: Int64 = 0
         var previewBytes: Int?
+        var previewArrived: ContinuousClock.Instant?
         /// A page with nothing stored after it (the live edge) came, and the loop asked again.
         var liveArrived = false
         var live: ContinuousClock.Instant?
@@ -280,7 +281,10 @@ private final class Recorder {
         terminal.pages += 1
         var text = terminal.tail
         for chunk in fresh { terminal.bytes += chunk.bytes.count; text.append(chunk.bytes) }
-        if preview { terminal.previewBytes = fresh.reduce(0) { $0 + $1.bytes.count } }
+        if preview {
+            terminal.previewBytes = fresh.reduce(0) { $0 + $1.bytes.count }
+            terminal.previewArrived = now
+        }
         if id == typed {
             for chunk in fresh { stream.append(chunk.bytes) }
             if echoesStart == nil, let range = stream.range(of: ready) { echoesStart = range.upperBound }
@@ -802,7 +806,7 @@ private final class Run {
         guard config.reopens > 0 else { return }
         try begin("reopen")
         let teeBefore = transportSample()
-        var toNewest: [Double] = [], bytes: [Double] = [], previewBytes: [Double] = [], lost = 0
+        var toNewest: [Double] = [], toPreview: [Double] = [], bytes: [Double] = [], previewBytes: [Double] = [], lost = 0
         for generation in 1...config.reopens {
             try await Task.sleep(for: .milliseconds(1000))
             try alive()
@@ -821,11 +825,13 @@ private final class Run {
             }), dropped == nil, let terminal = recorder.terminals[config.reopened] {
                 toNewest.append(milliseconds(moment.duration(to: .now))); bytes.append(Double(terminal.bytes))
                 if let preview = terminal.previewBytes { previewBytes.append(Double(preview)) }
+                if let arrived = terminal.previewArrived { toPreview.append(milliseconds(moment.duration(to: arrived))) }
             } else { lost += 1 }
         }
         try? await Task.sleep(for: .milliseconds(150))
         report["reopen"] = [
-            "to_newest_ms": stats(toNewest), "history_bytes": stats(bytes), "preview_bytes": stats(previewBytes), "lost": lost,
+            "to_newest_ms": stats(toNewest), "first_newest_ms": toNewest.first as Any? ?? NSNull(),
+            "to_preview_ms": stats(toPreview), "history_bytes": stats(bytes), "preview_bytes": stats(previewBytes), "lost": lost,
             "bytes_per_second": traffic(from: teeBefore, to: transportSample(), shown: config.reopened),
         ] as [String: Any]
         say("PHASE reopen end")

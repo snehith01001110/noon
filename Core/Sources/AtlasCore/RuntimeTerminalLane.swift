@@ -23,7 +23,10 @@ final class RuntimeTerminalLane: @unchecked Sendable {
     var outputNextRelay: RuntimeClient? { lock.withLock { ready && outputNext ? relay : nil } }
 
     func route(_ method: String, params: JSONValue) -> RuntimeClient? {
-        let output = (method == "session.output" && params["before"] == .null) || method == "terminal.output"
+        // A fresh preview can arrive while the old terminal still has output
+        // queued. Keep it on the primary, where it can travel independently.
+        let output = (method == "session.output" && params["before"] == .null && params["compact_tail"] != .bool(true))
+            || method == "terminal.output"
         guard output || (Self.controls.contains(method) && params["instance"] != .null) else { return nil }
         return lock.withLock { ready ? relay : nil }
     }
