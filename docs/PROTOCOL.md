@@ -293,8 +293,10 @@ restarts at its cursor. Input with uncertain delivery is never replayed.
 **Conditional SSH snapshots (ST6).** When `snapshot_etag_v1` is offered,
 `snapshot {if_changed_since: null}` replies with `{etag, snapshot}`. A
 later call with that connection's last applied tag replies
-`{unchanged: true}` if the complete snapshot matches, else returns a new
-tag and snapshot. Plain `snapshot {}` has its previous reply shape.
+`{unchanged: true}` if the complete snapshot matches. If only the latest
+file touches changed, `{etag, last_touches}` replaces that map in the
+client's last applied snapshot. Other changes return `{etag, snapshot}`.
+Plain `snapshot {}` has its previous reply shape.
 
 **Newest SSH terminal output (ST11).** With `output_tail_v1`, a fresh
 task terminal can ask for `session.output {id, tail_bytes: 65536}`. The

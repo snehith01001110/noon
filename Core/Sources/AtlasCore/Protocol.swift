@@ -537,7 +537,7 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// AG-R2: each task's newest touched file, kept by the runtime beside the activity
     /// journal, so a task whose records the journal (or the app's 512) no longer holds
     /// still stands where it last worked. `nil` from runtimes before it.
-    public let lastTouches: [String: SessionLastTouch]?
+    public private(set) var lastTouches: [String: SessionLastTouch]?
     /// AG-R3: running tasks with no provider state (a terminal provider, or hooks not
     /// reporting yet) that wrote in their workspace while their terminal printed, both
     /// within the last 5 s. `nil` from runtimes before it.
@@ -598,6 +598,11 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         waiting = try container.decodeIfPresent([Lenient<WaitingTask>].self, forKey: .waiting)?.compactMap(\.value)
         messages = (try? container.decodeIfPresent([Lenient<AgentMessages>].self, forKey: .messages))??.compactMap(\.value)
         machineLoad = try? container.decodeIfPresent(MachineLoad.self, forKey: .machineLoad)
+    }
+    public func replacingLastTouches(with touches: [String: SessionLastTouch]?) -> RuntimeSnapshot {
+        var updated = self
+        updated.lastTouches = touches
+        return updated
     }
     enum CodingKeys: String, CodingKey {
         case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting, setup, commands, waiting, messages
