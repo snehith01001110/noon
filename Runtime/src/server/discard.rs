@@ -68,6 +68,7 @@ pub(super) struct Discarded {
     reason: Reason,
     free: Option<Free>,
     records_only: bool,
+    retire_freed: Vec<String>,
     result: std::result::Result<Removed, workspace_discard::Failure>,
 }
 
@@ -351,9 +352,32 @@ impl Server {
     ) -> Result<()> {
         let mut targets = Vec::new();
         let mut histories = Vec::new();
+        let mut retire_freed = Vec::new();
         for each in &ids {
             let session = self.db.session(each)?;
-            if !matches!(permission, Permission::Free(..)) {
+            if matches!(permission, Permission::Free(..)) {
+                if session.archived {
+                    let candidates = self.with_copies(each)?;
+                    let other_folders_gone = candidates
+                        .iter()
+                        .filter(|copy| *copy != each)
+                        .try_fold(true, |gone, copy| -> Result<bool> {
+                            Ok(gone
+                                && crate::workspace_cleanup_journal::fully_removed(
+                                    &self.db.0, copy,
+                                )?)
+                        })?;
+                    if other_folders_gone && self.discardable(&candidates).is_ok() {
+                        for candidate in &candidates {
+                            histories.push(workspace_loss::own_path(
+                                &self.db.session(candidate)?,
+                                &self.dir,
+                            )?);
+                        }
+                        retire_freed = candidates;
+                    }
+                }
+            } else {
                 histories.push(workspace_loss::own_path(&session, &self.dir)?);
             }
             if matches!(permission, Permission::Records) {
@@ -402,7 +426,12 @@ impl Server {
         // Merges, cleanups, resumes and Git writes of these tasks wait, as
         // they do for a cleanup.
         let mut keys = Vec::new();
-        for each in &ids {
+        let guarded = if retire_freed.is_empty() {
+            &ids
+        } else {
+            &retire_freed
+        };
+        for each in guarded {
             let key = u64::MAX / 2 - self.next_inspection;
             self.next_inspection += 1;
             self.reconciling.insert(key, each.clone());
@@ -458,6 +487,7 @@ impl Server {
                     reason,
                     free,
                     records_only,
+                    retire_freed,
                     result,
                 })));
             });
@@ -477,6 +507,7 @@ impl Server {
             reason,
             free,
             records_only,
+            retire_freed,
             result,
         } = done;
         for key in self.discards.running.remove(&id).unwrap_or_default() {
@@ -485,7 +516,7 @@ impl Server {
         self.discards.emptied = false;
         workspace_discard::step("database");
         if let Some(free) = free {
-            return self.free_done(&id, reason, free, result.map(|(left, _)| left));
+            return self.free_done(&id, reason, free, retire_freed, result);
         }
         // The user's removal is over: the background goes on.
         if let Reason::Asked(_) = reason {
@@ -534,14 +565,18 @@ impl Server {
         id: &str,
         reason: Reason,
         free: Free,
-        result: std::result::Result<Vec<workspace_discard::Left>, workspace_discard::Failure>,
+        retire_freed: Vec<String>,
+        result: std::result::Result<Removed, workspace_discard::Failure>,
     ) {
         let answer = match result {
-            Ok(left) => {
+            Ok((left, history_kept)) => {
                 let notes: Vec<String> = left.iter().filter_map(|l| l.note.clone()).collect();
                 let note = (!notes.is_empty()).then(|| notes.join(" "));
+                if history_kept {
+                    diag!("removing task {id}: Some Codex history could not be safely removed");
+                }
                 self.note_left(&left)
-                    .and_then(|()| self.freed(id, &free, note.clone()))
+                    .and_then(|()| self.freed(id, &free, note.clone(), &retire_freed))
                     .map(|()| {
                         json!({"version":1,"session_id":id,"kind":"removed","mutation_performed":true,
                             "removed_file_bytes":free.bytes,
@@ -583,7 +618,13 @@ impl Server {
 
     /// Its folder, registration, ISO entry and branch are gone: recorded, listed
     /// when it went by itself, and with a removed task its record goes too.
-    fn freed(&mut self, id: &str, free: &Free, note: Option<String>) -> Result<()> {
+    fn freed(
+        &mut self,
+        id: &str,
+        free: &Free,
+        note: Option<String>,
+        retire_freed: &[String],
+    ) -> Result<()> {
         let session = self.db.session(id)?;
         let tx = self.db.0.unchecked_transaction()?;
         crate::workspace_cleanup_journal::record_freed(&tx, id, note)?;
@@ -600,7 +641,9 @@ impl Server {
             self.auto_freed(&session, free.bytes)?;
         }
         // With a copy still kept the record stays, and the sweep takes both later.
-        if session.archived {
+        if !retire_freed.is_empty() {
+            self.drop_records(retire_freed)?;
+        } else if session.archived {
             if let Err(error) = self.delete_task(id, None) {
                 diag!("removed task {id}: its record stays for now: {error:#}");
             }
