@@ -5,7 +5,8 @@ use anyhow::{ensure, Result};
 use std::{
     collections::HashSet,
     fs::{self, File},
-    io::BufReader,
+    io::{self, BufReader},
+    os::fd::AsRawFd,
     path::{Path, PathBuf},
 };
 
@@ -17,13 +18,22 @@ struct Rollout {
     owned: bool,
 }
 
+fn try_lock(file: &File) -> io::Result<()> {
+    // SAFETY: the caller keeps the descriptor open for the lifetime of the lock.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 pub(super) fn remove(home: &Path, workspaces: &[PathBuf]) -> Result<bool> {
     let coordination = home.join("thread-writer-locks/.coordination.lock");
     // Recent Codex versions take this lock when opening writers or
     // publishing compression. Hold it through inspection and removal.
     let coordination = regular(&coordination)?;
     if let Some(file) = &coordination {
-        file.try_lock()?;
+        try_lock(file)?;
     }
     let mut rollouts = Vec::new();
     let unknown_live = scan(&home.join("sessions"), workspaces, 3, &mut rollouts)?;
@@ -60,7 +70,7 @@ pub(super) fn remove(home: &Path, workspaces: &[PathBuf]) -> Result<bool> {
             .join(format!("{}.lock", rollout.thread));
         let writer = regular(&writer)?;
         if let Some(writer) = &writer {
-            writer.try_lock()?;
+            try_lock(writer)?;
         }
         let Some(file) = regular(&rollout.file)? else {
             continue;
@@ -143,6 +153,22 @@ fn read_rollout(path: &Path, file: &File, workspaces: &[PathBuf]) -> Result<Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_writer_is_refused_until_the_existing_lock_closes() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("writer.lock");
+        let owner = File::create(&path)?;
+        let contender = File::open(&path)?;
+        try_lock(&owner)?;
+        assert_eq!(
+            try_lock(&contender).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(owner);
+        try_lock(&contender)?;
+        Ok(())
+    }
 
     #[test]
     fn removes_compressed_rollouts_unless_another_conversation_needs_them() -> Result<()> {
