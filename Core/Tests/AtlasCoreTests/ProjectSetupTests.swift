@@ -44,7 +44,7 @@ private let folderReply = """
     form.excluded.remove("node_modules")
     #expect(ProjectSetupText.nestedRepositories(form)
         == ["“libs/one” is a Git repository of its own. Its files won’t be in tasks’ workspaces.",
-            "“node_modules/dep” is a Git repository without a commit. Git can’t add it: commit there, or delete the .git folder inside, first."])
+            "“node_modules/dep” is a Git repository with no commit checked out. Git can’t add it until it has one."])
     let many = ProjectSetupPlan(entries: 1, bytes: 1, nestedRepositories: (1...8).map { .init(path: "r\($0)") })
     let full = try #require(ProjectSetupForm(ProjectInspection(kind: .folder, path: "/u", plan: many)))
     #expect(ProjectSetupText.nestedRepositories(full).first?.contains("“r5” and 3 more. Their files") == true)

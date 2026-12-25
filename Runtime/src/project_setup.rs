@@ -428,19 +428,32 @@ pub fn inspect(path: &str, ceiling: u64) -> Inspection {
         );
     }
     let has_gitignore = std::fs::symlink_metadata(root.join(".gitignore")).is_ok();
+    walk.nested = outermost(walk.nested);
+    // What is ignored already isn't proposed, and a repository in it isn't added.
     match &kind {
         Kind::Unborn { .. } => {
-            let ignored = ignored_by_git(&root, &walk.heavy);
+            let heavy = walk.heavy.iter().map(|h| match h.pattern {
+                true => h.path.clone(),
+                false => format!("{}/", h.path),
+            });
+            let nested = walk.nested.iter().map(|n| format!("{}/", n.path));
+            let ignored = ignored_by_git(&root, &heavy.chain(nested).collect::<Vec<_>>());
             walk.heavy.retain(|h| !ignored.contains(&h.path));
+            walk.nested.retain(|n| !ignored.contains(&n.path));
         }
         _ if has_gitignore => {
             let lines = gitignore_lines(&root);
-            walk.heavy.retain(|h| !literally_ignored(&lines, h));
+            walk.heavy.retain(|h| !literally_ignored(&lines, &h.path));
+            walk.nested.retain(|n| {
+                !Path::new(&n.path)
+                    .ancestors()
+                    .filter_map(Path::to_str)
+                    .any(|part| !part.is_empty() && literally_ignored(&lines, part))
+            });
         }
         _ => {}
     }
     walk.heavy.sort_by(|a, b| a.path.cmp(&b.path));
-    walk.nested = outermost(walk.nested);
     // In a folder that is ignored already, nothing changes for them.
     let listed: Vec<&str> = walk.heavy.iter().map(|h| h.path.as_str()).collect();
     walk.nested.retain(|n| {
@@ -645,11 +658,11 @@ fn gitignore_lines(root: &Path) -> Vec<String> {
 }
 
 /// For a plain folder (no Git to ask): whether a line of its `.gitignore`
-/// names the heavy folder literally: its name or its path, with or without
+/// names the folder literally: its name or its path, with or without
 /// the leading and trailing `/`. Patterns aren't evaluated, so a folder a
 /// wildcard covers is still proposed (and `git add` leaves it out anyway).
-fn literally_ignored(lines: &[String], heavy: &Heavy) -> bool {
-    let name = heavy.path.rsplit('/').next().unwrap_or(&heavy.path);
+fn literally_ignored(lines: &[String], path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
     lines.iter().any(|line| {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
@@ -657,30 +670,24 @@ fn literally_ignored(lines: &[String], heavy: &Heavy) -> bool {
         }
         let bare = line.trim_end_matches('/');
         if bare.starts_with('/') {
-            return bare.trim_start_matches('/') == heavy.path;
+            return bare.trim_start_matches('/') == path;
         }
-        bare == name || bare == heavy.path
+        bare == name || bare == path
     })
 }
 
-/// For a repository with no commits: the heavy folders Git already ignores
+/// For a repository with no commits: the paths (a folder's ends in `/`) Git already ignores
 /// (`git check-ignore`, hooks and fsmonitor off; one path per line, so a
 /// name with a line break stays proposed).
-fn ignored_by_git(root: &Path, heavy: &[Heavy]) -> std::collections::HashSet<String> {
+fn ignored_by_git(root: &Path, paths: &[String]) -> std::collections::HashSet<String> {
     let mut found = std::collections::HashSet::new();
-    for chunk in heavy.chunks(500) {
+    for chunk in paths.chunks(500) {
         let mut command = Command::new(crate::platform::git());
         command
             .arg("-C")
             .arg(root)
             .args(["-c", "core.quotePath=false", "check-ignore", "--"]);
-        for h in chunk {
-            command.arg(if h.pattern {
-                h.path.clone()
-            } else {
-                format!("{}/", h.path)
-            });
-        }
+        command.args(chunk);
         command.stdin(Stdio::null());
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         crate::workspace::clean_git(&mut command);
@@ -802,11 +809,11 @@ mod tests {
         let lines: Vec<String> = ["# node_modules", "/build/", "node_modules/", "!coverage"]
             .map(str::to_owned)
             .to_vec();
-        assert!(literally_ignored(&lines, &heavy("node_modules")));
-        assert!(literally_ignored(&lines, &heavy("a/b/node_modules")));
-        assert!(literally_ignored(&lines, &heavy("build")));
-        assert!(!literally_ignored(&lines, &heavy("app/build")));
-        assert!(!literally_ignored(&lines, &heavy("coverage")));
+        assert!(literally_ignored(&lines, "node_modules"));
+        assert!(literally_ignored(&lines, "a/b/node_modules"));
+        assert!(literally_ignored(&lines, "build"));
+        assert!(!literally_ignored(&lines, "app/build"));
+        assert!(!literally_ignored(&lines, "coverage"));
     }
 
     #[test]

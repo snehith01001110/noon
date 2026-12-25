@@ -584,8 +584,8 @@ public enum ProjectSetupText {
             lines.append("These folders are Git repositories of their own: \(named(whole)). Their files won’t be in tasks’ workspaces.")
         }
         if !empty.isEmpty {
-            lines.append((empty.count == 1 ? "\(named(empty)) is a Git repository without a commit" : "These folders are Git repositories without a commit: \(named(empty))")
-                + ". Git can’t add \(empty.count == 1 ? "it" : "them"): commit there, or delete the .git folder inside, first.")
+            lines.append((empty.count == 1 ? "\(named(empty)) is a Git repository with no commit checked out" : "These folders are Git repositories with no commit checked out: \(named(empty))")
+                + ". Git can’t add \(empty.count == 1 ? "it until it has" : "them until they have") one.")
         }
         return lines
     }

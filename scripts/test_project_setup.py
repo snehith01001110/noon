@@ -252,6 +252,21 @@ class ProjectSetupTests(unittest.TestCase):
         ignored = self.folder('ignored', {'.gitignore': 'node_modules/\n', 'node_modules/dep/dep.js': 'dep\n'})
         self.git(ignored / 'node_modules/dep', 'init', '-q')
         self.assertEqual(self.inspect(ignored)['plan']['nested_repositories'], [])
+        # The same for any ignored folder, told by a plain folder's own lines or by Git.
+        for unborn in (False, True):
+            ignored = self.folder(f'ignored-{unborn}', {'.gitignore': '/own/\n', 'a.txt': 'a\n', 'own/sub/f': 'f\n'})
+            self.git(ignored / 'own/sub', 'init', '-q')
+            if unborn:
+                self.git(ignored, 'init', '-q')
+            self.assertEqual(self.inspect(ignored)['plan']['nested_repositories'], [], unborn)
+            record = self.run_setup(ignored)
+            self.assertEqual(record['state'], 'done', record)
+        # Commits, but none checked out: Git can't add it either.
+        orphan = self.folder('orphan', {'sub/f': 'f\n'})
+        self.git(orphan / 'sub', 'init', '-q'); self.git(orphan / 'sub', 'add', '-A')
+        self.git(orphan / 'sub', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one')
+        self.git(orphan / 'sub', 'checkout', '-q', '--orphan', 'new')
+        self.assertEqual(self.inspect(orphan)['plan']['nested_repositories'], [{'path': 'sub', 'inside': None, 'commits': False}])
 
     def test_the_walk_stops_at_the_ceiling_and_never_follows_links(self):
         folder = self.folder('links', {'a/b.txt': 'b'})
