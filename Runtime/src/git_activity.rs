@@ -665,7 +665,7 @@ impl Observer {
         let (trace_tx, trace_rx) = mpsc::sync_channel(256);
         let (status_tx, status_rx) = mpsc::sync_channel(2);
         let mut workers = Vec::new();
-        let prefix = format!("atlas-{}/", uuid::Uuid::new_v4());
+        let prefix = format!("atlas-{}/", crate::ids::Uuid::new_v4());
         // Preserve explicitly inherited tracing and configured event targets.
         // Fail closed on a slow/failed configuration probe rather than replace it.
         let inherited_target = [

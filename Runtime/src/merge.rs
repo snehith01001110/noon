@@ -118,7 +118,7 @@ pub struct Request {
 impl Request {
     /// Normalizes the target to `refs/heads/<name>` and rejects malformed identities.
     pub fn validate(mut self) -> Result<Self> {
-        uuid::Uuid::parse_str(&self.request_id).context("request_id must be a UUID")?;
+        crate::ids::Uuid::parse_str(&self.request_id).context("request_id must be a UUID")?;
         self.target_ref = integration::target_ref(&self.target_ref)?;
         for oid in [&self.expected_source, &self.expected_target] {
             if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {

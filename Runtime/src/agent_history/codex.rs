@@ -7,7 +7,7 @@ use std::{
     io::BufReader,
     path::{Path, PathBuf},
 };
-use uuid::Uuid;
+use crate::ids::Uuid;
 
 struct Rollout {
     file: PathBuf,

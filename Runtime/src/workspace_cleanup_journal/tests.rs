@@ -15,7 +15,7 @@ fn note(db: &Database, key: &str, value: &str) {
 fn a_task_deleted_since_leaves_no_record_of_its_cleanup() {
     let dir = tempfile::tempdir().unwrap();
     let db = database(dir.path());
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = crate::ids::Uuid::new_v4().to_string();
     note(
         &db,
         &format!("{EARLIER}{id}"),

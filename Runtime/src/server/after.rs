@@ -32,7 +32,7 @@ impl Server {
             "session.after.create" => {
                 let start = params["start"].clone();
                 let id =
-                    uuid::Uuid::parse_str(start["id"].as_str().context("start.id is required")?)?
+                    crate::ids::Uuid::parse_str(start["id"].as_str().context("start.id is required")?)?
                         .to_string();
                 let project = start["project_id"]
                     .as_str()

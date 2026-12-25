@@ -259,7 +259,7 @@ pub(crate) fn put_back(data: &Path, id: &str) -> Result<()> {
     }
     let path = data.join("workspaces").join(id);
     if folder_exists(&path)? && fs::symlink_metadata(path.join(".git")).is_err() {
-        let written = format!("written-during-cleanup-{}", uuid::Uuid::new_v4());
+        let written = format!("written-during-cleanup-{}", crate::ids::Uuid::new_v4());
         fs::rename(&path, aside.join(written))?;
     }
     fs::rename(&aside, &path).with_context(|| {
@@ -342,7 +342,7 @@ fn one(target: &Target, data: &Path, begun: &mut bool) -> Result<Option<Left>> {
         step("aside");
         let mut to = trash.join(&session.id);
         if fs::symlink_metadata(&to).is_ok() {
-            to = trash.join(format!("{}.{}", session.id, uuid::Uuid::new_v4()));
+            to = trash.join(format!("{}.{}", session.id, crate::ids::Uuid::new_v4()));
         }
         let gone = still(target, &loss, readers, &aside, deadline)
             .and_then(|()| Ok(fs::rename(&aside, &to)?));
@@ -556,7 +556,7 @@ pub fn empty_trash(data: &Path) {
         let Some(id) = name.to_str().and_then(|n| n.get(..36)) else {
             continue;
         };
-        if uuid::Uuid::parse_str(id).is_err() {
+        if crate::ids::Uuid::parse_str(id).is_err() {
             continue;
         }
         let deadline = Instant::now() + Duration::from_secs(60 * 60);

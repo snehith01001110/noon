@@ -876,7 +876,7 @@ impl Jobs {
         let input = worker::Input {
             project_id: target.project_id.clone(),
             generation,
-            run_id: uuid::Uuid::new_v4().to_string(),
+            run_id: crate::ids::Uuid::new_v4().to_string(),
             name: target.name.clone(),
             repository_identity: target.identity.clone(),
             profile: ProfileInput {

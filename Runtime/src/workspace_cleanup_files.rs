@@ -264,7 +264,7 @@ fn empty_folder(
             unsafe { libc::fchmodat(dir.as_raw_fd(), name(&leaf)?.as_ptr(), 0o700, 0) };
         }
         if folder && depth >= DEPTH {
-            let up = OsString::from(format!("deep-{}", uuid::Uuid::new_v4()));
+            let up = OsString::from(format!("deep-{}", crate::ids::Uuid::new_v4()));
             let moved = unsafe {
                 libc::renameat(
                     dir.as_raw_fd(),

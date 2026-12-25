@@ -81,7 +81,7 @@ impl Storage {
         deadline: Instant,
     ) -> Result<()> {
         let dir = self.directory()?;
-        let name = CString::new(format!("{}.tmp", uuid::Uuid::new_v4())).unwrap();
+        let name = CString::new(format!("{}.tmp", crate::ids::Uuid::new_v4())).unwrap();
         let mut temporary = Temporary {
             file: open_at(&dir, &name, libc::O_RDWR | libc::O_CREAT | libc::O_EXCL)?,
             dir: &dir,

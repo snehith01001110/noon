@@ -68,7 +68,6 @@ dependencies = [
  "tree-sitter-swift",
  "tree-sitter-typescript",
  "tree-sitter-yaml",
- "uuid",
  "yaml-rust2",
 ]
 

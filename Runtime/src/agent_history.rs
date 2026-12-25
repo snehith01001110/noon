@@ -201,7 +201,7 @@ fn remove_claude_projects(
 fn claude_session_id(path: &Path) -> Option<&str> {
     let name = path.file_name()?.to_str()?;
     let id = name.get(..36)?;
-    uuid::Uuid::parse_str(id).ok()?;
+    crate::ids::Uuid::parse_str(id).ok()?;
     let ending = &name[36..];
     (ending == ".jsonl"
         || (ending.starts_with(".orphaned-") && ending.ends_with(".jsonl"))

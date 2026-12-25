@@ -33,7 +33,6 @@
       "tree-sitter-swift": "Parse swift with its upstream grammar.",
       "tree-sitter-typescript": "Parse typescript with its upstream grammar.",
       "tree-sitter-yaml": "Parse yaml with its upstream grammar.",
-      "uuid": "Assign task and operation identities.",
       "yaml-rust2": "Read YAML configuration and source structure."
     },
     "noon-phone/link": {

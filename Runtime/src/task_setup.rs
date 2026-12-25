@@ -372,7 +372,7 @@ fn copy_whole(source: &Path, target: &Path, stop: &dyn Fn() -> bool) -> Result<b
     let name = target.file_name().context("no name")?.to_string_lossy();
     let staging = parent.join(format!(
         ".{name}.noon-copy-{}",
-        uuid::Uuid::new_v4().simple()
+        crate::ids::Uuid::new_v4().simple()
     ));
     let cloned = clone(source, &staging);
     let result = if cloned {
@@ -526,7 +526,7 @@ pub fn record_path(data: &Path, session: &str) -> PathBuf {
 
 /// Writes `copied`'s record for `session` (adding to what an earlier try copied).
 pub fn save_record(data: &Path, session: &str, copied: &Copied) -> Result<()> {
-    if uuid::Uuid::parse_str(session).is_err() {
+    if crate::ids::Uuid::parse_str(session).is_err() {
         bail!("not a task");
     }
     let path = record_path(data, session);

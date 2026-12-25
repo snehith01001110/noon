@@ -239,7 +239,7 @@ fn resolve() -> Option<Environment> {
     if matches!(name.as_str(), "csh" | "tcsh") {
         return None;
     }
-    let mark = format!("__ATLAS_ENVIRONMENT_{}__", uuid::Uuid::new_v4().simple());
+    let mark = format!("__ATLAS_ENVIRONMENT_{}__", crate::ids::Uuid::new_v4().simple());
     // The mark's own variable stays out of the listing. SIGPIPE is ignored for a
     // runtime killed outright: the shell then meets a write error, not a signal
     // that leaves it stuck (`Reading`). Not before the profile, whose own

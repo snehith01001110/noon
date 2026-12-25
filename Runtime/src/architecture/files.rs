@@ -240,7 +240,7 @@ pub fn write(dir: &File, name: &str, body: &[u8]) -> Result<String> {
         bail!("publication is larger than 64 MiB");
     }
     let checksum = format!("{:x}", Sha256::digest(body));
-    let temporary = CString::new(format!(".{}.tmp", uuid::Uuid::new_v4()))?;
+    let temporary = CString::new(format!(".{}.tmp", crate::ids::Uuid::new_v4()))?;
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -282,7 +282,7 @@ pub fn write(dir: &File, name: &str, body: &[u8]) -> Result<String> {
 /// Writes a small plain file (a project's settings or last run, SM27) the same
 /// way: temp, fsync, rename, directory fsync, relative to `dir`.
 pub fn write_plain(dir: &File, name: &str, body: &[u8]) -> Result<()> {
-    let temporary = CString::new(format!(".{}.tmp", uuid::Uuid::new_v4()))?;
+    let temporary = CString::new(format!(".{}.tmp", crate::ids::Uuid::new_v4()))?;
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),

@@ -66,6 +66,7 @@ mod highlight_worker;
 mod hook_limit;
 mod host;
 mod host_remove;
+mod ids;
 mod inspection;
 mod integration;
 mod lfs;
