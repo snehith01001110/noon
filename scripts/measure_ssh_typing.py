@@ -83,7 +83,7 @@ import fcntl, os, random, signal, struct, sys, termios, time
 rate = int(sys.argv[1])
 frames = 10 if rate <= 30000 else 20
 resized = [False]
-pick = random.Random(rate)
+pick = random.Random(int(sys.argv[2]))  # each agent its own text
 words = ('reading writing checking the a of to in for with when before after file function result value test build error warning '
          'passed failed update remove change request reply cursor window buffer session project branch commit merge index queue '
          'because should could would every other first last next return option string number list map set key').split()
@@ -267,7 +267,7 @@ def populate(target, row, python):
                 for identity in wanted:
                     client.call('session.archive', {'id': identity, 'archived': True})
         agent = f'{target.home}/{target.scratch}/agent.py'
-        agents = [start(client, project, f'agent demo {index}', python, [agent, str(rate)]) for index, rate in enumerate(AGENT_RATES)]
+        agents = [start(client, project, f'agent demo {index}', python, [agent, str(rate), str(index)]) for index, rate in enumerate(AGENT_RATES)]
         idle = [start(client, project, f'idle demo {index}', '/bin/sh', ['-i']) for index in range(IDLE)]
         typed = start(client, project, 'typed demo', '/bin/sh', ['-c', f'stty -echo -icanon; printf {READY}; exec cat'])
         if row.processes:
@@ -595,6 +595,12 @@ def elf_machine(path):
     return {0xB7: 'aarch64', 0x3E: 'x86_64'}.get(int.from_bytes(header[18:20], 'little')) if header[:4] == b'\x7fELF' else None
 
 
+def tell(text):
+    """To the terminal, which may be gone: that must not stop a cleanup."""
+    try: print(text, file=sys.stderr, flush=True)
+    except (OSError, ValueError): pass
+
+
 def leave(target, scratch):
     """Ends what this run started on the user's computer, and nothing else: its tasks
     (asked through its own helper), that helper, then whatever still runs from its
@@ -615,7 +621,7 @@ def leave(target, scratch):
         finally:
             client.close()
     except Exception as error:
-        print(f'  its helper did not answer at the end ({error}); ending its processes by their folder', file=sys.stderr)
+        tell(f'  its helper did not answer at the end ({error}); ending its processes by their folder')
     # Bracketed, so the pattern never matches the shell that runs it.
     pattern = shlex.quote('[' + scratch[0] + ']' + scratch[1:] + '/')
     folder = f'"$HOME"/{shlex.quote(scratch)}'
@@ -626,10 +632,10 @@ def leave(target, scratch):
                           f'pkill -KILL -u "$(id -u)" -f {pattern}; sleep 1; rm -rf {folder}; test -e {folder} && echo folder; '
                           f'pgrep -u "$(id -u)" -f {pattern} >/dev/null && echo processes; echo checked', check=False, timeout=60).stdout.decode().split()
     except Exception as error:
-        print(f'  cleaning up failed: {error}', file=sys.stderr)
+        tell(f'  cleaning up failed: {error}')
     if said == ['checked']: return True
-    print(f"""  NOT CLEANED UP on {target.alias} ({', '.join(x for x in said if x != 'checked') or 'it did not answer'}): the folder ~/{scratch} and what runs from it may remain.
-  To remove them there:  pkill -f {pattern}; rm -rf {folder}""", file=sys.stderr)
+    tell(f"""  NOT CLEANED UP on {target.alias} ({', '.join(x for x in said if x != 'checked') or 'it did not answer'}): the folder ~/{scratch} and what runs from it may remain.
+  To remove them there:  pkill -f {pattern}; rm -rf {folder}""")
     return False
 
 
@@ -735,8 +741,13 @@ def main():
     if args.agree:
         return agree(*args.agree)
     # Ended from outside, it still cleans up (the container; with --host, what it put there).
-    for ending in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(ending, lambda number, _: sys.exit(128 + number))
+    endings = (signal.SIGTERM, signal.SIGHUP)
+    def end(number, _):
+        # Once: a closing terminal says it again, and that mustn't cut the cleanup short.
+        # (Not SIG_IGN, which the cleanup's own ssh would inherit.)
+        for ending in endings: signal.signal(ending, lambda *_: None)
+        sys.exit(128 + number)
+    for ending in endings: signal.signal(ending, end)
     if not args.binary or not args.binary.is_file():
         parser.error('run scripts/measure_ssh_typing.sh, which builds the Swift side')
     if not args.helper.is_file():
