@@ -179,7 +179,11 @@ impl Server {
         }
         let program = Path::new(&p.program);
         if !program.is_absolute() || !executable(program) {
-            bail!("choose an installed executable using its absolute path");
+            bail!(
+                "Couldn’t start {} at {}. Click Rescan or choose an installed executable using its absolute path.",
+                p.provider,
+                program.display()
+            );
         }
         let identity = crate::repository_identity::load(&self.db.0, &p.project_id)?;
         // PL1: a repeated request returned above; this start is timed from here.

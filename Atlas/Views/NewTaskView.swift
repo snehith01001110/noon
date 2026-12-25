@@ -260,16 +260,25 @@ struct NewTaskView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
             if let error = store.runtimeError { AtlasIssueView(detail: error) }
-            if connection.ready, let problem = taskAgent.problem {
+            if let problem = store.taskHostProblem(projectID: projectID) {
+                Text(problem).font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            } else if connection.ready, let problem = taskAgent.problem {
                 ToolsProblemView(problem: problem, connection: connection)
             } else if taskAgent.available {
                 Text(taskAgent.summary).font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted)
             }
-            Button("Other Command…") {
-                store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedContext: requestedContext, openLaunch: true)
+            HStack(spacing: AtlasTheme.Space.l) {
+                Button("Other Command…") {
+                    store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedContext: requestedContext, openLaunch: true)
+                }
+                .buttonStyle(.atlasLink).font(.caption).disabled(!canSave)
+                .help("Run another agent or command")
+                if connection.ready, taskAgent.problem == nil {
+                    Button(connection.rescanning ? "Rescanning…" : "Rescan") { connection.rescanTools() }
+                        .buttonStyle(.atlasLink).font(.caption).disabled(connection.rescanning)
+                        .help("Find the agents installed on this computer")
+                }
             }
-            .buttonStyle(.atlasLink).font(.caption).disabled(!canSave)
-            .help("Run another agent or command")
         }
     }
 

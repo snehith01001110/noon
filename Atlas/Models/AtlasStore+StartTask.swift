@@ -61,6 +61,20 @@ import Foundation
     func taskConnection(projectID: String?) -> RuntimeConnection {
         projectID.flatMap { connection(forProject: $0) } ?? displayedConnection
     }
+    func taskHostProblem(projectID: UUID?) -> String? {
+        guard let projectID, let host = projects.first(where: { $0.id == projectID })?.hostID,
+              hosts[host]?.ready != true else { return nil }
+        let alias = hostAliases[host] ?? host
+        if let state = hostStates[host] {
+            switch state {
+            case .connecting(.install): return "Installing Noon’s helper on \(alias)…"
+            case .connecting, .reconnecting: return HostText.status(state, alias: alias)
+            case .connectedElsewhere: return "\(alias) is connected elsewhere. Reconnect to start a task."
+            default: break
+            }
+        }
+        return "Connect to \(alias) to start a task."
+    }
     /// The agent the task box starts, as found on the project's own computer. Another
     /// computer's agent carries a path that doesn't exist there.
     func taskAgent(projectID: String?) -> AgentChoice {
@@ -75,8 +89,7 @@ import Foundation
         let projectID = destination.uuidString.lowercased()
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, requested.available else { return }
         // The agent's path and mode are taken from the project's own computer, whatever
-        // computer the caller's choice was read from: a host refuses a path found on
-        // this Mac ("choose an installed executable using its absolute path").
+        // computer the caller's choice was read from: a host refuses a path found on this Mac.
         let agent = connection(forProject: projectID)?.agentChoices.first { $0.name == requested.name }
         guard let agent, agent.available, let program = agent.program, let mode = agent.mode else {
             runtimeError = agent?.problem ?? "\(requested.name) wasn’t found on this project’s computer. Click Rescan."

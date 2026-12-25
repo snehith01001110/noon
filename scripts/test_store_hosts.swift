@@ -224,8 +224,18 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try Data().write(to: root.appendingPathComponent(remoteID + "-needs-input"))
         try await store.hosts[host.id]?.refresh()
         try await wait { delivery.requests.count == 1 }
+        try FileManager.default.removeItem(at: root.appendingPathComponent(remoteID + "-no-project"))
+        try await store.hosts[host.id]?.refresh()
         remote.disconnect()
         try await wait { store.hosts[host.id]?.ready == false }
+        store.hostStates[host.id] = .idle
+        try require(store.taskHostProblem(projectID: UUID(uuidString: remoteID)) == "Connect to \(host.alias) to start a task.",
+                    "A disconnected task project did not name its computer")
+        store.hostStates[host.id] = .reconnecting(attempt: 1, nextAt: .distantFuture)
+        try require(store.taskHostProblem(projectID: UUID(uuidString: remoteID)) == "Reconnecting to \(host.alias)…",
+                    "A reconnecting task project did not explain the wait")
+        try require(store.taskHostProblem(projectID: UUID(uuidString: localID)) == nil,
+                    "A host outage appeared on a project on this Mac")
         try require(store.liveSessions.first { $0.id == remoteID }?.state == .running, "An outage inferred that a remote task ended")
         // Its terminal's failed poll would report an error of its own.
         store.terminalRegistry.dispose(client: remote)
@@ -237,6 +247,9 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         store.setHostClient(replacement, host: host)
         try await wait { store.hosts[host.id]?.ready == true }
         try require(store.liveSessions.count == 2, "Reconnect lost another computer's task")
+        try require(store.taskHostProblem(projectID: UUID(uuidString: remoteID)) == nil,
+                    "Reconnect left a warning on the host's task project")
+        try Data().write(to: root.appendingPathComponent(remoteID + "-no-project"))
         try await store.hosts[host.id]?.refresh()
         try await Task.sleep(for: .milliseconds(100))
         try require(delivery.requests.count == 1, "Reconnect duplicated a task notification")
