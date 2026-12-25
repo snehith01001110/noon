@@ -22,7 +22,7 @@ private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: N
 }
 
 @Test func theNameUnderTheCursor() {
-    func name(_ text: String) -> SourceName? { let m = marked(text); return m.text.name(at: NSRange(location: m.cursor, length: 0)) }
+    func name(_ text: String, _ language: FileLanguage = .cpp) -> SourceName? { let m = marked(text); return m.text.name(at: NSRange(location: m.cursor, length: 0), language: language) }
     #expect(name("let val¦ue = 1")?.name == "value")
     #expect(name("value¦")?.name == "value" && name("¦value")?.name == "value")
     #expect(name("$sco¦pe.x")?.name == "$scope" && name("a_1¦")?.name == "a_1" && name("größ¦e")?.name == "größe")
@@ -32,7 +32,10 @@ private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: N
     #expect(name("foo\n    .ba¦r")?.access == .member("foo") && name("self.ba¦r")?.access == .own && name("this.ba¦r")?.access == .own)
     #expect(name("0..<ba¦r")?.access == .plain && name("0...ba¦r")?.access == .plain && name("a ? b : ba¦r")?.access == .plain)
     let text = editor("one two")
-    #expect(text.name(at: NSRange(location: 0, length: 3))?.name == "one" && text.name(at: NSRange(location: 0, length: 5)) == nil)
+    #expect(text.name(at: NSRange(location: 0, length: 3), language: .swift)?.name == "one" && text.name(at: NSRange(location: 0, length: 5), language: .swift) == nil)
+    // A lambda's body after `->` begins with a name of its own.
+    for language in [FileLanguage.c, .cpp, .objectiveC, .cSharp, .php] { #expect(name("p->ba¦r", language)?.access == .member("p")) }
+    for language in [FileLanguage.java, .kotlin] { #expect(name("bar -> ba¦r", language)?.access == .plain) }
 }
 
 @Test func aNameNearALine() {
@@ -83,7 +86,7 @@ private func outline(_ language: FileLanguage, _ functions: [ClosedRange<Int>]) 
 ])
 func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     let m = marked(text)
-    let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let name = m.text.name(at: NSRange(location: m.cursor, length: 0), language: language)!
     let found = m.text.localDefinition(of: name, language: language, outline: outline(language, [1...m.text.lineCount]))
     #expect(found == m.wanted, "\(language): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
@@ -91,7 +94,7 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
 @Test func whatIsNotAFunctionsOwn() {
     func found(_ language: FileLanguage, _ text: String) -> NSRange? {
         let m = marked(text)
-        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0))!, language: language, outline: outline(language, [1...m.text.lineCount]))
+        return m.text.localDefinition(of: m.text.name(at: NSRange(location: m.cursor, length: 0), language: language)!, language: language, outline: outline(language, [1...m.text.lineCount]))
     }
     // A parameter's type, another's member, a call, and what comes after the cursor.
     #expect(found(.swift, "func go(value: Value) { let x = Val¦ue() }") == nil)
@@ -100,9 +103,17 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     #expect(found(.swift, "func go(name: String) { other.nam¦e }") == nil)
     #expect(found(.swift, "func go() { helpe¦r()\n let helper = 1 }") == nil)
     #expect(found(.plainText, "let a = ¦a") == nil)
+    // A type after `->`, though a parameter's type is the same.
+    #expect(found(.rust, "pub fn merge(base: &Config, over: &Config) -> Con¦fig {\n    base\n}") == nil)
+    #expect(found(.swift, "func newest(of rows: [Row]) -> Ro¦w? {\n    rows.first\n}") == nil)
+    #expect(found(.rust, "fn go(f: impl Fn(Row) -> Ro¦w) {\n}") == nil)
+    #expect(found(.python, "def go(rows: list[Row]) -> Ro¦w:\n    return rows[0]") == nil)
+    #expect(found(.kotlin, "fun update(change: (Int) -> Ro¦w) {\n}") == nil)
+    #expect(found(.kotlin, "fun update(change: (Row) -> Ro¦w) {\n}") == nil)
+    #expect(found(.kotlin, "fun go(row: Row, ids: List<Int>) { ids.map { id -> Ro¦w(id) } }") == nil)
     // The nearest function around the cursor comes first, then the one around it.
     let nested = marked("func outer(«a»: Int, b: Int) {\n    func inner(b: Int) {\n        use(¦a, b)\n    }\n}")
-    let name = nested.text.name(at: NSRange(location: nested.cursor, length: 0))!
+    let name = nested.text.name(at: NSRange(location: nested.cursor, length: 0), language: .swift)!
     #expect(nested.text.localDefinition(of: name, language: .swift, outline: outline(.swift, [1...5, 2...4])) == nested.wanted)
 }
 
@@ -196,6 +207,17 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     (.kotlin, [], "class A(val «size»: Int) {\n    val twice = si¦ze * 2\n}"),
     (.kotlin, [[2, 4]], "data class A(val size: Int)\nfun go() {\n    val «half» = 1\n    use(hal¦f)\n}"),
     (.java, [[2, 5]], "class A {\n    void go() {\n        items.forEach((a, «b») -> {\n            use(¦b);\n        });\n    }\n}"),
+    // A lambda's parameter right after its arrow.
+    (.java, [[2, 4]], "class A {\n    void go(List<Row> rows) {\n        rows.map(«name» -> na¦me.a());\n    }\n}"),
+    (.java, [[2, 4]], "class A {\n    void go(List<Row> rows) {\n        rows.reduce((a, «b») -> ¦b.a());\n    }\n}"),
+    (.kotlin, [[1, 3]], "fun go(rows: List<Row>) {\n    rows.map { «name» -> na¦me.a() }\n}"),
+    // A lambda after `:` or another arrow is one too.
+    (.java, [[2, 4]], "class A {\n    void go(boolean on) {\n        F f = on ? null : («name») -> g(na¦me);\n    }\n}"),
+    (.java, [[2, 4]], "class A {\n    void go() {\n        F f = a -> («name») -> g(a, na¦me);\n    }\n}"),
+    (.java, [[2, 6]], "class A {\n    F go(Kind kind) {\n        return switch (kind) {\n            case ONE -> (a, «name») -> { return g(na¦me); };\n        };\n    }\n}"),
+    (.kotlin, [[1, 3]], "fun go(rows: List<Row>) {\n    rows.map { a -> { «name» -> g(a, na¦me) } }\n}"),
+    (.kotlin, [[1, 5]], "fun go(kind: Int) {\n    when (kind) {\n        1 -> { «name»: Int -> g(na¦me) }\n    }\n}"),
+    (.kotlin, [[1, 6]], "fun go(«name»: String, a: Any) {\n    when (a) {\n        is Int -> na¦me\n        else -> a\n    }\n}"),
     (.rust, [[1, 3]], "fn go(a: u8, name: u8) {\n    use_it(a | name | 3);\n    let x = |b| b + 1; use_it(¦b);\n}"),
     (.php, [], "<?php\n$names = array_map(fn($«item») => $it¦em->name, $items);"),
     (.python, [[1, 2]], "def go(items):\n    return sorted(items, key=lambda «item»: ite¦m.name)"),
@@ -220,7 +242,7 @@ func namesInAWholeFile(_ language: FileLanguage, _ functions: [[Int]], _ text: S
     var m = marked(text)
     // PHP's names have their "$".
     if language == .php, let wanted = m.wanted { m.wanted = NSRange(location: wanted.location - 1, length: wanted.length + 1) }
-    let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let name = m.text.name(at: NSRange(location: m.cursor, length: 0), language: language)!
     let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
@@ -280,7 +302,7 @@ func namesInAWholeFile(_ language: FileLanguage, _ functions: [[Int]], _ text: S
 ] as [(FileLanguage, [[Int]], String)])
 func namesSaidInOtherWays(_ language: FileLanguage, _ functions: [[Int]], _ text: String) {
     let m = marked(text)
-    let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let name = m.text.name(at: NSRange(location: m.cursor, length: 0), language: language)!
     let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
@@ -334,7 +356,7 @@ func namesSaidInOtherWays(_ language: FileLanguage, _ functions: [[Int]], _ text
     (.swift, [[4, 6]], "/* For example:\n   func go(id: Int) {}\n*/\nfunc go(«id»: Int) {\n    use(i¦d)\n}"),
 ] as [(FileLanguage, [[Int]], String)])
 func namesAroundStringsAndComments(_ language: FileLanguage, _ functions: [[Int]], _ text: String) {
-    let m = marked(text), name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let m = marked(text), name = m.text.name(at: NSRange(location: m.cursor, length: 0), language: language)!
     let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
@@ -371,7 +393,7 @@ func namesAroundStringsAndComments(_ language: FileLanguage, _ functions: [[Int]
     (.lua, [], "function go(«text»)\n    --[[ it's\n    local text = 1 ]]\n    use(te¦xt)\nend"),
 ] as [(FileLanguage, [[Int]], String)])
 func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]], _ text: String) {
-    let m = marked(text), name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let m = marked(text), name = m.text.name(at: NSRange(location: m.cursor, length: 0), language: language)!
     let found = m.text.localDefinition(of: name, language: language, outline: outline(language, functions.map { $0[0]...$0[1] }))
     #expect(found == m.wanted, "\(language), “\(name.name)” in \(text): \(found.map { m.text.text.substring(with: NSRange(location: 0, length: $0.location)) } ?? "nothing")")
 }
@@ -385,7 +407,7 @@ func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]],
         let separator = line == "#" ? "" : "\n"
         let text = "function go(name) {\n" + Array(repeating: line, count: count).joined(separator: separator) + "\nuse(name)\n"
         let editing = EditorText(text as NSString, lines: LineStartIndex(text))
-        let name = try #require(editing.name(at: NSRange(location: (text as NSString).length - 4, length: 0)))
+        let name = try #require(editing.name(at: NSRange(location: (text as NSString).length - 4, length: 0), language: language))
         let took = clock.measure { _ = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) }
         #expect(took < .seconds(2), "\(language) \(line): \(took)")
     }
@@ -394,13 +416,13 @@ func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]],
 /// Thousands of functions on one line, as in a minified file.
 @Test func aLongLineOfFunctions() {
     let text = String(repeating: "(c)=>c,", count: 2_500) + "(d)=>c", editing = EditorText(text as NSString, lines: LineStartIndex(text))
-    let clock = ContinuousClock(), took = clock.measure { _ = editing.localDefinition(of: editing.name(at: NSRange(location: editing.length - 1, length: 0))!, language: .javaScript, outline: outline(.javaScript, [])) }
+    let clock = ContinuousClock(), took = clock.measure { _ = editing.localDefinition(of: editing.name(at: NSRange(location: editing.length - 1, length: 0), language: .javaScript)!, language: .javaScript, outline: outline(.javaScript, [])) }
     #expect(took < .seconds(2))
 }
 
 /// At the top of a file the outline's own symbols come first: what it lists isn't looked for.
 @Test func whatTheOutlineLists() {
-    let m = marked("const «name» = 1\nuse(na¦me)"), name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let m = marked("const «name» = 1\nuse(na¦me)"), name = m.text.name(at: NSRange(location: m.cursor, length: 0), language: .typeScript)!
     func found(_ symbols: [SourceSymbol]) -> NSRange? { m.text.localDefinition(of: name, language: .typeScript, outline: FileSymbols(symbols: symbols, isSupported: true)) }
     #expect(found([]) == m.wanted)
     #expect(found([SourceSymbol(name: "name", kind: "constant", line: 1, endLine: 1)]) == nil)
@@ -427,7 +449,7 @@ func namesBesideWhatIsUnfinished(_ language: FileLanguage, _ functions: [[Int]],
     // Words without a definition, which every line could begin.
     let text = String(repeating: "alpha beta gamma\n\n   \ndelta epsilon $zeta ", count: 20_000) + "\nthing"
     let editing = editor(text), clock = ContinuousClock()
-    let name = editing.name(at: NSRange(location: editing.length, length: 0))!
+    let name = editing.name(at: NSRange(location: editing.length, length: 0), language: language)!
     var found: NSRange? = nil
     let took = clock.measure { found = editing.localDefinition(of: name, language: language, outline: FileSymbols(symbols: [], isSupported: false)) ?? editing.anyDefinition(of: name, language: language) }
     #expect(found == nil && took < .seconds(4), "\(language): \(took)")
@@ -470,10 +492,10 @@ func linesThatDefineAName(_ language: FileLanguage, _ defining: [String], _ usin
 
 @Test func definitionsAnywhereInTheText() {
     let m = marked("let «a» = 1\nfunc b() {}\nuse(¦a)\nlet a = 2")
-    let name = m.text.name(at: NSRange(location: m.cursor, length: 0))!
+    let name = m.text.name(at: NSRange(location: m.cursor, length: 0), language: .swift)!
     #expect(m.text.anyDefinition(of: name, language: .swift) == m.wanted)
     let below = marked("use(¦a)\nlet «a» = 2\nlet a = 3")
-    #expect(below.text.anyDefinition(of: below.text.name(at: NSRange(location: below.cursor, length: 0))!, language: .swift) == below.wanted)
+    #expect(below.text.anyDefinition(of: below.text.name(at: NSRange(location: below.cursor, length: 0), language: .swift)!, language: .swift) == below.wanted)
 }
 
 @Test func symbolReplies() throws {

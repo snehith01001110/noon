@@ -88,8 +88,8 @@ import Foundation
         content.say(AgentMessageLines(task: id, messages: agentBoard.messages) { listedSession($0)?.headline })
         // PL10: Commit and Merge… while the agent isn't working and there is work to merge.
         content.canMerge = canOfferMergeFlow(session)
-        // PL12.
-        content.canPush = connection(forSession: id)?.branchPushAvailable == true && !CommitPlan.blockedByAgent(session)
+        // PL12: not once the workspace was freed, its branch with it (the changes last read stay).
+        content.canPush = !cleanedWorkspaces.contains(id) && connection(forSession: id)?.branchPushAvailable == true && !CommitPlan.blockedByAgent(session)
             && ((changes?.ahead ?? 0) > 0 || session.pushTarget != nil)
         if let landedBase { content.landed = "Its changes are in \(landedBase)" }
         // XP9: the other projects it also works in.

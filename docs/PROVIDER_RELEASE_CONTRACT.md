@@ -281,7 +281,9 @@ with the task), and Resume continues it (`--resume <it>`). Any other
 conversation's events, a nested agent's (which starts as `startup`) or one
 of a subagent's starts, are dropped as before. Codex follows its thread the
 same way (`/clear` sends `clear` from 0.167.0's `SessionStart`; Resume
-still takes the folder's newest, `resume --last`). Both record a
+still takes the folder's newest, `resume --last`). A move the supervisor
+wasn't told of (a full socket) is told by the next hook, before its own event.
+Commands the last conversation left running hold no reply of the new one. Both record a
 `conversation` activity (`clear` or `resume`), and the task reads Ready.
 `check_claude_hooks_installed.py` checks that Claude's `SessionStart`
 names its `source`; print mode can't run `/clear`, so the switch itself is

@@ -42,7 +42,7 @@ final class SymbolLookupModel {
         cancel()
         opensBeside = command == .definitionToSide
         let buffer = view.buffer, selection = view.selectedRange()
-        guard let name = view.editorText.name(at: selection) else { store.keys.say(SymbolText.noName); return }
+        guard let name = view.editorText.name(at: selection, language: view.buffer.language) else { store.keys.say(SymbolText.noName); return }
         if command == .showReferences { references(name.name, in: key.root); return }
         let question = Question(key: key, path: Self.path(key), text: String(buffer.string), lines: buffer.lines, version: buffer.editVersion, language: buffer.language,
                                 selection: selection, name: name, line: buffer.lines.lineNumber(atCharacter: name.range.location))
