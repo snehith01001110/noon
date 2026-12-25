@@ -1421,8 +1421,8 @@ operation lock from every registered project's `.git` where nothing is
 registered and returns `{erased:true, repositories_kept:[{path,reason}], agent_history_kept}`
 (including a repository another Atlas still has workspaces in). The runtime
 tries to remove exact-workspace agent history for any remaining task records and
-flags history it could not safely remove. The app unregisters its login item,
-then shuts the runtime down, deletes its data folder and preferences, and
+flags history it could not safely remove. The app unregisters its login item
+before it begins removing workspaces. It then shuts the runtime down, deletes its data folder and preferences, and
 quits.
 
 ## Architecture map v1 (SM03 contract)

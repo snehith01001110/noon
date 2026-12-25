@@ -222,6 +222,8 @@ struct RemoveAtlasDataView: View {
         guard let client = (connection.ready ? connection.client : nil), let found else { return }
         // Its quit doesn't ask about unsaved files (ED1): checked before anything is removed.
         if let unsaved = store.workspace.workbench.eraseRefusal { problem = unsaved; return }
+        do { try store.unregisterLoginItemForErase() }
+        catch { problem = "Couldn’t unregister Noon’s login item. " + error.localizedDescription; return }
         erasing = true; problem = nil
         defer { erasing = false }
         let outcome = await model.delete(found) { _ in client }
