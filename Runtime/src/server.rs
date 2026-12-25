@@ -2645,8 +2645,8 @@ pub fn run() -> Result<()> {
     // Keep lock inode and descriptor until every managed child has stopped.
     let _owner: File = owner;
     let begun = Instant::now();
-    let (db, checked) = startup::open(&dir)?;
-    crate::health::install(&db.0)?;
+    let (mut db, checked) = startup::open(&dir)?;
+    crate::health::install(&mut db.0)?;
     let rings = crate::output_ring::Rings::open(&db.0)?;
     crate::health::probe(&dir);
     let mut timer = startup::Timer::new(begun, checked);

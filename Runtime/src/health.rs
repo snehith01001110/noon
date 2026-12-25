@@ -195,7 +195,7 @@ thread_local! {
 /// Times every commit and checkpoint of the loop's connection. The WAL hook
 /// replaces SQLite's autocheckpoint, so it checkpoints as that would
 /// (PASSIVE, at 1,000 frames).
-pub fn install(connection: &Connection) -> rusqlite::Result<()> {
+pub fn install(connection: &mut Connection) -> rusqlite::Result<()> {
     connection.commit_hook(Some(|| {
         // TP1: a relaxed commit (`crate::durability`) doesn't fsync, so the
         // slow-disk hook leaves it alone; checkpoints do fsync.
@@ -207,11 +207,10 @@ pub fn install(connection: &Connection) -> rusqlite::Result<()> {
         }
         false
     }))?;
-    connection.wal_hook(Some(committed));
-    Ok(())
+    connection.wal_hook(Some(committed))
 }
 
-fn committed(wal: &Wal, frames: c_int) -> rusqlite::Result<()> {
+fn committed(wal: &mut Wal, frames: c_int) -> rusqlite::Result<()> {
     if let Some((started, relaxed)) = COMMIT_STARTED.with(Cell::take) {
         let took = started.elapsed();
         with(|health| {
@@ -440,11 +439,11 @@ mod tests {
     #[test]
     fn commits_and_checkpoints_are_timed_and_the_wal_is_still_checkpointed() {
         let dir = tempfile::tempdir().unwrap();
-        let connection = Connection::open(dir.path().join("t.sqlite3")).unwrap();
+        let mut connection = Connection::open(dir.path().join("t.sqlite3")).unwrap();
         connection
             .pragma_update(None, "journal_mode", "WAL")
             .unwrap();
-        install(&connection).unwrap();
+        install(&mut connection).unwrap();
         connection.execute_batch("CREATE TABLE t(b BLOB)").unwrap();
         let before = with(|health| (health.commits.count, health.checkpoints.count));
         // About 1,100 frames: past the checkpoint threshold.
