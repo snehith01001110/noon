@@ -531,7 +531,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         let anchor = findLine(topAnchor, near: top + shift, in: current)
             ?? findLine(topAnchor.map { String($0.prefix(12)) }, near: top + shift, in: current, matchPrefix: true)
         rebuilt.scrollTo(row: anchor?.row ?? top + shift)
-        if let selectedText,
+        if selectedText != nil,
            let first = findLine(startAnchor, near: start.row + shift, in: current),
            let last = findLine(endAnchor, near: end.row + shift, in: current) {
             rebuilt.selection.setSelection(start: Position(col: start.col + first.col, row: first.row),
@@ -539,7 +539,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         }
         if let selectedText, rebuilt.selection.getSelectedText() != selectedText || !rebuilt.selection.active {
             rebuilt.selection.selectNone()
-            if start.row == end.row, let range = findSelection(selectedText, width: abs(end.col - start.col), near: start.row + shift, in: current) {
+            if let range = findSelection(selectedText, start: start, end: end, shift: shift, from: terminal, in: current) {
                 rebuilt.selection.setSelection(start: range.start, end: range.end)
             }
         }
@@ -571,20 +571,50 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     /// The earlier chunk can move the end of an old line to a second row.
     /// Match the selected cells locally even when the full row no longer fits.
-    private func findSelection(_ text: String, width: Int, near expected: Int, in terminal: Terminal) -> (start: Position, end: Position)? {
-        guard width > 0, !text.isEmpty else { return nil }
-        let trimmed = terminal.buffer.totalLinesTrimmed
-        for row in nearbyRows(expected) where terminal.getScrollInvariantLine(row: trimmed + row) != nil {
-            for column in 0..<terminal.cols {
-                let offset = column + width
-                let endRow = row + offset / terminal.cols
-                if endRow != row, terminal.getScrollInvariantLine(row: trimmed + endRow)?.isWrapped != true { continue }
-                let first = Position(col: column, row: row)
-                let last = Position(col: offset % terminal.cols, row: endRow)
-                if terminal.getText(start: first, end: last) == text { return (first, last) }
+    private func findSelection(_ text: String, start: Position, end: Position, shift: Int,
+                               from previous: Terminal, in terminal: Terminal) -> (start: Position, end: Position)? {
+        guard !text.isEmpty else { return nil }
+        let reversed = Position.compare(start, end) == .after
+        let (first, last) = reversed ? (end, start) : (start, end)
+        let width = (last.row - first.row) * previous.cols + last.col - first.col
+        guard width > 0 else { return nil }
+        let head = min(8, width, previous.cols - first.col)
+        let foot = min(8, width, max(1, last.col))
+        guard let afterHead = moved(first, by: head, columns: previous.cols),
+              let beforeFoot = moved(last, by: -foot, columns: previous.cols) else { return nil }
+        let starting = matchingPositions(previous.getText(start: first, end: afterHead), before: 0, after: head,
+                                         near: Position(col: first.col, row: first.row + shift), in: terminal)
+        let ending = matchingPositions(previous.getText(start: beforeFoot, end: last), before: foot, after: 0,
+                                       near: Position(col: last.col, row: last.row + shift), in: terminal)
+        for a in starting {
+            for b in ending where Position.compare(a, b) == .before {
+                if terminal.getText(start: a, end: b) == text { return reversed ? (b, a) : (a, b) }
             }
         }
         return nil
+    }
+
+    private func matchingPositions(_ text: String, before: Int, after: Int, near expected: Position, in terminal: Terminal) -> [Position] {
+        var found: [Position] = []
+        let trimmed = terminal.buffer.totalLinesTrimmed
+        let columns = (0..<terminal.cols).sorted { abs($0 - expected.col) < abs($1 - expected.col) }
+        for row in nearbyRows(expected.row) where terminal.getScrollInvariantLine(row: trimmed + row) != nil {
+            for col in columns {
+                let position = Position(col: col, row: row)
+                guard let first = moved(position, by: -before, columns: terminal.cols),
+                      let last = moved(position, by: after, columns: terminal.cols),
+                      terminal.getText(start: first, end: last) == text else { continue }
+                found.append(position)
+                if found.count == 20 { return found }
+            }
+        }
+        return found
+    }
+
+    private func moved(_ point: Position, by cells: Int, columns: Int) -> Position? {
+        let offset = point.row * columns + point.col + cells
+        guard offset >= 0 else { return nil }
+        return Position(col: offset % columns, row: offset / columns)
     }
 
     /// A page's chunks, already decoded: the main actor only parses them (SP1), then

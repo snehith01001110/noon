@@ -25,7 +25,7 @@ struct TerminalPresentationTests {
 
         terminal.terminalView.scrollTo(row: 0)
         let selection = terminal.terminalView.selection!
-        selection.setSelection(start: Position(col: 0, row: 0), end: Position(col: 7, row: 0))
+        selection.setSelection(start: Position(col: 0, row: 0), end: Position(col: 7, row: 1))
         let selectedText = selection.getSelectedText()
         terminal.loadEarlierHistory()
         try await eventually { screen(terminal).contains("earlier-0") }
