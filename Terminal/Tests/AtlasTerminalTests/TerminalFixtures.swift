@@ -82,7 +82,7 @@ final class FixtureTransport: TerminalTransport {
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
         try tailStart.map { try outputPage(after: $0 - 1, before: nil) }
     }
-    func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
+    func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
         historyReads += 1
         if holdEarlierOutput {
             holdEarlierOutput = false

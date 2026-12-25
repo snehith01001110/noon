@@ -65,10 +65,15 @@ impl Server {
         }
         let after = params["after"].as_i64().unwrap_or(0).max(0);
         if let Some(before) = params["before"].as_i64() {
-            if let Some(page) = self.rings.page_before(id, after, before) {
+            let maximum = crate::output_ring::PAGE_BYTES as u64;
+            let limit = params["page_bytes"]
+                .as_u64()
+                .unwrap_or(maximum)
+                .clamp(1, maximum) as usize;
+            if let Some(page) = self.rings.page_before(id, after, before, limit) {
                 return Ok(page);
             }
-            return self.db.output_before(id, after, Some(before));
+            return self.db.output_before(id, after, Some(before), limit);
         }
         self.output_page(id, after)
     }

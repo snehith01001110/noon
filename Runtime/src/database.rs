@@ -1,4 +1,5 @@
 pub(crate) use crate::copies::validate_transition;
+use crate::output_ring::PAGE_BYTES as OUTPUT_PAGE_BYTES;
 use crate::protocol::{now, OUTPUT_LIMIT};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -125,7 +126,6 @@ fn snapshot_session(session: &Session) -> Result<Value> {
 pub struct Database(pub Connection);
 /// The most output one `session.output` reply carries.
 const OUTPUT_PAGE_CHUNKS: usize = 256;
-const OUTPUT_PAGE_BYTES: usize = 256 * 1024;
 mod wal;
 use wal::{has_retained_sidecars, validate_retained_wal};
 /// What the metadata keeps of one task, as `<name>:<task>`: gone with its record.
@@ -750,10 +750,16 @@ impl Database {
     }
 
     pub fn output(&self, id: &str, after: i64) -> Result<Value> {
-        self.output_before(id, after, None)
+        self.output_before(id, after, None, OUTPUT_PAGE_BYTES)
     }
 
-    pub fn output_before(&self, id: &str, after: i64, before: Option<i64>) -> Result<Value> {
+    pub fn output_before(
+        &self,
+        id: &str,
+        after: i64,
+        before: Option<i64>,
+        limit: usize,
+    ) -> Result<Value> {
         use base64::Engine;
         self.session(id)?;
         let first: Option<i64> = self.0.query_row(
@@ -771,11 +777,15 @@ impl Database {
         let mut size = 0;
         let mut more = false;
         while let Some(row) = rows.next()? {
-            if chunks.len() == OUTPUT_PAGE_CHUNKS || size >= OUTPUT_PAGE_BYTES {
+            if chunks.len() == OUTPUT_PAGE_CHUNKS || size >= limit {
                 more = true;
                 break;
             }
             let bytes: Vec<u8> = row.get(1)?;
+            if before.is_some() && !chunks.is_empty() && size + bytes.len() > limit {
+                more = true;
+                break;
+            }
             size += bytes.len();
             chunks.push(json!({"seq":row.get::<_,i64>(0)?,"data":base64::engine::general_purpose::STANDARD.encode(bytes)}));
         }

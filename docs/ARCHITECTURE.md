@@ -245,9 +245,11 @@ Periodic SSH snapshots use the last tag applied on that connection (ST6).
 Unchanged replies leave the store and its observations in place. A reply with
 only the latest file touches keeps the rest of that connection's snapshot. A new
 connection, explicit refresh, or activity recovery asks for the full snapshot.
-A fresh task terminal on SSH can draw its newest retained output first (ST11).
-For a running task it restores earlier terminal modes from the primary
-channel before accepting input. For an ended task the older pages are fetched
+A fresh task terminal on SSH draws a small preview of its newest retained
+output first (ST11). Earlier history pages start small and adjust to the link
+so one historical reply spends less time on the wire. For a running task it
+restores earlier terminal modes from the primary channel before accepting input.
+For an ended task the older pages are fetched
 on scroll-up. A fresh emulator reconstructs the view and restores the
 viewport without replying to queries in the older pages.
 Stop Helper sends explicit shutdown and disables reconnect first. SH8's automatic

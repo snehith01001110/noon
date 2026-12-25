@@ -8,6 +8,17 @@ import SwiftTerm
 @Suite(.serialized)
 @MainActor
 struct TerminalPresentationTests {
+    @Test func historyBudgetGrowsWithFastRepliesAndStaysBelowASlowPage() {
+        var budget = SSHHistoryPageSize(previewTime: .milliseconds(85))
+        #expect(budget.bytes == 16 * 1024)
+        budget.received(bytes: budget.bytes, elapsed: .milliseconds(100))
+        #expect(budget.bytes == 32 * 1024)
+        budget.received(bytes: budget.bytes, elapsed: .milliseconds(250))
+        #expect(budget.bytes == 16 * 1024)
+        budget.received(bytes: budget.bytes, elapsed: .milliseconds(100))
+        #expect(budget.bytes == 16 * 1024)
+    }
+
     @Test func freshSSHTerminalShowsItsTailAndLoadsHistoryOnlyOnDemand() async throws {
         let transport = FixtureTransport()
         let prefix = "prefix-" + String(repeating: "p", count: 24)

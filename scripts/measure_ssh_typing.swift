@@ -315,8 +315,8 @@ private final class MeasuringTransport: TerminalTransport {
         recorder.page(sessionID, token: token, page, after: 0)
         return page
     }
-    func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
-        try await inner.earlierOutput(sessionID: sessionID, after: after, before: before)
+    func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
+        try await inner.earlierOutput(sessionID: sessionID, after: after, before: before, bytes: bytes)
     }
     func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
         recorder.asked(sessionID, token: token)
@@ -807,9 +807,15 @@ private final class Run {
             let moment = ContinuousClock.now
             let presentation = present(config.reopened, generation: generation)
             host.bind(presentation); host.layoutSubtreeIfNeeded()
-            if await waitUntil("newest screen", seconds: 60, { self.recorder.terminals[self.config.reopened]?.live != nil || self.dropped != nil }),
-               let terminal = recorder.terminals[config.reopened], let live = terminal.live {
-                toNewest.append(milliseconds(moment.duration(to: live))); bytes.append(Double(terminal.bytes))
+            if await waitUntil("newest screen", seconds: 60, {
+                if self.dropped != nil { return true }
+                guard self.recorder.terminals[self.config.reopened]?.live != nil else { return false }
+                let terminal = presentation.terminalView.getTerminal()
+                return (0..<terminal.rows).contains { row in
+                    terminal.getLine(row: row)?.translateToString(trimRight: true).contains(where: { !$0.isWhitespace }) == true
+                }
+            }), dropped == nil, let terminal = recorder.terminals[config.reopened] {
+                toNewest.append(milliseconds(moment.duration(to: .now))); bytes.append(Double(terminal.bytes))
             } else { lost += 1 }
         }
         try? await Task.sleep(for: .milliseconds(150))
