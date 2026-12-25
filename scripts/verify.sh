@@ -1,5 +1,5 @@
 #!/bin/bash
-# The local gate, in tiers (P0.10). Usage: scripts/verify.sh [static|fast|runtime|app|full|agents|soak]
+# The local gate, in tiers (P0.10). See the usage message for all tiers.
 #   static   OG4: the static checks alone (generated files, sizes, wording, `cargo fmt`),
 #            under a minute: what `scripts/land.sh` runs before a task lands;
 #   fast     the static checks and the Rust crate (clippy, tests, debug build):
@@ -22,6 +22,8 @@
 #            installed and attached through real OpenSSH and a disposable sshd
 #            (needs scripts/build-remote-runtime.sh's output; the sshd fixture
 #            needs Linux as root, so on a Mac it runs inside the linux tier).
+#   ssh-typing  ST9: off-screen terminal measurements on the Mac against a
+#               disposable Linux host, beside the Linux release checks.
 # The runtime and app tiers need Git 2.54 and Xcode 27: GitHub's `xcode-27` runners
 # have them (.github/workflows/runtime.yml, "Release checks"); run them here before merging.
 set -euo pipefail
@@ -35,8 +37,8 @@ unset GIT_TRACE2_EVENT GIT_TRACE2_ENV_VARS GIT_TRACE2_PARENT_SID ATLAS_SESSION_I
 mkdir -p "${ATLAS_TEST_TMPDIR}"
 tier="${1:-full}"
 case "${tier}" in
-  static | fast | runtime | app | full | agents | soak | linux | remote) ;;
-  *) echo "usage: scripts/verify.sh [static|fast|runtime|app|full|agents|soak|linux|remote]" >&2; exit 2 ;;
+  static | fast | runtime | app | full | agents | soak | linux | remote | ssh-typing) ;;
+  *) echo "usage: scripts/verify.sh [static|fast|runtime|app|full|agents|soak|linux|remote|ssh-typing]" >&2; exit 2 ;;
 esac
 runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 # Each step's duration, in the log and in build/verify-times.txt (the regression's profile).
@@ -304,6 +306,30 @@ if [ "${tier}" = remote ]; then
   cargo build --locked --manifest-path Runtime/Cargo.toml
   python3 scripts/test_listen.py
   python3 scripts/test_remote_host.py
+fi
+
+if [ "${tier}" = ssh-typing ]; then
+  (
+    build_helper=true
+    helper_args=()
+    for argument in "${@:2}"; do
+      case "$argument" in
+        --helper|--helper=*|--help|-h|--agree) build_helper=false ;;
+      esac
+    done
+    if "$build_helper"; then
+      arch=$(uname -m)
+      if [ "$arch" = arm64 ]; then arch=aarch64; fi
+      work=$(mktemp -d "${TMPDIR:-/tmp}/noon-typing-helper.XXXXXX")
+      trap 'rm -rf "$work"' EXIT
+      (unset CONFIGURATION; bash scripts/build-remote-runtime.sh "$work")
+      gzip -dc "$work/atlas-runtime-linux-${arch}.gz" > "$work/atlas-runtime"
+      test -s "$work/atlas-runtime"
+      helper_args=(--helper "$work/atlas-runtime")
+    fi
+    bash scripts/measure_ssh_typing.sh --only 80ms,80ms-5mbit,200ms-5mbit,80ms-1mbit \
+      --json "${PWD}/build/SSH-Typing/measure.json" ${helper_args[@]+"${helper_args[@]}"} "${@:2}"
+  )
 fi
 
 if [ -n "${record_tree}" ] && [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "${record_tree}" ]; then

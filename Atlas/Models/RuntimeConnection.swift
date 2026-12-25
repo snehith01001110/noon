@@ -181,6 +181,14 @@ import Foundation
             switch try await client.snapshotUpdate(since: useTag ? snapshotETag : nil) {
             case .unchanged: return
             case let .changed(snapshot, tag): next = snapshot; nextTag = tag
+            case let .touches(touches, tag):
+                guard current(epoch, client: client) else { return }
+                guard let snapshot else {
+                    snapshotETag = nil
+                    throw RuntimeFailure("The computer didn’t send its current tasks and projects.")
+                }
+                next = snapshot.replacingLastTouches(with: touches)
+                nextTag = tag
             }
         } else {
             next = try await client.snapshot()

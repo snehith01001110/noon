@@ -131,13 +131,31 @@ impl Server {
     }
 }
 
-fn conditional_snapshot(snapshot: Value, previous: &Value) -> Result<Value> {
+fn conditional_snapshot(mut snapshot: Value, previous: &Value) -> Result<Value> {
     if !previous.is_null() && !previous.is_string() {
         bail!("if_changed_since must be a string or null");
     }
-    let etag = format!("{:x}", Sha256::digest(serde_json::to_vec(&snapshot)?));
+    // Activity updates this map independently of the task and project inventory.
+    let fields = snapshot
+        .as_object_mut()
+        .expect("host snapshots are objects");
+    let touches = fields.remove("last_touches");
+    let inventory_tag = format!("{:x}", Sha256::digest(serde_json::to_vec(fields)?));
+    let touches_tag = Sha256::digest(serde_json::to_vec(&touches)?);
+    let etag = format!("{inventory_tag}.{touches_tag:x}");
     if previous.as_str() == Some(etag.as_str()) {
         return Ok(json!({"unchanged": true}));
+    }
+    if previous
+        .as_str()
+        .and_then(|tag| tag.split_once('.'))
+        .map(|(inventory, _)| inventory)
+        == Some(inventory_tag.as_str())
+    {
+        return Ok(json!({"etag": etag, "last_touches": touches}));
+    }
+    if let Some(touches) = touches {
+        fields.insert("last_touches".to_owned(), touches);
     }
     Ok(json!({"etag": etag, "snapshot": snapshot}))
 }
@@ -161,5 +179,23 @@ mod snapshot_tests {
         let reply = conditional_snapshot(next.clone(), etag).unwrap();
         assert_eq!(reply["snapshot"], next);
         assert_ne!(&reply["etag"], etag);
+    }
+
+    #[test]
+    fn a_touch_only_update_replaces_the_map_and_keeps_the_inventory() {
+        let mut snapshot = json!({"sessions": [], "last_touches": {"task": {"seq": 1}}});
+        let first = conditional_snapshot(snapshot.clone(), &Value::Null).unwrap();
+        assert_eq!(first["snapshot"], snapshot);
+        snapshot["last_touches"] = json!({"other-task": {"seq": 2}});
+        let next = conditional_snapshot(snapshot.clone(), &first["etag"]).unwrap();
+        assert_eq!(next["last_touches"], snapshot["last_touches"]);
+        assert!(next.get("snapshot").is_none());
+        assert_eq!(
+            conditional_snapshot(snapshot.clone(), &next["etag"]).unwrap(),
+            json!({"unchanged": true})
+        );
+        snapshot["last_touches"] = json!({});
+        let cleared = conditional_snapshot(snapshot, &next["etag"]).unwrap();
+        assert_eq!(cleared["last_touches"], json!({}));
     }
 }

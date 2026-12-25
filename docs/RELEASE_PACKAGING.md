@@ -57,6 +57,10 @@ stage:
 4. **Mac:** notarize (`notarize.sh`), publish (the signed appcast, the GitHub
    release, the download checked), the website and Homebrew.
 
+At the release checkpoint, run `scripts/verify.sh ssh-typing` from the
+frozen tree on the Mac alongside the Linux tests. Its report records the
+app's SSH echo timings beside plain SSH.
+
 The Mac runs its own stages and reports each as a commit status,
 `release/<run>/<stage>`; the page's Mac jobs only wait for those
 (`wait_for_mac.py`, the owner's statuses only). No key, secret or runner of the Mac

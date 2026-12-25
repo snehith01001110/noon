@@ -163,8 +163,11 @@ ROWS = [
     Row('old-helper', 80, 5000, helper='old', what="the helper of Noon 0.4.3"),
     Row('processes', 80, 5000, processes=3000, what="3,000 more processes of the account"),
 ]
-# Not in a default run: the slow-disk row's helper without its delay, to tell the delay from the build.
-EXTRA = [Row('slow-disk-0', 80, 5000, helper='assert', what="the slow-disk row's helper, no delay")]
+# Diagnostic rows, selected explicitly.
+EXTRA = [
+    Row('slow-disk-0', 80, 5000, helper='assert', what="the slow-disk row's helper, no delay"),
+    Row('200ms-unlimited', 200, 0, what='high round trip without a bandwidth limit'),
+]
 
 
 class Target:

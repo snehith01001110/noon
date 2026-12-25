@@ -242,7 +242,8 @@ polls in flight (ST5). The host advances their cursor as it sends their
 pages. After a failed poll or channel change the app resumes from the last
 chunk it displayed.
 Periodic SSH snapshots use the last tag applied on that connection (ST6).
-Unchanged replies leave the store and its observations in place. A new
+Unchanged replies leave the store and its observations in place. A reply with
+only the latest file touches keeps the rest of that connection's snapshot. A new
 connection, explicit refresh, or activity recovery asks for the full snapshot.
 A fresh task terminal on SSH can draw its newest retained output first (ST11).
 For a running task it restores earlier terminal modes from the primary
