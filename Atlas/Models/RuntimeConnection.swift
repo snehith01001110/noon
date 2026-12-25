@@ -200,7 +200,11 @@ import Foundation
         recovery.update(sessions: sessions)
         if let recoveryToken { inspections.completeActivityRecovery(token: recoveryToken) }
         syncSelection()
-        try onSnapshot?(next, client)
+        do { try onSnapshot?(next, client) }
+        catch {
+            if current(epoch, client: client) { snapshotETag = nil }
+            throw error
+        }
         guard current(epoch, client: client) else { return }
         snapshotETag = nextTag
         if toolsRecheck.isDue(loginEnvironmentReady: next.loginEnvironmentReady),
