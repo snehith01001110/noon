@@ -6,6 +6,22 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.8.0 release notes
+
+- **SSH terminals show recent output sooner.** When you return to a terminal
+  with a lot of new output, Noon shows the latest screen while it fills in the
+  older output. Terminal traffic uses a separate channel within the same SSH
+  connection. Switching away pauses polling while the agent keeps running.
+- **Run a waiting SSH helper update from the terminal.** If a helper update
+  had to wait while your sessions were active, choose **Update Now…** in the
+  terminal notice to see what needs to stop before updating.
+- **Noon now uses two relays on separate hosts for iPhone connections.** If one
+  is unavailable, a paired iPhone can reconnect through the other. The Mac keeps
+  the relay routes existing pairings may still use while they move over.
+- **Folder setup gives clearer Git guidance.** Noon identifies repositories
+  inside the folder and explains when a leftover `.git` entry or a repository
+  without a first commit needs attention.
+
 ## 0.7.0 release notes
 
 Noon 0.7.0 cleans up after finished tasks by itself, tells your iPhone when an
