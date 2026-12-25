@@ -149,6 +149,43 @@ struct TerminalPresentationTests {
         #expect(String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self) == text)
     }
 
+    @Test func twoPollsAreSubmittedTogetherAndLaneLossResumesAtTheDisplayedCursor() async throws {
+        let transport = FixtureTransport()
+        transport.wait = .seconds(1)
+        transport.append("tail\r\n")
+        transport.tailStart = 1
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "pipeline", state: .running, attachedOnly: true)
+        var submissions: [(stream: String, after: Int64?)] = []
+        transport.makeOutputPoll = { stream, after in
+            submissions.append((stream, after))
+            switch submissions.count {
+            case 1:
+                return TerminalOutputPoll { @MainActor in
+                    #expect(submissions.count == 2)
+                    transport.append("first echo\r\n")
+                    return try transport.outputPage(after: 1, before: nil)
+                }
+            case 2:
+                return TerminalOutputPoll { @MainActor in
+                    transport.append("after fallback\r\n")
+                    transport.makeOutputPoll = nil
+                    throw RuntimeFailure("Fixture terminal lane closed.", code: "terminal_lane_lost")
+                }
+            default:
+                return TerminalOutputPoll { throw RuntimeFailure("The old stream's reply must be ignored") }
+            }
+        }
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 3 }
+        #expect(submissions.map(\.after) == [1, nil, nil])
+        #expect(Set(submissions.map(\.stream)).count == 1)
+        #expect(transport.cursors.first == 2)
+        let lines = screen(terminal).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        #expect(lines == ["tail", "first echo", "after fallback"])
+    }
+
     @Test func aResumedSessionGetsAFreshEmulatorThatTakesInputAndSize() async throws {
         let transport = FixtureTransport()
         transport.append("old conversation\r\n")

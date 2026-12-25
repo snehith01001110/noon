@@ -33,6 +33,7 @@ final class FixtureTransport: TerminalTransport {
     var inputCalls = 0
     var refusals = 0
     var loseNextOutput = false
+    var makeOutputPoll: ((String, Int64?) -> TerminalOutputPoll?)?
     var loseNextInputReply = false
     var tailStart: Int64?
     var historyReads = 0
@@ -47,6 +48,9 @@ final class FixtureTransport: TerminalTransport {
         for waiter in woken { waiter.continuation.resume() }
     }
     func outputWait() async -> Duration? { wait }
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
+        makeOutputPoll?(stream, after)
+    }
     func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
         cursors.append(after); inFlightOutput += 1; maximumOutput = max(maximumOutput, inFlightOutput)
         defer { inFlightOutput -= 1 }
@@ -89,7 +93,7 @@ final class FixtureTransport: TerminalTransport {
     func releaseEarlierOutput() {
         let held = heldEarlierOutput; heldEarlierOutput = nil; held?.resume()
     }
-    private func outputPage(after: Int64, before: Int64?) throws -> TerminalOutputPage {
+    func outputPage(after: Int64, before: Int64?) throws -> TerminalOutputPage {
         let selected = chunks.filter { $0.0 > after && $0.0 < (before ?? .max) }
         let page = try JSONValue.object([
             "chunks": .array(selected.prefix(32).map {

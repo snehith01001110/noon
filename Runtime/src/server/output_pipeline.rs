@@ -16,7 +16,8 @@ const IDLE_LIMIT: Duration = Duration::from_secs(30);
 
 struct Poll {
     request: String,
-    deadline: Instant,
+    wait: Duration,
+    deadline: Option<Instant>,
 }
 
 struct Stream {
@@ -39,9 +40,12 @@ impl Stream {
     }
 
     fn ready(&self, now: Instant, changed: bool, running: bool) -> bool {
-        self.pending
-            .front()
-            .is_some_and(|poll| self.check || changed || !running || now >= poll.deadline)
+        self.pending.front().is_some_and(|poll| {
+            self.check
+                || changed
+                || !running
+                || poll.deadline.is_none_or(|deadline| now >= deadline)
+        })
     }
 
     fn answer_next(
@@ -50,12 +54,15 @@ impl Stream {
         running: bool,
         read: impl FnOnce(i64) -> Result<Value>,
     ) -> Option<(String, Result<Value>)> {
-        let poll = self.pending.front()?;
+        let poll = self.pending.front_mut()?;
+        // The second hold begins when the first replies. Quiet terminals
+        // always have another poll waiting while an empty reply crosses SSH.
+        let deadline = *poll.deadline.get_or_insert(now + poll.wait);
         let reply = read(self.after);
         if let Ok(page) = &reply {
             let empty = page["chunks"].as_array().is_none_or(Vec::is_empty);
             let truncated = page["truncated"].as_bool() == Some(true);
-            if empty && !truncated && running && now < poll.deadline {
+            if empty && !truncated && running && now < deadline {
                 return None;
             }
             self.advance(page);
@@ -131,7 +138,8 @@ impl OutputPipelines {
         }
         stream.pending.push_back(Poll {
             request: request.id.clone(),
-            deadline: now + Duration::from_millis(wait),
+            wait: Duration::from_millis(wait),
+            deadline: None,
         });
         stream.received = now;
         stream.check = true;
@@ -264,5 +272,34 @@ mod tests {
             .queue(&request("resume", "three", json!(19)), reconnected, start)
             .unwrap();
         assert_eq!(pipelines.streams["task"].after, 19);
+    }
+
+    #[test]
+    fn quiet_polls_expire_one_at_a_time() {
+        let start = Instant::now();
+        let mut pipelines = OutputPipelines::default();
+        let peer = Peer::Terminal(1);
+        pipelines
+            .queue(&request("first", "one", json!(1)), peer, start)
+            .unwrap();
+        pipelines
+            .queue(&request("next", "one", json!("next")), peer, start)
+            .unwrap();
+        let stream = pipelines.streams.get_mut("task").unwrap();
+        let empty = |_| Ok(json!({"chunks": []}));
+        assert!(stream.answer_next(start, true, empty).is_none());
+        let rollover = start + Duration::from_secs(2);
+        assert_eq!(
+            stream.answer_next(rollover, true, empty).unwrap().0,
+            "first"
+        );
+        assert!(stream.answer_next(rollover, true, empty).is_none());
+        let echo = stream
+            .answer_next(rollover + Duration::from_millis(20), true, |after| {
+                assert_eq!(after, 1);
+                Ok(json!({"chunks": [{"seq": 2}]}))
+            })
+            .unwrap();
+        assert_eq!(echo.0, "next");
     }
 }

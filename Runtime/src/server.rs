@@ -96,7 +96,7 @@ mod journal;
 // Task output's batching, and (SH7) replies that wait for it.
 mod output;
 mod output_pipeline;
-use output::{OUTPUT_BATCH_BYTES, OUTPUT_BATCH_DELAY};
+use output::OUTPUT_BATCH_BYTES;
 // FD1–FD2: a folder becomes a project; `project.add`.
 mod setup;
 // SP6: the timed start, what earlier runtimes left, `tools.check`'s lane.

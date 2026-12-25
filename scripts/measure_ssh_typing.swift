@@ -216,6 +216,7 @@ private enum Tee {
 private final class Recorder {
     struct Terminal {
         var pages = 0, bytes = 0
+        var cursor: Int64 = 0
         /// A page with nothing stored after it (the live edge) came, and the loop asked again.
         var liveArrived = false
         var live: ContinuousClock.Instant?
@@ -227,6 +228,7 @@ private final class Recorder {
     }
     var terminals: [String: Terminal] = [:]
     var errors: [String] = []
+    var pipelinedPages = 0
     /// Each task's current emulator: a replaced one's last page, still on its way, isn't the new one's.
     private var tokens: [String: Int] = [:]
     private var lastToken = 0
@@ -261,11 +263,14 @@ private final class Recorder {
         if watch?.sessionID == id, watch?.arrived != nil, watch?.fed == nil { watch?.fed = now }
     }
 
-    func page(_ id: String, token: Int, _ page: TerminalOutputPage, after: Int64) {
+    func page(_ id: String, token: Int, _ page: TerminalOutputPage, after: Int64?, pipelined: Bool = false) {
         guard tokens[id] == token else { return }
         let now = ContinuousClock.now
         var terminal = terminals[id] ?? Terminal()
-        let fresh = page.chunks.filter { $0.seq > after }
+        let cursor = after ?? terminal.cursor
+        let fresh = page.chunks.filter { $0.seq > cursor }
+        terminal.cursor = fresh.last?.seq ?? cursor
+        if pipelined && id == typed { pipelinedPages += 1 }
         terminal.pages += 1
         var text = terminal.tail
         for chunk in fresh { terminal.bytes += chunk.bytes.count; text.append(chunk.bytes) }
@@ -315,6 +320,15 @@ private final class MeasuringTransport: TerminalTransport {
         let page = try await inner.output(sessionID: sessionID, after: after, wait: wait)
         recorder.page(sessionID, token: token, page, after: after)
         return page
+    }
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
+        guard let poll = inner.outputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }
+        return TerminalOutputPoll { @MainActor [recorder, token] in
+            recorder.asked(sessionID, token: token)
+            let page = try await poll.value()
+            recorder.page(sessionID, token: token, page, after: after, pipelined: true)
+            return page
+        }
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt { await inner.input(sessionID: sessionID, bytes: bytes) }
     func resize(sessionID: String, columns: Int, rows: Int) async throws {
@@ -497,6 +511,7 @@ private final class Run {
             "helper": hello["build"].string ?? hello["runtime_version"].string ?? "unknown",
             "health": capabilities.contains("runtime_health_v1"), "output_wait": capabilities.contains("output_wait_v1"),
             "terminal_lane": client.hasTerminalLane,
+            "output_next": client.hasTerminalLane && capabilities.contains("output_next_v1"),
         ] as [String: Any]
         // The shown terminal's history first, as at launch. Then every other running task's, one
         // after the other, as someone looking through their tasks does: on to the next when
@@ -663,6 +678,7 @@ private final class Run {
         PerformanceLog.shared.startRecording()
         let teeBefore = transportSample()
         let (cpuBefore, snapshotsBefore) = (mainThreadCPU(), snapshotCount)
+        let pipelinedBefore = recorder.pipelinedPages
         let start = ContinuousClock.now + .milliseconds(100)
         for index in 0..<config.keys {
             let moment = start + .microseconds(Int(Double(index) * 1_000_000 / config.keysPerSecond))
@@ -693,6 +709,7 @@ private final class Run {
             "seconds": milliseconds(start.duration(to: ended)) / 1000,
             "typing_seconds": milliseconds(start.duration(to: typedUntil)) / 1000,
             "snapshots": snapshotCount - snapshotsBefore,
+            "pipelined_pages": recorder.pipelinedPages - pipelinedBefore,
             "app": [
                 "keystroke_sent_ms": histogram(log.latencies[PerformanceLatency.keystrokeSent.rawValue]),
                 "keystroke_output_ms": histogram(log.latencies[PerformanceLatency.keystrokeOutput.rawValue]),

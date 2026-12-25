@@ -472,6 +472,8 @@ def verdict(row, result):
     elif not echo.get('n'): reasons.append('no echo measured')
     if typing.get('lost'): reasons.append(f"{typing['lost']} keys never echoed")
     if typing.get('mismatch'): reasons.append(typing['mismatch'])
+    if (result.get('connect') or {}).get('output_next') and not typing.get('pipelined_pages'):
+        reasons.append('the helper offered pipelined output but no pipeline page was consumed while typing')
     if bar and echo.get('n'):
         if echo['p95'] > bar[0]: reasons.append(f"p95 {echo['p95']:.0f} ms over {bar[0]}")
         if echo['max'] > bar[1]: reasons.append(f"max {echo['max']:.0f} ms over {bar[1]}")
