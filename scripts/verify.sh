@@ -322,13 +322,13 @@ if [ "${tier}" = ssh-typing ]; then
       if [ "$arch" = arm64 ]; then arch=aarch64; fi
       work=$(mktemp -d "${TMPDIR:-/tmp}/noon-typing-helper.XXXXXX")
       trap 'rm -rf "$work"' EXIT
-      bash scripts/build-remote-runtime.sh "$work"
+      (unset CONFIGURATION; bash scripts/build-remote-runtime.sh "$work")
       gzip -dc "$work/atlas-runtime-linux-${arch}.gz" > "$work/atlas-runtime"
       test -s "$work/atlas-runtime"
       helper_args=(--helper "$work/atlas-runtime")
     fi
     bash scripts/measure_ssh_typing.sh --only 80ms,80ms-5mbit,200ms-5mbit,80ms-1mbit \
-      --json "${PWD}/build/SSH-Typing/measure.json" "${helper_args[@]}" "${@:2}"
+      --json "${PWD}/build/SSH-Typing/measure.json" ${helper_args[@]+"${helper_args[@]}"} "${@:2}"
   )
 fi
 
