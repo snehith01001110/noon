@@ -45,5 +45,3 @@ def shipped_graph(folder, target, features):
         raise ValueError(f'{folder} links crates its metadata does not reach: {sorted(built - keys)}')
     return {pid: (packages[pid], nodes[pid]['features']) for pid in reached
             if (packages[pid]['name'], packages[pid]['version']) in built}
-
-

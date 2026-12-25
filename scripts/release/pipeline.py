@@ -68,11 +68,11 @@ def main_checkout():
     return Path(output('git', '-C', str(SCRIPTS), 'rev-parse', '--path-format=absolute', '--git-common-dir')).parent
 
 
-def check_dependencies(commit, *, mac_tools=False):
+def check_dependencies(commit, *, mac_source=None):
     """Check the exact commit before a real release can dispatch."""
     command = [sys.executable, str(SCRIPTS.parent / 'check_advisories.py'), '--commit', commit]
-    if mac_tools:
-        command.append('--mac-release-tools')
+    if mac_source is not None:
+        command.extend(('--mac-release-source', mac_source))
     code, details = ready.said(*command, timeout=240)
     if code:
         raise Stop(f'dependency check for {commit[:8]} failed: {details}')
@@ -219,6 +219,8 @@ class Release:
 
     def begin_workflow(self):
         s = self.state
+        if not self.rehearsal:
+            check_dependencies(s['commit'], mac_source=s['source'])
         s['run'] = dispatch(self.page_file, *self.inputs(), '-f', f'rehearsal={"true" if s["rehearsal"] else "false"}',
                             *(('-f', f'tested={s["tested"]}') if s.get('tested') else ()))
         self.save()
@@ -588,7 +590,6 @@ class Release:
             if named != [version, str(build)]:
                 raise Stop(f'the Xcode project says {" build ".join(named)}, not {version} build {build}')
             self.check_ready()
-            check_dependencies(commit, mac_tools=True)
             previous = max((p for p in (self.main / 'build').glob('RC*/gates.txt')
                             if 'PUBLISHED' in p.read_text()), key=lambda p: int(p.parent.name[2:]), default=None)
             if not previous or not (previous.parent / 'old-runtimes').is_dir():

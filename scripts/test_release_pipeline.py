@@ -618,10 +618,21 @@ class PipelineTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder:
                 release = app(folder, GitHub())
                 release.state['tested'] = tested
-                with mock.patch.object(pipeline, 'output', output):
+                with mock.patch.object(pipeline, 'output', output), \
+                        mock.patch.object(pipeline, 'check_dependencies') as check:
                     release.begin_workflow()
+                check.assert_called_once_with('c' * 40, mac_source=folder)
             self.assertEqual('tested=5' in asked[0], bool(tested), asked)
             self.assertIn('rehearsal=false', asked[0])
+
+    def test_resume_with_no_run_checks_dependencies_before_dispatch(self):
+        release = Pretend(self.folder, GitHub())
+        release.state['run'] = None
+        with mock.patch.object(pipeline, 'dispatch') as dispatch, \
+                mock.patch.object(pipeline, 'check_dependencies', side_effect=Stop('advisory')):
+            with self.assertRaisesRegex(Stop, 'advisory'):
+                release.resume()
+        dispatch.assert_not_called()
 
     def test_the_iphone_s_skipped_tests_are_in_the_mac_app_s(self):
         workflow = (ROOT / '.github/workflows/iphone.yml').read_text()

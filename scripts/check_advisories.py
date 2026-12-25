@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 import json
 import os
+from pathlib import Path
 import re
 import sys
 import subprocess
@@ -67,8 +68,12 @@ def crates(read):
 def upstream_versions(read):
     sparkle = json.loads(read('atlas.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'))
     swiftterm = json.loads(read('Terminal/vendor/SwiftTerm/provenance/upstream-sha256.json'))
+    elk_notice = read('Atlas/Resources/elk/NOTICE.md')
+    elk_version = re.search(r'\*\*elkjs (\d+\.\d+\.\d+)\*\*', elk_notice)
+    if elk_version is None:
+        raise ValueError('Cannot read the vendored elkjs version from its notice')
     return {'sparkle': {next(pin['state']['version'] for pin in sparkle['pins'] if pin['identity'] == 'sparkle')},
-            'swiftterm': {swiftterm['version']}, 'elkjs': {'0.12.0'}}
+            'swiftterm': {swiftterm['version']}, 'elkjs': {elk_version[1]}}
 
 
 def osv(packages):
@@ -183,12 +188,12 @@ def exceptions(entries, today):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--commit', help='Read lockfiles and inventory from this Git commit')
-    parser.add_argument('--mac-release-tools', action='store_true', help='Also check the Mac release toolchain')
+    parser.add_argument('--mac-release-source', type=Path, help='Also check tools in this frozen Mac release worktree')
     options = parser.parse_args()
     read = reader(options.commit)
     try:
         reviewed = json.loads(read(INVENTORY.relative_to(ROOT).as_posix()))
-        if options.mac_release_tools and (problems := list(tool_problems(reviewed['tools']))):
+        if options.mac_release_source and (problems := list(tool_problems(reviewed['tools'], options.mac_release_source))):
             print('\n'.join(problems), file=sys.stderr)
             return 1
         accepted = exceptions(reviewed.get('accepted_advisories', []), datetime.now(timezone.utc).date())

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the reviewed dependency inventory against the locked offline graphs."""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -75,9 +76,9 @@ def usage_violations(restrictions):
 def pin_violations():
     for path in sorted((ROOT / '.github/workflows').glob('*.y*ml')):
         for line in path.read_text().splitlines():
-            match = re.match(r'^\s*(?:-\s*)?uses:\s*([\w./@:-]+)', line)
-            if match and not match[1].startswith('./') and not re.search(r'@(?:sha256:[a-f0-9]{64}|[a-f0-9]{40})$', match[1]):
-                yield f'{path.relative_to(ROOT)}: pin {match[1]} to its full commit or image digest'
+            match = re.match(r"^\s*(?:-\s*)?uses:\s*(['\"]?)([\w./@:-]+)\1(?:\s|$)", line)
+            if match and not match[2].startswith('./') and not re.search(r'@(?:sha256:[a-f0-9]{64}|[a-f0-9]{40})$', match[2]):
+                yield f'{path.relative_to(ROOT)}: pin {match[2]} to its full commit or image digest'
     sources = subprocess.check_output(['git', 'ls-files', '-z', '--', '*Dockerfile*'], cwd=ROOT)
     for name in sources.decode().strip('\0').split('\0'):
         if not name or not (ROOT / name).is_file():
@@ -94,11 +95,18 @@ def pin_violations():
                 stages.add(stage)
 
 
-def tool_problems(tools):
-    for name, arguments in (('rustc', ['--version']), ('zig', ['version']), ('cargo-zigbuild', ['--version'])):
+def tool_problems(tools, source):
+    checks = [('rustc', ['--version']), ('zig', ['version']), ('cargo-zigbuild', ['--version'])]
+    if override := os.environ.get('ATLAS_RUST_TOOLCHAIN'):
+        checks.append(('rustc', ['+' + override, '--version']))
+    for name, arguments in checks:
         wanted = tools[name]
         try:
-            version = subprocess.check_output([name, *arguments], text=True, timeout=10)
+            version = subprocess.check_output(
+                ['bash', '-ec', 'source "$1"; shift; exec "$@"', 'release-tools',
+                 str(source.resolve() / 'scripts/remote/tool-path.sh'), name, *arguments],
+                cwd=source / 'Runtime', text=True, timeout=10,
+            )
         except (OSError, subprocess.SubprocessError):
             yield f'The release needs {name} {wanted}'
             continue
