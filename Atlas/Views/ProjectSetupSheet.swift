@@ -51,7 +51,7 @@ struct ProjectSetupSheet: View {
         Text(ProjectSetupText.summary(form.plan)).font(.callout.monospacedDigit()).foregroundStyle(AtlasTheme.muted)
         if form.showsExclusions { exclusions(form) }
         if form.asksIdentity { identity(form) }
-        ForEach(ProjectSetupText.warnings(form.plan), id: \.self) { line in
+        ForEach(ProjectSetupText.warnings(form.plan) + [ProjectSetupText.nestedRepositories(form.nestedRepositories)].compactMap(\.self), id: \.self) { line in
             Label(line, systemImage: "exclamationmark.triangle.fill").font(.callout)
                 .foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
         }

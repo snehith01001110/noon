@@ -52,6 +52,8 @@ const HEAVY: [&str; 17] = [
     ".pub-cache",
     ".terraform",
 ];
+/// The most repositories inside the folder the plan lists.
+const NESTED_LISTED: usize = 200;
 /// `build` and `dist` are heavy only beside one of these.
 const BUILD_MANIFESTS: [&str; 5] = [
     "package.json",
@@ -84,6 +86,15 @@ pub struct Heavy {
     pub pattern: bool,
 }
 
+/// A Git repository inside the folder. `git add -A` records it as a link to its
+/// commit, so its files aren't in the project's repository nor in a task's workspace.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Nested {
+    pub path: String,
+    /// The heavy folder it is in, which the setup may leave out whole.
+    pub inside: Option<String>,
+}
+
 /// What the walk counted. `stopped` is `ceiling` or `deadline` when it
 /// stopped early (`truncated`).
 #[derive(Debug, Default)]
@@ -92,10 +103,13 @@ pub struct Walk {
     pub bytes: u64,
     pub stopped: Option<&'static str>,
     pub heavy: Vec<Heavy>,
+    /// Not those inside another one.
+    pub nested: Vec<Nested>,
 }
 
 /// Counts the folder's entries and bytes (a file's length; folders and links
-/// count as entries of no size) and finds the heavy folders, without following
+/// count as entries of no size) and finds the heavy folders and the repositories
+/// inside, without following
 /// a symbolic link and without entering any `.git`. Stops at `ceiling` entries
 /// or at `deadline`. A subfolder it can't read is skipped.
 pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
@@ -124,6 +138,12 @@ pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
             let name = entry.file_name();
             let name = name.as_bytes();
             if name == b".git" {
+                if !rel.is_empty() && is_repository(&entry.path()) {
+                    walk.nested.push(Nested {
+                        path: String::from_utf8_lossy(&rel).into_owned(),
+                        inside: owner.map(|index| walk.heavy[index].path.clone()),
+                    });
+                }
                 continue;
             }
             // `DirEntry::metadata` doesn't follow a link (lstat).
@@ -170,6 +190,30 @@ pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
         }
     }
     walk
+}
+
+/// Whether a `.git` is a repository's: a folder with a HEAD, or the file a submodule or
+/// a worktree has. Git takes any other for ordinary files.
+fn is_repository(git: &Path) -> bool {
+    match std::fs::symlink_metadata(git) {
+        Ok(meta) if meta.is_dir() => std::fs::symlink_metadata(git.join("HEAD")).is_ok(),
+        Ok(meta) if meta.is_file() && meta.len() < 65536 => {
+            std::fs::read(git).is_ok_and(|text| text.starts_with(b"gitdir: "))
+        }
+        _ => false,
+    }
+}
+
+/// `nested` sorted, without those inside another one: that one's link stands for all.
+fn outermost(mut nested: Vec<Nested>) -> Vec<Nested> {
+    nested.sort_by(|a, b| a.path.split('/').cmp(b.path.split('/')));
+    nested.dedup_by(|inner, outer| {
+        inner
+            .path
+            .strip_prefix(&outer.path)
+            .is_some_and(|rest| rest.starts_with('/'))
+    });
+    nested
 }
 
 /// What a folder is.
@@ -248,6 +292,9 @@ impl Inspection {
                         "stopped": walk.stopped,
                         "heavy_folders": walk.heavy.iter().map(|h| json!({
                             "path": h.path, "entries": h.entries, "bytes": h.bytes, "pattern": h.pattern,
+                        })).collect::<Vec<_>>(),
+                        "nested_repositories": walk.nested.iter().take(NESTED_LISTED).map(|n| json!({
+                            "path": n.path, "inside": n.inside,
                         })).collect::<Vec<_>>(),
                         "has_gitignore": plan.has_gitignore,
                         // Whether `project.setup` takes `exclude`: Noon writes a
@@ -352,6 +399,14 @@ pub fn inspect(path: &str, ceiling: u64) -> Inspection {
         _ => {}
     }
     walk.heavy.sort_by(|a, b| a.path.cmp(&b.path));
+    walk.nested = outermost(walk.nested);
+    // In a folder that is ignored already, nothing changes for them.
+    let listed: Vec<&str> = walk.heavy.iter().map(|h| h.path.as_str()).collect();
+    walk.nested.retain(|n| {
+        n.inside
+            .as_deref()
+            .is_none_or(|heavy| listed.contains(&heavy))
+    });
     let branch = match &kind {
         Kind::Unborn { branch, .. } => branch.clone(),
         _ => BRANCH.into(),

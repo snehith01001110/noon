@@ -570,6 +570,15 @@ public enum ProjectSetupText {
         }
         return lines
     }
+    /// The repositories inside the folder, by name: five at most, then how many more.
+    public static func nestedRepositories(_ paths: [String]) -> String? {
+        guard let first = paths.first else { return nil }
+        if paths.count == 1 { return "“\(first)” is a Git repository of its own. Its files won’t be in tasks’ workspaces." }
+        let named = paths.count > 6 ? Array(paths.prefix(5)) : paths
+        let rest = paths.count - named.count
+        let list = named.map { "“\($0)”" }.joined(separator: ", ") + (rest > 0 ? " and \(rest) more" : "")
+        return "These folders are Git repositories of their own: \(list). Their files won’t be in tasks’ workspaces."
+    }
     public static func addedRoot(_ root: String) -> String { "Added \(root), which holds that folder." }
 
     /// The running step, in words.

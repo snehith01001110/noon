@@ -212,6 +212,28 @@ class ProjectSetupTests(unittest.TestCase):
         self.assertNotIn('packages/web/node_modules', paths)
         self.assertIn('ignored/node_modules', paths)
 
+    def test_repositories_inside_are_named_and_left_out(self):
+        folder = self.folder('many', {'package.json': '{}', 'src/a.js': 'a\n', 'libs/one/one.js': 'one\n',
+                                      'libs/one/deep/two.js': 'two\n', 'node_modules/dep/dep.js': 'dep\n',
+                                      'notes/.git/readme': 'no repository'})
+        for name in ('libs/one/deep', 'libs/one', 'node_modules/dep'):
+            self.git(folder / name, 'init', '-q')
+            self.git(folder / name, 'add', '-A')
+            self.git(folder / name, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one')
+        # The one inside another isn't named apart; one in a heavy folder says which.
+        self.assertEqual(self.inspect(folder)['plan']['nested_repositories'],
+                         [{'path': 'libs/one', 'inside': None}, {'path': 'node_modules/dep', 'inside': 'node_modules'}])
+        record = self.run_setup(folder, exclude=['node_modules'])
+        self.assertEqual(record['state'], 'done', record)
+        # What the sheet says: a link to its commit, no files.
+        listed = self.git(folder, 'ls-files', '-s')
+        self.assertRegex(listed, r'(?m)^160000 [0-9a-f]+ 0\tlibs/one$')
+        self.assertNotIn('one.js', listed)
+        # Already ignored: not named.
+        ignored = self.folder('ignored', {'.gitignore': 'node_modules/\n', 'node_modules/dep/dep.js': 'dep\n'})
+        self.git(ignored / 'node_modules/dep', 'init', '-q')
+        self.assertEqual(self.inspect(ignored)['plan']['nested_repositories'], [])
+
     def test_the_walk_stops_at_the_ceiling_and_never_follows_links(self):
         folder = self.folder('links', {'a/b.txt': 'b'})
         os.symlink(folder, folder / 'a' / 'loop')

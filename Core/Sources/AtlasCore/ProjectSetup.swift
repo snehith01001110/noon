@@ -37,6 +37,13 @@ public struct ProjectSetupPlan: Decodable, Equatable, Sendable {
             self.path = path; self.entries = entries; self.bytes = bytes; self.pattern = pattern
         }
     }
+    /// A Git repository inside the folder: Git records it as a link, without its files.
+    public struct NestedRepository: Decodable, Equatable, Sendable {
+        public let path: String
+        /// The heavy folder it is in.
+        public let inside: String?
+        public init(path: String, inside: String? = nil) { self.path = path; self.inside = inside }
+    }
     public struct Identity: Decodable, Equatable, Sendable {
         public let name: String?
         public let email: String?
@@ -47,6 +54,7 @@ public struct ProjectSetupPlan: Decodable, Equatable, Sendable {
     /// The walk stopped at its deadline: the counts are a lower bound.
     public let truncated: Bool
     public let heavyFolders: [HeavyFolder]
+    public let nestedRepositories: [NestedRepository]
     public let hasGitignore: Bool
     /// `project.setup` takes `exclude` (a plain folder without a `.gitignore`).
     public let canExclude: Bool
@@ -56,11 +64,13 @@ public struct ProjectSetupPlan: Decodable, Equatable, Sendable {
     public let warnings: [String]
     enum CodingKeys: String, CodingKey {
         case entries, bytes, truncated, identity, branch, warnings
-        case heavyFolders = "heavy_folders", hasGitignore = "has_gitignore", canExclude = "can_exclude", syncedLocation = "synced_location"
+        case heavyFolders = "heavy_folders", nestedRepositories = "nested_repositories", hasGitignore = "has_gitignore", canExclude = "can_exclude", syncedLocation = "synced_location"
     }
-    public init(entries: Int, bytes: Int64, truncated: Bool = false, heavyFolders: [HeavyFolder] = [], hasGitignore: Bool = false,
+    public init(entries: Int, bytes: Int64, truncated: Bool = false, heavyFolders: [HeavyFolder] = [],
+                nestedRepositories: [NestedRepository] = [], hasGitignore: Bool = false,
                 canExclude: Bool = true, identity: Identity? = nil, syncedLocation: String? = nil, branch: String? = "main", warnings: [String] = []) {
         self.entries = entries; self.bytes = bytes; self.truncated = truncated; self.heavyFolders = heavyFolders
+        self.nestedRepositories = nestedRepositories
         self.hasGitignore = hasGitignore; self.canExclude = canExclude; self.identity = identity
         self.syncedLocation = syncedLocation; self.branch = branch; self.warnings = warnings
     }
@@ -70,6 +80,7 @@ public struct ProjectSetupPlan: Decodable, Equatable, Sendable {
         bytes = try c.decode(Int64.self, forKey: .bytes)
         truncated = try c.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
         heavyFolders = try c.decodeIfPresent([HeavyFolder].self, forKey: .heavyFolders) ?? []
+        nestedRepositories = try c.decodeIfPresent([NestedRepository].self, forKey: .nestedRepositories) ?? []
         hasGitignore = try c.decodeIfPresent(Bool.self, forKey: .hasGitignore) ?? false
         canExclude = try c.decodeIfPresent(Bool.self, forKey: .canExclude) ?? false
         identity = try c.decodeIfPresent(Identity.self, forKey: .identity)
@@ -217,6 +228,11 @@ public struct ProjectSetupForm: Equatable, Sendable {
     public var folderName: String { URL(fileURLWithPath: root).lastPathComponent }
     /// The checkboxes show only where `project.setup` takes `exclude`.
     public var showsExclusions: Bool { plan.canExclude && !plan.heavyFolders.isEmpty }
+    /// The repositories inside whose files the tasks won't have: not those in a folder
+    /// left out whole.
+    public var nestedRepositories: [String] {
+        plan.nestedRepositories.filter { $0.inside.map { !excluded.contains($0) } ?? true }.map(\.path)
+    }
     public var canSubmit: Bool { !asksIdentity || (Self.valid(name) && Self.valid(email)) }
 
     /// `project.setup`'s parameters: `exclude` only where the checkboxes showed,
