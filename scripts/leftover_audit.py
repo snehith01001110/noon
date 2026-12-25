@@ -27,7 +27,7 @@ ENDED = ('stopped', 'exited', 'failed', 'interrupted')
 # Temporary folders of Noon's processes, and the socket each binds (private_tmp.rs).
 SOCKETS = {'atlas-git-': 'trace.sock', 'atlas-hooks-': 'events.sock', 'atlas-codex-': 'events.sock'}
 # What the app and the runtime make for one use.
-ONE_USE = ('atlas-attr-', 'noon-diagnostics-', 'noon-feedback-', 'noon-ssh-')
+ONE_USE = ('atlas-attr-', 'atlas-index-', 'noon-diagnostics-', 'noon-feedback-', 'noon-ssh-')
 
 
 def git(repository, *arguments):

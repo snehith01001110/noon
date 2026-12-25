@@ -52,6 +52,8 @@ const HEAVY: [&str; 17] = [
     ".pub-cache",
     ".terraform",
 ];
+/// The most repositories inside the folder the plan lists.
+const NESTED_LISTED: usize = 200;
 /// `build` and `dist` are heavy only beside one of these.
 const BUILD_MANIFESTS: [&str; 5] = [
     "package.json",
@@ -84,6 +86,17 @@ pub struct Heavy {
     pub pattern: bool,
 }
 
+/// A Git repository inside the folder. `git add -A` records it as a link to its
+/// commit, so its files aren't in the project's repository nor in a task's workspace.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Nested {
+    pub path: String,
+    /// The heavy folder it is in, which the setup may leave out whole.
+    pub inside: Option<String>,
+    /// Without one, `git add -A` fails.
+    pub commits: bool,
+}
+
 /// What the walk counted. `stopped` is `ceiling` or `deadline` when it
 /// stopped early (`truncated`).
 #[derive(Debug, Default)]
@@ -92,10 +105,13 @@ pub struct Walk {
     pub bytes: u64,
     pub stopped: Option<&'static str>,
     pub heavy: Vec<Heavy>,
+    /// Not those inside another one.
+    pub nested: Vec<Nested>,
 }
 
 /// Counts the folder's entries and bytes (a file's length; folders and links
-/// count as entries of no size) and finds the heavy folders, without following
+/// count as entries of no size) and finds the heavy folders and the repositories
+/// inside, without following
 /// a symbolic link and without entering any `.git`. Stops at `ceiling` entries
 /// or at `deadline`. A subfolder it can't read is skipped.
 pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
@@ -124,6 +140,13 @@ pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
             let name = entry.file_name();
             let name = name.as_bytes();
             if name == b".git" {
+                if let (false, Some(git)) = (rel.is_empty(), git_folder(&entry.path())) {
+                    walk.nested.push(Nested {
+                        path: String::from_utf8_lossy(&rel).into_owned(),
+                        inside: owner.map(|index| walk.heavy[index].path.clone()),
+                        commits: has_commits(&git),
+                    });
+                }
                 continue;
             }
             // `DirEntry::metadata` doesn't follow a link (lstat).
@@ -170,6 +193,68 @@ pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
         }
     }
     walk
+}
+
+/// The Git folder a `.git` stands for, by Git's own rule: itself, or where the file a
+/// submodule or a worktree has leads. Git takes any other for ordinary files, such as
+/// a submodule's once the repository around it lost its `.git`.
+fn git_folder(git: &Path) -> Option<PathBuf> {
+    let meta = std::fs::metadata(git).ok()?;
+    let folder = if meta.is_file() && meta.len() < 65536 {
+        let text = std::fs::read(git).ok()?;
+        let target = text.strip_prefix(b"gitdir: ")?.trim_ascii_end();
+        git.parent()?.join(std::ffi::OsStr::from_bytes(target))
+    } else {
+        git.to_path_buf()
+    };
+    let whole = |at: &Path| at.join("objects").is_dir() && at.join("refs").is_dir();
+    (std::fs::symlink_metadata(folder.join("HEAD")).is_ok() && whole(&common(&folder)))
+        .then_some(folder)
+}
+
+/// A worktree's Git folder names the one that holds its objects and branches.
+fn common(folder: &Path) -> PathBuf {
+    match small(&folder.join("commondir")) {
+        Some(text) => folder.join(text.trim()),
+        None => folder.to_path_buf(),
+    }
+}
+
+fn small(file: &Path) -> Option<String> {
+    let meta = std::fs::metadata(file).ok()?;
+    (meta.is_file() && meta.len() < 65536)
+        .then(|| std::fs::read_to_string(file).ok())
+        .flatten()
+}
+
+/// Whether a repository's HEAD is a commit: Git can't add one without. Read, not asked
+/// of Git; what can't be read here (reftable) counts as having one.
+fn has_commits(folder: &Path) -> bool {
+    let common = common(folder);
+    let Some(head) = small(&folder.join("HEAD")) else {
+        return true;
+    };
+    let Some(name) = head.strip_prefix("ref: ").map(str::trim) else {
+        return true;
+    };
+    common.join("reftable").exists()
+        || common.join(name).is_file()
+        || std::fs::read(common.join("packed-refs")).is_ok_and(|refs| {
+            refs.split(|b| *b == b'\n')
+                .any(|line| line.ends_with(format!(" {name}").as_bytes()))
+        })
+}
+
+/// `nested` sorted, without those inside another one: that one's link stands for all.
+fn outermost(mut nested: Vec<Nested>) -> Vec<Nested> {
+    nested.sort_by(|a, b| a.path.split('/').cmp(b.path.split('/')));
+    nested.dedup_by(|inner, outer| {
+        inner
+            .path
+            .strip_prefix(&outer.path)
+            .is_some_and(|rest| rest.starts_with('/'))
+    });
+    nested
 }
 
 /// What a folder is.
@@ -248,6 +333,9 @@ impl Inspection {
                         "stopped": walk.stopped,
                         "heavy_folders": walk.heavy.iter().map(|h| json!({
                             "path": h.path, "entries": h.entries, "bytes": h.bytes, "pattern": h.pattern,
+                        })).collect::<Vec<_>>(),
+                        "nested_repositories": walk.nested.iter().take(NESTED_LISTED).map(|n| json!({
+                            "path": n.path, "inside": n.inside, "commits": n.commits,
                         })).collect::<Vec<_>>(),
                         "has_gitignore": plan.has_gitignore,
                         // Whether `project.setup` takes `exclude`: Noon writes a
@@ -340,18 +428,39 @@ pub fn inspect(path: &str, ceiling: u64) -> Inspection {
         );
     }
     let has_gitignore = std::fs::symlink_metadata(root.join(".gitignore")).is_ok();
+    walk.nested = outermost(walk.nested);
+    // What is ignored already isn't proposed, and a repository in it isn't added.
     match &kind {
         Kind::Unborn { .. } => {
-            let ignored = ignored_by_git(&root, &walk.heavy);
+            let heavy = walk.heavy.iter().map(|h| match h.pattern {
+                true => h.path.clone(),
+                false => format!("{}/", h.path),
+            });
+            let nested = walk.nested.iter().map(|n| format!("{}/", n.path));
+            let ignored = ignored_by_git(&root, &heavy.chain(nested).collect::<Vec<_>>());
             walk.heavy.retain(|h| !ignored.contains(&h.path));
+            walk.nested.retain(|n| !ignored.contains(&n.path));
         }
         _ if has_gitignore => {
             let lines = gitignore_lines(&root);
-            walk.heavy.retain(|h| !literally_ignored(&lines, h));
+            walk.heavy.retain(|h| !literally_ignored(&lines, &h.path));
+            walk.nested.retain(|n| {
+                !Path::new(&n.path)
+                    .ancestors()
+                    .filter_map(Path::to_str)
+                    .any(|part| !part.is_empty() && literally_ignored(&lines, part))
+            });
         }
         _ => {}
     }
     walk.heavy.sort_by(|a, b| a.path.cmp(&b.path));
+    // In a folder that is ignored already, nothing changes for them.
+    let listed: Vec<&str> = walk.heavy.iter().map(|h| h.path.as_str()).collect();
+    walk.nested.retain(|n| {
+        n.inside
+            .as_deref()
+            .is_none_or(|heavy| listed.contains(&heavy))
+    });
     let branch = match &kind {
         Kind::Unborn { branch, .. } => branch.clone(),
         _ => BRANCH.into(),
@@ -549,11 +658,11 @@ fn gitignore_lines(root: &Path) -> Vec<String> {
 }
 
 /// For a plain folder (no Git to ask): whether a line of its `.gitignore`
-/// names the heavy folder literally: its name or its path, with or without
+/// names the folder literally: its name or its path, with or without
 /// the leading and trailing `/`. Patterns aren't evaluated, so a folder a
 /// wildcard covers is still proposed (and `git add` leaves it out anyway).
-fn literally_ignored(lines: &[String], heavy: &Heavy) -> bool {
-    let name = heavy.path.rsplit('/').next().unwrap_or(&heavy.path);
+fn literally_ignored(lines: &[String], path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
     lines.iter().any(|line| {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
@@ -561,30 +670,24 @@ fn literally_ignored(lines: &[String], heavy: &Heavy) -> bool {
         }
         let bare = line.trim_end_matches('/');
         if bare.starts_with('/') {
-            return bare.trim_start_matches('/') == heavy.path;
+            return bare.trim_start_matches('/') == path;
         }
-        bare == name || bare == heavy.path
+        bare == name || bare == path
     })
 }
 
-/// For a repository with no commits: the heavy folders Git already ignores
+/// For a repository with no commits: the paths (a folder's ends in `/`) Git already ignores
 /// (`git check-ignore`, hooks and fsmonitor off; one path per line, so a
 /// name with a line break stays proposed).
-fn ignored_by_git(root: &Path, heavy: &[Heavy]) -> std::collections::HashSet<String> {
+fn ignored_by_git(root: &Path, paths: &[String]) -> std::collections::HashSet<String> {
     let mut found = std::collections::HashSet::new();
-    for chunk in heavy.chunks(500) {
+    for chunk in paths.chunks(500) {
         let mut command = Command::new(crate::platform::git());
         command
             .arg("-C")
             .arg(root)
             .args(["-c", "core.quotePath=false", "check-ignore", "--"]);
-        for h in chunk {
-            command.arg(if h.pattern {
-                h.path.clone()
-            } else {
-                format!("{}/", h.path)
-            });
-        }
+        command.args(chunk);
         command.stdin(Stdio::null());
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         crate::workspace::clean_git(&mut command);
@@ -697,20 +800,14 @@ mod tests {
 
     #[test]
     fn a_gitignore_line_naming_the_folder_skips_it() {
-        let heavy = |path: &str| Heavy {
-            path: path.into(),
-            entries: 0,
-            bytes: 0,
-            pattern: false,
-        };
         let lines: Vec<String> = ["# node_modules", "/build/", "node_modules/", "!coverage"]
             .map(str::to_owned)
             .to_vec();
-        assert!(literally_ignored(&lines, &heavy("node_modules")));
-        assert!(literally_ignored(&lines, &heavy("a/b/node_modules")));
-        assert!(literally_ignored(&lines, &heavy("build")));
-        assert!(!literally_ignored(&lines, &heavy("app/build")));
-        assert!(!literally_ignored(&lines, &heavy("coverage")));
+        assert!(literally_ignored(&lines, "node_modules"));
+        assert!(literally_ignored(&lines, "a/b/node_modules"));
+        assert!(literally_ignored(&lines, "build"));
+        assert!(!literally_ignored(&lines, "app/build"));
+        assert!(!literally_ignored(&lines, "coverage"));
     }
 
     #[test]

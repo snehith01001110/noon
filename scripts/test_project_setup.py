@@ -212,6 +212,62 @@ class ProjectSetupTests(unittest.TestCase):
         self.assertNotIn('packages/web/node_modules', paths)
         self.assertIn('ignored/node_modules', paths)
 
+    def test_repositories_inside_are_named_and_left_out(self):
+        folder = self.folder('many', {'package.json': '{}', 'src/a.js': 'a\n', 'libs/one/one.js': 'one\n',
+                                      'libs/one/deep/two.js': 'two\n', 'node_modules/dep/dep.js': 'dep\n',
+                                      'notes/.git/readme': 'no repository'})
+        for name in ('libs/one/deep', 'libs/one', 'node_modules/dep'):
+            self.git(folder / name, 'init', '-q')
+            self.git(folder / name, 'add', '-A')
+            self.git(folder / name, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one')
+        # The one inside another isn't named apart; one in a heavy folder says which.
+        self.assertEqual(self.inspect(folder)['plan']['nested_repositories'],
+                         [{'path': 'libs/one', 'inside': None, 'commits': True},
+                          {'path': 'node_modules/dep', 'inside': 'node_modules', 'commits': True}])
+        record = self.run_setup(folder, exclude=['node_modules'])
+        self.assertEqual(record['state'], 'done', record)
+        # What the sheet says: a link to its commit, no files.
+        listed = self.git(folder, 'ls-files', '-s')
+        self.assertRegex(listed, r'(?m)^160000 [0-9a-f]+ 0\tlibs/one$')
+        self.assertNotIn('one.js', listed)
+        # A submodule's folder once the project lost its `.git`: ordinary files to Git, the
+        # repository inside it isn't. A worktree is one; its branch may be packed.
+        lost = self.folder('lost', {'sub/f': 'f\n', 'sub/.git': 'gitdir: ../.git/modules/sub\n', 'sub/in/g': 'g\n'})
+        self.git(folder / 'libs/one', 'worktree', 'add', '-q', str(lost / 'tree'))
+        self.git(folder / 'libs/one', 'pack-refs', '--all')
+        self.git(lost / 'sub/in', 'init', '-q'); self.git(lost / 'sub/in', 'add', '-A')
+        self.assertEqual(self.inspect(lost)['plan']['nested_repositories'],
+                         [{'path': 'sub/in', 'inside': None, 'commits': False}, {'path': 'tree', 'inside': None, 'commits': True}])
+        # Without a commit Git can't add it, which the sheet says beforehand.
+        record = self.run_setup(lost)
+        self.assertEqual((record['state'], record['reason']), ('failed', 'git_failed'), record)
+        self.git(lost / 'sub/in', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one')
+        record = self.run_setup(lost)
+        self.assertEqual(record['state'], 'done', record)
+        listed = self.git(lost, 'ls-files', '-s')
+        self.assertRegex(listed, r'(?m)^160000 [0-9a-f]+ 0\tsub/in$')
+        self.assertRegex(listed, r'(?m)^160000 [0-9a-f]+ 0\ttree$')
+        self.assertRegex(listed, r'(?m)^100644 [0-9a-f]+ 0\tsub/f$')
+        # Already ignored: not named.
+        ignored = self.folder('ignored', {'.gitignore': 'node_modules/\n', 'node_modules/dep/dep.js': 'dep\n'})
+        self.git(ignored / 'node_modules/dep', 'init', '-q')
+        self.assertEqual(self.inspect(ignored)['plan']['nested_repositories'], [])
+        # The same for any ignored folder, told by a plain folder's own lines or by Git.
+        for unborn in (False, True):
+            ignored = self.folder(f'ignored-{unborn}', {'.gitignore': '/own/\n', 'a.txt': 'a\n', 'own/sub/f': 'f\n'})
+            self.git(ignored / 'own/sub', 'init', '-q')
+            if unborn:
+                self.git(ignored, 'init', '-q')
+            self.assertEqual(self.inspect(ignored)['plan']['nested_repositories'], [], unborn)
+            record = self.run_setup(ignored)
+            self.assertEqual(record['state'], 'done', record)
+        # Commits, but none checked out: Git can't add it either.
+        orphan = self.folder('orphan', {'sub/f': 'f\n'})
+        self.git(orphan / 'sub', 'init', '-q'); self.git(orphan / 'sub', 'add', '-A')
+        self.git(orphan / 'sub', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one')
+        self.git(orphan / 'sub', 'checkout', '-q', '--orphan', 'new')
+        self.assertEqual(self.inspect(orphan)['plan']['nested_repositories'], [{'path': 'sub', 'inside': None, 'commits': False}])
+
     def test_the_walk_stops_at_the_ceiling_and_never_follows_links(self):
         folder = self.folder('links', {'a/b.txt': 'b'})
         os.symlink(folder, folder / 'a' / 'loop')
