@@ -92,6 +92,9 @@ import Foundation
                 home = hello["host"]["home"].string
                 guard current(epoch, client: client) else { return }
                 guard await directory.register(client, for: endpoint, generation: epoch), current(epoch, client: client) else { return }
+                if case .array(let capabilities) = hello["capabilities"] {
+                    snapshotETags = endpoint.hostID != nil && capabilities.contains(.string("snapshot_etag_v1"))
+                }
                 mergeAvailable = await client.supportsIntegrationMerge()
                 taskContextAvailable = await client.supportsTaskContext()
                 taskCopiesAvailable = await client.supportsTaskCopies()
@@ -108,7 +111,6 @@ import Foundation
                     fileLocateAvailable = capabilities.contains(.string("files_locate_v1"))
                     symbolsAvailable = capabilities.contains(.string("symbols_find_v1"))
                     terminalsAvailable = capabilities.contains(.string("terminals_v1"))
-                    snapshotETags = endpoint.hostID != nil && capabilities.contains(.string("snapshot_etag_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()
