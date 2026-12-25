@@ -294,16 +294,15 @@ fn run_owned() -> Result<()> {
         }
         Ok(())
     };
-    // PL3: a new task's setup (files brought along, then its project's command)
-    // before the agent, and before the launch lock: a long install never holds
-    // the project's lock. A resumed task's workspace is already set up.
+    // PL3: setup runs before the launch lock. Resumed tasks are already set up.
+    let temps = crate::task_temp::Paths::new(spec["data_dir"].as_str(), &session.id)?;
     let setup_began = std::time::Instant::now();
     if spec["resume"].as_bool() != Some(true) {
         let steps: Vec<crate::setup_run::Step> =
             serde_json::from_value(spec["setups"].clone()).unwrap_or_default();
         match crate::setup_run::run(
             &steps,
-            spec["data_dir"].as_str().map(std::path::Path::new),
+            &temps,
             &spec["login_environment"],
             &stop,
             &setup_choice,
@@ -585,7 +584,7 @@ fn run_owned() -> Result<()> {
     if stop() {
         return before_launch();
     }
-    crate::task_temp::apply(&mut command, &session, spec["data_dir"].as_str())?;
+    temps.apply(&mut command, session.integration.as_deref());
     let mut early = early.into_inner();
     let spawn_began = std::time::Instant::now();
     let child = pair.slave.spawn_command(command)?;

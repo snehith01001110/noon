@@ -25,7 +25,7 @@ TASK_FOLDERS = ('stop-marks', 'task-setup', 'conversations')
 FINDER = '.DS_Store'
 ENDED = ('stopped', 'exited', 'failed', 'interrupted')
 # Temporary folders of Noon's processes, and the socket each binds (private_tmp.rs).
-SOCKETS = {'atlas-git-': 'trace.sock', 'atlas-hooks-': 'events.sock', 'atlas-codex-': 'events.sock'}
+SOCKETS = {'atlas-git-': 'trace.sock', 'atlas-hooks-': 'events.sock', 'atlas-codex-': 'events.sock', 'atlas-task-': 'alive.sock'}
 # What the app and the runtime make for one use.
 ONE_USE = ('atlas-attr-', 'atlas-index-', 'noon-diagnostics-', 'noon-feedback-', 'noon-ssh-')
 
@@ -141,6 +141,9 @@ class Audit:
                 self.add('stray file', item, "it is in no task's workspace")
             elif why := self.gone(item.name):
                 self.add('workspace', item, why)
+        for item in entries(self.data / 'task-temp'):
+            if UUID.fullmatch(item.name) and (why := self.gone(item.name)):
+                self.add('task temporary folder', item, why)
         for item in entries(self.data / 'removing'):
             self.add('files being deleted', item, 'their deletion has not finished')
         for identity, phase in sorted(self.cleanups.items()):
@@ -252,7 +255,7 @@ class Audit:
         """Noon's own, whichever Noon made them: /tmp is shared by all."""
         for parent in self.temporary:
             for item in entries(parent):
-                kind = re.match(r'(atlas-(?:git|hooks|codex)-)[A-Za-z0-9]{1,16}$', item.name)
+                kind = re.match(r'(atlas-(?:git|hooks|codex|task)-)[A-Za-z0-9]{1,16}$', item.name)
                 try:
                     about = item.lstat()
                     if about.st_uid != os.getuid():

@@ -254,6 +254,15 @@ class TaskRemoveTests(unittest.TestCase):
         self.assertEqual((removed / 'result').read_text(), 'temporary')
         self.assertEqual((kept / 'result').read_text(), 'independent')
         self.assertEqual(removed.stat().st_mode & 0o777, 0o700)
+        holder = subprocess.Popen(['/bin/sleep', '60'], cwd=removed)
+        try:
+            problem = self.discard(first, error=True)
+            self.assertIn('using this task', problem)
+            self.assertTrue(Path(first['workspace']).exists())
+            self.assertEqual((removed / 'result').read_text(), 'temporary')
+        finally:
+            holder.terminate()
+            holder.wait(timeout=5)
         self.discard(first)
         self.assertFalse(removed.exists())
         self.assertEqual((kept / 'result').read_text(), 'independent')

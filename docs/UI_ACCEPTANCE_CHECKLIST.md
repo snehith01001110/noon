@@ -1762,6 +1762,11 @@ each step should look like.
   "Delete that work too" is ticked; then one question, everything goes and Noon quits.
   Try it only with disposable projects and a private data folder.
 
+- [ ] **Feedback attachments** (Help → Send Feedback): reveal a diagnostics
+  preview, open it from Finder, then close the sheet and check that its preview
+  folder is gone. With a disposable report, verify a composed Mail draft has
+  the expected attachment after Noon's sheet closes. Discard the draft.
+
 ## Resilience
 
 - [ ] **Reconnect:** quit the private app's `atlas-runtime` in Activity

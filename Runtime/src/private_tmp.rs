@@ -13,10 +13,11 @@ use std::{
 
 const ROOT: &str = "/tmp";
 /// Prefix and the socket each kind of folder binds.
-const KINDS: [(&str, &str); 3] = [
+const KINDS: [(&str, &str); 4] = [
     ("atlas-git-", "trace.sock"),
     ("atlas-hooks-", "events.sock"),
     ("atlas-codex-", "events.sock"),
+    ("atlas-task-", "alive.sock"),
 ];
 /// A folder is created and its socket bound within microseconds; anything
 /// younger than this is left alone so a sweep never races its creation.
