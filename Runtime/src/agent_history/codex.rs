@@ -26,13 +26,17 @@ pub(super) fn remove(home: &Path, workspaces: &[PathBuf]) -> Result<bool> {
         file.try_lock()?;
     }
     let mut rollouts = Vec::new();
-    scan(&home.join("sessions"), workspaces, 3, &mut rollouts)?;
-    scan(
+    let unknown_live = scan(&home.join("sessions"), workspaces, 3, &mut rollouts)?;
+    let unknown_archived = scan(
         &home.join("archived_sessions"),
         workspaces,
         0,
         &mut rollouts,
     )?;
+    if unknown_live || unknown_archived {
+        // An unreadable rollout can still refer to a file we recognize.
+        return Ok(true);
+    }
 
     let mut retained: HashSet<_> = rollouts.iter().filter(|r| !r.owned).map(|r| r.id).collect();
     loop {
@@ -169,6 +173,9 @@ mod tests {
         assert!(remove(home.path(), &workspaces)?);
         assert!(mine.exists());
         assert!(other.exists());
+        fs::write(&other, b"unreadable")?;
+        assert!(remove(home.path(), &workspaces)?);
+        assert!(mine.exists());
         fs::remove_file(other)?;
         assert!(!remove(home.path(), &workspaces)?);
         assert!(!mine.exists());
