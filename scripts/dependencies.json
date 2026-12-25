@@ -18,7 +18,7 @@
       "serde": "Define typed protocol and configuration records.",
       "serde_json": "Read and write the JSON protocol and configuration.",
       "sha2": "Identify file contents and recorded metadata.",
-      "tempfile": "Stage temporary files and folders without name races.",
+      "tempfile": "Provide private disposable files and folders to runtime tests.",
       "toml": "Read provider and project configuration.",
       "tree-sitter": "Parse source files and highlight tokens.",
       "tree-sitter-bash": "Parse bash with its upstream grammar.",
@@ -85,7 +85,7 @@
     }
   },
   "limits": {
-    "runtime": 123,
+    "runtime": 120,
     "mac-phone-gateway": 250,
     "iphone-link": 235,
     "push": 100

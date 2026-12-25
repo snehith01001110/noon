@@ -105,6 +105,7 @@ mod review;
 mod review_retry;
 mod review_target;
 mod save_notes;
+mod scratch;
 mod search;
 mod server;
 mod setup_run;

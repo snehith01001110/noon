@@ -5,6 +5,7 @@
 //! workspace and the sandbox's writable scratch directories. Only the
 //! interactive CLI sees the enablement flag for this task's cache link.
 
+use crate::scratch::{Directory, SUFFIX_LEN};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
@@ -12,7 +13,7 @@ use std::{
     io::{self, Read},
     os::{
         fd::AsRawFd,
-        unix::fs::{symlink, DirBuilderExt, MetadataExt, PermissionsExt},
+        unix::fs::{symlink, DirBuilderExt, MetadataExt},
     },
     path::{Path, PathBuf},
 };
@@ -109,12 +110,11 @@ impl Server {
 }
 
 const MARKET_PREFIX: &str = "noon-atlas-codex-";
-const SUFFIX_LEN: usize = 16;
 
 pub(super) struct Link {
     market: String,
     path: PathBuf,
-    bundle: tempfile::TempDir,
+    bundle: Directory,
     // Released after the private bundle has been removed.
     _lease: fs::File,
 }
@@ -124,11 +124,7 @@ impl Link {
         let cache = checked_subdirectory(home, &["plugins", "cache"])?;
         let storage = checked_subdirectory(data, &["codex-plugins"])?;
         clear_abandoned(&storage, &cache);
-        let bundle = tempfile::Builder::new()
-            .prefix(MARKET_PREFIX)
-            .rand_bytes(SUFFIX_LEN)
-            .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir_in(storage)?;
+        let bundle = Directory::new_in(&storage, MARKET_PREFIX)?;
         let lease = claim(bundle.path())?;
         let market = bundle
             .path()
@@ -238,6 +234,7 @@ fn clear_abandoned(storage: &Path, cache: &Path) {
 mod tests {
     use super::*;
     use crate::codex::Observer;
+    use std::os::unix::fs::PermissionsExt;
 
     fn launch(home: &Path, owner: &str) -> (Observer, PathBuf) {
         let mut observer = Observer::new(owner, home).unwrap();

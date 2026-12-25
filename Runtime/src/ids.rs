@@ -1,6 +1,10 @@
 //! UUIDs used in persisted records, protocol requests and temporary names.
 
-use std::{fmt, fs::File, io::Read};
+use std::{
+    fmt,
+    fs::File,
+    io::{self, Read},
+};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Uuid([u8; 16]);
@@ -19,9 +23,7 @@ impl std::error::Error for InvalidUuid {}
 impl Uuid {
     pub fn new_v4() -> Self {
         let mut bytes = [0; 16];
-        File::open("/dev/urandom")
-            .and_then(|mut source| source.read_exact(&mut bytes))
-            .expect("could not get randomness for a UUID");
+        random_bytes(&mut bytes).expect("could not get randomness for a UUID");
         bytes[6] = bytes[6] & 0x0f | 0x40;
         bytes[8] = bytes[8] & 0x3f | 0x80;
         Self(bytes)
@@ -79,6 +81,10 @@ fn digit(byte: Option<u8>) -> Result<u8, InvalidUuid> {
     byte.and_then(|byte| (byte as char).to_digit(16))
         .map(|value| value as u8)
         .ok_or(InvalidUuid)
+}
+
+pub(crate) fn random_bytes(bytes: &mut [u8]) -> io::Result<()> {
+    File::open("/dev/urandom")?.read_exact(bytes)
 }
 
 #[cfg(test)]

@@ -86,7 +86,10 @@ pub fn sweep(data: &Path) {
         };
         for item in entries.flatten() {
             let name = item.file_name();
-            let Some(id) = name.to_str().filter(|id| crate::ids::Uuid::parse_str(id).is_ok()) else {
+            let Some(id) = name
+                .to_str()
+                .filter(|id| crate::ids::Uuid::parse_str(id).is_ok())
+            else {
                 continue;
             };
             let folder = data.join(FOLDER).join(id);

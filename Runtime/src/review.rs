@@ -383,11 +383,11 @@ impl GitReader {
     /// OS2: a private temporary index holding commit `source`'s tree, for Git
     /// without `check-attr --source`. Only the temporary file is written; the
     /// folder goes when the result is dropped.
-    pub(crate) fn tree_index(&self, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
+    pub(crate) fn tree_index(&self, source: &str) -> Result<(crate::scratch::Directory, PathBuf)> {
         if source.is_empty() || !source.bytes().all(|b| b.is_ascii_hexdigit()) {
             bail!("Git attributes can only be read from a commit ID");
         }
-        let folder = tempfile::Builder::new().prefix("atlas-attr-").tempdir()?;
+        let folder = crate::scratch::Directory::new("atlas-attr-")?;
         let index = folder.path().join("index");
         // CO3 review: a private index writes no shared index or cache beside
         // the repository's own (`core.splitIndex` would, in its gitdir).
