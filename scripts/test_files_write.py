@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import stat
 import subprocess
 import time
@@ -281,17 +282,27 @@ class FilesWriteTests(unittest.TestCase):
         (workspace / 'feature.txt').write_text('feature\n')
         self.wgit(workspace, 'add', 'feature.txt')
         self.wgit(workspace, 'commit', '-qm', 'Feature')
-        self.hook('pre-merge-commit', 'sleep 2')
+        waiting = self.root / 'merge-hook-waiting'
+        release = self.root / 'merge-hook-release'
+        self.hook('pre-merge-commit', f'touch {shlex.quote(str(waiting))}; '
+                  f'while [ ! -f {shlex.quote(str(release))} ]; do sleep .02; done')
         session = root['session']
         check = self.client.call('session.integration.preflight', {'id': session})
         self.assertEqual(check['result'], 'clean', check)
         request = dict(id=session, target_ref=check['target_ref'], expected_source=check['source_commit'],
                        expected_target=check['target_commit'], request_id=str(uuid.uuid4()))
         self.client.call('session.integration.merge', request)
-        before = (snapshot(workspace), snapshot(self.repo))
-        self.assertRefused(self.write(root, 'README.md', b'mine\n', sha(b'fixture\n')), 'merging')
-        self.assertRefused(self.write(self.project_root(), 'README.md', b'mine\n', sha(b'fixture\n')), 'merging')
-        self.assertEqual(snapshot(workspace), before[0])
+        try:
+            deadline = time.monotonic() + 30
+            while not waiting.exists():
+                self.assertLess(time.monotonic(), deadline, 'the merge hook did not start')
+                time.sleep(.02)
+            before = snapshot(workspace)
+            self.assertRefused(self.write(root, 'README.md', b'mine\n', sha(b'fixture\n')), 'merging')
+            self.assertRefused(self.write(self.project_root(), 'README.md', b'mine\n', sha(b'fixture\n')), 'merging')
+            self.assertEqual(snapshot(workspace), before)
+        finally:
+            release.touch()
         deadline = time.monotonic() + 30
         while self.client.call('session.integration.status', {'request_id': request['request_id']})['state'] in ('requested', 'merging'):
             self.assertLess(time.monotonic(), deadline)
