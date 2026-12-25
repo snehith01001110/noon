@@ -249,6 +249,7 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(store.liveSessions.count == 2, "Reconnect lost another computer's task")
         try require(store.taskHostProblem(projectID: UUID(uuidString: remoteID)) == nil,
                     "Reconnect left a warning on the host's task project")
+        try Data().write(to: root.appendingPathComponent(remoteID + "-no-project"))
         try await store.hosts[host.id]?.refresh()
         try await Task.sleep(for: .milliseconds(100))
         try require(delivery.requests.count == 1, "Reconnect duplicated a task notification")
