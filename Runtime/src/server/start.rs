@@ -100,7 +100,7 @@ impl Server {
         let began = Instant::now();
         let p: Start = serde_json::from_value(value)?;
         self.db.require_visible_project(&p.project_id)?;
-        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
+        let id = crate::ids::Uuid::parse_str(&p.id)?.to_string();
         if let Some(scope) = &p.requested_scope {
             scope.validate(&p.project_id)?;
         }
@@ -444,7 +444,7 @@ impl Server {
             id: String,
         }
         let p: Resume = serde_json::from_value(value)?;
-        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
+        let id = crate::ids::Uuid::parse_str(&p.id)?.to_string();
         self.refuse_copy(&id)?;
         let mut session = self.db.session(&id)?;
         if self.runners.contains_key(&id) || session.state == "running" {

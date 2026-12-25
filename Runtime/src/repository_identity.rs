@@ -317,7 +317,7 @@ pub fn register(
         (id, binding)
     } else {
         let binding = Repository::capture(root, common)?;
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = crate::ids::Uuid::new_v4().to_string();
         tx.execute(
             "INSERT INTO projects(id,name,path,common_dir) VALUES(?1,?2,?3,?4)",
             params![

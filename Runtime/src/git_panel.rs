@@ -795,7 +795,7 @@ pub struct Record {
 impl Record {
     pub fn new(kind: Kind) -> Self {
         Self {
-            operation_id: uuid::Uuid::new_v4().to_string(),
+            operation_id: crate::ids::Uuid::new_v4().to_string(),
             kind,
             state: "running",
             started_at: crate::protocol::now(),

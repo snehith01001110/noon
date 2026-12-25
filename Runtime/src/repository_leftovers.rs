@@ -64,7 +64,7 @@ pub struct Known {
 
 fn task(name: &str) -> Option<&str> {
     let id = name.get(..36).filter(|_| name.len() == 36)?;
-    let parsed = uuid::Uuid::parse_str(id).ok()?;
+    let parsed = crate::ids::Uuid::parse_str(id).ok()?;
     (parsed.to_string() == id).then_some(id)
 }
 

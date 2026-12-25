@@ -5,10 +5,10 @@
 //! whose output is the task's first output. A command that fails or passes ten
 //! minutes waits for Run Again, Start the Agent Anyway or Stop; Stop ends the
 //! command's whole process group. Nothing here runs for a resumed task.
+use crate::pty;
 use crate::supervisor::Event;
 use anyhow::Result;
 use base64::Engine;
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::Cell;
@@ -245,12 +245,7 @@ fn command_run(
     stop: &dyn Fn() -> bool,
     emit: &dyn Fn(Event) -> Result<()>,
 ) -> Result<CommandEnd> {
-    let pair = native_pty_system().openpty(PtySize {
-        rows: 30,
-        cols: 100,
-        pixel_width: 0,
-        pixel_height: 0,
-    })?;
+    let pair = pty::open(30, 100)?;
     // The user's login shell (as the runtime read its environment), else /bin/sh.
     let environment: Vec<(&str, &str)> = login_environment
         .as_array()
@@ -264,12 +259,15 @@ fn command_run(
             *name == "SHELL" && value.starts_with('/') && Path::new(value).is_file()
         })
         .map_or("/bin/sh", |(_, value)| *value);
-    let mut builder_shell = CommandBuilder::new(shell);
+    let mut builder_shell = std::process::Command::new(shell);
+    if std::env::var_os("SHELL").is_none() {
+        builder_shell.env("SHELL", crate::login_env::login_shell());
+    }
     for (name, value) in &environment {
         builder_shell.env(name, value);
     }
     builder_shell.args(["-c", command]);
-    builder_shell.cwd(&step.workspace);
+    builder_shell.current_dir(&step.workspace);
     builder_shell.env("TERM", "xterm-256color");
     builder_shell.env("NOON_PROJECT_ROOT", &step.root);
     builder_shell.env("NOON_WORKSPACE", &step.workspace);
@@ -291,10 +289,10 @@ fn command_run(
         builder_shell.env("TMPDIR", path);
     }
     say(&format!("Noon: running {command}\n"), emit)?;
-    let mut child = pair.slave.spawn_command(builder_shell)?;
+    let mut child = pair.slave.spawn(builder_shell)?;
     drop(pair.slave);
-    let pid = child.process_id().map(|p| p as i32);
-    let mut reader = pair.master.try_clone_reader()?;
+    let pid = child.id() as i32;
+    let mut reader = pair.master.reader()?;
     let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
     std::thread::spawn(move || {
         let mut buffer = [0; 8192];
@@ -315,7 +313,7 @@ fn command_run(
             forward(data)?;
         }
         if let Some(status) = child.try_wait()? {
-            break CommandEnd::Exited(status.exit_code() as i32);
+            break CommandEnd::Exited(pty::exit_code(status) as i32);
         }
         if stop() {
             end_group(pid, &mut child);
@@ -338,8 +336,8 @@ fn command_run(
 }
 
 /// SIGTERM to the command's process group, then SIGKILL after 750 ms; reaped.
-fn end_group(pid: Option<i32>, child: &mut Box<dyn portable_pty::Child + Send + Sync>) {
-    if let Some(pid) = pid.filter(|p| *p > 1) {
+fn end_group(pid: i32, child: &mut std::process::Child) {
+    if pid > 1 {
         unsafe { libc::kill(-pid, libc::SIGTERM) };
         let until = Instant::now() + Duration::from_millis(750);
         while Instant::now() < until {

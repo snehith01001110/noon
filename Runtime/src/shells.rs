@@ -7,13 +7,14 @@
 //! is read and input written on each terminal's own threads, and the loop only
 //! takes their buffered state under a short lock.
 
+use crate::pty;
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, VecDeque},
     io::{Read, Write},
+    os::fd::AsRawFd,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -117,7 +118,7 @@ struct Shell {
     created_at: i64,
     title: String,
     output: Mutex<Output>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    master: Mutex<pty::Master>,
     input: mpsc::SyncSender<Vec<u8>>,
     /// The loop was told of new output and hasn't looked yet.
     notified: AtomicBool,
@@ -202,7 +203,7 @@ impl Shell {
             .master
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .process_group_leader()?;
+            .foreground_group()?;
         (group > 1 && group != unsafe { libc::getpgrp() }).then_some(group)
     }
 }
@@ -262,35 +263,26 @@ impl Shells {
             bail!("The folder no longer exists");
         }
         self.evict_ended();
-        let size = PtySize {
-            rows: rows.clamp(2, 500),
-            cols: cols.clamp(2, 1000),
-            pixel_width: 0,
-            pixel_height: 0,
-        };
-        let pair = native_pty_system()
-            .openpty(size)
+        let mut pair = pty::open(rows.clamp(2, 500), cols.clamp(2, 1000))
             .map_err(|e| anyhow::anyhow!("Couldn't open a terminal: {e}"))?;
-        let mut command = CommandBuilder::new(program);
+        let mut command = std::process::Command::new(program);
         command.args(args);
-        command.cwd(&place.folder);
+        command.current_dir(&place.folder);
         command.env_clear();
+        command.env("SHELL", crate::login_env::login_shell());
         for (name, value) in environment() {
             command.env(name, value);
         }
         let mut child = pair
             .slave
-            .spawn_command(command)
+            .spawn(command)
             .map_err(|e| anyhow::anyhow!("Couldn't start the shell: {e}"))?;
         drop(pair.slave);
-        let pid = child.process_id().map(|pid| pid as i32);
-        let reader = pair
-            .master
-            .try_clone_reader()
-            .context("Couldn't read the terminal")?;
+        let pid = Some(child.id() as i32);
+        let reader = pair.master.reader().context("Couldn't read the terminal")?;
         let writer = pair
             .master
-            .take_writer()
+            .writer()
             .context("Couldn't write to the terminal")?;
         let (input, queued) = mpsc::sync_channel::<Vec<u8>>(INPUT_QUEUE);
         let name = program
@@ -356,9 +348,7 @@ impl Shells {
                             waiting.output.lock().unwrap_or_else(|e| e.into_inner()),
                         )
                     };
-                    let code = status
-                        .ok()
-                        .and_then(|s| s.signal().is_none().then(|| s.exit_code() as i32));
+                    let code = status.ok().and_then(|status| status.code());
                     output.exit = Some(code);
                     drop(output);
                     tell(&waiting, &notify);
@@ -423,17 +413,11 @@ impl Shells {
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<()> {
         let shell = self.get(id)?;
-        let size = PtySize {
-            rows: rows.clamp(2, 500),
-            cols: cols.clamp(2, 1000),
-            pixel_width: 0,
-            pixel_height: 0,
-        };
         shell
             .master
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .resize(size)
+            .resize(rows.clamp(2, 500), cols.clamp(2, 1000))
             .map_err(|e| anyhow::anyhow!("Couldn't resize the terminal: {e}"))
     }
 
@@ -532,7 +516,7 @@ fn tell(shell: &Shell, notify: &Arc<dyn Fn(&str) + Send + Sync>) {
 
 fn read_output(
     shell: Arc<Shell>,
-    mut reader: Box<dyn Read + Send>,
+    mut reader: pty::Reader,
     notify: Arc<dyn Fn(&str) + Send + Sync>,
 ) {
     let mut buffer = vec![0u8; READ_BYTES];
@@ -544,20 +528,18 @@ fn read_output(
     loop {
         // A closed terminal's reader stops once its shell has ended, even while a
         // background job still holds the PTY (its read would never return).
-        if let Some(fd) = fd {
-            let mut poll = libc::pollfd {
-                fd,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            let ready = unsafe { libc::poll(&mut poll, 1, 250) } != 0;
-            // Asked before each read too: a job that keeps printing doesn't keep it.
-            if shell.closing.load(Ordering::SeqCst) && shell.ended() {
-                break;
-            }
-            if !ready {
-                continue;
-            }
+        let mut poll = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ready = unsafe { libc::poll(&mut poll, 1, 250) } != 0;
+        // Asked before each read too: a job that keeps printing doesn't keep it.
+        if shell.closing.load(Ordering::SeqCst) && shell.ended() {
+            break;
+        }
+        if !ready {
+            continue;
         }
         match reader.read(&mut buffer) {
             Ok(0) => break,
@@ -576,7 +558,7 @@ fn read_output(
     }
 }
 
-fn write_input(mut writer: Box<dyn Write + Send>, queued: mpsc::Receiver<Vec<u8>>) {
+fn write_input(mut writer: pty::Writer, queued: mpsc::Receiver<Vec<u8>>) {
     for data in queued {
         if writer
             .write_all(&data)

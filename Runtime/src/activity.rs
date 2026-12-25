@@ -49,7 +49,7 @@ pub fn migrate(tx: &Transaction<'_>) -> Result<()> {
         INSERT INTO metadata(key,value) VALUES('activity_dropped_through','0');")?;
     tx.execute(
         "INSERT INTO metadata(key,value) VALUES('activity_stream',?1)",
-        [uuid::Uuid::new_v4().to_string()],
+        [crate::ids::Uuid::new_v4().to_string()],
     )?;
     Ok(())
 }
@@ -228,7 +228,7 @@ fn position(cursor: &str) -> Result<(&str, i64)> {
         bail!("invalid activity cursor");
     }
     let (stream, number) = cursor.split_once(':').context("invalid activity cursor")?;
-    let id = uuid::Uuid::parse_str(stream).context("invalid activity cursor stream")?;
+    let id = crate::ids::Uuid::parse_str(stream).context("invalid activity cursor stream")?;
     let seq: i64 = number.parse().context("invalid activity cursor position")?;
     if id.to_string() != stream || seq < 0 || seq.to_string() != number {
         bail!("invalid activity cursor");
@@ -260,7 +260,7 @@ pub fn read(db: &crate::database::Database, request: Read) -> Result<Value> {
         .optional()?
         .unwrap_or(0);
     if stream.len() != 36
-        || uuid::Uuid::parse_str(&stream)
+        || crate::ids::Uuid::parse_str(&stream)
             .map(|id| id.to_string() != stream)
             .unwrap_or(true)
         || dropped < 0
@@ -551,7 +551,7 @@ mod tests {
         assert_eq!(recovered["events"][0]["value"], "interrupted");
         let stream = recovered["stream_id"].as_str().unwrap();
         for cursor in [
-            format!("{}:0", uuid::Uuid::new_v4()),
+            format!("{}:0", crate::ids::Uuid::new_v4()),
             format!("{stream}:999999"),
         ] {
             assert_eq!(page(&db, Some(cursor), 128)["reset"], true);

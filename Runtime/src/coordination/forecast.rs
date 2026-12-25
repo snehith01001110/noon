@@ -979,9 +979,8 @@ fn build_commit(
         bail!("filtered_content");
     }
     // The index beside the private store, not in the system's temporary folder.
-    let folder = tempfile::Builder::new()
-        .prefix("noon-forecast-")
-        .tempdir_in(objects.private.parent().unwrap_or(&objects.private))?;
+    let parent = objects.private.parent().unwrap_or(&objects.private);
+    let folder = crate::scratch::Directory::new_in(parent, "noon-forecast-")?;
     let index = folder.path().join("index");
     let mut env: Vec<(&str, &OsStr)> = vec![("GIT_INDEX_FILE", index.as_os_str())];
     env.extend(objects.env());

@@ -86,7 +86,10 @@ pub fn sweep(data: &Path) {
         };
         for item in entries.flatten() {
             let name = item.file_name();
-            let Some(id) = name.to_str().filter(|id| uuid::Uuid::parse_str(id).is_ok()) else {
+            let Some(id) = name
+                .to_str()
+                .filter(|id| crate::ids::Uuid::parse_str(id).is_ok())
+            else {
                 continue;
             };
             let folder = data.join(FOLDER).join(id);
@@ -140,7 +143,7 @@ impl<'a> Paths<'a> {
         self.primary.as_deref()
     }
 
-    pub fn apply(&self, command: &mut portable_pty::CommandBuilder, integration: Option<&str>) {
+    pub fn apply(&self, command: &mut std::process::Command, integration: Option<&str>) {
         command.env("ATLAS_SESSION_ID", self.id);
         if let Some(temp) = self.primary() {
             command.env("TMPDIR", temp);
@@ -152,7 +155,7 @@ impl<'a> Paths<'a> {
 }
 
 fn prepare(data: &Path, id: &str) -> Result<PathBuf> {
-    uuid::Uuid::parse_str(id)?;
+    crate::ids::Uuid::parse_str(id)?;
     let parent = data.join(FOLDER);
     private_directory(&parent)?;
     let path = parent.join(id);
@@ -171,7 +174,7 @@ fn refuse_holder(folder: &Path, original: &Path, id: &str) -> Result<()> {
 }
 
 pub fn check_unused(data: &Path, id: &str) -> Result<()> {
-    uuid::Uuid::parse_str(id)?;
+    crate::ids::Uuid::parse_str(id)?;
     let parent = data.join(FOLDER);
     if crate::workspace_loss::folder_exists(&parent)? {
         let folder = parent.join(id);
@@ -187,7 +190,7 @@ fn temporary_aside(data: &Path, id: &str) -> PathBuf {
 }
 
 pub fn remove(data: &Path, id: &str) -> Result<()> {
-    uuid::Uuid::parse_str(id)?;
+    crate::ids::Uuid::parse_str(id)?;
     let parent = data.join(FOLDER);
     let folder = parent.join(id);
     let trash = crate::workspace_discard::trash(data);
@@ -210,7 +213,7 @@ pub fn remove(data: &Path, id: &str) -> Result<()> {
             fs::rename(&aside, &folder)?;
             return Err(error);
         }
-        let removed = trash.join(format!("{id}.temp.{}", uuid::Uuid::new_v4()));
+        let removed = trash.join(format!("{id}.temp.{}", crate::ids::Uuid::new_v4()));
         fs::rename(&aside, removed)?;
     }
     remove_alias(&folder, id)
@@ -225,7 +228,7 @@ mod tests {
         let fixture = tempfile::tempdir()?;
         let data = fixture.path().join("long".repeat(35));
         fs::create_dir(&data)?;
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = crate::ids::Uuid::new_v4().to_string();
         let alias = short_path(&data, &id)?;
         let socket = alias.join("agent.sock");
         let _listener = std::os::unix::net::UnixDatagram::bind(&socket)?;

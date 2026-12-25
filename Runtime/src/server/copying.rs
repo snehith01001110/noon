@@ -66,7 +66,7 @@ impl Server {
         let mut seen = std::collections::HashSet::new();
         let mut records = Vec::new();
         for item in also {
-            let id = uuid::Uuid::parse_str(&item.id)?.to_string();
+            let id = crate::ids::Uuid::parse_str(&item.id)?.to_string();
             if item.project_id == task.project_id || !seen.insert(item.project_id.clone()) {
                 bail!("Each other project a task works in is named once, and never its own");
             }
@@ -90,7 +90,7 @@ impl Server {
         let copies = crate::copies::of(&self.db.0, task)?;
         Ok(copies.len() == also.len()
             && copies.iter().zip(also).all(|(copy, item)| {
-                uuid::Uuid::parse_str(&item.id).is_ok_and(|id| id.to_string() == copy.id)
+                crate::ids::Uuid::parse_str(&item.id).is_ok_and(|id| id.to_string() == copy.id)
                     && copy.project_id == item.project_id
             }))
     }

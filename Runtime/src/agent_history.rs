@@ -201,7 +201,7 @@ fn remove_claude_projects(
 fn claude_session_id(path: &Path) -> Option<&str> {
     let name = path.file_name()?.to_str()?;
     let id = name.get(..36)?;
-    uuid::Uuid::parse_str(id).ok()?;
+    crate::ids::Uuid::parse_str(id).ok()?;
     let ending = &name[36..];
     (ending == ".jsonl"
         || (ending.starts_with(".orphaned-") && ending.ends_with(".jsonl"))
@@ -309,10 +309,10 @@ fn edit_claude_settings(path: &Path, workspaces: &[PathBuf], lease: &ClaudeLease
         let parent = path
             .parent()
             .context("Claude Code's settings have no parent folder")?;
-        let mut replacement = tempfile::NamedTempFile::new_in(parent)?;
-        serde_json::to_writer_pretty(&mut replacement, &state)?;
-        replacement.write_all(b"\n")?;
-        replacement.as_file().sync_all()?;
+        let mut replacement = crate::scratch::NamedFile::new_in(parent)?;
+        serde_json::to_writer_pretty(replacement.file(), &state)?;
+        replacement.file().write_all(b"\n")?;
+        replacement.file().sync_all()?;
         anyhow::ensure!(
             same_file(path, &file)?,
             "Claude Code's settings changed during cleanup"

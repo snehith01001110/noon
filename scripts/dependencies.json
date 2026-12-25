@@ -10,7 +10,6 @@
       "memchr": "Find byte boundaries efficiently in file searches.",
       "mimalloc": "Use a threaded allocator in the Linux helper.",
       "notify": "Observe file changes without polling.",
-      "portable-pty": "Run agents and terminals in a pseudoterminal.",
       "regex": "Support regular-expression searches in projects.",
       "rusqlite": "Store task records and events in SQLite.",
       "ruzstd": "Read metadata from compressed Codex rollouts.",
@@ -18,7 +17,7 @@
       "serde": "Define typed protocol and configuration records.",
       "serde_json": "Read and write the JSON protocol and configuration.",
       "sha2": "Identify file contents and recorded metadata.",
-      "tempfile": "Stage temporary files and folders without name races.",
+      "tempfile": "Provide private disposable files and folders to runtime tests.",
       "tree-sitter": "Parse source files and highlight tokens.",
       "tree-sitter-bash": "Parse bash with its upstream grammar.",
       "tree-sitter-css": "Parse css with its upstream grammar.",
@@ -32,7 +31,6 @@
       "tree-sitter-swift": "Parse swift with its upstream grammar.",
       "tree-sitter-typescript": "Parse typescript with its upstream grammar.",
       "tree-sitter-yaml": "Parse yaml with its upstream grammar.",
-      "uuid": "Assign task and operation identities.",
       "yaml-rust2": "Read YAML configuration and source structure."
     },
     "noon-phone/link": {
@@ -85,7 +83,7 @@
     }
   },
   "limits": {
-    "runtime": 123,
+    "runtime": 111,
     "mac-phone-gateway": 250,
     "iphone-link": 235,
     "push": 100

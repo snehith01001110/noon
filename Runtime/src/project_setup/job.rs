@@ -267,7 +267,7 @@ impl Setups {
                 "Noon is already setting up version control in a folder; wait for it or cancel it",
             ));
         }
-        let operation_id = uuid::Uuid::new_v4().to_string();
+        let operation_id = crate::ids::Uuid::new_v4().to_string();
         let record = Arc::new(Mutex::new(Record::new(
             operation_id.clone(),
             request.path.clone(),
