@@ -140,7 +140,7 @@ impl<'a> Paths<'a> {
         self.primary.as_deref()
     }
 
-    pub fn apply(&self, command: &mut portable_pty::CommandBuilder, integration: Option<&str>) {
+    pub fn apply(&self, command: &mut std::process::Command, integration: Option<&str>) {
         command.env("ATLAS_SESSION_ID", self.id);
         if let Some(temp) = self.primary() {
             command.env("TMPDIR", temp);

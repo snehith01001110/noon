@@ -97,6 +97,7 @@ mod private_tmp;
 mod probe_cache;
 mod protocol;
 mod provider;
+mod pty;
 mod repository_history;
 mod repository_identity;
 mod repository_leftovers;
