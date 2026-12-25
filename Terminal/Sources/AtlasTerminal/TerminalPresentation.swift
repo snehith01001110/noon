@@ -141,6 +141,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// A reattached terminal replays retained output without replying to its
     /// old queries. The first immediate page caught up to the live cursor ends replay.
     private var catchingUp: Bool
+    private var detachGeneration: UInt64 = 0
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
@@ -276,7 +277,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         pendingSize = nil
         oldHost.remove(self)
         host = nil
-        if attachedOnly { catchingUp = true }
+        if attachedOnly {
+            detachGeneration &+= 1
+            catchingUp = true
+        }
         // Its next view is on the way: hidden only if none comes, or a phone watching would
         // get the size and lose it again, two resizes for the agent.
         if hostMemory != nil {
@@ -304,6 +308,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                 // (or the wait passes), so the echo arrives one round trip after the key.
                 let wait = await transport.outputWait()
                 while !Task.isCancelled, readsOutput {
+                    let requestGeneration = detachGeneration
                     let requestedAfterEnd = !state.isActive
                     let asked = ContinuousClock.now
                     let waited = requestedAfterEnd || catchingUp ? nil : wait
@@ -315,6 +320,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         try await Task.sleep(for: .seconds(1)); continue
                     }
                     guard !Task.isCancelled, !disposed, readsOutput else { return }
+                    // A page captured before a switch says nothing about the
+                    // end of the hidden interval. Read again at the same cursor.
+                    if requestGeneration != detachGeneration { continue }
                     if page.truncated {
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
                         if dropped > gapReportedThrough {

@@ -94,6 +94,28 @@ struct TerminalPresentationTests {
         #expect(registry.presentation(identity: transport, transport: transport, sessionID: "resumed", state: .running, generation: 1) === resumed)
     }
 
+    @Test func aReplyFromBeforeAnSSHDetachDoesNotEndCatchUp() async throws {
+        let transport = FixtureTransport()
+        transport.wait = .milliseconds(100)
+        transport.append("before hiding\r\n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "ssh", state: .running, attachedOnly: true)
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 1 }
+        transport.holdNextOutput = true
+        try await eventually { transport.heldOutput != nil }
+        defer { transport.releaseOutput() }
+        host.detach()
+        transport.append("hidden\r\n\u{1b}[6n")
+        host.bind(terminal)
+        transport.releaseOutput()
+        try await eventually { terminal.outputCursor == 2 }
+        #expect(transport.inputs.isEmpty)
+        transport.append("\u{1b}[6n")
+        try await eventually { transport.inputs.count == 1 }
+    }
+
     @Test func aPreparedMessageIsPastedWithMarksAndNeverSent() async throws {
         // PL11: inside bracketed-paste marks once the agent asked for them, its lines
         // kept, no line ending at its end, an escape inside dropped (it would end the
