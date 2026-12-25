@@ -1759,8 +1759,10 @@ each step should look like.
   this Mac) is gone within the hour once no task runs.
 - [ ] **Remove All Noon Data…** (Noon menu): with a running task it says so and
   changes nothing. Tasks that hold work are listed, and the button works only once
-  "Delete that work too" is ticked; then one question, everything goes and Noon quits.
-  Try it only with disposable projects and a private data folder.
+  "Delete that work too" is ticked. The confirmation names what stays. With
+  Open at Login enabled in the private build, verify the login item turns off,
+  the local data is gone, and Noon quits. Project checkouts and remote host
+  files stay. Use disposable projects and a private data folder.
 
 ## Resilience
 
@@ -2022,8 +2024,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   hidden, including menus and shortcuts; Copy Path includes the host alias.
 - [ ] Disconnect/reconnect, quit/reopen, and explicitly stop the helper; check that
   only the confirmed local or remote tasks stop.
-- [ ] Remove Host with projects or running tasks (refused), then with neither;
-  test keeping ~/.noon and explicitly removing it after cleaning workspaces.
+- [ ] Remove Host with projects or running tasks (refused), then with neither.
+  Verify deleting `~/.noon` is selected by default. Disconnect and confirm
+  deletion is disabled until reconnecting. Turn off deletion and check that
+  **Forget Host and Keep Files** leaves `~/.noon` intact.
 
 - [ ] While a host prints output, interrupt its connection for 40 s; check amber
   Reconnecting text, retained task state, visible refused input, caught-up terminal,

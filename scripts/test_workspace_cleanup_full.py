@@ -200,6 +200,28 @@ class FullCleanupTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM projects').fetchone()[0],0)
             self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE 'draft_%' OR key LIKE '%'||?",(self.project,)).fetchone()[0],0)
 
+    def test_erase_removes_history_for_a_workspace_freed_earlier(self):
+        task = self.ended()
+        _, request = self.request_for(task)
+        self.assertEqual(self.call_commit(request)['kind'], 'removed')
+        codex = self.root / 'codex-profile'
+        sessions = codex / 'archived_sessions'
+        sessions.mkdir(parents=True)
+        owned = sessions / f"rollout-{uuid.uuid4()}.jsonl"
+        other = sessions / f"rollout-{uuid.uuid4()}.jsonl"
+        for path, workspace in [(owned, task['workspace']), (other, task['workspace'] + '-elsewhere')]:
+            path.write_text(json.dumps({'type': 'session_meta', 'payload': {'cwd': workspace}}) + '\n')
+        self.client.close()
+        self.client = runtime.Client(self.directory, env=dict(os.environ, CODEX_HOME=str(codex),
+            CLAUDE_CONFIG_DIR=str(self.root / 'claude-profile')))
+        self.assertEqual(self.client.call('atlas.erase', {'check': True})['pending'], [])
+        self.assertTrue(owned.exists())
+        result = self.client.call('atlas.erase', {})
+        self.assertTrue(result['erased'])
+        self.assertFalse(result['agent_history_kept'])
+        self.assertFalse(owned.exists())
+        self.assertTrue(other.exists())
+
     def test_a_workspace_folder_deleted_by_hand_still_blocks_erase(self):
         gone=self.ended();shutil.rmtree(gone['workspace'])
         self.assertIn('Clean up',self.client.call('session.delete',{'id':gone['id']},error=True))

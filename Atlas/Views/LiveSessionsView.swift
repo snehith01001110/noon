@@ -142,9 +142,9 @@ struct RemoveAtlasDataView: View {
 
     var body: some View {
         AtlasSheetLayout("Remove All Noon Data") {
-            Text("Removes all tasks with their workspaces and branches, maps, and Noon’s records and settings. Your projects and their commits aren’t changed. Noon quits when done.")
+            Text("Removes local tasks, their workspaces, maps, and Noon’s records, settings, and login item. Noon quits when done.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Claude Code and Codex keep their own history.")
+            Text("Project checkouts, remote host files, and your Claude Code and Codex accounts stay. Noon removes agent history it can match to the local tasks.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             if !unread.isEmpty {
                 lines("\(Plural.count(unread.count, "task")) can’t be deleted now:", unread.map { ($0.title, AtlasIssue($0.why).message) })
@@ -241,7 +241,14 @@ struct RemoveAtlasDataView: View {
                 let alert = NSAlert()
                 alert.messageText = "Noon couldn’t clean \(kept.count) project folder\(kept.count == 1 ? "" : "s")"
                 alert.informativeText = kept.map { "\($0["path"].string ?? "") — \($0["reason"].string ?? "")" }.joined(separator: "\n")
-                    + "\n\nIf a project moved, delete .git/atlas-iso and .git/atlas-operation.lock inside it. Everything else was removed."
+                    + "\n\nReopen Noon and add any moved project from its current folder to check for leftover workspaces and Git records."
+                alert.addButton(withTitle: "Continue")
+                _ = await AlertSheet.ask(alert)
+            }
+            if result["agent_history_kept"] == .bool(true) {
+                let alert = NSAlert()
+                alert.messageText = "Some agent history will stay"
+                alert.informativeText = "Noon couldn’t confirm that all matching Claude Code or Codex files could be safely removed."
                 alert.addButton(withTitle: "Continue")
                 _ = await AlertSheet.ask(alert)
             }

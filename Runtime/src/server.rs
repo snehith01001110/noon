@@ -792,8 +792,9 @@ impl Server {
                 {
                     bail!("Stop running tasks and wait for workspace operations before removing Noon's data");
                 }
+                let sessions = self.db.sessions()?;
                 let mut blocking = vec![];
-                for session in self.db.sessions()? {
+                for session in &sessions {
                     if crate::workspace_cleanup_journal::fully_removed(&self.db.0, &session.id)? {
                         continue;
                     }
@@ -824,6 +825,17 @@ impl Server {
                 if !blocking.is_empty() {
                     return Ok(json!({"erased":false,"blocking":blocking}));
                 }
+                let workspaces: Vec<_> = sessions
+                    .iter()
+                    .filter_map(|session| crate::workspace_loss::own_path(session, &self.dir).ok())
+                    .collect();
+                let history_kept = match crate::agent_history::remove(&workspaces) {
+                    Ok(kept) => kept,
+                    Err(error) => {
+                        diag!("removing Noon's data: agent history was kept: {error:#}");
+                        true
+                    }
+                };
                 self.strays_end();
                 let projects: Vec<String> = self
                     .db
@@ -847,7 +859,9 @@ impl Server {
                         }
                     }
                 }
-                Ok(json!({"erased":true,"repositories_kept":kept}))
+                Ok(
+                    json!({"erased":true,"repositories_kept":kept,"agent_history_kept":history_kept}),
+                )
             }
             "session.acknowledge" => {
                 if self
