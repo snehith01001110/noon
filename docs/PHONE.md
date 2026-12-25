@@ -707,6 +707,10 @@ Or open the project in Xcode, choose your iPhone, and Run.
 
 ## When someone reports a problem (PH24)
 
+**Support** on the pairing screen and in the task list's menu opens the
+[Noon support page](https://thenoonlight.com/support/). It covers pairing,
+connection errors, removing a phone and how to send a report.
+
 Noon sends no analytics, so the phone keeps what a report needs: **Copy Connection
 Details**, in the task list's menu and on the pairing screen, copies the app's and iOS's
 versions, what the phone thinks now, and the connection's last 100 events with their
