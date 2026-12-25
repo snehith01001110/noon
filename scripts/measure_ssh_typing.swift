@@ -252,6 +252,7 @@ private final class Recorder {
     var isReady: Bool { echoesStart != nil }
 
     var watch: Watch?
+    var resizeTarget: String?
     var resizeAsked: ContinuousClock.Instant?, resizeAnswered: ContinuousClock.Instant?
 
     /// A new emulator for the task: its history starts again.
@@ -343,9 +344,13 @@ private final class MeasuringTransport: TerminalTransport {
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt { await inner.input(sessionID: sessionID, bytes: bytes) }
     func resize(sessionID: String, columns: Int, rows: Int) async throws {
-        recorder.resizeAsked = .now
+        let tracked = recorder.resizeTarget == sessionID && recorder.resizeAsked == nil
+        if tracked {
+            recorder.resizeAsked = .now
+            recorder.watch = Recorder.Watch(sessionID: sessionID, marker: Data("size \(rows)x\(columns) ".utf8))
+        }
         try await inner.resize(sessionID: sessionID, columns: columns, rows: rows)
-        recorder.resizeAnswered = .now
+        if tracked { recorder.resizeAnswered = .now }
     }
 }
 
@@ -782,9 +787,16 @@ private final class Run {
             try await Task.sleep(for: .milliseconds(1500))
             try alive()
             recorder.resizeAsked = nil; recorder.resizeAnswered = nil
+            recorder.resizeTarget = config.resized
+            defer { recorder.resizeTarget = nil; recorder.watch = nil }
             moment = .now
             window.setContentSize(sizes[index % 2]); host.layoutSubtreeIfNeeded()
-            if let at = await fed(marker: grid(presentation), in: config.resized, seconds: 30) {
+            // The host may still show the old grid while a resize settles.
+            // The transport records the size that was sent to the helper.
+            _ = await waitUntil("redraw at the sent size", seconds: 30) {
+                self.recorder.watch?.fed != nil || self.dropped != nil
+            }
+            if let at = recorder.watch?.fed {
                 toRedraw.append(milliseconds(moment.duration(to: at)))
                 if let asked = recorder.resizeAsked { toRequest.append(milliseconds(moment.duration(to: asked))) }
                 if let answered = recorder.resizeAnswered { toAnswer.append(milliseconds(moment.duration(to: answered))) }
