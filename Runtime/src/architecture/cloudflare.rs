@@ -12,6 +12,7 @@ use super::packages::{
     b64, join, normalize, parent_dir, record_id, text, Budget, Builder, Declarations,
 };
 use super::text::encode_path;
+use atlas_syntax::toml_io;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::Value;
 
@@ -85,7 +86,7 @@ fn without_comments(source: &[u8]) -> Option<Vec<u8>> {
 fn read(path: &[u8], source: &[u8]) -> Option<Value> {
     if path.ends_with(b".toml") {
         let text = std::str::from_utf8(source).ok()?;
-        let value: toml::Value = toml::from_str(text).ok()?;
+        let value: toml_io::Value = toml_io::from_str(text).ok()?;
         serde_json::to_value(value).ok()
     } else {
         serde_json::from_slice(&without_comments(source)?).ok()

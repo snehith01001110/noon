@@ -1525,8 +1525,8 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
         let has_config = files.contains(&config_path);
         let project_id = config
             .and_then(|c| std::str::from_utf8(c).ok())
-            .and_then(|c| toml::from_str::<toml::Value>(c).ok())
-            .and_then(|v| {
+            .and_then(|c| c.parse().ok())
+            .and_then(|v: atlas_syntax::toml_io::Value| {
                 v.get("project_id")
                     .and_then(|p| p.as_str())
                     .map(str::to_owned)

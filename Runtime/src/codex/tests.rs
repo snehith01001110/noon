@@ -1,4 +1,5 @@
 use super::*;
+use atlas_syntax::toml_io;
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 
@@ -423,7 +424,7 @@ fn helper_arguments_are_literal_additive_configs_without_permission_overrides() 
     );
     for pair in args[1..15].chunks(2) {
         assert_eq!(pair[0], "-c");
-        let config: toml::Value = pair[1].parse().unwrap();
+        let config: toml_io::Value = pair[1].parse().unwrap();
         let root = config.as_table().unwrap();
         assert_eq!(root.len(), 1);
         let hooks = root["hooks"].as_table().unwrap();

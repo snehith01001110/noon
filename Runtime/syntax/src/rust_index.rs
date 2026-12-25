@@ -1,4 +1,5 @@
 //! Bounded observed Rust module/crate inputs. Never invokes Cargo or rustc.
+use crate::toml_io;
 use crate::{
     common::{hash_field, identity, Diagnostic},
     js_index::{Analysis, Edge, Evidence, Location},
@@ -142,7 +143,7 @@ fn manifest(text: &str, p: &mut Parsed) {
         return;
     }
     let parsed = (|| {
-        let value = text.parse::<toml::Value>().ok()?;
+        let value = text.parse::<toml_io::Value>().ok()?;
         let table = value.as_table()?;
         if table
             .keys()

@@ -15,5 +15,6 @@ pub mod stall;
 pub mod swift_index;
 pub mod swift_modules;
 pub mod symbols;
+pub mod toml_io;
 pub mod web_resolve;
 pub mod web_syntax;

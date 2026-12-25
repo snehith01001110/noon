@@ -362,13 +362,13 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
     # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
     # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe
-    alone, covered = agent_trust_probe.asks_in_worktree('claude', False), agent_trust_probe.asks_in_worktree('claude', True)
+    alone, covered = (agent_trust_probe.asks_in_worktree('claude', trusted, options.claude) for trusted in (False, True))
     check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
           json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
     # PL5: the options Noon's Model and Mode menus pass are still offered
     # (Core/Sources/AtlasCore/AgentOptions.swift, checked on Claude Code 2.1.325).
     import re as _re, subprocess as _subprocess
-    help_text = ' '.join(_subprocess.run(['claude', '--help'], capture_output=True, text=True, timeout=30).stdout.split())
+    help_text = ' '.join(_subprocess.run([options.claude, '--help'], capture_output=True, text=True, timeout=30).stdout.split())
     modes = _re.search(r'--permission-mode <mode>.*?\(choices: ([^)]*)\)', help_text)
     choices = set(_re.findall(r'"([A-Za-z]+)"', modes.group(1))) if modes else set()
     aliases = _re.search(r'--model <model>.*?\(e\.g\. ([^)]*)\)', help_text)

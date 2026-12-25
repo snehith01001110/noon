@@ -1,5 +1,6 @@
 use super::*;
-use notify::event::{AccessKind, CreateKind, DataChange, MetadataKind, RemoveKind};
+use crate::watch_events;
+use crate::watch_events::event::{AccessKind, CreateKind, DataChange, MetadataKind, RemoveKind};
 use std::process::Command;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -35,7 +36,7 @@ fn repository() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn event(kind: EventKind, root: &Path, paths: &[&str]) -> notify::Result<Event> {
+fn event(kind: EventKind, root: &Path, paths: &[&str]) -> watch_events::Result<Event> {
     let mut event = Event::new(kind);
     for path in paths {
         event = event.add_path(root.join(path));
@@ -288,7 +289,7 @@ fn pending_overflow_is_a_tracking_limit_and_errors_end_availability() {
     observe(
         &shared,
         &root,
-        Ok(Event::new(EventKind::Any).set_flag(notify::event::Flag::Rescan)),
+        Ok(Event::new(EventKind::Any).set_flag(watch_events::event::Flag::Rescan)),
     );
     let flipped = collect(&mut watcher, 5, |e| {
         e.iter().filter(|m| m.kind == "observer_state").count() >= 2
@@ -300,7 +301,7 @@ fn pending_overflow_is_a_tracking_limit_and_errors_end_availability() {
         .collect();
     assert_eq!(states, ["unavailable", "available"]);
     // A watcher error: unavailable for good.
-    observe(&shared, &root, Err(notify::Error::generic("boom")));
+    observe(&shared, &root, Err(watch_events::Error::generic("boom")));
     let failed = collect(&mut watcher, 5, |e| {
         e.iter().any(|m| m.value == "unavailable")
     });
@@ -430,7 +431,7 @@ fn a_file_deleted_or_renamed_away_is_a_removal() {
         &shared,
         &root,
         event(
-            EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::From)),
+            EventKind::Modify(ModifyKind::Name(watch_events::event::RenameMode::From)),
             &root,
             &["src/moved.rs"],
         ),
@@ -468,7 +469,7 @@ fn an_atomic_save_s_temporary_file_is_never_a_removal() {
         &shared,
         &root,
         event(
-            EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::From)),
+            EventKind::Modify(ModifyKind::Name(watch_events::event::RenameMode::From)),
             &root,
             &["src/.x.rs.tmp.123"],
         ),
@@ -477,7 +478,7 @@ fn an_atomic_save_s_temporary_file_is_never_a_removal() {
         &shared,
         &root,
         event(
-            EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::To)),
+            EventKind::Modify(ModifyKind::Name(watch_events::event::RenameMode::To)),
             &root,
             &["src/x.rs"],
         ),

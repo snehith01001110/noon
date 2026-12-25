@@ -53,7 +53,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "toml",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-css",

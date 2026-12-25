@@ -21,8 +21,7 @@ tree-sitter-html = "=0.23.2"
 tree-sitter-css = "=0.25.0"
 tree-sitter-swift = "=0.7.3"
 tree-sitter-python = "=0.25.0"
-toml = "=0.8.23"
-notify = "=8.2.0"
+notify = "8.2.0"
 tree-sitter-go = "=0.25.0"
 tree-sitter-rust = "=0.24.2"
 # ED6: colours only (the map doesn't read these).
@@ -30,11 +29,11 @@ tree-sitter-json = "=0.24.8"
 tree-sitter-md = "=0.5.4"
 tree-sitter-yaml = "=0.7.2"
 tree-sitter-bash = "=0.25.1"
-semver = "=1.0.28"
+semver = "1.0.28"
 # FF1: Find in Files (both already built for tree-sitter).
-regex = "=1.13.1"
-memchr = "=2.8.3"
-yaml-rust2 = { version = "=0.13.0", default-features = false }
+regex = "1.13.1"
+memchr = "2.8.3"
+yaml-rust2 = { version = "0.13.0", default-features = false }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 
 # SH0: musl's allocator is slow under threads; a host runtime uses mimalloc.

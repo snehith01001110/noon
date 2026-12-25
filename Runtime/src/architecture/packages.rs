@@ -10,10 +10,10 @@ use super::canonical;
 use super::inventory::{Inventory, Kind};
 use super::model::*;
 use super::text::{check_text, encode_path, owns, redact, sanitize_text};
+use atlas_syntax::toml_io::Value as Toml;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-
 #[derive(Default, Clone)]
 pub struct Declarations {
     pub entities: Vec<Entity>,
@@ -1479,19 +1479,19 @@ pub(super) fn normalize(path: &[u8]) -> Option<Vec<u8>> {
 struct PythonProject {
     path: Vec<u8>,
     dir: Vec<u8>,
-    toml: toml::Value,
+    toml: Toml,
     lines: TomlIndex,
 }
 
 impl PythonProject {
     fn declares(&self) -> bool {
-        self.toml.get("project").is_some_and(toml::Value::is_table)
+        self.toml.get("project").is_some_and(Toml::is_table)
     }
     fn name(&self) -> Option<String> {
         self.toml
             .get("project")
             .and_then(|t| t.get("name"))
-            .and_then(toml::Value::as_str)
+            .and_then(Toml::as_str)
             .map(str::to_owned)
     }
     fn line(&self, table: &str, key: &str) -> Option<(usize, usize)> {
@@ -1517,7 +1517,7 @@ impl Python {
             }
             match std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|s| s.parse::<toml::Value>().ok())
+                .and_then(|s| s.parse::<Toml>().ok())
             {
                 Some(toml) => projects.push(PythonProject {
                     path: path.clone(),
@@ -1551,7 +1551,7 @@ impl Python {
             let list = |key: &str| -> Vec<String> {
                 workspace
                     .get(key)
-                    .and_then(toml::Value::as_array)
+                    .and_then(Toml::as_array)
                     .map_or_else(Vec::new, |a| {
                         a.iter()
                             .filter_map(|v| v.as_str().map(str::to_owned))
@@ -1619,7 +1619,7 @@ impl Python {
             let scripts = ["scripts", "gui-scripts"].iter().any(|k| {
                 table
                     .get(k)
-                    .and_then(toml::Value::as_table)
+                    .and_then(Toml::as_table)
                     .is_some_and(|t| !t.is_empty())
             });
             let entrypoint = project
@@ -1677,15 +1677,15 @@ impl Python {
                 .get("tool")
                 .and_then(|t| t.get("uv"))
                 .and_then(|u| u.get("sources"))
-                .and_then(toml::Value::as_table)
+                .and_then(Toml::as_table)
             else {
                 continue;
             };
             for (name, source) in sources {
-                let target = if let Some(path) = source.get("path").and_then(toml::Value::as_str) {
+                let target = if let Some(path) = source.get("path").and_then(Toml::as_str) {
                     normalize(&join(&project.dir, path.as_bytes()))
                         .filter(|d| dirs.contains(d.as_slice()))
-                } else if source.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+                } else if source.get("workspace").and_then(Toml::as_bool) == Some(true) {
                     by_name.get(&normalized(name)).map(|d| d.to_vec())
                 } else {
                     None
