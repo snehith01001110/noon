@@ -246,7 +246,7 @@ class TaskRemoveTests(unittest.TestCase):
             self.assert_no_trace(s)
 
     def test_each_task_gets_a_private_temp_directory_removed_with_its_workspace(self):
-        first = self.ended('printf temporary > "$TMPDIR/result"')
+        first = self.ended('printf temporary > "$TMPDIR/result"; printf %s "$TMPDIR" > "$TMPDIR/alias"')
         other = self.ended('printf independent > "$TMPDIR/result"')
         task_temps = self.directory / 'task-temp'
         removed = task_temps / first['id']
@@ -254,12 +254,35 @@ class TaskRemoveTests(unittest.TestCase):
         self.assertEqual((removed / 'result').read_text(), 'temporary')
         self.assertEqual((kept / 'result').read_text(), 'independent')
         self.assertEqual(removed.stat().st_mode & 0o777, 0o700)
+        alias = Path((removed / 'alias').read_text())
+        self.assertEqual(alias.resolve(), removed.resolve())
+        holder = subprocess.Popen(['/bin/sleep', '60'], cwd=removed)
+        try:
+            problem = self.discard(first, error=True)
+            self.assertIn('using this task', problem)
+            self.assertTrue(Path(first['workspace']).exists())
+            self.assertEqual((removed / 'result').read_text(), 'temporary')
+        finally:
+            holder.terminate()
+            holder.wait(timeout=5)
         self.discard(first)
         self.assertFalse(removed.exists())
+        self.assertFalse(alias.is_symlink())
         self.assertEqual((kept / 'result').read_text(), 'independent')
         self.merged(other)
         self.restart()
         self.assertTrue(auto.AutoFreeTests.gone(self, kept))
+
+    def test_an_interrupted_temp_rename_is_completed_after_restart(self):
+        task = self.ended('printf temporary > "$TMPDIR/result"')
+        states = {task['id']: self.look(task)['state']}
+        self.restart(ATLAS_TEST_DISCARD_DIE='task_temp_aside')
+        with self.assertRaises(Exception):
+            self.discard(task, states=states)
+        self.client.process.wait(timeout=20)
+        self.assertTrue((self.directory / 'removing' / f"temp-checking-{task['id']}").exists())
+        self.restart()
+        self.assert_no_trace(task)
 
     def test_provider_history_matches_the_workspace_even_after_restart(self):
         task = self.ended('true')

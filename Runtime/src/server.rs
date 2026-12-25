@@ -2665,6 +2665,7 @@ pub fn run() -> Result<()> {
     let _shell = crate::login_env::start();
     // Observer folders of supervisors that were killed or crashed.
     crate::private_tmp::sweep();
+    crate::task_temp::sweep(&dir);
     timer.lap("private_tmp_sweep_ms");
     let disconnected = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(256);

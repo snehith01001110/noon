@@ -76,7 +76,7 @@ fn limit() -> Duration {
 /// after a failure (both read from the supervisor's control pipe).
 pub fn run(
     steps: &[Step],
-    data: Option<&Path>,
+    temps: &crate::task_temp::Paths<'_>,
     login_environment: &Value,
     stop: &dyn Fn() -> bool,
     choice: &Cell<Option<Choice>>,
@@ -103,7 +103,7 @@ pub fn run(
             match crate::task_setup::bring(Path::new(&step.root), workspace, &step.bring, stop) {
                 Ok(copied) => {
                     // What it got, file by file, kept in Noon's data for PL13.
-                    if let Some(data) = data {
+                    if let Some(data) = temps.data {
                         if let Err(error) =
                             crate::task_setup::save_record(data, &step.session_id, &copied)
                         {
@@ -172,7 +172,7 @@ pub fn run(
         if !skip_command {
             if let Some(command) = step.command.as_deref().filter(|c| !c.trim().is_empty()) {
                 loop {
-                    match command_run(step, command, login_environment, stop, emit)? {
+                    match command_run(step, command, temps, login_environment, stop, emit)? {
                         CommandEnd::Stopped => return Ok(Outcome::Stopped),
                         CommandEnd::Exited(0) => break,
                         end => {
@@ -240,6 +240,7 @@ enum CommandEnd {
 fn command_run(
     step: &Step,
     command: &str,
+    temps: &crate::task_temp::Paths<'_>,
     login_environment: &Value,
     stop: &dyn Fn() -> bool,
     emit: &dyn Fn(Event) -> Result<()>,
@@ -284,6 +285,10 @@ fn command_run(
     // A Stop that came while files were copied: the command never starts.
     if stop() {
         return Ok(CommandEnd::Stopped);
+    }
+    let copy_temp = temps.for_copy(&step.session_id)?;
+    if let Some(path) = copy_temp.as_deref().or_else(|| temps.primary()) {
+        builder_shell.env("TMPDIR", path);
     }
     say(&format!("Noon: running {command}\n"), emit)?;
     let mut child = pair.slave.spawn_command(builder_shell)?;

@@ -1764,6 +1764,11 @@ each step should look like.
   the local data is gone, and Noon quits. Project checkouts and remote host
   files stay. Use disposable projects and a private data folder.
 
+- [ ] **Feedback attachments** (Help → Send Feedback): reveal a diagnostics
+  preview, open it from Finder, then close the sheet and check that its preview
+  folder is gone. With a disposable report, verify a composed Mail draft has
+  the expected attachment after Noon's sheet closes. Discard the draft.
+
 ## Resilience
 
 - [ ] **Reconnect:** quit the private app's `atlas-runtime` in Activity

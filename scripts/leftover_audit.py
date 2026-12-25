@@ -141,6 +141,9 @@ class Audit:
                 self.add('stray file', item, "it is in no task's workspace")
             elif why := self.gone(item.name):
                 self.add('workspace', item, why)
+        for item in entries(self.data / 'task-temp'):
+            if UUID.fullmatch(item.name) and (why := self.gone(item.name)):
+                self.add('task temporary folder', item, why)
         for item in entries(self.data / 'removing'):
             self.add('files being deleted', item, 'their deletion has not finished')
         for identity, phase in sorted(self.cleanups.items()):
