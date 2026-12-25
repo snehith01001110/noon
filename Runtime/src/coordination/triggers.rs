@@ -100,7 +100,7 @@ struct Live {
     /// SK2a review: a listing is wanted at its pace (a commit, a listing that
     /// failed).
     wanted: bool,
-    /// How many deltas in a row ended `Unlisted`.
+    /// How many listings in a row ended `Unlisted`.
     failures: u32,
     /// When it was last listed whole.
     listed: Option<Instant>,
@@ -486,16 +486,19 @@ impl LiveSet {
             return;
         };
         live.in_flight = false;
-        if let Some(sent) = live.relist_sent.take() {
+        let sent = live.relist_sent.take();
+        if let Some(sent) = sent {
             live.relist_cost = now.saturating_duration_since(sent);
         }
+        // Only a listing moves the count: a delta of named paths that asked Git nothing
+        // says nothing of it, and several that failed at once are one failure.
         match finished {
             Finished::Unlisted => {
                 live.wanted = true;
-                live.failures = live.failures.saturating_add(1);
+                live.failures = live.failures.saturating_add(u32::from(sent.is_some()));
             }
-            Finished::Done => live.failures = 0,
-            Finished::Lost => {}
+            Finished::Done if sent.is_some() => live.failures = 0,
+            Finished::Done | Finished::Lost => {}
         }
         if finished == Finished::Lost {
             live.relist = true;
