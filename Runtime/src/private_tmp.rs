@@ -29,7 +29,14 @@ pub struct Folder(Option<tempfile::TempDir>);
 impl Folder {
     pub fn create(prefix: &str) -> Result<Self> {
         debug_assert!(KINDS.iter().any(|(kind, _)| *kind == prefix));
-        let directory = tempfile::Builder::new().prefix(prefix).tempdir_in(ROOT)?;
+        Self::made(tempfile::Builder::new().prefix(prefix).tempdir_in(ROOT)?)
+    }
+    /// One in the user's temporary folder, for files without a socket: a sweep
+    /// doesn't know it, only its owner and `exit` remove it.
+    pub fn in_temp(prefix: &str) -> Result<Self> {
+        Self::made(tempfile::Builder::new().prefix(prefix).tempdir()?)
+    }
+    fn made(directory: tempfile::TempDir) -> Result<Self> {
         if let Ok(mut live) = LIVE.lock() {
             live.push(directory.path().to_owned());
         }

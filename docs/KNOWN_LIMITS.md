@@ -204,6 +204,9 @@ line when a change makes it untrue.
   file takes 0.2–0.5 s once.
 - **Output storage:** a killed helper can lose 200 ms of output, a power cut about
   five seconds of output and relaxed records.
+- **After a power loss:** when the disk lost records it had reported as written *and* kept an
+  old index of the log, Noon can't tell that a checkpoint had already used them, and can open
+  older records beside newer ones.
 - **Runtime input closing:** requests queued then, `shutdown` included, are
   dropped unanswered (the app waits for its reply).
 - **Questions as sheets:** with no window, or a stack over eight, a modal dialog.

@@ -570,6 +570,25 @@ public enum ProjectSetupText {
         }
         return lines
     }
+    /// The repositories inside the folder, by name: five at most, then how many more.
+    public static func nestedRepositories(_ form: ProjectSetupForm) -> [String] {
+        func named(_ paths: [String]) -> String {
+            let shown = paths.count > 6 ? Array(paths.prefix(5)) : paths, rest = paths.count - shown.count
+            return shown.map { "“\($0)”" }.joined(separator: ", ") + (rest > 0 ? " and \(rest) more" : "")
+        }
+        let whole = form.nestedRepositories(commits: true), empty = form.nestedRepositories(commits: false)
+        var lines: [String] = []
+        if whole.count == 1 {
+            lines.append("\(named(whole)) is a Git repository of its own. Its files won’t be in tasks’ workspaces.")
+        } else if !whole.isEmpty {
+            lines.append("These folders are Git repositories of their own: \(named(whole)). Their files won’t be in tasks’ workspaces.")
+        }
+        if !empty.isEmpty {
+            lines.append((empty.count == 1 ? "\(named(empty)) is a Git repository with no commit checked out" : "These folders are Git repositories with no commit checked out: \(named(empty))")
+                + ". Git can’t add \(empty.count == 1 ? "it until it has" : "them until they have") one.")
+        }
+        return lines
+    }
     public static func addedRoot(_ root: String) -> String { "Added \(root), which holds that folder." }
 
     /// The running step, in words.
