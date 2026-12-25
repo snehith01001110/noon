@@ -573,6 +573,65 @@ and sends no real alert; compositing/visual and real-agent acceptance remain pen
 `--skip-load` runs latency only; `--load-only --count 3 --seconds 30` runs app load.
 Keep heavy builds and other performance harnesses out of the measurement interval.
 
+## Typing over SSH against the sprint's bars (ST1)
+
+`scripts/measure_ssh_typing.sh` measures what the SSH typing sprint (#163) promises:
+the echo of a key typed in a task's terminal on a computer reached over SSH. It
+builds the app's own client and terminals (`RuntimeClient` over the real `ssh`
+master and channel, `TerminalRegistry`, `TerminalPresentation`, SwiftTerm) into a
+harness with one off-screen window, and runs each row of a table against a
+private Linux container of its own behind `SSHNetworkProxy`, which now also limits
+a connection's bytes a second and stalls it (`test_ssh_network_proxy.py`).
+
+```sh
+# The Linux helpers it installs: the shipped build, and one with debug assertions
+# for the slow-disk row (the test-only commit delay needs them).
+cargo zigbuild --locked --profile remote --manifest-path Runtime/Cargo.toml --target aarch64-unknown-linux-musl
+CARGO_TARGET_DIR=Runtime/target/assert CARGO_PROFILE_REMOTE_DEV_DEBUG_ASSERTIONS=true \
+  cargo zigbuild --locked --profile remote-dev --manifest-path Runtime/Cargo.toml --target aarch64-unknown-linux-musl
+scripts/measure_ssh_typing.sh --json build/ST1/run.json       # about 40 minutes
+scripts/measure_ssh_typing.sh --only 80ms-5mbit --keys 80     # one row, shorter
+scripts/measure_ssh_typing.sh --agree build/ST1/run-1.json build/ST1/run-2.json
+```
+
+- **The host:** twenty running tasks, the most a helper runs (`MAX_RUNNING`): four
+  stand-in agents redrawing (two at 20 KiB/s, two at 100 KiB/s, each rewriting a
+  file once a second), fifteen shells at a prompt, and the task typed in. No real
+  agent, account or key.
+- **The Mac side** does what the app does on a host connection: the shown
+  terminal first, then every other running task's terminal opened one after the
+  other (a terminal keeps reading its task's output once opened, shown or not),
+  the snapshot a second after the last one, the heartbeat and `ssh -O check`
+  each second, activity, and Changes for sixteen tasks every 3 s, two at a time.
+  The map's, the repository's and the Explorer's slower reads are left out.
+- **Each row prints** the echo of 240 keys at 8 a second (from when the key was
+  due until its bytes are in the emulator) beside plain `ssh -tt` typing the same
+  keys over the same link; the app's own `PerformanceLog` timers; a pane resized
+  until the agent's redraw at the new size is in; a terminal reopened (the fresh
+  emulator a resumed task gets) until its newest screen is in; a history scrolled
+  three lines a frame, each frame drawn into a bitmap; the Mac's main thread; the
+  channel's bytes a second by request kind (counted between the client and
+  `ssh`, and on the wire by the relay); and the helper's `runtime.health`.
+- **The rows:** the sprint's four links are the bars (80 ms; 80 ms and 5 Mbit/s;
+  200 ms and 5 Mbit/s; 80 ms and 1 Mbit/s). On 80 ms and 5 Mbit/s there are also,
+  for reference: 100 archived tasks, a helper whose commits take 20 ms longer,
+  300 ms of nothing every 5 s, `Compression=yes` (at 1 Mbit/s too), Noon 0.4.3's
+  helper, and 3,000 more processes of the account.
+- **A bar is missed** when the echo's p95 or max is over the link's, when p95 is
+  more than 60 ms over plain ssh's, when a key never echoes, or when the client
+  gives the connection up (its heartbeat unanswered for 5 s) as the app's would.
+  Exit 1 then, for the four bar rows only; 2 when a row couldn't be measured.
+- **What it can't show:** the relay ends TCP on both sides, so a real link's loss
+  recovery and congestion control aren't there, and more bytes wait ahead of an
+  open-ended sender than on a real link (the `ssh beside a download` line is that
+  wait). The main thread's figures are the terminals' alone: no store, no SwiftUI.
+- `--host ALIAS` measures a computer of your own as your `ssh` reaches it: a
+  helper of its own in a new folder of the account's home, beside Noon's and its
+  tasks, stopped and removed at the end. Agents don't run it on the user's hosts.
+
+It launches no app, shows no window and sends no alert. Keep builds and other
+measurements out of its run.
+
 ## SSH helper upgrades and packaging probes
 
 SH8's `test_host_update.sh` compiles the native Core/OpenSSH fixture, never launches

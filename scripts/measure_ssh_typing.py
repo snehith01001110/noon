@@ -27,8 +27,17 @@ assertions). The old-helper row takes the helper out of a published Noon ZIP
 (`--old-app`).
 
 `--host ALIAS` measures a computer of your own instead, as your `ssh` reaches it
-without a prompt: one row, no relay (the link is what it is). Everything it puts
-there is in one new folder in the account's home, removed at the end.
+without a prompt: one row, no relay (the link is what it is), judged only against
+plain ssh. It runs a helper of its own beside Noon's (another data folder, so
+Noon's tasks there are not touched) with the same twenty made-up tasks, in one
+new folder in the account's home; at the end it stops them and removes the folder.
+`--helper` must be a build for that computer's processor.
+
+What the relay can't show: it ends TCP on both sides, so the link's own loss
+recovery and congestion control aren't there (`stall` gives a recovery's shape),
+and the two computers' buffers hold more ahead of a byte than a real link's
+(about 2 MiB; `ssh beside a download` measures it). Noon asks for output a page at
+a time, so what waits ahead of an echo is what Noon asked for, wherever it waits.
 
 Exit status: 0 every bar met, 1 a bar missed, 2 a row couldn't be measured.
 No application launch, real agent or system alert.
@@ -217,12 +226,15 @@ def start(client, project, title, program, args):
     return identity
 
 
+def rpc(target, commit_delay=0):
+    return RemoteRPC(subprocess.Popen(target.channel(target.attach(commit_delay), '-T'),
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+
+
 def populate(target, row, python):
     """Starts the row's tasks through a client of the setup's own, which then leaves: the
     helper and its tasks stay, as they do when Noon quits."""
-    process = subprocess.Popen(target.channel(target.attach(row.commit_delay), '-T'),
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    client = RemoteRPC(process)
+    client = rpc(target, row.commit_delay)
     try:
         hello = client.call('hello', timeout=60)
         project = client.call('project.add', {'path': f'{target.home}/{target.scratch}/repo'})['id']
@@ -445,8 +457,8 @@ def verdict(row, result):
     if bar and echo.get('n'):
         if echo['p95'] > bar[0]: reasons.append(f"p95 {echo['p95']:.0f} ms over {bar[0]}")
         if echo['max'] > bar[1]: reasons.append(f"max {echo['max']:.0f} ms over {bar[1]}")
-        if plain.get('n') and echo['p95'] - plain['p95'] > OVER_SSH:
-            reasons.append(f"p95 {echo['p95'] - plain['p95']:.0f} ms over ssh's")
+    if echo.get('n') and plain.get('n') and echo['p95'] - plain['p95'] > OVER_SSH:
+        reasons.append(f"p95 {echo['p95'] - plain['p95']:.0f} ms over ssh's")
     return {'bar': bar, 'met': not reasons, 'reasons': reasons}
 
 
@@ -557,19 +569,59 @@ def measure_row(args, row, helpers):
     return result
 
 
+def elf_machine(path):
+    """The processor a Linux binary is built for, as `uname -m` names it."""
+    header = Path(path).read_bytes()[:20]
+    return {0xB7: 'aarch64', 0x3E: 'x86_64'}.get(int.from_bytes(header[18:20], 'little')) if header[:4] == b'\x7fELF' else None
+
+
+def leave(target, scratch):
+    """Ends what this run started on the user's computer, and nothing else: its tasks
+    (asked through its own helper), that helper, then whatever still runs from its
+    folder, then the folder."""
+    try:
+        client = rpc(target)
+        try:
+            client.call('hello', timeout=30)
+            for session in client.call('snapshot')['sessions']:
+                if session['state'] in ('preparing', 'running'):
+                    try: client.call('session.stop', {'id': session['id']}, timeout=30)
+                    except Exception: pass
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and any(s['state'] in ('preparing', 'running', 'stopping') for s in client.call('snapshot')['sessions']):
+                time.sleep(.5)
+            try: client.call('shutdown', timeout=10)
+            except Exception: pass
+        finally:
+            client.close()
+    except Exception as error:
+        print(f'  its helper did not answer at the end ({error}); ending its processes by their folder', file=sys.stderr)
+    # Bracketed, so the pattern never matches the shell that runs it.
+    pattern = shlex.quote('[' + scratch[0] + ']' + scratch[1:] + '/')
+    folder = f'"$HOME"/{shlex.quote(scratch)}'
+    target.run(f'pkill -u "$(id -u)" -f {pattern}; sleep 1; pkill -KILL -u "$(id -u)" -f {pattern}; rm -rf {folder}', check=False, timeout=60)
+    left = target.run(f'test -e {folder} && echo folder; pgrep -u "$(id -u)" -f {pattern}', check=False).stdout.decode().split()
+    if left:
+        print(f'  LEFT on {target.alias}: ' + ('the folder ~/' + scratch + ' ' if 'folder' in left else '')
+              + (f"and {len([x for x in left if x != 'folder'])} processes started from it" if len(left) > ('folder' in left) else ''), file=sys.stderr)
+    return not left
+
+
 def measure_host(args, helpers):
     """`--host`: the user's own computer as their ssh reaches it; one row, no relay."""
     row = Row('host', 0, 0, what=f'{args.host} as it is')
     scratch = '.noon-st1-' + uuid.uuid4().hex[:8]
     result = {'row': row.name, 'link': 'as it is', 'what': row.what, 'gate': False}
     with tempfile.TemporaryDirectory(prefix='noon-st1-') as local:
-        target = Target(args.host, local, scratch=scratch)
-        target.open()
+        target = Target(args.host, local, config=args.ssh_config, scratch=scratch)
         made = False
         try:
+            target.open()
             machine = target.run('uname -sm').stdout.decode().split()
-            if machine[:1] != ['Linux'] or machine[1:] not in (['x86_64'], ['aarch64'], ['arm64']):
+            if machine[:1] != ['Linux'] or machine[1:] not in (['x86_64'], ['aarch64']):
                 raise RuntimeError(f'Noon supports Linux on Intel and ARM computers; {args.host} is {" ".join(machine)}')
+            if elf_machine(helpers['current']) != machine[1]:
+                raise RuntimeError(f'{args.host} is {machine[1]} and {helpers["current"]} is built for {elf_machine(helpers["current"])}: pass --helper')
             if target.run(f'test -e "$HOME"/{shlex.quote(scratch)}', check=False).returncode == 0:
                 raise RuntimeError(f'~/{scratch} already exists on {args.host}')
             made = True
@@ -589,34 +641,36 @@ def measure_host(args, helpers):
         except (RuntimeError, OSError, subprocess.SubprocessError, EOFError, TimeoutError) as error:
             result['failed'] = result.get('failed') or f'{type(error).__name__}: {error}'
         finally:
-            if made:
-                # Only what this run started: its helper (asked to stop, then its own processes by
-                # their folder's path) and its one folder.
-                folder = f'"$HOME"/{shlex.quote(scratch)}'
-                target.run(f'printf \'{{"version":1,"id":"1","method":"shutdown","params":{{}}}}\\n\' | '
-                           f'{target.path("atlas-runtime")} attach --data-dir {target.path("data")} --no-start >/dev/null 2>&1; '
-                           f'pkill -f "$HOME"/{shlex.quote(scratch)}/ ; sleep 1; rm -rf {folder}', check=False, timeout=60)
+            if made and target.master:
+                result['removed'] = leave(target, scratch)
             target.close()
     result['verdict'] = verdict(row, result)
     return result
 
 
 def agree(first, second, tolerance=.15):
-    """Whether two runs' echo p95 agree row by row (the bar rows decide)."""
+    """Whether two runs tell the same story row by row: echo p95 within 15 %, or the
+    connection given up in both. Exit 1 when a bar row differs."""
     one, two = (json.loads(Path(path).read_text()) for path in (first, second))
     rows = {row['row']: row for row in two['rows']}
     apart = False
     for row in one['rows']:
         other = rows.get(row['row'])
-        a = ((row.get('typing') or {}).get('echo_ms') or {}).get('p95')
-        b = ((other or {}).get('typing') or {}).get('echo_ms', {}).get('p95') if other else None
-        if a is None or b is None:
-            print(f"{row['row']}: not in both runs"); continue
-        difference = abs(a - b) / max(a, b, 1)
-        within = difference <= tolerance
-        if row.get('gate') and not within: apart = True
-        print(f"{row['row']}: echo p95 {a:.0f} and {b:.0f} ms, {100 * difference:.0f}% apart" + ('' if within else '  (over 15%)')
-              + ('' if row['verdict']['met'] == other['verdict']['met'] else '  (one run met its bar, the other missed)'))
+        if other is None:
+            print(f"{row['row']}: only in the first run"); continue
+        a, b = (((run.get('typing') or {}).get('echo_ms') or {}).get('p95') for run in (row, other))
+        dropped = [run.get('dropped') for run in (row, other)]
+        if all(dropped):
+            same, text = True, f"the connection given up in both, after {dropped[0]['after_s']:.0f} and {dropped[1]['after_s']:.0f} s"
+        elif any(dropped) or a is None or b is None:
+            same, text = False, 'measured in one run only' if (a is None) != (b is None) or any(dropped) else 'not measured'
+        else:
+            difference = abs(a - b) / max(a, b, 1)
+            same, text = difference <= tolerance, f'echo p95 {a:.0f} and {b:.0f} ms, {100 * difference:.0f}% apart'
+        if row['verdict']['met'] != other['verdict']['met']:
+            same, text = False, text + '; one run met its bar, the other missed'
+        if row.get('gate') and not same: apart = True
+        print(f"{row['row']}: {text}" + ('' if same else '  (DIFFERENT)' if row.get('gate') else '  (different; a reference row)'))
     return 1 if apart else 0
 
 
@@ -639,6 +693,7 @@ def main():
     parser.add_argument('--old-app', type=Path, default=ROOT / 'build/RC18/Noon-0.4.3-arm64-signed-801a05e.zip',
                         help="a published Noon ZIP whose helper is the old-helper row's")
     parser.add_argument('--host', help='measure this computer of your own instead (an alias your ssh knows)')
+    parser.add_argument('--ssh-config', type=Path, help='with --host: the ssh configuration to read instead of your own')
     parser.add_argument('--agree', nargs=2, metavar='JSON', help='compare two runs instead of measuring')
     args = parser.parse_args()
     if args.agree:
@@ -661,7 +716,7 @@ def main():
         result = measure_host(args, helpers)
         report['rows'].append(result); save()
         print_row(Row('host', 0, 0, what=result['what']), result)
-        return 2 if result.get('failed') else 0
+        return 2 if result.get('failed') or result.get('removed') is False else 0 if result['verdict']['met'] else 1
     rows = ROWS
     if args.only:
         wanted = args.only.split(',')
