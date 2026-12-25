@@ -2037,6 +2037,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
 - [ ] While a host prints output, interrupt its connection for 40 s; check amber
   Reconnecting text, retained task state, visible refused input, caught-up terminal,
   Changes and map after recovery.
+- [ ] Disconnect a disposable host with a task draft in its task box and New Task sheet.
+  Both name the host and explain why Start is disabled. Reconnect and check the
+  message clears and the draft stays. If an agent executable disappears after
+  scanning, its start error names the agent and path and points to Rescan for Agents.
 - [ ] Sleep/wake and quit/reopen; all saved computers reconnect, an authentication
   prompt can be opened, and explicit Disconnect stays disconnected through wake.
 - [ ] Connect from two Macs; the displaced one says Connected elsewhere, waits,

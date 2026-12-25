@@ -260,7 +260,9 @@ struct NewTaskView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
             if let error = store.runtimeError { AtlasIssueView(detail: error) }
-            if connection.ready, let problem = taskAgent.problem {
+            if let problem = store.taskHostProblem(projectID: projectID) {
+                Text(problem).font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            } else if connection.ready, let problem = taskAgent.problem {
                 ToolsProblemView(problem: problem, connection: connection)
             } else if taskAgent.available {
                 Text(taskAgent.summary).font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted)
