@@ -256,7 +256,8 @@ exec /usr/bin/git "$@"
         self.edit(Path(task['workspace']), 1, 'edited')
         self.until(lambda: self.files(task), 'the edit', 30)
         (self.logs/'fail').touch(); new.write_text('new\n')
-        self.until(lambda: self.failed(), 'the check fails', 30)
+        # Saved as incomplete, not only failed: closing before that loses the delta itself.
+        self.until(lambda: self.failed() and self.live()[task['id']]['tracking_limited'], 'the check fails', 30)
         self.client.close()
         (self.logs/'fail').unlink()
         self.client = overlay.runtime.Client(self.directory)
