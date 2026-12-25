@@ -172,9 +172,6 @@ private actor Arrivals {
     #expect(await client.submit("dump", params: .object([:]), timeout: 60).sent() == false)
     let poll = JSONValue.object(["id": .string("own"), "after": .number(0), "wait_ms": .number(2000)])
     #expect(await client.submit("terminal.output", params: poll, timeout: 60).sent())
-    // One poll a terminal, as a task's; another terminal's is its own.
-    do { _ = try await client.request("terminal.output", params: poll); Issue.record("a second poll of one terminal was sent") }
-    catch let failure as RuntimeFailure { #expect(failure.code == "pending") }
     let input = { (data: String) in JSONValue.object(["id": .string("own"), "data": .string(data)]) }
     let typed = try await client.request("terminal.input", params: input("a"))
     #expect(typed == .array([.string("terminal.output:2000")]))
@@ -182,4 +179,11 @@ private actor Arrivals {
     _ = try await client.request("terminal.input", params: input("free"))
     _ = try await hold[0].value()
     #expect(await client.submit("dump", params: .object([:]), timeout: 60).sent())
+    // A poll answered late keeps its terminal's lane, as a task's does: the next isn't piled on it.
+    let late = JSONValue.object(["id": .string("late"), "after": .number(0), "wait_ms": .number(2000)])
+    for code in ["local_timeout", "pending"] {
+        do { _ = try await client.request("terminal.output", params: late, timeout: 0.05); Issue.record("a held poll was answered") }
+        catch let failure as RuntimeFailure { #expect(failure.code == code) }
+    }
+    #expect(await client.isConnected())
 }
