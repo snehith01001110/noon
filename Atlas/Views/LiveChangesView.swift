@@ -255,7 +255,7 @@ private struct MergeLine: View {
     /// PL12: Push Branch… (and Push N New Commits), Open Pull Request, and whether the
     /// work is already in the remote's branch.
     @ViewBuilder private var pushLine: some View {
-        if store.connection(forSession: sessionID)?.branchPushAvailable == true, (changes.ahead ?? 0) > 0 || flows.branchStatuses[sessionID]?.pushed != nil {
+        if store.connection(forSession: sessionID)?.branchPushAvailable == true, !store.cleanedWorkspaces.contains(sessionID), (changes.ahead ?? 0) > 0 || flows.branchStatuses[sessionID]?.pushed != nil {
             let status = flows.branchStatuses[sessionID]
             HStack(spacing: AtlasTheme.Space.m) {
                 if status?.contained == true, let base = status?.base {
