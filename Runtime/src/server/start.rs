@@ -180,7 +180,7 @@ impl Server {
         let program = Path::new(&p.program);
         if !program.is_absolute() || !executable(program) {
             bail!(
-                "Couldn’t start {} at {}. Click Rescan for Agents or choose an installed executable using its absolute path.",
+                "Couldn’t start {} at {}. Click Rescan or choose an installed executable using its absolute path.",
                 p.provider,
                 program.display()
             );

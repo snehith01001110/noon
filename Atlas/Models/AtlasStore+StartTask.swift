@@ -67,6 +67,7 @@ import Foundation
         let alias = hostAliases[host] ?? host
         if let state = hostStates[host] {
             switch state {
+            case .connecting(.install): return "Installing Noon’s helper on \(alias)…"
             case .connecting, .reconnecting: return HostText.status(state, alias: alias)
             case .connectedElsewhere: return "\(alias) is connected elsewhere. Reconnect to start a task."
             default: break
