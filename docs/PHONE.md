@@ -236,9 +236,10 @@ stays, and the nearest that answer join it.
 
 When an upgrade supplies a different pair of default relay addresses (AS2), a Mac
 with older defaults tries the new pair after ten minutes, while no phone is connected
-and no pairing is open. It switches once both new relays answer and the gateway can
-still serve every paired phone. The old relays stay until those phones acknowledge
-the new ones. Settings choices for custom relays take precedence.
+and no pairing is open. It switches once both new relays answer and the gateway
+can keep all retained routes that a paired phone might still dial, including from
+unacknowledged updates. If a phone paired with a spare and has yet to say which
+relays it kept, the Mac waits. Settings choices for custom relays take precedence.
 
 **On the phone (PH9).** The app reads only version 3 codes (`PairingCode`):
 a version 2 code says it's from an older Noon on the Mac. It keeps the

@@ -170,17 +170,80 @@ final class PhoneLinkBookTests: XCTestCase {
             PairedPhone(id: "p1", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e1", dials: [oldDefaults]),
             PairedPhone(id: "p2", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e2", dials: [olderPair]),
         ]
-        let book = PhoneLinkBook(phones: phones, relay: a, spare: b)
-        var states = [a: true, b: true, c: false, d: true]
+        var book = PhoneLinkBook(phones: phones, relay: a, spare: b)
+        let states = [a: true, b: true, c: false, d: true]
         XCTAssertTrue(book.findsMac("p2", states: states))
         var moved = book
         moved.move(to: newDefaults)
         XCTAssertEqual(moved.allowed, book.allowed)
         XCTAssertFalse(moved.findsMac("p2", states: states), "the cap leaves room for its down primary only")
-        XCTAssertFalse(book.canReplaceDefaults(with: newDefaults, states: states))
-        states[c] = true
-        XCTAssertTrue(book.canReplaceDefaults(with: newDefaults, states: states))
-        XCTAssertFalse(book.canReplaceDefaults(with: newDefaults, states: [:]))
+        XCTAssertFalse(book.canReplaceDefaults(with: newDefaults))
+        book.sending(to: "p2")
+        XCTAssertTrue(book.heard(oldDefaults, by: "p2"))
+        XCTAssertTrue(book.canReplaceDefaults(with: newDefaults))
+    }
+
+    func testAutomaticDefaultChangeAlsoPreservesTheRouteFromBeforeAnUnansweredUpdate() {
+        let a = "https://a.example/", b = "https://b.example/"
+        let c = "https://c.example/", d = "https://d.example/"
+        let previous = PhoneRelays(main: a, spare: b)
+        let sent = PhoneRelays(main: c, spare: d)
+        let newDefaults = PhoneRelays(main: "https://new.example/", spare: "https://spare.example/")
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e1", dials: [previous])
+        var book = PhoneLinkBook(phones: [phone], relay: c, spare: d)
+        book.sending(to: phone.id)
+        let states = [a: false, b: true, c: true, d: true]
+        var moved = book
+        moved.move(to: newDefaults)
+        XCTAssertTrue(moved.findsMac(phone.id, states: states), "only the last sent pair still answers")
+        XCTAssertFalse(book.canReplaceDefaults(with: newDefaults))
+        XCTAssertTrue(book.heard(sent, by: phone.id))
+        XCTAssertTrue(book.canReplaceDefaults(with: newDefaults))
+    }
+
+    func testAutomaticDefaultChangeKeepsAnUnavailableRouteAProvisionallyUpdatedPhoneMightUse() {
+        let previous = PhoneRelays(main: "https://a.example/", spare: "https://b.example/")
+        let current = PhoneRelays(main: "https://c.example/", spare: "https://d.example/")
+        let awaitingAcknowledgement = PhoneRelays(main: "https://x.example/")
+        let replacements = PhoneRelays(main: "https://new.example/", spare: "https://spare.example/")
+        let phone = PairedPhone(id: "p1", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e1",
+                                dials: [previous, current, awaitingAcknowledgement])
+        let book = PhoneLinkBook(phones: [phone], relay: current.main, spare: current.spare)
+        XCTAssertTrue(book.gatewayRelays.contains(awaitingAcknowledgement.main))
+        XCTAssertFalse(book.canReplaceDefaults(with: replacements))
+    }
+
+    func testAutomaticDefaultChangeDoesNotReplaceAKnownRelayToken() {
+        let main = "https://main.example/", spare = "https://spare.example/", extra = "https://extra.example/"
+        let gated = "https://gated.example/"
+        let oldToken = gated + "?token=old", newToken = gated + "?token=new"
+        let replacements = PhoneRelays(main: "https://new.example/", spare: "https://new-spare.example/")
+        let phones = [
+            PairedPhone(id: "p1", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e1",
+                        dials: [PhoneRelays(main: newToken, spare: main)]),
+            PairedPhone(id: "p2", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e2",
+                        dials: [PhoneRelays(main: oldToken, spare: extra)]),
+            PairedPhone(id: "p3", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e3",
+                        dials: [PhoneRelays(main: extra)]),
+        ]
+        let book = PhoneLinkBook(phones: phones, relay: main, spare: spare)
+        XCTAssertEqual(book.gatewayRelays, [main, spare, oldToken, extra])
+        var moved = book
+        moved.move(to: replacements)
+        XCTAssertEqual(moved.gatewayRelays, replacements.all + [newToken, extra])
+        XCTAssertFalse(book.canReplaceDefaults(with: replacements))
+    }
+
+    func testAutomaticDefaultChangeWaitsForAPhoneThatMayHavePairedThroughTheSpare() {
+        let oldDefaults = PhoneRelays(main: "https://old.example/", spare: "https://old-spare.example/")
+        let replacements = PhoneRelays(main: "https://new.example/", spare: "https://new-spare.example/")
+        var book = PhoneLinkBook(relay: oldDefaults.main, spare: oldDefaults.spare)
+        book.beginPairing(id: "p1", now: now)
+        book.paired(phone: "p1", endpoint: "e1")
+        XCTAssertFalse(book.canReplaceDefaults(with: replacements))
+        book.sending(to: "p1")
+        XCTAssertTrue(book.heard(oldDefaults, by: "p1"))
+        XCTAssertTrue(book.canReplaceDefaults(with: replacements))
     }
 
     /// PH23's review: the phone kept a change, but its answer never arrived. It may dial

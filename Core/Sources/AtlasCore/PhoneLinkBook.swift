@@ -147,16 +147,19 @@ public struct PhoneLinkBook: Equatable, Sendable {
         }
     }
 
-    /// AS2: an automatic upgrade keeps every pairing and a working route for every
-    /// phone that has one. A retained address alone doesn't help if its relay is down.
-    func canReplaceDefaults(with relays: PhoneRelays, states: [String: Bool]) -> Bool {
-        guard !states.isEmpty else { return false }
+    /// AS2: an automatic upgrade keeps each gateway route that a paired phone might
+    /// still dial, including unanswered updates and their exact tokens. A pairing with
+    /// no recorded routes may have used the spare in its code. Wait for its answer.
+    func canReplaceDefaults(with relays: PhoneRelays) -> Bool {
+        let paired = phones.filter(\.canConnect)
+        guard spare == nil || !paired.contains(where: { $0.dials == nil }) else { return false }
         var moved = self
         moved.move(to: relays)
         guard moved.allowed == allowed else { return false }
-        return phones.filter(\.canConnect).allSatisfy { phone in
-            !findsMac(phone.id, states: states) || moved.findsMac(phone.id, states: states)
-        }
+        let dialledRoutes = paired.flatMap(dialled).flatMap(\.all)
+        let required = gatewayRelays.filter { relay in dialledRoutes.contains { PhoneRelays.same($0, relay) } }
+        let retained = moved.gatewayRelays
+        return required.allSatisfy { relay in retained.contains { PhoneRelays.same($0, relay) } }
     }
 
     /// What this phone has yet to be told: this Mac's relays, when it dials others.
