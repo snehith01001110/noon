@@ -800,12 +800,6 @@ mod tests {
 
     #[test]
     fn a_gitignore_line_naming_the_folder_skips_it() {
-        let heavy = |path: &str| Heavy {
-            path: path.into(),
-            entries: 0,
-            bytes: 0,
-            pattern: false,
-        };
         let lines: Vec<String> = ["# node_modules", "/build/", "node_modules/", "!coverage"]
             .map(str::to_owned)
             .to_vec();
