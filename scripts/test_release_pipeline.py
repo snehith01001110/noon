@@ -619,6 +619,7 @@ class PipelineTests(unittest.TestCase):
                 release = app(folder, GitHub())
                 release.state['tested'] = tested
                 with mock.patch.object(pipeline, 'output', output), \
+                        mock.patch.object(release, 'check_source'), \
                         mock.patch.object(pipeline, 'check_dependencies') as check:
                     release.begin_workflow()
                 check.assert_called_once_with('c' * 40, mac_source=folder)
@@ -629,7 +630,12 @@ class PipelineTests(unittest.TestCase):
         release = Pretend(self.folder, GitHub())
         release.state['run'] = None
         with mock.patch.object(pipeline, 'dispatch') as dispatch, \
-                mock.patch.object(pipeline, 'check_dependencies', side_effect=Stop('advisory')):
+                mock.patch.object(pipeline, 'check_dependencies', side_effect=Stop('advisory')) as check, \
+                mock.patch.object(release, 'check_source', side_effect=Stop('changed source')) as source:
+            with self.assertRaisesRegex(Stop, 'changed source'):
+                release.resume()
+            check.assert_not_called()
+            source.side_effect = None
             with self.assertRaisesRegex(Stop, 'advisory'):
                 release.resume()
         dispatch.assert_not_called()

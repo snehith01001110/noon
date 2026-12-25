@@ -220,6 +220,7 @@ class Release:
     def begin_workflow(self):
         s = self.state
         if not self.rehearsal:
+            self.check_source()
             check_dependencies(s['commit'], mac_source=s['source'])
         s['run'] = dispatch(self.page_file, *self.inputs(), '-f', f'rehearsal={"true" if s["rehearsal"] else "false"}',
                             *(('-f', f'tested={s["tested"]}') if s.get('tested') else ()))
