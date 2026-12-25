@@ -32,6 +32,9 @@ struct WalCommitHint {
     frame: u32,
     pages: u32,
     checksum: [u32; 2],
+    /// The frames already copied into the main file, which is newer than a log
+    /// that ends before them.
+    copied: u32,
 }
 
 fn wal_commit_hint(path: &Path, header: &[u8; 32]) -> Result<Option<WalCommitHint>> {
@@ -53,7 +56,7 @@ fn wal_commit_hint(path: &Path, header: &[u8; 32]) -> Result<Option<WalCommitHin
     if !file.metadata()?.is_file() {
         bail!("Retained WAL index is not regular; data preserved");
     }
-    let mut copies = [0; 96];
+    let mut copies = [0; 100];
     if let Err(error) = file.read_exact(&mut copies) {
         if error.kind() == std::io::ErrorKind::UnexpectedEof {
             return Ok(None);
@@ -69,7 +72,7 @@ fn wal_commit_hint(path: &Path, header: &[u8; 32]) -> Result<Option<WalCommitHin
     let size = if size == 1 { 65536 } else { u32::from(size) };
     let mut checksum = [0, 0];
     wal_checksum(&h[..40], cfg!(target_endian = "big"), &mut checksum);
-    if h != &copies[48..]
+    if h != &copies[48..96]
         || word(&h[..4]) != 3_007_000
         || h[12] != 1
         || h[13] != header[3] & 1
@@ -83,6 +86,7 @@ fn wal_commit_hint(path: &Path, header: &[u8; 32]) -> Result<Option<WalCommitHin
         frame: word(&h[16..20]),
         pages: word(&h[20..24]),
         checksum: [word(&h[24..28]), word(&h[28..32])],
+        copied: word(&copies[96..]),
     }))
 }
 
@@ -92,29 +96,44 @@ fn other_epoch(salts: &[u8], header: &[u8; 32]) -> bool {
     salts[..4] != header[16..20] && salts[4..] != header[20..24]
 }
 
-/// Whether the log ends before frame `from`: none of the frames from there to `last`
-/// is of this epoch. A power loss leaves this under a newer index: the log is
-/// reused after a checkpoint, so where its last frames were lost older ones show.
-fn lost_from(
-    file: &File,
-    header: &[u8; 32],
+/// Where a log may end short of what its index claims, or of a commit it doesn't know.
+struct Ending<'a> {
+    header: &'a [u8; 32],
     frame_size: usize,
-    from: u64,
-    last: u64,
+    /// The last frame the index claims (0 without a usable index) and the last one
+    /// copied into the main file.
+    claimed: u64,
+    copied: u64,
+    complete_frames: u64,
     deadline: Instant,
-) -> Result<bool> {
-    let mut salts = [0; 8];
-    for index in from..=last {
-        if Instant::now() >= deadline {
-            bail!("Retained WAL verification deadline exceeded; data preserved");
-        }
-        file.read_exact_at(&mut salts, 32 + (index - 1) * frame_size as u64 + 8)
-            .context("retained WAL changed during verification; data preserved")?;
-        if !other_epoch(&salts, header) {
+}
+
+impl Ending<'_> {
+    /// Whether the log ends before frame `lost`, which isn't whole: nothing after it is
+    /// of this epoch (past the claimed frames only commits count: a rolled-back
+    /// transaction leaves others). A power loss leaves this: the log is reused after a
+    /// checkpoint, so older frames show where its last ones were lost. Never before a
+    /// frame the main file already has: older pages would be laid over newer ones.
+    fn before(&self, file: &File, lost: u64) -> Result<bool> {
+        if lost <= self.copied {
             return Ok(false);
         }
+        // A frame's commit marker, then its salts.
+        let mut fields = [0; 12];
+        for index in lost + 1..=self.complete_frames {
+            if Instant::now() >= self.deadline {
+                bail!("Retained WAL verification deadline exceeded; data preserved");
+            }
+            file.read_exact_at(&mut fields, 32 + (index - 1) * self.frame_size as u64 + 4)
+                .context("retained WAL changed during verification; data preserved")?;
+            if !other_epoch(&fields[4..], self.header)
+                && (index <= self.claimed || fields[..4] != [0; 4])
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub(super) fn validate_retained_wal(path: &Path) -> Result<()> {
@@ -169,9 +188,10 @@ pub(super) fn validate_retained_wal(path: &Path) -> Result<()> {
     // The index isn't durable: a power loss while tasks were writing leaves it
     // torn, stale, or newer than a log that lost its last frames. Without a usable
     // one, the WAL ends where SQLite's own recovery ends it, at the first
-    // older-salt frame or checksum break. With one that claims frames the log
-    // lost (nothing of this epoch from there on), it ends there too; the last
-    // frame claimed, broken with nothing missing after it, is damage. SQLite
+    // older-salt frame or checksum break. With one, it also ends where the
+    // log lost claimed frames, or a commit the index doesn't know was torn, and
+    // nothing of this epoch follows (`Ending`); the last frame claimed, broken
+    // with nothing missing after it, is damage. SQLite
     // rebuilds the index as the first to open it, and the check of the whole
     // database (`database_check`) judges the result after opening.
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -181,10 +201,17 @@ pub(super) fn validate_retained_wal(path: &Path) -> Result<()> {
     let complete_frames = (metadata.len() - 32) / frame_size as u64;
     let committed = wal_commit_hint(path, &header)?;
     let claimed = committed.as_ref().map_or(0, |hint| u64::from(hint.frame));
-    let lost_after = |file: &File, index: u64| {
-        let last = claimed.min(complete_frames);
-        lost_from(file, &header, frame_size, index + 1, last, deadline)
+    let ends = Ending {
+        header: &header,
+        frame_size,
+        claimed,
+        copied: committed.as_ref().map_or(0, |hint| u64::from(hint.copied)),
+        complete_frames,
+        deadline,
     };
+    if complete_frames < claimed && !ends.before(&file, complete_frames + 1)? {
+        bail!("Retained WAL committed frames are missing; data preserved");
+    }
     for index in 1..=complete_frames {
         if Instant::now() >= deadline {
             bail!("Retained WAL verification deadline exceeded; data preserved");
@@ -193,12 +220,13 @@ pub(super) fn validate_retained_wal(path: &Path) -> Result<()> {
             .context("retained WAL changed during verification; data preserved")?;
         if frame[8..16] != header[16..24] {
             if index <= claimed
-                && !(other_epoch(&frame[8..16], &header) && lost_after(&file, index)?)
+                && !(other_epoch(&frame[8..16], &header) && ends.before(&file, index)?)
             {
                 bail!("Retained WAL epoch changed before verified commit boundary; data preserved");
             }
             break;
         }
+        let whole_so_far = !invalid_prefix;
         invalid_prefix |= word(&frame[..4]) == 0;
         wal_checksum(&frame[..8], big_endian, &mut checksum);
         wal_checksum(&frame[24..], big_endian, &mut checksum);
@@ -209,8 +237,16 @@ pub(super) fn validate_retained_wal(path: &Path) -> Result<()> {
         if invalid_prefix {
             match &committed {
                 None => break,
-                // Torn where the lost frames begin (frames straddle disk blocks).
-                Some(_) if index < claimed && lost_after(&file, index)? => break,
+                // Torn where the lost frames begin (frames straddle disk blocks), or as
+                // the power went during a commit after the last one claimed.
+                Some(_)
+                    if whole_so_far
+                        && index != claimed
+                        && (index < claimed || word(&frame[4..8]) != 0)
+                        && ends.before(&file, index)? =>
+                {
+                    break
+                }
                 Some(hint) if word(&frame[4..8]) != 0 || index <= u64::from(hint.frame) => {
                     bail!("Retained WAL committed-frame checksum failed; data preserved");
                 }

@@ -1057,16 +1057,20 @@ class RuntimeTests(unittest.TestCase):
             with closing(sqlite3.connect(directory/'atlas.sqlite3')) as db:
                 return [value for (value,) in db.execute('SELECT value FROM power_loss ORDER BY id')]
         finally:other.close()
-    def power_loss_family(self, restarted):
+    def power_loss_family(self, restarted, copied=False):
         # The family after a kept commit and after a second one the log may lose; its
-        # index is always the newer. `restarted`: over an older epoch's longer log.
+        # index is always the newer. `restarted`: over an older epoch's longer log;
+        # `copied`: a checkpoint already put both into the main file.
         def family():return {suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
             db.execute('PRAGMA wal_autocheckpoint=0');db.execute('CREATE TABLE power_loss(id INTEGER PRIMARY KEY,value TEXT)')
             db.executemany('INSERT INTO power_loss VALUES(?,?)',[(i,'first'+'a'*2000) for i in range(100)]);db.commit()
             if restarted:self.assertEqual(db.execute('PRAGMA wal_checkpoint(RESTART)').fetchone()[0],0)
             db.execute("UPDATE power_loss SET value='kept' WHERE id=0");db.commit();kept=family()
-            db.execute('UPDATE power_loss SET value=?',('lost'+'b'*2000,));db.commit();newest=family()
+            db.execute('UPDATE power_loss SET value=?',('lost'+'b'*2000,));db.commit()
+            if copied:
+                _,frames,done=db.execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone();self.assertEqual(frames,done)
+            newest=family()
         self.client.close()
         size=int.from_bytes(newest['-wal'][8:12],'big')+24
         frames=[offset for offset in range(32,len(newest['-wal'])-size+1,size) if newest['-wal'][offset+8:offset+16]==newest['-wal'][16:24]]
@@ -1103,6 +1107,21 @@ class RuntimeTests(unittest.TestCase):
         # So is the last frame claimed, broken with nothing missing after it.
         damaged=bytearray(wal);damaged[frames[-1]+24+20]^=1
         self.assert_family('last-frame-damaged',{**newest,'-wal':bytes(damaged)},False)
+    def test_log_that_lost_frames_the_main_file_already_has_is_refused(self):
+        # Opening would lay the log's older pages over the main file's newer ones.
+        kept,newest,size,frames,start=self.power_loss_family(False,copied=True);wal=newest['-wal']
+        self.assert_family('copied-short',{**newest,'-wal':wal[:start+size]},False)
+        self.assert_family('copied-torn',{**newest,'-wal':wal[:start+size+size//2]+bytes(len(wal)-start-size-size//2)},False)
+        self.assertEqual(self.assert_family('copied-whole',newest,True)[0][:4],'lost')
+    def test_commit_torn_after_the_last_one_the_index_knows_opens_without_it(self):
+        # The power went during the commit: its last frame's header is there, its end isn't.
+        kept,newest,size,frames,start=self.power_loss_family(True);wal=newest['-wal'];last=frames[-1]
+        torn=wal[:last+size//2]+kept['-wal'][last+size//2:];self.assertNotEqual(torn,wal)
+        family={**newest,'-shm':kept['-shm'],'-wal':torn}
+        self.assertEqual(self.assert_family('torn-commit',family,True)[0],'kept')
+        # A break before that commit's last frame, which is whole: a gap, not an end.
+        damaged=bytearray(wal);damaged[frames[-2]+24+20]^=1
+        self.assert_family('gap-before-commit',{**family,'-wal':bytes(damaged)},False)
     def test_valid_wal_with_partial_uncommitted_tail_retains_project(self):
         self.client.close();wal=self.directory/'atlas.sqlite3-wal';value=wal.read_bytes();size=int.from_bytes(value[8:12],'big')+24
         tail=bytearray(value[-size:]);tail[4:8]=bytes(4);wal.write_bytes(value+tail[:size//2])

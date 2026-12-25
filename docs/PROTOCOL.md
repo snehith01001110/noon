@@ -143,9 +143,11 @@ the check of the whole database judges it once opened; refusing there kept Atlas
 from opening intact data. A power loss can also leave the index newer than the log,
 claiming frames the log lost: the file is shorter, or, as the log is reused after a
 checkpoint, older or empty frames stand where they were. When nothing of the log's
-own epoch follows from there to the last frame claimed, the log ends there too (its
-first lost frame may be torn). Damage before that, a gap with frames of this epoch
-after it, and a broken last claimed frame with nothing missing are still refused.
+own epoch follows, the log ends there too (its first lost frame may be torn), and
+so it does at a torn commit after the last one the index knows. Still refused: damage
+before that, a gap with frames of this epoch after it, a broken last claimed frame
+with nothing missing after it, and a log that lost frames a checkpoint had already
+copied into the main file, whose newer pages the older ones would replace.
 The streaming scan has a five-second budget and holds at most one 64KiB page.
 
 Before changing ISO, a FULL-synchronous SQLite transaction commits any missing
