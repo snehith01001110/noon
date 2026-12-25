@@ -536,6 +536,10 @@ private final class Run {
                     if etags {
                         switch try await client.snapshotUpdate(since: etag) {
                         case .unchanged: self.snapshotCount += 1; continue
+                        case let .touches(_, tag):
+                            etag = tag
+                            self.snapshotCount += 1
+                            continue
                         case let .changed(snapshot, tag): next = snapshot; etag = tag
                         }
                     } else { next = try await client.snapshot() }

@@ -77,10 +77,19 @@ for line in sys.stdin:
     if method=='snapshot' and (Path(root)/(identity+'-needs-input')).exists():result['sessions'][0].update(attention=True,agent_state='input')
     if method=='snapshot' and (Path(root)/(identity+'-stopped')).exists():result['sessions'][0]['state']='exited'
     if method=='snapshot' and 'if_changed_since' in q['params']:
-        etag=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
-        if q['params']['if_changed_since']==etag:
+        touch=Path(root)/(identity+'-touch')
+        result['last_touches']={identity:json.loads(touch.read_text())} if touch.exists() else {}
+        previous=q['params']['if_changed_since']
+        inventory={key:value for key,value in result.items() if key!='last_touches'}
+        inventory_tag=hashlib.sha256(json.dumps(inventory,sort_keys=True).encode()).hexdigest()
+        touches_tag=hashlib.sha256(json.dumps(result['last_touches'],sort_keys=True).encode()).hexdigest()
+        etag=inventory_tag+'.'+touches_tag
+        if previous==etag:
             with calls.open('a') as f:f.write('snapshot-unchanged\n')
             result={'unchanged':True}
+        elif previous and previous.split('.')[0]==inventory_tag:
+            with calls.open('a') as f:f.write('snapshot-touches\n')
+            result={'etag':etag,'last_touches':result['last_touches']}
         else:result={'etag':etag,'snapshot':result}
     print(json.dumps({'version':1,'id':q['id'],'result':result}),flush=True)
     if method=='shutdown':break
