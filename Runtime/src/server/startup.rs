@@ -172,6 +172,8 @@ impl Server {
                 );
             }
         }
+        let known = self.db.sessions()?.into_iter().map(|s| s.id).collect();
+        crate::conversation::sweep(&self.dir, &known);
         // Map folders of removed projects, and settings no version reads (CL4).
         let visible: std::collections::BTreeSet<String> = self
             .db
