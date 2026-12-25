@@ -136,6 +136,7 @@ struct RemoveAtlasDataView: View {
     @State private var confirming = false
     @State private var erasing = false
     @State private var problem: String?
+    @State private var removalNotes: [String] = []
 
     private var holding: [(WorkspaceCleanupModel.Chosen, TaskLoss)] { (found ?? []).filter { !$0.1.nothing } }
     private var bytes: UInt64 { (found ?? []).reduce(0) { $0 + $1.0.bytes } }
@@ -227,6 +228,7 @@ struct RemoveAtlasDataView: View {
         erasing = true; problem = nil
         defer { erasing = false }
         let outcome = await model.delete(found) { _ in client }
+        removalNotes.append(contentsOf: outcome.notes)
         guard outcome.failed.isEmpty else {
             refresh()
             problem = FinishedTasksText.outcome(deleted: outcome.deleted.count, bytes: outcome.bytes, failed: outcome.failed)
@@ -239,18 +241,18 @@ struct RemoveAtlasDataView: View {
                 problem = "Noon’s data wasn’t removed: a task still has a workspace."
                 return
             }
+            var keptItems = removalNotes
             if case .array(let kept) = result["repositories_kept"], !kept.isEmpty {
-                let alert = NSAlert()
-                alert.messageText = "Noon couldn’t clean \(kept.count) project folder\(kept.count == 1 ? "" : "s")"
-                alert.informativeText = kept.map { "\($0["path"].string ?? "") — \($0["reason"].string ?? "")" }.joined(separator: "\n")
-                    + "\n\nReopen Noon and add any moved project from its current folder to check for leftover workspaces and Git records."
-                alert.addButton(withTitle: "Continue")
-                _ = await AlertSheet.ask(alert)
+                keptItems += kept.map { "\($0["path"].string ?? "") — \($0["reason"].string ?? "")" }
+                keptItems.append("Reopen Noon and add any moved project from its current folder to check for leftover workspaces and Git records.")
             }
             if result["agent_history_kept"] == .bool(true) {
+                keptItems.append("Noon couldn’t confirm that all matching Claude Code or Codex files could be safely removed.")
+            }
+            if !keptItems.isEmpty {
                 let alert = NSAlert()
-                alert.messageText = "Some agent history will stay"
-                alert.informativeText = "Noon couldn’t confirm that all matching Claude Code or Codex files could be safely removed."
+                alert.messageText = "Some files will stay"
+                alert.informativeText = keptItems.joined(separator: "\n\n")
                 alert.addButton(withTitle: "Continue")
                 _ = await AlertSheet.ask(alert)
             }
