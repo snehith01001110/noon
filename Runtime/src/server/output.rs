@@ -44,7 +44,7 @@ pub(super) struct Waiter {
 impl Server {
     pub(super) fn flush_output(&mut self, id: &str) -> Result<()> {
         if let Some((bytes, _)) = self.pending_output.remove(id) {
-            self.rings.seal(&self.db.0, id, bytes)?;
+            self.rings.seal_live(&self.db.0, id, bytes)?;
             self.output_last_stored
                 .insert(id.to_string(), Instant::now());
             if !self.output_waiters.is_empty() || self.output_pipelines.awaiting(id) {
@@ -77,22 +77,17 @@ impl Server {
             };
         }
         let after = params["after"].as_i64().unwrap_or(0).max(0);
+        let limit = output_page_limit(params);
         if let Some(before) = params["before"].as_i64() {
-            let limit = output_page_limit(params);
             if let Some(page) = self.rings.page_before(id, after, before, limit) {
                 return Ok(page);
             }
             return self.db.output_before(id, after, Some(before), limit);
         }
-        self.output_page(id, after)
+        self.output_page_with_limit(id, after, limit)
     }
 
-    pub(super) fn pipelined_output_page(
-        &self,
-        id: &str,
-        after: i64,
-        limit: usize,
-    ) -> Result<Value> {
+    fn output_page_with_limit(&self, id: &str, after: i64, limit: usize) -> Result<Value> {
         if limit == crate::output_ring::PAGE_BYTES {
             return self.output_page(id, after);
         }
@@ -198,7 +193,8 @@ impl Server {
         // Stored output only: pending bytes are stored by their batch (or at
         // once by `awaited`), which then answers this reply.
         let after = request.params["after"].as_i64().unwrap_or(0).max(0);
-        let page = match self.output_page(id, after) {
+        let page = match self.output_page_with_limit(id, after, output_page_limit(&request.params))
+        {
             Ok(page) => page,
             Err(error) => {
                 diag!("reading {id}'s output for a waiting reply failed: {error:#}");

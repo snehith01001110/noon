@@ -7,8 +7,8 @@ protocol TerminalTransport: AnyObject {
     /// the runtime can't, and the loop sleeps between polls instead.
     func outputWait() async -> Duration?
     /// A page of output after `after`, its chunks already decoded off the main actor.
-    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll?
+    func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll?
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage?
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage?
     /// Sends one input chunk off the main actor and returns once it is on its way:
@@ -19,7 +19,7 @@ protocol TerminalTransport: AnyObject {
 }
 
 extension TerminalTransport {
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? { nil }
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? { nil }
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? { nil }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? { nil }
 }
@@ -98,8 +98,9 @@ final class RuntimeTerminalTransport: TerminalTransport {
     }
     /// TP5: off the main actor from request to decoded chunks, so a page reaches the
     /// output loop with one hop to the main actor, not two.
-    nonisolated func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+    nonisolated func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage {
         var params: [String: JSONValue] = ["id": .string(sessionID), "after": .number(Double(after))]
+        if let pageBytes { params["page_bytes"] = .number(Double(pageBytes)) }
         if let wait { params["wait_ms"] = .number(Double(wait.components.seconds * 1000)) }
         // A held reply is never late: the client's timeout runs from the request, past the wait.
         // SP2: the page is decoded straight into its type on the client's decoding queue.
@@ -116,8 +117,8 @@ final class RuntimeTerminalTransport: TerminalTransport {
         return try await sessionOutput(["id": .string(sessionID), "tail_bytes": .number(Double(SSHHistoryPageSize.previewBytes)),
                                         "compact_tail": .bool(true)])
     }
-    nonisolated func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? {
-        guard kind == .session, let reply = client.submitOutputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait, pageBytes: pageBytes) else { return nil }
+    nonisolated func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
+        guard kind == .session, let reply = client.submitOutputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }
         return TerminalOutputPoll(value: { try await TerminalOutputPage(reply.value()) })
     }
     nonisolated func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {

@@ -294,8 +294,7 @@ restarts at its cursor. Input with uncertain delivery is never replayed.
 channel `session.output {id, output_stream, after, wait_ms}` starts a stream
 from a numeric cursor. Send a second request with the same `output_stream`
 and `after: "next"` while the first is held. It waits its turn and reads from
-the last reply's cursor. Either poll can supply a `page_bytes` budget for
-whole chunks. Up to two requests per task can be held. Start over
+the last reply's cursor. Up to two requests per task can be held. Start over
 with a fresh stream ID and the last displayed cursor after a disconnect or
 interrupted read. Tail and history reads always use explicit cursors.
 
@@ -317,7 +316,9 @@ cursor is `first_available`. The live poll continues at the last chunk's cursor.
 A later `session.output {id, after, before, page_bytes}`
 pages kept output before the preview (`before` is exclusive). The optional byte
 budget applies to whole chunks. A page always includes its first chunk when
-one is available. Tail and history reads answer immediately.
+one is available. An ordinary live poll can also request `page_bytes`. New
+PTY output is stored in chunks of at most 12 KiB. Tail and history reads
+answer immediately.
 
 On Linux, when a task's workspace watcher is unavailable (`workspace_watch/observer_state` `unavailable`), the runtime's log names the computer's inotify limits (`max_user_watches`, `max_user_instances`) and their fix; the journal's vocabulary is unchanged.
 

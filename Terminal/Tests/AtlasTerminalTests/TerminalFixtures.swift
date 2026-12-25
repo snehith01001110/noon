@@ -49,10 +49,10 @@ final class FixtureTransport: TerminalTransport {
         for waiter in woken { waiter.continuation.resume() }
     }
     func outputWait() async -> Duration? { wait }
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? {
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
         makeOutputPoll?(stream, after)
     }
-    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+    func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage {
         cursors.append(after); inFlightOutput += 1; maximumOutput = max(maximumOutput, inFlightOutput)
         defer { inFlightOutput -= 1 }
         try await Task.sleep(for: .milliseconds(2))

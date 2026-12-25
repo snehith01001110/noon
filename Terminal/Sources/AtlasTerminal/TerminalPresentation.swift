@@ -227,16 +227,16 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                             if waited != nil { waitGeneration = generation }
                             defer { if waitGeneration == generation { waitGeneration = nil } }
                             let pageBytes = modeContextPending ? SSHHistoryPageSize.liveBytesWhileRestoringModes : nil
-                            if pipelineEnabled, checkedTail, let waited,
-                               let poll = nextPoll ?? transport.outputPoll(sessionID: sessionID, stream: stream, after: outputCursor, wait: waited, pageBytes: pageBytes) {
+                            if !modeContextPending, pipelineEnabled, checkedTail, let waited,
+                               let poll = nextPoll ?? transport.outputPoll(sessionID: sessionID, stream: stream, after: outputCursor, wait: waited) {
                                 pipelined = true
-                                nextPoll = transport.outputPoll(sessionID: sessionID, stream: stream, after: nil, wait: waited, pageBytes: pageBytes)
+                                nextPoll = transport.outputPoll(sessionID: sessionID, stream: stream, after: nil, wait: waited)
                                 page = try await poll.value()
                                 if nextPoll == nil { stream = UUID().uuidString }
                             } else {
                                 if nextPoll != nil { stream = UUID().uuidString }
                                 nextPoll = nil
-                                page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited)
+                                page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited, pageBytes: pageBytes)
                             }
                             fromTail = false
                         }

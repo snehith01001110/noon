@@ -18,7 +18,6 @@ struct Poll {
     request: String,
     wait: Duration,
     deadline: Option<Instant>,
-    limit: usize,
 }
 
 struct Stream {
@@ -53,13 +52,13 @@ impl Stream {
         &mut self,
         now: Instant,
         running: bool,
-        read: impl FnOnce(i64, usize) -> Result<Value>,
+        read: impl FnOnce(i64) -> Result<Value>,
     ) -> Option<(String, Result<Value>)> {
         let poll = self.pending.front_mut()?;
         // The second hold begins when the first replies. Quiet terminals
         // always have another poll waiting while an empty reply crosses SSH.
         let deadline = *poll.deadline.get_or_insert(now + poll.wait);
-        let reply = read(self.after, poll.limit);
+        let reply = read(self.after);
         if let Ok(page) = &reply {
             let empty = page["chunks"].as_array().is_none_or(Vec::is_empty);
             let truncated = page["truncated"].as_bool() == Some(true);
@@ -141,7 +140,6 @@ impl OutputPipelines {
             request: request.id.clone(),
             wait: Duration::from_millis(wait),
             deadline: None,
-            limit: super::output::output_page_limit(&request.params),
         });
         stream.received = now;
         stream.check = true;
@@ -181,9 +179,7 @@ impl Server {
             if stream.ready(now, self.output_stored.contains(id), running) {
                 stream.check = false;
                 while let Some((request, reply)) =
-                    stream.answer_next(now, running, |after, limit| {
-                        self.pipelined_output_page(id, after, limit)
-                    })
+                    stream.answer_next(now, running, |after| self.output_page(id, after))
                 {
                     self.reply(Response::new(request, reply).to(Some(peer)));
                 }
@@ -213,9 +209,9 @@ mod tests {
         let start = Instant::now();
         let mut pipelines = OutputPipelines::default();
         let peer = Peer::Terminal(1);
-        let mut first = request("first", "one", json!(2));
-        first.params["page_bytes"] = json!(12 * 1024);
-        pipelines.queue(&first, peer, start).unwrap();
+        pipelines
+            .queue(&request("first", "one", json!(2)), peer, start)
+            .unwrap();
         pipelines
             .queue(&request("next", "one", json!("next")), peer, start)
             .unwrap();
@@ -223,16 +219,15 @@ mod tests {
             .queue(&request("overflow", "one", json!("next")), peer, start)
             .is_err());
         let stream = pipelines.streams.get_mut("task").unwrap();
-        let (first, result) = stream.answer_next(start, true, |after, limit| {
+        let (first, result) = stream.answer_next(start, true, |after| {
             assert_eq!(after, 2);
-            assert_eq!(limit, 12 * 1024);
             Ok(json!({"truncated": true, "first_available": 8, "chunks": [{"seq": 8}, {"seq": 9}]}))
         }).unwrap();
         assert_eq!(first, "first");
         assert_eq!(result.unwrap()["first_available"], 8);
         assert!(
             stream
-                .answer_next(start, true, |after, _| {
+                .answer_next(start, true, |after| {
                     assert_eq!(after, 9);
                     Ok(json!({"chunks": []}))
                 })
@@ -240,9 +235,8 @@ mod tests {
             "the second poll must stay held if the first drained all output"
         );
         let (next, result) = stream
-            .answer_next(start, true, |after, limit| {
+            .answer_next(start, true, |after| {
                 assert_eq!(after, 9);
-                assert_eq!(limit, crate::output_ring::PAGE_BYTES);
                 Ok(json!({"chunks": [{"seq": 10}]}))
             })
             .unwrap();
@@ -292,7 +286,7 @@ mod tests {
             .queue(&request("next", "one", json!("next")), peer, start)
             .unwrap();
         let stream = pipelines.streams.get_mut("task").unwrap();
-        let empty = |_, _| Ok(json!({"chunks": []}));
+        let empty = |_| Ok(json!({"chunks": []}));
         assert!(stream.answer_next(start, true, empty).is_none());
         let rollover = start + Duration::from_secs(2);
         assert_eq!(
@@ -301,7 +295,7 @@ mod tests {
         );
         assert!(stream.answer_next(rollover, true, empty).is_none());
         let echo = stream
-            .answer_next(rollover + Duration::from_millis(20), true, |after, _| {
+            .answer_next(rollover + Duration::from_millis(20), true, |after| {
                 assert_eq!(after, 1);
                 Ok(json!({"chunks": [{"seq": 2}]}))
             })

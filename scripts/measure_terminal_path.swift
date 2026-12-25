@@ -48,7 +48,7 @@ private final class StandInTransport: TerminalTransport {
 
     func outputWait() async -> Duration? { offersWait ? .seconds(2) : nil }
 
-    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+    func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage {
         let now = ContinuousClock.now
         switch mode {
         case .pages(let page):

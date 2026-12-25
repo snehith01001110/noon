@@ -324,16 +324,16 @@ private final class MeasuringTransport: TerminalTransport {
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
         try await inner.earlierOutput(sessionID: sessionID, after: after, before: before, bytes: bytes)
     }
-    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+    func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage {
         recorder.asked(sessionID, token: token)
         // The app's transport is off the main actor from the request to the decoded chunks
         // and comes back with one hop; returning from here to the loop adds none.
-        let page = try await inner.output(sessionID: sessionID, after: after, wait: wait)
+        let page = try await inner.output(sessionID: sessionID, after: after, wait: wait, pageBytes: pageBytes)
         recorder.page(sessionID, token: token, page, after: after)
         return page
     }
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? {
-        guard let poll = inner.outputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait, pageBytes: pageBytes) else { return nil }
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
+        guard let poll = inner.outputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }
         return TerminalOutputPoll { @MainActor [recorder, token] in
             recorder.asked(sessionID, token: token)
             let page = try await poll.value()

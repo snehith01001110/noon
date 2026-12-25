@@ -97,13 +97,12 @@ extension RuntimeClient {
 
     /// Continue a cursor only on the already negotiated terminal relay. If it
     /// leaves, the caller starts from its last displayed cursor on the primary.
-    public func submitOutputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int? = nil) -> RuntimeTypedReply<OutputPage>? {
+    public func submitOutputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> RuntimeTypedReply<OutputPage>? {
         guard let relay = terminalLane.outputNextRelay else { return nil }
         let params: JSONValue = .object([
             "id": .string(sessionID), "output_stream": .string(stream),
             "after": after.map { .number(Double($0)) } ?? .string("next"),
             "wait_ms": .number(Double(wait.components.seconds * 1000)),
-            "page_bytes": pageBytes.map { .number(Double($0)) } ?? .null,
         ])
         return relay.submit("session.output", params: params, timeout: 15 + Double(wait.components.seconds), as: OutputPage.self)
     }

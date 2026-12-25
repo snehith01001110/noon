@@ -30,6 +30,7 @@ pub const STORE_EVERY: Duration = Duration::from_millis(200);
 const PAGE_CHUNKS: usize = 256;
 pub(crate) const PAGE_BYTES: usize = 256 * 1024;
 pub const MAX_TAIL_BYTES: usize = 64 * 1024;
+const LIVE_CHUNK_BYTES: usize = 12 * 1024;
 
 /// Pick a suffix of whole chunks. Keep the newest chunk even if an older
 /// runtime stored it in a single batch wider than the requested tail.
@@ -213,7 +214,29 @@ impl Rings {
 
     /// A task's next batch of output, readable at once.
     pub fn seal(&mut self, connection: &Connection, id: &str, data: Vec<u8>) -> Result<()> {
-        if self.reserved - self.next < RESERVE / 2 {
+        self.seal_chunks(connection, id, std::iter::once(data))
+    }
+
+    /// Keep a large PTY burst within the live page budget during a first
+    /// view. The chunks still enter the ring together on this loop turn.
+    pub fn seal_live(&mut self, connection: &Connection, id: &str, data: Vec<u8>) -> Result<()> {
+        if data.len() <= LIVE_CHUNK_BYTES {
+            return self.seal(connection, id, data);
+        }
+        self.seal_chunks(
+            connection,
+            id,
+            data.chunks(LIVE_CHUNK_BYTES).map(<[u8]>::to_vec),
+        )
+    }
+
+    fn seal_chunks(
+        &mut self,
+        connection: &Connection,
+        id: &str,
+        chunks: impl ExactSizeIterator<Item = Vec<u8>>,
+    ) -> Result<()> {
+        if self.reserved - self.next < RESERVE / 2 + chunks.len() as i64 {
             self.reserve(connection)?;
         }
         if !self.rings.contains_key(id) {
@@ -221,15 +244,17 @@ impl Rings {
             self.rings.insert(id.to_owned(), ring);
         }
         let ring = self.rings.get_mut(id).expect("inserted above");
-        let seq = self.next;
-        self.next += 1;
-        ring.bytes += data.len() as i64;
-        ring.unstored += 1;
-        ring.chunks.push_back(Chunk {
-            seq,
-            data,
-            stored: false,
-        });
+        for data in chunks {
+            let seq = self.next;
+            self.next += 1;
+            ring.bytes += data.len() as i64;
+            ring.unstored += 1;
+            ring.chunks.push_back(Chunk {
+                seq,
+                data,
+                stored: false,
+            });
+        }
         ring.trim();
         Ok(())
     }
@@ -469,6 +494,37 @@ mod tests {
             compact_tail(db.output_tail("s", 6).unwrap(), 6).unwrap(),
             preview
         );
+    }
+
+    #[test]
+    fn live_bursts_are_readable_in_small_pages_without_losing_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = fixture(dir.path());
+        let mut rings = Rings::open(&db.0).unwrap();
+        let burst = "pattern!".repeat(9001);
+        rings
+            .seal_live(&db.0, "s", burst.as_bytes().to_vec())
+            .unwrap();
+        rings.store(&db.0, |_| true).unwrap();
+        let mut cursor = 0;
+        let mut received = String::new();
+        loop {
+            let page = rings.limited_page("s", cursor, LIVE_CHUNK_BYTES).unwrap();
+            assert_eq!(
+                page,
+                db.output_before("s", cursor, None, LIVE_CHUNK_BYTES)
+                    .unwrap()
+            );
+            assert_eq!(page["chunks"].as_array().unwrap().len(), 1);
+            let text = texts(&page);
+            assert!(text[0].len() <= LIVE_CHUNK_BYTES);
+            received.push_str(&text[0]);
+            if page["more"] == false {
+                break;
+            }
+            cursor = page["chunks"][0]["seq"].as_i64().unwrap();
+        }
+        assert_eq!(received, burst);
     }
 
     #[test]
