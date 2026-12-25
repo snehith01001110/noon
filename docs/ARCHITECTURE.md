@@ -246,8 +246,9 @@ an explicit Stop. Same-version/counter development rebuilds can switch when idle
 `HostHelperUpdate` travels in the connected state for the host row and both
 terminal views (ST2). Update Now lists this relay's running tasks and shells.
 Confirmation validates the same relay and current work before sending stops or
-closes. The monitor then uses the same conditional shutdown to replace the helper.
-Stopped tasks keep their workspaces and can be resumed. Build text is bounded
+closes. It holds that relay's task resumes and terminal opens during the drain,
+and lets closed shells' hang-up grace elapse before the monitor uses conditional
+shutdown. Workspaces are kept. Eligible tasks can resume. Build text is bounded
 to a validated 128-byte label. Installed old helper/supervisor paths
 are retained using full executable paths, including a home containing spaces.
 

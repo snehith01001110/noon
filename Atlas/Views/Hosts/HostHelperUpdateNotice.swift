@@ -65,7 +65,10 @@ struct HostHelperUpdateButton: View {
             if plan.tasks.isEmpty, plan.terminals.isEmpty {
                 Text("The helper updates when this computer is idle.")
             } else {
-                Text("Updating stops the tasks and closes the terminals listed below. You can resume the tasks in their workspaces after Noon reconnects.")
+                Text("Updating stops the work listed below. Noon keeps existing workspaces. Tasks that support Resume can continue after it reconnects.")
+                if plan.tasks.contains(where: { $0.state == .preparing }) {
+                    Text("You may need to start a new task if preparation hasn’t finished.")
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                         if !plan.tasks.isEmpty {
