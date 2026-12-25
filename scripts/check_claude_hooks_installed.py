@@ -362,7 +362,7 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
     # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
     # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe
-    alone, covered = agent_trust_probe.asks_in_worktree('claude', False), agent_trust_probe.asks_in_worktree('claude', True)
+    alone, covered = (agent_trust_probe.asks_in_worktree('claude', trusted, options.claude) for trusted in (False, True))
     check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
           json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
     # PL5: the options Noon's Model and Mode menus pass are still offered
