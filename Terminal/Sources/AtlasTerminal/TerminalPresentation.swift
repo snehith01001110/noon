@@ -168,7 +168,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         host = newHost
         newHost.install(self)
         startOutputIfNeeded()
-        if modeContextPending { loadEarlierHistory() }
+        if modeContextPending || wantsEarlierHistory { loadEarlierHistory() }
     }
 
     /// `idle: false`: the caller says `noteIdle` itself, later.
@@ -179,10 +179,13 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         host = nil
         if attachedOnly {
             detachGeneration &+= 1
-            catchingUp = true
+            catchingUp = !finishedOutput && !outputFailed
             outputTask?.cancel()
             outputTask = nil
-            historyTask?.cancel()
+            if let historyTask {
+                wantsEarlierHistory = true
+                historyTask.cancel()
+            }
         }
         // Its next view is on the way: hidden only if none comes, or a phone watching would
         // get the size and lose it again, two resizes for the agent.
@@ -206,7 +209,16 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         let generation = detachGeneration
         outputTask = Task { [weak self] in
             guard let self else { return }
-            defer { if generation == detachGeneration { outputTask = nil; onIdle() } }
+            defer {
+                if generation == detachGeneration {
+                    outputTask = nil
+                    if finishedOutput || outputFailed {
+                        catchingUp = false
+                        if wantsEarlierHistory { loadEarlierHistory() }
+                    }
+                    onIdle()
+                }
+            }
             do {
                 // SP1: with `output_wait_v1` the runtime holds each poll until output comes
                 // (or the wait passes), so the echo arrives one round trip after the key.
