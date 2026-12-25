@@ -687,6 +687,9 @@ fn run_owned() -> Result<()> {
         })?;
     }
     let mut stopping: Option<Instant> = None;
+    // Ended by a signal, not by a Stop: it goes without an `Exited`, so the runtime
+    // (when there is one) has the task as interrupted, not as stopped or finished.
+    let mut interrupted = false;
     let mut exit_code = None;
     // PL6: the title the agent sets on its terminal, sent at most every 2 s.
     let mut titles = crate::agent_title::Scanner::default();
@@ -807,6 +810,7 @@ fn run_owned() -> Result<()> {
             looker.stopping(pid);
             owned.signal(libc::SIGTERM);
             stopping = Some(Instant::now());
+            interrupted = ending::signal_came();
         }
         for _ in 0..16 {
             let Some(control) = early.pop_front().or_else(|| control_rx.try_recv().ok()) else {
@@ -850,6 +854,7 @@ fn run_owned() -> Result<()> {
                     looker.stopping(pid);
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
+                    interrupted = ending::signal_came();
                 }
                 Control::OwnWrite { path, until } => {
                     if let Some(watcher) = &mut workspace_watch {
@@ -928,9 +933,11 @@ fn run_owned() -> Result<()> {
                     if let Some(marker) = &marker {
                         let _ = std::fs::remove_file(marker);
                     }
-                    emit(Event::Exited {
-                        code: exit_code.unwrap(),
-                    })?;
+                    if !interrupted {
+                        emit(Event::Exited {
+                            code: exit_code.unwrap(),
+                        })?;
+                    }
                     return Ok(());
                 }
                 Err(_) => break,
@@ -963,9 +970,11 @@ fn run_owned() -> Result<()> {
                     source: "terminal".into(),
                 })?;
             }
-            emit(Event::Exited {
-                code: exit_code.unwrap(),
-            })?;
+            if !interrupted {
+                emit(Event::Exited {
+                    code: exit_code.unwrap(),
+                })?;
+            }
             return Ok(());
         }
         // TP4: wait for the next read or control, at most a pass (the observers

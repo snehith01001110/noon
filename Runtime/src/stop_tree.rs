@@ -14,21 +14,20 @@
 //! the user's own tools (an ssh ControlMaster, watchman, gpg-agent, tmux, …), so a
 //! Gradle daemon (working in ~/.gradle) or a shared ssh master is kept. The rest are kept
 //! and named on the task. The working folder only narrows what is ended; it never
-//! selects a process. A daemon whose middle process exits the instant it forks (the
-//! classic double fork) can't be followed and isn't recorded.
+//! selects a process.
 //!
 //! Seen four ways: on macOS, at once, each fork in the tree (a thread waits on kqueue
 //! for every recorded process's forks and walks the forking process's children right
-//! then, so a shell's `&` of a program that detaches is recorded while that shell
-//! still lives); what is in the tree at a look (every half second, and once more
-//! at Stop); and, every five seconds and at Stop, what holds the task's marker open
-//! (the supervisor starts the agent through `/bin/sh -c 'exec 9<"$0"; exec "$@"'`,
-//! so the agent, the same process, holds `<data>/stop-marks/<task>` as descriptor 9
-//! and everything it starts inherits it), and on Linux every process whose
-//! environment carries this task's `ATLAS_SESSION_ID` (macOS shows no other
-//! process's environment). The last two find a command that left the tree at once (a
-//! shell's `&` of a program that calls `setsid`). A program that closes its inherited
-//! descriptors, clears its environment and detaches between two looks is missed.
+//! then, or, when it is already gone, what it had forked); what is in the tree at a
+//! look (every half second, and once more at Stop); and, every five seconds and at
+//! Stop, what holds the task's marker open (the supervisor starts the agent through
+//! `/bin/sh -c 'exec 9<"$0"; exec "$@"'`, so the agent, the same process, holds
+//! `<data>/stop-marks/<task>` as descriptor 9 and everything it starts inherits it),
+//! and on Linux every process whose environment carries this task's `ATLAS_SESSION_ID`
+//! (macOS shows no other process's environment). The last two find a command that left
+//! the tree at once (a shell's `&` of a program that calls `setsid`). A program that
+//! closes its inherited descriptors, clears its environment and detaches between two
+//! looks is missed.
 
 use std::{
     collections::{BTreeMap, BTreeSet},

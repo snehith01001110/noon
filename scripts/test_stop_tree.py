@@ -95,7 +95,7 @@ class StopTreeTests(unittest.TestCase):
                 session, pids, supervisor = self.with_a_server()
                 os.kill(supervisor, signaled)
                 self.ended(pids | {'supervisor': supervisor})
-                self.wait_state(session['id'], {'stopped', 'exited', 'interrupted'})
+                self.wait_state(session['id'], {'interrupted'})
                 (self.root / 'marks').rename(self.root / f'marks-{signaled}')
 
     def test_a_signal_to_noon_and_its_supervisors_ends_what_the_agents_started(self):

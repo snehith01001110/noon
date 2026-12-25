@@ -63,11 +63,18 @@ impl Drop for Unfinished {
     }
 }
 
+/// Whether a signal arrived.
+static CAME: AtomicBool = AtomicBool::new(false);
+pub(super) fn signal_came() -> bool {
+    CAME.load(Ordering::SeqCst)
+}
 /// Where a signal's handler writes, for the thread that acts on it.
 static ASKED: AtomicI32 = AtomicI32::new(-1);
 
 extern "C" fn asked(_: libc::c_int) {
-    // Only what a handler may do: one write, the interrupted call's errno put back.
+    // Only what a handler may do: a flag and one write, the interrupted call's errno
+    // put back.
+    CAME.store(true, Ordering::SeqCst);
     unsafe {
         let errno = errno();
         let saved = *errno;
