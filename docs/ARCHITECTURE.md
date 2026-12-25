@@ -509,8 +509,8 @@ echo arrives one round trip after the key and an idle terminal, shown or
 hidden, sends one request every 2 s. A waited reply answered empty at once
 (the runtime's 64 waiters are full, or the task ended before its snapshot
 came) and an older runtime without the capability fall back to a 100 ms sleep;
-a late reply backs off 1 s. The runtime client keeps one poll per terminal
-(its poll lane per key); held polls sit outside its 32-request bound, up to 48
+a late reply backs off 1 s. The runtime client keeps one poll per terminal,
+a task's or one of the user's own (ST8; its poll lane per key); held polls sit outside its 32-request bound, up to 48
 (past that, a poll is sent without `wait_ms`), and their local timeout runs 15
 s past the wait. On a disconnect every outstanding request fails and the
 loops end; a reconnection makes new presentations on the new client.
@@ -549,7 +549,7 @@ way (`RuntimeReply.sent()`), through `RuntimeClient.submit`, which encodes
 requests on the client's serial encoding queue, admits them on its serial
 state queue and writes them through its one serial write queue, each in that
 order, so the runtime receives them, and writes them to the agent's
-terminal, in the order typed. Input sits outside the client's 32-request
+terminal, in the order typed. Input (`session.input`, `terminal.input`) sits outside the client's 32-request
 bound (the terminal bounds it at eight in flight); a chunk refused before it
 was sent (`sent()` false, code `not_sent` or `pending`) goes back in front
 of the queue and input pauses 100 ms before trying again, so a later chunk

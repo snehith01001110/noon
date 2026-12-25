@@ -151,3 +151,35 @@ private actor Arrivals {
     #expect(typed == .string(keys.joined()))
     _ = held
 }
+
+// ST8: the user's own terminals (`terminal.*`) get the lanes task terminals have: with the
+// 32-request bound full, a key and a held poll are both sent, and the poll takes no slot.
+@Test func aUsersTerminalTypesAndWaitsForOutputWithTheRequestBoundFull() async throws {
+    let (client, directory) = try standIn("terminal-lanes", """
+    held = []
+    for line in sys.stdin.buffer:
+        request = json.loads(line)
+        if request["method"] == "hold" or "wait_ms" in request.get("params", {}): held.append(request); continue
+        result = [r["method"] + ":" + str(r["params"].get("wait_ms", "")) for r in held if r["method"] != "hold"]
+        for answered in ([r for r in held if r["method"] == "hold"][:1] if request["params"].get("data") == "free" else []):
+            held.remove(answered)
+            sys.stdout.buffer.write(json.dumps({"id": answered["id"], "version": 1, "result": None}).encode() + b"\\n")
+        sys.stdout.buffer.write(json.dumps({"id": request["id"], "version": 1, "result": result}).encode() + b"\\n"); sys.stdout.buffer.flush()
+    """)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let hold = (0..<32).map { _ in client.submit("hold", params: .object([:]), timeout: 60) }
+    for reply in hold { #expect(await reply.sent()) }
+    #expect(await client.submit("dump", params: .object([:]), timeout: 60).sent() == false)
+    let poll = JSONValue.object(["id": .string("own"), "after": .number(0), "wait_ms": .number(2000)])
+    #expect(await client.submit("terminal.output", params: poll, timeout: 60).sent())
+    // One poll a terminal, as a task's; another terminal's is its own.
+    do { _ = try await client.request("terminal.output", params: poll); Issue.record("a second poll of one terminal was sent") }
+    catch let failure as RuntimeFailure { #expect(failure.code == "pending") }
+    let input = { (data: String) in JSONValue.object(["id": .string("own"), "data": .string(data)]) }
+    let typed = try await client.request("terminal.input", params: input("a"))
+    #expect(typed == .array([.string("terminal.output:2000")]))
+    // One slot freed is one slot free: the held poll isn't counted.
+    _ = try await client.request("terminal.input", params: input("free"))
+    _ = try await hold[0].value()
+    #expect(await client.submit("dump", params: .object([:]), timeout: 60).sent())
+}

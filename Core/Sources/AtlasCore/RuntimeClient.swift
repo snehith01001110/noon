@@ -66,7 +66,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var outputWaitAvailable = false
     private var agentIdentitiesAvailable = false
     private var hostFoldersAvailable = false
-    /// SP1: waited `session.output` polls on the wire, outside the 32-request bound (one per terminal).
+    /// SP1: waited `session.output` and `terminal.output` polls on the wire, outside the 32-request bound (one per terminal).
     private var outputWaits: Set<String> = []
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
@@ -345,7 +345,7 @@ public final class RuntimeClient: @unchecked Sendable {
         let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
         let pollKey: String? = switch method {
         case "snapshot": method
-        case "session.output": "\(method):\(params["id"].string ?? "")"
+        case "session.output", "terminal.output": "\(method):\(params["id"].string ?? "")"
         case "session.integration.status": "\(method):\(params["request_id"].string ?? "")"
         case "project.repository.operation": "\(method):\(params["id"].string ?? "")"
         default: nil
@@ -359,10 +359,10 @@ public final class RuntimeClient: @unchecked Sendable {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
-        let waitedOutput = method == "session.output" && params["wait_ms"] != .null && params["wait_ms"] != .number(0)
+        let waitedOutput = (method == "session.output" || method == "terminal.output") && params["wait_ms"] != .null && params["wait_ms"] != .number(0)
         // A terminal's input is bounded by the terminal (eight in flight, SP1/TP5), not by the
         // global bound below: a refused chunk would be lost, and the next one sent.
-        let isInput = method == "session.input"
+        let isInput = method == "session.input" || method == "terminal.input"
         encoding.async { [self] in
             let frame: Data, large: Bool, inspection: InspectionRequest?
             do {
