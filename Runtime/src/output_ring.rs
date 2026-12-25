@@ -31,6 +31,7 @@ const PAGE_CHUNKS: usize = 256;
 pub(crate) const PAGE_BYTES: usize = 256 * 1024;
 pub const MAX_TAIL_BYTES: usize = 64 * 1024;
 const LIVE_CHUNK_BYTES: usize = 12 * 1024;
+const CATCH_UP_PREVIEW_THRESHOLD: usize = 32 * 1024;
 
 /// Pick a suffix of whole chunks. Keep the newest chunk even if an older
 /// runtime stored it in a single batch wider than the requested tail.
@@ -291,6 +292,29 @@ impl Rings {
         Some(page)
     }
 
+    /// Offer a separate look at the newest output before a costly cursor read.
+    pub fn catch_up_preview(&self, id: &str, after: i64, bytes: usize) -> Result<Option<Value>> {
+        let Some(ring) = self.rings.get(id) else {
+            return Ok(None);
+        };
+        let start = ring.chunks.partition_point(|chunk| chunk.seq <= after);
+        let mut pending = 0;
+        for chunk in ring.chunks.range(start..) {
+            pending += chunk.data.len();
+            if pending > CATCH_UP_PREVIEW_THRESHOLD {
+                return self
+                    .tail(id, bytes)
+                    .map(|page| {
+                        let mut page = compact_tail(page, bytes)?;
+                        page["catch_up_preview"] = json!(true);
+                        Ok(page)
+                    })
+                    .transpose();
+            }
+        }
+        Ok(None)
+    }
+
     /// A task removed for good: its ring goes unstored.
     pub fn forget(&mut self, id: &str) {
         self.rings.remove(id);
@@ -437,6 +461,32 @@ mod tests {
             earlier
         );
         assert_eq!(texts(&db.output_tail("s", 1).unwrap()), ["four"]);
+    }
+
+    #[test]
+    fn catch_up_preview_leaves_the_cursor_and_retained_chunks_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = fixture(dir.path());
+        let mut rings = Rings::open(&db.0).unwrap();
+        rings.seal(&db.0, "s", b"already shown".to_vec()).unwrap();
+        let after = rings.page("s", 0).unwrap()["chunks"][0]["seq"]
+            .as_i64()
+            .unwrap();
+        rings
+            .seal_live(&db.0, "s", vec![b'x'; CATCH_UP_PREVIEW_THRESHOLD])
+            .unwrap();
+        assert!(rings.catch_up_preview("s", after, 4).unwrap().is_none());
+        rings.seal(&db.0, "s", b"newest text".to_vec()).unwrap();
+        let exact = rings.page("s", after).unwrap();
+        let preview = rings.catch_up_preview("s", after, 4).unwrap().unwrap();
+        assert_eq!(preview["catch_up_preview"], true);
+        assert_eq!(preview["omitted_prefix_bytes"], 7);
+        assert_eq!(texts(&preview), ["text"]);
+        assert_eq!(rings.page("s", after).unwrap(), exact);
+        let latest = exact["chunks"].as_array().unwrap().last().unwrap()["seq"]
+            .as_i64()
+            .unwrap();
+        assert!(rings.catch_up_preview("s", latest, 4).unwrap().is_none());
     }
 
     #[test]

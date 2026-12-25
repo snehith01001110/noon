@@ -84,6 +84,12 @@ impl Server {
             }
             return self.db.output_before(id, after, Some(before), limit);
         }
+        if let Some(bytes) = params["preview_if_behind"].as_u64() {
+            let bytes = bytes.clamp(1, crate::output_ring::MAX_TAIL_BYTES as u64) as usize;
+            if let Some(preview) = self.rings.catch_up_preview(id, after, bytes)? {
+                return Ok(preview);
+            }
+        }
         self.output_page_with_limit(id, after, limit)
     }
 
