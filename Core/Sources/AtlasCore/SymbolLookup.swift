@@ -144,7 +144,9 @@ public struct SourceName: Equatable, Sendable {
 
 extension EditorText {
     /// The name the cursor is in or beside, or the one selected; nil for anything else.
-    public func name(at selection: NSRange) -> SourceName? {
+    /// `language`: whether `->` before it reaches into a value (`p->x`) or begins a body or
+    /// a type (`x -> x.a()`).
+    public func name(at selection: NSRange, language: FileLanguage) -> SourceName? {
         guard let range = nameRange(at: selection.location), NSMaxRange(selection) <= NSMaxRange(range), range.length <= 200,
               !(0x30...0x39).contains(text.character(at: range.location)) else { return nil }
         // Blanks and a line's break may stand before the point of a chained call.
@@ -153,7 +155,7 @@ extension EditorText {
         back()
         let last = at > 0 ? text.character(at: at - 1) : 0, before = at > 1 ? text.character(at: at - 2) : 0
         let pointed = last == 0x2E && before != 0x2E  // a.b, not a..b
-        let arrow = last == 0x3E && before == 0x2D, colons = last == 0x3A && before == 0x3A
+        let arrow = last == 0x3E && before == 0x2D && [.c, .cpp, .objectiveC, .cSharp, .php].contains(language), colons = last == 0x3A && before == 0x3A
         guard pointed || arrow || colons else { return SourceName(name: text.substring(with: range), range: range) }
         at -= pointed ? 1 : 2
         // a?.b and a!.b.

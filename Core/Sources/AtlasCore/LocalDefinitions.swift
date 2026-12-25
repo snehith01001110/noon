@@ -29,7 +29,7 @@ extension EditorText {
         let before = text.substring(with: NSRange(location: row, length: name.range.location - row))
         guard before.range(of: #"[#$]\{[^}]*$"#, options: .regularExpression) == nil else { return nil }
         let inner = text.substring(with: NSRange(location: first, length: last - first)), editing = EditorText(inner as NSString, lines: LineStartIndex(inner))
-        guard let own = editing.name(at: NSRange(location: name.range.location - first, length: 0)) else { return nil }
+        guard let own = editing.name(at: NSRange(location: name.range.location - first, length: 0), language: language) else { return nil }
         return editing.localDefinition(of: own, language: language, outline: FileSymbols(symbols: [], isSupported: false), depth: depth).map { NSRange(location: $0.location + first, length: $0.length) }
     }
     /// The same anywhere in the text: the nearest above the cursor, else the first below.
