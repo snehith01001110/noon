@@ -81,8 +81,13 @@ private final class TeeCounts: @unchecked Sendable {
             lock.withLock { kinds["unparsed", default: Kind()].up += line.count }
             return
         }
+        let parameters = object["params"] as? [String: Any]
         var kind = method
-        if method.hasPrefix("session."), let task = (object["params"] as? [String: Any])?["id"] as? String { kind += ":" + task }
+        if method == "session.output" {
+            if parameters?["before"] != nil { kind = "session.output.history" }
+            if parameters?["tail_bytes"] != nil { kind = "session.output.preview" }
+        }
+        if method.hasPrefix("session."), let task = parameters?["id"] as? String { kind += ":" + task }
         lock.withLock {
             asked[id] = kind
             kinds[kind, default: Kind()].requests += 1
@@ -647,6 +652,8 @@ private final class Run {
             let method = parts[0], task = parts.count > 1 ? parts[1] : nil
             let group: String
             switch method {
+            case "session.output.history": group = "terminal history"
+            case "session.output.preview": group = "terminal preview"
             case "session.output":
                 group = task == shown ? "shown terminal's output" : task.map(agents.contains) == true ? "hidden agents' output"
                     : task == config.typed ? "typed terminal's output (hidden)" : "idle terminals' output"
