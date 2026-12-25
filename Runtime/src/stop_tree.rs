@@ -14,21 +14,20 @@
 //! the user's own tools (an ssh ControlMaster, watchman, gpg-agent, tmux, …), so a
 //! Gradle daemon (working in ~/.gradle) or a shared ssh master is kept. The rest are kept
 //! and named on the task. The working folder only narrows what is ended; it never
-//! selects a process. A daemon whose middle process exits the instant it forks (the
-//! classic double fork) can't be followed and isn't recorded.
+//! selects a process.
 //!
 //! Seen four ways: on macOS, at once, each fork in the tree (a thread waits on kqueue
 //! for every recorded process's forks and walks the forking process's children right
-//! then, so a shell's `&` of a program that detaches is recorded while that shell
-//! still lives); what is in the tree at a look (every half second, and once more
-//! at Stop); and, every five seconds and at Stop, what holds the task's marker open
-//! (the supervisor starts the agent through `/bin/sh -c 'exec 9<"$0"; exec "$@"'`,
-//! so the agent, the same process, holds `<data>/stop-marks/<task>` as descriptor 9
-//! and everything it starts inherits it), and on Linux every process whose
-//! environment carries this task's `ATLAS_SESSION_ID` (macOS shows no other
-//! process's environment). The last two find a command that left the tree at once (a
-//! shell's `&` of a program that calls `setsid`). A program that closes its inherited
-//! descriptors, clears its environment and detaches between two looks is missed.
+//! then, or, when it is already gone, what it had forked); what is in the tree at a
+//! look (every half second, and once more at Stop); and, every five seconds and at
+//! Stop, what holds the task's marker open (the supervisor starts the agent through
+//! `/bin/sh -c 'exec 9<"$0"; exec "$@"'`, so the agent, the same process, holds
+//! `<data>/stop-marks/<task>` as descriptor 9 and everything it starts inherits it),
+//! and on Linux every process whose environment carries this task's `ATLAS_SESSION_ID`
+//! (macOS shows no other process's environment). The last two find a command that left
+//! the tree at once (a shell's `&` of a program that calls `setsid`). A program that
+//! closes its inherited descriptors, clears its environment and detaches between two
+//! looks is missed.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -39,6 +38,11 @@ use std::{
 pub type Process = (i32, u64);
 /// Bounds one walk of the tree and the record.
 const LIMIT: usize = 4096;
+#[cfg(target_os = "macos")]
+mod forks;
+#[cfg(target_os = "macos")]
+use forks::ForkWatch;
+
 /// How often the supervisor looks at the tree while the agent runs.
 pub const LOOK: Duration = Duration::from_millis(500);
 
@@ -81,6 +85,7 @@ pub struct Record {
     /// folder.
     at_stop: BTreeSet<i32>,
     session: i32,
+    stopping: bool,
 }
 
 /// Servers shared by every task and the user's own tools, never ended by a task's
@@ -139,9 +144,15 @@ impl Record {
 
     /// At Stop: what the agent's tree holds now (before any signal).
     pub fn stopping(&mut self, agent: i32) {
+        self.stopping = true;
         self.look(agent, true);
-        self.at_stop = tree(agent).into_iter().map(|(pid, _)| pid).collect();
-        self.session = unsafe { libc::getsid(agent) };
+        self.at_stop
+            .extend(tree(agent).into_iter().map(|(pid, _)| pid));
+        // Asked twice (the runtime gone during a Stop): the agent may be gone by then.
+        let session = unsafe { libc::getsid(agent) };
+        if session > 0 {
+            self.session = session;
+        }
     }
 
     /// Whether Stop ends this recorded process (see the module's notes).
@@ -378,6 +389,11 @@ impl Looker {
         self.record.lock().unwrap().stopping(agent);
     }
 
+    /// Whether a Stop, or another ending, began.
+    pub fn is_stopping(&self) -> bool {
+        self.record.lock().unwrap().stopping
+    }
+
     /// Ends what Stop ends (`Record::end`).
     pub fn end(&self, grace: Duration) -> Vec<String> {
         self.record.lock().unwrap().end(grace)
@@ -398,118 +414,6 @@ impl Drop for Looker {
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
         }
-    }
-}
-
-/// macOS: a thread that learns each fork in the agent's tree from kqueue and records
-/// the new process at once (the forking process's children, walked right then).
-#[cfg(target_os = "macos")]
-struct ForkWatch {
-    found: std::sync::Arc<std::sync::Mutex<BTreeSet<Process>>>,
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
-
-#[cfg(target_os = "macos")]
-impl ForkWatch {
-    fn start(agent: i32, places: Vec<std::path::PathBuf>) -> Option<Self> {
-        use std::sync::{atomic::AtomicBool, Arc, Mutex};
-        let queue = unsafe { libc::kqueue() };
-        if queue < 0 {
-            return None;
-        }
-        let found = Arc::new(Mutex::new(BTreeSet::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (found_in, stop_in) = (found.clone(), stop.clone());
-        let started = std::thread::Builder::new()
-            .name("atlas-fork-watch".into())
-            .spawn(move || {
-                let watch = |pid: i32| {
-                    let change = libc::kevent {
-                        ident: pid as usize,
-                        filter: libc::EVFILT_PROC,
-                        flags: libc::EV_ADD,
-                        fflags: libc::NOTE_FORK | libc::NOTE_EXIT,
-                        data: 0,
-                        udata: std::ptr::null_mut(),
-                    };
-                    unsafe {
-                        libc::kevent(queue, &change, 1, std::ptr::null_mut(), 0, std::ptr::null())
-                    };
-                };
-                let mut watched = BTreeSet::new();
-                watched.insert(agent);
-                watch(agent);
-                for (pid, started) in tree(agent) {
-                    found_in.lock().unwrap().insert((pid, started));
-                    if watched.insert(pid) {
-                        watch(pid);
-                    }
-                }
-                let timeout = libc::timespec {
-                    tv_sec: 0,
-                    tv_nsec: 200_000_000,
-                };
-                let mut events: [libc::kevent; 16] = unsafe { std::mem::zeroed() };
-                while !stop_in.load(std::sync::atomic::Ordering::Relaxed) {
-                    let count = unsafe {
-                        libc::kevent(
-                            queue,
-                            std::ptr::null(),
-                            0,
-                            events.as_mut_ptr(),
-                            16,
-                            &timeout,
-                        )
-                    };
-                    let session = unsafe { libc::getsid(agent) };
-                    for event in events.iter().take(count.max(0) as usize) {
-                        let parent = event.ident as i32;
-                        // A process gone: no longer watched (kqueue drops it too).
-                        if event.fflags & libc::NOTE_EXIT != 0 {
-                            watched.remove(&parent);
-                            continue;
-                        }
-                        if event.fflags & libc::NOTE_FORK == 0 {
-                            continue;
-                        }
-                        // Followed only while it is the agent's: in its session, or
-                        // working in the task's places (a command that detached there).
-                        let ours = unsafe { libc::getsid(parent) } == session
-                            || crate::workspace_holders::cwd(parent as u32)
-                                .is_some_and(|cwd| places.iter().any(|p| cwd.starts_with(p)));
-                        if !ours {
-                            continue;
-                        }
-                        // The new child is still below the process that forked it.
-                        for (pid, started) in std::iter::once(parent)
-                            .filter_map(|p| Some((p, crate::platform::process_started(p as u32)?)))
-                            .chain(tree(parent))
-                        {
-                            let mut found = found_in.lock().unwrap();
-                            if found.len() < LIMIT {
-                                found.insert((pid, started));
-                            }
-                            drop(found);
-                            if watched.len() < LIMIT && watched.insert(pid) {
-                                watch(pid);
-                            }
-                        }
-                    }
-                }
-                unsafe { libc::close(queue) };
-            });
-        if started.is_err() {
-            unsafe { libc::close(queue) };
-            return None;
-        }
-        Some(Self { found, stop })
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl Drop for ForkWatch {
-    fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -889,6 +793,42 @@ mod tests {
         agent.wait().unwrap();
         assert!(record.end(Duration::from_millis(750)).is_empty());
         assert!(until(|| !running(fast)));
+    }
+
+    /// Forty shells one after another, each gone and waited for as soon as its program
+    /// runs: every program is recorded.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn every_fork_of_shells_gone_at_once_is_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("fast.pl"),
+            "use POSIX; if (fork) { POSIX::_exit(0) } POSIX::setsid(); POSIX::close(9); \
+             open(F, \">$ARGV[0].new\"); print F $$; close F; rename(\"$ARGV[0].new\", $ARGV[0]); sleep 60;",
+        )
+        .unwrap();
+        let at = dir.path().display();
+        let mut agent = agent_in(
+            dir.path(),
+            &format!("sleep 0.5; for i in $(seq 40); do /usr/bin/perl {at}/fast.pl {at}/fast$i; done; sleep 60"),
+        );
+        let mut record = Record::new("", None).places([dir.path().to_path_buf()]);
+        record.watch_forks(agent.id() as i32);
+        let fast: Vec<i32> = (1..=40)
+            .map(|i| pid_file(dir.path(), &format!("fast{i}")))
+            .collect();
+        std::thread::sleep(Duration::from_millis(300));
+        record.look(agent.id() as i32, true);
+        let missed = fast
+            .iter()
+            .filter(|pid| !record.seen().iter().any(|p| p.0 == **pid))
+            .count();
+        unsafe { libc::kill(-(agent.id() as i32), libc::SIGKILL) };
+        agent.wait().unwrap();
+        for pid in &fast {
+            unsafe { libc::kill(*pid, libc::SIGKILL) };
+        }
+        assert_eq!(missed, 0, "of {} programs", fast.len());
     }
 
     #[test]

@@ -360,6 +360,9 @@ impl ClaudeObserver {
                             || event.event == "Outside";
                         if event.session_id != self.id
                             || !valid_packet(&event)
+                            // Told twice: by its own hook, late, and by the next one.
+                            || (event.conversation.is_some()
+                                && event.conversation == self.conversation.current)
                             || (!record_only && self.duplicate(&event))
                         {
                             continue;
@@ -442,7 +445,8 @@ impl ClaudeObserver {
         if event.conversation.is_some() {
             // N11: a new conversation (`/clear`, `/resume`) in the same
             // terminal: nothing of the last one is pending any more, and
-            // Claude waits at its prompt.
+            // Claude waits at its prompt. Commands of the last one that outlive it
+            // (a dev server) hold no reply of this one.
             self.pending.clear();
             self.active_tools.clear();
             self.recent.clear();
@@ -450,8 +454,7 @@ impl ClaudeObserver {
             self.tracking_gap = false;
             self.failed_turn = false;
             self.background = false;
-            self.commands = 0;
-            self.settled_commands = 0;
+            self.settled_commands = self.commands;
             self.unsettled = None;
             self.answers = Default::default();
             self.state = "ready".into();

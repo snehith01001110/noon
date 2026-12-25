@@ -100,6 +100,15 @@ fn a_new_conversation_resets_the_observer_and_resume_continues_it() {
         })
         .collect();
     assert_eq!(kept, ["new-conversation"]);
+    // Told a second time, by the next hook: nothing starts over.
+    observer.state = "working".into();
+    let again = HookEvent {
+        session_id: "fixture".into(),
+        ..moved_copy(&moved)
+    };
+    send_packets(&endpoint, vec![again]).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(observer.poll().is_empty() && observer.state == "working");
     // A `/resume` names a conversation that exists: kept at once.
     let resumed = HookEvent {
         tool: "resume".into(),

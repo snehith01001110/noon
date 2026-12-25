@@ -194,8 +194,7 @@ line when a change makes it untrue.
   back one of two tabs of a file that is still open.
 - **Go to Definition:** by name, without a compiler; what is uncommitted in the project's own
   folder is found only by text search, which can take another kind of line for a definition.
-  Of a function's own names it can miss: after a loop without braces, the loop's name; Java
-  and Kotlin lambda parameters right after `->`; Kotlin lambdas inside a string's `${…}`; Ruby
+  Of a function's own names it can miss: after a loop without braces, the loop's name; Kotlin lambdas inside a string's `${…}`; Ruby
   blocks inside a heredoc; Go's `var ( … )`; names C#, C++ and PHP take apart; closure
   parameters over several lines in Swift and Rust; Python's `match` patterns and `global`;
   shell variables; some in minified files and in code left half typed.

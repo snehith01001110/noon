@@ -69,6 +69,90 @@ class StopTreeTests(unittest.TestCase):
         self.assertNotIn(session['id'], snapshot.get('commands', {}))
         self.assertNotIn(session['id'], snapshot.get('left_after_stop', {}))
 
+    def with_a_server(self):
+        """A running task whose agent started a server in a session of its own."""
+        marks = self.root / 'marks'; marks.mkdir()
+        session, _ = self.launch(f"/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{marks}/server\"); print F $$; close F; sleep 600' & "
+                                 f"echo $$ > {marks}/agent; sleep 600")
+        self.wait_state(session['id'], {'running'})
+        pids = {name: self.pid(marks / name) for name in ('agent', 'server')}
+        for pid in pids.values():
+            self.addCleanup(lambda pid=pid: os.kill(pid, signal.SIGKILL) if alive(pid) else None)
+        return session, pids, self.supervisor()
+
+    def supervisor(self):
+        out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True).stdout
+        rows = [line.split(None, 2) for line in out.splitlines()]
+        found, = [int(r[0]) for r in rows if r[1] == str(self.client.process.pid) and 'supervise' in r[2]]
+        return found
+
+    def ended(self, pids, seconds=8):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until and any(alive(p) for p in pids.values()):
+            time.sleep(.05)
+        self.assertEqual({n: alive(p) for n, p in pids.items()}, {n: False for n in pids})
+
+    def test_a_signal_to_the_supervisor_ends_what_the_agent_started(self):
+        for signaled in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signaled=signaled):
+                session, pids, supervisor = self.with_a_server()
+                os.kill(supervisor, signaled)
+                self.ended(pids | {'supervisor': supervisor})
+                self.wait_state(session['id'], {'interrupted'})
+                (self.root / 'marks').rename(self.root / f'marks-{signaled}')
+
+    def test_a_signal_to_noon_and_its_supervisors_ends_what_the_agents_started(self):
+        # As one to the whole process group arrives: the runtime goes at once.
+        _, pids, supervisor = self.with_a_server()
+        os.kill(self.client.process.pid, signal.SIGTERM); os.kill(supervisor, signal.SIGTERM)
+        self.ended(pids | {'supervisor': supervisor})
+        self.client.process.wait(timeout=12)
+
+    def test_a_runtime_that_reads_nothing_and_is_killed_late(self):
+        # The usual "TERM, wait, KILL" on a runtime that hangs: the supervisor's own events
+        # are stuck, and its patience ends while another of its threads ends the servers.
+        for wait in (2, 2.5):
+            with self.subTest(wait=wait):
+                marks = self.root / 'marks'; marks.mkdir()
+                serve = lambda name, ignore: (f"/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); {ignore} open(F, \">{marks}/{name}\"); print F $$; close F; "
+                                              f"open(STDOUT, \">/dev/null\"); sleep 600' & ")
+                session, _ = self.launch(serve('server', '') + serve('stubborn', '$SIG{TERM} = \"IGNORE\";') + "yes; sleep 600")
+                self.wait_state(session['id'], {'running'})
+                pids = {name: self.pid(marks / name) for name in ('server', 'stubborn')}
+                for pid in pids.values():
+                    self.addCleanup(lambda pid=pid: os.kill(pid, signal.SIGKILL) if alive(pid) else None)
+                supervisor = self.supervisor()
+                noon = self.client.process.pid
+                os.kill(noon, signal.SIGSTOP); time.sleep(1)
+                os.kill(noon, signal.SIGTERM); os.kill(supervisor, signal.SIGTERM)
+                time.sleep(wait); os.kill(noon, signal.SIGKILL)
+                self.ended(pids | {'supervisor': supervisor})
+                self.client.close(); self.client = runtime.Client(self.directory)
+                marks.rename(self.root / f'marks-{wait}')
+
+    def test_a_signal_after_the_agent_went_by_itself_leaves_its_servers(self):
+        marks = self.root / 'marks'; marks.mkdir()
+        session, _ = self.launch(f"/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{marks}/server\"); print F $$; close F; open(STDOUT, \">/dev/null\"); sleep 600' & "
+                                 f"while [ ! -e {marks}/go ]; do sleep .1; done; head -c 100000 /dev/zero | tr '\\0' x; echo > {marks}/done; exit 0")
+        self.wait_state(session['id'], {'running'})
+        server = self.pid(marks / 'server')
+        self.addCleanup(lambda: os.kill(server, signal.SIGKILL) if alive(server) else None)
+        supervisor = self.supervisor()
+        os.kill(self.client.process.pid, signal.SIGSTOP)
+        try:
+            (marks / 'go').touch(); time.sleep(1.5)
+            self.assertTrue((marks / 'done').exists())
+            os.kill(supervisor, signal.SIGTERM)
+            self.ended({'supervisor': supervisor})
+            self.assertTrue(alive(server), 'its own exit leaves them')
+        finally:
+            os.kill(self.client.process.pid, signal.SIGCONT)
+
+    def test_a_runtime_that_is_killed_takes_what_the_agents_started_with_it(self):
+        _, pids, supervisor = self.with_a_server()
+        os.kill(self.client.process.pid, signal.SIGKILL); self.client.process.wait(timeout=12)
+        self.ended(pids | {'supervisor': supervisor})
+
     def test_an_agent_that_exits_by_itself_leaves_its_commands_as_before(self):
         # Only Stop ends them: an agent's own exit (a finished script) leaves them.
         marks = self.root / 'marks'; marks.mkdir()
