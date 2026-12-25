@@ -89,6 +89,20 @@ class AutoFreeTests(unittest.TestCase):
         self.assertNotIn(s['branch'], self.git('branch', '--list', 'atlas/*'))
         self.assertEqual(self.state(s['id'])['state'], 'exited')  # its record stays in the list
 
+    def test_a_freed_task_can_be_renamed_and_stays_freed(self):
+        s = self.merged(self.ended('true'))
+        self.restart()
+        self.assertTrue(self.gone(Path(s['workspace'])))
+        until = time.monotonic() + 20
+        while time.monotonic() < until and s['id'] not in [f['session_id'] for f in self.status()['freed']]:
+            time.sleep(.05)
+        self.assertEqual(self.client.call('session.rename', {'id': s['id'], 'title': 'Login fix'})['user_title'], 'Login fix')
+        self.assertIn(s['id'], [f['session_id'] for f in self.status()['freed']])
+        self.restart()
+        task = next(x for x in self.client.call('snapshot')['sessions'] if x['id'] == s['id'])
+        self.assertEqual(task['user_title'], 'Login fix')
+        self.assertIn(s['id'], [f['session_id'] for f in self.status()['freed']])
+
     def test_a_projects_leftover_submodule_folder_keeps_nothing(self):
         s = self.merged(self.ended('true')); (self.repo / '.git/modules/lib').mkdir(parents=True)
         self.restart(); self.assertTrue(self.gone(Path(s['workspace'])), self.status())
