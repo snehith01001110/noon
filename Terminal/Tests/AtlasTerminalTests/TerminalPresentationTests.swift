@@ -8,6 +8,35 @@ import SwiftTerm
 @Suite(.serialized)
 @MainActor
 struct TerminalPresentationTests {
+    @Test func freshSSHTerminalShowsItsTailAndLoadsHistoryOnlyOnDemand() async throws {
+        let transport = FixtureTransport()
+        transport.append((0..<80).map { "earlier-\($0)\r\n" }.joined())
+        transport.append((0..<80).map { "newest-\($0)\r\n" }.joined())
+        transport.tailStart = 2
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "tail", state: .running, attachedOnly: true)
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 2 && transport.cursors.first == 2 }
+        #expect(screen(terminal).contains("newest-79") && !screen(terminal).contains("earlier-0"))
+        #expect(transport.historyReads == 0)
+
+        terminal.terminalView.scrollTo(row: 0)
+        let selection = terminal.terminalView.selection!
+        selection.setSelection(start: Position(col: 0, row: 0), end: Position(col: 7, row: 0))
+        let selectedText = selection.getSelectedText()
+        terminal.loadEarlierHistory()
+        try await eventually { screen(terminal).contains("earlier-0") }
+        #expect(transport.historyReads == 1)
+        #expect(terminal.outputCursor == 2)
+        #expect(selection.active && selection.getSelectedText() == selectedText)
+        #expect(terminal.terminalView.getTerminal().getLine(row: 0)?.translateToString().contains("newest-0") == true)
+        #expect(host.showsLatestButton)
+        transport.append("live again\r\n")
+        try await eventually { terminal.outputCursor == 3 }
+        #expect(screen(terminal).contains("live again"))
+    }
+
     @Test func detachedSSHOutputResumesAtItsCursorWithoutReplayingQueryReplies() async throws {
         let transport = FixtureTransport()
         transport.wait = .milliseconds(200)

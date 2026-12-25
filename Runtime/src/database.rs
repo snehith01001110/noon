@@ -750,6 +750,10 @@ impl Database {
     }
 
     pub fn output(&self, id: &str, after: i64) -> Result<Value> {
+        self.output_before(id, after, None)
+    }
+
+    pub fn output_before(&self, id: &str, after: i64, before: Option<i64>) -> Result<Value> {
         use base64::Engine;
         self.session(id)?;
         let first: Option<i64> = self.0.query_row(
@@ -760,9 +764,9 @@ impl Database {
         // A page ends at 256 chunks or once 256 KiB is reached; `more` says
         // whether later output is already stored, so a reader can continue at once.
         let mut stmt = self.0.prepare(
-            "SELECT seq,bytes FROM output WHERE session_id=?1 AND seq>?2 ORDER BY seq LIMIT ?3",
+            "SELECT seq,bytes FROM output WHERE session_id=?1 AND seq>?2 AND (?3 IS NULL OR seq<?3) ORDER BY seq LIMIT ?4",
         )?;
-        let mut rows = stmt.query(params![id, after, OUTPUT_PAGE_CHUNKS as i64 + 1])?;
+        let mut rows = stmt.query(params![id, after, before, OUTPUT_PAGE_CHUNKS as i64 + 1])?;
         let mut chunks = Vec::new();
         let mut size = 0;
         let mut more = false;
@@ -787,6 +791,25 @@ impl Database {
         Ok(
             json!({"chunks":chunks,"first_available":first,"retention_bytes":OUTPUT_LIMIT,"truncated":after<dropped,"more":more}),
         )
+    }
+
+    pub fn output_tail(&self, id: &str, bytes: usize) -> Result<Value> {
+        let mut statement = self.0.prepare(
+            "SELECT seq, length(bytes) FROM output WHERE session_id=?1 ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![id, OUTPUT_PAGE_CHUNKS as i64], |row| {
+            Ok((row.get(0)?, row.get::<_, i64>(1)? as usize))
+        })?;
+        let chunks = rows.collect::<rusqlite::Result<Vec<(i64, usize)>>>()?;
+        let start = crate::output_ring::tail_start(chunks, bytes);
+        let mut page = self.output(id, start.map_or(0, |seq| seq - 1))?;
+        let truncated: bool = self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM output_status WHERE session_id=?1 AND dropped_through>0)",
+            [id],
+            |row| row.get(0),
+        )?;
+        page["truncated"] = json!(truncated);
+        Ok(page)
     }
 }
 

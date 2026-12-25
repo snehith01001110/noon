@@ -7,6 +7,7 @@ import SwiftTerm
 final class AccessibleTerminalView: TerminalView {
     /// Told when the terminal takes or loses keyboard focus (its host shows a focus ring).
     var onFocusChange: ((Bool) -> Void)?
+    var onLookBack: (() -> Void)?
     override var hasFocus: Bool {
         get { super.hasFocus }
         set { super.hasFocus = newValue; onFocusChange?(newValue) }
@@ -22,6 +23,14 @@ final class AccessibleTerminalView: TerminalView {
     private var cachedText: (key: TextKey, text: TerminalAccessibleText)?
 
     func contentChanged() { contentGeneration &+= 1 }
+
+    override func scrollWheel(with event: NSEvent) {
+        super.scrollWheel(with: event)
+        let terminal = getTerminal()
+        if event.scrollingDeltaY > 0, scrollPosition <= 0, !terminal.isCurrentBufferAlternate, terminal.mouseMode == .off {
+            onLookBack?()
+        }
+    }
 
     /// SP1: while a page of output is parsed, the scroller (and the delegate's Latest
     /// button) is updated once at the end instead of on every line that scrolls, about

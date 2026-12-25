@@ -276,7 +276,7 @@ index d262817..2bcf10f 100644
              string: UnicodeUtil.textPresentationAdjusted (character),
              attributes: terminal?.getAttributedValue(ch.attribute,
 diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
-index a46d02a..ade0dac 100644
+index a46d02a..5c1fd9a 100644
 --- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
 +++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
 @@ -1043,8 +1043,73 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
@@ -449,6 +449,15 @@ index a46d02a..ade0dac 100644
              if terminal.mouseMode.sendButtonTracking() {
                  let flags = encodeMouseEvent(with: event)
                  let screenRow = max (0, min (displayBuffer.rows - 1, hit.row - displayBuffer.yDisp))
+@@ -2986,7 +3066,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+-    public override func scrollWheel(with event: NSEvent) {
++    open override func scrollWheel(with event: NSEvent) {
+         // Preserves the previous `deltaY == 0` early exit, restated against the
+         // delta this method now reads. Without it a zero delta would fall into
+         // the non-precise branch below and be turned into a spurious -1 line.
+         if event.scrollingDeltaY == 0 {
+             return
+         }
 @@ -3002,6 +3082,16 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          // jumped a full page on fast flicks — the cause of the visible line
          // "skipping" during fast scrolls. `scrollSensitivity` scales the delta.

@@ -50,6 +50,24 @@ impl Server {
         }
     }
 
+    pub(super) fn output_request(&self, id: &str, params: &Value) -> Result<Value> {
+        if let Some(bytes) = params["tail_bytes"].as_u64() {
+            let bytes = bytes.clamp(1, crate::output_ring::MAX_TAIL_BYTES as u64) as usize;
+            if let Some(page) = self.rings.tail(id, bytes) {
+                return Ok(page);
+            }
+            return self.db.output_tail(id, bytes);
+        }
+        let after = params["after"].as_i64().unwrap_or(0).max(0);
+        if let Some(before) = params["before"].as_i64() {
+            if let Some(page) = self.rings.page_before(id, after, before) {
+                return Ok(page);
+            }
+            return self.db.output_before(id, after, Some(before));
+        }
+        self.output_page(id, after)
+    }
+
     /// TP1: stores every task's new output in one relaxed transaction, when
     /// due or `now`. A failure is logged and the chunks stay in memory for the
     /// next try: storing never ends the runtime.
@@ -129,6 +147,8 @@ impl Server {
         if request.method != "session.output"
             || wait == 0
             || request.version != crate::protocol::VERSION
+            || !request.params["tail_bytes"].is_null()
+            || !request.params["before"].is_null()
         {
             return false;
         }

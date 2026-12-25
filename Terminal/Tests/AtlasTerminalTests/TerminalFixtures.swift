@@ -34,6 +34,8 @@ final class FixtureTransport: TerminalTransport {
     var refusals = 0
     var loseNextOutput = false
     var loseNextInputReply = false
+    var tailStart: Int64?
+    var historyReads = 0
 
     func releaseOutput() { let continuation = heldOutput; heldOutput = nil; continuation?.resume() }
 
@@ -63,16 +65,29 @@ final class FixtureTransport: TerminalTransport {
                 }
             }
         }
-        let page = try JSONValue.object([
-            "chunks": .array(chunks.filter { $0.0 > after }.prefix(32).map {
-                .object(["seq": .number(Double($0.0)), "data": .string($0.1.base64EncodedString())])
-            }), "first_available": chunks.first.map { .number(Double($0.0)) } ?? .null,
-            "retention_bytes": .number(1_048_576), "truncated": .bool(after < droppedThrough)
-        ]).decode(OutputPage.self)
+        let page = try outputPage(after: after, before: nil)
         if holdNextOutput {
             holdNextOutput = false
             await withCheckedContinuation { heldOutput = $0 }
         }
+        return page
+    }
+
+    func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
+        try tailStart.map { try outputPage(after: $0 - 1, before: nil) }
+    }
+    func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
+        historyReads += 1
+        return try outputPage(after: after, before: before)
+    }
+    private func outputPage(after: Int64, before: Int64?) throws -> TerminalOutputPage {
+        let selected = chunks.filter { $0.0 > after && $0.0 < (before ?? .max) }
+        let page = try JSONValue.object([
+            "chunks": .array(selected.prefix(32).map {
+                .object(["seq": .number(Double($0.0)), "data": .string($0.1.base64EncodedString())])
+            }), "first_available": chunks.first.map { .number(Double($0.0)) } ?? .null,
+            "retention_bytes": .number(1_048_576), "truncated": .bool(after < droppedThrough), "more": .bool(selected.count > 32)
+        ]).decode(OutputPage.self)
         return try TerminalOutputPage(page)
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {

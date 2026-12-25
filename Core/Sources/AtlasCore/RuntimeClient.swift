@@ -615,6 +615,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
                 } else { advertised = [] }
+                terminalLane.noteOutputTail(advertised.contains("output_tail_v1"))
                 agentIdentitiesAvailable = advertised.contains(RuntimeCapability.agentIdentitiesV1.rawValue)
                 hostFoldersAvailable = advertised.contains(RuntimeCapability.hostFoldersV1.rawValue)
                 workspaceCapabilities = WorkspaceRecoveryCapabilities(advertised: advertised)

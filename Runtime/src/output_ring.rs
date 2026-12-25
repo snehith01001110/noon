@@ -29,6 +29,22 @@ pub const STORE_EVERY: Duration = Duration::from_millis(200);
 /// The most output one `session.output` reply carries (as `Database::output`).
 const PAGE_CHUNKS: usize = 256;
 const PAGE_BYTES: usize = 256 * 1024;
+pub const MAX_TAIL_BYTES: usize = 64 * 1024;
+
+/// Pick a suffix of whole chunks. Keep the newest chunk even if an older
+/// runtime stored it in a single batch wider than the requested tail.
+pub fn tail_start(chunks: impl IntoIterator<Item = (i64, usize)>, limit: usize) -> Option<i64> {
+    let mut from = None;
+    let mut size = 0;
+    for (seq, bytes) in chunks.into_iter().take(PAGE_CHUNKS) {
+        if from.is_some() && size + bytes > limit {
+            break;
+        }
+        from = Some(seq);
+        size += bytes;
+    }
+    from
+}
 
 struct Chunk {
     seq: i64,
@@ -88,12 +104,21 @@ impl Ring {
     }
 
     fn page(&self, after: i64) -> Value {
+        self.bounded_page(after, None)
+    }
+
+    fn bounded_page(&self, after: i64, before: Option<i64>) -> Value {
         use base64::Engine as _;
         let start = self.chunks.partition_point(|chunk| chunk.seq <= after);
+        let end = before
+            .map_or(self.chunks.len(), |limit| {
+                self.chunks.partition_point(|chunk| chunk.seq < limit)
+            })
+            .max(start);
         let mut chunks = Vec::new();
         let mut size = 0;
         let mut more = false;
-        for chunk in self.chunks.range(start..) {
+        for chunk in self.chunks.range(start..end) {
             if chunks.len() == PAGE_CHUNKS || size >= PAGE_BYTES {
                 more = true;
                 break;
@@ -184,6 +209,26 @@ impl Rings {
     /// database).
     pub fn page(&self, id: &str, after: i64) -> Option<Value> {
         self.rings.get(id).map(|ring| ring.page(after))
+    }
+
+    pub fn page_before(&self, id: &str, after: i64, before: i64) -> Option<Value> {
+        self.rings
+            .get(id)
+            .map(|ring| ring.bounded_page(after, Some(before)))
+    }
+
+    pub fn tail(&self, id: &str, bytes: usize) -> Option<Value> {
+        let ring = self.rings.get(id)?;
+        let start = tail_start(
+            ring.chunks
+                .iter()
+                .rev()
+                .map(|chunk| (chunk.seq, chunk.data.len())),
+            bytes,
+        );
+        let mut page = ring.page(start.map_or(0, |seq| seq - 1));
+        page["truncated"] = json!(ring.dropped_through > 0);
+        Some(page)
     }
 
     /// A task removed for good: its ring goes unstored.
@@ -308,6 +353,26 @@ mod tests {
         assert_eq!(db.output("s", 0).unwrap(), page);
         let first = page["chunks"][0]["seq"].as_i64().unwrap();
         assert_eq!(texts(&rings.page("s", first).unwrap()), ["two"]);
+    }
+
+    #[test]
+    fn tail_and_earlier_pages_join_without_repeating_a_chunk() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = fixture(dir.path());
+        let mut rings = Rings::open(&db.0).unwrap();
+        for text in ["one", "two", "three", "four"] {
+            rings.seal(&db.0, "s", text.as_bytes().to_vec()).unwrap();
+        }
+        let tail = rings.tail("s", 9).unwrap();
+        assert_eq!(texts(&tail), ["three", "four"]);
+        let first_tail = tail["chunks"][0]["seq"].as_i64().unwrap();
+        let earlier = rings.page_before("s", 0, first_tail).unwrap();
+        assert_eq!(texts(&earlier), ["one", "two"]);
+        assert_eq!(earlier["more"], false);
+        rings.store(&db.0, |_| false).unwrap();
+        assert_eq!(db.output_tail("s", 9).unwrap(), tail);
+        assert_eq!(db.output_before("s", 0, Some(first_tail)).unwrap(), earlier);
+        assert_eq!(texts(&db.output_tail("s", 1).unwrap()), ["four"]);
     }
 
     #[test]

@@ -9,11 +9,18 @@ protocol TerminalTransport: AnyObject {
     func outputWait() async -> Duration?
     /// A page of output after `after`, its chunks already decoded off the main actor.
     func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage
+    func newestOutput(sessionID: String) async throws -> TerminalOutputPage?
+    func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage?
     /// Sends one input chunk off the main actor and returns once it is on its way:
     /// chunks sent one after another reach the runtime in that order. Await the receipt
     /// for the runtime's answer.
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt
     func resize(sessionID: String, columns: Int, rows: Int) async throws
+}
+
+extension TerminalTransport {
+    func newestOutput(sessionID: String) async throws -> TerminalOutputPage? { nil }
+    func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? { nil }
 }
 
 /// An input chunk handed to the transport; `sent` says whether it is on its way (false:
@@ -92,6 +99,18 @@ final class RuntimeTerminalTransport: TerminalTransport {
         // The chunks' base64 too: a full page of busy output is about 1 ms per read.
         return try TerminalOutputPage(page)
     }
+    nonisolated func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
+        guard kind == .session, client.supportsOutputTail else { return nil }
+        return try await sessionOutput(["id": .string(sessionID), "tail_bytes": .number(65_536)])
+    }
+    nonisolated func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
+        guard kind == .session, client.supportsOutputTail else { return nil }
+        return try await sessionOutput(["id": .string(sessionID), "after": .number(Double(after)), "before": .number(Double(before))])
+    }
+    private nonisolated func sessionOutput(_ fields: [String: JSONValue]) async throws -> TerminalOutputPage {
+        let page = try await client.request("session.output", params: .object(fields), as: OutputPage.self)
+        return try TerminalOutputPage(page)
+    }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
         let reply = await sender.submit("\(kind.rawValue).input", sessionID: sessionID, bytes: bytes)
         let (client, kind) = (client, kind)
@@ -144,6 +163,16 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private var detachGeneration: UInt64 = 0
     /// At most one held poll per presentation, including a retired poll.
     private var waitGeneration: UInt64?
+    private static let scrollbackRows = 5_000
+    private struct EarlierHistory {
+        let before: Int64
+        var recent: [Data] = []
+        var bytes = 0
+    }
+    private var checkedTail = false
+    private var earlierHistory: EarlierHistory?
+    private var historyTask: Task<Void, Never>?
+    private var replayingHistory = false
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
@@ -223,7 +252,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     var isAttached: Bool { host != nil }
     private var readsOutput: Bool { !attachedOnly || isAttached }
-    private var acceptsNewInput: Bool { readsOutput && !catchingUp }
+    private var acceptsNewInput: Bool { readsOutput && !catchingUp && !replayingHistory }
     private static let catchingUpMessage = "Wait for the terminal to catch up, then try again."
     var canEvict: Bool { !state.isActive && host == nil && !submittingInput && inputReplies == 0 && outputTask == nil }
     /// Whether a PTY size is still waiting to be sent.
@@ -238,9 +267,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         super.init()
         applyTheme()
         // About 20 MiB per wide terminal, kept for every running task (10,000 lines was ~41 MiB).
-        terminalView.changeScrollback(5_000)
+        terminalView.changeScrollback(Self.scrollbackRows)
         terminalView.terminalDelegate = self
         (terminalView as? AccessibleTerminalView)?.performanceSessionID = sessionID
+        (terminalView as? AccessibleTerminalView)?.onLookBack = { [weak self] in self?.loadEarlierHistory() }
         startOutputIfNeeded()
     }
 
@@ -284,6 +314,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             catchingUp = true
             outputTask?.cancel()
             outputTask = nil
+            historyTask?.cancel()
         }
         // Its next view is on the way: hidden only if none comes, or a phone watching would
         // get the size and lose it again, two resizes for the agent.
@@ -317,10 +348,16 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     let asked = ContinuousClock.now
                     let waited = requestedAfterEnd || catchingUp || waitGeneration != nil ? nil : wait
                     let page: TerminalOutputPage
+                    let fromTail: Bool
                     do {
-                        if waited != nil { waitGeneration = generation }
-                        defer { if waitGeneration == generation { waitGeneration = nil } }
-                        page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited)
+                        if !checkedTail, let tail = try await transport.newestOutput(sessionID: sessionID) {
+                            page = tail; fromTail = true
+                        } else {
+                            if waited != nil { waitGeneration = generation }
+                            defer { if waitGeneration == generation { waitGeneration = nil } }
+                            page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited)
+                            fromTail = false
+                        }
                     }
                     catch where RuntimeClient.isTerminalLaneLost(error) { continue }
                     catch where RuntimeClient.isAwaitingReply(error) {
@@ -330,7 +367,12 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     guard !Task.isCancelled, !disposed, readsOutput else { return }
                     // A canceled read may still return a page from before detach.
                     guard generation == detachGeneration else { return }
+                    checkedTail = true
+                    if fromTail, let first = page.chunks.first?.seq, let earliest = page.firstAvailable, earliest < first {
+                        earlierHistory = EarlierHistory(before: first)
+                    }
                     if page.truncated {
+                        if !fromTail { earlierHistory = nil }
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
                         if dropped > gapReportedThrough {
                             // A lost reset can't leave an old bracketed-paste
@@ -343,9 +385,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     }
                     let fresh = page.chunks.filter { $0.seq > outputCursor }
                     if let last = fresh.last {
-                        feed(fresh.map(\.bytes))
+                        let bytes = fresh.map(\.bytes)
+                        noteRecentHistory(bytes)
+                        feed(bytes)
                         outputCursor = last.seq
-                        noteEcho(asked: asked, waited: waited != nil)
+                        noteEcho(asked: asked, waited: waited != nil && !fromTail)
                     }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
@@ -367,6 +411,78 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             }
             catch { if !Task.isCancelled && !disposed { outputFailed = true; onError(error.localizedDescription) } }
         }
+    }
+
+    private func noteRecentHistory(_ bytes: [Data]) {
+        guard var earlier = earlierHistory else { return }
+        earlier.bytes += bytes.reduce(0) { $0 + $1.count }
+        // Once this presentation has received the whole retained window since
+        // opening, the helper no longer has anything older to fetch.
+        guard earlier.bytes < 1_048_576 else { earlierHistory = nil; return }
+        earlier.recent.append(contentsOf: bytes)
+        earlierHistory = earlier
+    }
+
+    func loadEarlierHistory() {
+        guard let before = earlierHistory?.before, historyTask == nil, isAttached, !disposed else { return }
+        historyTask = Task { [weak self] in
+            guard let self else { return }
+            defer { historyTask = nil }
+            var earlier: [Data] = []
+            var cursor: Int64 = 0
+            do {
+                while !Task.isCancelled {
+                    guard let page = try await transport.earlierOutput(sessionID: sessionID, after: cursor, before: before) else { return }
+                    if page.truncated {
+                        earlier.append(Data("\r\n[Earlier terminal output was trimmed from the retained history.]\r\n".utf8))
+                    }
+                    earlier.append(contentsOf: page.chunks.map(\.bytes))
+                    guard page.hasMore, let last = page.chunks.last, last.seq > cursor else { break }
+                    cursor = last.seq
+                }
+                while submittingInput || inputReplies > 0 || !queuedInput.isEmpty || keystroke.map({ $0.start.duration(to: .now) < .milliseconds(200) }) == true {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard !Task.isCancelled, !disposed, isAttached, !terminalView.getTerminal().isCurrentBufferAlternate,
+                      let history = earlierHistory, history.before == before else { return }
+                earlierHistory = nil
+                if !earlier.isEmpty { rebuildHistory(earlier + history.recent) }
+            } catch is CancellationError { }
+            catch { if !Task.isCancelled { host?.say("Couldn’t load earlier terminal output. Scroll up to try again.") } }
+        }
+    }
+
+    private func scrollbackRows(_ terminal: Terminal) -> Int {
+        let start = terminal.buffer.totalLinesTrimmed + terminal.rows
+        var low = 0, high = Self.scrollbackRows
+        while low < high {
+            let row = (low + high + 1) / 2
+            if terminal.getScrollInvariantLine(row: start + row - 1) == nil { high = row - 1 }
+            else { low = row }
+        }
+        return low
+    }
+
+    private func rebuildHistory(_ bytes: [Data]) {
+        let terminal = terminalView.getTerminal()
+        let oldRows = scrollbackRows(terminal)
+        let top = terminal.getTopVisibleRow()
+        let selection = terminalView.selection!
+        let start = selection.start, end = selection.end
+        let selectedText = selection.active ? selection.getSelectedText() : nil
+        replayingHistory = true
+        defer { replayingHistory = false }
+        terminal.resetToInitialState()
+        feed(bytes)
+        let newRows = scrollbackRows(terminal)
+        let shift = newRows - oldRows
+        terminalView.scrollTo(row: top + shift)
+        if let selectedText, min(start.row, end.row) + shift >= 0, max(start.row, end.row) + shift < newRows + terminal.rows {
+            selection.setSelection(start: Position(col: start.col, row: start.row + shift),
+                                   end: Position(col: end.col, row: end.row + shift))
+            if selection.getSelectedText() != selectedText { selection.selectNone() }
+        } else if selection.active { selection.selectNone() }
+        host?.updateLatestButton()
     }
 
     /// A page's chunks, already decoded: the main actor only parses them (SP1), then
@@ -685,6 +801,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         disposed = true
         if let host { detach(from: host) }
         outputTask?.cancel(); outputTask = nil
+        historyTask?.cancel(); earlierHistory = nil
         resizeTask?.cancel(); resizeTask = nil
         queuedInput.removeAll()
         terminalView.terminalDelegate = nil
@@ -692,7 +809,13 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     public func setTerminalTitle(source: TerminalView, title: String) { }
     public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) { }
-    public func scrolled(source: TerminalView, position: Double) { if !feedingOutput { host?.updateLatestButton() } }
+    public func scrolled(source: TerminalView, position: Double) {
+        guard !feedingOutput, !replayingHistory else { return }
+        host?.updateLatestButton()
+        if position <= 0, source.canScroll, host?.isVisibleHost == true, !source.getTerminal().isCurrentBufferAlternate {
+            loadEarlierHistory()
+        }
+    }
     public func rangeChanged(source: TerminalView, startY: Int, endY: Int) { }
     public func clipboardCopy(source: TerminalView, content: Data) {
         // Preserve the existing policy for terminal-initiated clipboard access.

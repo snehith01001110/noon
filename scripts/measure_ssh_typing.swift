@@ -300,6 +300,14 @@ private final class MeasuringTransport: TerminalTransport {
         token = recorder.open(sessionID)
     }
     func outputWait() async -> Duration? { await inner.outputWait() }
+    func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
+        guard let page = try await inner.newestOutput(sessionID: sessionID) else { return nil }
+        recorder.page(sessionID, token: token, page, after: 0)
+        return page
+    }
+    func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
+        try await inner.earlierOutput(sessionID: sessionID, after: after, before: before)
+    }
     func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
         recorder.asked(sessionID, token: token)
         // The app's transport is off the main actor from the request to the decoded chunks

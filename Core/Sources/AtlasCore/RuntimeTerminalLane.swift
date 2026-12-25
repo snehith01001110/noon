@@ -11,11 +11,15 @@ final class RuntimeTerminalLane: @unchecked Sendable {
     private var ready = false
     private var closed = false
     private var offered = false
+    private var outputTail = false
 
     var isActive: Bool { lock.withLock { ready } }
+    var hasOutputTail: Bool { lock.withLock { outputTail } }
+
+    func noteOutputTail(_ available: Bool) { lock.withLock { outputTail = available } }
 
     func route(_ method: String, params: JSONValue) -> RuntimeClient? {
-        let output = method == "session.output" || method == "terminal.output"
+        let output = (method == "session.output" && params["before"] == .null) || method == "terminal.output"
         guard output || (Self.controls.contains(method) && params["instance"] != .null) else { return nil }
         return lock.withLock { ready ? relay : nil }
     }
@@ -73,6 +77,7 @@ final class RuntimeTerminalLane: @unchecked Sendable {
         let child = lock.withLock {
             closed = true
             ready = false
+            outputTail = false
             let child = relay
             relay = nil
             return child
@@ -83,6 +88,7 @@ final class RuntimeTerminalLane: @unchecked Sendable {
 
 extension RuntimeClient {
     public var hasTerminalLane: Bool { terminalLane.isActive }
+    public var supportsOutputTail: Bool { isSSHHost && terminalLane.hasOutputTail }
 
     /// Opens one secondary channel on the already connected SSH master.
     @discardableResult public func connectTerminalLane(hello: JSONValue, transport: RuntimeTransport) async throws -> Bool {

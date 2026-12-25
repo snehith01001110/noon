@@ -16,6 +16,10 @@ answered with it).
 
 `provenance/atlas.patch` contains the only library-source changes.
 
+The macOS `scrollWheel` override is open so Noon's SSH terminal can ask its
+helper for earlier retained output when the user scrolls up at the start of
+the visible history.
+
 **Conceal (SGR 8):**
 
 - SGR 8 cells render as spaces, preserving cell widths, backgrounds and selection.

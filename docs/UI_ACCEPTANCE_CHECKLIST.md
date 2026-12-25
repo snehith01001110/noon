@@ -2063,6 +2063,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   verify both keep running. Confirm and check that the shell closes, the helper
   reconnects and the task resumes in its existing workspace. Check a local
   terminal and another host are unaffected. A newer helper asks for Update Noon.
+- [ ] On a disposable SSH host, open and resume a task with a long terminal
+  history. Check that its latest screen appears first. Scroll up at the start
+  of the retained scrollback to load earlier output, then use Latest and check
+  the terminal continues displaying new output and accepting input.
 - [ ] First connection to a clean Linux host from an installed/extracted app:
   install completes, supported agents run, and update/removal words are clear.
 - [ ] **A subfolder added over SSH (pending):** Add Project over SSH and choose a

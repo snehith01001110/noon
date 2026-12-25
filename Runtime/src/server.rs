@@ -778,7 +778,7 @@ impl Server {
             "session.output" => {
                 let id = field(&request.params, "id")?;
                 self.refuse_copy(id)?;
-                self.output_page(id, request.params["after"].as_i64().unwrap_or(0).max(0))
+                self.output_request(id, &request.params)
             }
             "session.archive" => self.archive(&request.params),
             "atlas.erase" => {
