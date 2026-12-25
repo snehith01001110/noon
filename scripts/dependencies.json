@@ -17,8 +17,7 @@
       "serde": "Define typed protocol and configuration records.",
       "serde_json": "Read and write the JSON protocol and configuration.",
       "sha2": "Identify file contents and recorded metadata.",
-      "tempfile": "Stage temporary files and folders without name races.",
-      "toml": "Read provider and project configuration.",
+      "tempfile": "Provide private disposable files and folders to runtime tests.",
       "tree-sitter": "Parse source files and highlight tokens.",
       "tree-sitter-bash": "Parse bash with its upstream grammar.",
       "tree-sitter-css": "Parse css with its upstream grammar.",
@@ -32,7 +31,6 @@
       "tree-sitter-swift": "Parse swift with its upstream grammar.",
       "tree-sitter-typescript": "Parse typescript with its upstream grammar.",
       "tree-sitter-yaml": "Parse yaml with its upstream grammar.",
-      "uuid": "Assign task and operation identities.",
       "yaml-rust2": "Read YAML configuration and source structure."
     },
     "noon-phone/link": {
@@ -85,7 +83,7 @@
     }
   },
   "limits": {
-    "runtime": 114,
+    "runtime": 111,
     "mac-phone-gateway": 250,
     "iphone-link": 235,
     "push": 100
@@ -129,13 +127,19 @@
   ],
   "restricted_usage": {
     "libmimalloc-sys": [
-      "Runtime/src/platform.rs"
+      "Runtime/src/allocator.rs"
     ],
     "mimalloc": [
-      "Runtime/src/main.rs"
+      "Runtime/src/allocator.rs"
+    ],
+    "notify": [
+      "Runtime/src/watch_events.rs"
     ],
     "ruzstd": [
       "Runtime/src/agent_history/codex.rs"
+    ],
+    "toml": [
+      "Runtime/syntax/src/toml_io.rs"
     ],
     "yaml-rust2": [
       "Runtime/src/architecture/yaml.rs"
@@ -155,7 +159,12 @@
     "elkjs": {
       "reason": "Lay out map systems before rendering.",
       "license": "EPL-2.0",
-      "source": "https://github.com/kieler/elkjs"
+      "source": "https://github.com/kieler/elkjs",
+      "source_version": "0.12.0",
+      "source_revisions": {
+        "kieler/elkjs": "ff5771d7165445c42c408bb8a090c8035272218c",
+        "eclipse-elk/elk": "323312916048544e4e594eab3303cdb0d01e2929"
+      }
     }
   },
   "tools": {

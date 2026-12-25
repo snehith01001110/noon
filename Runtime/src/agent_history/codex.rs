@@ -1,5 +1,6 @@
 //! Codex's live and archived rollout headers, including compressed rollouts.
 use super::{entries, header, ignore_missing, names_workspace, regular, same_file};
+use crate::ids::Uuid;
 use anyhow::{ensure, Result};
 use std::{
     collections::HashSet,
@@ -7,7 +8,6 @@ use std::{
     io::BufReader,
     path::{Path, PathBuf},
 };
-use uuid::Uuid;
 
 struct Rollout {
     file: PathBuf,

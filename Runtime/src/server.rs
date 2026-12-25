@@ -614,7 +614,7 @@ impl Server {
                     context.validate(&p.project_id)?;
                 }
                 self.db.require_visible_project(&p.project_id)?;
-                uuid::Uuid::parse_str(&p.id)?;
+                crate::ids::Uuid::parse_str(&p.id)?;
                 protocol::nonempty(&p.title, "task instructions", protocol::INSTRUCTIONS_LIMIT)?;
                 protocol::nonempty(&p.provider, "provider", 128)?;
                 if let Some(scope) = &p.requested_scope {
@@ -2571,7 +2571,7 @@ impl Server {
                     project.name
                 )
             })?;
-            uuid::Uuid::parse_str(&project.id)?;
+            crate::ids::Uuid::parse_str(&project.id)?;
             tx.execute("INSERT INTO projects(id,name,path,common_dir) VALUES(?1,?2,?3,?4) ON CONFLICT(common_dir) DO NOTHING",params![project.id,project.name,root.to_string_lossy(),common.to_string_lossy()])?;
             let actual: String = tx.query_row(
                 "SELECT id FROM projects WHERE common_dir=?1",

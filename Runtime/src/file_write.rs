@@ -455,7 +455,7 @@ pub fn write_at(
     };
     live()?;
     // The new bytes, under a fresh name nobody else uses.
-    let token = uuid::Uuid::new_v4().simple().to_string();
+    let token = crate::ids::Uuid::new_v4().simple().to_string();
     let mut temp_name = TEMP_PREFIX.to_vec();
     temp_name.extend_from_slice(token.as_bytes());
     let mut noted = root.to_path_buf();

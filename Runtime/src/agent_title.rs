@@ -194,7 +194,7 @@ pub fn clean(raw: &str) -> Option<String> {
     }
     let bare = ["claude code", "claude", "codex", "openai codex"];
     // Codex shows its thread's id until the thread has a title: an id isn't one.
-    let id = uuid::Uuid::parse_str(&text).is_ok();
+    let id = crate::ids::Uuid::parse_str(&text).is_ok();
     (!text.is_empty() && !id && !bare.contains(&text.to_lowercase().as_str())).then_some(text)
 }
 

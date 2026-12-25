@@ -29,8 +29,8 @@ pub struct Request {
 }
 impl Request {
     pub(crate) fn validate(&self, expected: &Session) -> Result<()> {
-        uuid::Uuid::parse_str(&self.request_id)?;
-        uuid::Uuid::parse_str(&self.session_id)?;
+        crate::ids::Uuid::parse_str(&self.request_id)?;
+        crate::ids::Uuid::parse_str(&self.session_id)?;
         for oid in [
             &self.base_commit,
             &self.expected_head,
@@ -181,7 +181,7 @@ pub fn freed_message(note: Option<&str>) -> String {
 /// `not_requested`, `removed`, `finishing` (being deleted) or `needs_attention`
 /// (half deleted by an earlier version).
 pub fn status(conn: &Connection, session_id: &str) -> Result<Value> {
-    uuid::Uuid::parse_str(session_id)?;
+    crate::ids::Uuid::parse_str(session_id)?;
     let unfinished = format!("{}{session_id}", crate::workspace_discard::INTENT);
     let (kind, message) = if let Some(raw) = text(conn, &format!("{FREED}{session_id}"))? {
         let freed: Freed = serde_json::from_str(&raw).context("Cleanup record unreadable")?;

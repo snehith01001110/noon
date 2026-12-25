@@ -271,7 +271,6 @@ texts are printed once, with every component that uses them.
 | sysinfo | 0.37.2 | MIT |
 | system-configuration | 0.8.0 | MIT OR Apache-2.0 |
 | system-configuration-sys | 0.6.0 | MIT OR Apache-2.0 |
-| tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
 | time | 0.3.55 | MIT OR Apache-2.0 |
@@ -5890,7 +5889,7 @@ END OF TERMS AND CONDITIONS
 
 ### LICENSE-APACHE
 
-Used by: arc-swap 1.9.5, arrayvec 0.7.9, atomic-waker 1.1.2, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cfg-if 1.0.5, core-foundation 0.10.1, core-foundation-sys 0.8.7, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, cty 0.2.2, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, fastrand 2.5.0, fixedbitset 0.5.9, fnv 1.0.7, form_urlencoded 1.2.3, futures-lite 2.7.0, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, hyper-rustls 0.27.11, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, indexmap 2.15.0, linux-raw-sys 0.12.1, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, percent-encoding 2.3.2, postcard 1.2.0, postcard-derive 0.2.3, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.1, regex-automata 0.4.19, regex-syntax 0.8.12, ring 0.17.14, rustix 1.1.6, rustls 0.23.49, security-framework 3.7.0, security-framework-sys 2.17.0, smallvec 1.16.6, socket2 0.6.7, stable_deref_trait 1.2.1, system-configuration 0.8.0, system-configuration-sys 0.6.0, tempfile 3.27.0, unicode-segmentation 1.14.0, unicode-xid 0.2.6, url 2.5.9, uuid 1.29.3.
+Used by: arc-swap 1.9.5, arrayvec 0.7.9, atomic-waker 1.1.2, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cfg-if 1.0.5, core-foundation 0.10.1, core-foundation-sys 0.8.7, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, cty 0.2.2, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, fastrand 2.5.0, fixedbitset 0.5.9, fnv 1.0.7, form_urlencoded 1.2.3, futures-lite 2.7.0, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, hyper-rustls 0.27.11, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, indexmap 2.15.0, linux-raw-sys 0.12.1, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, percent-encoding 2.3.2, postcard 1.2.0, postcard-derive 0.2.3, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.1, regex-automata 0.4.19, regex-syntax 0.8.12, ring 0.17.14, rustix 1.1.6, rustls 0.23.49, security-framework 3.7.0, security-framework-sys 2.17.0, smallvec 1.16.6, socket2 0.6.7, stable_deref_trait 1.2.1, system-configuration 0.8.0, system-configuration-sys 0.6.0, unicode-segmentation 1.14.0, unicode-xid 0.2.6, url 2.5.9, uuid 1.29.3.
 
 ```text
 Apache License
@@ -16189,38 +16188,6 @@ Used by: system-configuration 0.8.0, system-configuration-sys 0.6.0.
 
 ```text
 Copyright (c) 2024 Mullvad VPN AB
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-### LICENSE-MIT
-
-Used by: tempfile 3.27.0.
-
-```text
-Copyright (c) 2015 Steven Allen
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

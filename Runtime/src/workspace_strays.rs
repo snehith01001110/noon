@@ -90,7 +90,7 @@ pub fn sweep(
         };
         let gone = (|| {
             let name = name.to_str().context("its name isn't text")?;
-            if uuid::Uuid::parse_str(name).is_ok() && !removed.contains(name) {
+            if crate::ids::Uuid::parse_str(name).is_ok() && !removed.contains(name) {
                 bail!("it is named as a task's workspace is, and Noon didn't delete that task");
             }
             if !settled(&path, false)? {
@@ -107,7 +107,7 @@ pub fn sweep(
                 put_back(data, name)?;
                 return still;
             }
-            let to = trash(data).join(uuid::Uuid::new_v4().to_string());
+            let to = trash(data).join(crate::ids::Uuid::new_v4().to_string());
             fs::rename(&aside, &to)?;
             Ok(true)
         })();
@@ -140,9 +140,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().canonicalize().unwrap();
         let at = data.join("workspaces");
-        let task = uuid::Uuid::new_v4().to_string();
-        let removed = uuid::Uuid::new_v4().to_string();
-        let lost = uuid::Uuid::new_v4().to_string();
+        let task = crate::ids::Uuid::new_v4().to_string();
+        let removed = crate::ids::Uuid::new_v4().to_string();
+        let lost = crate::ids::Uuid::new_v4().to_string();
         for folder in [
             "target/debug",
             "clone/.git",

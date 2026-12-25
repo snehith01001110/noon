@@ -192,7 +192,7 @@ const UNREADABLE: &str = "Git couldn't read it";
 
 /// The task's own folder, or a refusal: only `<data>/workspaces/<task>`.
 pub fn own_path(session: &Session, data: &Path) -> Result<PathBuf> {
-    uuid::Uuid::parse_str(&session.id).context("Not a task's workspace")?;
+    crate::ids::Uuid::parse_str(&session.id).context("Not a task's workspace")?;
     let path = data.join("workspaces").join(&session.id);
     if Path::new(&session.workspace) != path || session.branch != format!("atlas/{}", session.id) {
         bail!("This task's folder isn't one Noon made; nothing was deleted");

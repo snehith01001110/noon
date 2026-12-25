@@ -43,7 +43,7 @@ impl Note {
             rest.push(0);
         }
         rest.extend_from_slice(temporary.as_os_str().as_bytes());
-        let at = folder(data).join(uuid::Uuid::new_v4().to_string());
+        let at = folder(data).join(crate::ids::Uuid::new_v4().to_string());
         let note = Self { at, rest };
         note.write("writing")?;
         Ok(note)

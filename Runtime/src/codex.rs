@@ -4,6 +4,7 @@
 use crate::probe_cache::Support;
 use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
 use anyhow::{bail, Result};
+use atlas_syntax::toml_io;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -510,7 +511,7 @@ impl Observer {
         self.add_dirs = folders;
     }
     pub fn hook_args(&self) -> Result<Vec<String>> {
-        let command = toml::Value::String(HOOK_COMMAND.into()).to_string();
+        let command = toml_io::Value::String(HOOK_COMMAND.into()).to_string();
         let mut args = vec!["--no-daemon".into()];
         // XP8: `--add-dir` once per copy (`codex resume` takes it after `resume`).
         for folder in &self.add_dirs {

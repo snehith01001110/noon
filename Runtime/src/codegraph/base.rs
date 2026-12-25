@@ -324,7 +324,7 @@ pub fn build(
     };
     // The map's freed memory goes back to the system now, not at some later
     // allocation (`malloc_zone_pressure_relief`, every zone).
-    crate::platform::release_memory();
+    crate::allocator::release_memory();
     let owner = |path: &[u8]| ownership.owner_of(path).map(|i| ids[i].clone());
     let git = inventory::reader(
         &request.root,

@@ -22,6 +22,12 @@ if [ "$code" -eq 0 ]; then
   echo "Linux resource check exit $code"
 fi
 if [ "$code" -eq 0 ]; then
+  python3 scripts/release/dependency-sources.py --source "$SOURCE" \
+    --sparkle "$OUT/Release/SourcePackages/checkouts/Sparkle" --out "$OUT" > "$OUT/dependency-sources.log" 2>&1
+  code=$?
+  echo "dependency sources exit $code"
+fi
+if [ "$code" -eq 0 ]; then
   # PL23: each release keeps its debug symbols, so a crash report sent from it can be read.
   mkdir -p "$OUT/symbols"
   find "$OUT/Release/Build/Products/Release" -maxdepth 1 -name '*.dSYM' -exec cp -R {} "$OUT/symbols/" \;
