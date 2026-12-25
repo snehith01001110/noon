@@ -167,6 +167,36 @@
       }
     }
   },
+  "accepted_advisories": [
+    {
+      "id": "GHSA-9v2v-w4v3-3qqq",
+      "name": "iroh",
+      "version": "1.7.0",
+      "reason": "Upstream fixed relay client credential logging in 1.5.0. The locked iroh 1.7.0 uses iroh-relay 1.7.0, whose source and regression test contain the fix.",
+      "expires": "2027-01-24"
+    },
+    {
+      "id": "GHSA-9v2v-w4v3-3qqq",
+      "name": "iroh-relay",
+      "version": "1.7.0",
+      "reason": "Upstream fixed relay client credential logging in 1.5.0. The locked iroh-relay 1.7.0 source and regression test contain the fix.",
+      "expires": "2027-01-24"
+    },
+    {
+      "id": "GHSA-gcjm-h3jh-p2vc",
+      "name": "sparkle",
+      "version": "2.11.1",
+      "reason": "The advisory applies to signed installer package updates. Noon's public release history and appcast tooling use ZIP archives containing app bundles exclusively.",
+      "expires": "2027-01-24"
+    },
+    {
+      "id": "GHSA-jq43-q8mx-r7mq",
+      "name": "swiftterm",
+      "version": "1.21.0",
+      "reason": "The vendored upstream revision 222bb3b8 descends from the advisory's fixed commit a94e6b24. The vendor provenance check verifies the pinned source and local patch.",
+      "expires": "2027-01-24"
+    }
+  ],
   "tools": {
     "rustc": "1.94.1",
     "zig": "0.17.1",
