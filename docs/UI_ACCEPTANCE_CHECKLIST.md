@@ -1866,6 +1866,12 @@ and on 14 a pane divider shows no resize cursor; both are expected.
 
 ## Noon for iPhone — manual acceptance pending
 
+- [ ] With the iPhone offline and unpaired, tap **Try a Demo**. Open a sample
+  task, type into its terminal, and check both screens say Demo. Tap
+  **Leave Demo** and verify the app returns to pairing without a notification
+  prompt. Open a real pairing link while the demo is visible and check that it
+  closes the demo and asks before pairing.
+
 Build the phone app after `scripts/build-noon-link-xcframework.sh`
 (PHONE.md, "The iPhone app").
 

@@ -12,7 +12,7 @@ struct TasksView: View {
 
     var body: some View {
         List {
-            if !notifications.offered, client.hasHeardFromMac { Section { NotificationsOffer() } }
+            if !client.isReviewDemo, !notifications.offered, client.hasHeardFromMac { Section { NotificationsOffer() } }
             Section {
                 ForEach(needsPairing ? [] : client.tasks) { task in
                     NavigationLink(value: task.id) { TaskRow(task: task) }
@@ -41,22 +41,24 @@ struct TasksView: View {
         .navigationDestination(isPresented: $showingNotifications) { NotificationsView() }
         .navigationDestination(isPresented: $showingPrivacy) { PrivacyView() }
         .navigationDestination(isPresented: $showingLicenses) { LicensesView() }
-        .refreshable { client.reconnect() }
+        .refreshable { if !client.isReviewDemo { client.reconnect() } }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
-                    Button("Notifications", systemImage: "bell") { showingNotifications = true }
-                    Button("Privacy Mode", systemImage: "lock.shield") { showingPrivacy = true }
-                    CopyConnectionDetails()
-                    Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
-                    Link(destination: LicensesView.privacyPolicy) { Label("Privacy Policy", systemImage: "hand.raised") }
-                    if let goBack {
-                        Button(goBack, systemImage: "arrow.uturn.backward") { client.goBack() }
-                    } else {
-                        Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
-                    }
-                } label: { Image(systemName: "ellipsis.circle") }
+            if !client.isReviewDemo {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnect() }
+                        Button("Notifications", systemImage: "bell") { showingNotifications = true }
+                        Button("Privacy Mode", systemImage: "lock.shield") { showingPrivacy = true }
+                        CopyConnectionDetails()
+                        Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
+                        Link(destination: LicensesView.privacyPolicy) { Label("Privacy Policy", systemImage: "hand.raised") }
+                        if let goBack {
+                            Button(goBack, systemImage: "arrow.uturn.backward") { client.goBack() }
+                        } else {
+                            Button("Unpair This Mac", systemImage: "xmark.circle", role: .destructive) { confirmingUnpair = true }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
             }
         }
         .confirmationDialog("Unpair \(client.macName ?? "this Mac")?", isPresented: $confirmingUnpair, titleVisibility: .visible) {
@@ -132,7 +134,8 @@ struct StatusLine: View {
         }
     }
     private var text: String {
-        switch client.status {
+        if client.isReviewDemo { return "Sample tasks" }
+        return switch client.status {
         case .connected: "Live"
         case .connecting: "Connecting…"
         case let .offline(reason): reason.isEmpty ? "Not connected" : reason

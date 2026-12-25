@@ -55,6 +55,9 @@ public final class NoonClient {
     /// PH18: what the screen says of the open terminal.
     public private(set) var openTerminal: OpenTerminal?
 
+    private let reviewDemo: PhoneReviewDemo?
+    public var isReviewDemo: Bool { reviewDemo != nil }
+
     private let store: PairingStore
     private let relayRoot: Data?
     private var link: NoonLink?
@@ -140,6 +143,7 @@ public final class NoonClient {
                 networkAvailable: @escaping @Sendable () -> Bool = { NetworkPath.shared.available },
                 connectTimeout: Duration = .seconds(15), silenceLimit: Duration = .seconds(25),
                 relayOnly: Bool = false, log: ConnectionLog? = nil) {
+        reviewDemo = nil
         self.store = store
         self.log = log ?? ConnectionLog()
         self.relayRoot = relayRoot
@@ -152,6 +156,31 @@ public final class NoonClient {
         catch { unread = true; status = .offline(error.localizedDescription); self.log.add("couldn’t read the pairing: \(error.localizedDescription)") }
         // From the start, so the first failure already knows the network.
         NetworkPath.shared.observe { [weak self] in Task { @MainActor in self?.networkChanged() } }
+    }
+
+    public static func makeReviewDemo() -> NoonClient { NoonClient(reviewDemo: PhoneReviewDemo()) }
+
+    private init(reviewDemo: PhoneReviewDemo) {
+        self.reviewDemo = reviewDemo
+        store = MemoryPairingStore()
+        log = ConnectionLog()
+        relayRoot = nil
+        networkAvailable = { false }
+        connectTimeout = .zero
+        silenceLimit = .zero
+        relayOnly = false
+        status = .connected
+        welcomed = true
+        features = [.typed]
+        handle(.tasks(reviewDemo.tasks))
+    }
+
+    public func leaveReviewDemo() {
+        guard let reviewDemo else { return }
+        reviewDemo.close()
+        disconnect()
+        tasks = []
+        status = .unpaired
     }
 
     /// Whether a new code would replace a pairing (or may: the store can't say yet).
@@ -186,6 +215,7 @@ public final class NoonClient {
     /// connection, with its own key (made once, kept in the Keychain). PH17: a phone
     /// already paired keeps that pairing until the new Mac accepts.
     public func pair(_ link: PhoneLinkPairing) {
+        guard !isReviewDemo else { return }
         if let pairing, pairing.paired, !mustPairAgain { previous = pairing }
         // PN1: the Mac being left can hear it only now. Gone back to, it's asked again.
         if pairing != nil { leave() }
@@ -248,6 +278,7 @@ public final class NoonClient {
 
     /// The app is on screen (true) or not: connect, or let go of the link.
     public func setActive(_ active: Bool) {
+        guard !isReviewDemo else { return }
         let was = self.active
         onScreen(active)
         if active {
@@ -333,6 +364,7 @@ public final class NoonClient {
     /// (iroh moves it), or be dead without a word: the Mac is asked. With no link, the Mac
     /// is dialled now, not when the next try is due; a dial begun before is given up.
     public func networkChanged() {
+        guard !isReviewDemo else { return }
         settling?.cancel()
         // A change comes as several.
         settling = Task { [weak self] in
@@ -386,6 +418,7 @@ public final class NoonClient {
     private func answered() { question?.task.cancel(); question = nil }
 
     public func reconnect() {
+        guard !isReviewDemo else { return }
         log.add("Reconnect was tapped")
         disconnect()
         failures = 0
@@ -395,7 +428,7 @@ public final class NoonClient {
     /// `retrying`: an automatic retry keeps the reason it can't connect on screen, so
     /// words like "Noon was closed on … at 14:02" don't blink away every few seconds.
     private func connect(retrying: Bool = false) {
-        guard status != .unpaired, link == nil, connecting == nil else { return }
+        guard !isReviewDemo, status != .unpaired, link == nil, connecting == nil else { return }
         retry?.cancel(); retry = nil
         if unread, !readStore() { scheduleRetry(); return }
         guard let pairing else { return }
@@ -693,7 +726,13 @@ public final class NoonClient {
         save()
     }
 
-    private func send(_ message: PhoneMessage) { link?.send(message.encoded()) }
+    private func send(_ message: PhoneMessage) {
+        if let reviewDemo {
+            reviewDemo.respond(to: message) { [weak self] reply in self?.handle(reply) }
+        } else {
+            link?.send(message.encoded())
+        }
+    }
 
     // MARK: The terminal on screen
 
