@@ -33,6 +33,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private var checkedTail = false
     private var earlierHistory: EarlierHistory?
     private var historyTask: Task<Void, Never>?
+    private var wantsEarlierHistory = false
     private var replayingHistory = false
     private var modeContextPending = false
     private let onError: @MainActor (String) -> Void
@@ -291,14 +292,13 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         outputCursor = last.seq
                         noteEcho(asked: asked, waited: waited != nil && !fromTail)
                     }
-                    if modeContextPending { loadEarlierHistory() }
+                    let caughtUp = catchingUp && !page.hasMore
+                    if caughtUp { catchingUp = false }
+                    if modeContextPending || wantsEarlierHistory { loadEarlierHistory() }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
                     if requestedAfterEnd && !state.isActive && !page.hasMore { finishedOutput = true; return }
-                    if catchingUp, !page.hasMore {
-                        catchingUp = false
-                        continue
-                    }
+                    if caughtUp { continue }
                     if page.hasMore { await Task.yield() }
                     // Without waits, or a waited poll answered empty at once (the runtime's
                     // waiters are full, or the task ended before its snapshot came): poll later.
@@ -335,11 +335,20 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     }
 
     func loadEarlierHistory() {
-        guard let history = earlierHistory, historyTask == nil, isAttached, !disposed else { return }
+        guard let history = earlierHistory else { wantsEarlierHistory = false; return }
+        guard isAttached, !disposed else { return }
+        // A reopened view first catches the live cursor, including a pending
+        // redraw. Earlier scrollback can wait instead of filling the same link.
+        if catchingUp { wantsEarlierHistory = true; return }
+        guard historyTask == nil else { return }
+        wantsEarlierHistory = false
         let before = history.before
         historyTask = Task { [weak self] in
             guard let self else { return }
-            defer { historyTask = nil }
+            defer {
+                historyTask = nil
+                if wantsEarlierHistory && !catchingUp { loadEarlierHistory() }
+            }
             var earlier: [Data] = []
             var cursor: Int64 = 0
             var pageSize = SSHHistoryPageSize(previewTime: history.previewTime)

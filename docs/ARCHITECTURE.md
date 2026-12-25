@@ -249,8 +249,8 @@ A fresh task terminal on SSH draws a small preview of its newest retained
 output first (ST11). An oversized chunk can contribute just its suffix to the
 preview. While the app restores earlier terminal modes, it reads one live
 page at a time and requests smaller replies. Earlier history pages start small,
-adjust to the link and give pending
-resizes a turn before requesting another page. For a running task the app
+adjust to the link and wait for visible output to catch up after a switch.
+They also give pending resizes a turn before requesting another page. For a running task the app
 restores earlier terminal modes from the primary channel before accepting input.
 For an ended task the older pages are fetched
 on scroll-up. A fresh emulator reconstructs the view and restores the
