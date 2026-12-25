@@ -174,7 +174,10 @@ line when a change makes it untrue.
 - **SSH terminals:** hidden terminals keep their newest 1 MiB on the helper. On
   return, Noon catches up from its last cursor and skips replies to terminal
   queries in the replayed output. A program that waited on one may need input
-  after the terminal is visible again.
+  after the terminal is visible again. First open and Resume show the newest
+  64 KiB of retained output by whole chunks. On a 1 Mbit/s link a full preview
+  can take longer than two round trips. A running terminal restores the modes
+  recorded in its earlier output before it accepts input.
 - **Themes:** a change closes popovers and takes the keyboard from the terminal (click it
   again); macOS's own text fields and system sheets keep their greys.
 - **Files named in a terminal:** ⌘-click only; a name with no folder (`app.ts`) isn't a
