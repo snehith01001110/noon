@@ -287,11 +287,7 @@ fn command_run(
         return Ok(CommandEnd::Stopped);
     }
     let copy_temp = temps.for_copy(&step.session_id)?;
-    if let Some(path) = copy_temp
-        .as_ref()
-        .map(crate::task_temp::Alias::path)
-        .or_else(|| temps.primary())
-    {
+    if let Some(path) = copy_temp.as_deref().or_else(|| temps.primary()) {
         builder_shell.env("TMPDIR", path);
     }
     say(&format!("Noon: running {command}\n"), emit)?;

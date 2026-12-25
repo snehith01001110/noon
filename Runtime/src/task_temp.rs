@@ -1,12 +1,9 @@
 //! NL11: temporary data owned by one task, on the same host as its workspace.
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use std::{
     fs,
     io::ErrorKind,
-    os::unix::{
-        fs::{symlink, DirBuilderExt, MetadataExt},
-        net::UnixDatagram,
-    },
+    os::unix::fs::{symlink, DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -29,36 +26,98 @@ fn private_directory(path: &Path) -> Result<()> {
     }
 }
 
-/// A short private alias for tools that put Unix sockets under TMPDIR.
-pub struct Alias {
-    alias: PathBuf,
-    _directory: crate::private_tmp::Folder,
-    _listener: UnixDatagram,
+/// A stable short name for tools that put Unix sockets under TMPDIR. The
+/// data stays under Noon's own folder across stops and resumes.
+fn aliases() -> PathBuf {
+    PathBuf::from(format!("/tmp/noon-tmp-{}", unsafe { libc::geteuid() }))
 }
 
-impl Alias {
-    fn make(data: &Path, id: &str) -> Result<Self> {
-        let folder = prepare(data, id).context("Creating the task's temporary folder")?;
-        let directory = crate::private_tmp::Folder::create("atlas-task-")?;
-        let listener = UnixDatagram::bind(directory.path().join("alive.sock"))?;
-        let alias = directory.path().join("tmp");
-        symlink(folder, &alias)?;
-        Ok(Self {
-            alias,
-            _directory: directory,
-            _listener: listener,
-        })
+fn short_path(data: &Path, id: &str) -> Result<PathBuf> {
+    let folder = prepare(data, id)?;
+    let root = aliases();
+    private_directory(&root)?;
+    let alias = root.join(id);
+    let linked = symlink(&folder, &alias).or_else(|error| {
+        if error.kind() != ErrorKind::NotFound {
+            return Err(error);
+        }
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .or_else(|error| {
+                if error.kind() == ErrorKind::AlreadyExists && owned_aliases(&root) {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })?;
+        symlink(&folder, &alias)
+    });
+    match linked {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            ensure!(
+                fs::read_link(&alias)? == folder,
+                "A different task owns this temporary path"
+            );
+        }
+        Err(error) => return Err(error.into()),
     }
+    Ok(alias)
+}
 
-    pub fn path(&self) -> &Path {
-        &self.alias
+fn owned_aliases(root: &Path) -> bool {
+    fs::symlink_metadata(root).is_ok_and(|metadata| {
+        metadata.is_dir()
+            && metadata.uid() == unsafe { libc::geteuid() }
+            && metadata.mode() & 0o077 == 0
+    })
+}
+
+/// Recover dangling links after data belonging to this installation was
+/// deleted by hand. A different Noon data directory has its own targets.
+pub fn sweep(data: &Path) {
+    let root = aliases();
+    if !owned_aliases(&root) {
+        return;
     }
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    for item in entries.flatten() {
+        let name = item.file_name();
+        let Some(id) = name.to_str().filter(|id| uuid::Uuid::parse_str(id).is_ok()) else {
+            continue;
+        };
+        let folder = data.join(FOLDER).join(id);
+        if fs::symlink_metadata(&folder).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
+            let _ = remove_alias(&folder, id);
+        }
+    }
+}
+
+fn remove_alias(folder: &Path, id: &str) -> Result<()> {
+    let root = aliases();
+    if !owned_aliases(&root) {
+        return Ok(());
+    }
+    let alias = root.join(id);
+    match fs::read_link(&alias) {
+        Ok(target) if target == folder => {
+            fs::remove_file(alias)?;
+            let _ = fs::remove_dir(root);
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
 }
 
 pub struct Paths<'a> {
     pub data: Option<&'a Path>,
     id: &'a str,
-    primary: Option<Alias>,
+    primary: Option<PathBuf>,
 }
 
 impl<'a> Paths<'a> {
@@ -67,19 +126,19 @@ impl<'a> Paths<'a> {
         Ok(Self {
             data,
             id,
-            primary: data.map(|data| Alias::make(data, id)).transpose()?,
+            primary: data.map(|data| short_path(data, id)).transpose()?,
         })
     }
 
-    pub fn for_copy(&self, id: &str) -> Result<Option<Alias>> {
+    pub fn for_copy(&self, id: &str) -> Result<Option<PathBuf>> {
         self.data
             .filter(|_| id != self.id)
-            .map(|data| Alias::make(data, id))
+            .map(|data| short_path(data, id))
             .transpose()
     }
 
     pub fn primary(&self) -> Option<&Path> {
-        self.primary.as_ref().map(Alias::path)
+        self.primary.as_deref()
     }
 
     pub fn apply(&self, command: &mut portable_pty::CommandBuilder, integration: Option<&str>) {
@@ -127,7 +186,7 @@ pub fn remove(data: &Path, id: &str) -> Result<()> {
     let parent = data.join(FOLDER);
     let folder = parent.join(id);
     let trash = crate::workspace_discard::trash(data);
-    let aside = trash.join(format!("checking-temp-{id}"));
+    let aside = trash.join(format!("temp-checking-{id}"));
     if crate::workspace_loss::folder_exists(&parent)?
         && crate::workspace_loss::folder_exists(&folder)?
     {
@@ -138,6 +197,7 @@ pub fn remove(data: &Path, id: &str) -> Result<()> {
             "Two temporary folders for the task require attention"
         );
         fs::rename(&folder, &aside)?;
+        crate::workspace_discard::step("task_temp_aside");
     }
     if crate::workspace_loss::folder_exists(&aside)? {
         // A process that opened the folder just before the rename keeps it.
@@ -148,7 +208,7 @@ pub fn remove(data: &Path, id: &str) -> Result<()> {
         let removed = trash.join(format!("{id}.temp.{}", uuid::Uuid::new_v4()));
         fs::rename(&aside, removed)?;
     }
-    Ok(())
+    remove_alias(&folder, id)
 }
 
 #[cfg(test)]
@@ -161,13 +221,13 @@ mod tests {
         let data = fixture.path().join("long".repeat(35));
         fs::create_dir(&data)?;
         let id = uuid::Uuid::new_v4().to_string();
-        let alias = Alias::make(&data, &id)?;
-        let socket = alias.path().join("agent.sock");
-        let _listener = UnixDatagram::bind(&socket)?;
-        assert!(data.join(FOLDER).join(id).join("agent.sock").exists());
-        let short = alias.path().to_owned();
-        drop(alias);
-        assert!(!short.exists());
+        let alias = short_path(&data, &id)?;
+        let socket = alias.join("agent.sock");
+        let _listener = std::os::unix::net::UnixDatagram::bind(&socket)?;
+        assert!(data.join(FOLDER).join(&id).join("agent.sock").exists());
+        assert_eq!(short_path(&data, &id)?, alias);
+        remove(&data, &id)?;
+        assert!(fs::symlink_metadata(alias).is_err());
         Ok(())
     }
 }

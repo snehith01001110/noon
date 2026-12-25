@@ -25,7 +25,7 @@ TASK_FOLDERS = ('stop-marks', 'task-setup', 'conversations')
 FINDER = '.DS_Store'
 ENDED = ('stopped', 'exited', 'failed', 'interrupted')
 # Temporary folders of Noon's processes, and the socket each binds (private_tmp.rs).
-SOCKETS = {'atlas-git-': 'trace.sock', 'atlas-hooks-': 'events.sock', 'atlas-codex-': 'events.sock', 'atlas-task-': 'alive.sock'}
+SOCKETS = {'atlas-git-': 'trace.sock', 'atlas-hooks-': 'events.sock', 'atlas-codex-': 'events.sock'}
 # What the app and the runtime make for one use.
 ONE_USE = ('atlas-attr-', 'atlas-index-', 'noon-diagnostics-', 'noon-feedback-', 'noon-ssh-')
 
@@ -255,7 +255,7 @@ class Audit:
         """Noon's own, whichever Noon made them: /tmp is shared by all."""
         for parent in self.temporary:
             for item in entries(parent):
-                kind = re.match(r'(atlas-(?:git|hooks|codex|task)-)[A-Za-z0-9]{1,16}$', item.name)
+                kind = re.match(r'(atlas-(?:git|hooks|codex)-)[A-Za-z0-9]{1,16}$', item.name)
                 try:
                     about = item.lstat()
                     if about.st_uid != os.getuid():
