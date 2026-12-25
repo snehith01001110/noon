@@ -200,7 +200,7 @@
       "id": "RUSTSEC-2026-0543",
       "name": "chrono",
       "version": "0.4.46",
-      "reason": "The advisory concerns the crate's maintenance status. The maintainer approved a 30-day exception for the locked version for release #224 while the runtime's transitive dependency is addressed in #209.",
+      "reason": "The advisory concerns the crate's maintenance status. The maintainer approved a 30-day exception for the locked version for release #224. Removal from the Mac runtime and the phone link's Windows dependency graph is tracked in #209 and #227.",
       "expires": "2027-01-24"
     }
   ],
