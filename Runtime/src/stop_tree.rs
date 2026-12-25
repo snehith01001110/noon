@@ -436,14 +436,47 @@ impl ForkWatch {
                         libc::kevent(queue, &change, 1, std::ptr::null_mut(), 0, std::ptr::null())
                     };
                 };
-                let mut watched = BTreeSet::new();
-                watched.insert(agent);
-                watch(agent);
-                for (pid, started) in tree(agent) {
-                    found_in.lock().unwrap().insert((pid, started));
-                    if watched.insert(pid) {
-                        watch(pid);
+                // Each process watched, by ID, with the number no other gets.
+                let mut watched: BTreeMap<i32, u64> = BTreeMap::new();
+                // Records what `from` has forked, and what those have, watching each.
+                // Children are read after the watch began, so a fork is in the one or
+                // the other; those of a process already gone, by who forked them.
+                let follow = |watched: &mut BTreeMap<i32, u64>, from: (i32, u64)| {
+                    let mut walk = vec![from];
+                    while let Some((parent, number)) = walk.pop() {
+                        let lives = || {
+                            crate::platform::process_started(parent as u32).is_some()
+                                && crate::platform::lineage(parent).is_some_and(|l| l.0 == number)
+                        };
+                        let mut children = crate::platform::children(parent, LIMIT);
+                        if !lives() {
+                            children = crate::platform::forked_by(number);
+                        }
+                        for child in children {
+                            let (Some(started), Some((own, _))) = (
+                                crate::platform::process_started(child as u32),
+                                crate::platform::lineage(child),
+                            ) else {
+                                continue;
+                            };
+                            {
+                                let mut found = found_in.lock().unwrap();
+                                if found.len() < LIMIT {
+                                    found.insert((child, started));
+                                }
+                            }
+                            if watched.get(&child) != Some(&own) && watched.len() < LIMIT {
+                                watched.insert(child, own);
+                                watch(child);
+                                walk.push((child, own));
+                            }
+                        }
                     }
+                };
+                watch(agent);
+                if let Some((number, _)) = crate::platform::lineage(agent) {
+                    watched.insert(agent, number);
+                    follow(&mut watched, (agent, number));
                 }
                 let timeout = libc::timespec {
                     tv_sec: 0,
@@ -464,35 +497,28 @@ impl ForkWatch {
                     let session = unsafe { libc::getsid(agent) };
                     for event in events.iter().take(count.max(0) as usize) {
                         let parent = event.ident as i32;
-                        // A process gone: no longer watched (kqueue drops it too).
-                        if event.fflags & libc::NOTE_EXIT != 0 {
-                            watched.remove(&parent);
+                        let Some(&number) = watched.get(&parent) else {
                             continue;
+                        };
+                        // Gone: no longer watched (kqueue drops it too). One event tells a
+                        // fork and the exit right after it.
+                        let gone = event.fflags & libc::NOTE_EXIT != 0;
+                        if gone {
+                            watched.remove(&parent);
                         }
                         if event.fflags & libc::NOTE_FORK == 0 {
                             continue;
                         }
                         // Followed only while it is the agent's: in its session, or
                         // working in the task's places (a command that detached there).
-                        let ours = unsafe { libc::getsid(parent) } == session
+                        // One that is gone can't be asked; it was when it was found.
+                        let ours = gone
+                            || crate::platform::process_started(parent as u32).is_none()
+                            || unsafe { libc::getsid(parent) } == session
                             || crate::workspace_holders::cwd(parent as u32)
                                 .is_some_and(|cwd| places.iter().any(|p| cwd.starts_with(p)));
-                        if !ours {
-                            continue;
-                        }
-                        // The new child is still below the process that forked it.
-                        for (pid, started) in std::iter::once(parent)
-                            .filter_map(|p| Some((p, crate::platform::process_started(p as u32)?)))
-                            .chain(tree(parent))
-                        {
-                            let mut found = found_in.lock().unwrap();
-                            if found.len() < LIMIT {
-                                found.insert((pid, started));
-                            }
-                            drop(found);
-                            if watched.len() < LIMIT && watched.insert(pid) {
-                                watch(pid);
-                            }
+                        if ours {
+                            follow(&mut watched, (parent, number));
                         }
                     }
                 }
@@ -889,6 +915,42 @@ mod tests {
         agent.wait().unwrap();
         assert!(record.end(Duration::from_millis(750)).is_empty());
         assert!(until(|| !running(fast)));
+    }
+
+    /// Forty shells one after another, each gone and waited for as soon as its program
+    /// runs: every program is recorded.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn every_fork_of_shells_gone_at_once_is_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("fast.pl"),
+            "use POSIX; if (fork) { POSIX::_exit(0) } POSIX::setsid(); POSIX::close(9); \
+             open(F, \">$ARGV[0].new\"); print F $$; close F; rename(\"$ARGV[0].new\", $ARGV[0]); sleep 60;",
+        )
+        .unwrap();
+        let at = dir.path().display();
+        let mut agent = agent_in(
+            dir.path(),
+            &format!("sleep 0.5; for i in $(seq 40); do /usr/bin/perl {at}/fast.pl {at}/fast$i; done; sleep 60"),
+        );
+        let mut record = Record::new("", None).places([dir.path().to_path_buf()]);
+        record.watch_forks(agent.id() as i32);
+        let fast: Vec<i32> = (1..=40)
+            .map(|i| pid_file(dir.path(), &format!("fast{i}")))
+            .collect();
+        std::thread::sleep(Duration::from_millis(300));
+        record.look(agent.id() as i32, true);
+        let missed = fast
+            .iter()
+            .filter(|pid| !record.seen().iter().any(|p| p.0 == **pid))
+            .count();
+        unsafe { libc::kill(-(agent.id() as i32), libc::SIGKILL) };
+        agent.wait().unwrap();
+        for pid in &fast {
+            unsafe { libc::kill(*pid, libc::SIGKILL) };
+        }
+        assert_eq!(missed, 0, "of {} programs", fast.len());
     }
 
     #[test]
