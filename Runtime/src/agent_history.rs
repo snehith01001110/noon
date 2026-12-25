@@ -163,7 +163,10 @@ fn remove_claude_projects(
             // A copied fork prefix can still name its source session. Require
             // the transcript's own ID as well as its bucket and exact cwd.
             while let Some(row) = header(&mut reader)? {
-                if row["sessionId"] != stem || !row["cwd"].is_string() {
+                if row["sessionId"] != stem
+                    || !row["cwd"].is_string()
+                    || !row["forkedFrom"].is_null()
+                {
                     continue;
                 }
                 if (names_workspace(&row["cwd"], &candidates)

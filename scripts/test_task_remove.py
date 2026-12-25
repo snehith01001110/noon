@@ -260,7 +260,17 @@ class TaskRemoveTests(unittest.TestCase):
             # Lossy Claude bucket encoding is never proof by itself.
             if session == task:
                 collision = transcript.with_name(f'{uuid.uuid4()}.jsonl')
-                collision.write_text(json.dumps({'type': 'user', 'cwd': workspace + '-other', 'sessionId': collision.stem}) + '\n')
+                collision.write_text(
+                    json.dumps({'type': 'user', 'cwd': workspace, 'sessionId': collision.stem,
+                                'forkedFrom': {'sessionId': session['id']}}) + '\n'
+                    + json.dumps({'type': 'user', 'cwd': workspace + '-other',
+                                  'sessionId': collision.stem}) + '\n')
+                sidecar = collision.with_suffix('')
+                sidecar.mkdir()
+                (sidecar / 'keep').write_text('outside task')
+                orphan = collision.with_name(f'{collision.stem}.orphaned-123-abc.jsonl')
+                orphan.write_text(json.dumps({'type': 'user', 'cwd': workspace,
+                                              'sessionId': collision.stem}) + '\n')
             for directory in (codex / 'sessions/2026/12/25', codex / 'archived_sessions'):
                 directory.mkdir(parents=True, exist_ok=True)
                 (directory / f"rollout-{session['id']}.jsonl").write_text(
@@ -286,6 +296,8 @@ class TaskRemoveTests(unittest.TestCase):
         })
         self.assertFalse(list(claude.rglob(f"{task['id']}.jsonl")))
         self.assertTrue(collision.is_file())
+        self.assertFalse(orphan.exists())
+        self.assertEqual((sidecar / "keep").read_text(), "outside task")
         self.assertEqual(len(list(claude.rglob(f"{other['id']}.jsonl"))), 1)
         self.assertFalse(list(codex.rglob(f"rollout-{task['id']}.jsonl")))
         self.assertEqual(len(list(codex.rglob(f"rollout-{other['id']}.jsonl"))), 2)
