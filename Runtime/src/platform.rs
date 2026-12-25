@@ -148,29 +148,6 @@ pub fn resident() -> Option<u64> {
     }
 }
 
-#[cfg(target_os = "macos")]
-extern "C" {
-    /// libSystem: returns free memory of `zone` (every zone for null) to the
-    /// system, up to `goal` bytes (0: all it can).
-    fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
-}
-
-/// Give the allocator's freed memory back to the system now.
-pub fn release_memory() {
-    #[cfg(target_os = "macos")]
-    unsafe {
-        malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
-    }
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    unsafe {
-        libc::malloc_trim(0);
-    }
-    #[cfg(all(target_os = "linux", target_env = "musl"))]
-    unsafe {
-        libmimalloc_sys::mi_collect(true);
-    }
-}
-
 /// The Git the runtime runs. macOS: Apple's, `/usr/bin/git` (the Command Line
 /// Tools). Linux: the first `git` on the login PATH, then the usual folders,
 /// resolved once; never a relative folder, so never one inside a repository.

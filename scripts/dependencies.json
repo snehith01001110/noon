@@ -18,7 +18,6 @@
       "serde_json": "Read and write the JSON protocol and configuration.",
       "sha2": "Identify file contents and recorded metadata.",
       "tempfile": "Provide private disposable files and folders to runtime tests.",
-      "toml": "Read provider and project configuration.",
       "tree-sitter": "Parse source files and highlight tokens.",
       "tree-sitter-bash": "Parse bash with its upstream grammar.",
       "tree-sitter-css": "Parse css with its upstream grammar.",
@@ -128,13 +127,19 @@
   ],
   "restricted_usage": {
     "libmimalloc-sys": [
-      "Runtime/src/platform.rs"
+      "Runtime/src/allocator.rs"
     ],
     "mimalloc": [
-      "Runtime/src/main.rs"
+      "Runtime/src/allocator.rs"
+    ],
+    "notify": [
+      "Runtime/src/watch_events.rs"
     ],
     "ruzstd": [
       "Runtime/src/agent_history/codex.rs"
+    ],
+    "toml": [
+      "Runtime/syntax/src/toml_io.rs"
     ],
     "yaml-rust2": [
       "Runtime/src/architecture/yaml.rs"
@@ -154,7 +159,12 @@
     "elkjs": {
       "reason": "Lay out map systems before rendering.",
       "license": "EPL-2.0",
-      "source": "https://github.com/kieler/elkjs"
+      "source": "https://github.com/kieler/elkjs",
+      "source_version": "0.12.0",
+      "source_revisions": {
+        "kieler/elkjs": "ff5771d7165445c42c408bb8a090c8035272218c",
+        "eclipse-elk/elk": "323312916048544e4e594eab3303cdb0d01e2929"
+      }
     }
   },
   "tools": {

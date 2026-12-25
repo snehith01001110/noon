@@ -16,6 +16,7 @@ use super::packages::{
 };
 use super::text::{encode_path, is_safe_relative};
 use super::validate::condition_grammar;
+use atlas_syntax::toml_io;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -24,7 +25,7 @@ type Span = (usize, usize);
 struct Manifest {
     path: Vec<u8>,
     dir: Vec<u8>,
-    toml: toml::Value,
+    toml: toml_io::Value,
     lines: TomlIndex,
     /// Each `[[bin]]` table, header to last line, in file order.
     bin_tables: Vec<Span>,
@@ -38,8 +39,10 @@ impl Manifest {
             .as_str()
             .map(str::to_owned)
     }
-    fn workspace(&self) -> Option<&toml::value::Table> {
-        self.toml.get("workspace").and_then(toml::Value::as_table)
+    fn workspace(&self) -> Option<&toml_io::value::Table> {
+        self.toml
+            .get("workspace")
+            .and_then(toml_io::Value::as_table)
     }
     /// `key = …` in `[table]`, or a `[table.key]` header.
     fn line(&self, table: &str, key: &str) -> Option<Span> {
@@ -92,7 +95,7 @@ struct Dependency<'m> {
     /// Index of its table in the `Section` list.
     section: usize,
     key: &'m str,
-    table: &'m toml::value::Table,
+    table: &'m toml_io::value::Table,
     dir: Vec<u8>,
 }
 
@@ -127,7 +130,7 @@ impl Cargo {
             }
             match std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|s| s.parse::<toml::Value>().ok())
+                .and_then(|s| s.parse::<toml_io::Value>().ok())
             {
                 Some(toml) => manifests.push(Manifest {
                     path: path.clone(),
@@ -169,7 +172,7 @@ impl Cargo {
             let list = |key: &str| -> Vec<String> {
                 workspace
                     .get(key)
-                    .and_then(toml::Value::as_array)
+                    .and_then(toml_io::Value::as_array)
                     .map_or_else(Vec::new, |a| {
                         a.iter()
                             .filter_map(|v| v.as_str().map(str::to_owned))
@@ -385,7 +388,7 @@ impl Cargo {
                 if dependency
                     .table
                     .get("optional")
-                    .and_then(toml::Value::as_bool)
+                    .and_then(toml_io::Value::as_bool)
                     == Some(true)
                 {
                     conditions.push(
@@ -460,13 +463,13 @@ impl<'m> Enabling<'m> {
         let features = manifest
             .toml
             .get("features")
-            .and_then(toml::Value::as_table);
+            .and_then(toml_io::Value::as_table);
         for (feature, list) in features.into_iter().flatten() {
             for item in list
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(toml::Value::as_str)
+                .filter_map(toml_io::Value::as_str)
             {
                 if let Some(name) = item.strip_prefix("dep:") {
                     enabling.explicit.entry(name).or_default().push(feature);
@@ -560,10 +563,14 @@ fn dependencies<'m>(
         ("dev-dependencies", Some("dev")),
         ("build-dependencies", Some("build")),
     ];
-    let mut tables: Vec<&toml::value::Table> = Vec::new();
+    let mut tables: Vec<&toml_io::value::Table> = Vec::new();
     let mut sections: Vec<Section> = Vec::new();
     for (section, scope) in SECTIONS {
-        if let Some(table) = manifest.toml.get(section).and_then(toml::Value::as_table) {
+        if let Some(table) = manifest
+            .toml
+            .get(section)
+            .and_then(toml_io::Value::as_table)
+        {
             tables.push(table);
             sections.push(Section {
                 name: section.to_owned(),
@@ -576,7 +583,7 @@ fn dependencies<'m>(
     for (spec, target) in manifest
         .toml
         .get("target")
-        .and_then(toml::Value::as_table)
+        .and_then(toml_io::Value::as_table)
         .into_iter()
         .flatten()
     {
@@ -592,7 +599,7 @@ fn dependencies<'m>(
                 )
             });
         for (section, scope) in SECTIONS {
-            if let Some(table) = target.get(section).and_then(toml::Value::as_table) {
+            if let Some(table) = target.get(section).and_then(toml_io::Value::as_table) {
                 let name = format!("target.{spec}.{section}");
                 tables.push(table);
                 sections.push(Section {
@@ -610,9 +617,9 @@ fn dependencies<'m>(
             let Some(entry) = entry.as_table() else {
                 continue;
             };
-            let dir = if let Some(path) = entry.get("path").and_then(toml::Value::as_str) {
+            let dir = if let Some(path) = entry.get("path").and_then(toml_io::Value::as_str) {
                 normalize(&join(&manifest.dir, path.as_bytes()))
-            } else if entry.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+            } else if entry.get("workspace").and_then(toml_io::Value::as_bool) == Some(true) {
                 workspace.and_then(|ws| {
                     let inherited = ws.workspace()?.get("dependencies")?.get(key.as_str())?;
                     normalize(&join(&ws.dir, inherited.get("path")?.as_str()?.as_bytes()))
@@ -643,15 +650,15 @@ fn binaries(manifest: &Manifest, files: &BTreeSet<&[u8]>) -> Vec<Binary> {
     let declared = manifest
         .toml
         .get("bin")
-        .and_then(toml::Value::as_array)
+        .and_then(toml_io::Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     // Tables line up with `[[bin]]` headers unless some are written inline.
     let tables = (manifest.bin_tables.len() == declared.len()).then_some(&manifest.bin_tables);
     for (i, bin) in declared.iter().enumerate() {
-        let Some(bin_name) = bin.get("name").and_then(toml::Value::as_str) else {
+        let Some(bin_name) = bin.get("name").and_then(toml_io::Value::as_str) else {
             continue;
         };
-        let file = match bin.get("path").and_then(toml::Value::as_str) {
+        let file = match bin.get("path").and_then(toml_io::Value::as_str) {
             Some(path) => join(dir, path.as_bytes()),
             None => [
                 format!("src/bin/{bin_name}.rs"),
@@ -686,7 +693,7 @@ fn binaries(manifest: &Manifest, files: &BTreeSet<&[u8]>) -> Vec<Binary> {
         .is_none_or(|e| e.as_str() == Some("2015"));
     let autobins = match package
         .and_then(|p| p.get("autobins"))
-        .and_then(toml::Value::as_bool)
+        .and_then(toml_io::Value::as_bool)
     {
         Some(explicit) => explicit,
         None => !edition_2015 || declared.is_empty(),

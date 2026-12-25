@@ -1,4 +1,5 @@
 //! Static Python import evidence. Repository Python/configuration is never executed.
+use crate::toml_io;
 use crate::{
     common::{hash_field, identity, Diagnostic},
     js_index::{Analysis, Edge, Evidence, Location},
@@ -139,7 +140,7 @@ fn config(source: &[u8]) -> Parsed {
     }
     let Some(v) = std::str::from_utf8(source)
         .ok()
-        .and_then(|s| s.parse::<toml::Value>().ok())
+        .and_then(|s| s.parse::<toml_io::Value>().ok())
     else {
         p.diagnostic("python_configuration_unsupported");
         return p;

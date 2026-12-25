@@ -9,6 +9,7 @@
 //! file is exact too); the rest is `likely`. Never runs Cargo or rustc.
 use crate::common::{hash_field, identity};
 use crate::js_index::{Analysis, Edge, Evidence, Location};
+use crate::toml_io;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -108,7 +109,7 @@ pub fn supported(raw: &[u8]) -> bool {
 }
 
 fn manifest(text: &str) -> Option<Manifest> {
-    let value = text.parse::<toml::Value>().ok()?;
+    let value = text.parse::<toml_io::Value>().ok()?;
     let table = value.as_table()?;
     let mut m = Manifest::default();
     if let Some(package) = table.get("package").and_then(|p| p.as_table()) {

@@ -12,6 +12,7 @@
 //! agent's own settings file, each a `Choice` packet (`kind` in its `tool`, the value
 //! in its `text`). The supervisor's `Tracker` keeps the first value of each kind (or
 //! the one the task was launched with) and reports only a later change.
+use atlas_syntax::toml_io;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -118,7 +119,7 @@ pub fn valid_text(kind: &str, text: &str) -> bool {
 }
 
 pub fn codex_effort_in(text: &str) -> Option<String> {
-    let value: toml::Table = toml::from_str(text).ok()?;
+    let value: toml_io::Table = toml_io::from_str(text).ok()?;
     let key = "model_reasoning_effort";
     let profile = value
         .get("profile")

@@ -1,11 +1,11 @@
 //! Reconstructible source-index cache. Never owns sessions, terminals or ISO workspaces.
+use crate::watch_events::{self, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use crate::{
     code_map, graph,
     graph_cache::{Storage, CACHE_BYTES},
     protocol,
 };
 use anyhow::{bail, Context, Result};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -55,7 +55,7 @@ struct Hints {
     errors: usize,
 }
 impl Hints {
-    fn observe(&mut self, result: notify::Result<Event>, root: &Path, common: &Path) {
+    fn observe(&mut self, result: watch_events::Result<Event>, root: &Path, common: &Path) {
         let event = match result {
             Ok(event) => event,
             Err(_) => {
@@ -453,7 +453,7 @@ impl Project {
                     .unwrap_or_else(|p| p.into_inner())
                     .observe(event, &root, &common);
             },
-            notify::Config::default().with_follow_symlinks(false),
+            watch_events::Config::default().with_follow_symlinks(false),
         )
         .and_then(|mut watcher| {
             watcher.watch(&self.identity.root, RecursiveMode::Recursive)?;
@@ -735,7 +735,7 @@ fn encoded_size(value: &impl Serialize, deadline: Instant) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notify::event::Flag;
+    use crate::watch_events::{event::Flag, Error as WatchError};
 
     #[test]
     fn watcher_hints_coalesce_bound_memory_and_promote_loss_to_reconciliation() {
@@ -772,7 +772,7 @@ mod tests {
         );
         assert!(hints.rescan);
         hints.take();
-        hints.observe(Err(notify::Error::generic("watcher lost")), root, &common);
+        hints.observe(Err(WatchError::generic("watcher lost")), root, &common);
         assert!(hints.rescan);
         assert_eq!(hints.errors, 1);
     }
@@ -831,7 +831,7 @@ mod tests {
             )
             .unwrap();
         project.hints.lock().unwrap().observe(
-            Err(notify::Error::generic("lost")),
+            Err(WatchError::generic("lost")),
             root.path(),
             &root.path().join(".git"),
         );

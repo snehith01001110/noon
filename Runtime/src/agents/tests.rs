@@ -3,6 +3,7 @@
 
 use super::facts::{self, Facts, Known, NOT_INDEXED};
 use crate::database::{Database, Session};
+use atlas_syntax::toml_io;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -1842,8 +1843,8 @@ fn codex_gets_noon_s_server_approved_in_its_own_options() {
         .collect();
     assert_eq!(declared.len(), 5, "{args:?}");
     assert!(declared[0].starts_with("mcp_servers.noon.command=\""));
-    let parsed: toml::Table =
-        toml::from_str(&declared[1].replacen("mcp_servers.noon.args=", "args=", 1)).unwrap();
+    let parsed: toml_io::Table =
+        toml_io::from_str(&declared[1].replacen("mcp_servers.noon.args=", "args=", 1)).unwrap();
     let server_args: Vec<&str> = parsed["args"]
         .as_array()
         .unwrap()
