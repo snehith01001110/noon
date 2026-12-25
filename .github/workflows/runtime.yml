@@ -19,7 +19,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps: &mac
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The upgrade tests build older runtimes from history.
           fetch-depth: 0
@@ -35,6 +35,7 @@ jobs:
         run: |
           cargo fetch --locked --manifest-path Runtime/Cargo.toml
           cargo fetch --locked --manifest-path noon-phone/link/Cargo.toml
+          cargo fetch --locked --manifest-path noon-phone/push/Cargo.toml
       - name: ${{ github.job }}
         env:
           PART: ${{ matrix.part }}
@@ -53,7 +54,7 @@ jobs:
               scripts/verify.sh app ;;
             phone-soak) scripts/test_phone_link.sh --soak 3600 ;;
           esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: logs-${{ github.job }}-${{ strategy.job-index }}
@@ -86,14 +87,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: The Linux tier in Debian 12
         run: |
           docker build -q -t noon-linux -f scripts/linux/Dockerfile scripts/linux
           docker run --rm -v "$PWD:/work" -w /work -e CARGO_TARGET_DIR=/work/build/Linux/target \
             -e CARGO_PROFILE_DEV_OPT_LEVEL=1 -e CARGO_PROFILE_TEST_OPT_LEVEL=1 noon-linux \
             bash -c 'mkdir -p /Applications; exec scripts/linux/run.sh'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: logs-linux
