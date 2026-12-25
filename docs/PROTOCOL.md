@@ -307,13 +307,18 @@ client's last applied snapshot. Other changes return `{etag, snapshot}`.
 Plain `snapshot {}` has its previous reply shape.
 
 **Newest SSH terminal output (ST11).** With `output_tail_v1`, a fresh
-task terminal can ask for `session.output {id, tail_bytes: 65536}`. The
-helper returns the newest whole chunks in forward cursor order, keeping the
-newest chunk even if that chunk exceeds the requested size. The earliest
-retained cursor is still `first_available`. The live poll continues at the
-last chunk's cursor. A later `session.output {id, after, before}` pages the
-kept output before the displayed tail (`before` is exclusive). Tail and
-history reads answer immediately.
+task terminal asks for `session.output {id, tail_bytes: 4096, compact_tail: true}`.
+The helper supports requests up to 64 KiB and normally returns whole chunks in
+forward cursor order. With `compact_tail`, an oversized newest chunk keeps its
+cursor and sends only its suffix, with `omitted_prefix_bytes` in the reply. A
+history read can fetch the whole chunk at that cursor. The earliest retained
+cursor is `first_available`. The live poll continues at the last chunk's cursor.
+A later `session.output {id, after, before, page_bytes}`
+pages kept output before the preview (`before` is exclusive). The optional byte
+budget applies to whole chunks. A page always includes its first chunk when
+one is available. An ordinary live poll can also request `page_bytes`. New
+PTY output is stored in chunks of at most 12 KiB. Tail and history reads
+answer immediately.
 
 On Linux, when a task's workspace watcher is unavailable (`workspace_watch/observer_state` `unavailable`), the runtime's log names the computer's inotify limits (`max_user_watches`, `max_user_instances`) and their fix; the journal's vocabulary is unchanged.
 

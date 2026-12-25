@@ -29,7 +29,7 @@ private final class StandInTransport: TerminalTransport {
         for waiter in woken { waiter.resume() }
     }
     func outputWait() async -> Duration? { .seconds(2) }
-    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+    func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage {
         if chunks.count <= Int(after) { await withCheckedContinuation { waiting.append($0) } }
         let page = try JSONValue.object([
             "chunks": .array(chunks.enumerated().filter { Int64($0.offset) + 1 > after }.map {

@@ -81,8 +81,13 @@ private final class TeeCounts: @unchecked Sendable {
             lock.withLock { kinds["unparsed", default: Kind()].up += line.count }
             return
         }
+        let parameters = object["params"] as? [String: Any]
         var kind = method
-        if method.hasPrefix("session."), let task = (object["params"] as? [String: Any])?["id"] as? String { kind += ":" + task }
+        if method == "session.output" {
+            if parameters?["before"] != nil { kind = "session.output.history" }
+            if parameters?["tail_bytes"] != nil { kind = "session.output.preview" }
+        }
+        if method.hasPrefix("session."), let task = parameters?["id"] as? String { kind += ":" + task }
         lock.withLock {
             asked[id] = kind
             kinds[kind, default: Kind()].requests += 1
@@ -217,6 +222,8 @@ private final class Recorder {
     struct Terminal {
         var pages = 0, bytes = 0
         var cursor: Int64 = 0
+        var previewBytes: Int?
+        var previewArrived: ContinuousClock.Instant?
         /// A page with nothing stored after it (the live edge) came, and the loop asked again.
         var liveArrived = false
         var live: ContinuousClock.Instant?
@@ -245,6 +252,7 @@ private final class Recorder {
     var isReady: Bool { echoesStart != nil }
 
     var watch: Watch?
+    var resizeTarget: String?
     var resizeAsked: ContinuousClock.Instant?, resizeAnswered: ContinuousClock.Instant?
 
     /// A new emulator for the task: its history starts again.
@@ -263,7 +271,7 @@ private final class Recorder {
         if watch?.sessionID == id, watch?.arrived != nil, watch?.fed == nil { watch?.fed = now }
     }
 
-    func page(_ id: String, token: Int, _ page: TerminalOutputPage, after: Int64?, pipelined: Bool = false) {
+    func page(_ id: String, token: Int, _ page: TerminalOutputPage, after: Int64?, pipelined: Bool = false, preview: Bool = false) {
         guard tokens[id] == token else { return }
         let now = ContinuousClock.now
         var terminal = terminals[id] ?? Terminal()
@@ -274,6 +282,10 @@ private final class Recorder {
         terminal.pages += 1
         var text = terminal.tail
         for chunk in fresh { terminal.bytes += chunk.bytes.count; text.append(chunk.bytes) }
+        if preview {
+            terminal.previewBytes = fresh.reduce(0) { $0 + $1.bytes.count }
+            terminal.previewArrived = now
+        }
         if id == typed {
             for chunk in fresh { stream.append(chunk.bytes) }
             if echoesStart == nil, let range = stream.range(of: ready) { echoesStart = range.upperBound }
@@ -307,17 +319,17 @@ private final class MeasuringTransport: TerminalTransport {
     func outputWait() async -> Duration? { await inner.outputWait() }
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
         guard let page = try await inner.newestOutput(sessionID: sessionID) else { return nil }
-        recorder.page(sessionID, token: token, page, after: 0)
+        recorder.page(sessionID, token: token, page, after: 0, preview: true)
         return page
     }
-    func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
-        try await inner.earlierOutput(sessionID: sessionID, after: after, before: before)
+    func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
+        try await inner.earlierOutput(sessionID: sessionID, after: after, before: before, bytes: bytes)
     }
-    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+    func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage {
         recorder.asked(sessionID, token: token)
         // The app's transport is off the main actor from the request to the decoded chunks
         // and comes back with one hop; returning from here to the loop adds none.
-        let page = try await inner.output(sessionID: sessionID, after: after, wait: wait)
+        let page = try await inner.output(sessionID: sessionID, after: after, wait: wait, pageBytes: pageBytes)
         recorder.page(sessionID, token: token, page, after: after)
         return page
     }
@@ -332,9 +344,13 @@ private final class MeasuringTransport: TerminalTransport {
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt { await inner.input(sessionID: sessionID, bytes: bytes) }
     func resize(sessionID: String, columns: Int, rows: Int) async throws {
-        recorder.resizeAsked = .now
+        let tracked = recorder.resizeTarget == sessionID && recorder.resizeAsked == nil
+        if tracked {
+            recorder.resizeAsked = .now
+            recorder.watch = Recorder.Watch(sessionID: sessionID, marker: Data("size \(rows)x\(columns) ".utf8))
+        }
         try await inner.resize(sessionID: sessionID, columns: columns, rows: rows)
-        recorder.resizeAnswered = .now
+        if tracked { recorder.resizeAnswered = .now }
     }
 }
 
@@ -647,6 +663,8 @@ private final class Run {
             let method = parts[0], task = parts.count > 1 ? parts[1] : nil
             let group: String
             switch method {
+            case "session.output.history": group = "terminal history"
+            case "session.output.preview": group = "terminal preview"
             case "session.output":
                 group = task == shown ? "shown terminal's output" : task.map(agents.contains) == true ? "hidden agents' output"
                     : task == config.typed ? "typed terminal's output (hidden)" : "idle terminals' output"
@@ -769,9 +787,16 @@ private final class Run {
             try await Task.sleep(for: .milliseconds(1500))
             try alive()
             recorder.resizeAsked = nil; recorder.resizeAnswered = nil
+            recorder.resizeTarget = config.resized
+            defer { recorder.resizeTarget = nil; recorder.watch = nil }
             moment = .now
             window.setContentSize(sizes[index % 2]); host.layoutSubtreeIfNeeded()
-            if let at = await fed(marker: grid(presentation), in: config.resized, seconds: 30) {
+            // The host may still show the old grid while a resize settles.
+            // The transport records the size that was sent to the helper.
+            _ = await waitUntil("redraw at the sent size", seconds: 30) {
+                self.recorder.watch?.fed != nil || self.dropped != nil
+            }
+            if let at = recorder.watch?.fed {
                 toRedraw.append(milliseconds(moment.duration(to: at)))
                 if let asked = recorder.resizeAsked { toRequest.append(milliseconds(moment.duration(to: asked))) }
                 if let answered = recorder.resizeAnswered { toAnswer.append(milliseconds(moment.duration(to: answered))) }
@@ -793,21 +818,39 @@ private final class Run {
         guard config.reopens > 0 else { return }
         try begin("reopen")
         let teeBefore = transportSample()
-        var toNewest: [Double] = [], bytes: [Double] = [], lost = 0
+        var toNewest: [Double] = [], toPreview: [Double] = [], bytes: [Double] = [], previewBytes: [Double] = [], lost = 0
+        var firstNewest: Double?
         for generation in 1...config.reopens {
             try await Task.sleep(for: .milliseconds(1000))
-            try alive()
+            if dropped != nil { break }
             let moment = ContinuousClock.now
             let presentation = present(config.reopened, generation: generation)
             host.bind(presentation); host.layoutSubtreeIfNeeded()
-            if await waitUntil("newest screen", seconds: 60, { self.recorder.terminals[self.config.reopened]?.live != nil || self.dropped != nil }),
-               let terminal = recorder.terminals[config.reopened], let live = terminal.live {
-                toNewest.append(milliseconds(moment.duration(to: live))); bytes.append(Double(terminal.bytes))
+            let drew = await waitUntil("newest screen", seconds: 60, {
+                if self.dropped != nil { return true }
+                guard self.recorder.terminals[self.config.reopened]?.live != nil else { return false }
+                let terminal = presentation.terminalView.getTerminal()
+                return (0..<terminal.rows).contains { row in
+                    guard let line = terminal.getLine(row: row)?.translateToString(trimRight: true) else { return false }
+                    // A fixture frame or a numbered line from it must be visible.
+                    return line.hasPrefix("working frame ") || line.split(separator: " ").first?.allSatisfy(\.isNumber) == true
+                }
+            })
+            if let terminal = recorder.terminals[config.reopened] {
+                if let preview = terminal.previewBytes { previewBytes.append(Double(preview)) }
+                if let arrived = terminal.previewArrived { toPreview.append(milliseconds(moment.duration(to: arrived))) }
+                if drew && dropped == nil {
+                    let elapsed = milliseconds(moment.duration(to: .now))
+                    if generation == 1 { firstNewest = elapsed }
+                    toNewest.append(elapsed); bytes.append(Double(terminal.bytes))
+                } else { lost += 1 }
             } else { lost += 1 }
+            if dropped != nil { break }
         }
         try? await Task.sleep(for: .milliseconds(150))
         report["reopen"] = [
-            "to_newest_ms": stats(toNewest), "history_bytes": stats(bytes), "lost": lost,
+            "to_newest_ms": stats(toNewest), "first_newest_ms": firstNewest as Any? ?? NSNull(),
+            "to_preview_ms": stats(toPreview), "history_bytes": stats(bytes), "preview_bytes": stats(previewBytes), "lost": lost,
             "bytes_per_second": traffic(from: teeBefore, to: transportSample(), shown: config.reopened),
         ] as [String: Any]
         say("PHASE reopen end")
