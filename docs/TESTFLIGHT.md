@@ -104,7 +104,7 @@ The maintainer enters the final values when running [AS7][as7].
 | Copyright | 2026 Snehith Nayak |
 | Keywords | terminal,mac,ssh,remote,console,developer,live activity,notifications |
 | Support URL | <https://thenoonlight.com/support/> |
-| Marketing URL | <https://thenoonlight.com/iphone/> |
+| Marketing URL | <https://thenoonlight.com/> |
 | Privacy policy URL | <https://thenoonlight.com/privacy/> |
 | Version | 1.0.0 (build 3 proposed in AS1, confirm before upload) |
 | Version release | Manually release this version |
@@ -171,7 +171,9 @@ devices. The offline demo exercises the task list and terminal without the Mac d
 Use the offline demo and keep its Demo label in the image. For iPhone, use the large
 Dynamic Island portrait slot at **1320 × 2868** pixels. If AS1 includes iPad, also use the
 13-inch portrait slot at **2064 × 2752** pixels. Recheck [Apple's screenshot sizes][apple-sizes]
-at submission. Use this order, with the captions as references when selecting images.
+at submission. The off-screen proofs use the demo data and render the task rows and terminal
+transcript independently of the live navigation and terminal views. Use this order and these
+captions with the corresponding screens from the release build for the final assets.
 
 | Image | Show | Caption |
 | --- | --- | --- |
