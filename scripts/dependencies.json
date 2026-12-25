@@ -195,6 +195,13 @@
       "version": "1.21.0",
       "reason": "The vendored upstream revision 222bb3b8 descends from the advisory's fixed commit a94e6b24. The vendor provenance check verifies the pinned source and local patch.",
       "expires": "2027-01-24"
+    },
+    {
+      "id": "RUSTSEC-2026-0543",
+      "name": "chrono",
+      "version": "0.4.46",
+      "reason": "The advisory concerns the crate's maintenance status. The maintainer approved a 30-day exception for the locked version for release #224 while the runtime's transitive dependency is addressed in #209.",
+      "expires": "2027-01-24"
     }
   ],
   "tools": {
