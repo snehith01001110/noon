@@ -9,7 +9,6 @@ atlas-syntax = { path = "syntax" }
 anyhow = "1"
 base64 = "0.22"
 libc = "0.2"
-portable-pty = "0.9"
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

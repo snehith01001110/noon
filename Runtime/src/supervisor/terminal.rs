@@ -23,7 +23,7 @@ impl Wake {
 }
 
 pub(super) fn terminal_output(
-    mut reader: Box<dyn Read + Send>,
+    mut reader: crate::pty::Reader,
     readiness: File,
     child_done: Arc<AtomicBool>,
     output: mpsc::SyncSender<Vec<u8>>,
