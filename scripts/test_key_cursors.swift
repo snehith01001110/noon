@@ -281,16 +281,12 @@ private let nowhere = NSRange(location: NSNotFound, length: 0)
 }
 
 @MainActor private func pasteboard() throws {
-    let board = NSPasteboard.general, kept = board.pasteboardItems?.compactMap { item -> [(NSPasteboard.PasteboardType, Data)]? in
-        item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
-    } ?? []
-    defer {
-        board.clearContents()
-        board.writeObjects(kept.map { parts in let item = NSPasteboardItem(); for (type, data) in parts { item.setData(data, forType: type) }; return item })
-    }
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
     func put(_ text: String) { board.clearContents(); board.setString(text, forType: .string) }
     let editing = try Editing.marked("‹one› two ‹three›\n")
     defer { editing.close() }
+    editing.view.editingPasteboard = board
     editing.view.copy(nil)
     try check(board.string(forType: .string) == "one\nthree", "copied \(String(describing: board.string(forType: .string)))")
     editing.view.cut(nil)
@@ -305,6 +301,7 @@ private let nowhere = NSRange(location: NSNotFound, length: 0)
     editing.view.select([NSRange(location: 1, length: 0)]); editing.view.copy(nil)
     let two = try Editing.marked("a¦\nb¦\n")
     defer { two.close() }
+    two.view.editingPasteboard = board
     two.view.paste(nil)
     try check(two.marks == "one two three\na¦\none two three\nb¦\n", "whole lines: \(two.marks.debugDescription)")
     print("PASS copying, cutting and pasting with several cursors")
