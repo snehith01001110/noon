@@ -452,7 +452,7 @@ private final class Run {
         // The channel as `HostConnection.establish` opens it, with the counter in between.
         let own = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
         client = try RuntimeClient(transport: .process(executable: own, arguments: ["--tee", config.tee, ssh.executable.path] + arguments.channel(config.script),
-                                                       environment: ssh.environment, dataDirectory: data, logName: "host.log"))
+                                                       environment: ssh.environment, dataDirectory: data, logName: "host.log"), isSSHHost: true)
         registry.onError = { [recorder] in recorder.errors.append($0) }
         // `HostConnection`, then `RuntimeConnection.start`.
         try await client.handshake()
@@ -492,7 +492,7 @@ private final class Run {
         // The shown terminal's history first, as at launch. Then every other running task's, one
         // after the other, as someone looking through their tasks does: on to the next when
         // this one's newest screen is there, or after five seconds of waiting for it. A terminal
-        // keeps reading its task's output once it has been opened, shown or not.
+        // reads only while shown, as it does over SSH in the app.
         let ids = running.map(\.id)
         let typedLive = await waitUntil("typed history", seconds: config.settle) {
             (self.recorder.terminals[self.config.typed]?.live != nil && self.recorder.isReady) || self.dropped != nil

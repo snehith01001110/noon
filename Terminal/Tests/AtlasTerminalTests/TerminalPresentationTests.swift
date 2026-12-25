@@ -8,6 +8,36 @@ import SwiftTerm
 @Suite(.serialized)
 @MainActor
 struct TerminalPresentationTests {
+    @Test func detachedSSHOutputResumesAtItsCursorWithoutReplayingQueryReplies() async throws {
+        let transport = FixtureTransport()
+        transport.wait = .milliseconds(200)
+        transport.append("before opening\r\n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "ssh", state: .running, attachedOnly: true)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transport.cursors.isEmpty)
+
+        let (window, host) = visibleHost(); defer { window.close() }
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 1 }
+        host.detach()
+        transport.append("while hidden\r\n\u{1b}[6n")
+        try await eventually { terminal.outputTask == nil }
+        let before = transport.cursors.count
+        terminal.update(state: .running)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(transport.cursors.count == before)
+        #expect(terminal.outputCursor == 1 && transport.inputs.isEmpty)
+
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 2 }
+        #expect(transport.cursors[before] == 1)
+        #expect(screen(terminal).contains("while hidden"))
+        #expect(transport.inputs.isEmpty)
+        transport.append("\u{1b}[6n")
+        try await eventually { transport.inputs.count == 1 }
+    }
+
     @Test func laneLossContinuesOutputAndSendsQueuedInputWithoutReplay() async throws {
         let transport = FixtureTransport()
         transport.append("output before the drop\r\n")

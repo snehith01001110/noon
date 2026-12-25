@@ -429,7 +429,7 @@ public actor HostConnection {
         let args = arguments.channel("exec \(binary) attach --data-dir \"$HOME/.noon/data\" --start", socket: socket)
         relayGeneration &+= 1
         let relayID = relayGeneration
-        let relay = try RuntimeClient(transport: .process(executable: configuration.executable, arguments: args, environment: configuration.environment, dataDirectory: dataDirectory, logName: host.logName))
+        let relay = try RuntimeClient(transport: .process(executable: configuration.executable, arguments: args, environment: configuration.environment, dataDirectory: dataDirectory, logName: host.logName), isSSHHost: true)
         do {
             relay.onDisconnect { [weak self] failure in Task { await self?.relayEnded(failure, epoch: epoch, relayID: relayID) } }
             try await relay.handshake(); try verify(epoch)

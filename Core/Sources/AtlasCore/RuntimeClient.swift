@@ -25,6 +25,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var disconnectHandler: (@Sendable (RuntimeFailure) -> Void)?
     let terminalLane = RuntimeTerminalLane()
     private let terminalLaneRelay: Bool
+    public let isSSHHost: Bool
     /// An older helper accepts stop/close by ID only. Serialize recreation of
     /// those IDs with a confirmed helper update on this relay.
     private var helperUpdateDraining = false
@@ -169,14 +170,15 @@ public final class RuntimeClient: @unchecked Sendable {
     public convenience init(executable: URL, dataDirectory: URL) throws {
         try self.init(transport: .local(executable: executable, dataDirectory: dataDirectory))
     }
-    public convenience init(transport: RuntimeTransport) throws {
-        try self.init(transport: transport, beforeOutputDelivery: nil)
+    public convenience init(transport: RuntimeTransport, isSSHHost: Bool = false) throws {
+        try self.init(transport: transport, beforeOutputDelivery: nil, isSSHHost: isSSHHost)
     }
     /// Tests can hold a reader after read(2), reproducing process exit before
     /// its last frame reaches the state queue. Production never installs a gate.
-    init(transport: RuntimeTransport, beforeOutputDelivery: (@Sendable () -> Void)?, terminalLaneRelay: Bool = false) throws {
+    init(transport: RuntimeTransport, beforeOutputDelivery: (@Sendable () -> Void)?, terminalLaneRelay: Bool = false, isSSHHost: Bool = false) throws {
         self.beforeOutputDelivery = beforeOutputDelivery
         self.terminalLaneRelay = terminalLaneRelay
+        self.isSSHHost = isSSHHost
         switch transport {
         case .local(let executable, let dataDirectory):
             log = RuntimeLogFile(dataDirectory: dataDirectory)

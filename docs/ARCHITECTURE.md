@@ -234,6 +234,9 @@ on the same OpenSSH master. Terminal controls and output have their own
 reader, reply queue, and writer. The terminal channel ends with its primary.
 If only the terminal channel closes, the primary keeps serving new terminal
 requests and the application's terminal registry keeps its existing clients.
+Remote terminal presentations read only while attached (ST4). A hidden
+presentation keeps its cursor and emulator. On attach it reads the retained
+backlog without answering its old terminal queries, then resumes waited polls.
 Stop Helper sends explicit shutdown and disables reconnect first. SH8's automatic
 update sends only negotiated `shutdown {if_idle:true}` after the task and
 terminal lists are idle, rechecks cancellation and waits for the old relay's

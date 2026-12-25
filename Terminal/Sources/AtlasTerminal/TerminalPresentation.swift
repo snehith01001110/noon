@@ -137,6 +137,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     public private(set) var outputCursor: Int64 = 0
     public private(set) var state: SessionState
     private let transport: any TerminalTransport
+    private let attachedOnly: Bool
+    /// A reattached terminal replays retained output without replying to its
+    /// old queries. The first immediate page caught up to the live cursor ends replay.
+    private var catchingUp: Bool
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
@@ -215,13 +219,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     func takeHostMemory() -> HostMemory? { defer { hostMemory = nil }; return hostMemory }
 
     var isAttached: Bool { host != nil }
+    private var readsOutput: Bool { !attachedOnly || isAttached }
     var canEvict: Bool { !state.isActive && host == nil && !submittingInput && inputReplies == 0 && outputTask == nil }
     /// Whether a PTY size is still waiting to be sent.
     var isResizing: Bool { resizeTask != nil }
 
-    init(sessionID: String, state: SessionState, transport: any TerminalTransport,
+    init(sessionID: String, state: SessionState, transport: any TerminalTransport, attachedOnly: Bool = false,
          onError: @escaping @MainActor (String) -> Void, onIdle: @escaping @MainActor () -> Void) {
         self.sessionID = sessionID; self.state = state; self.transport = transport
+        self.attachedOnly = attachedOnly; catchingUp = attachedOnly && state != .preparing
         self.onError = onError; self.onIdle = onIdle
         terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
         super.init()
@@ -259,6 +265,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         if let previous = host { pendingSize = nil; previous.remove(self) }
         host = newHost
         newHost.install(self)
+        startOutputIfNeeded()
     }
 
     /// `idle: false`: the caller says `noteIdle` itself, later.
@@ -267,6 +274,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         pendingSize = nil
         oldHost.remove(self)
         host = nil
+        if attachedOnly { catchingUp = true }
         // Its next view is on the way: hidden only if none comes, or a phone watching would
         // get the size and lose it again, two resizes for the agent.
         if hostMemory != nil {
@@ -285,7 +293,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         // A process can emit a query before the app receives its Running snapshot.
         // Keep those bytes unread until replies can be delivered, or replay them
         // without replies if preparation ends in failure.
-        guard !disposed, state != .preparing, !finishedOutput, !outputFailed, outputTask == nil else { return }
+        guard !disposed, readsOutput, state != .preparing, !finishedOutput, !outputFailed, outputTask == nil else { return }
         outputTask = Task { [weak self] in
             guard let self else { return }
             defer { outputTask = nil; onIdle() }
@@ -293,10 +301,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                 // SP1: with `output_wait_v1` the runtime holds each poll until output comes
                 // (or the wait passes), so the echo arrives one round trip after the key.
                 let wait = await transport.outputWait()
-                while !Task.isCancelled {
+                while !Task.isCancelled, readsOutput {
                     let requestedAfterEnd = !state.isActive
                     let asked = ContinuousClock.now
-                    let waited = requestedAfterEnd ? nil : wait
+                    let waited = requestedAfterEnd || catchingUp ? nil : wait
                     let page: TerminalOutputPage
                     do { page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited) }
                     catch where RuntimeClient.isTerminalLaneLost(error) { continue }
@@ -304,7 +312,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         // A busy runtime answers late; keep this terminal and poll again.
                         try await Task.sleep(for: .seconds(1)); continue
                     }
-                    guard !Task.isCancelled, !disposed else { return }
+                    guard !Task.isCancelled, !disposed, readsOutput else { return }
                     if page.truncated {
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
                         if dropped > gapReportedThrough {
@@ -322,6 +330,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
                     if requestedAfterEnd && !state.isActive && !page.hasMore { finishedOutput = true; return }
+                    if catchingUp, !page.hasMore {
+                        catchingUp = false
+                        continue
+                    }
                     if page.hasMore { await Task.yield() }
                     // Without waits, or a waited poll answered empty at once (the runtime's
                     // waiters are full, or the task ended before its snapshot came): poll later.
@@ -411,8 +423,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
         guard !disposed, state == .running else { return }
-        // Emulator replies follow output while detached. Keyboard/paste requires a host.
+        // A local emulator can reply while detached. A remote replay never sends queries' replies.
         guard feedingOutput || host?.isVisibleHost == true else { return }
+        guard !feedingOutput || !catchingUp else { return }
         // PH15: typing here makes this Mac the device in use.
         if !feedingOutput, phoneSize != nil, !TerminalInput.isReport(data) { useThisMac() }
         guard queuedInput.count + data.count <= 65_536 else { onError("Terminal input queue is full. Paste a smaller amount."); return }

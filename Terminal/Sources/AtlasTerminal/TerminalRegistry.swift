@@ -140,7 +140,7 @@ public final class TerminalRegistry {
     /// Called on every `updateNSView` (SP1): an existing presentation costs a lookup; the
     /// transport is made only for a new one, and the state is applied only when it differs.
     func presentation(identity: AnyObject, transport: @autoclosure () -> any TerminalTransport, sessionID: String, state: SessionState,
-                      generation: Int = 0) -> TerminalPresentation {
+                      generation: Int = 0, attachedOnly: Bool? = nil) -> TerminalPresentation {
         let key = Key(client: ObjectIdentifier(identity), sessionID: sessionID)
         visits &+= 1
         if var existing = entries[key] {
@@ -153,7 +153,8 @@ public final class TerminalRegistry {
             entries.removeValue(forKey: key)
             existing.presentation.dispose()
         }
-        let value = TerminalPresentation(sessionID: sessionID, state: state, transport: transport(),
+        let attachedOnly = attachedOnly ?? (identity as? RuntimeClient)?.isSSHHost ?? false
+        let value = TerminalPresentation(sessionID: sessionID, state: state, transport: transport(), attachedOnly: attachedOnly,
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
         if font != CodeFont() { value.setFont(font) }
