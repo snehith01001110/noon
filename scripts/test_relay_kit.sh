@@ -8,6 +8,7 @@
 # - check-relay.sh finds the relay healthy;
 # - noon-phone-gateway comes online through it with the token (given in
 #   NOON_RELAY_TOKEN, as Noon does), and not with another (`?token=`).
+# - the public profile accepts both a fresh install and an older phone's token.
 # Nothing reaches the internet after the build.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -51,21 +52,23 @@ port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); 
 http_port="$(port)"; https_port="$(port)"; quic_port="$(port)"
 token="$(openssl rand -hex 32)"
 
-# The shipped file, with only the laptop's differences replaced.
-python3 - deploy/relay/relay.toml "${tmp}/relay.toml" <<PY
+# Both shipped files, with only the laptop's differences replaced.
+python3 - "${tmp}" <<PY
+from pathlib import Path
 import re, sys
-text = open(sys.argv[1]).read()
-def sub(pattern, repl):
-    global text
-    new, n = re.subn(pattern, repl, text, count=1, flags=re.M)
-    assert n == 1, pattern
-    text = new
-sub(r'^http_bind_addr = .*$', 'http_bind_addr = "127.0.0.1:${http_port}"')
-sub(r'^hostname = .*$', 'hostname = "127.0.0.1"\nhttps_bind_addr = "127.0.0.1:${https_port}"\nquic_bind_addr = "127.0.0.1:${quic_port}"')
-sub(r'^cert_mode = .*$', 'cert_mode = "Manual"')
-sub(r'^cert_dir = .*$', 'cert_dir = "${tmp}"')
-sub(r'^enable_metrics = .*$', 'enable_metrics = false\nrelay_urls = ["https://127.0.0.1:${https_port}/"]')
-open(sys.argv[2], "w").write(text)
+replacements = [
+    (r'^http_bind_addr = .*$', 'http_bind_addr = "127.0.0.1:${http_port}"'),
+    (r'^hostname = .*$', 'hostname = "127.0.0.1"\nhttps_bind_addr = "127.0.0.1:${https_port}"\nquic_bind_addr = "127.0.0.1:${quic_port}"'),
+    (r'^cert_mode = .*$', 'cert_mode = "Manual"'),
+    (r'^cert_dir = .*$', 'cert_dir = "${tmp}"'),
+    (r'^enable_metrics = .*$', 'enable_metrics = false\nrelay_urls = ["https://127.0.0.1:${https_port}/"]'),
+]
+for profile in ("relay.toml", "public.toml"):
+    text = (Path("deploy/relay") / profile).read_text()
+    for pattern, replacement in replacements:
+        text, count = re.subn(pattern, replacement, text, count=1, flags=re.M)
+        assert count == 1, (profile, pattern)
+    (Path(sys.argv[1]) / profile).write_text(text)
 PY
 
 fail() { echo "test_relay_kit: FAILED: $1"; cat "${tmp}/relay.log" 2>/dev/null || true; exit 1; }
@@ -90,11 +93,14 @@ grep -q "can't read" "${tmp}/refused.log" || fail "$(cat "${tmp}/refused.log")"
 IROH_RELAY_ACCESS_TOKEN="${token}" IROH_RELAY_CONFIG="${tmp}/relay.toml" IROH_RELAY_BIN="${relay}" \
     RUST_LOG=warn "${start}" > "${tmp}/relay.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 50); do
-    CURL_CA_BUNDLE="${tmp}/default.crt" deploy/relay/check-relay.sh "127.0.0.1:${https_port}" > /dev/null 2>&1 && break
-    sleep 0.2
-done
-CURL_CA_BUNDLE="${tmp}/default.crt" deploy/relay/check-relay.sh "127.0.0.1:${https_port}" || fail "not healthy"
+check_health() {
+    for _ in $(seq 50); do
+        CURL_CA_BUNDLE="${tmp}/default.crt" deploy/relay/check-relay.sh "127.0.0.1:${https_port}" > /dev/null 2>&1 && break
+        sleep 0.2
+    done
+    CURL_CA_BUNDLE="${tmp}/default.crt" deploy/relay/check-relay.sh "127.0.0.1:${https_port}" || fail "not healthy"
+}
+check_health
 
 # The gateway's first `ready` says whether it reached its relay (it waits up
 # to 15 s for it).
@@ -124,4 +130,17 @@ echo "with the token: online=${good}; with another: online=${bad}"
 [[ "${good}" == "True" && "${bad}" == "False" ]] || fail "the token gate"
 # Refused by the relay's access control, not lost on the way.
 grep -q "denied our authentication" "${tmp}/relay.log" || fail "the relay didn't refuse the other token"
+
+# Exercise the public profile on the same private loopback ports. An existing custom
+# setup may still send its old token after a server switches profiles.
+kill "${pids[0]}"; wait "${pids[0]}" 2>/dev/null || true
+pids=()
+env -u IROH_RELAY_ACCESS_TOKEN IROH_RELAY_CONFIG="${tmp}/public.toml" IROH_RELAY_BIN="${relay}" \
+    RUST_LOG=warn "${start}" > "${tmp}/relay.log" 2>&1 &
+pids+=($!)
+check_health
+public="$(first_ready public "https://127.0.0.1:${https_port}/")"
+legacy="$(first_ready legacy "https://127.0.0.1:${https_port}/" "${token}")"
+echo "public relay: without token online=${public}; with legacy token online=${legacy}"
+[[ "${public}" == "True" && "${legacy}" == "True" ]] || fail "the public relay profile"
 echo "test_relay_kit: ok"

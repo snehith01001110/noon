@@ -85,6 +85,8 @@ new yes. The next Mac release needs a new version, build and notes section.
 The first App Store release is planned as **Noon for Coding Agents 1.0.0 (build 3)**,
 for iPhone only, with France deferred. The home-screen name is Noon. The release
 still needs the maintainer's approval to start ([AS7](https://github.com/snehith01001110/noon/issues/222)).
+The Mac release that accompanies it will offer two Noon-operated default relays on
+separate hosts ([AS2](https://github.com/snehith01001110/noon/issues/217)).
 
 ## Standing facts
 

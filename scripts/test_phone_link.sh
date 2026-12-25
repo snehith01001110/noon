@@ -2,7 +2,7 @@
 # PH8, PH9: Noon for iPhone's whole path on this Mac, over NoonLink. Builds
 # noon-phone-gateway, noon-link's phone stand-in (examples/phone_pair.rs), NoonLink's
 # XCFramework and the command-line phone (NoonPhoneKit's noon-phone-probe), starts two
-# relays on 127.0.0.1 sharing one certificate (examples/local_relay.rs), then runs:
+# pairs of relays on 127.0.0.1 sharing one certificate (examples/local_relay.rs), then runs:
 # - Core's PhoneLinkEndToEndTests: PhoneLinkController pairs a phone through the real
 #   gateway, it reconnects, Noon restarts, the relay changes, the phone is removed;
 # - Core's PhoneProbeTests: the probe pairs, lists tasks, opens a terminal and types
@@ -50,16 +50,18 @@ cleanup() {
 }
 trap cleanup EXIT
 mkfifo "${tmp}/in"
-"${bin}/examples/local_relay" "${tmp}/root.der" 2 < "${tmp}/in" > "${tmp}/relays.json" &
+"${bin}/examples/local_relay" "${tmp}/root.der" 4 < "${tmp}/in" > "${tmp}/relays.json" &
 relay_pid=$!
 exec 3> "${tmp}/in"
 for _ in $(seq 300); do [[ -s "${tmp}/relays.json" ]] && break; sleep 0.1; done
-relays="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["relays"]))' "${tmp}/relays.json")"
+relays="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["relays"][:2]))' "${tmp}/relays.json")"
+new_relays="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["relays"][2:]))' "${tmp}/relays.json")"
 [[ -n "${relays}" ]] || { echo "the relays didn't start" >&2; exit 1; }
 
 export NOON_PHONE_GATEWAY="${bin}/noon-phone-gateway" NOON_PHONE_PAIR="${bin}/examples/phone_pair" \
     NOON_PHONE_PROBE="${probe}" NOON_RELAYS="${relays}" NOON_RELAY_ROOT="${tmp}/root.der" \
-    NOON_LOCAL_RELAY="${bin}/examples/local_relay" NOON_BAD_LINK="${bin}/examples/bad_link"
+    NOON_LOCAL_RELAY="${bin}/examples/local_relay" NOON_BAD_LINK="${bin}/examples/bad_link" \
+    NOON_REPLACEMENT_RELAYS="${new_relays}"
 if [[ -n "${soak}" ]]; then
     export NOON_PHONE_SOAK="${soak}" NOON_PHONE_SOAK_FOLDER="/tmp/noon-soak-$$"
     swift test --package-path Core --no-parallel --filter PhoneSoakTests

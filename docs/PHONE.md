@@ -169,9 +169,9 @@ The app's `PhoneBridge` serves each listed phone's socket.
    while Noon settles the relays and starts the gateway:
    - the user's own, when they chose them;
    - else the ones it has, while any phone depends on them;
-   - else the nearest two of Noon's default relays, measured with
-     `--pick-relay`. Until the default is decided (the sprint's
-     "Waiting on the user") these are n0's public relays, meant for testing.
+   - else the nearest that answer of Noon's two default relays, measured with
+     `--pick-relay`. Noon operates them on separate hosts
+     (`relay.thenoonlight.com` and `relay2.thenoonlight.com`).
 2. The QR code is `noon://pair#<base64url JSON>`. The JSON
    (`PhoneLinkPairing`) holds:
    - `v`: 3;
@@ -233,6 +233,12 @@ progress, and a change ends an open pairing (its sheet then says it couldn't pai
 default relays, Noon looks for others by itself when fewer than two have worked for ten
 minutes (a Mac paired before PH23 has no spare; a relay may be gone for good): what works
 stays, and the nearest that answer join it.
+
+When an upgrade supplies a different pair of default relay addresses (AS2), a Mac
+with older defaults tries the new pair after ten minutes, while no phone is connected
+and no pairing is open. It switches once both new relays answer and the gateway can
+still serve every paired phone. The old relays stay until those phones acknowledge
+the new ones. Settings choices for custom relays take precedence.
 
 **On the phone (PH9).** The app reads only version 3 codes (`PairingCode`):
 a version 2 code says it's from an older Noon on the Mac. It keeps the

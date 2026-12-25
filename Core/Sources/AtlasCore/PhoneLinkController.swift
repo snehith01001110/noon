@@ -87,7 +87,7 @@ public final class PhoneLinkController: ObservableObject {
     /// A relay change in progress; a pairing waits for it, and nothing cancels it.
     private var relayTask: Task<Void, Never>?
     private var relayChanges = 0 { didSet { changingRelay = relayChanges > 0 } }
-    /// When to look for other default relays, unless two work by then (PH23).
+    /// When to look for other default relays (PH23, AS2).
     private var relaysDue = ContinuousClock.now + freshenAfter
     static let freshenAfter: Duration = .seconds(600)
     /// PH17: why the saved list of phones can't be read now. Until it can, nothing is
@@ -154,14 +154,19 @@ public final class PhoneLinkController: ObservableObject {
         let works = relayStates.values.contains(true) && !asked
         asked = true
         gateway.ask()
-        let inUse = !connectedPhones().isEmpty || pairing != nil || preparing
+        let inUse = gatewayInUse
         if watch.shouldRestart(reached: works, network: network, inUse: inUse, at: now) { gateway.restart(); return }
         // Without a network nothing is known of the relays.
-        if relaysWork == true || !network { relaysDue = now + Self.freshenAfter }
+        let replaceDefaults = usesOldDefaults
+        let relaysWork = self.relaysWork
+        if (relaysWork == true && !replaceDefaults) || !network { relaysDue = now + Self.freshenAfter }
         guard !inUse, network else { return }
         // Every phone has heard: the relays kept for them aren't needed any more.
         updateGateway(force: true)
-        if relaysWork == false, now >= relaysDue { relaysDue = now + Self.freshenAfter; freshenRelays() }
+        if relaysWork == false || (relaysWork == true && replaceDefaults), now >= relaysDue {
+            relaysDue = now + Self.freshenAfter
+            freshenRelays(replacingDefaults: replaceDefaults)
+        }
     }
 
     /// The Mac woke up.
@@ -320,10 +325,20 @@ public final class PhoneLinkController: ObservableObject {
         return relays.spare != nil && relays.all.allSatisfy(reaches)
     }
 
+    private var gatewayInUse: Bool { !connectedPhones().isEmpty || pairing != nil || preparing }
+
+    /// AS2: healthy relays from an older build also need to move to the configured pair.
+    private var usesOldDefaults: Bool {
+        guard book.customRelay == nil, let relays = book.relays else { return false }
+        let defaults = Set(configuration.defaultRelays.map(PhoneRelays.address))
+        return defaults.count >= 2 && !defaults.isSuperset(of: relays.all.map(PhoneRelays.address))
+    }
+
     /// PH23: fewer than two of Noon's default relays have worked for a while (paired before
     /// there was a spare, or one is gone for good): what works stays, and the nearest that
-    /// answer join it. Phones hear of it as they connect.
-    private func freshenRelays() {
+    /// answer join it. AS2 replaces an older default pair only when both new relays answer
+    /// and the gateway can still serve every paired phone. Phones hear as they connect.
+    private func freshenRelays(replacingDefaults: Bool) {
         guard let relays = book.relays, let executable = configuration.executable else { return }
         let working = relays.all.filter(reaches)
         let previous = relayTask
@@ -331,11 +346,19 @@ public final class PhoneLinkController: ObservableObject {
             await previous?.value
             guard let self, !Task.isCancelled, let found = try? await self.pickRelays(executable),
                   !Task.isCancelled, self.book.relays == relays, self.book.customRelay == nil else { return }
-            let new = found.all.filter { url in !working.contains { PhoneRelays.address($0) == PhoneRelays.address(url) } }
-            let all = working + new
-            await self.useRelays(PhoneRelays(main: all[0], spare: all.dropFirst().first))
+            if replacingDefaults {
+                guard found.spare != nil, !self.gatewayInUse, self.relayChanges == 0 else { return }
+                var preview = self.book
+                preview.move(to: found)
+                guard preview.allowed == self.book.allowed else { return }
+                await self.useRelays(found)
+            } else {
+                let new = found.all.filter { url in !working.contains { PhoneRelays.address($0) == PhoneRelays.address(url) } }
+                let all = working + new
+                await self.useRelays(PhoneRelays(main: all[0], spare: all.dropFirst().first))
+            }
             // Under a phone that connected meanwhile, or a code, `look` does it later.
-            if self.connectedPhones().isEmpty, self.pairing == nil, !self.preparing { self.updateGateway(force: true) }
+            if !self.gatewayInUse { self.updateGateway(force: true) }
         }
     }
 

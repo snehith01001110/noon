@@ -17,6 +17,7 @@ version Noon's link is built and tested with:
 | File | What it is |
 | --- | --- |
 | `relay.toml` | The relay's configuration: TLS by Let's Encrypt, a limit on what each client sends, only clients with your token, no metrics server. |
+| `public.toml` | Noon's production profile: accountless access, lower per-client limits and no metrics listener. |
 | `token.env.example` | Where the token goes (kept out of `relay.toml`). |
 | `start-relay.sh` | Installed as `start-iroh-relay`: refuses to start when `relay.toml` can't be read (iroh-relay would start an open relay on its defaults) or the token is missing or a placeholder, then runs iroh-relay. |
 | `iroh-relay.service` | A systemd unit: unprivileged, sandboxed, warnings and errors only in the journal. |
@@ -28,7 +29,31 @@ version Noon's link is built and tested with:
 with a test certificate in place of Let's Encrypt. It checks that
 `check-relay.sh` sees the relay healthy, that Noon's gateway comes online
 through it with the token and not with another, and that `start-relay.sh`
-refuses a placeholder token and an unreadable configuration.
+refuses a placeholder token and an unreadable configuration. It also checks
+the public profile with a new client and a client still sending its old token.
+
+## Noon's production pair
+
+Run `relay.thenoonlight.com` and `relay2.thenoonlight.com` on separate hosts.
+Follow the systemd steps below with `public.toml` installed as
+`/etc/iroh-relay/relay.toml` on each host. Set each host's DNS name and certificate
+contact. The public profile needs no token, so any iroh client can reach a relay.
+Noon's pairing still controls who can connect to a Mac.
+
+- Use an external health check for each hostname with `check-relay.sh`.
+  Alert on consecutive failures per host so one failed relay is visible while
+  the other still serves phones. Use the provider's host-level egress counters
+  and alerts before the included transfer is used up.
+- The profile limits each client to 256 KiB/s sustained and a 1 MiB burst.
+  At 40 KiB/s, a relay-only terminal streaming eight hours a day would use about
+  33 GiB in 30 days before overhead. A single client at the full limit could use
+  about 633 GiB in 30 days. These are egress estimates. The relay limits clients
+  individually, and host traffic can exceed the included transfer.
+- Verify both public endpoints before enabling them as defaults. After the HTTPS
+  health checks, use the Mac's gateway with `--pick-relay` and both URLs. Both
+  must answer a token-free relay connection. Exercise an outage and restart
+  with disposable relay instances via `testEitherRelayMayGo`. Keep the live pair
+  serving during that test. The Mac's release carries the new defaults.
 
 ## What you need
 

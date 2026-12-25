@@ -1149,10 +1149,10 @@ and what it says when a map is partial.
   you open on it, and types to their agents. The Mac (while a phone is
   paired and Noon is open) and the phone (while the app is open, connected
   or trying to) both stay connected to a relay, the Mac to a spare one too
-  (Settings → iPhone: your own, or Noon's default, for now two of n0's public
-  relays), even when their traffic goes directly; choosing the default relays (at
-  pairing, with Change…, or by itself when one has been out of reach for ten
-  minutes) also contacts each of n0's relays once to find the nearest. The connection is encrypted end to
+  (Settings → iPhone shows which), even when their traffic goes directly. Noon's
+  App Store launch uses two relays operated by Noon. Earlier Macs may use n0's
+  public relays. Choosing the defaults contacts each candidate once to find those
+  that answer fastest. The connection is encrypted end to
   end, so a relay passes traffic it can't read, but it sees both devices'
   IP addresses, their device keys (which stay the same, so it can tell
   later connections are theirs) and when they connect. While a phone is

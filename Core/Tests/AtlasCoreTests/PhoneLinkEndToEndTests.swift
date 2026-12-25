@@ -234,6 +234,64 @@ final class PhoneLinkEndToEndTests: XCTestCase {
         link.stop()
     }
 
+    /// AS2: an upgrade replaces a healthy old default pair when idle. A phone can still
+    /// use its old pairing after a restart and stops needing the old relays after it answers.
+    func testAnUpgradeMovesHealthyDefaultRelaysWithoutRepairing() async throws {
+        let replacements = ProcessInfo.processInfo.environment["NOON_REPLACEMENT_RELAYS"]?
+            .split(separator: ",").map(String.init) ?? []
+        guard replacements.count == 2 else { throw XCTSkip("Run by scripts/test_phone_link.sh with two replacement relays") }
+        let oldRelays = PhoneRelays(main: tools.relays[0], spare: tools.relays[1])
+        let old = controller(book: PhoneLinkBook(), defaults: oldRelays.all)
+        old.beginPairing(macName: "Test Mac")
+        let pairing = try await waitFor("a code on the old defaults") { old.pairing }
+        let key = folder.appendingPathComponent("phone.key").path
+        let paired = try await phone(pairing.url.absoluteString, key: key, pair: true, lines: 1)
+        XCTAssertEqual(paired.lines, [#"LINE {"type":"paired"}"#], paired.text)
+        let original = try await waitFor("the confirmed phone") { old.justPaired }
+        let known = try XCTUnwrap(old.relaysToTell(phone: original.id))
+        old.phoneHeardRelays(phone: original.id, known)
+        old.stop()
+
+        var link = controller(book: try PhoneLinkBook.read(from: folder).book, defaults: replacements)
+        link.start()
+        _ = try await waitFor("both old defaults still reachable") { known.all.allSatisfy(link.reaches) ? true : nil }
+        let due = ContinuousClock.now + PhoneLinkController.freshenAfter + .seconds(1)
+        link.connectedPhones = { [original.id] }
+        link.look(network: true, at: due)
+        XCTAssertEqual(link.book.relays, known, "defer while a phone is connected")
+        link.connectedPhones = { [] }
+        link.look(network: true, at: due + .seconds(1))
+        let adopted = try await waitFor("both new defaults reachable") { () -> PhoneRelays? in
+            guard let relays = link.book.relays, Set(relays.all) == Set(replacements), relays.all.allSatisfy(link.reaches) else { return nil }
+            return relays
+        }
+        XCTAssertEqual(Set(link.book.gatewayRelays), Set(known.all + replacements))
+        XCTAssertEqual(link.book.allowed, [try XCTUnwrap(original.endpoint): original.id])
+
+        // A phone that was away can use its old relay even if Noon restarted meanwhile.
+        link.stop()
+        link = controller(book: try PhoneLinkBook.read(from: folder).book, defaults: replacements)
+        defer { link.stop() }
+        link.start()
+        _ = try await waitFor("the old relay after restart") { link.reaches(known.main) ? true : nil }
+        let oldCode = PhoneLinkPairing(id: pairing.id, mac: pairing.mac, endpoint: pairing.endpoint,
+                                       relay: known.main, addrs: [], secret: Data(count: 32))
+        let returned = try await phone(oldCode.url.absoluteString, key: key, say: [#"{"type":"returned"}"#], lines: 1)
+        XCTAssertEqual(returned.lines, [#"LINE {"type":"returned"}"#], returned.text)
+        _ = try await waitFor("the new primary before telling the phone") { link.reaches(adopted.main) ? true : nil }
+        XCTAssertEqual(link.relaysToTell(phone: original.id), adopted)
+        link.phoneHeardRelays(phone: original.id, adopted)
+        link.look(network: true)
+        _ = try await waitFor("only the new relays once the phone heard") {
+            Set(link.relayStates.keys) == Set(replacements) ? true : nil
+        }
+        let newCode = PhoneLinkPairing(id: pairing.id, mac: pairing.mac, endpoint: pairing.endpoint,
+                                       relay: adopted.spare, addrs: [], secret: Data(count: 32))
+        let moved = try await phone(newCode.url.absoluteString, key: key, say: [#"{"type":"spare"}"#], lines: 1)
+        XCTAssertEqual(moved.lines, [#"LINE {"type":"spare"}"#], moved.text)
+        XCTAssertNil(link.book.phones.first?.needsPairing)
+    }
+
     /// PH23: a Mac whose only relay is gone finds others once that has lasted, and keeps the
     /// old one for the phones that know no other.
     func testADeadDefaultRelayIsReplaced() async throws {

@@ -55,9 +55,8 @@ final class PhoneBridge: ObservableObject {
     var keepAwakeWaitingForPower: Bool { keepAwake.waitingForPower }
 
     /// Noon's default relays: the nearest two that answer become the main one and the
-    /// spare, at the first pairing. Empty: n0's public relays, meant for testing, until the
-    /// default is decided (issue #179).
-    static let defaultRelays: [String] = []
+    /// spare, at the first pairing. The two hosts are operated by Noon (AS2).
+    static let defaultRelays = ["https://relay.thenoonlight.com/", "https://relay2.thenoonlight.com/"]
     /// The phone pings every 10 s; this long without a line and its connection closes.
     static let silenceLimit: Duration = .seconds(30)
 

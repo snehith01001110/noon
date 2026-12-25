@@ -31,8 +31,9 @@ The home-screen name stays "Noon" whatever the store's name is.
   Connect before the next upload. Noon itself has no account, analytics or ads, and what
   is typed and shown goes between the iPhone and its Mac, encrypted from end to end. But:
   - the relay sees both devices' IP addresses, their device keys, connection times and how
-    much data passes. By default it is n0's, which doesn't say how long it keeps this, and
-    Apple counts what a partner whose code is in the app keeps;
+    much data passes. Older Macs can use n0's public relays. The first App Store release
+    is planned with two Noon-operated relays. Verify the production relay logs and
+    retention before submitting the privacy answers;
   - with notifications on, the phone's Apple push token goes to the user's own Mac and
     passes through Noon's push server, which stores nothing and holds the token in memory
     for some minutes, to limit how much is sent to it.
@@ -91,7 +92,8 @@ The video is the maintainer's to record: pairing, the task list, typing to an ag
 ## App Store listing draft
 
 [AS1][as1] settled the store name, iPhone-only release, France deferral, and version.
-Verify the support URL and the privacy answers after [AS4][as4] and [the relay decision][relays].
+[AS2][as2] deploys the two Noon-operated relays and verifies the facts needed for App Privacy.
+Verify the support URL from [AS4][as4] when submitting.
 The maintainer enters the final values when running [AS7][as7].
 
 | Field | Enter |
@@ -131,9 +133,10 @@ The maintainer enters the final values when running [AS7][as7].
 
 The draft [app privacy answers][apple-privacy] declare **Device ID** for **App Functionality**,
 with **No** for linked to the user's identity and **No** for tracking. This matches the current
-manifest. Recheck which data the chosen relay and its operator retain, and what the production
-push server retains, before publishing the answers. Complete the encryption declaration in AS6
-for the countries chosen in AS1. The maintainer enters EU trader status if distributing in the EU.
+manifest. Confirm what the two production relays, their hosts, and the push server retain
+before publishing the answers. Older Macs may use n0's public relays. Complete the encryption
+declaration in AS6 for the countries chosen in AS1. The maintainer enters EU trader status if
+distributing in the EU.
 
 Proposed answers for [Apple's age-rating questionnaire][apple-age]. The terminal displays
 output from the user's own Mac. Its links open in the system browser. The shipped demo
@@ -185,9 +188,9 @@ Build and version information come from the archive approved in AS7. See [Apple'
 version fields][apple-version] for the current limits and required fields.
 
 [as1]: https://github.com/snehith01001110/noon/issues/216
+[as2]: https://github.com/snehith01001110/noon/issues/217
 [as4]: https://github.com/snehith01001110/noon/issues/219
 [as7]: https://github.com/snehith01001110/noon/issues/222
-[relays]: https://github.com/snehith01001110/noon/issues/179
 [apple-age]: https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/
 [apple-privacy]: https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/
 [apple-sizes]: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/

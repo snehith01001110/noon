@@ -1,0 +1,18 @@
+# AS2: accountless Noon relay. Install only on a host intended for public traffic.
+# Set the DNS name and the Let's Encrypt contact on each host.
+http_bind_addr = "[::]:80"
+enable_quic_addr_discovery = true
+enable_metrics = false
+access = "everyone"
+
+[tls]
+hostname = "relay.example.com"
+contact = "you@example.com"
+cert_mode = "LetsEncrypt"
+cert_dir = "/var/lib/iroh-relay/certs"
+prod_tls = true
+
+[limits.client.rx]
+# 256 KiB/s sustained and 1 MiB burst per client. Monitor total host egress separately.
+bytes_per_second = 262144
+max_burst_bytes = 1048576
