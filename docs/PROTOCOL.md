@@ -320,6 +320,12 @@ one is available. An ordinary live poll can also request `page_bytes`. New
 PTY output is stored in chunks of at most 12 KiB. Tail and history reads
 answer immediately.
 
+A reattached task can ask for `session.output {id, after, page_bytes,
+preview_if_behind: 4096}`. A running task with over 32 KiB after `after`
+can return a compact tail marked `catch_up_preview: true`. The app uses it
+only for display and continues reading at the original cursor. Otherwise the
+helper returns the ordinary cursor page. Older helpers can ignore the field.
+
 On Linux, when a task's workspace watcher is unavailable (`workspace_watch/observer_state` `unavailable`), the runtime's log names the computer's inotify limits (`max_user_watches`, `max_user_instances`) and their fix; the journal's vocabulary is unchanged.
 
 ## Files (FV1)

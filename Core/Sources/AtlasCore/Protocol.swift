@@ -746,10 +746,13 @@ public struct OutputPage: Decodable, Sendable {
     /// A compact SSH preview can start inside its first chunk. An explicit
     /// history read still returns the full chunk at that sequence.
     public let omittedPrefixBytes: Int?
+    /// True when the reply is a visual preview separate from the requested cursor.
+    public let catchUpPreview: Bool?
     public var hasMore: Bool { more ?? (chunks.count >= 32) }
     enum CodingKeys: String, CodingKey {
         case chunks, truncated, more
         case firstAvailable = "first_available", retentionBytes = "retention_bytes", omittedPrefixBytes = "omitted_prefix_bytes"
+        case catchUpPreview = "catch_up_preview"
     }
 }
 

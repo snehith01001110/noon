@@ -37,6 +37,7 @@ final class FixtureTransport: TerminalTransport {
     var loseNextInputReply = false
     var tailStart: Int64?
     var tailOmittedPrefix: Int?
+    var offersCatchUpPreview = false
     var historyReads = 0
     var holdEarlierOutput = false
     var heldEarlierOutput: CheckedContinuation<Void, Never>?
@@ -83,6 +84,10 @@ final class FixtureTransport: TerminalTransport {
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
         try tailStart.map { try outputPage(after: $0 - 1, before: nil, omitted: tailOmittedPrefix) }
     }
+    func catchUpOutput(sessionID: String, after: Int64, pageBytes: Int) async throws -> TerminalOutputPage? {
+        guard offersCatchUpPreview, let newest = chunks.last, newest.0 > after else { return nil }
+        return try outputPage(after: newest.0 - 1, before: nil, catchUpPreview: true)
+    }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
         historyReads += 1
         if holdEarlierOutput {
@@ -94,7 +99,7 @@ final class FixtureTransport: TerminalTransport {
     func releaseEarlierOutput() {
         let held = heldEarlierOutput; heldEarlierOutput = nil; held?.resume()
     }
-    func outputPage(after: Int64, before: Int64?, omitted: Int? = nil) throws -> TerminalOutputPage {
+    func outputPage(after: Int64, before: Int64?, omitted: Int? = nil, catchUpPreview: Bool = false) throws -> TerminalOutputPage {
         let selected = chunks.filter { $0.0 > after && $0.0 < (before ?? .max) }
         let page = try JSONValue.object([
             "chunks": .array(selected.prefix(32).map {
@@ -102,6 +107,7 @@ final class FixtureTransport: TerminalTransport {
             }), "first_available": chunks.first.map { .number(Double($0.0)) } ?? .null,
             "retention_bytes": .number(1_048_576), "truncated": .bool(after < droppedThrough), "more": .bool(selected.count > 32),
             "omitted_prefix_bytes": omitted.map { .number(Double($0)) } ?? .null,
+            "catch_up_preview": .bool(catchUpPreview),
         ]).decode(OutputPage.self)
         return try TerminalOutputPage(page)
     }

@@ -14,6 +14,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// A reattached terminal replays retained output without replying to its
     /// old queries. The first immediate page caught up to the live cursor ends replay.
     private var catchingUp = false
+    private var catchUpResize = false
+    private var suppressCatchUpPreview = false
     private var detachGeneration: UInt64 = 0
     /// At most one held poll per presentation, including a retired poll.
     private var waitGeneration: UInt64?
@@ -88,15 +90,20 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// another theme. Its text, size and process are left alone.
     func applyTheme() {
         guard !disposed else { return }
-        terminalView.nativeBackgroundColor = Self.backgroundColor
-        terminalView.nativeForegroundColor = ThemePalette.color(ThemePalette.current.terminalText)
-        terminalView.caretColor = Self.caretColor
-        terminalView.caretTextColor = Self.caretTextColor
-        terminalView.selectedTextBackgroundColor = Self.selectionBackground
-        terminalView.selectedTextForegroundColor = Self.selectionForeground
+        Self.applyTheme(to: terminalView)
+        if let preview = host?.catchUpPreview { Self.applyTheme(to: preview) }
+    }
+
+    static func applyTheme(to view: TerminalView) {
+        view.nativeBackgroundColor = backgroundColor
+        view.nativeForegroundColor = ThemePalette.color(ThemePalette.current.terminalText)
+        view.caretColor = caretColor
+        view.caretTextColor = caretTextColor
+        view.selectedTextBackgroundColor = selectionBackground
+        view.selectedTextForegroundColor = selectionForeground
         // Last: it drops every colour the view has kept, and draws again. True-color
         // provider output stays provider-owned.
-        terminalView.installColors(ThemePalette.current.ansi.map {
+        view.installColors(ThemePalette.current.ansi.map {
             SwiftTerm.Color(red8: UInt16($0 >> 16 & 255), green8: UInt16($0 >> 8 & 255), blue8: UInt16($0 & 255))
         })
     }
@@ -139,6 +146,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         terminalView.terminalDelegate = self
         (terminalView as? AccessibleTerminalView)?.performanceSessionID = sessionID
         (terminalView as? AccessibleTerminalView)?.onLookBack = { [weak self] in self?.loadEarlierHistory() }
+        (terminalView as? AccessibleTerminalView)?.onLookAtTerminal = { [weak self] in
+            guard let self, self.catchingUp else { return }
+            self.suppressCatchUpPreview = true
+            self.host?.clearCatchUpPreview()
+        }
     }
 
     func update(state: SessionState) {
@@ -180,6 +192,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         if attachedOnly {
             detachGeneration &+= 1
             catchingUp = !finishedOutput && !outputFailed
+            catchUpResize = false
+            suppressCatchUpPreview = false
             outputTask?.cancel()
             outputTask = nil
             if let historyTask {
@@ -214,6 +228,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     outputTask = nil
                     if finishedOutput || outputFailed {
                         catchingUp = false
+                        host?.clearCatchUpPreview()
                         if wantsEarlierHistory { loadEarlierHistory() }
                     }
                     onIdle()
@@ -226,6 +241,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                 var stream = UUID().uuidString
                 var nextPoll: TerminalOutputPoll?
                 var pipelineEnabled = true
+                var requestedPreview = false
+                var previousWasPreview = false
                 while !Task.isCancelled, readsOutput {
                     let requestedAfterEnd = !state.isActive
                     let asked = ContinuousClock.now
@@ -234,12 +251,21 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     let fromTail: Bool
                     var pipelined = false
                     do {
+                        let probe = !previousWasPreview && (!requestedPreview || catchUpResize) && canShowCatchUpPreview
+                        if probe {
+                            requestedPreview = true
+                            catchUpResize = false
+                        }
                         if !checkedTail, let tail = try await transport.newestOutput(sessionID: sessionID) {
                             page = tail; fromTail = true
+                        } else if probe, let catchUp = try await transport.catchUpOutput(sessionID: sessionID, after: outputCursor,
+                                                                                         pageBytes: catchUpPageBytes) {
+                            page = catchUp; fromTail = false
                         } else {
                             if waited != nil { waitGeneration = generation }
                             defer { if waitGeneration == generation { waitGeneration = nil } }
-                            let pageBytes = modeContextPending ? SSHHistoryPageSize.liveBytesWhileRestoringModes : nil
+                            let pageBytes = modeContextPending ? SSHHistoryPageSize.liveBytesWhileRestoringModes
+                                : host?.catchUpPreview != nil ? catchUpPageBytes : nil
                             if !modeContextPending, pipelineEnabled, checkedTail, let waited,
                                let poll = nextPoll ?? transport.outputPoll(sessionID: sessionID, stream: stream, after: outputCursor, wait: waited) {
                                 pipelined = true
@@ -270,6 +296,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     guard !Task.isCancelled, !disposed, readsOutput else { return }
                     // A canceled read may still return a page from before detach.
                     guard generation == detachGeneration else { return }
+                    previousWasPreview = page.catchUpPreview
+                    if page.catchUpPreview {
+                        if canShowCatchUpPreview { host?.showCatchUpPreview(page.chunks, matching: terminalView) }
+                        continue
+                    }
                     checkedTail = true
                     if fromTail, let first = page.chunks.first,
                        page.omittedPrefixBytes != nil || page.firstAvailable.map({ $0 < first.seq }) == true {
@@ -305,7 +336,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         noteEcho(asked: asked, waited: waited != nil && !fromTail)
                     }
                     let caughtUp = catchingUp && !page.hasMore
-                    if caughtUp { catchingUp = false }
+                    if caughtUp { catchingUp = false; host?.clearCatchUpPreview() }
                     if modeContextPending || wantsEarlierHistory { loadEarlierHistory() }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
@@ -324,6 +355,14 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             }
             catch { if !Task.isCancelled && !disposed { outputFailed = true; onError(error.localizedDescription) } }
         }
+    }
+
+    /// Leave room for a post-resize preview while the exact cursor is catching up.
+    private let catchUpPageBytes = 48 * 1024
+
+    private var canShowCatchUpPreview: Bool {
+        catchingUp && checkedTail && outputCursor > 0 && isShown && phoneSize == nil && !suppressCatchUpPreview
+            && !terminalView.selection.active && (!terminalView.canScroll || terminalView.scrollPosition >= 0.999)
     }
 
     private func noteRecentHistory(_ bytes: [Data]) {
@@ -579,17 +618,21 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// Latches `hasContent` once any visible row holds text. Checked only until it is set,
     /// so a busy terminal pays nothing.
     func noteContent() {
-        guard !hasContent else { return }
-        let terminal = terminalView.getTerminal()
+        guard !hasContent, Self.hasVisibleText(terminalView) else { return }
+        hasContent = true
+        (terminalView as? AccessibleTerminalView)?.showsContent = true
+        host?.updateStartingNotice()
+    }
+
+    static func hasVisibleText(_ view: TerminalView) -> Bool {
+        let terminal = view.getTerminal()
         for row in 0..<terminal.rows {
             guard let line = terminal.getLine(row: row) else { continue }
             if line.translateToString(trimRight: true).contains(where: { !$0.isWhitespace && $0 != "\u{0}" }) {
-                hasContent = true
-                (terminalView as? AccessibleTerminalView)?.showsContent = true
-                host?.updateStartingNotice()
-                return
+                return true
             }
         }
+        return false
     }
 
     /// The grid this terminal would have in a host of the given size (for the size shown
@@ -824,7 +867,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         // Before the agent redraws for it, so a phone watching draws that grid.
                         sentSize = size
                         onSize(.sent)
-                        do { try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows) }
+                        let generation = detachGeneration
+                        do {
+                            try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows)
+                            if generation == detachGeneration && catchingUp { catchUpResize = true }
+                        }
                         catch where RuntimeClient.isTerminalLaneLost(error) {
                             sentSize = nil
                             if pendingSize == nil { pendingSize = size }

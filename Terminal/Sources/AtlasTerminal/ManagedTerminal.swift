@@ -60,6 +60,7 @@ public struct ManagedTerminal: NSViewRepresentable {
 @MainActor
 public final class TerminalHostView: NSView {
     private(set) var presentation: TerminalPresentation?
+    private(set) var catchUpPreview: TerminalView?
     private var pendingFocus: UInt64?
     private(set) var consumedFocus: UInt64?
     /// PH15: the terminal was just put on screen here, by the user choosing its task; a
@@ -157,6 +158,7 @@ public final class TerminalHostView: NSView {
     func detach() { presentation?.detach(from: self) }
 
     func replaceTerminalView(_ previous: TerminalView, with view: TerminalView) {
+        clearCatchUpPreview()
         let hadKeyboard = window?.firstResponder === previous
         (previous as? AccessibleTerminalView)?.onFocusChange = nil
         previous.removeFromSuperview()
@@ -195,6 +197,7 @@ public final class TerminalHostView: NSView {
 
     func remove(_ value: TerminalPresentation) {
         guard presentation === value else { return }
+        clearCatchUpPreview()
         settleTask?.cancel(); settleTask = nil; isHoldingSize = false
         // A size badge from the old terminal's resize says nothing about the next one.
         badgeHide?.cancel(); badgeHide = nil; badgeGeneration += 1; sizeBadge.isHidden = true
@@ -207,6 +210,24 @@ public final class TerminalHostView: NSView {
         presentation = nil
         showFocus(false)
         updateStartingNotice()
+    }
+
+    func showCatchUpPreview(_ chunks: [TerminalOutputPage.Chunk], matching view: TerminalView) {
+        let preview = CatchUpTerminalView(frame: view.frame, font: view.font)
+        preview.lineSpacing = view.lineSpacing
+        preview.setFrameSize(view.frame.size)
+        preview.changeScrollback(0)
+        TerminalPresentation.applyTheme(to: preview)
+        for chunk in chunks { preview.feed(byteArray: Array(chunk.bytes)[...]) }
+        guard TerminalPresentation.hasVisibleText(preview) else { return }
+        clearCatchUpPreview()
+        catchUpPreview = preview
+        addSubview(preview, positioned: .below, relativeTo: startingNotice)
+    }
+
+    func clearCatchUpPreview() {
+        catchUpPreview?.removeFromSuperview()
+        catchUpPreview = nil
     }
 
     /// Shows the notice only for a live task whose agent hasn't printed anything yet.
@@ -273,6 +294,7 @@ public final class TerminalHostView: NSView {
     /// The phone took the terminal's size, changed it or gave it back. While it has it, the
     /// agent draws for a narrow screen, so a notice stands here in the terminal's place.
     func sharedSizeChanged() {
+        clearCatchUpPreview()
         settleTask?.cancel(); settleTask = nil; isHoldingSize = false
         badgeHide?.cancel(); badgeHide = nil; badgeGeneration += 1; sizeBadge.isHidden = true
         // What follows is one change, not a drag's step.
@@ -415,6 +437,14 @@ public final class TerminalHostView: NSView {
         presentation?.terminalView.scroll(toPosition: 1)
         updateLatestButton()
     }
+}
+
+/// A visual-only view. The retained terminal keeps focus, selection and accessibility.
+@MainActor
+private final class CatchUpTerminalView: TerminalView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? { [] }
 }
 
 /// "Starting Claude Code…" with a spinner, centered over a terminal that is still empty.

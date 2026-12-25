@@ -10,6 +10,7 @@ protocol TerminalTransport: AnyObject {
     func output(sessionID: String, after: Int64, wait: Duration?, pageBytes: Int?) async throws -> TerminalOutputPage
     func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll?
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage?
+    func catchUpOutput(sessionID: String, after: Int64, pageBytes: Int) async throws -> TerminalOutputPage?
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage?
     /// Sends one input chunk off the main actor and returns once it is on its way:
     /// chunks sent one after another reach the runtime in that order. Await the receipt
@@ -21,6 +22,7 @@ protocol TerminalTransport: AnyObject {
 extension TerminalTransport {
     func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? { nil }
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? { nil }
+    func catchUpOutput(sessionID: String, after: Int64, pageBytes: Int) async throws -> TerminalOutputPage? { nil }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? { nil }
 }
 
@@ -43,6 +45,7 @@ struct TerminalOutputPage: Sendable {
     struct Chunk: Sendable { let seq: Int64; let bytes: Data }
     let chunks: [Chunk]; let firstAvailable: Int64?; let truncated: Bool; let hasMore: Bool
     let omittedPrefixBytes: Int?
+    let catchUpPreview: Bool
     init(_ page: OutputPage) throws {
         chunks = try page.chunks.map {
             guard let bytes = Data(base64Encoded: $0.data) else { throw RuntimeFailure("Invalid terminal output encoding") }
@@ -54,6 +57,7 @@ struct TerminalOutputPage: Sendable {
             }
         }
         omittedPrefixBytes = page.omittedPrefixBytes
+        catchUpPreview = page.catchUpPreview == true
         firstAvailable = page.firstAvailable; truncated = page.truncated; hasMore = page.hasMore
     }
 }
@@ -116,6 +120,12 @@ final class RuntimeTerminalTransport: TerminalTransport {
         guard kind == .session, client.supportsOutputTail else { return nil }
         return try await sessionOutput(["id": .string(sessionID), "tail_bytes": .number(Double(SSHHistoryPageSize.previewBytes)),
                                         "compact_tail": .bool(true)])
+    }
+    nonisolated func catchUpOutput(sessionID: String, after: Int64, pageBytes: Int) async throws -> TerminalOutputPage? {
+        guard kind == .session, client.isSSHHost, client.supportsOutputTail else { return nil }
+        return try await sessionOutput(["id": .string(sessionID), "after": .number(Double(after)),
+                                        "page_bytes": .number(Double(pageBytes)),
+                                        "preview_if_behind": .number(Double(SSHHistoryPageSize.previewBytes))])
     }
     nonisolated func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
         guard kind == .session, let reply = client.submitOutputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }

@@ -86,6 +86,7 @@ private final class TeeCounts: @unchecked Sendable {
         if method == "session.output" {
             if parameters?["before"] != nil { kind = "session.output.history" }
             if parameters?["tail_bytes"] != nil { kind = "session.output.preview" }
+            if parameters?["preview_if_behind"] != nil { kind = "session.output.catch_up" }
         }
         if method.hasPrefix("session."), let task = parameters?["id"] as? String { kind += ":" + task }
         lock.withLock {
@@ -320,6 +321,12 @@ private final class MeasuringTransport: TerminalTransport {
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
         guard let page = try await inner.newestOutput(sessionID: sessionID) else { return nil }
         recorder.page(sessionID, token: token, page, after: 0, preview: true)
+        return page
+    }
+    func catchUpOutput(sessionID: String, after: Int64, pageBytes: Int) async throws -> TerminalOutputPage? {
+        recorder.asked(sessionID, token: token)
+        guard let page = try await inner.catchUpOutput(sessionID: sessionID, after: after, pageBytes: pageBytes) else { return nil }
+        if !page.catchUpPreview { recorder.page(sessionID, token: token, page, after: after) }
         return page
     }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
@@ -665,6 +672,7 @@ private final class Run {
             switch method {
             case "session.output.history": group = "terminal history"
             case "session.output.preview": group = "terminal preview"
+            case "session.output.catch_up": group = "terminal catch-up probe"
             case "session.output":
                 group = task == shown ? "shown terminal's output" : task.map(agents.contains) == true ? "hidden agents' output"
                     : task == config.typed ? "typed terminal's output (hidden)" : "idle terminals' output"
@@ -757,14 +765,6 @@ private final class Run {
 
     // MARK: Resizing
 
-    /// Waits for `marker` in the task's output to be fed; when, or nil past `seconds`.
-    func fed(marker: String, in id: String, seconds: Double) async -> ContinuousClock.Instant? {
-        recorder.watch = Recorder.Watch(sessionID: id, marker: Data(marker.utf8))
-        defer { recorder.watch = nil }
-        guard await waitUntil(marker, seconds: seconds, { self.recorder.watch?.fed != nil || self.dropped != nil }) else { return nil }
-        return recorder.watch?.fed
-    }
-
     func grid(_ presentation: TerminalPresentation) -> String {
         let terminal = presentation.terminalView.getTerminal()
         return "size \(terminal.rows)x\(terminal.cols) "
@@ -775,13 +775,26 @@ private final class Run {
         try begin("resize")
         let teeBefore = transportSample()
         let presentation = present(config.resized)
-        // Shown here for the first time: the task's terminal takes this pane's size.
-        var moment = ContinuousClock.now
-        host.bind(presentation); host.layoutSubtreeIfNeeded()
-        let shown = await fed(marker: grid(presentation), in: config.resized, seconds: 30)
+        // This presentation was visited at connect and hidden for the typing phase.
+        // Give it a new grid on reattach, so an older frame cannot satisfy the watch.
+        let firstShownAt = ContinuousClock.now
+        host.bind(presentation)
+        window.setContentSize(NSSize(width: 880, height: 550)); host.layoutSubtreeIfNeeded()
+        let marker = grid(presentation)
+        recorder.watch = Recorder.Watch(sessionID: config.resized, marker: Data(marker.utf8))
+        var previewed: ContinuousClock.Instant?
+        _ = await waitUntil("reattached terminal at its new size", seconds: 30) {
+            if previewed == nil, let terminal = self.host.catchUpPreview?.getTerminal(),
+               (0..<terminal.rows).contains(where: { terminal.getLine(row: $0)?.translateToString().contains(marker) == true }) {
+                previewed = .now
+            }
+            return self.recorder.watch?.fed != nil || self.dropped != nil
+        }
+        let shown = recorder.watch?.fed
+        recorder.watch = nil
         var toRequest: [Double] = [], toAnswer: [Double] = [], toRedraw: [Double] = []
         var lost = shown == nil ? 1 : 0
-        let show = shown.map { milliseconds(moment.duration(to: $0)) }
+        let show = shown.map { milliseconds(firstShownAt.duration(to: $0)) }
         let sizes = [NSSize(width: 820, height: 520), NSSize(width: 1000, height: 640)]
         for index in 0..<config.resizes {
             try await Task.sleep(for: .milliseconds(1500))
@@ -789,7 +802,7 @@ private final class Run {
             recorder.resizeAsked = nil; recorder.resizeAnswered = nil
             recorder.resizeTarget = config.resized
             defer { recorder.resizeTarget = nil; recorder.watch = nil }
-            moment = .now
+            let moment = ContinuousClock.now
             window.setContentSize(sizes[index % 2]); host.layoutSubtreeIfNeeded()
             // The host may still show the old grid while a resize settles.
             // The transport records the size that was sent to the helper.
@@ -804,7 +817,9 @@ private final class Run {
         }
         try? await Task.sleep(for: .milliseconds(150))
         report["resize"] = [
-            "first_show_ms": show as Any? ?? NSNull(), "to_request_ms": stats(toRequest), "to_answer_ms": stats(toAnswer),
+            "first_show_ms": show as Any? ?? NSNull(),
+            "first_preview_ms": previewed.map { milliseconds(firstShownAt.duration(to: $0)) } as Any? ?? NSNull(),
+            "to_request_ms": stats(toRequest), "to_answer_ms": stats(toAnswer),
             "to_redraw_ms": stats(toRedraw), "lost": lost,
             "bytes_per_second": traffic(from: teeBefore, to: transportSample(), shown: config.resized),
         ] as [String: Any]

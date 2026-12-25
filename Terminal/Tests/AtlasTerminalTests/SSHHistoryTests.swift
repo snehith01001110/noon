@@ -48,6 +48,47 @@ struct SSHHistoryTests {
         #expect(screen(value).contains("next live output"))
     }
 
+    @Test func aReattachedTerminalPreviewsNewOutputAndResizeWhileReplayingEveryChunk() async throws {
+        let transport = FixtureTransport()
+        transport.offersCatchUpPreview = true
+        transport.append("before leaving\r\n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        defer { transport.releaseOutput() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "warm", state: .running, attachedOnly: true)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { value.outputCursor == 1 && transport.sizes.count == 1 }
+        host.detach()
+        for index in 0..<70 { transport.append("hidden line \(index)\r\n") }
+        transport.append("\u{1b}[6n\u{1b}[?2004hnewest before resize\r\n")
+
+        func previewText() -> String {
+            guard let preview = host.catchUpPreview else { return "" }
+            return String(decoding: preview.getTerminal().getBufferAsData(), as: UTF8.self)
+        }
+
+        transport.holdNextOutput = true
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.heldOutput != nil && previewText().contains("newest before resize") }
+        #expect(value.outputCursor == 1)
+        #expect(screen(value).contains("before leaving") && !screen(value).contains("newest before resize"))
+        #expect(!value.terminalView.getTerminal().bracketedPasteMode)
+        #expect(value.paste("one\ntwo", requireMarks: true) != nil && transport.inputs.isEmpty)
+
+        window.setContentSize(NSSize(width: 800, height: 500)); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 2 }
+        transport.append("new grid\r\n")
+        transport.holdNextOutput = true
+        transport.releaseOutput()
+        try await eventually { value.outputCursor == 33 && transport.heldOutput != nil && previewText().contains("new grid") }
+        #expect(!screen(value).contains("new grid"))
+        transport.releaseOutput()
+        try await eventually { value.outputCursor == 73 && host.catchUpPreview == nil }
+        #expect(screen(value).contains("before leaving") && screen(value).contains("hidden line 0"))
+        #expect(screen(value).components(separatedBy: "new grid").count == 2)
+        #expect(value.terminalView.getTerminal().bracketedPasteMode && transport.inputs.isEmpty)
+    }
+
     @Test func theCachedPreviewSurvivesTrimmingBeforeHistoryArrives() async throws {
         let transport = FixtureTransport()
         transport.append("discarded prefix cached tail\r\n")

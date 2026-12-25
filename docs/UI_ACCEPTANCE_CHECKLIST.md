@@ -2067,6 +2067,10 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   history. Check that its latest screen appears first. Scroll up at the start
   of the retained scrollback to load earlier output, then use Latest and check
   the terminal continues displaying new output and accepting input.
+- [ ] On a disposable SSH host, leave a busy task's terminal hidden long enough
+  to accumulate output, then reopen it and resize the pane. Check recent output
+  appears during catch-up. Scroll up and check the terminal shows its retained
+  history, then use Latest and check input works once catch-up ends.
 - [ ] For the SSH typing checkpoint, type in a task terminal and a terminal-panel
   shell on your own SSH host while agents are working. Record the keystroke
   timings beside the disposable-host report in [#190](https://github.com/snehith01001110/noon/issues/190).

@@ -8,6 +8,7 @@ final class AccessibleTerminalView: TerminalView {
     /// Told when the terminal takes or loses keyboard focus (its host shows a focus ring).
     var onFocusChange: ((Bool) -> Void)?
     var onLookBack: (() -> Void)?
+    var onLookAtTerminal: (() -> Void)?
     override var hasFocus: Bool {
         get { super.hasFocus }
         set { super.hasFocus = newValue; onFocusChange?(newValue) }
@@ -25,11 +26,22 @@ final class AccessibleTerminalView: TerminalView {
     func contentChanged() { contentGeneration &+= 1 }
 
     override func scrollWheel(with event: NSEvent) {
+        onLookAtTerminal?()
         super.scrollWheel(with: event)
         let terminal = getTerminal()
         if event.scrollingDeltaY > 0, scrollPosition <= 0, !terminal.isCurrentBufferAlternate, terminal.mouseMode == .off {
             onLookBack?()
         }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onLookAtTerminal?()
+        super.mouseDown(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onLookAtTerminal?()
+        super.rightMouseDown(with: event)
     }
 
     /// SP1: while a page of output is parsed, the scroller (and the delegate's Latest
