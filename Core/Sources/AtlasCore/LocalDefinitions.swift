@@ -294,6 +294,8 @@ private struct LocalLookup {
         }
         if [0x3A, 0x2E, 0x3C].contains(before) || (before == 0x3D && after != 0x3D) || [0x3E, 0x3C, 0x2E, 0x28].contains(after) { return false }  // : . < =
         if patterns == .swift { return [0x7B, 0x28, 0x2C, 0x5D].contains(before) && ([0x2C, 0x29, 0x3A, 0x2D].contains(after) || ["in", "async", "throws"].contains(next)) }
+        // Kotlin's type of a function, `change: (Row) -> Row`.
+        if patterns == .jvm, isType(NSRange(location: whole.location, length: 0)) { return false }
         // A `match`'s arm: a field's name, `{ path: name }`, a condition's.
         if patterns == .rust, string.character(at: NSMaxRange(whole) - 1) == 0x3E, after == 0x3A || ![0x28, 0x7B, 0x2C, 0x26, 0x5B, 0x40, 0x0A].contains(before) && !startsLine(range) { return ["ref", "mut"].contains(word(before: range.location)) && after != 0x3A }
         // A type, before the name.
@@ -427,12 +429,21 @@ private struct LocalLookup {
         case .go: return first
         // Type name.
         case .jvm, .c, .cSharp, .dart:
+            if patterns == .jvm, isType(range) { return false }
             let starts = before == 0x28 || before == 0x2C
             return !starts && (last || after == 0x5B) || (patterns == .jvm && after == 0x3A)
         // `size: 1` in Ruby.
         case .ruby: return last || after == 0x3A
         default: return last
         }
+    }
+    /// Kotlin's, after what it is of: `row: Row`, `(Int) -> Row`.
+    private func isType(_ range: NSRange) -> Bool {
+        var low = range.location - 1
+        while low >= 0, [0x20, 0x09, 0x0A, 0x0D].contains(string.character(at: low)) { low -= 1 }
+        guard low > 0 else { return false }
+        let last = string.character(at: low)
+        return last == 0x3A || (last == 0x3E && string.character(at: low - 1) == 0x2D)
     }
     /// `<[` before it.
     private func isInAngles(_ range: NSRange) -> Bool {

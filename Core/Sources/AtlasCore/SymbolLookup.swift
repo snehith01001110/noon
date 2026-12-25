@@ -144,8 +144,8 @@ public struct SourceName: Equatable, Sendable {
 
 extension EditorText {
     /// The name the cursor is in or beside, or the one selected; nil for anything else.
-    /// `language`: whether `->` before it reaches into a value (`p->x`) or begins a body or
-    /// a type (`x -> x.a()`).
+    /// `language`: in Java and Kotlin a lambda's body follows `->` (`x -> x.a()`), so the name
+    /// stands by itself. Elsewhere it is a member (`p->x`) or a type, never a local's.
     public func name(at selection: NSRange, language: FileLanguage) -> SourceName? {
         guard let range = nameRange(at: selection.location), NSMaxRange(selection) <= NSMaxRange(range), range.length <= 200,
               !(0x30...0x39).contains(text.character(at: range.location)) else { return nil }
@@ -155,7 +155,7 @@ extension EditorText {
         back()
         let last = at > 0 ? text.character(at: at - 1) : 0, before = at > 1 ? text.character(at: at - 2) : 0
         let pointed = last == 0x2E && before != 0x2E  // a.b, not a..b
-        let arrow = last == 0x3E && before == 0x2D && [.c, .cpp, .objectiveC, .cSharp, .php].contains(language), colons = last == 0x3A && before == 0x3A
+        let arrow = last == 0x3E && before == 0x2D && ![.java, .kotlin].contains(language), colons = last == 0x3A && before == 0x3A
         guard pointed || arrow || colons else { return SourceName(name: text.substring(with: range), range: range) }
         at -= pointed ? 1 : 2
         // a?.b and a!.b.

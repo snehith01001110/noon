@@ -33,9 +33,9 @@ private func marked(_ text: String) -> (text: EditorText, cursor: Int, wanted: N
     #expect(name("0..<ba¦r")?.access == .plain && name("0...ba¦r")?.access == .plain && name("a ? b : ba¦r")?.access == .plain)
     let text = editor("one two")
     #expect(text.name(at: NSRange(location: 0, length: 3), language: .swift)?.name == "one" && text.name(at: NSRange(location: 0, length: 5), language: .swift) == nil)
-    // `->` before a body or a type is no point.
+    // A lambda's body after `->` begins with a name of its own.
     for language in [FileLanguage.c, .cpp, .objectiveC, .cSharp, .php] { #expect(name("p->ba¦r", language)?.access == .member("p")) }
-    for language in [FileLanguage.java, .kotlin, .swift, .rust, .python] { #expect(name("bar -> ba¦r", language)?.access == .plain) }
+    for language in [FileLanguage.java, .kotlin] { #expect(name("bar -> ba¦r", language)?.access == .plain) }
 }
 
 @Test func aNameNearALine() {
@@ -103,6 +103,14 @@ func aFunctionsOwnNames(_ language: FileLanguage, _ text: String) {
     #expect(found(.swift, "func go(name: String) { other.nam¦e }") == nil)
     #expect(found(.swift, "func go() { helpe¦r()\n let helper = 1 }") == nil)
     #expect(found(.plainText, "let a = ¦a") == nil)
+    // A type after `->`, though a parameter's type is the same.
+    #expect(found(.rust, "pub fn merge(base: &Config, over: &Config) -> Con¦fig {\n    base\n}") == nil)
+    #expect(found(.swift, "func newest(of rows: [Row]) -> Ro¦w? {\n    rows.first\n}") == nil)
+    #expect(found(.rust, "fn go(f: impl Fn(Row) -> Ro¦w) {\n}") == nil)
+    #expect(found(.python, "def go(rows: list[Row]) -> Ro¦w:\n    return rows[0]") == nil)
+    #expect(found(.kotlin, "fun update(change: (Int) -> Ro¦w) {\n}") == nil)
+    #expect(found(.kotlin, "fun update(change: (Row) -> Ro¦w) {\n}") == nil)
+    #expect(found(.kotlin, "fun go(row: Row, ids: List<Int>) { ids.map { id -> Ro¦w(id) } }") == nil)
     // The nearest function around the cursor comes first, then the one around it.
     let nested = marked("func outer(«a»: Int, b: Int) {\n    func inner(b: Int) {\n        use(¦a, b)\n    }\n}")
     let name = nested.text.name(at: NSRange(location: nested.cursor, length: 0), language: .swift)!
