@@ -1042,6 +1042,67 @@ class RuntimeTests(unittest.TestCase):
                 other=Client(directory)
                 try:self.assertEqual(other.call('snapshot')['projects'][0]['id'],self.project)
                 finally:other.close()
+    def assert_family(self, name, family, opens):
+        # The database family as a power loss (or damage) left it, in a folder of its own.
+        directory=self.root/name;directory.mkdir()
+        for suffix,value in family.items():(directory/('atlas.sqlite3'+suffix)).write_bytes(value)
+        if not opens:
+            result=subprocess.run([str(BINARY),'serve','--data-dir',str(directory)],input=b'',capture_output=True,timeout=8)
+            self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
+            self.assertEqual({suffix:(directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in family},family)
+            return None
+        other=Client(directory)
+        try:
+            self.assertEqual(other.call('snapshot')['projects'][0]['id'],self.project)
+            with closing(sqlite3.connect(directory/'atlas.sqlite3')) as db:
+                return [value for (value,) in db.execute('SELECT value FROM power_loss ORDER BY id')]
+        finally:other.close()
+    def power_loss_family(self, restarted):
+        # The family after a kept commit and after a second one the log may lose; its
+        # index is always the newer. `restarted`: over an older epoch's longer log.
+        def family():return {suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            db.execute('PRAGMA wal_autocheckpoint=0');db.execute('CREATE TABLE power_loss(id INTEGER PRIMARY KEY,value TEXT)')
+            db.executemany('INSERT INTO power_loss VALUES(?,?)',[(i,'first'+'a'*2000) for i in range(100)]);db.commit()
+            if restarted:self.assertEqual(db.execute('PRAGMA wal_checkpoint(RESTART)').fetchone()[0],0)
+            db.execute("UPDATE power_loss SET value='kept' WHERE id=0");db.commit();kept=family()
+            db.execute('UPDATE power_loss SET value=?',('lost'+'b'*2000,));db.commit();newest=family()
+        self.client.close()
+        size=int.from_bytes(newest['-wal'][8:12],'big')+24
+        frames=[offset for offset in range(32,len(newest['-wal'])-size+1,size) if newest['-wal'][offset+8:offset+16]==newest['-wal'][16:24]]
+        start=next(offset for offset in frames if newest['-wal'][offset:offset+size]!=kept['-wal'][offset:offset+size])
+        self.assertGreater(len(frames)-frames.index(start),4,'The lost commit needs several frames')
+        self.assertEqual(restarted,len(kept['-wal'])>start,'Older frames where the lost ones were')
+        return kept,newest,size,frames,start
+    def test_log_shorter_than_its_newer_index_opens_with_what_it_holds(self):
+        kept,newest,size,frames,start=self.power_loss_family(False);wal=newest['-wal']
+        for index,end in enumerate((start,start+size,start+2*size+size//2,frames[-1]+size//2)):
+            with self.subTest(end=end):
+                values=self.assert_family('short-log-'+str(index),{**newest,'-wal':wal[:end]},True)
+                self.assertEqual((values[0],values[1][:5],len(values)),('kept','first',100))
+        self.assertEqual(self.assert_family('whole-log',newest,True)[0][:4],'lost')
+        # Damage inside what the log holds is still refused, though its end is lost too.
+        for name,offset in (('data',frames[1]+24+20),('salt',frames[1]+8),('marker',frames[1]+4)):
+            with self.subTest(damaged=name):
+                damaged=bytearray(wal[:start+2*size]);damaged[offset]^=1
+                self.assert_family('short-damaged-'+name,{**newest,'-wal':bytes(damaged)},False)
+    def test_reused_log_that_lost_its_newest_frames_opens_with_what_it_holds(self):
+        kept,newest,size,frames,start=self.power_loss_family(True);wal=newest['-wal']
+        # What the disk kept: the newest log up to some block, older frames from there on.
+        self.assertEqual(len(kept['-wal']),len(wal))
+        for index,end in enumerate((start,start+size,start+2*size+size//2,frames[-1])):
+            with self.subTest(end=end):
+                values=self.assert_family('reused-log-'+str(index),{**newest,'-wal':wal[:end]+kept['-wal'][end:]},True)
+                self.assertEqual((values[0],values[1][:5],len(values)),('kept','first',100))
+        # Never written at all: the file grew, its blocks are empty.
+        values=self.assert_family('empty-blocks',{**newest,'-wal':wal[:start+size]+bytes(len(wal)-start-size)},True)
+        self.assertEqual(values[0],'kept')
+        # A gap with frames of this epoch after it is damage inside the log.
+        gap=wal[:start+size]+kept['-wal'][start+size:start+2*size]+wal[start+2*size:]
+        self.assert_family('gap-in-the-log',{**newest,'-wal':gap},False)
+        # So is the last frame claimed, broken with nothing missing after it.
+        damaged=bytearray(wal);damaged[frames[-1]+24+20]^=1
+        self.assert_family('last-frame-damaged',{**newest,'-wal':bytes(damaged)},False)
     def test_valid_wal_with_partial_uncommitted_tail_retains_project(self):
         self.client.close();wal=self.directory/'atlas.sqlite3-wal';value=wal.read_bytes();size=int.from_bytes(value[8:12],'big')+24
         tail=bytearray(value[-size:]);tail[4:8]=bytes(4);wal.write_bytes(value+tail[:size//2])
