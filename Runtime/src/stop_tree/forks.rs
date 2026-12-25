@@ -1,7 +1,6 @@
 //! macOS: the forks in an agent's tree, recorded as they happen.
 use super::{Process, LIMIT};
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
 
 /// macOS: a thread that learns each fork in the agent's tree from kqueue and records
 /// the new process at once (the forking process's children, walked right then).
