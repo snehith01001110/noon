@@ -969,7 +969,7 @@ The inventory hash is SHA-256 of sorted raw relative paths, each followed by its
 
 Conflicting records for the same source position and symbol USR are rejected transactionally. A matching-baseline artifact with absent/nonregular endpoints emits `swift_semantic_invalid_endpoints` and publishes no compiler edges. Exact duplicate occurrences remain deduplicated.
 
-The producer label is not authentication. Atlas trusts the artifact explicitly selected by the user, and validates its local baseline; it does not independently verify the compiler or external build inputs. The optional IndexStoreDB exporter queries existing output, checks source/metadata freshness and uses a private temporary database. Automatic indexing never launches it, executes Package.swift or runs a repository build. Missing/stale compiler output and export-budget failures return explicit failure. See `Tools/SwiftCompilerEvidence/README.md` for opt-in export/attachment instructions.
+Atlas trusts the artifact explicitly selected by the user and validates its local baseline. It still accepts schema-1 attachments produced by the retired IndexStoreDB exporter. Automatic indexing reads those attachments as data and never runs a compiler or repository build.
 
 
 ## Python static import analysis (G10-E1)
