@@ -39,6 +39,10 @@ impl Server {
                         )
                         .to(Some(peer)),
                     );
+                } else if method == "session.output"
+                    && request.params.get("output_stream").is_some()
+                {
+                    self.queue_output_pipeline(request, peer);
                 } else {
                     self.terminal_io(request, peer);
                 }

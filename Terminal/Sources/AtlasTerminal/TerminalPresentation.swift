@@ -9,6 +9,7 @@ protocol TerminalTransport: AnyObject {
     func outputWait() async -> Duration?
     /// A page of output after `after`, its chunks already decoded off the main actor.
     func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll?
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage?
     func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage?
     /// Sends one input chunk off the main actor and returns once it is on its way:
@@ -19,8 +20,13 @@ protocol TerminalTransport: AnyObject {
 }
 
 extension TerminalTransport {
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? { nil }
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? { nil }
     func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? { nil }
+}
+
+struct TerminalOutputPoll: Sendable {
+    let value: @Sendable () async throws -> TerminalOutputPage
 }
 
 /// An input chunk handed to the transport; `sent` says whether it is on its way (false:
@@ -102,6 +108,10 @@ final class RuntimeTerminalTransport: TerminalTransport {
     nonisolated func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
         guard kind == .session, client.supportsOutputTail else { return nil }
         return try await sessionOutput(["id": .string(sessionID), "tail_bytes": .number(65_536)])
+    }
+    nonisolated func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
+        guard kind == .session, let reply = client.submitOutputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }
+        return TerminalOutputPoll(value: { try await TerminalOutputPage(reply.value()) })
     }
     nonisolated func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
         guard kind == .session, client.supportsOutputTail else { return nil }
@@ -354,25 +364,47 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                 // SP1: with `output_wait_v1` the runtime holds each poll until output comes
                 // (or the wait passes), so the echo arrives one round trip after the key.
                 let wait = await transport.outputWait()
+                var stream = UUID().uuidString
+                var nextPoll: TerminalOutputPoll?
+                var pipelineEnabled = true
                 while !Task.isCancelled, readsOutput {
                     let requestedAfterEnd = !state.isActive
                     let asked = ContinuousClock.now
                     let waited = requestedAfterEnd || catchingUp || waitGeneration != nil ? nil : wait
                     let page: TerminalOutputPage
                     let fromTail: Bool
+                    var pipelined = false
                     do {
                         if !checkedTail, let tail = try await transport.newestOutput(sessionID: sessionID) {
                             page = tail; fromTail = true
                         } else {
                             if waited != nil { waitGeneration = generation }
                             defer { if waitGeneration == generation { waitGeneration = nil } }
-                            page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited)
+                            if pipelineEnabled, checkedTail, let waited,
+                               let poll = nextPoll ?? transport.outputPoll(sessionID: sessionID, stream: stream, after: outputCursor, wait: waited) {
+                                pipelined = true
+                                nextPoll = transport.outputPoll(sessionID: sessionID, stream: stream, after: nil, wait: waited)
+                                page = try await poll.value()
+                                if nextPoll == nil { stream = UUID().uuidString }
+                            } else {
+                                if nextPoll != nil { stream = UUID().uuidString }
+                                nextPoll = nil
+                                page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited)
+                            }
                             fromTail = false
                         }
                     }
-                    catch where RuntimeClient.isTerminalLaneLost(error) { continue }
+                    catch where RuntimeClient.isTerminalLaneLost(error) {
+                        nextPoll = nil; stream = UUID().uuidString
+                        continue
+                    }
+                    catch let failure as RuntimeFailure where pipelined && failure.code == "busy" {
+                        nextPoll = nil; pipelineEnabled = false
+                        continue
+                    }
                     catch where RuntimeClient.isAwaitingReply(error) {
                         // A busy runtime answers late; keep this terminal and poll again.
+                        nextPoll = nil; stream = UUID().uuidString
                         try await Task.sleep(for: .seconds(1)); continue
                     }
                     guard !Task.isCancelled, !disposed, readsOutput else { return }

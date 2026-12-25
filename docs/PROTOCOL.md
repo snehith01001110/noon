@@ -290,6 +290,14 @@ reach a restarted process. The primary's first fallback control fences the
 old channel after requests already ordered ahead of it. An interrupted poll
 restarts at its cursor. Input with uncertain delivery is never replayed.
 
+**Pipelined task output (ST5).** With `output_next_v1`, on the terminal
+channel `session.output {id, output_stream, after, wait_ms}` starts a stream
+from a numeric cursor. Send a second request with the same `output_stream`
+and `after: "next"` while the first is held. It waits its turn and reads from
+the last reply's cursor. Up to two requests per task can be held. Start over
+with a fresh stream ID and the last displayed cursor after a disconnect or
+interrupted read. Tail and history reads always use explicit cursors.
+
 **Conditional SSH snapshots (ST6).** When `snapshot_etag_v1` is offered,
 `snapshot {if_changed_since: null}` replies with `{etag, snapshot}`. A
 later call with that connection's last applied tag replies

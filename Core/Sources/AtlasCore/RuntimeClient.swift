@@ -616,6 +616,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     advertised = Set(capabilities.compactMap(\.string))
                 } else { advertised = [] }
                 terminalLane.noteOutputTail(advertised.contains("output_tail_v1"))
+                terminalLane.noteOutputNext(advertised.contains(RuntimeCapability.outputNextV1.rawValue))
                 agentIdentitiesAvailable = advertised.contains(RuntimeCapability.agentIdentitiesV1.rawValue)
                 hostFoldersAvailable = advertised.contains(RuntimeCapability.hostFoldersV1.rawValue)
                 workspaceCapabilities = WorkspaceRecoveryCapabilities(advertised: advertised)

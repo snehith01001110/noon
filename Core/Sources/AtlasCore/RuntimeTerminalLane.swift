@@ -12,11 +12,15 @@ final class RuntimeTerminalLane: @unchecked Sendable {
     private var closed = false
     private var offered = false
     private var outputTail = false
+    private var outputNext = false
 
     var isActive: Bool { lock.withLock { ready } }
     var hasOutputTail: Bool { lock.withLock { outputTail } }
 
     func noteOutputTail(_ available: Bool) { lock.withLock { outputTail = available } }
+    func noteOutputNext(_ available: Bool) { lock.withLock { outputNext = available } }
+
+    var outputNextRelay: RuntimeClient? { lock.withLock { ready && outputNext ? relay : nil } }
 
     func route(_ method: String, params: JSONValue) -> RuntimeClient? {
         let output = (method == "session.output" && params["before"] == .null) || method == "terminal.output"
@@ -78,6 +82,7 @@ final class RuntimeTerminalLane: @unchecked Sendable {
             closed = true
             ready = false
             outputTail = false
+            outputNext = false
             let child = relay
             relay = nil
             return child
@@ -89,6 +94,18 @@ final class RuntimeTerminalLane: @unchecked Sendable {
 extension RuntimeClient {
     public var hasTerminalLane: Bool { terminalLane.isActive }
     public var supportsOutputTail: Bool { isSSHHost && terminalLane.hasOutputTail }
+
+    /// Continue a cursor only on the already negotiated terminal relay. If it
+    /// leaves, the caller starts from its last displayed cursor on the primary.
+    public func submitOutputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> RuntimeTypedReply<OutputPage>? {
+        guard let relay = terminalLane.outputNextRelay else { return nil }
+        let params: JSONValue = .object([
+            "id": .string(sessionID), "output_stream": .string(stream),
+            "after": after.map { .number(Double($0)) } ?? .string("next"),
+            "wait_ms": .number(Double(wait.components.seconds * 1000)),
+        ])
+        return relay.submit("session.output", params: params, timeout: 15 + Double(wait.components.seconds), as: OutputPage.self)
+    }
 
     /// Opens one secondary channel on the already connected SSH master.
     @discardableResult public func connectTerminalLane(hello: JSONValue, transport: RuntimeTransport) async throws -> Bool {

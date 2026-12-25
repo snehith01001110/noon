@@ -95,6 +95,8 @@ mod turns;
 mod journal;
 // Task output's batching, and (SH7) replies that wait for it.
 mod output;
+mod output_pipeline;
+use output::{OUTPUT_BATCH_BYTES, OUTPUT_BATCH_DELAY};
 // FD1–FD2: a folder becomes a project; `project.add`.
 mod setup;
 // SP6: the timed start, what earlier runtimes left, `tools.check`'s lane.
@@ -292,6 +294,7 @@ struct Server {
     /// SH7: `session.output` replies waiting for output, and the tasks
     /// whose output was stored since they were last looked at.
     output_waiters: Vec<output::Waiter>,
+    output_pipelines: output_pipeline::OutputPipelines,
     output_stored: std::collections::HashSet<String>,
     output_last_stored: HashMap<String, Instant>,
     /// TP1: running tasks' output, served from memory and stored a tick later.
@@ -309,12 +312,6 @@ struct Server {
     /// PL22: what a Stop couldn't end, until the task starts again.
     left_after_stop: HashMap<String, Vec<String>>,
 }
-/// How long terminal output may wait to be stored with what follows it. A
-/// busy agent's many small redraws become a few writes a second, so several
-/// agents can stream at once while typing is handled at once.
-const OUTPUT_BATCH_DELAY: Duration = Duration::from_millis(40);
-/// Stored at once beyond this much.
-const OUTPUT_BATCH_BYTES: usize = 64 * 1024;
 impl Server {
     fn handle(&mut self, request: &Request) -> Result<Value> {
         // Reads see every byte received. Requests that change or remove tasks
@@ -2738,6 +2735,7 @@ pub fn run() -> Result<()> {
         stop_deadline: None,
         pending_output: HashMap::new(),
         output_waiters: Vec::new(),
+        output_pipelines: Default::default(),
         output_stored: Default::default(),
         output_last_stored: HashMap::new(),
         rings,

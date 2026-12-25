@@ -27,10 +27,12 @@ struct RuntimeReplySink: Sendable {
 }
 
 /// A request already on its way to the runtime (SP1); its reply is awaited once.
-public final class RuntimeReply: @unchecked Sendable {
+public typealias RuntimeReply = RuntimeTypedReply<JSONValue>
+
+public final class RuntimeTypedReply<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var result: Result<JSONValue, any Error>?
-    private var waiter: CheckedContinuation<JSONValue, any Error>?
+    private var result: Result<Value, any Error>?
+    private var waiter: CheckedContinuation<Value, any Error>?
     /// Whether the client put the request on its write queue (true), or refused it
     /// before sending (false); nil until it decided.
     private var sentState: Bool?
@@ -45,7 +47,7 @@ public final class RuntimeReply: @unchecked Sendable {
         for waiter in waiting { waiter.resume(returning: sent) }
     }
 
-    fileprivate func deliver(_ outcome: Result<JSONValue, any Error>) {
+    fileprivate func deliver(_ outcome: Result<Value, any Error>) {
         // An outcome before the request was admitted means it was never sent.
         markSent(false)
         lock.lock()
@@ -68,7 +70,7 @@ public final class RuntimeReply: @unchecked Sendable {
     }
 
     /// The reply, or the request's failure. Call once.
-    public func value() async throws -> JSONValue {
+    public func value() async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             if let result { lock.unlock(); continuation.resume(with: result) }
@@ -90,8 +92,13 @@ extension RuntimeClient {
     /// that order, so a caller that submits from one serial context (the terminal's
     /// input) can keep two in flight in order.
     public func submit(_ method: String, params: JSONValue, timeout: TimeInterval = 15) -> RuntimeReply {
-        let reply = RuntimeReply()
-        let sink = RuntimeReplySink.decoding(JSONValue.self, admitted: { reply.markSent(true) }) { reply.deliver($0) }
+        submit(method, params: params, timeout: timeout, as: JSONValue.self)
+    }
+
+    func submit<Value: Decodable & Sendable>(_ method: String, params: JSONValue, timeout: TimeInterval,
+                                            as type: Value.Type) -> RuntimeTypedReply<Value> {
+        let reply = RuntimeTypedReply<Value>()
+        let sink = RuntimeReplySink.decoding(type, admitted: { reply.markSent(true) }) { reply.deliver($0) }
         do { try submit(method, params: params, timeout: timeout, reply: sink) }
         catch { reply.deliver(.failure(error)) }
         return reply

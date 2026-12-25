@@ -5,11 +5,16 @@
 //! one round trip, not a round trip plus a poll interval. The wait is held
 //! here, off every worker: the control loop answers it.
 
-use super::{Request, Response, Server, OUTPUT_BATCH_DELAY};
+use super::{Request, Response, Server};
 use anyhow::Result;
 use serde_json::Value;
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::time::{Duration, Instant};
+
+/// Batch a busy agent's small redraws so several agents can stream while
+/// the control loop still handles typing promptly.
+pub(super) const OUTPUT_BATCH_DELAY: Duration = Duration::from_millis(40);
+pub(super) const OUTPUT_BATCH_BYTES: usize = 64 * 1024;
 
 /// The longest a reply waits.
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
@@ -34,7 +39,7 @@ impl Server {
             self.rings.seal(&self.db.0, id, bytes)?;
             self.output_last_stored
                 .insert(id.to_string(), Instant::now());
-            if !self.output_waiters.is_empty() {
+            if !self.output_waiters.is_empty() || self.output_pipelines.awaiting(id) {
                 self.output_stored.insert(id.to_string());
             }
         }
@@ -127,7 +132,8 @@ impl Server {
     /// a pause); a task streaming output keeps its 40 ms batch (review of SH7:
     /// a tight poll would otherwise commit every chunk on the control loop).
     pub(super) fn awaited(&self, id: &str) -> bool {
-        self.output_waiters.iter().any(|waiter| waiter.id == id)
+        (self.output_waiters.iter().any(|waiter| waiter.id == id)
+            || self.output_pipelines.awaiting(id))
             && self
                 .output_last_stored
                 .get(id)
@@ -213,6 +219,9 @@ impl Server {
         terminals: Option<&SyncSender<Response>>,
         clients: Option<&crate::listen::Clients>,
     ) -> Result<()> {
+        if let Some(clients) = clients {
+            self.deliver_output_pipelines(clients);
+        }
         for response in self.answer_output_waiters() {
             self.reply(response);
         }
