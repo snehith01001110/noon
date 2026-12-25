@@ -157,18 +157,21 @@ fn uncommitted(git: &GitReader) -> Result<Option<usize>> {
     if no_head || git.has_filtered_tracked_files()? {
         return Ok(None);
     }
+    // The agent may be using its index: Git refreshes a copy (`review/index.rs`).
+    let index = git.private_index()?;
+    let changed = [
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--ignore-submodules=none",
+        "HEAD",
+        "--",
+    ];
     let mut paths: Vec<Vec<u8>> = git
-        .bytes(&[
-            "diff",
-            "--name-only",
-            "-z",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--ignore-submodules=none",
-            "HEAD",
-            "--",
-        ])?
+        .listed_with(&index, &changed)?
         .split(|b| *b == 0)
         .filter(|p| !p.is_empty())
         .map(<[u8]>::to_vec)

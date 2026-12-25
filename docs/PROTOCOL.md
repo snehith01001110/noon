@@ -139,9 +139,16 @@ trailing frames and verified later rollback/reset tails retain normal recovery
 behavior. Without a usable index (it isn't durable: a power loss while tasks
 were writing leaves it stale or torn), the scan ends the WAL where SQLite's own
 recovery ends it, at the first older-salt frame or checksum break, and
-`quick_check` judges the opened database; refusing there kept Atlas from
-opening intact data. The streaming scan has a five-second budget and holds at
-most one 64KiB page.
+the check of the whole database judges it once opened; refusing there kept Atlas
+from opening intact data. A power loss can also leave the index newer than the log,
+claiming frames the log lost: the file is shorter, or, as the log is reused after a
+checkpoint, older or empty frames stand where they were. When nothing of the log's
+own epoch follows, the log ends there too (its first lost frame may be torn), and
+so it does at a torn commit after the last one the index knows. Still refused: damage
+before that, a gap with frames of this epoch after it, a broken last claimed frame
+with nothing missing after it, and a log that lost frames a checkpoint had already
+copied into the main file, whose newer pages the older ones would replace.
+The streaming scan has a five-second budget and holds at most one 64KiB page.
 
 Before changing ISO, a FULL-synchronous SQLite transaction commits any missing
 original baseline, workspace proof and bounded version1 prepared intent in
