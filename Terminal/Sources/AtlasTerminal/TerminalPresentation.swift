@@ -140,7 +140,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private let attachedOnly: Bool
     /// A reattached terminal replays retained output without replying to its
     /// old queries. The first immediate page caught up to the live cursor ends replay.
-    private var catchingUp: Bool
+    private var catchingUp = false
     private var detachGeneration: UInt64 = 0
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
@@ -230,7 +230,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     init(sessionID: String, state: SessionState, transport: any TerminalTransport, attachedOnly: Bool = false,
          onError: @escaping @MainActor (String) -> Void, onIdle: @escaping @MainActor () -> Void) {
         self.sessionID = sessionID; self.state = state; self.transport = transport
-        self.attachedOnly = attachedOnly; catchingUp = attachedOnly && state != .preparing
+        self.attachedOnly = attachedOnly
         self.onError = onError; self.onIdle = onIdle
         terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
         super.init()
@@ -326,6 +326,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     if page.truncated {
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
                         if dropped > gapReportedThrough {
+                            // A lost reset can't leave an old bracketed-paste
+                            // mode as evidence that the agent accepts marked text.
+                            if catchingUp { feed([Data("\u{1b}[?2004l".utf8)]) }
                             feed([Data("\r\n[Earlier terminal output was trimmed from the retained history.]\r\n".utf8)])
                             gapReportedThrough = dropped
                         }
