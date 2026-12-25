@@ -82,6 +82,10 @@ The iPhone app goes to TestFlight, for internal testers only; its releases run o
 (RELEASE_PACKAGING.md, "The iPhone app's release"). A new upload needs a higher build number and a
 new yes. The next Mac release needs a new version, build and notes section.
 
+The first App Store release is planned as **Noon for Coding Agents 1.0.0 (build 3)**,
+for iPhone only, with France deferred. The home-screen name is Noon. The release
+still needs the maintainer's approval to start ([AS7](https://github.com/snehith01001110/noon/issues/222)).
+
 ## Standing facts
 
 - The repository is public at github.com/snehith01001110/noon (Apache-2.0).

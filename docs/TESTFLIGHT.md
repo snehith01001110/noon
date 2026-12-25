@@ -90,13 +90,13 @@ The video is the maintainer's to record: pairing, the task list, typing to an ag
 
 ## App Store listing draft
 
-Confirm the name, device families, territories and version in [AS1][as1]. Verify
-the support URL and the privacy answers after [AS4][as4] and [the relay decision][relays].
+[AS1][as1] settled the store name, iPhone-only release, France deferral, and version.
+Verify the support URL and the privacy answers after [AS4][as4] and [the relay decision][relays].
 The maintainer enters the final values when running [AS7][as7].
 
 | Field | Enter |
 | --- | --- |
-| Name | Noon for Coding Agents (proposed in AS1) |
+| Name | Noon for Coding Agents |
 | Subtitle | A terminal for your Mac |
 | Primary language | English (U.S.) |
 | Primary category | Developer Tools |
@@ -106,7 +106,9 @@ The maintainer enters the final values when running [AS7][as7].
 | Support URL | <https://thenoonlight.com/support/> |
 | Marketing URL | <https://thenoonlight.com/> |
 | Privacy policy URL | <https://thenoonlight.com/privacy/> |
-| Version | 1.0.0 (build 3 proposed in AS1, confirm before upload) |
+| Version | 1.0.0 (build 3) |
+| Devices | iPhone |
+| Availability | Exclude France for this release. |
 | Version release | Manually release this version |
 | App Preview | Leave blank. Send the pairing video as an App Review attachment. |
 | What's New | Omit for the first App Store version. |
@@ -130,8 +132,8 @@ The maintainer enters the final values when running [AS7][as7].
 The draft [app privacy answers][apple-privacy] declare **Device ID** for **App Functionality**,
 with **No** for linked to the user's identity and **No** for tracking. This matches the current
 manifest. Recheck which data the chosen relay and its operator retain, and what the production
-push server retains, before publishing the answers. Confirm the encryption declaration and
-territories under AS1 and AS6. The maintainer enters EU trader status if distributing in the EU.
+push server retains, before publishing the answers. Complete the encryption declaration in AS6
+for the countries chosen in AS1. The maintainer enters EU trader status if distributing in the EU.
 
 Proposed answers for [Apple's age-rating questionnaire][apple-age]. The terminal displays
 output from the user's own Mac. Its links open in the system browser. The shipped demo
@@ -169,8 +171,7 @@ devices. The offline demo exercises the task list and terminal without the Mac d
 ### Screenshots
 
 Use the offline demo and keep its Demo label in the image. For iPhone, use the large
-Dynamic Island portrait slot at **1320 × 2868** pixels. If AS1 includes iPad, also use the
-13-inch portrait slot at **2064 × 2752** pixels. Recheck [Apple's screenshot sizes][apple-sizes]
+Dynamic Island portrait slot at **1320 × 2868** pixels. Recheck [Apple's screenshot sizes][apple-sizes]
 at submission. The off-screen proofs use the demo data and render the task rows and terminal
 transcript independently of the live navigation and terminal views. Use this order and these
 captions with the corresponding screens from the release build for the final assets.
