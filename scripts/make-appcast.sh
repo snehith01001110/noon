@@ -22,7 +22,7 @@ BUNDLE_ID=dev.thenoonlight.atlas
 RELEASES_REPO=snehith01001110/noon-releases
 FEED_URL="https://github.com/${RELEASES_REPO}/releases/latest/download/appcast.xml"
 PLACEHOLDER=NOON_SPARKLE_PUBLIC_KEY_PLACEHOLDER
-SPARKLE_VERSION=2.9.6
+SPARKLE_VERSION=2.11.1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/.." && pwd)"

@@ -316,10 +316,9 @@ open the app or change a user's existing installation.
 
 ## Updates (Sparkle)
 
-Noon updates itself with [Sparkle](https://sparkle-project.org) 2.9.6, added
-to `atlas.xcodeproj` by SwiftPM at that exact version (`Package.resolved`
-pins revision `ac2def28`; from 2.9.2 on December 19, for 2.9.5's fix of a
-binary-diff symlink overwrite and 2.9.6's installer hardening). `AppUpdater` (`Atlas/Models/AppUpdater.swift`)
+Noon updates itself with [Sparkle](https://sparkle-project.org) 2.11.1.
+SwiftPM pins that exact version in `atlas.xcodeproj` and revision `7653e0fd`
+in `Package.resolved`. Noon distributes app-bundle updates in ZIP archives. `AppUpdater` (`Atlas/Models/AppUpdater.swift`)
 owns the updater for the app's lifetime; `AppUpdatePolicy` (AtlasCore)
 starts it only in a Release build with the production bundle identifier, no
 `ATLAS_TEST_DATA_DIR`, and a real `SUPublicEDKey`. `Atlas/Info.plist` (merged
