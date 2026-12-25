@@ -33,7 +33,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     `.gitignore` lists `/node_modules/` and `git log` shows "Initial commit".
   - The same without `node_modules`: no checkboxes, no `.gitignore` written.
   - A folder holding other repositories: an amber line names them and says their
-    files won't be in tasks' workspaces.
+    files won't be in tasks' workspaces; one without a commit has its own line.
   - Only if `git config user.email` prints nothing on this Mac (skip
     otherwise): the name and email fields show, the name prefilled; Set Up
     and Add stays off until both are filled, and they land in the folder's

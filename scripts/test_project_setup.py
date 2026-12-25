@@ -222,13 +222,32 @@ class ProjectSetupTests(unittest.TestCase):
             self.git(folder / name, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one')
         # The one inside another isn't named apart; one in a heavy folder says which.
         self.assertEqual(self.inspect(folder)['plan']['nested_repositories'],
-                         [{'path': 'libs/one', 'inside': None}, {'path': 'node_modules/dep', 'inside': 'node_modules'}])
+                         [{'path': 'libs/one', 'inside': None, 'commits': True},
+                          {'path': 'node_modules/dep', 'inside': 'node_modules', 'commits': True}])
         record = self.run_setup(folder, exclude=['node_modules'])
         self.assertEqual(record['state'], 'done', record)
         # What the sheet says: a link to its commit, no files.
         listed = self.git(folder, 'ls-files', '-s')
         self.assertRegex(listed, r'(?m)^160000 [0-9a-f]+ 0\tlibs/one$')
         self.assertNotIn('one.js', listed)
+        # A submodule's folder once the project lost its `.git`: ordinary files to Git, the
+        # repository inside it isn't. A worktree is one; its branch may be packed.
+        lost = self.folder('lost', {'sub/f': 'f\n', 'sub/.git': 'gitdir: ../.git/modules/sub\n', 'sub/in/g': 'g\n'})
+        self.git(folder / 'libs/one', 'worktree', 'add', '-q', str(lost / 'tree'))
+        self.git(folder / 'libs/one', 'pack-refs', '--all')
+        self.git(lost / 'sub/in', 'init', '-q'); self.git(lost / 'sub/in', 'add', '-A')
+        self.assertEqual(self.inspect(lost)['plan']['nested_repositories'],
+                         [{'path': 'sub/in', 'inside': None, 'commits': False}, {'path': 'tree', 'inside': None, 'commits': True}])
+        # Without a commit Git can't add it, which the sheet says beforehand.
+        record = self.run_setup(lost)
+        self.assertEqual((record['state'], record['reason']), ('failed', 'git_failed'), record)
+        self.git(lost / 'sub/in', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one')
+        record = self.run_setup(lost)
+        self.assertEqual(record['state'], 'done', record)
+        listed = self.git(lost, 'ls-files', '-s')
+        self.assertRegex(listed, r'(?m)^160000 [0-9a-f]+ 0\tsub/in$')
+        self.assertRegex(listed, r'(?m)^160000 [0-9a-f]+ 0\ttree$')
+        self.assertRegex(listed, r'(?m)^100644 [0-9a-f]+ 0\tsub/f$')
         # Already ignored: not named.
         ignored = self.folder('ignored', {'.gitignore': 'node_modules/\n', 'node_modules/dep/dep.js': 'dep\n'})
         self.git(ignored / 'node_modules/dep', 'init', '-q')

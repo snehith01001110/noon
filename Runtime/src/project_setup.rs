@@ -93,6 +93,8 @@ pub struct Nested {
     pub path: String,
     /// The heavy folder it is in, which the setup may leave out whole.
     pub inside: Option<String>,
+    /// Without one, `git add -A` fails.
+    pub commits: bool,
 }
 
 /// What the walk counted. `stopped` is `ceiling` or `deadline` when it
@@ -138,10 +140,11 @@ pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
             let name = entry.file_name();
             let name = name.as_bytes();
             if name == b".git" {
-                if !rel.is_empty() && is_repository(&entry.path()) {
+                if let (false, Some(git)) = (rel.is_empty(), git_folder(&entry.path())) {
                     walk.nested.push(Nested {
                         path: String::from_utf8_lossy(&rel).into_owned(),
                         inside: owner.map(|index| walk.heavy[index].path.clone()),
+                        commits: has_commits(&git),
                     });
                 }
                 continue;
@@ -192,16 +195,54 @@ pub fn walk(root: &Path, deadline: Instant, ceiling: u64) -> Walk {
     walk
 }
 
-/// Whether a `.git` is a repository's: a folder with a HEAD, or the file a submodule or
-/// a worktree has. Git takes any other for ordinary files.
-fn is_repository(git: &Path) -> bool {
-    match std::fs::symlink_metadata(git) {
-        Ok(meta) if meta.is_dir() => std::fs::symlink_metadata(git.join("HEAD")).is_ok(),
-        Ok(meta) if meta.is_file() && meta.len() < 65536 => {
-            std::fs::read(git).is_ok_and(|text| text.starts_with(b"gitdir: "))
-        }
-        _ => false,
+/// The Git folder a `.git` stands for, by Git's own rule: itself, or where the file a
+/// submodule or a worktree has leads. Git takes any other for ordinary files, such as
+/// a submodule's once the repository around it lost its `.git`.
+fn git_folder(git: &Path) -> Option<PathBuf> {
+    let meta = std::fs::metadata(git).ok()?;
+    let folder = if meta.is_file() && meta.len() < 65536 {
+        let text = std::fs::read(git).ok()?;
+        let target = text.strip_prefix(b"gitdir: ")?.trim_ascii_end();
+        git.parent()?.join(std::ffi::OsStr::from_bytes(target))
+    } else {
+        git.to_path_buf()
+    };
+    let whole = |at: &Path| at.join("objects").is_dir() && at.join("refs").is_dir();
+    (std::fs::symlink_metadata(folder.join("HEAD")).is_ok() && whole(&common(&folder)))
+        .then_some(folder)
+}
+
+/// A worktree's Git folder names the one that holds its objects and branches.
+fn common(folder: &Path) -> PathBuf {
+    match small(&folder.join("commondir")) {
+        Some(text) => folder.join(text.trim()),
+        None => folder.to_path_buf(),
     }
+}
+
+fn small(file: &Path) -> Option<String> {
+    let meta = std::fs::metadata(file).ok()?;
+    (meta.is_file() && meta.len() < 65536)
+        .then(|| std::fs::read_to_string(file).ok())
+        .flatten()
+}
+
+/// Whether a repository's HEAD is a commit: Git can't add one without. Read, not asked
+/// of Git; what can't be read here (reftable) counts as having one.
+fn has_commits(folder: &Path) -> bool {
+    let common = common(folder);
+    let Some(head) = small(&folder.join("HEAD")) else {
+        return true;
+    };
+    let Some(name) = head.strip_prefix("ref: ").map(str::trim) else {
+        return true;
+    };
+    common.join("reftable").exists()
+        || common.join(name).is_file()
+        || std::fs::read(common.join("packed-refs")).is_ok_and(|refs| {
+            refs.split(|b| *b == b'\n')
+                .any(|line| line.ends_with(format!(" {name}").as_bytes()))
+        })
 }
 
 /// `nested` sorted, without those inside another one: that one's link stands for all.
@@ -294,7 +335,7 @@ impl Inspection {
                             "path": h.path, "entries": h.entries, "bytes": h.bytes, "pattern": h.pattern,
                         })).collect::<Vec<_>>(),
                         "nested_repositories": walk.nested.iter().take(NESTED_LISTED).map(|n| json!({
-                            "path": n.path, "inside": n.inside,
+                            "path": n.path, "inside": n.inside, "commits": n.commits,
                         })).collect::<Vec<_>>(),
                         "has_gitignore": plan.has_gitignore,
                         // Whether `project.setup` takes `exclude`: Noon writes a

@@ -36,19 +36,21 @@ private let folderReply = """
 }
 
 @Test func repositoriesInsideTheFolderAreNamedUnlessTheirFolderIsLeftOut() throws {
-    let nested = #""nested_repositories":[{"path":"libs/one","inside":null},{"path":"node_modules/dep","inside":"node_modules"}],"has_gitignore""#
+    let nested = #""nested_repositories":[{"path":"libs/one","inside":null,"commits":true},{"path":"node_modules/dep","inside":"node_modules","commits":false}],"has_gitignore""#
     let reply = folderReply.replacingOccurrences(of: "\"has_gitignore\"", with: nested)
     guard case .setUp(var form) = ProjectAddDecision.decide(try inspection(reply)) else { Issue.record("no sheet"); return }
-    #expect(form.nestedRepositories == ["libs/one"])
-    #expect(ProjectSetupText.nestedRepositories(form.nestedRepositories)
-        == "“libs/one” is a Git repository of its own. Its files won’t be in tasks’ workspaces.")
+    #expect(ProjectSetupText.nestedRepositories(form)
+        == ["“libs/one” is a Git repository of its own. Its files won’t be in tasks’ workspaces."])
     form.excluded.remove("node_modules")
-    #expect(ProjectSetupText.nestedRepositories(form.nestedRepositories)
-        == "These folders are Git repositories of their own: “libs/one”, “node_modules/dep”. Their files won’t be in tasks’ workspaces.")
-    #expect(ProjectSetupText.nestedRepositories((1...8).map { "r\($0)" })?.contains("“r5” and 3 more. Their files") == true)
+    #expect(ProjectSetupText.nestedRepositories(form)
+        == ["“libs/one” is a Git repository of its own. Its files won’t be in tasks’ workspaces.",
+            "“node_modules/dep” is a Git repository without a commit. Git can’t add it: commit there, or delete the .git folder inside, first."])
+    let many = ProjectSetupPlan(entries: 1, bytes: 1, nestedRepositories: (1...8).map { .init(path: "r\($0)") })
+    let full = try #require(ProjectSetupForm(ProjectInspection(kind: .folder, path: "/u", plan: many)))
+    #expect(ProjectSetupText.nestedRepositories(full).first?.contains("“r5” and 3 more. Their files") == true)
     // None, and an older task service that doesn't say.
     guard case .setUp(let plain) = ProjectAddDecision.decide(try inspection(folderReply)) else { Issue.record("no sheet"); return }
-    #expect(ProjectSetupText.nestedRepositories(plain.nestedRepositories) == nil)
+    #expect(ProjectSetupText.nestedRepositories(plain).isEmpty)
 }
 
 @Test func anUnbornRepositoryAsksForANameOnlyWhenGitHasNone() throws {

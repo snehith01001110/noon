@@ -42,7 +42,9 @@ public struct ProjectSetupPlan: Decodable, Equatable, Sendable {
         public let path: String
         /// The heavy folder it is in.
         public let inside: String?
-        public init(path: String, inside: String? = nil) { self.path = path; self.inside = inside }
+        /// False: Git can't add it, so the setup fails.
+        public let commits: Bool
+        public init(path: String, inside: String? = nil, commits: Bool = true) { self.path = path; self.inside = inside; self.commits = commits }
     }
     public struct Identity: Decodable, Equatable, Sendable {
         public let name: String?
@@ -228,10 +230,10 @@ public struct ProjectSetupForm: Equatable, Sendable {
     public var folderName: String { URL(fileURLWithPath: root).lastPathComponent }
     /// The checkboxes show only where `project.setup` takes `exclude`.
     public var showsExclusions: Bool { plan.canExclude && !plan.heavyFolders.isEmpty }
-    /// The repositories inside whose files the tasks won't have: not those in a folder
-    /// left out whole.
-    public var nestedRepositories: [String] {
-        plan.nestedRepositories.filter { $0.inside.map { !excluded.contains($0) } ?? true }.map(\.path)
+    /// The repositories inside whose files the tasks won't have, or without a commit those
+    /// the setup can't record: not those in a folder left out whole.
+    public func nestedRepositories(commits: Bool) -> [String] {
+        plan.nestedRepositories.filter { $0.commits == commits && $0.inside.map { !excluded.contains($0) } ?? true }.map(\.path)
     }
     public var canSubmit: Bool { !asksIdentity || (Self.valid(name) && Self.valid(email)) }
 
