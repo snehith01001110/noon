@@ -183,7 +183,7 @@ fn closing_hangs_up_the_shell_and_what_it_runs_in_front() {
         .master
         .lock()
         .unwrap()
-        .process_group_leader()
+        .foreground_group()
         .unwrap();
     assert_ne!(front, shell_pid, "sleep should run in front");
     shells.close("t2").unwrap();
