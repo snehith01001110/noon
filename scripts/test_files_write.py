@@ -284,15 +284,16 @@ class FilesWriteTests(unittest.TestCase):
         self.wgit(workspace, 'commit', '-qm', 'Feature')
         waiting = self.root / 'merge-hook-waiting'
         release = self.root / 'merge-hook-release'
-        self.hook('pre-merge-commit', f'touch {shlex.quote(str(waiting))}; '
-                  f'while [ ! -f {shlex.quote(str(release))} ]; do sleep .02; done')
+        fixture = shlex.quote(str(self.root))
+        self.hook('pre-merge-commit', f'touch {shlex.quote(str(waiting))} || exit 1; '
+                  f'while [ -d {fixture} ] && [ ! -f {shlex.quote(str(release))} ]; do sleep .02; done')
         session = root['session']
         check = self.client.call('session.integration.preflight', {'id': session})
         self.assertEqual(check['result'], 'clean', check)
         request = dict(id=session, target_ref=check['target_ref'], expected_source=check['source_commit'],
                        expected_target=check['target_commit'], request_id=str(uuid.uuid4()))
-        self.client.call('session.integration.merge', request)
         try:
+            self.client.call('session.integration.merge', request)
             deadline = time.monotonic() + 30
             while not waiting.exists():
                 self.assertLess(time.monotonic(), deadline, 'the merge hook did not start')
