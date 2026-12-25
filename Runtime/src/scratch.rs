@@ -2,6 +2,7 @@
 
 use crate::ids::random_bytes;
 use std::{
+    borrow::Cow,
     fs::{self, DirBuilder, File, OpenOptions},
     io,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
@@ -32,6 +33,11 @@ fn create<T>(
     prefix: &str,
     operation: impl Fn(&Path) -> io::Result<T>,
 ) -> io::Result<(PathBuf, T)> {
+    let parent = if parent.is_absolute() {
+        Cow::Borrowed(parent)
+    } else {
+        Cow::Owned(std::env::current_dir()?.join(parent))
+    };
     for _ in 0..16 {
         let path = parent.join(format!("{prefix}{}", suffix()?));
         match operation(&path) {
@@ -139,6 +145,24 @@ mod tests {
         let path = root.path().to_owned();
         drop(root);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_relative_parent_yields_absolute_paths_for_child_commands() {
+        let root = tempfile::tempdir().unwrap();
+        let cwd = std::env::current_dir().unwrap();
+        let mut relative: PathBuf = cwd.components().skip(1).map(|_| "..").collect();
+        relative.push(root.path().strip_prefix("/").unwrap());
+        let file = NamedFile::new_in(&relative).unwrap();
+        let folder = Directory::new_in(&relative, "noon-test-").unwrap();
+
+        for path in [file.path(), folder.path()] {
+            assert!(path.is_absolute());
+            assert_eq!(
+                path.parent().unwrap().canonicalize().unwrap(),
+                root.path().canonicalize().unwrap(),
+            );
+        }
     }
 
     #[test]
