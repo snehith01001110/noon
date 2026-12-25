@@ -1409,6 +1409,8 @@ mounted in it; `busy` means ask again. The confirmation is recorded first
 `<data>/removing/<id>` before anything else, and its files are deleted there without the
 lock. An interrupted removal is finished at the next start, and every ten minutes; if its
 folder is still in place and its state has changed, the confirmation is dropped instead.
+Codex rollouts referenced by a conversation outside the removed workspaces are
+kept and the removal reports this in `notes`.
 
 `atlas.erase {}` (capability `atlas_erase_v1`) is the runtime step of Remove
 All Atlas Data. With anything running it errors. `{check:true}` only returns

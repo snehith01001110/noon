@@ -11,13 +11,16 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
+    time::Duration,
 };
+
+mod codex;
 
 const HEADER_LIMIT: usize = 256 * 1024;
 
-pub fn remove(workspaces: &[PathBuf]) -> Result<()> {
+pub fn remove(workspaces: &[PathBuf]) -> Result<bool> {
     if workspaces.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     // A recorded deletion can be replayed while startup is still loading the login shell.
     let _ = crate::login_env::environment();
@@ -33,18 +36,18 @@ pub fn remove(workspaces: &[PathBuf]) -> Result<()> {
             Some(root) => root.join("projects"),
             None => config.join(".claude/projects"),
         };
-        remove_claude_projects(&projects, workspaces)
+        let override_bucket = claude
+            .as_ref()
+            .and_then(|_| crate::login_env::variable_now("CLAUDE_CODE_PROJECT_DIR_NAME"));
+        remove_claude_projects(&projects, workspaces, override_bucket.as_deref())
             .context("Removing Claude Code transcripts")?;
         remove_claude_settings(&config.join(".claude.json"), workspaces)
             .context("Removing this task's Claude Code project settings")?;
     }
     if let Some(codex) = crate::codex::home() {
-        for folder in ["sessions", "archived_sessions"] {
-            remove_codex(&codex.join(folder), workspaces, 3)
-                .context("Removing Codex session files")?;
-        }
+        return codex::remove(&codex, workspaces).context("Removing Codex session files");
     }
-    Ok(())
+    Ok(false)
 }
 
 // Do not follow a provider history symlink or open a special file.
@@ -110,81 +113,100 @@ fn names_workspace(cwd: &Value, workspaces: &[PathBuf]) -> bool {
     })
 }
 
-fn remove_codex(root: &Path, workspaces: &[PathBuf], levels: u8) -> io::Result<()> {
-    for item in entries(root)?.into_iter().flatten() {
-        let item = item?;
-        let path = item.path();
-        let name = item.file_name();
-        let name = name.to_string_lossy();
-        if levels != 0 && item.file_type()?.is_dir() && name.bytes().all(|n| n.is_ascii_digit()) {
-            remove_codex(&path, workspaces, levels - 1)?;
-        } else if name.starts_with("rollout-") && name.ends_with(".jsonl") {
+fn remove_claude_projects(
+    projects: &Path,
+    workspaces: &[PathBuf],
+    override_bucket: Option<&std::ffi::OsStr>,
+) -> io::Result<()> {
+    let encoded: Vec<_> = workspaces
+        .iter()
+        .map(|workspace| {
+            (
+                workspace,
+                workspace
+                    .to_string_lossy()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect::<String>(),
+            )
+        })
+        .collect();
+    for bucket in entries(projects)?.into_iter().flatten() {
+        let bucket = bucket?;
+        let name = bucket.file_name();
+        let candidates: Vec<_> = encoded
+            .iter()
+            .filter(|(_, slug)| {
+                if let Some(prefix) = slug.get(..200).filter(|_| slug.len() > 200) {
+                    name.as_bytes().starts_with(prefix.as_bytes())
+                } else {
+                    name.as_bytes() == slug.as_bytes()
+                }
+            })
+            .map(|(path, _)| (*path).clone())
+            .collect();
+        let overridden = Some(name.as_os_str()) == override_bucket;
+        if candidates.is_empty() && !overridden {
+            continue;
+        }
+        let root = bucket.path();
+        let mut removed = false;
+        for item in entries(&root)?.into_iter().flatten() {
+            let path = item?.path();
+            let Some(stem) = claude_session_id(&path) else {
+                continue;
+            };
             let Some(file) = regular(&path)? else {
                 continue;
             };
-            if header(&mut BufReader::new(&file))?.is_some_and(|row| {
-                row["type"] == "session_meta" && names_workspace(&row["payload"]["cwd"], workspaces)
-            }) && same_file(&path, &file)?
-            {
-                ignore_missing(fs::remove_file(&path))?;
+            let mut reader = BufReader::new(&file).take(HEADER_LIMIT as u64);
+            // A copied fork prefix can still name its source session. Require
+            // the transcript's own ID as well as its bucket and exact cwd.
+            while let Some(row) = header(&mut reader)? {
+                if row["sessionId"] != stem
+                    || !row["cwd"].is_string()
+                    || !row["forkedFrom"].is_null()
+                {
+                    continue;
+                }
+                if (names_workspace(&row["cwd"], &candidates)
+                    || overridden && names_workspace(&row["cwd"], workspaces))
+                    && same_file(&path, &file)?
+                {
+                    if path
+                        .file_name()
+                        .is_some_and(|name| name == format!("{stem}.jsonl").as_str())
+                    {
+                        let sidecar = root.join(stem);
+                        if entries(&sidecar)?.is_some() {
+                            ignore_missing(fs::remove_dir_all(sidecar))?;
+                        }
+                    }
+                    ignore_missing(fs::remove_file(&path))?;
+                    removed = true;
+                }
+                break;
+            }
+        }
+        if removed {
+            match fs::remove_dir(&root) {
+                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+                result => ignore_missing(result)?,
             }
         }
     }
     Ok(())
 }
 
-fn remove_claude_projects(projects: &Path, workspaces: &[PathBuf]) -> io::Result<()> {
-    if entries(projects)?.is_none() {
-        return Ok(());
-    }
-    for workspace in workspaces {
-        let bucket: String = workspace
-            .to_string_lossy()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect();
-        // The long-name encoding includes a hash. Never guess a prefix match.
-        if bucket.len() > 200 {
-            continue;
-        }
-        let root = projects.join(bucket);
-        for item in entries(&root)?.into_iter().flatten() {
-            let path = item?.path();
-            let Some(stem) = path.file_stem().and_then(|id| id.to_str()) else {
-                continue;
-            };
-            if path.extension().is_none_or(|ext| ext != "jsonl")
-                || uuid::Uuid::parse_str(stem).is_err()
-            {
-                continue;
-            }
-            let Some(file) = regular(&path)? else {
-                continue;
-            };
-            let mut reader = BufReader::new(&file).take(HEADER_LIMIT as u64);
-            // Initial queue events can lack cwd. The first recorded cwd is the
-            // session's, even if later turns change directory.
-            while let Some(row) = header(&mut reader)? {
-                if row["cwd"].is_string() {
-                    if names_workspace(&row["cwd"], std::slice::from_ref(workspace))
-                        && same_file(&path, &file)?
-                    {
-                        let sidecar = root.join(stem);
-                        if entries(&sidecar)?.is_some() {
-                            ignore_missing(fs::remove_dir_all(sidecar))?;
-                        }
-                        ignore_missing(fs::remove_file(&path))?;
-                    }
-                    break;
-                }
-            }
-        }
-        match fs::remove_dir(&root) {
-            Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {}
-            result => ignore_missing(result)?,
-        }
-    }
-    Ok(())
+fn claude_session_id(path: &Path) -> Option<&str> {
+    let name = path.file_name()?.to_str()?;
+    let id = name.get(..36)?;
+    uuid::Uuid::parse_str(id).ok()?;
+    let ending = &name[36..];
+    (ending == ".jsonl"
+        || (ending.starts_with(".orphaned-") && ending.ends_with(".jsonl"))
+        || ending.starts_with(".jsonl.superseded-"))
+    .then_some(id)
 }
 
 fn remove_claude_settings(path: &Path, workspaces: &[PathBuf]) -> Result<()> {
@@ -202,17 +224,74 @@ fn remove_claude_settings(path: &Path, workspaces: &[PathBuf]) -> Result<()> {
     let mut lock = OsString::from(path);
     lock.push(".lock");
     let lock = PathBuf::from(lock);
-    // Claude Code uses a directory lock beside the settings file. If it is
-    // writing now, leave our removal recorded and retry on the next pass.
-    fs::create_dir(&lock).context("Claude Code's settings are locked")?;
-    let answer = edit_claude_settings(path, workspaces);
-    let unlock = fs::remove_dir(lock);
-    answer?;
-    unlock?;
+    let lease = ClaudeLease::take(lock)?;
+    crate::workspace_discard::step("agent_history_locked");
+    edit_claude_settings(path, workspaces, &lease)
+}
+
+struct ClaudeLease {
+    path: PathBuf,
+    directory: File,
+}
+
+impl ClaudeLease {
+    fn take(path: PathBuf) -> Result<Self> {
+        acquire_claude_lock(&path)?;
+        let directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&path)?;
+        Ok(Self { path, directory })
+    }
+
+    fn check(&self) -> Result<()> {
+        // Claude can reclaim its lease after ten seconds. Do not publish
+        // if our short read/modify/write was suspended or the lease changed.
+        anyhow::ensure!(
+            self.directory.metadata()?.modified()?.elapsed()? < Duration::from_secs(8)
+                && same_file(&self.path, &self.directory)?,
+            "Claude Code's settings lease expired"
+        );
+        Ok(())
+    }
+}
+
+impl Drop for ClaudeLease {
+    fn drop(&mut self) {
+        if self.check().is_ok() {
+            let _ = fs::remove_dir(&self.path);
+        }
+    }
+}
+
+/// Claude Code uses an empty directory as a lease and updates its mtime while
+/// held. Give a live holder room, and recover a lease left by a killed runtime.
+fn acquire_claude_lock(lock: &Path) -> Result<()> {
+    match fs::create_dir(lock) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error.into()),
+        Err(_) => {}
+    }
+    let held = fs::symlink_metadata(lock)?;
+    let expired = held.is_dir()
+        && held
+            .modified()?
+            .elapsed()
+            .is_ok_and(|age| age >= Duration::from_secs(30));
+    anyhow::ensure!(expired, "Claude Code's settings are locked");
+    let current = fs::symlink_metadata(lock)?;
+    anyhow::ensure!(
+        current.ino() == held.ino()
+            && current.dev() == held.dev()
+            && current.modified()? == held.modified()?,
+        "Claude Code's settings are locked"
+    );
+    fs::remove_dir(lock).context("Claude Code's stale settings lock couldn't be cleared")?;
+    fs::create_dir(lock).context("Claude Code's settings are locked")?;
     Ok(())
 }
 
-fn edit_claude_settings(path: &Path, workspaces: &[PathBuf]) -> Result<()> {
+fn edit_claude_settings(path: &Path, workspaces: &[PathBuf], lease: &ClaudeLease) -> Result<()> {
     let Some(file) = regular(path)? else {
         return Ok(());
     };
@@ -238,6 +317,7 @@ fn edit_claude_settings(path: &Path, workspaces: &[PathBuf]) -> Result<()> {
             same_file(path, &file)?,
             "Claude Code's settings changed during cleanup"
         );
+        lease.check()?;
         replacement.persist(path)?;
     }
     Ok(())
