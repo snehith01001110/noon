@@ -117,7 +117,7 @@ pub fn finish(
         && snapshot.head_commit == head
         && snapshot.inventory_hash == inventory_hash;
     if !current {
-        result.diagnostics.push(Diagnostic {code:"swift_semantic_stale".into(),count:1,message:"Attached compiler evidence belongs to a different repository, Git baseline or source inventory. No compiler relationships from it are shown; explicitly export and attach a fresh snapshot.".into()});
+        result.diagnostics.push(Diagnostic {code:"swift_semantic_stale".into(),count:1,message:"Attached compiler evidence belongs to a different repository, Git baseline or source inventory. No compiler relationships from it are shown; Attach a snapshot that matches this repository and baseline.".into()});
         return result;
     }
     result.coverage = "partial";

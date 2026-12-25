@@ -3,6 +3,7 @@
 source "$(dirname "$0")/common.sh"
 cd "$SOURCE" || exit 1
 git rev-parse HEAD > "$OUT/source.txt"
+python3 scripts/check_dependencies.py --release-tools || exit $?
 python3 scripts/generate-notices.py --check --release > "$OUT/notices-check.log" 2>&1
 code=$?
 echo "notices check exit $code"

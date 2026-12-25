@@ -11,7 +11,7 @@
 # Debug build without them writes an empty manifest and warns, so Play builds.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
+source "${root}/scripts/remote/tool-path.sh"
 if [[ -n "${TARGET_BUILD_DIR:-}" && -n "${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}" ]]; then
   out="${1:-${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/remote}"
 else
@@ -28,11 +28,6 @@ if [[ -n "${CONFIGURATION:-}" && "$strict" != true ]]; then
   trap 'echo "warning: Noon'"'"'s host runtimes didn'"'"'t build; this build can'"'"'t connect to SSH hosts." >&2; printf '"'"'{"build":null,"files":{}}\n'"'"' > "$out/manifest.json"; exit 0' ERR
 fi
 
-# zig from pip's ziglang when no `zig` is on PATH.
-if ! command -v zig >/dev/null 2>&1; then
-  zigdir="$(python3 -c 'import ziglang, os; print(os.path.dirname(ziglang.__file__))' 2>/dev/null || true)"
-  [[ -n "$zigdir" ]] && export PATH="${zigdir}:${PATH}"
-fi
 if ! command -v cargo-zigbuild >/dev/null 2>&1 || ! command -v zig >/dev/null 2>&1; then
   if [[ "$strict" == true ]]; then
     echo "error: Noon's host runtimes need zig and cargo-zigbuild (see scripts/build-remote-runtime.sh)." >&2

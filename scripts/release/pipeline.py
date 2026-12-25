@@ -68,6 +68,18 @@ def main_checkout():
     return Path(output('git', '-C', str(SCRIPTS), 'rev-parse', '--path-format=absolute', '--git-common-dir')).parent
 
 
+def check_dependencies(commit, *, mac_source=None):
+    """Check the exact commit before a real release can dispatch."""
+    command = [sys.executable, str(SCRIPTS.parent / 'check_advisories.py'), '--commit', commit]
+    if mac_source is not None:
+        command.extend(('--mac-release-source', mac_source))
+    code, details = ready.said(*command, timeout=240)
+    if code:
+        raise Stop(f'dependency check for {commit[:8]} failed: {details}')
+    if details:
+        print(details, flush=True)
+
+
 def dispatch(file, *inputs):
     """Starts a workflow at `main`; its run's number."""
     printed = output('gh', 'workflow', 'run', file, '-R', REPO, '--ref', 'main', *inputs)
@@ -207,6 +219,9 @@ class Release:
 
     def begin_workflow(self):
         s = self.state
+        if not self.rehearsal:
+            self.check_source()
+            check_dependencies(s['commit'], mac_source=s['source'])
         s['run'] = dispatch(self.page_file, *self.inputs(), '-f', f'rehearsal={"true" if s["rehearsal"] else "false"}',
                             *(('-f', f'tested={s["tested"]}') if s.get('tested') else ()))
         self.save()

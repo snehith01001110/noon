@@ -48,6 +48,8 @@ class IPhoneRelease(pipeline.Release):
         named = pipeline.project_versions(output('git', 'show', f'{commit}:{PROJECT}/project.pbxproj', cwd=self.main))
         runs = api(f'repos/{REPO}/actions/workflows/{PAGE}/runs?per_page=100')['workflow_runs']
         version, build = next_build(named, [] if rehearsal else BY_HAND + builds(runs, 'success'))
+        if not rehearsal:
+            pipeline.check_dependencies(commit)
         if not rehearsal and build in builds(runs, 'under way'):
             raise Stop(f'build {build} has a release under way: https://github.com/{REPO}/actions/workflows/{PAGE}')
         there = {secret['name'] for secret in

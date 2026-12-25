@@ -1,0 +1,17 @@
+name: Dependency advisories
+on:
+  schedule:
+    - cron: '24 10 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  advisory-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check locked dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_advisories.py
