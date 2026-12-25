@@ -269,6 +269,7 @@ impl Shells {
         command.args(args);
         command.current_dir(&place.folder);
         command.env_clear();
+        command.env("SHELL", crate::login_env::login_shell());
         for (name, value) in environment() {
             command.env(name, value);
         }

@@ -453,6 +453,9 @@ fn run_owned() -> Result<()> {
         }
         None => std::process::Command::new(&session.program),
     };
+    if std::env::var_os("SHELL").is_none() {
+        command.env("SHELL", crate::login_env::login_shell());
+    }
     command.args(&session.args);
     // RG1: the user's login shell environment, as the runtime read it; Atlas's
     // own variables below still win.

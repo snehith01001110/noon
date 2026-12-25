@@ -260,6 +260,9 @@ fn command_run(
         })
         .map_or("/bin/sh", |(_, value)| *value);
     let mut builder_shell = std::process::Command::new(shell);
+    if std::env::var_os("SHELL").is_none() {
+        builder_shell.env("SHELL", crate::login_env::login_shell());
+    }
     for (name, value) in &environment {
         builder_shell.env(name, value);
     }

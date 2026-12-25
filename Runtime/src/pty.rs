@@ -290,6 +290,10 @@ mod tests {
             &inherited.as_raw_fd().to_string(),
         ]);
         let mut child = pair.slave.spawn(command).unwrap();
+        drop(pair.slave);
+        // Darwin can hold the exiting child until its last output is read.
+        let mut reader = pair.master.reader().unwrap();
+        let drain = std::thread::spawn(move || io::copy(&mut reader, &mut io::sink()));
         let mut writer = pair.master.writer().unwrap();
         writer.write_all(b"fixture\n").unwrap();
         drop(writer);
@@ -307,5 +311,6 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+        drain.join().unwrap().unwrap();
     }
 }
