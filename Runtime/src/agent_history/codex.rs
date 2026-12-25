@@ -76,21 +76,25 @@ pub(super) fn remove(home: &Path, workspaces: &[PathBuf]) -> Result<bool> {
     Ok(rollouts.iter().any(|r| r.owned && retained.contains(&r.id)))
 }
 
-fn scan(root: &Path, workspaces: &[PathBuf], levels: u8, found: &mut Vec<Rollout>) -> Result<()> {
+fn scan(root: &Path, workspaces: &[PathBuf], levels: u8, found: &mut Vec<Rollout>) -> Result<bool> {
+    let mut unknown = false;
     for item in entries(root)?.into_iter().flatten() {
         let item = item?;
         let path = item.path();
         let name = item.file_name();
         let name = name.to_string_lossy();
         if levels != 0 && item.file_type()?.is_dir() && name.bytes().all(|n| n.is_ascii_digit()) {
-            scan(&path, workspaces, levels - 1, found)?;
+            unknown |= scan(&path, workspaces, levels - 1, found)?;
         } else if file_id(&path).is_some() {
             if let Some(file) = regular(&path)? {
-                found.extend(read_rollout(&path, &file, workspaces)?);
+                match read_rollout(&path, &file, workspaces) {
+                    Ok(Some(rollout)) => found.push(rollout),
+                    Ok(None) | Err(_) => unknown = true,
+                }
             }
         }
     }
-    Ok(())
+    Ok(unknown)
 }
 
 fn file_id(path: &Path) -> Option<Uuid> {

@@ -485,7 +485,7 @@ impl Server {
                         left.iter().filter_map(|l| l.note.as_deref()).collect();
                     if kept_history {
                         let note =
-                            "Some Codex history was kept because another conversation uses it.";
+                            "Some Codex history was kept because it couldn’t be confirmed safe to delete.";
                         diag!("removing task {id}: {note}");
                         notes.push(note);
                     }

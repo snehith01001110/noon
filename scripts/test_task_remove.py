@@ -256,11 +256,11 @@ class TaskRemoveTests(unittest.TestCase):
             bucket = ''.join(c if c.isascii() and c.isalnum() else '-' for c in workspace)
             transcript = claude / 'projects' / bucket / f"{session['id']}.jsonl"
             transcript.parent.mkdir(parents=True)
-            transcript.write_text(json.dumps({'type': 'user', 'cwd': workspace}) + '\n')
+            transcript.write_text(json.dumps({'type': 'user', 'cwd': workspace, 'sessionId': session['id']}) + '\n')
             # Lossy Claude bucket encoding is never proof by itself.
             if session == task:
                 collision = transcript.with_name(f'{uuid.uuid4()}.jsonl')
-                collision.write_text(json.dumps({'type': 'user', 'cwd': workspace + '-other'}) + '\n')
+                collision.write_text(json.dumps({'type': 'user', 'cwd': workspace + '-other', 'sessionId': collision.stem}) + '\n')
             for directory in (codex / 'sessions/2026/12/25', codex / 'archived_sessions'):
                 directory.mkdir(parents=True, exist_ok=True)
                 (directory / f"rollout-{session['id']}.jsonl").write_text(

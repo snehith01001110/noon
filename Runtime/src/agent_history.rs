@@ -36,7 +36,10 @@ pub fn remove(workspaces: &[PathBuf]) -> Result<bool> {
             Some(root) => root.join("projects"),
             None => config.join(".claude/projects"),
         };
-        remove_claude_projects(&projects, workspaces)
+        let override_bucket = claude
+            .as_ref()
+            .and_then(|_| crate::login_env::variable_now("CLAUDE_CODE_PROJECT_DIR_NAME"));
+        remove_claude_projects(&projects, workspaces, override_bucket.as_deref())
             .context("Removing Claude Code transcripts")?;
         remove_claude_settings(&config.join(".claude.json"), workspaces)
             .context("Removing this task's Claude Code project settings")?;
@@ -110,14 +113,43 @@ fn names_workspace(cwd: &Value, workspaces: &[PathBuf]) -> bool {
     })
 }
 
-fn remove_claude_projects(projects: &Path, workspaces: &[PathBuf]) -> io::Result<()> {
-    if entries(projects)?.is_none() {
-        return Ok(());
-    }
-    // The bucket name can be hashed, overridden, or shared by paths that
-    // encode alike. Only the transcript's own cwd authorizes a deletion.
+fn remove_claude_projects(
+    projects: &Path,
+    workspaces: &[PathBuf],
+    override_bucket: Option<&std::ffi::OsStr>,
+) -> io::Result<()> {
+    let encoded: Vec<_> = workspaces
+        .iter()
+        .map(|workspace| {
+            (
+                workspace,
+                workspace
+                    .to_string_lossy()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect::<String>(),
+            )
+        })
+        .collect();
     for bucket in entries(projects)?.into_iter().flatten() {
-        let root = bucket?.path();
+        let bucket = bucket?;
+        let name = bucket.file_name();
+        let candidates: Vec<_> = encoded
+            .iter()
+            .filter(|(_, slug)| {
+                if let Some(prefix) = slug.get(..200).filter(|_| slug.len() > 200) {
+                    name.as_bytes().starts_with(prefix.as_bytes())
+                } else {
+                    name.as_bytes() == slug.as_bytes()
+                }
+            })
+            .map(|(path, _)| (*path).clone())
+            .collect();
+        let overridden = Some(name.as_os_str()) == override_bucket;
+        if candidates.is_empty() && !overridden {
+            continue;
+        }
+        let root = bucket.path();
         let mut removed = false;
         for item in entries(&root)?.into_iter().flatten() {
             let path = item?.path();
@@ -128,28 +160,36 @@ fn remove_claude_projects(projects: &Path, workspaces: &[PathBuf]) -> io::Result
                 continue;
             };
             let mut reader = BufReader::new(&file).take(HEADER_LIMIT as u64);
-            // Initial queue events can lack cwd. The first recorded cwd is the
-            // session's, even if later turns change directory.
+            // A copied fork prefix can still name its source session. Require
+            // the transcript's own ID as well as its bucket and exact cwd.
             while let Some(row) = header(&mut reader)? {
-                if row["cwd"].is_string() {
-                    if names_workspace(&row["cwd"], workspaces) && same_file(&path, &file)? {
+                if row["sessionId"] != stem || !row["cwd"].is_string() {
+                    continue;
+                }
+                if (names_workspace(&row["cwd"], &candidates)
+                    || overridden && names_workspace(&row["cwd"], workspaces))
+                    && same_file(&path, &file)?
+                {
+                    if path
+                        .file_name()
+                        .is_some_and(|name| name == format!("{stem}.jsonl").as_str())
+                    {
                         let sidecar = root.join(stem);
                         if entries(&sidecar)?.is_some() {
                             ignore_missing(fs::remove_dir_all(sidecar))?;
                         }
-                        ignore_missing(fs::remove_file(&path))?;
-                        removed = true;
                     }
-                    break;
+                    ignore_missing(fs::remove_file(&path))?;
+                    removed = true;
                 }
+                break;
             }
         }
-        if !removed {
-            continue;
-        }
-        match fs::remove_dir(&root) {
-            Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {}
-            result => ignore_missing(result)?,
+        if removed {
+            match fs::remove_dir(&root) {
+                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+                result => ignore_missing(result)?,
+            }
         }
     }
     Ok(())
