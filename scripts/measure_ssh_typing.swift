@@ -295,8 +295,8 @@ private final class MeasuringTransport: TerminalTransport {
     private let inner: RuntimeTerminalTransport
     private let recorder: Recorder
     private let token: Int
-    init(_ client: RuntimeClient, recorder: Recorder, sessionID: String, generation: Int) {
-        inner = RuntimeTerminalTransport(client, instance: Int64(generation)); self.recorder = recorder
+    init(_ client: RuntimeClient, recorder: Recorder, sessionID: String, taskRun: Int) {
+        inner = RuntimeTerminalTransport(client, instance: Int64(taskRun)); self.recorder = recorder
         token = recorder.open(sessionID)
     }
     func outputWait() async -> Duration? { await inner.outputWait() }
@@ -424,8 +424,9 @@ private final class Run {
 
     func present(_ id: String, generation: Int = 0) -> TerminalPresentation {
         // The registry makes the transport only for a new emulator.
-        registry.presentation(identity: client, transport: MeasuringTransport(client, recorder: recorder, sessionID: id, generation: generation),
-                              sessionID: id, state: .running, generation: generation)
+        let taskRun = sessions.first(where: { $0.id == id })?.resumes ?? 0
+        return registry.presentation(identity: client, transport: MeasuringTransport(client, recorder: recorder, sessionID: id, taskRun: taskRun),
+                                     sessionID: id, state: .running, generation: generation)
     }
 
     func connect() async throws {

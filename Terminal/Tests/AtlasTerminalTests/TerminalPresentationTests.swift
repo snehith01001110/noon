@@ -26,7 +26,7 @@ struct TerminalPresentationTests {
 
         transport.inputDelay = .milliseconds(80)
         transport.loseNextInputReply = true
-        let text = String(repeating: "input ", count: 7_000)
+        let text = String(repeating: "input ", count: 7_000) + "last"
         #expect(terminal.paste(text) == nil)
         try await eventually { transport.inputs.reduce(0) { $0 + $1.count } == text.utf8.count && errors.count == 1 }
         #expect(String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self) == text)

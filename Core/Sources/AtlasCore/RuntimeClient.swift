@@ -419,7 +419,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if let oldest = controlRequests.filter({ pending[$0.key] == nil }).values.min(),
                    Date().timeIntervalSince(oldest) > unresponsiveAfter {
                     fail(RuntimeFailure("The runtime hasn’t responded for \(Int(unresponsiveAfter)) seconds. Connection closed; workspaces retained."))  // user-text: internal
-                    continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return  // user-text: internal
+                    continuation.resume(throwing: terminalLaneRelay ? RuntimeTerminalLane.lost : RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return  // user-text: internal
                 }
                 if let pollKey, pollRequests.contains(where: { pending[$0.key] == nil && $0.value.key == pollKey }) {
                     continuation.resume(throwing: RuntimeFailure("The previous '\(method)' request is still waiting for the runtime.", code: "pending")); return  // user-text: internal
