@@ -30,17 +30,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+from dependency_graph import PHONE_GRAPHS, RUST_GRAPHS, shipped_graph
+
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / 'THIRD_PARTY_NOTICES.md'
 PHONE_OUTPUT = ROOT / 'noon-phone/NoonPhone/Licenses.json'
-RUST_TARGETS = ('aarch64-apple-darwin', 'x86_64-unknown-linux-musl',
-                'aarch64-unknown-linux-musl')
-# Each Rust graph the app ships: its manifest folder, its targets, its features.
-RUST_GRAPHS = (
-    ('Runtime', RUST_TARGETS, ()),
-    ('noon-phone/link', ('aarch64-apple-darwin',), ('--features', 'portmapper')),
-)
-PHONE_GRAPHS = (('noon-phone/link', ('aarch64-apple-ios',), ()),)
 LICENSE_PREFIXES = ('license', 'licence', 'copying', 'notice', 'unlicense')
 # License files below a crate's top level that apply to code compiled into the
 # runtime, and those that do not (checked, so a new one is never missed).
@@ -77,41 +71,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
 
-def linked(folder, target, features):
-    """The crates a build links, as (name, version). `cargo metadata` also turns on what
-    dev dependencies ask for, and so lists crates no build of the app contains."""
-    tree = subprocess.check_output(['cargo', 'tree', '--locked', '--offline', '--target', target, '-e', 'normal',
-                                    '--prefix', 'none', '--format', '{p}', *features], cwd=ROOT / folder, text=True)
-    return {(name, version.removeprefix('v')) for name, version, *_ in (line.split() for line in tree.splitlines() if line)}
-
-
 def rust_components(graphs=RUST_GRAPHS):
     packages, shipped = {}, set()
     for folder, target, features in ((f, t, x) for f, targets, x in graphs for t in targets):
-        metadata = json.loads(subprocess.check_output(
-            ['cargo', 'metadata', '--format-version', '1', '--locked', '--offline',
-             '--filter-platform', target, *features], cwd=ROOT / folder))
-        packages.update((p['id'], p) for p in metadata['packages'])
-        nodes = {n['id']: n for n in metadata['resolve']['nodes']}
-        # Traverse each target independently: a shared crate can have different
-        # platform-specific children, so the union must not suppress a visit.
-        target_shipped, stack = set(), [metadata['resolve']['root']]
-        while stack:
-            current = stack.pop()
-            for dep in nodes[current]['deps']:
-                if any(kind['kind'] is None for kind in dep['dep_kinds']) and dep['pkg'] not in target_shipped:
-                    target_shipped.add(dep['pkg'])
-                    stack.append(dep['pkg'])
-        built = linked(folder, target, features)
-        reached = {(packages[pid]['name'], packages[pid]['version']) for pid in target_shipped}
-        root = packages[metadata['resolve']['root']]
-        if built - reached - {(root['name'], root['version'])}:
-            sys.exit(f'{folder} links crates its metadata does not reach: {sorted(built - reached)}')
-        target_shipped = {pid for pid in target_shipped if (packages[pid]['name'], packages[pid]['version']) in built}
+        target_graph = shipped_graph(folder, target, features)
+        packages.update((pid, package) for pid, (package, _) in target_graph.items())
+        target_shipped = set(target_graph)
         for pid in target_shipped:
-            if packages[pid]['name'] == 'libmimalloc-sys' and 'v2' in nodes[pid]['features']:
+            if packages[pid]['name'] == 'libmimalloc-sys' and 'v2' in target_graph[pid][1]:
                 sys.exit('mimalloc v2 is selected: update its NESTED/NOT_SHIPPED notice classification')
-            if packages[pid]['name'] == 'tracing-core' and 'std' not in nodes[pid]['features']:
+            if packages[pid]['name'] == 'tracing-core' and 'std' not in target_graph[pid][1]:
                 sys.exit('tracing-core is built without std: its src/spin is shipped; update NOT_SHIPPED')
         shipped.update(target_shipped)
     components = []

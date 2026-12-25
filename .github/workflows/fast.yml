@@ -18,10 +18,13 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      # The Rust that local builds use (stable 1.94.1 on November 4, 2026).
-      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
+      # The Rust that local builds use (stable 1.94.1 on November 4, 2026).
+      - uses: dtolnay/rust-toolchain@eecf45b96324731e2a3f6b1c1978aed2ee5e57db # 1.94.1
+        with:
+          toolchain: 1.94.1
           components: clippy, rustfmt
           # NoonLink for Noon for iPhone (scripts/build-noon-link-xcframework.sh).
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
@@ -31,6 +34,9 @@ jobs:
       # --offline`), and a fresh runner has none, the iso-code Git dependency
       # included.
       - name: Fetch the locked crates
-        run: cargo fetch --locked --manifest-path Runtime/Cargo.toml
+        run: |
+          cargo fetch --locked --manifest-path Runtime/Cargo.toml
+          cargo fetch --locked --manifest-path noon-phone/link/Cargo.toml
+          cargo fetch --locked --manifest-path noon-phone/push/Cargo.toml
       - name: Fast tier
         run: ./scripts/verify.sh fast

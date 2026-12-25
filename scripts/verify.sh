@@ -89,6 +89,7 @@ fi
 static_checks() {
   python3 scripts/check_swiftterm_vendor.py
   python3 scripts/generate-notices.py --check
+  python3 scripts/check_dependencies.py
   python3 scripts/architecture_vectors.py --check
   python3 scripts/generate_analyzer_names.py --check
   python3 scripts/generate_capabilities.py --check
