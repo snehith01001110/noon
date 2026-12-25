@@ -202,5 +202,51 @@ class ForecastTests(overlay.CodegraphOverlayTests):
         self.assertEqual({f['reason'] for f in targets.values()}, {'merge_driver_configured'})
 
 
+
+class IgnoreRetryTests(ForecastTests):
+    """#189: Git failing to say which new files are ignored cost their tasks' forecasts
+    until the next commit. Nothing is edited, committed or refreshed after it."""
+    test_forecasts_match_real_merges_and_touch_no_agent_s_index = None
+    test_a_split_index_leaves_nothing_in_an_agent_s_gitdir = None
+    test_a_merge_driver_makes_forecasts_unavailable = None
+
+    def setUp(self):
+        self.logs = Path(tempfile.mkdtemp(prefix='atlas-ignore-git-'))
+        self.addCleanup(shutil.rmtree, self.logs, True)
+        # While `fail` exists the code graph's own ignore checks fail (never the watchers').
+        wrapper = self.logs/'git'
+        wrapper.write_text(f'''#!/bin/sh
+case "$*" in *check-ignore*) if [ -e "{self.logs}/fail" ]; then
+  case "$(/bin/ps -o command= -p $PPID)" in *" index "*) echo "$PWD" >> "{self.logs}/failed"; cat > /dev/null; exit 128;; esac
+fi;; esac
+exec /usr/bin/git "$@"
+''')
+        wrapper.chmod(0o755)
+        os.environ['ATLAS_TEST_GIT'] = str(wrapper)
+        self.addCleanup(os.environ.pop, 'ATLAS_TEST_GIT', None)
+        super().setUp()
+
+    def failed(self):
+        log = self.logs/'failed'
+        return len(log.read_text().splitlines()) if log.exists() else 0
+
+    def test_forecasts_return_by_themselves_after_an_ignore_check_failed(self):
+        tasks = [self.start_shell() for _ in range(3)]
+        for number, task in enumerate(tasks):
+            self.edit(Path(task['workspace']), 1, f'line one by {number}')
+        self.settled(3)
+        (self.logs/'fail').touch()
+        for number, task in enumerate(tasks):
+            (Path(task['workspace'])/'src/new.txt').write_text(f'new in {number}\n')
+        limited = lambda: all(f and f['result'] == 'unavailable' for f in self.forecasts()[1].values())
+        self.until(lambda: self.failed() >= 3 and limited(), 'the forecasts are lost', 30)
+        # A cause that stays isn't asked about in a loop: each task again after ten seconds.
+        before = self.failed(); time.sleep(5)
+        self.assertLessEqual(self.failed(), before + 3)
+        (self.logs/'fail').unlink()
+        back = lambda: (lambda pairs: len(pairs) == 3 and all(f and f['result'] == 'conflicts' and f['count'] == 2 for f in pairs.values()))(self.forecasts()[1])
+        self.until(back, 'all three forecasts are back', 60)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -211,6 +211,31 @@ fn a_listing_that_failed_is_tried_again_at_its_pace() {
 }
 
 #[test]
+fn a_listing_that_keeps_failing_is_tried_ever_less_often() {
+    let t = Instant::now();
+    let mut live = started(t);
+    let mut at = t + SETTLE;
+    let mut waits = Vec::new();
+    for _ in 0..8 {
+        let mut now = at;
+        while live.due(now).is_empty() {
+            now += Duration::from_secs(1);
+        }
+        waits.push((now - at).as_secs());
+        // Ten seconds each: Git's time running out.
+        at = now;
+        live.done("s", Finished::Unlisted, now + Duration::from_secs(10), 2);
+    }
+    assert_eq!(waits, [0, 40, 40, 80, 160, 300, 300, 300]);
+    // A commit doesn't wait that long, and one that works ends it.
+    commit(&mut live, at + Duration::from_secs(20));
+    let next = at + Duration::from_secs(40);
+    assert!(live.due(next)[0].relist);
+    live.done("s", Finished::Done, next, 3);
+    assert!(live.due(next + Duration::from_secs(600)).is_empty());
+}
+
+#[test]
 fn a_watcher_that_lost_events_lists_the_task() {
     // SK2a review: edits lost in a watcher's rescan, or while it is
     // unavailable, go unseen by the sampler when the file was already

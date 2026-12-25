@@ -64,6 +64,9 @@ pub struct Applied {
     /// reason (LM5a review). The overlay is then `tracking_limited`.
     pub unread: usize,
     pub unread_reason: Option<String>,
+    /// Git didn't say which new files are ignored: none of them was written, and the task
+    /// is to be listed again.
+    pub unchecked: bool,
     /// LM5b: what limited the changed files' edges (a budget, an analyzer that
     /// panicked), if anything.
     pub edge_notes: Vec<Note>,
@@ -315,6 +318,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             listing_failed: None,
             unread: 0,
             unread_reason: None,
+            unchecked: false,
             edge_notes: Vec::new(),
             timings,
         });
@@ -395,10 +399,12 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
     };
     let candidates: Vec<Vec<u8>> = added.iter().cloned().collect();
     timings.read = laps.lap();
+    let mut unchecked = false;
     let ignored = match ignored(&delta.worktree, &candidates) {
         Ok(ignored) => ignored,
         // Whether they're ignored is unknown, so none of them is written.
         Err(error) => {
+            unchecked = true;
             unread += added.len();
             unread_reason.get_or_insert_with(|| format!("{error:#}"));
             seen.retain(|(p, _)| !added.contains(p));
@@ -568,6 +574,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         listing_failed,
         unread,
         unread_reason,
+        unchecked,
         edge_notes,
         timings,
     })
