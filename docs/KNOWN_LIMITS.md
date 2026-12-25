@@ -176,8 +176,9 @@ line when a change makes it untrue.
   queries in the replayed output. A program that waited on one may need input
   after the terminal is visible again. First open and Resume request a 4 KiB
   preview, which may need earlier output to reproduce the full screen. A
-  running terminal restores the modes recorded in its earlier output before
-  it accepts input.
+  reopened, already visited terminal can also show recent output during a long
+  catch-up. The preview is for viewing. Scrollback and input use the retained
+  terminal, which restores its output and modes before accepting input.
 - **Themes:** a change closes popovers and takes the keyboard from the terminal (click it
   again); macOS's own text fields and system sheets keep their greys.
 - **Files named in a terminal:** ⌘-click only; a name with no folder (`app.ts`) isn't a
