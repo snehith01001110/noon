@@ -347,10 +347,8 @@ public final class PhoneLinkController: ObservableObject {
             guard let self, !Task.isCancelled, let found = try? await self.pickRelays(executable),
                   !Task.isCancelled, self.book.relays == relays, self.book.customRelay == nil else { return }
             if replacingDefaults {
-                guard found.spare != nil, !self.gatewayInUse, self.relayChanges == 0 else { return }
-                var preview = self.book
-                preview.move(to: found)
-                guard preview.allowed == self.book.allowed else { return }
+                guard found.spare != nil, !self.gatewayInUse, self.relayChanges == 0,
+                      self.book.canReplaceDefaults(with: found, states: self.relayStates) else { return }
                 await self.useRelays(found)
             } else {
                 let new = found.all.filter { url in !working.contains { PhoneRelays.address($0) == PhoneRelays.address(url) } }

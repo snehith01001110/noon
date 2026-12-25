@@ -22,7 +22,7 @@ version Noon's link is built and tested with:
 | `start-relay.sh` | Installed as `start-iroh-relay`: refuses to start when `relay.toml` can't be read (iroh-relay would start an open relay on its defaults) or the token is missing or a placeholder, then runs iroh-relay. |
 | `iroh-relay.service` | A systemd unit: unprivileged, sandboxed, warnings and errors only in the journal. |
 | `Containerfile` | The same relay in a container (Podman or Docker), unprivileged, the binary alone allowed to bind ports 80 and 443. |
-| `check-relay.sh` | Asks the relay's `/healthz` over HTTPS; exit 0 when it's up. |
+| `check-relay.sh` | Checks HTTPS health and, with a gateway binary, a token-free iroh connection. |
 
 `scripts/test_relay_kit.sh` (in `scripts/verify.sh fast`) runs this
 `relay.toml` through `start-relay.sh` with the real iroh-relay on a Mac,
@@ -40,7 +40,8 @@ Follow the systemd steps below with `public.toml` installed as
 contact. The public profile needs no token, so any iroh client can reach a relay.
 Noon's pairing still controls who can connect to a Mac.
 
-- Use an external health check for each hostname with `check-relay.sh`.
+- From an independent monitoring host, run `check-relay.sh <hostname> <path/to/noon-phone-gateway>`
+  for each public relay. This checks HTTPS and connects as a token-free client.
   Alert on consecutive failures per host so one failed relay is visible while
   the other still serves phones. Use the provider's host-level egress counters
   and alerts before the included transfer is used up.
@@ -192,12 +193,12 @@ use it; the per-client limit still bounds what each one sends.
 
 ## What it keeps
 
-The unit and the container run iroh-relay with `RUST_LOG=warn`: warnings
-and errors only, with no line for each connection it carries (a refused
-one, without the token, is a warning that names no address or key). The
-metrics server is off. On disk the relay keeps only its certificate and the
-Let's Encrypt account's key; who is connected is held in memory and gone
-when the relay stops.
+The unit and the container run iroh-relay with `RUST_LOG=warn`, which skips
+routine connection logs. Warnings can still include abbreviated endpoint IDs.
+Review journal retention, forwarding and host logs before publishing the data
+declaration. The metrics server is off. The relay's state directory holds its
+certificate and the Let's Encrypt account's key. Active connections are held in
+memory and gone when the relay stops.
 
 ## Keeping it up to date
 

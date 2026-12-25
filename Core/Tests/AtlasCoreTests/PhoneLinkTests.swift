@@ -160,6 +160,29 @@ final class PhoneLinkBookTests: XCTestCase {
         XCTAssertNil(book.phones.first { $0.id == "p3" }?.dials, "it dials the main one")
     }
 
+    func testAutomaticDefaultChangePreservesTheWorkingRouteOfAnOlderPhone() {
+        let a = "https://a.example/", b = "https://b.example/"
+        let c = "https://c.example/", d = "https://d.example/"
+        let oldDefaults = PhoneRelays(main: a, spare: b)
+        let olderPair = PhoneRelays(main: c, spare: d)
+        let newDefaults = PhoneRelays(main: "https://new.example/", spare: "https://spare.example/")
+        let phones = [
+            PairedPhone(id: "p1", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e1", dials: [oldDefaults]),
+            PairedPhone(id: "p2", name: "iPhone", pairedAt: now, confirmed: true, endpoint: "e2", dials: [olderPair]),
+        ]
+        let book = PhoneLinkBook(phones: phones, relay: a, spare: b)
+        var states = [a: true, b: true, c: false, d: true]
+        XCTAssertTrue(book.findsMac("p2", states: states))
+        var moved = book
+        moved.move(to: newDefaults)
+        XCTAssertEqual(moved.allowed, book.allowed)
+        XCTAssertFalse(moved.findsMac("p2", states: states), "the cap leaves room for its down primary only")
+        XCTAssertFalse(book.canReplaceDefaults(with: newDefaults, states: states))
+        states[c] = true
+        XCTAssertTrue(book.canReplaceDefaults(with: newDefaults, states: states))
+        XCTAssertFalse(book.canReplaceDefaults(with: newDefaults, states: [:]))
+    }
+
     /// PH23's review: the phone kept a change, but its answer never arrived. It may dial
     /// either from then on, and later changes keep both until it says.
     func testAPhoneWhoseAnswerWasLostIsStillFound() {

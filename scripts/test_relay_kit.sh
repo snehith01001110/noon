@@ -130,6 +130,11 @@ echo "with the token: online=${good}; with another: online=${bad}"
 [[ "${good}" == "True" && "${bad}" == "False" ]] || fail "the token gate"
 # Refused by the relay's access control, not lost on the way.
 grep -q "denied our authentication" "${tmp}/relay.log" || fail "the relay didn't refuse the other token"
+if CURL_CA_BUNDLE="${tmp}/default.crt" deploy/relay/check-relay.sh "127.0.0.1:${https_port}" \
+    "${gateway}" "${tmp}/root.der" > "${tmp}/monitor.log" 2>&1; then
+    fail "the public monitor passed a token-protected relay"
+fi
+grep -q "passed HTTPS health but not the token-free relay check" "${tmp}/monitor.log" || fail "$(cat "${tmp}/monitor.log")"
 
 # Exercise the public profile on the same private loopback ports. An existing custom
 # setup may still send its old token after a server switches profiles.
@@ -143,4 +148,6 @@ public="$(first_ready public "https://127.0.0.1:${https_port}/")"
 legacy="$(first_ready legacy "https://127.0.0.1:${https_port}/" "${token}")"
 echo "public relay: without token online=${public}; with legacy token online=${legacy}"
 [[ "${public}" == "True" && "${legacy}" == "True" ]] || fail "the public relay profile"
+CURL_CA_BUNDLE="${tmp}/default.crt" deploy/relay/check-relay.sh "127.0.0.1:${https_port}" \
+    "${gateway}" "${tmp}/root.der" || fail "the public relay monitor"
 echo "test_relay_kit: ok"

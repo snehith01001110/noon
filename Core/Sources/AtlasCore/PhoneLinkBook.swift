@@ -147,6 +147,18 @@ public struct PhoneLinkBook: Equatable, Sendable {
         }
     }
 
+    /// AS2: an automatic upgrade keeps every pairing and a working route for every
+    /// phone that has one. A retained address alone doesn't help if its relay is down.
+    func canReplaceDefaults(with relays: PhoneRelays, states: [String: Bool]) -> Bool {
+        guard !states.isEmpty else { return false }
+        var moved = self
+        moved.move(to: relays)
+        guard moved.allowed == allowed else { return false }
+        return phones.filter(\.canConnect).allSatisfy { phone in
+            !findsMac(phone.id, states: states) || moved.findsMac(phone.id, states: states)
+        }
+    }
+
     /// What this phone has yet to be told: this Mac's relays, when it dials others.
     public func relaysToTell(_ id: String) -> PhoneRelays? {
         guard let relays, let phone = phones.first(where: { $0.id == id }), dialled(by: phone) != [relays] else { return nil }
