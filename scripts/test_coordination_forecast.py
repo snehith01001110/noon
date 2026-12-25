@@ -206,9 +206,11 @@ class ForecastTests(overlay.CodegraphOverlayTests):
 class IgnoreRetryTests(ForecastTests):
     """#189: Git failing to say which new files are ignored cost their tasks' forecasts
     until the next commit. Nothing is edited, committed or refreshed after it."""
-    test_forecasts_match_real_merges_and_touch_no_agent_s_index = None
-    test_a_split_index_leaves_nothing_in_an_agent_s_gitdir = None
-    test_a_merge_driver_makes_forecasts_unavailable = None
+    # Only its own: the others run above and in their own suite.
+    for name in dir(ForecastTests):
+        if name.startswith('test_'):
+            locals()[name] = None
+    del name
 
     def setUp(self):
         self.logs = Path(tempfile.mkdtemp(prefix='atlas-ignore-git-'))
