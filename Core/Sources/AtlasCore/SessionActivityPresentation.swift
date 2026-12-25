@@ -120,7 +120,7 @@ public struct SessionActivityPresentation: Equatable, Sendable {
             return "\(name) \(did) outside its workspace"
         // N11: the map follows the agent into its new conversation.
         case "conversation":
-            return event.value == "clear" ? "\(name) started a new conversation (/clear)" : "\(name) resumed another conversation"
+            return event.value == "clear" ? "\(name) started a new conversation" : "\(name) resumed another conversation"
         // AC5 review: Noon's words and the agent's questions, never as if the agent said them.
         case "advice": return "Noon told \(name) a \(event.value)"
         case "asked": return "\(name) asked Noon (\(event.value))"

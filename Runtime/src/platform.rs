@@ -268,6 +268,52 @@ pub fn process_started(pid: u32) -> Option<u64> {
     (read == size && info.pbi_status != SZOMB)
         .then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
 }
+/// macOS's number for a process, never given to another one, and its parent's as it was
+/// at the fork: that one stays when the parent ends and launchd takes the process over.
+#[cfg(target_os = "macos")]
+pub fn lineage(pid: i32) -> Option<(u64, u64)> {
+    // <sys/proc_info.h>'s private `proc_uniqidentifierinfo`.
+    const PROC_PIDUNIQIDENTIFIERINFO: i32 = 17;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Identifiers {
+        image: [u8; 16],
+        own: u64,
+        parent: u64,
+        rest: [u64; 3],
+    }
+    let mut info = Identifiers::default();
+    let size = std::mem::size_of::<Identifiers>() as i32;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            PROC_PIDUNIQIDENTIFIERINFO,
+            0,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    (read == size && info.own != 0).then_some((info.own, info.parent))
+}
+
+/// Every process the one numbered `parent` (`lineage`) forked that still runs, wherever
+/// it is now.
+#[cfg(target_os = "macos")]
+pub fn forked_by(parent: u64) -> Vec<i32> {
+    let mut pids = vec![0i32; 4096];
+    loop {
+        let bytes = (pids.len() * std::mem::size_of::<i32>()) as libc::c_int;
+        let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+        let count = usize::try_from(count).unwrap_or(0);
+        if count < pids.len() {
+            pids.truncate(count);
+            break;
+        }
+        pids.resize(pids.len() * 2, 0);
+    }
+    pids.retain(|&pid| pid > 0 && lineage(pid).is_some_and(|(_, forker)| forker == parent));
+    pids
+}
 /// Linux (a host, SH0): boot time plus the
 /// `starttime` clock ticks from `/proc/<pid>/stat`, at the kernel's resolution.
 #[cfg(not(target_os = "macos"))]

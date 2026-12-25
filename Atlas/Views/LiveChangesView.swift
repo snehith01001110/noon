@@ -252,10 +252,12 @@ private struct MergeLine: View {
     }
     private var attempt: IntegrationAttempt? { store.mergeAttempts[sessionID] }
     private var target: String { check?.targetName ?? changes.targetName ?? "the project's branch" }
+    /// The workspace went after its merge, and the branch with it.
+    private var isFreed: Bool { store.cleanedWorkspaces.contains(sessionID) }
     /// PL12: Push Branch… (and Push N New Commits), Open Pull Request, and whether the
     /// work is already in the remote's branch.
     @ViewBuilder private var pushLine: some View {
-        if store.connection(forSession: sessionID)?.branchPushAvailable == true, (changes.ahead ?? 0) > 0 || flows.branchStatuses[sessionID]?.pushed != nil {
+        if store.connection(forSession: sessionID)?.branchPushAvailable == true, (changes.ahead ?? 0) > 0 && !isFreed || flows.branchStatuses[sessionID]?.pushed != nil {
             let status = flows.branchStatuses[sessionID]
             HStack(spacing: AtlasTheme.Space.m) {
                 if status?.contained == true, let base = status?.base {
@@ -264,7 +266,9 @@ private struct MergeLine: View {
                     Text("Pushed as \(status?.remote ?? "origin")/\(branch).").foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
-                if let ahead = status?.ahead, ahead > 0 {
+                if isFreed {
+                    // Nothing left to push from.
+                } else if let ahead = status?.ahead, ahead > 0 {
                     Button("Push \(Plural.count(ahead, "New Commit"))") { flows.pushRequest = sessionID }.controlSize(.small)
                 } else if status?.pushed == nil {
                     Button("Push Branch…") { flows.pushRequest = sessionID }.controlSize(.small)

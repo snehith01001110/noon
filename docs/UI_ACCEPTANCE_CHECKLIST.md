@@ -1527,7 +1527,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **A new conversation (N11):** in a running Claude Code task, type
   `/clear`, then ask it to read README.md: the token moves to README.md's
   tile, the row reads Ready then Working, and the task's activity says
-  "Claude started a new conversation (/clear)". Quit Noon, reopen it and
+  "Claude started a new conversation". Quit Noon, reopen it and
   Resume the task: the cleared conversation continues (not the one before
   `/clear`), and its next read moves the token. The same in a Codex task
   with `/clear`.

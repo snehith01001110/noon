@@ -1793,16 +1793,36 @@ for count, line in enumerate(sys.stdin, 1):
         emit(hook_event_name='UserPromptSubmit',session_id='cleared-conversation')
         wait_for(lambda: saved.exists(), 'the conversation is saved')
         self.assertEqual(saved.read_text(),'cleared-conversation')
+        # A command the reply leaves running outlives `/clear`: it holds no reply after it.
+        shell = [dict(id='dev',type='shell',status='running')]
+        emit(hook_event_name='Stop',session_id='cleared-conversation',background_tasks=shell)
+        wait_for(lambda: self.state(identity).get('agent_state')=='background', 'the reply left a command running')
+        # This move's packet was lost (a full socket): only the hooks' own files have it. The
+        # next hook tells it, then its own event.
+        plugin = Path(json.loads(self.output(identity).split(b'ARGS:',1)[1].split(b'\n',1)[0])[1])
+        self.assertFalse((plugin/'conversation.untold').exists())
+        (plugin/'conversation.untold').write_text('clear'); (plugin/'conversation').write_text('second-conversation')
+        emit(hook_event_name='UserPromptSubmit',session_id='second-conversation')
+        wait_for(lambda: [e['value'] for e in events('conversation')]==['clear','clear'], 'the lost move is told')
+        wait_for(lambda: self.state(identity).get('agent_state')=='working', 'then the prompt')
+        wait_for(lambda: saved.read_text()=='second-conversation', 'and it is kept for Resume')
+        self.assertFalse((plugin/'conversation.untold').exists())
+        emit(hook_event_name='Stop',session_id='second-conversation',background_tasks=shell)
+        wait_for(lambda: self.state(identity).get('agent_state')=='review', 'the reply is finished')
+        # Saved just after its task was deleted: gone at the next start.
+        orphans = [saved.with_name(str(uuid.uuid4())), saved.with_name(f'.{uuid.uuid4()}.tmp')]
+        for orphan in orphans: orphan.write_text('left-behind')
         # Noon restarted: Resume continues the conversation the user was in.
         self.client.process.kill();self.client.process.wait(timeout=5)
         self.client.close();self.client=Client(self.directory)
+        self.client.call('snapshot');self.assertEqual([o.exists() for o in orphans],[False,False])
         self.assertEqual(self.client.call('session.resume',{'id':identity})['state'],'running')
         output = self.wait_output(identity,b'"--resume"')
         args = json.loads(output.rsplit(b'ARGS:',1)[1].split(b'\n',1)[0])
-        self.assertEqual(args[-2:],['--resume','cleared-conversation'])
+        self.assertEqual(args[-2:],['--resume','second-conversation'])
         wait_for(lambda: self.state(identity).get('agent_state')=='ready', 'the resumed conversation is followed')
         count = 0
-        emit(session_id='cleared-conversation',tool_use_id='resumed',**read)
+        emit(session_id='second-conversation',tool_use_id='resumed',**read)
         wait_for(lambda: any(e.get('call_id')=='resumed' for e in events('read')), 'the resumed conversation reads')
         self.client.call('session.stop',{'id':identity})
         self.wait_state(identity,{'stopped','exited'})
