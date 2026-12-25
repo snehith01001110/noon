@@ -49,6 +49,7 @@ import math
 import os
 import platform
 import shlex
+import signal
 import statistics
 import subprocess
 import sys
@@ -74,12 +75,24 @@ IDLE = 15
 # frame naming the terminal's size (so a resize's redraw can be told from the ones
 # before it). At 100 KiB/s a frame is longer than the screen and scrolls, as a
 # build's output does. Once a second it rewrites a file in its workspace, as an agent
-# at work edits: the helper records it and the task's Changes show it.
+# at work edits: the helper records it and the task's Changes show it. Its lines are
+# made-up words, paths, numbers and colours, new in each frame, so that ssh's
+# compression finds about what it finds in an agent's own output.
 AGENT = r'''#!/usr/bin/env python3
-import fcntl, os, signal, struct, sys, termios, time
+import fcntl, os, random, signal, struct, sys, termios, time
 rate = int(sys.argv[1])
 frames = 10 if rate <= 30000 else 20
 resized = [False]
+pick = random.Random(rate)
+words = ('reading writing checking the a of to in for with when before after file function result value test build error warning '
+         'passed failed update remove change request reply cursor window buffer session project branch commit merge index queue '
+         'because should could would every other first last next return option string number list map set key').split()
+def phrase():
+    kind = pick.random()
+    if kind < .2: return 'src/%s/%s_%s.rs:%d' % (pick.choice(words), pick.choice(words), pick.choice(words), pick.randrange(1, 2000))
+    if kind < .35: return '%d.%02d ms' % (pick.randrange(900), pick.randrange(100))
+    if kind < .45: return '%08x' % pick.getrandbits(32)
+    return ' '.join(pick.choice(words) for _ in range(pick.randrange(2, 7)))
 signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
 def size():
     try: rows, cols = struct.unpack('hhhh', fcntl.ioctl(1, termios.TIOCGWINSZ, b'\0' * 8))[:2]
@@ -92,7 +105,10 @@ while True:
     frame = ('\x1b[H\x1b[2J\x1b[1mworking\x1b[0m frame %d size %dx%d \r\n' % (count, rows, cols)).encode()
     width, step = max(20, min(cols, 120) - 1), 0
     while True:
-        line = (('\x1b[32m+\x1b[0m step %d of frame %d ' % (step, count)).ljust(width + 9, '.')[:width + 9] + '\r\n').encode()
+        text = '%4d ' % step
+        while len(text) < width: text += phrase() + ' '
+        cut = pick.randrange(5, 20)
+        line = (text[:cut] + '\x1b[38;5;%dm' % pick.randrange(16, 256) + text[cut:width] + '\x1b[0m\r\n').encode()
         if len(frame) + len(line) > want: break
         frame += line; step += 1
     frame += b'.' * (want - len(frame))
@@ -282,7 +298,8 @@ class PlainEcho:
         # Without a terminal ssh sends a key at once; with one it sends keys on a 20 ms beat
         # (ObscureKeystrokeTiming, its default), which is what someone typing in `ssh host` gets.
         options = ['-tt' if terminal else '-T', '-o', f'Compression={"yes" if compression else "no"}']
-        if through_master: options += ['-S', str(through_master), '-o', 'ControlMaster=no']
+        # A connection of its own otherwise, whatever the account's ssh configuration shares.
+        options += ['-o', 'ControlMaster=no', *(['-S', str(through_master)] if through_master else ['-o', 'ControlPath=none'])]
         command = f'stty raw -echo; printf {READY}; exec cat' if terminal else f'printf {READY}; exec cat'
         self.process = subprocess.Popen([*target.ssh(*options), '--', target.alias, command],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
@@ -457,6 +474,7 @@ def verdict(row, result):
     if bar and echo.get('n'):
         if echo['p95'] > bar[0]: reasons.append(f"p95 {echo['p95']:.0f} ms over {bar[0]}")
         if echo['max'] > bar[1]: reasons.append(f"max {echo['max']:.0f} ms over {bar[1]}")
+    if echo.get('n') and not plain.get('n'): reasons.append('plain ssh was not measured')
     if echo.get('n') and plain.get('n') and echo['p95'] - plain['p95'] > OVER_SSH:
         reasons.append(f"p95 {echo['p95'] - plain['p95']:.0f} ms over ssh's")
     return {'bar': bar, 'met': not reasons, 'reasons': reasons}
@@ -481,7 +499,7 @@ def shares(traffic, limit=4):
 def print_row(row, result):
     typing, verdictv = result.get('typing') or {}, result['verdict']
     bar = verdictv['bar']
-    print(f"\n{row.name}: {row.link}" + (f"; {row.what}" if row.what else '') + (' (a bar row)' if row.gate else ''))
+    print(f"\n{row.name}: {result['link']}" + (f"; {row.what}" if row.what else '') + (' (a bar row)' if row.gate else ''))
     if result.get('failed'):
         print(f"  could not be measured: {result['failed']}")
     print(f"  a round trip {three(result.get('rtt_ms'))} ms")
@@ -499,7 +517,8 @@ def print_row(row, result):
     def channel(label, traffic, wire=None):
         total = (traffic or {}).get('total') or {}
         print(f"  channel {label}   {total.get('down', 0) / 1024:.0f} KiB/s down, {total.get('up', 0) / 1024:.1f} up, {total.get('requests', 0):.0f} requests/s"
-              + (f"; on the wire {wire.get('down', 0) / 1024:.0f} down, {wire.get('up', 0) / 1024:.1f} up" if wire else ''))
+              + (f"; on the wire {wire.get('down', 0) / 1024:.0f} down, {wire.get('up', 0) / 1024:.1f} up" if wire else '')
+              + (f" ({total.get('down', 0) / wire['down']:.1f}:1 compressed)" if row.compression and wire and wire.get('down') else ''))
         print(f"    by kind (down): {shares(traffic, 6)}")
 
     if result.get('dropped'):
@@ -561,7 +580,8 @@ def measure_row(args, row, helpers):
             if row.kbit and row.gate and args.bulk:
                 result['ssh_beside_bulk'] = beside_bulk(target, row)
             result.update(measure_app(args, target, row, tasks))
-    except (RuntimeError, OSError, subprocess.SubprocessError, EOFError, TimeoutError) as error:
+    except Unavailable: raise
+    except Exception as error:
         result['failed'] = result.get('failed') or f'{type(error).__name__}: {error}'
     finally:
         stop.set()
@@ -599,12 +619,18 @@ def leave(target, scratch):
     # Bracketed, so the pattern never matches the shell that runs it.
     pattern = shlex.quote('[' + scratch[0] + ']' + scratch[1:] + '/')
     folder = f'"$HOME"/{shlex.quote(scratch)}'
-    target.run(f'pkill -u "$(id -u)" -f {pattern}; sleep 1; pkill -KILL -u "$(id -u)" -f {pattern}; rm -rf {folder}', check=False, timeout=60)
-    left = target.run(f'test -e {folder} && echo folder; pgrep -u "$(id -u)" -f {pattern}', check=False).stdout.decode().split()
-    if left:
-        print(f'  LEFT on {target.alias}: ' + ('the folder ~/' + scratch + ' ' if 'folder' in left else '')
-              + (f"and {len([x for x in left if x != 'folder'])} processes started from it" if len(left) > ('folder' in left) else ''), file=sys.stderr)
-    return not left
+    # Gone only when that computer says so: `checked` comes last, and no answer is not a yes.
+    said = []
+    try:
+        said = target.run(f'command -v pgrep >/dev/null || {{ echo no-pgrep; exit; }}; pkill -u "$(id -u)" -f {pattern}; sleep 1; '
+                          f'pkill -KILL -u "$(id -u)" -f {pattern}; sleep 1; rm -rf {folder}; test -e {folder} && echo folder; '
+                          f'pgrep -u "$(id -u)" -f {pattern} >/dev/null && echo processes; echo checked', check=False, timeout=60).stdout.decode().split()
+    except Exception as error:
+        print(f'  cleaning up failed: {error}', file=sys.stderr)
+    if said == ['checked']: return True
+    print(f"""  NOT CLEANED UP on {target.alias} ({', '.join(x for x in said if x != 'checked') or 'it did not answer'}): the folder ~/{scratch} and what runs from it may remain.
+  To remove them there:  pkill -f {pattern}; rm -rf {folder}""", file=sys.stderr)
+    return False
 
 
 def measure_host(args, helpers):
@@ -625,6 +651,7 @@ def measure_host(args, helpers):
             if target.run(f'test -e "$HOME"/{shlex.quote(scratch)}', check=False).returncode == 0:
                 raise RuntimeError(f'~/{scratch} already exists on {args.host}')
             made = True
+            print(f'Everything goes in ~/{scratch} on {args.host}, removed at the end.', flush=True)
             python = prepare(target, helpers['current'])
             tasks = populate(target, row, python)
             result['host'] = {key: tasks[key] for key in ('helper', 'tasks', 'snapshot_bytes')}
@@ -638,40 +665,49 @@ def measure_host(args, helpers):
             finally:
                 plain.close()
             result.update(measure_app(args, target, row, tasks))
-        except (RuntimeError, OSError, subprocess.SubprocessError, EOFError, TimeoutError) as error:
+        except Exception as error:
             result['failed'] = result.get('failed') or f'{type(error).__name__}: {error}'
         finally:
-            if made and target.master:
-                result['removed'] = leave(target, scratch)
-            target.close()
+            try:
+                if made: result['removed'] = leave(target, scratch)
+            finally:
+                try: target.close()
+                except Exception as error: print(f'  closing the connection failed: {error}', file=sys.stderr)
     result['verdict'] = verdict(row, result)
     return result
 
 
 def agree(first, second, tolerance=.15):
-    """Whether two runs tell the same story row by row: echo p95 within 15 %, or the
-    connection given up in both. Exit 1 when a bar row differs."""
-    one, two = (json.loads(Path(path).read_text()) for path in (first, second))
-    rows = {row['row']: row for row in two['rows']}
-    apart = False
-    for row in one['rows']:
-        other = rows.get(row['row'])
-        if other is None:
-            print(f"{row['row']}: only in the first run"); continue
-        a, b = (((run.get('typing') or {}).get('echo_ms') or {}).get('p95') for run in (row, other))
-        dropped = [run.get('dropped') for run in (row, other)]
-        if all(dropped):
-            same, text = True, f"the connection given up in both, after {dropped[0]['after_s']:.0f} and {dropped[1]['after_s']:.0f} s"
-        elif any(dropped) or a is None or b is None:
-            same, text = False, 'measured in one run only' if (a is None) != (b is None) or any(dropped) else 'not measured'
+    """Whether two runs tell the same story row by row: the same verdict, echo p95 within
+    15 % where either measured it, and the connection given up in the same phase or in
+    neither. Exit 1 when a bar row differs, is in one run only, or none was compared."""
+    one, two = ({row['row']: row for row in json.loads(Path(path).read_text())['rows']} for path in (first, second))
+    apart, compared = False, 0
+    for name in dict.fromkeys([*one, *two]):
+        pair = one.get(name), two.get(name)
+        gate = any(run and run.get('gate') for run in pair)
+        if None in pair:
+            different, text = ['in one run only'], ''
         else:
-            difference = abs(a - b) / max(a, b, 1)
-            same, text = difference <= tolerance, f'echo p95 {a:.0f} and {b:.0f} ms, {100 * difference:.0f}% apart'
-        if row['verdict']['met'] != other['verdict']['met']:
-            same, text = False, text + '; one run met its bar, the other missed'
-        if row.get('gate') and not same: apart = True
-        print(f"{row['row']}: {text}" + ('' if same else '  (DIFFERENT)' if row.get('gate') else '  (different; a reference row)'))
-    return 1 if apart else 0
+            compared += gate
+            different, said = [], []
+            a, b = (((run.get('typing') or {}).get('echo_ms') or {}).get('p95') for run in pair)
+            phases = [(run.get('dropped') or {}).get('during') for run in pair]
+            if a is not None and b is not None:
+                difference = abs(a - b) / max(a, b, 1)
+                said.append(f'echo p95 {a:.0f} and {b:.0f} ms, {100 * difference:.0f}% apart')
+                if difference > tolerance: different.append('over 15%')
+            elif a is not None or b is not None: different.append('echo measured in one run only')
+            if any(phases):
+                said.append(f"the connection given up while {phases[0] or 'never'} and {phases[1] or 'never'}")
+                if phases[0] != phases[1]: different.append('not alike')
+            if any(run.get('failed') or run.get('skipped') for run in pair): different.append('not measured')
+            elif pair[0]['verdict']['met'] != pair[1]['verdict']['met']: different.append('one met its bar, the other missed')
+            text = '; '.join(said)
+        if gate and different: apart = True
+        print(f'{name}: {text}' + (f"  DIFFERENT{'' if gate else ' (a reference row)'}: {', '.join(different)}" if different else ''))
+    if not compared: print('No bar row is in both runs.')
+    return 1 if apart or not compared else 0
 
 
 def main():
@@ -698,6 +734,9 @@ def main():
     args = parser.parse_args()
     if args.agree:
         return agree(*args.agree)
+    # Ended from outside, it still cleans up (the container; with --host, what it put there).
+    for ending in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ending, lambda number, _: sys.exit(128 + number))
     if not args.binary or not args.binary.is_file():
         parser.error('run scripts/measure_ssh_typing.sh, which builds the Swift side')
     if not args.helper.is_file():
@@ -734,7 +773,10 @@ def main():
             else: skipped += [(row, f'no published Noon ZIP at {args.old_app}') for row in rows if row.helper == 'old']
         for row, why in skipped:
             print(f'\n{row.name}: not run: {why}')
-        missed = failed = False
+            report['rows'].append({'row': row.name, 'link': row.link, 'what': row.what, 'gate': row.gate, 'skipped': why,
+                                   'verdict': {'bar': BARS.get((row.rtt, row.kbit)), 'met': False, 'reasons': [f'not run: {why}']}})
+        save()
+        missed, failed = False, bool(skipped)
         for row in rows:
             if row.helper not in helpers: continue
             print(f'\n… {row.name} ({row.link})', flush=True)
@@ -746,7 +788,7 @@ def main():
             report['rows'].append(result); save()
             print_row(row, result)
             sys.stdout.flush()
-            if row.gate and result.get('failed'): failed = True
+            if result.get('failed'): failed = True
             if row.gate and not result['verdict']['met']: missed = True
     gates = [result for result in report['rows'] if result['gate']]
     print('\n' + '=' * 78)
@@ -754,7 +796,7 @@ def main():
     for result in report['rows']:
         bar = result['verdict']['bar']
         print(f"{result['row']:<19}{result['link']:<22}{three((result.get('typing') or {}).get('echo_ms')):<24}{three(result.get('ssh')):<16}"
-              f"{(str(bar[0]) + '/' + str(bar[1])) if bar else '—':<10}{'met' if result['verdict']['met'] else 'MISSED'}"
+              f"{(str(bar[0]) + '/' + str(bar[1])) if bar else '—':<10}{'not measured' if result.get('failed') or result.get('skipped') else 'met' if result['verdict']['met'] else 'MISSED'}"
               + ('' if result['gate'] else '  (reference)'))
     if gates:
         print(f"\n{sum(1 for result in gates if result['verdict']['met'])} of {len(gates)} bar rows met their bar.")

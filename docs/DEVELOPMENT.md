@@ -603,7 +603,7 @@ scripts/measure_ssh_typing.sh --agree build/ST1/run-1.json build/ST1/run-2.json
   other (a terminal keeps reading its task's output once opened, shown or not),
   the snapshot a second after the last one, the heartbeat and `ssh -O check`
   each second, activity, and Changes for sixteen tasks every 3 s, two at a time.
-  The map's, the repository's and the Explorer's slower reads are left out.
+  The map's, the repository's, the Explorer's and the coordination reads are left out.
 - **Each row prints** the echo of 240 keys at 8 a second (from when the key was
   due until its bytes are in the emulator) beside plain `ssh -tt` typing the same
   keys over the same link; the app's own `PerformanceLog` timers; a pane resized

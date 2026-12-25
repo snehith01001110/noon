@@ -20,7 +20,8 @@ import SwiftTerm
 //
 // What it leaves out: the store and SwiftUI (so the main thread's share here is the
 // terminal's and the decoding's only), the map's and repository's reads (one a project
-// each 30–60 s), Files listings, and a real agent.
+// each 30–60 s), what agents were told of each other (`project.coordination.read`, when
+// that changed), Files listings, and a real agent.
 //
 // Timings are taken where a page of output reaches the terminal's output loop (a
 // transport that wraps the app's and passes everything through):
@@ -538,33 +539,33 @@ private final class Run {
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             }
         })
-        // `InspectionCoordinator.tick`: each of 16 tasks' Changes when 3 s have passed since it
-        // was last asked (the selected task's, and those whose rows are on screen), two on
+        // `InspectionCoordinator.tick`: each of 16 tasks' Changes when 3 s have passed since its
+        // last answer (the selected task's, and those whose rows are on screen), two on
         // the wire at once (`RuntimeClient`'s lane).
         let wanted = Array(([typed] + running.map(\.id).filter { $0 != typed }).prefix(16))
         background.append(Task { @MainActor in
-            var askedAt: [String: ContinuousClock.Instant] = [:]
+            var finishedAt: [String: ContinuousClock.Instant] = [:]
             var pending: [String] = []
             var flying = Set<String>()
             let done = AsyncStream<String>.makeStream()
             func pump() {
                 while flying.count < 2, !pending.isEmpty {
                     let id = pending.removeFirst()
-                    flying.insert(id); askedAt[id] = .now
+                    flying.insert(id)
                     Task { @MainActor in
-                        _ = try? await client.requestReply("session.changes", params: .object(["id": .string(id)]), timeout: 15)
+                        _ = try? await client.requestReply("session.changes", params: .object(["id": .string(id)]), timeout: 25)
                         done.continuation.yield(id)
                     }
                 }
             }
             let finished = Task { @MainActor in
-                for await id in done.stream { flying.remove(id); pump() }
+                for await id in done.stream { flying.remove(id); finishedAt[id] = .now; pump() }
             }
             defer { finished.cancel() }
             while !Task.isCancelled {
                 let now = ContinuousClock.now
                 for id in wanted where !pending.contains(id) && !flying.contains(id) {
-                    if askedAt[id].map({ $0.duration(to: now) >= .seconds(3) }) ?? true { pending.append(id) }
+                    if finishedAt[id].map({ $0.duration(to: now) >= .seconds(3) }) ?? true { pending.append(id) }
                 }
                 pump()
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
@@ -824,14 +825,18 @@ struct MeasureSSHTyping {
             let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
             config = try decoder.decode(Config.self, from: data)
         } catch { FileHandle.standardError.write(Data("config: \(error)\n".utf8)); exit(2) }
-        _ = NSApplication.shared
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let run = Run(config)
         // Off screen, so nothing is shown to the user; ordered in, it draws and counts as visible.
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        // Borderless: AppKit puts a titled window on a screen as it is made.
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = TerminalHostView(frame: window.contentView!.bounds)
         window.contentView = host
         window.orderFront(nil)
+        guard !NSScreen.screens.contains(where: { $0.frame.intersects(window.frame) }) else {
+            window.close(); FileHandle.standardError.write(Data("the measurement's window would show on a screen\n".utf8)); exit(2)
+        }
         run.window = window; run.host = host
         var failure: String?
         do {
