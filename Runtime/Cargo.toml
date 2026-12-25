@@ -38,6 +38,7 @@ semver = "=1.0.28"
 regex = "=1.13.1"
 memchr = "=2.8.3"
 yaml-rust2 = { version = "=0.13.0", default-features = false }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 
 # SH0: musl's allocator is slow under threads; a host runtime uses mimalloc.
 [target.'cfg(target_env = "musl")'.dependencies]

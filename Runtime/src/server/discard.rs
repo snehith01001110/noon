@@ -60,13 +60,15 @@ pub(super) enum Permission {
     Free(Free, Option<Wanted>),
 }
 
+type Removed = (Vec<workspace_discard::Left>, bool);
+
 pub(super) struct Discarded {
     id: String,
     ids: Vec<String>,
     reason: Reason,
     free: Option<Free>,
     records_only: bool,
-    result: std::result::Result<Vec<workspace_discard::Left>, workspace_discard::Failure>,
+    result: std::result::Result<Removed, workspace_discard::Failure>,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -424,12 +426,9 @@ impl Server {
                             workspace_loss::size(&targets[0].session, Duration::from_secs(120));
                     }
                     let left = workspace_discard::discard(&targets, &data)?;
-                    if !histories.is_empty() {
-                        workspace_discard::step("agent_history");
-                        crate::agent_history::remove(&histories)
-                            .map_err(|error| workspace_discard::Failure { error, begun: true })?;
-                    }
-                    Ok(left)
+                    let kept_history = crate::agent_history::remove(&histories)
+                        .map_err(|error| workspace_discard::Failure { error, begun: true })?;
+                    Ok((left, kept_history))
                 }))
                 .unwrap_or_else(|_| {
                     Err(workspace_discard::Failure {
@@ -470,19 +469,26 @@ impl Server {
         self.discards.emptied = false;
         workspace_discard::step("database");
         if let Some(free) = free {
-            return self.free_done(&id, reason, free, result);
+            return self.free_done(&id, reason, free, result.map(|(left, _)| left));
         }
         // The user's removal is over: the background goes on.
         if let Reason::Asked(_) = reason {
             self.auto_free_resume();
         }
         let answer = match result {
-            Ok(left) => self
+            Ok((left, kept_history)) => self
                 .note_left(&left)
                 .and_then(|()| self.drop_records(&ids))
                 .map(|()| {
                     self.discards.retry.remove(&id);
-                    let notes: Vec<&String> = left.iter().filter_map(|l| l.note.as_ref()).collect();
+                    let mut notes: Vec<&str> =
+                        left.iter().filter_map(|l| l.note.as_deref()).collect();
+                    if kept_history {
+                        let note =
+                            "Some Codex history was kept because another conversation uses it.";
+                        diag!("removing task {id}: {note}");
+                        notes.push(note);
+                    }
                     if records_only {
                         json!({})
                     } else {

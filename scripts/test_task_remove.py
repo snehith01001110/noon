@@ -270,12 +270,17 @@ class TaskRemoveTests(unittest.TestCase):
             session['workspace']: {'accepted': True} for session in (task, other)
         }}))
         profiles = dict(CLAUDE_CONFIG_DIR=str(claude), CODEX_HOME=str(codex))
-        self.restart(**profiles, ATLAS_TEST_DISCARD_DIE='agent_history')
+        self.restart(**profiles, ATLAS_TEST_DISCARD_DIE='agent_history_locked')
         with self.assertRaises(Exception):
             self.discard(task, states=states)
         self.client.process.wait(timeout=20)
+        lock = claude / '.claude.json.lock'
+        self.assertTrue(lock.is_dir())
+        expired = time.time() - 60
+        os.utime(lock, (expired, expired))
         self.restart(**profiles)
         self.assert_no_trace(task)
+        self.assertFalse(lock.exists())
         self.assertEqual(json.loads(settings.read_text()), {
             'keep': True, 'projects': {other['workspace']: {'accepted': True}},
         })
