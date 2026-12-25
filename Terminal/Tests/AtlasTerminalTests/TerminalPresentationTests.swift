@@ -109,11 +109,13 @@ struct TerminalPresentationTests {
         host.detach()
         transport.append("hidden\r\n\u{1b}[6n")
         host.bind(terminal)
-        transport.releaseOutput()
         try await eventually { terminal.outputCursor == 2 }
         #expect(transport.inputs.isEmpty)
+        #expect(terminal.paste("new input") == nil)
+        try await eventually { transport.inputs == [Data("new input".utf8)] }
+        transport.releaseOutput()
         transport.append("\u{1b}[6n")
-        try await eventually { transport.inputs.count == 1 }
+        try await eventually { transport.inputs.count == 2 }
     }
 
     @Test func initialAndResumedSSHViewsAnswerStartupQueries() async throws {

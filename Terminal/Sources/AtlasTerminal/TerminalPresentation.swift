@@ -142,6 +142,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// old queries. The first immediate page caught up to the live cursor ends replay.
     private var catchingUp = false
     private var detachGeneration: UInt64 = 0
+    /// At most one held poll per presentation, including a retired poll.
+    private var waitGeneration: UInt64?
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
@@ -280,6 +282,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         if attachedOnly {
             detachGeneration &+= 1
             catchingUp = true
+            outputTask?.cancel()
+            outputTask = nil
         }
         // Its next view is on the way: hidden only if none comes, or a phone watching would
         // get the size and lose it again, two resizes for the agent.
@@ -300,29 +304,32 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         // Keep those bytes unread until replies can be delivered, or replay them
         // without replies if preparation ends in failure.
         guard !disposed, readsOutput, state != .preparing, !finishedOutput, !outputFailed, outputTask == nil else { return }
+        let generation = detachGeneration
         outputTask = Task { [weak self] in
             guard let self else { return }
-            defer { outputTask = nil; onIdle() }
+            defer { if generation == detachGeneration { outputTask = nil; onIdle() } }
             do {
                 // SP1: with `output_wait_v1` the runtime holds each poll until output comes
                 // (or the wait passes), so the echo arrives one round trip after the key.
                 let wait = await transport.outputWait()
                 while !Task.isCancelled, readsOutput {
-                    let requestGeneration = detachGeneration
                     let requestedAfterEnd = !state.isActive
                     let asked = ContinuousClock.now
-                    let waited = requestedAfterEnd || catchingUp ? nil : wait
+                    let waited = requestedAfterEnd || catchingUp || waitGeneration != nil ? nil : wait
                     let page: TerminalOutputPage
-                    do { page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited) }
+                    do {
+                        if waited != nil { waitGeneration = generation }
+                        defer { if waitGeneration == generation { waitGeneration = nil } }
+                        page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited)
+                    }
                     catch where RuntimeClient.isTerminalLaneLost(error) { continue }
                     catch where RuntimeClient.isAwaitingReply(error) {
                         // A busy runtime answers late; keep this terminal and poll again.
                         try await Task.sleep(for: .seconds(1)); continue
                     }
                     guard !Task.isCancelled, !disposed, readsOutput else { return }
-                    // A page captured before a switch says nothing about the
-                    // end of the hidden interval. Read again at the same cursor.
-                    if requestGeneration != detachGeneration { continue }
+                    // A canceled read may still return a page from before detach.
+                    guard generation == detachGeneration else { return }
                     if page.truncated {
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
                         if dropped > gapReportedThrough {
@@ -355,7 +362,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     }
                 }
             } catch is CancellationError { }
-            catch let ended as TerminalControlEnded { if !disposed { finishedOutput = true; update(state: ended.state) } }
+            catch let ended as TerminalControlEnded {
+                if !Task.isCancelled && !disposed { finishedOutput = true; update(state: ended.state) }
+            }
             catch { if !Task.isCancelled && !disposed { outputFailed = true; onError(error.localizedDescription) } }
         }
     }
