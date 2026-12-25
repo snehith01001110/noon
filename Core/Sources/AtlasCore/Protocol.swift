@@ -743,8 +743,14 @@ public struct OutputPage: Decodable, Sendable {
     /// Whether later output is already stored. Older runtimes send at most 32
     /// chunks a page and no flag, so a full page means there may be more.
     public let more: Bool?
+    /// A compact SSH preview can start inside its first chunk. An explicit
+    /// history read still returns the full chunk at that sequence.
+    public let omittedPrefixBytes: Int?
     public var hasMore: Bool { more ?? (chunks.count >= 32) }
-    enum CodingKeys: String, CodingKey { case chunks, truncated, more; case firstAvailable = "first_available", retentionBytes = "retention_bytes" }
+    enum CodingKeys: String, CodingKey {
+        case chunks, truncated, more
+        case firstAvailable = "first_available", retentionBytes = "retention_bytes", omittedPrefixBytes = "omitted_prefix_bytes"
+    }
 }
 
 /// PL7: which title a task goes by.

@@ -36,6 +36,7 @@ final class FixtureTransport: TerminalTransport {
     var makeOutputPoll: ((String, Int64?) -> TerminalOutputPoll?)?
     var loseNextInputReply = false
     var tailStart: Int64?
+    var tailOmittedPrefix: Int?
     var historyReads = 0
     var holdEarlierOutput = false
     var heldEarlierOutput: CheckedContinuation<Void, Never>?
@@ -80,7 +81,7 @@ final class FixtureTransport: TerminalTransport {
     }
 
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
-        try tailStart.map { try outputPage(after: $0 - 1, before: nil) }
+        try tailStart.map { try outputPage(after: $0 - 1, before: nil, omitted: tailOmittedPrefix) }
     }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
         historyReads += 1
@@ -93,13 +94,14 @@ final class FixtureTransport: TerminalTransport {
     func releaseEarlierOutput() {
         let held = heldEarlierOutput; heldEarlierOutput = nil; held?.resume()
     }
-    func outputPage(after: Int64, before: Int64?) throws -> TerminalOutputPage {
+    func outputPage(after: Int64, before: Int64?, omitted: Int? = nil) throws -> TerminalOutputPage {
         let selected = chunks.filter { $0.0 > after && $0.0 < (before ?? .max) }
         let page = try JSONValue.object([
             "chunks": .array(selected.prefix(32).map {
-                .object(["seq": .number(Double($0.0)), "data": .string($0.1.base64EncodedString())])
+                .object(["seq": .number(Double($0.0)), "data": .string($0.1.dropFirst(omitted ?? 0).base64EncodedString())])
             }), "first_available": chunks.first.map { .number(Double($0.0)) } ?? .null,
-            "retention_bytes": .number(1_048_576), "truncated": .bool(after < droppedThrough), "more": .bool(selected.count > 32)
+            "retention_bytes": .number(1_048_576), "truncated": .bool(after < droppedThrough), "more": .bool(selected.count > 32),
+            "omitted_prefix_bytes": omitted.map { .number(Double($0)) } ?? .null,
         ]).decode(OutputPage.self)
         return try TerminalOutputPage(page)
     }

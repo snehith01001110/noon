@@ -175,9 +175,9 @@ line when a change makes it untrue.
   return, Noon catches up from its last cursor and skips replies to terminal
   queries in the replayed output. A program that waited on one may need input
   after the terminal is visible again. First open and Resume request a 6 KiB
-  preview by whole chunks, so a large stored chunk can make the first reply
-  larger. A running terminal restores the modes recorded in its earlier
-  output before it accepts input.
+  preview, which may need earlier output to reproduce the full screen. A
+  running terminal restores the modes recorded in its earlier output before
+  it accepts input.
 - **Themes:** a change closes popovers and takes the keyboard from the terminal (click it
   again); macOS's own text fields and system sheets keep their greys.
 - **Files named in a terminal:** ⌘-click only; a name with no folder (`app.ts`) isn't a

@@ -42,11 +42,18 @@ struct TerminalInputReceipt: Sendable {
 struct TerminalOutputPage: Sendable {
     struct Chunk: Sendable { let seq: Int64; let bytes: Data }
     let chunks: [Chunk]; let firstAvailable: Int64?; let truncated: Bool; let hasMore: Bool
+    let omittedPrefixBytes: Int?
     init(_ page: OutputPage) throws {
         chunks = try page.chunks.map {
             guard let bytes = Data(base64Encoded: $0.data) else { throw RuntimeFailure("Invalid terminal output encoding") }
             return Chunk(seq: $0.seq, bytes: bytes)
         }
+        if let omitted = page.omittedPrefixBytes {
+            guard omitted > 0, chunks.count == 1, let first = chunks.first, first.seq < Int64.max else {
+                throw RuntimeFailure("Invalid terminal preview boundary")
+            }
+        }
+        omittedPrefixBytes = page.omittedPrefixBytes
         firstAvailable = page.firstAvailable; truncated = page.truncated; hasMore = page.hasMore
     }
 }
@@ -106,7 +113,8 @@ final class RuntimeTerminalTransport: TerminalTransport {
     }
     nonisolated func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
         guard kind == .session, client.supportsOutputTail else { return nil }
-        return try await sessionOutput(["id": .string(sessionID), "tail_bytes": .number(Double(SSHHistoryPageSize.previewBytes))])
+        return try await sessionOutput(["id": .string(sessionID), "tail_bytes": .number(Double(SSHHistoryPageSize.previewBytes)),
+                                        "compact_tail": .bool(true)])
     }
     nonisolated func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
         guard kind == .session, let reply = client.submitOutputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }

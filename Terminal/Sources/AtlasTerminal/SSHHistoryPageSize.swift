@@ -15,13 +15,13 @@ struct SSHHistoryPageSize {
     mutating func received(bytes receivedBytes: Int, elapsed: Duration) {
         // The byte budget is a whole-chunk limit. A distant old helper can
         // ignore it, and another page can stop at its chunk-count bound.
-        guard receivedBytes >= bytes / 2, receivedBytes <= bytes else { return }
+        guard receivedBytes >= bytes / 2 else { return }
         let transfer = elapsed - previewTime
         if transfer > .milliseconds(150) {
             bytes = max(Self.minimum, bytes / 2)
             ceiling = bytes
         } else if transfer < .milliseconds(45) {
-            bytes = min(ceiling, bytes * 2)
+            bytes = min(ceiling, max(bytes, receivedBytes) * 2)
         }
     }
 }

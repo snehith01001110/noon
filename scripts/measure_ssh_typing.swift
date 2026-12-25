@@ -222,6 +222,7 @@ private final class Recorder {
     struct Terminal {
         var pages = 0, bytes = 0
         var cursor: Int64 = 0
+        var previewBytes: Int?
         /// A page with nothing stored after it (the live edge) came, and the loop asked again.
         var liveArrived = false
         var live: ContinuousClock.Instant?
@@ -268,7 +269,7 @@ private final class Recorder {
         if watch?.sessionID == id, watch?.arrived != nil, watch?.fed == nil { watch?.fed = now }
     }
 
-    func page(_ id: String, token: Int, _ page: TerminalOutputPage, after: Int64?, pipelined: Bool = false) {
+    func page(_ id: String, token: Int, _ page: TerminalOutputPage, after: Int64?, pipelined: Bool = false, preview: Bool = false) {
         guard tokens[id] == token else { return }
         let now = ContinuousClock.now
         var terminal = terminals[id] ?? Terminal()
@@ -279,6 +280,7 @@ private final class Recorder {
         terminal.pages += 1
         var text = terminal.tail
         for chunk in fresh { terminal.bytes += chunk.bytes.count; text.append(chunk.bytes) }
+        if preview { terminal.previewBytes = fresh.reduce(0) { $0 + $1.bytes.count } }
         if id == typed {
             for chunk in fresh { stream.append(chunk.bytes) }
             if echoesStart == nil, let range = stream.range(of: ready) { echoesStart = range.upperBound }
@@ -312,7 +314,7 @@ private final class MeasuringTransport: TerminalTransport {
     func outputWait() async -> Duration? { await inner.outputWait() }
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? {
         guard let page = try await inner.newestOutput(sessionID: sessionID) else { return nil }
-        recorder.page(sessionID, token: token, page, after: 0)
+        recorder.page(sessionID, token: token, page, after: 0, preview: true)
         return page
     }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {
@@ -800,7 +802,7 @@ private final class Run {
         guard config.reopens > 0 else { return }
         try begin("reopen")
         let teeBefore = transportSample()
-        var toNewest: [Double] = [], bytes: [Double] = [], lost = 0
+        var toNewest: [Double] = [], bytes: [Double] = [], previewBytes: [Double] = [], lost = 0
         for generation in 1...config.reopens {
             try await Task.sleep(for: .milliseconds(1000))
             try alive()
@@ -812,15 +814,18 @@ private final class Run {
                 guard self.recorder.terminals[self.config.reopened]?.live != nil else { return false }
                 let terminal = presentation.terminalView.getTerminal()
                 return (0..<terminal.rows).contains { row in
-                    terminal.getLine(row: row)?.translateToString(trimRight: true).contains(where: { !$0.isWhitespace }) == true
+                    guard let line = terminal.getLine(row: row)?.translateToString(trimRight: true) else { return false }
+                    // A fixture frame or a numbered line from it must be visible.
+                    return line.hasPrefix("working frame ") || line.split(separator: " ").first?.allSatisfy(\.isNumber) == true
                 }
             }), dropped == nil, let terminal = recorder.terminals[config.reopened] {
                 toNewest.append(milliseconds(moment.duration(to: .now))); bytes.append(Double(terminal.bytes))
+                if let preview = terminal.previewBytes { previewBytes.append(Double(preview)) }
             } else { lost += 1 }
         }
         try? await Task.sleep(for: .milliseconds(150))
         report["reopen"] = [
-            "to_newest_ms": stats(toNewest), "history_bytes": stats(bytes), "lost": lost,
+            "to_newest_ms": stats(toNewest), "history_bytes": stats(bytes), "preview_bytes": stats(previewBytes), "lost": lost,
             "bytes_per_second": traffic(from: teeBefore, to: transportSample(), shown: config.reopened),
         ] as [String: Any]
         say("PHASE reopen end")

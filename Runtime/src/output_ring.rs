@@ -46,6 +46,30 @@ pub fn tail_start(chunks: impl IntoIterator<Item = (i64, usize)>, limit: usize) 
     from
 }
 
+/// A regular tail always returns whole chunks. For a first paint, split an
+/// oversized newest chunk in the reply only. Its cursor and stored bytes stay
+/// intact for a later history read.
+pub(crate) fn compact_tail(mut page: Value, limit: usize) -> Result<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let Some(encoded) = page["chunks"][0]["data"].as_str() else {
+        return Ok(page);
+    };
+    if encoded.len() < limit.div_ceil(3) * 4 {
+        return Ok(page);
+    }
+    let bytes = STANDARD.decode(encoded)?;
+    if bytes.len() > limit {
+        let start = bytes.len() - limit;
+        // If the cut falls inside one UTF-8 character, start at the next one.
+        let boundary = (start..bytes.len().min(start + 4))
+            .find(|&index| bytes[index] & 0xc0 != 0x80)
+            .unwrap_or(start);
+        page["chunks"][0]["data"] = json!(STANDARD.encode(&bytes[boundary..]));
+        page["omitted_prefix_bytes"] = json!(boundary);
+    }
+    Ok(page)
+}
+
 struct Chunk {
     seq: i64,
     data: Vec<u8>,
@@ -411,6 +435,32 @@ mod tests {
                 page
             );
         }
+    }
+
+    #[test]
+    fn compact_preview_splits_only_the_reply_and_keeps_its_original_cursor() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = fixture(dir.path());
+        let mut rings = Rings::open(&db.0).unwrap();
+        rings
+            .seal(&db.0, "s", "previous".as_bytes().to_vec())
+            .unwrap();
+        let prefix = format!("{}🌙", "x".repeat(64 * 1024));
+        let newest = format!("{prefix}tail");
+        rings.seal(&db.0, "s", newest.as_bytes().to_vec()).unwrap();
+        let whole = rings.tail("s", 6).unwrap();
+        let preview = compact_tail(whole.clone(), 6).unwrap();
+        assert_eq!(texts(&preview), ["tail"]);
+        assert_eq!(preview["chunks"][0]["seq"], whole["chunks"][0]["seq"]);
+        assert_eq!(preview["omitted_prefix_bytes"], prefix.len());
+        let through = preview["chunks"][0]["seq"].as_i64().unwrap();
+        let history = rings.page_before("s", 0, through + 1, PAGE_BYTES).unwrap();
+        assert_eq!(texts(&history), ["previous", newest.as_str()]);
+        rings.store(&db.0, |_| false).unwrap();
+        assert_eq!(
+            compact_tail(db.output_tail("s", 6).unwrap(), 6).unwrap(),
+            preview
+        );
     }
 
     #[test]

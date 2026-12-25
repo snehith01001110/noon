@@ -58,10 +58,15 @@ impl Server {
     pub(super) fn output_request(&self, id: &str, params: &Value) -> Result<Value> {
         if let Some(bytes) = params["tail_bytes"].as_u64() {
             let bytes = bytes.clamp(1, crate::output_ring::MAX_TAIL_BYTES as u64) as usize;
-            if let Some(page) = self.rings.tail(id, bytes) {
-                return Ok(page);
-            }
-            return self.db.output_tail(id, bytes);
+            let page = match self.rings.tail(id, bytes) {
+                Some(page) => page,
+                None => self.db.output_tail(id, bytes)?,
+            };
+            return if params["compact_tail"].as_bool() == Some(true) {
+                crate::output_ring::compact_tail(page, bytes)
+            } else {
+                Ok(page)
+            };
         }
         let after = params["after"].as_i64().unwrap_or(0).max(0);
         if let Some(before) = params["before"].as_i64() {

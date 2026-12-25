@@ -17,6 +17,57 @@ struct TerminalPresentationTests {
         #expect(budget.bytes == 16 * 1024)
         budget.received(bytes: budget.bytes, elapsed: .milliseconds(100))
         #expect(budget.bytes == 16 * 1024)
+        var fast = SSHHistoryPageSize(previewTime: .milliseconds(205))
+        fast.received(bytes: 64 * 1024, elapsed: .milliseconds(220))
+        #expect(fast.bytes == 128 * 1024)
+    }
+
+    @Test func compactPreviewRestoresTheSplitChunkAndItsModesExactlyOnce() async throws {
+        let transport = FixtureTransport()
+        transport.append("older output\r\n")
+        let prefix = "\u{1b}[?2004h\u{1b}[6nstart of line"
+        transport.append(prefix + " newest text\r\n")
+        transport.tailStart = 2
+        transport.tailOmittedPrefix = prefix.utf8.count
+        transport.holdEarlierOutput = true
+        defer { transport.releaseEarlierOutput() }
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "compact", state: .running, attachedOnly: true)
+        host.bind(value)
+        try await eventually { value.outputCursor == 2 && transport.heldEarlierOutput != nil }
+        #expect(screen(value).contains("newest text") && !screen(value).contains("start of line"))
+        #expect(value.paste("one\ntwo", requireMarks: true) != nil)
+        transport.releaseEarlierOutput()
+        try await eventually { value.terminalView.getTerminal().bracketedPasteMode }
+        #expect(screen(value).contains("start of line newest text"))
+        #expect(screen(value).components(separatedBy: "newest text").count == 2)
+        #expect(value.outputCursor == 2 && transport.inputs.isEmpty)
+        transport.append("next live output\r\n")
+        try await eventually { value.outputCursor == 3 }
+        #expect(screen(value).contains("next live output"))
+    }
+
+    @Test func theCachedPreviewSurvivesTrimmingBeforeHistoryArrives() async throws {
+        let transport = FixtureTransport()
+        transport.append("discarded prefix cached tail\r\n")
+        transport.tailStart = 1
+        transport.tailOmittedPrefix = "discarded prefix ".utf8.count
+        transport.holdEarlierOutput = true
+        defer { transport.releaseEarlierOutput() }
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "trimmed-preview", state: .exited, attachedOnly: true)
+        host.bind(value)
+        try await eventually { value.outputCursor == 1 }
+        value.loadEarlierHistory()
+        try await eventually { transport.heldEarlierOutput != nil }
+        transport.droppedThrough = 1
+        transport.chunks.removeAll()
+        transport.releaseEarlierOutput()
+        try await eventually { screen(value).contains("output was trimmed") }
+        #expect(screen(value).components(separatedBy: "cached tail").count == 2)
+        #expect(!screen(value).contains("discarded prefix"))
     }
 
     @Test func freshSSHTerminalShowsItsTailAndLoadsHistoryOnlyOnDemand() async throws {

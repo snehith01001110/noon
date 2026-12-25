@@ -25,6 +25,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private struct EarlierHistory {
         let before: Int64
         let previewTime: Duration
+        var omittedPrefixBytes: Int?
         var recent: [HistoryBytes] = []
         var bytes = 0
         var lostPrefix = false
@@ -256,8 +257,12 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     // A canceled read may still return a page from before detach.
                     guard generation == detachGeneration else { return }
                     checkedTail = true
-                    if fromTail, let first = page.chunks.first?.seq, let earliest = page.firstAvailable, earliest < first {
-                        earlierHistory = EarlierHistory(before: first, previewTime: asked.duration(to: .now))
+                    if fromTail, let first = page.chunks.first,
+                       page.omittedPrefixBytes != nil || page.firstAvailable.map({ $0 < first.seq }) == true {
+                        let before = page.omittedPrefixBytes == nil ? first.seq : first.seq + 1
+                        let measured = asked.duration(to: .now)
+                        let baseline = first.bytes.count > SSHHistoryPageSize.previewBytes ? min(.milliseconds(250), measured) : measured
+                        earlierHistory = EarlierHistory(before: before, previewTime: baseline, omittedPrefixBytes: page.omittedPrefixBytes)
                         modeContextPending = state.isActive
                     }
                     if page.truncated {
@@ -339,12 +344,19 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             var pageSize = SSHHistoryPageSize(previewTime: history.previewTime)
             do {
                 while !Task.isCancelled {
+                    while resizeTask != nil { try await Task.sleep(for: .milliseconds(20)) }
                     let started = ContinuousClock.now
                     guard let page = try await transport.earlierOutput(sessionID: sessionID, after: cursor, before: before, bytes: pageSize.bytes) else { return }
                     if page.truncated {
                         earlier.append(Data("\r\n[Earlier terminal output was trimmed from the retained history.]\r\n".utf8))
                     }
-                    earlier.append(contentsOf: page.chunks.map(\.bytes))
+                    for chunk in page.chunks {
+                        // The displayed suffix is already cached in `recent`, even
+                        // if the original chunk is trimmed before this read.
+                        if let omitted = history.omittedPrefixBytes, chunk.seq == before - 1 {
+                            earlier.append(Data(chunk.bytes.prefix(omitted)))
+                        } else { earlier.append(chunk.bytes) }
+                    }
                     guard page.hasMore, let last = page.chunks.last, last.seq > cursor else { break }
                     pageSize.received(bytes: page.chunks.reduce(0) { $0 + $1.bytes.count }, elapsed: started.duration(to: .now))
                     cursor = last.seq
