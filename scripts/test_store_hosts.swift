@@ -39,7 +39,12 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         if let connection = store.hosts[host.id] {
             let snapshotApplied = connection.onSnapshot
             var applications = 0
+            var rejectNext = false
             connection.onSnapshot = { snapshot, client in
+                if rejectNext {
+                    rejectNext = false
+                    throw RuntimeFailure("Fixture snapshot apply refused")
+                }
                 applications += 1
                 try snapshotApplied?(snapshot, client)
             }
@@ -54,6 +59,13 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
             try require(applications == 2, "A changed SSH snapshot was skipped")
             try FileManager.default.removeItem(at: changed)
             try await wait { connection.sessions.first(where: { $0.id == remoteID })?.attention == false }
+            let beforeRetry = applications
+            rejectNext = true
+            do {
+                try await connection.refresh()
+                throw RuntimeFailure("The fixture should have refused the explicit snapshot")
+            } catch let failure as RuntimeFailure where failure.message == "Fixture snapshot apply refused" {}
+            try await wait { applications > beforeRetry }
             connection.onSnapshot = snapshotApplied
         }
         try require(store.projects.filter { !$0.isDemo }.count == 2, "A host snapshot pruned another computer's projects")

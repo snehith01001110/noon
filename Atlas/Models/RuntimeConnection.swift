@@ -188,7 +188,6 @@ import Foundation
         }
         guard current(epoch, client: client) else { return }
         guard try await directory.apply(next, from: endpoint, client: client), current(epoch, client: client) else { return }
-        snapshotETag = nextTag
         snapshot = next
         sessions = acknowledgements.apply(next.sessions, serial: serial)
         if snapshotETags {
@@ -201,8 +200,13 @@ import Foundation
         recovery.update(sessions: sessions)
         if let recoveryToken { inspections.completeActivityRecovery(token: recoveryToken) }
         syncSelection()
-        try onSnapshot?(next, client)
+        do { try onSnapshot?(next, client) }
+        catch {
+            if current(epoch, client: client) { snapshotETag = nil }
+            throw error
+        }
         guard current(epoch, client: client) else { return }
+        snapshotETag = nextTag
         if toolsRecheck.isDue(loginEnvironmentReady: next.loginEnvironmentReady),
            toolsRecheck.shouldRecheck(loginEnvironmentReady: next.loginEnvironmentReady) {
             Task { [weak self] in try? await self?.loadTools(client: client, epoch: epoch) }
