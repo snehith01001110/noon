@@ -64,6 +64,9 @@ import Foundation
     private(set) var home: String?
     private var polling: Task<Void, Never>?
     private var generation = 0
+    private var snapshotETags = false
+    private var snapshotETag: String?
+    private var snapshotRefresh: Task<Void, any Error>?
 
     init(endpoint: RuntimeEndpoint, directory: RuntimeDirectory, workspace: WorkspaceModel) {
         self.endpoint = endpoint; self.directory = directory; self.workspace = workspace
@@ -78,6 +81,7 @@ import Foundation
         polling?.cancel()
         inspections.suspend()
         self.client = client; ready = false; error = nil; rescanning = false
+        snapshotETags = false; snapshotETag = nil; snapshotRefresh = nil
         acknowledgements = AttentionAcknowledgements(); acknowledgeRetryAt = [:]
         polling = Task { [weak self] in
             guard let self else { return }
@@ -104,6 +108,7 @@ import Foundation
                     fileLocateAvailable = capabilities.contains(.string("files_locate_v1"))
                     symbolsAvailable = capabilities.contains(.string("symbols_find_v1"))
                     terminalsAvailable = capabilities.contains(.string("terminals_v1"))
+                    snapshotETags = endpoint.hostID != nil && capabilities.contains(.string("snapshot_etag_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()
@@ -122,7 +127,7 @@ import Foundation
                 ready = true
                 while !Task.isCancelled {
                     try await Task.sleep(for: .seconds(1))
-                    do { try await refresh(client: client, epoch: epoch) }
+                    do { try await refresh(client: client, epoch: epoch, allowUnchanged: true) }
                     catch where RuntimeClient.isAwaitingReply(error) {}
                 }
             } catch is CancellationError { /* A replacement connection owns the observations now. */ }
@@ -149,14 +154,45 @@ import Foundation
         guard let client else { throw RuntimeFailure(endpoint.hostID.map { "Reconnecting to \($0)…" } ?? "Noon isn’t connected.") }
         try await refresh(client: client, epoch: generation)
     }
-    private func refresh(client: RuntimeClient, epoch: Int) async throws {
+    private func refresh(client: RuntimeClient, epoch: Int, allowUnchanged: Bool = false) async throws {
+        if !snapshotETags { try await applySnapshot(client: client, epoch: epoch, allowUnchanged: false); return }
+        // Manual refreshes require a new read. Queue them behind earlier
+        // periodic reads so older replies cannot roll back a newer tag or snapshot.
+        let prior = snapshotRefresh
+        let next = Task { [weak self] in
+            _ = try? await prior?.value
+            guard let self, current(epoch, client: client) else { return }
+            try await applySnapshot(client: client, epoch: epoch, allowUnchanged: allowUnchanged)
+        }
+        snapshotRefresh = next
+        try await withTaskCancellationHandler { try await next.value } onCancel: { next.cancel() }
+    }
+
+    private func applySnapshot(client: RuntimeClient, epoch: Int, allowUnchanged: Bool) async throws {
         let recoveryToken = inspections.activityRecoveryToken
         let serial = acknowledgements.beginRefresh()
-        let next = try await client.snapshot()
+        let next: RuntimeSnapshot
+        let nextTag: String?
+        if snapshotETags {
+            let toolsDue = toolsRecheck.isDue(loginEnvironmentReady: snapshot?.loginEnvironmentReady)
+            let useTag = allowUnchanged && recoveryToken == nil && !acknowledgements.needsRefresh && acknowledgeRetryAt.isEmpty && !toolsDue
+            switch try await client.snapshotUpdate(since: useTag ? snapshotETag : nil) {
+            case .unchanged: return
+            case let .changed(snapshot, tag): next = snapshot; nextTag = tag
+            }
+        } else {
+            next = try await client.snapshot()
+            nextTag = nil
+        }
         guard current(epoch, client: client) else { return }
         guard try await directory.apply(next, from: endpoint, client: client), current(epoch, client: client) else { return }
+        snapshotETag = nextTag
         snapshot = next
         sessions = acknowledgements.apply(next.sessions, serial: serial)
+        if snapshotETags {
+            let now = Date()
+            acknowledgeRetryAt = acknowledgeRetryAt.filter { $0.value > now }
+        }
         let sessionIDs = Set(next.sessions.map(\.id))
         inspections.update(projectIDs: Set(next.projects.map(\.id)), sessions: sessions)
         commits.reconcile(sessionIDs: sessionIDs)

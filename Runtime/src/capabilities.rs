@@ -78,6 +78,7 @@ pub const ALL: &[&str] = &[
     "host_remove_data_v1",
     // SH7: `session.output` waits for output (`wait_ms`).
     "output_wait_v1",
+    "snapshot_etag_v1",
     // TP0: `runtime.health` (the control loop's queue, turns and commits).
     crate::health::CAPABILITY,
     // FD1–FD2: `project.inspect`, `project.setup` and its operation.

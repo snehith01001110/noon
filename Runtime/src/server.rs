@@ -347,7 +347,7 @@ impl Server {
         match request.method.as_str() {
             "hello" => Ok(self.hello()),
             "runtime.health" => Ok(crate::health::read(&request.params)),
-            "snapshot" => self.host_snapshot(),
+            "snapshot" => self.snapshot_request(&request.params),
             "starts.recent" => Ok(self.start_times.recent()),
             m if m.starts_with("session.after.") => self.after_request(request),
             "workspace.auto_free.get"

@@ -4,6 +4,7 @@ use super::Server;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs::File, path::Path, time::Instant};
 
 impl Server {
@@ -15,6 +16,15 @@ impl Server {
             .collect();
         json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":capabilities,"max_sessions":super::MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host(),"startup_ms":self.startup.timings})
     }
+
+    pub(super) fn snapshot_request(&mut self, params: &Value) -> Result<Value> {
+        let snapshot = self.host_snapshot()?;
+        let Some(previous) = params.get("if_changed_since") else {
+            return Ok(snapshot);
+        };
+        conditional_snapshot(snapshot, previous)
+    }
+
     pub(super) fn host_snapshot(&mut self) -> Result<Value> {
         let mut snapshot = self.db.snapshot()?;
         // AG-R3: the terminal tasks that look busy, as of this reply.
@@ -118,5 +128,38 @@ impl Server {
         let directory = File::open(&self.dir)?;
         crate::architecture::files::write_plain(&directory, "agent-identities-v1.json", &body)?;
         Ok(json!({"saved":true}))
+    }
+}
+
+fn conditional_snapshot(snapshot: Value, previous: &Value) -> Result<Value> {
+    if !previous.is_null() && !previous.is_string() {
+        bail!("if_changed_since must be a string or null");
+    }
+    let etag = format!("{:x}", Sha256::digest(serde_json::to_vec(&snapshot)?));
+    if previous.as_str() == Some(etag.as_str()) {
+        return Ok(json!({"unchanged": true}));
+    }
+    Ok(json!({"etag": etag, "snapshot": snapshot}))
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_snapshot_is_small_and_any_observed_fact_can_invalidate_it() {
+        let first =
+            json!({"sessions": [{"id": "fixture", "state": "running", "attention": false}]});
+        let reply = conditional_snapshot(first.clone(), &Value::Null).unwrap();
+        assert_eq!(reply["snapshot"], first);
+        let etag = &reply["etag"];
+        assert_eq!(
+            conditional_snapshot(first, etag).unwrap(),
+            json!({"unchanged": true})
+        );
+        let next = json!({"sessions": [{"id": "fixture", "state": "running", "attention": true}]});
+        let reply = conditional_snapshot(next.clone(), etag).unwrap();
+        assert_eq!(reply["snapshot"], next);
+        assert_ne!(&reply["etag"], etag);
     }
 }

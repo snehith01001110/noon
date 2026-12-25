@@ -252,6 +252,7 @@ public struct AttentionAcknowledgements: Sendable {
     /// The runtime refused it: the next snapshot shows the attention again.
     public mutating func failed(_ sessionID: String) { floors[sessionID] = nil }
     public func isPending(_ sessionID: String) -> Bool { floors[sessionID] == .max }
+    public var needsRefresh: Bool { !floors.isEmpty }
     /// A refresh's sessions, with attention its snapshot may predate cleared.
     public mutating func apply(_ sessions: [SessionRecord], serial: Int) -> [SessionRecord] {
         let result = sessions.map { session in

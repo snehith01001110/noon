@@ -9,13 +9,13 @@ trap 'rm -rf "$fixture_dir"' EXIT
 products="$ATLAS_PRIVATE_BUILD/Build/Products/Debug"
 objects="$ATLAS_PRIVATE_BUILD/Build/Intermediates.noindex/atlas.build/Debug/atlas.build/Objects-normal/arm64"
 cat > "$fixture_dir/relay.py" <<'PY'
-import base64,json,sys
+import base64,hashlib,json,sys
 from pathlib import Path
 root,name,identity=sys.argv[1:]; calls=Path(root)/(name+'-calls')
 for line in sys.stdin:
     q=json.loads(line);method=q['method']
     with calls.open('a') as f:f.write(method+'\n')
-    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1','project_setup_v1']+(['session_rename_v1','files_locate_v1'] if name=='local' else []),'host':{'home':'/remote/fixture'}}
+    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1','project_setup_v1']+(['session_rename_v1','files_locate_v1'] if name=='local' else ['snapshot_etag_v1'] if name=='remote' else []),'host':{'home':'/remote/fixture'}}
     elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False,'agent_state':'working'}]+([{'id':'00000000-0000-0000-0000-0000000000c0','project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/copy','branch':'atlas/copy','state':'running','created_at':1,'attention':False,'copy_of':identity}] if name=='remote' else [])}
     # Each computer finds Claude Code at its own path (the task box's agent check).
     elif method=='providers':result=[{'name':'Claude Code','program':'/'+name+'/bin/claude','capabilities':['terminal','input','resize','interrupt','initial_prompt','observed_attention'],'structured_attention':True,'resume':False}]
@@ -76,6 +76,12 @@ for line in sys.stdin:
     if method=='snapshot' and (Path(root)/(identity+'-no-project')).exists():result['projects']=[]
     if method=='snapshot' and (Path(root)/(identity+'-needs-input')).exists():result['sessions'][0].update(attention=True,agent_state='input')
     if method=='snapshot' and (Path(root)/(identity+'-stopped')).exists():result['sessions'][0]['state']='exited'
+    if method=='snapshot' and 'if_changed_since' in q['params']:
+        etag=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
+        if q['params']['if_changed_since']==etag:
+            with calls.open('a') as f:f.write('snapshot-unchanged\n')
+            result={'unchanged':True}
+        else:result={'etag':etag,'snapshot':result}
     print(json.dumps({'version':1,'id':q['id'],'result':result}),flush=True)
     if method=='shutdown':break
 PY

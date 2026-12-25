@@ -237,6 +237,9 @@ requests and the application's terminal registry keeps its existing clients.
 Remote terminal presentations read only while attached (ST4). A hidden
 presentation keeps its cursor and emulator. On attach it reads the retained
 backlog without answering its old terminal queries, then resumes waited polls.
+Periodic SSH snapshots use the last tag applied on that connection (ST6).
+Unchanged replies leave the store and its observations in place. A new
+connection, explicit refresh, or activity recovery asks for the full snapshot.
 Stop Helper sends explicit shutdown and disables reconnect first. SH8's automatic
 update sends only negotiated `shutdown {if_idle:true}` after the task and
 terminal lists are idle, rechecks cancellation and waits for the old relay's

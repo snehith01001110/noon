@@ -36,6 +36,26 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         defer { local.disconnect(); remote.disconnect() }
         store.local.start(client: local); store.setHostClient(remote, host: host)
         try await wait { store.local.ready && store.hosts[host.id]?.ready == true }
+        if let connection = store.hosts[host.id] {
+            let snapshotApplied = connection.onSnapshot
+            var applications = 0
+            connection.onSnapshot = { snapshot, client in
+                applications += 1
+                try snapshotApplied?(snapshot, client)
+            }
+            let log = root.appendingPathComponent("remote-calls")
+            try await wait { (try? String(contentsOf: log, encoding: .utf8).contains("snapshot-unchanged")) == true }
+            try require(applications == 0, "An unchanged SSH snapshot was applied again")
+            try await connection.refresh()
+            try require(applications == 1, "An explicit refresh did not apply a fresh SSH snapshot")
+            let changed = root.appendingPathComponent(remoteID + "-needs-input")
+            try Data().write(to: changed)
+            try await wait { connection.sessions.first(where: { $0.id == remoteID })?.attention == true }
+            try require(applications == 2, "A changed SSH snapshot was skipped")
+            try FileManager.default.removeItem(at: changed)
+            try await wait { connection.sessions.first(where: { $0.id == remoteID })?.attention == false }
+            connection.onSnapshot = snapshotApplied
+        }
         try require(store.projects.filter { !$0.isDemo }.count == 2, "A host snapshot pruned another computer's projects")
         try require(store.liveSessions.count == 2, "A host snapshot pruned another computer's tasks")
         // XP9: a host's task with a copy: one row; the copy beside its task, routed to the host.

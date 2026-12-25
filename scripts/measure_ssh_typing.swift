@@ -519,13 +519,25 @@ private final class Run {
     /// What the app sends a host on its timers, beside the terminals.
     func startBackground(hello: JSONValue) {
         let client = client!, registry = registry, typed = config.typed
+        let etags: Bool
+        if case .array(let capabilities) = hello["capabilities"] {
+            etags = capabilities.contains(.string("snapshot_etag_v1"))
+        } else { etags = false }
         // `RuntimeConnection.start`: a snapshot a second after the last one's reply.
         background.append(Task { @MainActor [weak self] in
+            var etag: String?
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 do {
-                    let next = try await client.snapshot()
                     guard let self, !Task.isCancelled else { return }
+                    let next: RuntimeSnapshot
+                    if etags {
+                        switch try await client.snapshotUpdate(since: etag) {
+                        case .unchanged: self.snapshotCount += 1; continue
+                        case let .changed(snapshot, tag): next = snapshot; etag = tag
+                        }
+                    } else { next = try await client.snapshot() }
+                    guard !Task.isCancelled else { return }
                     self.sessions = next.sessions; self.snapshotCount += 1
                     registry.update(client: client, sessions: next.sessions, selected: typed)
                 } catch where RuntimeClient.isAwaitingReply(error) {
