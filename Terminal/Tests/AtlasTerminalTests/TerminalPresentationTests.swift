@@ -10,8 +10,10 @@ import SwiftTerm
 struct TerminalPresentationTests {
     @Test func freshSSHTerminalShowsItsTailAndLoadsHistoryOnlyOnDemand() async throws {
         let transport = FixtureTransport()
-        transport.append((0..<80).map { "earlier-\($0)\r\n" }.joined() + "prefix-")
-        transport.append((0..<80).map { "newest-\($0)\r\n" }.joined())
+        let prefix = "prefix-" + String(repeating: "p", count: 24)
+        transport.append((0..<80).map { "earlier-\($0)\r\n" }.joined() + prefix)
+        transport.append("newest-0 " + String(repeating: "x", count: 60) + "\r\n"
+            + (1..<80).map { "newest-\($0)\r\n" }.joined())
         transport.tailStart = 2
         let registry = TerminalRegistry(); defer { registry.dispose() }
         let (window, host) = visibleHost(); defer { window.close() }
@@ -30,7 +32,7 @@ struct TerminalPresentationTests {
         #expect(transport.historyReads == 1)
         #expect(terminal.outputCursor == 2)
         #expect(terminal.terminalView.selection.active && terminal.terminalView.selection.getSelectedText() == selectedText)
-        #expect(terminal.terminalView.getTerminal().getLine(row: 0)?.translateToString().contains("prefix-newest-0") == true)
+        #expect(terminal.terminalView.getTerminal().getLine(row: 0)?.translateToString().contains(prefix + "newest-0") == true)
         #expect(host.showsLatestButton)
     }
 
@@ -60,6 +62,32 @@ struct TerminalPresentationTests {
         transport.append("\u{7}live again\r\n")
         try await eventually { value.outputCursor == 3 }
         #expect(screen(value).contains("live again"))
+    }
+
+    @Test func restoringModeContextNeverAnswersAQueryReceivedWhileHidden() async throws {
+        let transport = FixtureTransport()
+        transport.holdEarlierOutput = true
+        defer { transport.releaseEarlierOutput() }
+        transport.append("\u{1b}[?2004hmode context\r\n")
+        transport.append("newest screen\r\n")
+        transport.tailStart = 2
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "hidden-tail", state: .running, attachedOnly: true)
+        host.bind(value)
+        try await eventually { value.outputCursor == 2 && transport.heldEarlierOutput != nil }
+        host.detach()
+        transport.append("hidden output\r\n\u{1b}[6n")
+        host.bind(value)
+        try await eventually { value.outputCursor == 3 }
+        transport.holdEarlierOutput = true
+        transport.releaseEarlierOutput()
+        try await eventually { transport.historyReads == 2 && transport.heldEarlierOutput != nil }
+        transport.releaseEarlierOutput()
+        try await eventually { value.terminalView.getTerminal().bracketedPasteMode }
+        #expect(transport.inputs.isEmpty)
+        transport.append("\u{1b}[6n")
+        try await eventually { transport.inputs.count == 1 }
     }
 
     @Test func detachedSSHOutputResumesAtItsCursorWithoutReplayingQueryReplies() async throws {
