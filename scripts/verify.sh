@@ -309,16 +309,27 @@ if [ "${tier}" = remote ]; then
 fi
 
 if [ "${tier}" = ssh-typing ]; then
-  build_helper=true
-  for argument in "${@:2}"; do
-    case "$argument" in
-      --helper|--helper=*|--help|-h|--agree) build_helper=false ;;
-    esac
-  done
-  if "$build_helper"; then
-    step bash scripts/build-remote-runtime.sh "${PWD}/build/SSH-Typing/remote"
-  fi
-  step bash scripts/measure_ssh_typing.sh --json "${PWD}/build/SSH-Typing/measure.json" "${@:2}"
+  (
+    build_helper=true
+    helper_args=()
+    for argument in "${@:2}"; do
+      case "$argument" in
+        --helper|--helper=*|--help|-h|--agree) build_helper=false ;;
+      esac
+    done
+    if "$build_helper"; then
+      arch=$(uname -m)
+      if [ "$arch" = arm64 ]; then arch=aarch64; fi
+      work=$(mktemp -d "${TMPDIR:-/tmp}/noon-typing-helper.XXXXXX")
+      trap 'rm -rf "$work"' EXIT
+      bash scripts/build-remote-runtime.sh "$work"
+      gzip -dc "$work/atlas-runtime-linux-${arch}.gz" > "$work/atlas-runtime"
+      test -s "$work/atlas-runtime"
+      helper_args=(--helper "$work/atlas-runtime")
+    fi
+    bash scripts/measure_ssh_typing.sh --only 80ms,80ms-5mbit,200ms-5mbit,80ms-1mbit \
+      --json "${PWD}/build/SSH-Typing/measure.json" "${helper_args[@]}" "${@:2}"
+  )
 fi
 
 if [ -n "${record_tree}" ] && [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "${record_tree}" ]; then

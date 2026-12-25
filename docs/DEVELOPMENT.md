@@ -149,7 +149,8 @@ set is kept in `build/PL0/before/` for comparisons.
   `linux`. It builds the static Linux helper and measures off-screen terminal
   typing on a disposable Linux host. It records the report at
   `build/SSH-Typing/measure.json` and returns a failing status if a bar is
-  missed. Pass `--helper` to measure a specific helper from that checkpoint.
+  missed. The four bar rows run by default. Select a diagnostic row with
+  `--only`, and pass `--helper` to measure a specific helper from that checkpoint.
 - `soak` (SK1, opt-in, never part of `full`; by hand or nightly): the release
   runtime on a synthetic project (TypeScript, Python and Go importing their
   neighbours), with stand-in agents writing, committing and switching
