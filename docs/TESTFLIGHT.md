@@ -93,3 +93,8 @@ The video is the maintainer's to record: pairing, the task list, typing to an ag
 Only at the maintainer's word. It needs, besides the above, a binary with no private
 API (noon-link leaves out noq's `fast-apple-datapath`, which names `sendmsg_x` and
 `recvmsg_x`) and Apple's review.
+
+For App Review, open Noon and tap **Try a Demo** on the pairing screen. The
+demo opens a sample task list and terminal that work without a Mac or network.
+Open **Review the example settings** and type a response to see the terminal
+update. **Leave Demo** returns to the pairing instructions.

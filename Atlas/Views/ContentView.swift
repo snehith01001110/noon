@@ -557,8 +557,10 @@ private struct QuickTaskComposer: View {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
-            if ready, let problem = agent.problem {
-                ToolsProblemView(problem: problem)
+            if let problem = store.taskHostProblem(projectID: projectID) {
+                Text(problem).font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            } else if ready, let problem = agent.problem {
+                ToolsProblemView(problem: problem, connection: connection)
             }
         }.padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.s).padding(.bottom, AtlasTheme.Space.m)
         .onChange(of: skillsSource, initial: true) { _, _ in configureSkills() }

@@ -925,7 +925,10 @@ for _ in range(24):
             self.crash_and_recover_killing(pgid)
             row = self.wait_merge(params['request_id'])
         finally:
-            os.kill(holder, 9)
+            try:
+                os.kill(holder, 9)
+            except ProcessLookupError:
+                pass
             self.git('config', '--unset', 'core.fsmonitor')
         self.assertEqual((row['state'], row['reason']), ('completed', 'recovered'), row)
         self.assertTrue(row['output_truncated'], row)

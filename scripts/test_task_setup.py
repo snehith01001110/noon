@@ -107,13 +107,14 @@ class TaskSetupTests(unittest.TestCase):
         self.assertIsNone(self.client.call('project.task_setup.get', {'id': self.project})['setup'])
 
     def test_the_command_runs_before_the_agent_and_a_failure_waits_for_an_answer(self):
-        self.set_setup(command='echo "setup in $PWD for $NOON_TASK_ID"; test -f again || { touch again; exit 3; }')
+        self.set_setup(command='echo "setup in $PWD for $NOON_TASK_ID"; printf setup > "$TMPDIR/setup-file"; test -f again || { touch again; exit 3; }')
         task = self.start()
         failed = self.until(lambda: self.client.call('snapshot')['setup'].get(task), 'the failure')
         self.assertEqual(failed, {'state': 'failed', 'exit_code': 3, 'timed_out': False})
         self.assertEqual(self.client.call('snapshot')['starting'][task], 'setup')
         self.assertEqual(self.state(task)['state'], 'preparing')
         self.assertFalse(self.marker.exists(), 'the agent started before the setup ended')
+        self.assertEqual((self.directory / 'task-temp' / task / 'setup-file').read_text(), 'setup')
         text = self.output(task)
         self.assertIn('setup in ', text)
         self.assertIn(Path(self.state(task)['workspace']).name, text)

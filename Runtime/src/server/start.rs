@@ -100,7 +100,7 @@ impl Server {
         let began = Instant::now();
         let p: Start = serde_json::from_value(value)?;
         self.db.require_visible_project(&p.project_id)?;
-        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
+        let id = crate::ids::Uuid::parse_str(&p.id)?.to_string();
         if let Some(scope) = &p.requested_scope {
             scope.validate(&p.project_id)?;
         }
@@ -179,7 +179,11 @@ impl Server {
         }
         let program = Path::new(&p.program);
         if !program.is_absolute() || !executable(program) {
-            bail!("choose an installed executable using its absolute path");
+            bail!(
+                "Couldn’t start {} at {}. Click Rescan or choose an installed executable using its absolute path.",
+                p.provider,
+                program.display()
+            );
         }
         let identity = crate::repository_identity::load(&self.db.0, &p.project_id)?;
         // PL1: a repeated request returned above; this start is timed from here.
@@ -444,7 +448,7 @@ impl Server {
             id: String,
         }
         let p: Resume = serde_json::from_value(value)?;
-        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
+        let id = crate::ids::Uuid::parse_str(&p.id)?.to_string();
         self.refuse_copy(&id)?;
         let mut session = self.db.session(&id)?;
         if self.runners.contains_key(&id) || session.state == "running" {

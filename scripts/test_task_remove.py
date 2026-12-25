@@ -245,6 +245,102 @@ class TaskRemoveTests(unittest.TestCase):
             self.client = runtime.Client(self.directory); self.client.call('hello')
             self.assert_no_trace(s)
 
+    def test_each_task_gets_a_private_temp_directory_removed_with_its_workspace(self):
+        first = self.ended('printf temporary > "$TMPDIR/result"; printf %s "$TMPDIR" > "$TMPDIR/alias"')
+        other = self.ended('printf independent > "$TMPDIR/result"')
+        task_temps = self.directory / 'task-temp'
+        removed = task_temps / first['id']
+        kept = task_temps / other['id']
+        self.assertEqual((removed / 'result').read_text(), 'temporary')
+        self.assertEqual((kept / 'result').read_text(), 'independent')
+        self.assertEqual(removed.stat().st_mode & 0o777, 0o700)
+        alias = Path((removed / 'alias').read_text())
+        self.assertEqual(alias.resolve(), removed.resolve())
+        holder = subprocess.Popen(['/bin/sleep', '60'], cwd=removed)
+        try:
+            problem = self.discard(first, error=True)
+            self.assertIn('using this task', problem)
+            self.assertTrue(Path(first['workspace']).exists())
+            self.assertEqual((removed / 'result').read_text(), 'temporary')
+        finally:
+            holder.terminate()
+            holder.wait(timeout=5)
+        self.discard(first)
+        self.assertFalse(removed.exists())
+        self.assertFalse(alias.is_symlink())
+        self.assertEqual((kept / 'result').read_text(), 'independent')
+        self.merged(other)
+        self.restart()
+        self.assertTrue(auto.AutoFreeTests.gone(self, kept))
+
+    def test_an_interrupted_temp_rename_is_completed_after_restart(self):
+        task = self.ended('printf temporary > "$TMPDIR/result"')
+        states = {task['id']: self.look(task)['state']}
+        self.restart(ATLAS_TEST_DISCARD_DIE='task_temp_aside')
+        with self.assertRaises(Exception):
+            self.discard(task, states=states)
+        self.client.process.wait(timeout=20)
+        self.assertTrue((self.directory / 'removing' / f"temp-checking-{task['id']}").exists())
+        self.restart()
+        self.assert_no_trace(task)
+
+    def test_provider_history_matches_the_workspace_even_after_restart(self):
+        task = self.ended('true')
+        other = self.ended('true')
+        claude = self.root / 'claude-profile'
+        codex = self.root / 'codex-profile'
+        states = {task['id']: self.look(task)['state']}
+        for session in (task, other):
+            workspace = session['workspace']
+            bucket = ''.join(c if c.isascii() and c.isalnum() else '-' for c in workspace)
+            transcript = claude / 'projects' / bucket / f"{session['id']}.jsonl"
+            transcript.parent.mkdir(parents=True)
+            transcript.write_text(json.dumps({'type': 'user', 'cwd': workspace, 'sessionId': session['id']}) + '\n')
+            # Lossy Claude bucket encoding is never proof by itself.
+            if session == task:
+                collision = transcript.with_name(f'{uuid.uuid4()}.jsonl')
+                collision.write_text(
+                    json.dumps({'type': 'user', 'cwd': workspace, 'sessionId': collision.stem,
+                                'forkedFrom': {'sessionId': session['id']}}) + '\n'
+                    + json.dumps({'type': 'user', 'cwd': workspace + '-other',
+                                  'sessionId': collision.stem}) + '\n')
+                sidecar = collision.with_suffix('')
+                sidecar.mkdir()
+                (sidecar / 'keep').write_text('outside task')
+                orphan = collision.with_name(f'{collision.stem}.orphaned-123-abc.jsonl')
+                orphan.write_text(json.dumps({'type': 'user', 'cwd': workspace,
+                                              'sessionId': collision.stem}) + '\n')
+            for directory in (codex / 'sessions/2026/12/25', codex / 'archived_sessions'):
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / f"rollout-{session['id']}.jsonl").write_text(
+                    json.dumps({'type': 'session_meta', 'payload': {'cwd': workspace}}) + '\n')
+        settings = claude / '.claude.json'
+        settings.write_text(json.dumps({'keep': True, 'projects': {
+            session['workspace']: {'accepted': True} for session in (task, other)
+        }}))
+        profiles = dict(CLAUDE_CONFIG_DIR=str(claude), CODEX_HOME=str(codex))
+        self.restart(**profiles, ATLAS_TEST_DISCARD_DIE='agent_history_locked')
+        with self.assertRaises(Exception):
+            self.discard(task, states=states)
+        self.client.process.wait(timeout=20)
+        lock = claude / '.claude.json.lock'
+        self.assertTrue(lock.is_dir())
+        expired = time.time() - 60
+        os.utime(lock, (expired, expired))
+        self.restart(**profiles)
+        self.assert_no_trace(task)
+        self.assertFalse(lock.exists())
+        self.assertEqual(json.loads(settings.read_text()), {
+            'keep': True, 'projects': {other['workspace']: {'accepted': True}},
+        })
+        self.assertFalse(list(claude.rglob(f"{task['id']}.jsonl")))
+        self.assertTrue(collision.is_file())
+        self.assertFalse(orphan.exists())
+        self.assertEqual((sidecar / "keep").read_text(), "outside task")
+        self.assertEqual(len(list(claude.rglob(f"{other['id']}.jsonl"))), 1)
+        self.assertFalse(list(codex.rglob(f"rollout-{task['id']}.jsonl")))
+        self.assertEqual(len(list(codex.rglob(f"rollout-{other['id']}.jsonl"))), 2)
+
     def test_an_interrupted_removal_never_deletes_later_work(self):
         s = self.ended('true'); p = Path(s['workspace']); states = {s['id']: self.look(s)['state']}
         self.client.process.kill(); self.client.process.wait()

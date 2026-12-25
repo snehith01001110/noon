@@ -14,14 +14,12 @@ macro_rules! diag {
     }};
 }
 
-#[cfg(target_env = "musl")]
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
 mod activity;
 mod agent_choice;
+mod agent_history;
 mod agent_options;
 mod agent_title;
+mod allocator;
 // AC1: what Noon tells an agent about the other tasks.
 mod agents;
 // EN1: the parsers, in their own crate.
@@ -65,6 +63,7 @@ mod highlight_worker;
 mod hook_limit;
 mod host;
 mod host_remove;
+mod ids;
 mod inspection;
 mod integration;
 mod lfs;
@@ -96,6 +95,7 @@ mod private_tmp;
 mod probe_cache;
 mod protocol;
 mod provider;
+mod pty;
 mod repository_history;
 mod repository_identity;
 mod repository_leftovers;
@@ -103,6 +103,7 @@ mod review;
 mod review_retry;
 mod review_target;
 mod save_notes;
+mod scratch;
 mod search;
 mod server;
 mod setup_run;
@@ -115,8 +116,10 @@ mod swift_semantic;
 mod task_context;
 mod task_scope;
 mod task_setup;
+mod task_temp;
 mod tools;
 mod upstream_fetch;
+mod watch_events;
 mod workspace;
 mod workspace_adoption;
 mod workspace_cleanup_files;

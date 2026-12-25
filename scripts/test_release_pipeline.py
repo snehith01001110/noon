@@ -462,7 +462,7 @@ class PipelineTests(unittest.TestCase):
         secrets = [*iphone_build.SECRETS, *(part[3] for part in iphone_build.PARTS)]
         version, build = next(iter(pipeline.project_versions((ROOT / iphone.PROJECT / 'project.pbxproj').read_text())))
 
-        def start(there=secrets, head='c' * 40, runs=(), rehearsal=False):
+        def start(there=secrets, head='c' * 40, runs=(), rehearsal=False, advisory_error=None):
             sent, release = [], iphone.IPhoneRelease.__new__(iphone.IPhoneRelease)
             release.main, release.state = ROOT, None
             release.latest_main, release.tested = lambda: 'c' * 40, lambda commit: 5
@@ -476,7 +476,9 @@ class PipelineTests(unittest.TestCase):
                 sent.append(command)
                 return (ROOT / iphone.PROJECT / 'project.pbxproj').read_text() if command[0] == 'git' else 'https://github.com/x/actions/runs/7'
             with mock.patch.object(iphone, 'api', api), mock.patch.object(iphone, 'output', output), \
-                    mock.patch.object(pipeline, 'output', output), contextlib.redirect_stdout(io.StringIO()):
+                    mock.patch.object(pipeline, 'output', output), \
+                    mock.patch.object(pipeline, 'check_dependencies', side_effect=advisory_error), \
+                    contextlib.redirect_stdout(io.StringIO()):
                 try:
                     release.start(rehearsal)
                 except Stop as why:
@@ -486,7 +488,10 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNone(why)
         for wanted in ('iphone.yml', f'version={version}', f'build={build}', 'rehearsal=false', 'tested=5'):
             self.assertIn(wanted, sent[-1])
-        self.assertIn('rehearsal=true', start(rehearsal=True)[1][-1])
+        self.assertIn('rehearsal=true', start(rehearsal=True, advisory_error=Stop('advisory'))[1][-1])
+        why, sent = start(advisory_error=Stop('advisory'))
+        self.assertEqual(why, 'advisory')
+        self.assertEqual([command[0] for command in sent], ['git'])
         for changed, said in (({'there': secrets[1:]}, secrets[0]),
                               ({'runs': [{'display_title': f'Release iPhone {version} ({build})', 'conclusion': 'success'}]}, 'uploaded already'),
                               ({'runs': [{'display_title': f'Release iPhone {version} ({build})', 'conclusion': None}]}, 'under way')):
@@ -613,10 +618,27 @@ class PipelineTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder:
                 release = app(folder, GitHub())
                 release.state['tested'] = tested
-                with mock.patch.object(pipeline, 'output', output):
+                with mock.patch.object(pipeline, 'output', output), \
+                        mock.patch.object(release, 'check_source'), \
+                        mock.patch.object(pipeline, 'check_dependencies') as check:
                     release.begin_workflow()
+                check.assert_called_once_with('c' * 40, mac_source=folder)
             self.assertEqual('tested=5' in asked[0], bool(tested), asked)
             self.assertIn('rehearsal=false', asked[0])
+
+    def test_resume_with_no_run_checks_dependencies_before_dispatch(self):
+        release = Pretend(self.folder, GitHub())
+        release.state['run'] = None
+        with mock.patch.object(pipeline, 'dispatch') as dispatch, \
+                mock.patch.object(pipeline, 'check_dependencies', side_effect=Stop('advisory')) as check, \
+                mock.patch.object(release, 'check_source', side_effect=Stop('changed source')) as source:
+            with self.assertRaisesRegex(Stop, 'changed source'):
+                release.resume()
+            check.assert_not_called()
+            source.side_effect = None
+            with self.assertRaisesRegex(Stop, 'advisory'):
+                release.resume()
+        dispatch.assert_not_called()
 
     def test_the_iphone_s_skipped_tests_are_in_the_mac_app_s(self):
         workflow = (ROOT / '.github/workflows/iphone.yml').read_text()

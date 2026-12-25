@@ -224,8 +224,18 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try Data().write(to: root.appendingPathComponent(remoteID + "-needs-input"))
         try await store.hosts[host.id]?.refresh()
         try await wait { delivery.requests.count == 1 }
+        try FileManager.default.removeItem(at: root.appendingPathComponent(remoteID + "-no-project"))
+        try await store.hosts[host.id]?.refresh()
         remote.disconnect()
         try await wait { store.hosts[host.id]?.ready == false }
+        store.hostStates[host.id] = .idle
+        try require(store.taskHostProblem(projectID: UUID(uuidString: remoteID)) == "Connect to \(host.alias) to start a task.",
+                    "A disconnected task project did not name its computer")
+        store.hostStates[host.id] = .reconnecting(attempt: 1, nextAt: .distantFuture)
+        try require(store.taskHostProblem(projectID: UUID(uuidString: remoteID)) == "Reconnecting to \(host.alias)…",
+                    "A reconnecting task project did not explain the wait")
+        try require(store.taskHostProblem(projectID: UUID(uuidString: localID)) == nil,
+                    "A host outage appeared on a project on this Mac")
         try require(store.liveSessions.first { $0.id == remoteID }?.state == .running, "An outage inferred that a remote task ended")
         // Its terminal's failed poll would report an error of its own.
         store.terminalRegistry.dispose(client: remote)
@@ -237,6 +247,9 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         store.setHostClient(replacement, host: host)
         try await wait { store.hosts[host.id]?.ready == true }
         try require(store.liveSessions.count == 2, "Reconnect lost another computer's task")
+        try require(store.taskHostProblem(projectID: UUID(uuidString: remoteID)) == nil,
+                    "Reconnect left a warning on the host's task project")
+        try Data().write(to: root.appendingPathComponent(remoteID + "-no-project"))
         try await store.hosts[host.id]?.refresh()
         try await Task.sleep(for: .milliseconds(100))
         try require(delivery.requests.count == 1, "Reconnect duplicated a task notification")
@@ -251,7 +264,7 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(refused && store.hosts[host.id] != nil, "Remove Host forgot a computer with a running task")
         try Data().write(to: root.appendingPathComponent(remoteID + "-stopped"))
         try await store.hosts[host.id]?.refresh()
-        try await store.hostServices.remove(host.id)
+        try await store.hostServices.remove(host.id, removeFiles: false)
         try require(store.hosts[host.id] == nil && store.liveSessions.count == 1, "Removing an empty host lost another computer's tasks")
         await store.shutdown()
         try await hostLifecycleChecks(root: root.appendingPathComponent("lifecycle"), defaults: defaults)
@@ -326,8 +339,12 @@ private actor HostPersistenceGate {
     try require(Set(saved.map(\.id)) == [a.id,b.id] && Set(store.hostRecords.keys) == [a.id,b.id], "Concurrent connects lost a saved computer")
     // Removal reserves its intent before the save; another host's add is retained,
     // and the removed host cannot reconnect behind that removal.
+    var filesRemovalRefused = false
+    do { try await services.remove(a.id) } catch { filesRemovalRefused = true }
+    try require(filesRemovalRefused && store.hostRecords[a.id] != nil,
+                "Default Remove Host forgot an unreachable computer")
     await gate.holdNext()
-    let removeA = Task { try await services.remove(a.id) }
+    let removeA = Task { try await services.remove(a.id, removeFiles: false) }
     try await lifecycleWait { await gate.blocked }
     let addC = Task { try await services.connect(c) }
     var refused = false

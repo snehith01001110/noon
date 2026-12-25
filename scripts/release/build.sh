@@ -3,6 +3,7 @@
 source "$(dirname "$0")/common.sh"
 cd "$SOURCE" || exit 1
 git rev-parse HEAD > "$OUT/source.txt"
+python3 scripts/check_dependencies.py --release-tools || exit $?
 python3 scripts/generate-notices.py --check --release > "$OUT/notices-check.log" 2>&1
 code=$?
 echo "notices check exit $code"
@@ -19,6 +20,12 @@ if [ "$code" -eq 0 ]; then
     --installer "$SOURCE/scripts/remote/install.sh" > "$OUT/remote-resources.json" 2>&1
   code=$?
   echo "Linux resource check exit $code"
+fi
+if [ "$code" -eq 0 ]; then
+  python3 scripts/release/dependency-sources.py --source "$SOURCE" \
+    --sparkle "$OUT/Release/SourcePackages/checkouts/Sparkle" --out "$OUT" > "$OUT/dependency-sources.log" 2>&1
+  code=$?
+  echo "dependency sources exit $code"
 fi
 if [ "$code" -eq 0 ]; then
   # PL23: each release keeps its debug symbols, so a crash report sent from it can be read.

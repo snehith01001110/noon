@@ -366,7 +366,7 @@ impl Server {
                 if gone(&s.id)? {
                     // Freed already: its record goes with its last copy.
                     if !with_task && !copies && self.discards.idle() {
-                        if let Err(error) = self.delete_task(&s.id) {
+                        if let Err(error) = self.delete_task(&s.id, None) {
                             diag!("removed task {}: its record stays for now: {error:#}", s.id);
                         }
                     }
@@ -541,7 +541,7 @@ impl Server {
         if looked.taken {
             diag!("removed task {id}: somebody went on with its branch, which stays");
             self.auto_free.seen.remove(&id);
-            return self.drop_records(&[id]);
+            return self.discard_records(vec![id], None);
         }
         // The mark names the commit found merged: new commits (a resume's) start the
         // days again at their merge; a look refused or failed for a passing reason

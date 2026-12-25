@@ -614,7 +614,7 @@ impl Server {
                     context.validate(&p.project_id)?;
                 }
                 self.db.require_visible_project(&p.project_id)?;
-                uuid::Uuid::parse_str(&p.id)?;
+                crate::ids::Uuid::parse_str(&p.id)?;
                 protocol::nonempty(&p.title, "task instructions", protocol::INSTRUCTIONS_LIMIT)?;
                 protocol::nonempty(&p.provider, "provider", 128)?;
                 if let Some(scope) = &p.requested_scope {
@@ -792,8 +792,9 @@ impl Server {
                 {
                     bail!("Stop running tasks and wait for workspace operations before removing Noon's data");
                 }
+                let sessions = self.db.sessions()?;
                 let mut blocking = vec![];
-                for session in self.db.sessions()? {
+                for session in &sessions {
                     if crate::workspace_cleanup_journal::fully_removed(&self.db.0, &session.id)? {
                         continue;
                     }
@@ -824,6 +825,17 @@ impl Server {
                 if !blocking.is_empty() {
                     return Ok(json!({"erased":false,"blocking":blocking}));
                 }
+                let workspaces: Vec<_> = sessions
+                    .iter()
+                    .filter_map(|session| crate::workspace_loss::own_path(session, &self.dir).ok())
+                    .collect();
+                let history_kept = match crate::agent_history::remove(&workspaces) {
+                    Ok(kept) => kept,
+                    Err(error) => {
+                        diag!("removing Noon's data: agent history was kept: {error:#}");
+                        true
+                    }
+                };
                 self.strays_end();
                 let projects: Vec<String> = self
                     .db
@@ -847,14 +859,9 @@ impl Server {
                         }
                     }
                 }
-                Ok(json!({"erased":true,"repositories_kept":kept}))
-            }
-            "session.delete" => {
-                // CL5: only after a full cleanup removed its workspace and Git
-                // bookkeeping; the record and its history then go for good
-                // (XP7: a task's copies with it).
-                let id = field(&request.params, "id")?.to_owned();
-                self.delete_task(&id)
+                Ok(
+                    json!({"erased":true,"repositories_kept":kept,"agent_history_kept":history_kept}),
+                )
             }
             "session.acknowledge" => {
                 if self
@@ -1395,6 +1402,11 @@ impl Server {
                 "Noon is already checking for agents; try again shortly",
                 || Ok(json!(crate::tools::providers())),
             );
+        }
+        if request.method == "session.delete" {
+            // CL5: delete the task and its copies after their workspaces are gone.
+            let id = field(&request.params, "id")?;
+            return self.delete_task(id, Some(request.id.clone()));
         }
         if request.method == "session.discard" {
             return self.discard(request);
@@ -2559,7 +2571,7 @@ impl Server {
                     project.name
                 )
             })?;
-            uuid::Uuid::parse_str(&project.id)?;
+            crate::ids::Uuid::parse_str(&project.id)?;
             tx.execute("INSERT INTO projects(id,name,path,common_dir) VALUES(?1,?2,?3,?4) ON CONFLICT(common_dir) DO NOTHING",params![project.id,project.name,root.to_string_lossy(),common.to_string_lossy()])?;
             let actual: String = tx.query_row(
                 "SELECT id FROM projects WHERE common_dir=?1",
@@ -2633,8 +2645,8 @@ pub fn run() -> Result<()> {
     // Keep lock inode and descriptor until every managed child has stopped.
     let _owner: File = owner;
     let begun = Instant::now();
-    let (db, checked) = startup::open(&dir)?;
-    crate::health::install(&db.0)?;
+    let (mut db, checked) = startup::open(&dir)?;
+    crate::health::install(&mut db.0)?;
     let rings = crate::output_ring::Rings::open(&db.0)?;
     crate::health::probe(&dir);
     let mut timer = startup::Timer::new(begun, checked);
@@ -2653,6 +2665,7 @@ pub fn run() -> Result<()> {
     let _shell = crate::login_env::start();
     // Observer folders of supervisors that were killed or crashed.
     crate::private_tmp::sweep();
+    crate::task_temp::sweep(&dir);
     timer.lap("private_tmp_sweep_ms");
     let disconnected = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(256);

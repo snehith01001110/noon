@@ -207,7 +207,7 @@ import Foundation
         await store.hosts[id]?.suspend(reason: "Noon’s helper was stopped on \(store.hostAliases[id] ?? id).")
         store.hostStates[id] = .idle
     }
-    func remove(_ id: HostID, removeFiles: Bool = false) async throws {
+    func remove(_ id: HostID, removeFiles: Bool = true) async throws {
         guard !removing.contains(id) else { throw RuntimeFailure("This computer is already being removed.") }
         removing.insert(id); _ = nextIntent(id)
         defer { removing.remove(id) }

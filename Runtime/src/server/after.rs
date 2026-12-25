@@ -31,9 +31,10 @@ impl Server {
         match request.method.as_str() {
             "session.after.create" => {
                 let start = params["start"].clone();
-                let id =
-                    uuid::Uuid::parse_str(start["id"].as_str().context("start.id is required")?)?
-                        .to_string();
+                let id = crate::ids::Uuid::parse_str(
+                    start["id"].as_str().context("start.id is required")?,
+                )?
+                .to_string();
                 let project = start["project_id"]
                     .as_str()
                     .context("start.project_id is required")?;

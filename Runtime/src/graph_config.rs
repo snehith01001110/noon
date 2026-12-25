@@ -125,7 +125,7 @@ impl Configuration {
         match edit {
             Edit::Create { name } => {
                 validate_name(&name)?;
-                let id = format!("logical:{project}:{}", uuid::Uuid::new_v4());
+                let id = format!("logical:{project}:{}", crate::ids::Uuid::new_v4());
                 created_area_id = Some(id.clone());
                 config.areas.insert(id, name.trim().into());
             }
@@ -212,7 +212,7 @@ fn validate_user_area(project: &str, id: &str) -> Result<()> {
     let suffix = id
         .strip_prefix(&format!("logical:{project}:"))
         .context("role identity is not a user area in this project")?;
-    let uuid = uuid::Uuid::parse_str(suffix).context("invalid user area identity")?;
+    let uuid = crate::ids::Uuid::parse_str(suffix).context("invalid user area identity")?;
     if uuid.to_string() != suffix {
         bail!("invalid user area identity");
     }

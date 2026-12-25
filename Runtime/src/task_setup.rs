@@ -208,8 +208,8 @@ pub fn matching(root: &Path, patterns: &[String]) -> Result<Vec<Vec<u8>>> {
     for pattern in patterns {
         validate_pattern(pattern)?;
     }
-    let file = tempfile::NamedTempFile::new()?;
-    std::fs::write(file.path(), patterns.join("\n") + "\n")?;
+    let mut file = crate::scratch::NamedFile::new()?;
+    std::io::Write::write_all(file.file(), (patterns.join("\n") + "\n").as_bytes())?;
     let wanted_folders: Vec<Vec<u8>> = ignored(root, Some(file.path()), true)?
         .into_iter()
         .filter(|p| p.ends_with(b"/"))
@@ -245,10 +245,10 @@ pub fn matching(root: &Path, patterns: &[String]) -> Result<Vec<Vec<u8>>> {
 /// enough (it is stopped there).
 fn names_anything(root: &Path, pattern: &str) -> bool {
     use std::io::Read as _;
-    let Ok(file) = tempfile::NamedTempFile::new() else {
+    let Ok(mut file) = crate::scratch::NamedFile::new() else {
         return true;
     };
-    if std::fs::write(file.path(), format!("{pattern}\n")).is_err() {
+    if std::io::Write::write_all(file.file(), format!("{pattern}\n").as_bytes()).is_err() {
         return true;
     }
     let mut command = git(root);
@@ -372,7 +372,7 @@ fn copy_whole(source: &Path, target: &Path, stop: &dyn Fn() -> bool) -> Result<b
     let name = target.file_name().context("no name")?.to_string_lossy();
     let staging = parent.join(format!(
         ".{name}.noon-copy-{}",
-        uuid::Uuid::new_v4().simple()
+        crate::ids::Uuid::new_v4().simple()
     ));
     let cloned = clone(source, &staging);
     let result = if cloned {
@@ -526,7 +526,7 @@ pub fn record_path(data: &Path, session: &str) -> PathBuf {
 
 /// Writes `copied`'s record for `session` (adding to what an earlier try copied).
 pub fn save_record(data: &Path, session: &str, copied: &Copied) -> Result<()> {
-    if uuid::Uuid::parse_str(session).is_err() {
+    if crate::ids::Uuid::parse_str(session).is_err() {
         bail!("not a task");
     }
     let path = record_path(data, session);
@@ -536,9 +536,9 @@ pub fn save_record(data: &Path, session: &str, copied: &Copied) -> Result<()> {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     all.extend(copied.record.iter().cloned());
-    let mut temporary = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
-    std::io::Write::write_all(&mut temporary, &serde_json::to_vec(&all)?)?;
-    temporary.persist(&path).map_err(|e| e.error)?;
+    let mut temporary = crate::scratch::NamedFile::new_in(path.parent().unwrap())?;
+    std::io::Write::write_all(temporary.file(), &serde_json::to_vec(&all)?)?;
+    temporary.persist(&path)?;
     Ok(())
 }
 

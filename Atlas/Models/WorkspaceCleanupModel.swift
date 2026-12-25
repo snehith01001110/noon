@@ -15,7 +15,12 @@ final class WorkspaceCleanupModel: ObservableObject {
             self.id = id; self.title = title; self.bytes = bytes; self.copies = copies
         }
     }
-    struct Outcome { var deleted: [String] = [], bytes: UInt64 = 0, failed: [(title: String, why: String)] = [] }
+    struct Outcome {
+        var deleted: [String] = []
+        var bytes: UInt64 = 0
+        var failed: [(title: String, why: String)] = []
+        var notes: [String] = []
+    }
 
     /// "Checking 2 of 4…" while it works; nil when idle.
     @Published private(set) var progress: String?
@@ -49,7 +54,8 @@ final class WorkspaceCleanupModel: ObservableObject {
             if let why = loss.workspaces.lazy.compactMap({ self.refusal($0.sessionID) }).first { outcome.failed.append((task.title, why)); continue }
             guard let client = client(task) else { outcome.failed.append((task.title, "Its computer isn’t connected.")); continue }
             do {
-                _ = try await client.removeTask(sessionID: task.id, confirmed: loss)
+                let notes = try await client.removeTask(sessionID: task.id, confirmed: loss)
+                outcome.notes.append(contentsOf: notes.map { "\(task.title) — \($0)" })
                 outcome.deleted.append(task.id); outcome.bytes += task.bytes
             } catch { outcome.failed.append((task.title, error.localizedDescription)) }
         }

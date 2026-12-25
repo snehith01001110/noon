@@ -8,6 +8,7 @@ import SwiftUI
 @main
 struct NoonPhoneApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    @State private var demo: NoonClient?
     @State private var offered: PhoneLinkPairing?
     @State private var problem: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -34,7 +35,7 @@ struct NoonPhoneApp: App {
                     return
                 }
                 switch PairingCode(url: url) {
-                case let .code(link): offered = link
+                case let .code(link): leaveDemo(); offered = link
                 case let .problem(words): problem = words
                 }
             }
@@ -51,6 +52,7 @@ struct NoonPhoneApp: App {
             case .background:
                 if delegate.lock.settings.requireUnlock { client.lockTerminal() }
                 delegate.lock.enteredBackground()
+                guard demo == nil else { return }
                 // What was just typed gets a moment to arrive (PH18), then the Mac hears
                 // what it hasn't about notifications.
                 let app = UIApplication.shared
@@ -64,7 +66,10 @@ struct NoonPhoneApp: App {
             default: break
             }
         }
-        .onChange(of: scenePhase == .active && !delegate.lock.locked, initial: true) { _, ready in
+        .onChange(of: client.status == .unpaired) { _, unpaired in
+            if !unpaired { leaveDemo() }
+        }
+        .onChange(of: scenePhase == .active && !delegate.lock.locked && demo == nil, initial: true) { _, ready in
             if ready { client.setActive(true); delegate.notifications.setActive(true) }
         }
     }
@@ -72,7 +77,9 @@ struct NoonPhoneApp: App {
     // Keep the navigation path and incoming links, but mount no terminal,
     // scanner, confirmation or pairing prompt until authentication succeeds.
     private var unlocked: some View {
-        RootView()
+        RootView(demo: demo, openDemo: {
+            if client.status == .unpaired { demo = NoonClient.makeReviewDemo() }
+        }, leaveDemo: leaveDemo)
             .environment(client)
             .environment(delegate.navigation)
             .environment(delegate.notifications)
@@ -95,6 +102,10 @@ struct NoonPhoneApp: App {
                 Text(client.notice ?? "")
             }
     }
+    private func leaveDemo() {
+        demo?.leaveReviewDemo()
+        demo = nil
+    }
 }
 
 extension NoonPhoneApp {
@@ -111,12 +122,29 @@ struct RootView: View {
     @Environment(NoonClient.self) private var client
     @Environment(PhoneNavigation.self) private var navigation
     @Environment(PhoneNotifications.self) private var notifications
+    let demo: NoonClient?
+    let openDemo: () -> Void
+    let leaveDemo: () -> Void
 
     var body: some View {
         @Bindable var navigation = navigation
         Group {
-            if client.status == .unpaired {
-                PairView()
+            if client.status == .unpaired, let demo {
+                NavigationStack { TasksView() }
+                    .environment(demo)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        HStack {
+                            Label("Demo", systemImage: "sparkles")
+                                .foregroundStyle(Theme.accent)
+                            Spacer()
+                            Button("Leave Demo", action: leaveDemo)
+                        }
+                        .font(.callout)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(Theme.background)
+                    }
+            } else if client.status == .unpaired {
+                PairView(openDemo: openDemo)
             } else {
                 NavigationStack(path: $navigation.path) { TasksView() }
             }

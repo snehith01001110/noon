@@ -1,7 +1,7 @@
+use crate::pty;
 use crate::{database::Session, protocol::read_frame};
 use anyhow::{bail, Context, Result};
 use base64::Engine;
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::{
     fs::File,
     io::{BufReader, Write},
@@ -31,7 +31,7 @@ mod ending;
 use ending::{Unfinished, Watched};
 
 struct ChildState {
-    child: Box<dyn portable_pty::Child + Send + Sync>,
+    child: std::process::Child,
     exit_code: Option<u32>,
 }
 struct OwnedChild {
@@ -58,7 +58,7 @@ impl OwnedChild {
         }
         // Kill group members before reaping the leader, preventing PID reuse races.
         signal_unreaped(self.pid, self.terminal.as_raw_fd(), libc::SIGKILL);
-        let code = state.child.wait()?.exit_code();
+        let code = pty::exit_code(state.child.wait()?);
         state.exit_code = Some(code);
         Ok(code)
     }
@@ -106,7 +106,7 @@ fn reap_undeliverable(pid: i32, terminal: &File, state: &Mutex<ChildState>) -> R
             discard_pending_output(terminal);
             match state.child.try_wait() {
                 Ok(Some(status)) => {
-                    state.exit_code = Some(status.exit_code());
+                    state.exit_code = Some(pty::exit_code(status));
                     return Ok(());
                 }
                 Ok(None) => {}
@@ -294,16 +294,15 @@ fn run_owned() -> Result<()> {
         }
         Ok(())
     };
-    // PL3: a new task's setup (files brought along, then its project's command)
-    // before the agent, and before the launch lock: a long install never holds
-    // the project's lock. A resumed task's workspace is already set up.
+    // PL3: setup runs before the launch lock. Resumed tasks are already set up.
+    let temps = crate::task_temp::Paths::new(spec["data_dir"].as_str(), &session.id)?;
     let setup_began = std::time::Instant::now();
     if spec["resume"].as_bool() != Some(true) {
         let steps: Vec<crate::setup_run::Step> =
             serde_json::from_value(spec["setups"].clone()).unwrap_or_default();
         match crate::setup_run::run(
             &steps,
-            spec["data_dir"].as_str().map(std::path::Path::new),
+            &temps,
             &spec["login_environment"],
             &stop,
             &setup_choice,
@@ -436,12 +435,7 @@ fn run_owned() -> Result<()> {
             .is_ok(),
         _ => false,
     };
-    let pair = native_pty_system().openpty(PtySize {
-        rows: 30,
-        cols: 100,
-        pixel_width: 0,
-        pixel_height: 0,
-    })?;
+    let mut pair = pty::open(30, 100)?;
     // PL22: the agent starts through a shell that holds the task's marker as
     // descriptor 9 and then becomes the agent (the same process); what it starts
     // inherits the marker, so Stop finds a command that left the tree at once.
@@ -450,15 +444,18 @@ fn run_owned() -> Result<()> {
         .and_then(|data| crate::stop_tree::marker(std::path::Path::new(data), &session.id).ok());
     let mut command = match &marker {
         Some(path) => {
-            let mut wrapped = CommandBuilder::new("/bin/sh");
+            let mut wrapped = std::process::Command::new("/bin/sh");
             wrapped.arg("-c");
             wrapped.arg(crate::stop_tree::WRAPPER);
             wrapped.arg(path.as_os_str());
             wrapped.arg(&session.program);
             wrapped
         }
-        None => CommandBuilder::new(&session.program),
+        None => std::process::Command::new(&session.program),
     };
+    if std::env::var_os("SHELL").is_none() {
+        command.env("SHELL", crate::login_env::login_shell());
+    }
     command.args(&session.args);
     // RG1: the user's login shell environment, as the runtime read it; Atlas's
     // own variables below still win.
@@ -495,7 +492,9 @@ fn run_owned() -> Result<()> {
     if resume {
         // Claude resumes by id. Codex filters `--last` by workspace.
         match &observer {
-            Some(Observer::Claude(observer)) => command.args(observer.resume_args()),
+            Some(Observer::Claude(observer)) => {
+                command.args(observer.resume_args());
+            }
             Some(Observer::Codex(observer)) => {
                 command.args(["resume", "--last"]);
                 command.args(&session.agent_options);
@@ -511,11 +510,13 @@ fn run_owned() -> Result<()> {
         }
     } else if let Some(observer) = &observer {
         match observer.args(prompt) {
-            Ok(args) => command.args(args),
+            Ok(args) => {
+                command.args(args);
+            }
             Err(_) if session.integration.as_deref() == Some("codex_hooks") => {
                 command.args(["--no-daemon"]);
                 command.args(crate::agent_title::codex_args());
-                command.args(["--", prompt])
+                command.args(["--", prompt]);
             }
             Err(e) => return Err(e),
         }
@@ -553,9 +554,8 @@ fn run_owned() -> Result<()> {
             command.env("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1");
         }
     }
-    command.cwd(&session.workspace);
+    command.current_dir(&session.workspace);
     command.env("TERM", "xterm-256color");
-    command.env("ATLAS_SESSION_ID", &session.id);
     if let Some((target, prefix)) = git_observer
         .as_ref()
         .and_then(|o| o.trace_environment.as_ref())
@@ -580,17 +580,18 @@ fn run_owned() -> Result<()> {
     if iso_code::restricted::created_owner(&owner_record.intent)? != owner_record {
         anyhow::bail!("Noon ownership changed during provider probes; workspace retained");
     }
-    let terminal_fd = pair.master.as_raw_fd().context("PTY has no descriptor")?;
+    let terminal_fd = pair.master.as_raw_fd();
     let terminal = Arc::new(duplicate_terminal(terminal_fd)?);
     // A Stop during the probes and setup since the lock: still no agent.
     if stop() {
         return before_launch();
     }
+    temps.apply(&mut command, session.integration.as_deref());
     let mut early = early.into_inner();
     let spawn_began = std::time::Instant::now();
-    let child = pair.slave.spawn_command(command)?;
+    let child = pair.slave.spawn(command)?;
     drop(launch_lock);
-    let pid = child.process_id().context("PTY child has no PID")? as i32;
+    let pid = child.id() as i32;
     let state = Arc::new(Mutex::new(ChildState {
         child,
         exit_code: None,
@@ -625,9 +626,9 @@ fn run_owned() -> Result<()> {
     // On Darwin, closing the final slave can discard unread terminal bytes.
     // Keep our slave alive through the bounded drain, including very short
     // children that finish before the output reader gets scheduled.
-    let reader = pair.master.try_clone_reader()?;
+    let reader = pair.master.reader()?;
     let readiness = duplicate_terminal(terminal_fd)?;
-    let mut writer = pair.master.take_writer()?;
+    let mut writer = pair.master.writer()?;
     // The agent runs: the watchdog takes it, or, if the parent went meanwhile,
     // it is ended now (the reader saw the end under the same lock).
     {
@@ -836,12 +837,9 @@ fn run_owned() -> Result<()> {
                         observer.typed(&key);
                     }
                 }
-                Control::Resize { rows, cols } => pair.master.resize(PtySize {
-                    rows: rows.clamp(1, 500),
-                    cols: cols.clamp(1, 500),
-                    pixel_width: 0,
-                    pixel_height: 0,
-                })?,
+                Control::Resize { rows, cols } => {
+                    pair.master.resize(rows.clamp(1, 500), cols.clamp(1, 500))?
+                }
                 Control::Interrupt if stopping.is_none() => {
                     // ETX targets the terminal's foreground job through the TTY driver.
                     if !pending.push(vec![3]) {

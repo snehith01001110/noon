@@ -56,15 +56,20 @@ pub(super) enum Permission {
     /// Each one's state as the user confirmed it.
     Told(BTreeMap<String, String>),
     Nothing,
+    Records,
     Free(Free, Option<Wanted>),
 }
+
+type Removed = (Vec<workspace_discard::Left>, bool);
 
 pub(super) struct Discarded {
     id: String,
     ids: Vec<String>,
     reason: Reason,
     free: Option<Free>,
-    result: std::result::Result<Vec<workspace_discard::Left>, workspace_discard::Failure>,
+    records_only: bool,
+    retire_freed: Vec<String>,
+    result: std::result::Result<Removed, workspace_discard::Failure>,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -75,6 +80,8 @@ struct Intent {
     states: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     free: Option<Free>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    records_only: bool,
 }
 
 impl Discards {
@@ -203,13 +210,14 @@ impl Server {
     ) -> Result<()> {
         let (states, free) = match &permission {
             Permission::Told(states) => (states.clone(), None),
-            Permission::Nothing => Default::default(),
+            Permission::Nothing | Permission::Records => Default::default(),
             Permission::Free(free, _) => (BTreeMap::new(), Some(free.clone())),
         };
         let intent = Intent {
             version: 1,
             states,
             free,
+            records_only: matches!(permission, Permission::Records),
         };
         self.db.0.execute(
             "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -319,6 +327,22 @@ impl Server {
         self.start_discard(id, ids, Permission::Nothing, Reason::Swept)
     }
 
+    /// Delete records whose workspace was already freed, on the same worker as Remove.
+    pub(super) fn discard_records(
+        &mut self,
+        ids: Vec<String>,
+        request: Option<String>,
+    ) -> Result<()> {
+        self.discardable(&ids)?;
+        let id = ids[0].clone();
+        match request {
+            Some(request) => {
+                self.start_recorded(&id, ids, Permission::Records, Reason::Asked(request))
+            }
+            None => self.start_discard(&id, ids, Permission::Records, Reason::Swept),
+        }
+    }
+
     fn start_discard(
         &mut self,
         id: &str,
@@ -327,8 +351,38 @@ impl Server {
         reason: Reason,
     ) -> Result<()> {
         let mut targets = Vec::new();
+        let mut histories = Vec::new();
+        let mut retire_freed = Vec::new();
         for each in &ids {
             let session = self.db.session(each)?;
+            if matches!(permission, Permission::Free(..)) {
+                if session.archived {
+                    let candidates = self.with_copies(each)?;
+                    let other_folders_gone = candidates
+                        .iter()
+                        .filter(|copy| *copy != each)
+                        .try_fold(true, |gone, copy| -> Result<bool> {
+                            Ok(gone
+                                && crate::workspace_cleanup_journal::fully_removed(
+                                    &self.db.0, copy,
+                                )?)
+                        })?;
+                    if other_folders_gone && self.discardable(&candidates).is_ok() {
+                        for candidate in &candidates {
+                            histories.push(workspace_loss::own_path(
+                                &self.db.session(candidate)?,
+                                &self.dir,
+                            )?);
+                        }
+                        retire_freed = candidates;
+                    }
+                }
+            } else {
+                histories.push(workspace_loss::own_path(&session, &self.dir)?);
+            }
+            if matches!(permission, Permission::Records) {
+                continue;
+            }
             // Freed before: whoever uses what is left of its branch keeps it, and the
             // records go all the same.
             if matches!(reason, Reason::Swept)
@@ -348,7 +402,7 @@ impl Server {
                         .get(each)
                         .cloned()
                         .map_or(Consent::Nothing, Consent::Told),
-                    Permission::Nothing => Consent::Nothing,
+                    Permission::Nothing | Permission::Records => Consent::Nothing,
                     Permission::Free(free, _) => {
                         free.target
                             .clone()
@@ -372,7 +426,12 @@ impl Server {
         // Merges, cleanups, resumes and Git writes of these tasks wait, as
         // they do for a cleanup.
         let mut keys = Vec::new();
-        for each in &ids {
+        let guarded = if retire_freed.is_empty() {
+            &ids
+        } else {
+            &retire_freed
+        };
+        for each in guarded {
             let key = u64::MAX / 2 - self.next_inspection;
             self.next_inspection += 1;
             self.reconciling.insert(key, each.clone());
@@ -382,6 +441,7 @@ impl Server {
         let data = self.dir.clone();
         let tx = self.tx.clone();
         let task = id.to_owned();
+        let records_only = matches!(permission, Permission::Records);
         let mut free = match permission {
             Permission::Free(free, _) => Some(free),
             _ => None,
@@ -394,7 +454,26 @@ impl Server {
                         free.bytes =
                             workspace_loss::size(&targets[0].session, Duration::from_secs(120));
                     }
-                    workspace_discard::discard(&targets, &data)
+                    for id in &ids {
+                        crate::task_temp::check_unused(&data, id).map_err(|error| {
+                            workspace_discard::Failure {
+                                error,
+                                begun: false,
+                            }
+                        })?;
+                    }
+                    let left = workspace_discard::discard(&targets, &data)?;
+                    for id in &ids {
+                        crate::task_temp::remove(&data, id).map_err(|error| {
+                            workspace_discard::Failure {
+                                error: error.context("Removing the task's temporary files"),
+                                begun: true,
+                            }
+                        })?;
+                    }
+                    let kept_history = crate::agent_history::remove(&histories)
+                        .map_err(|error| workspace_discard::Failure { error, begun: true })?;
+                    Ok((left, kept_history))
                 }))
                 .unwrap_or_else(|_| {
                     Err(workspace_discard::Failure {
@@ -407,6 +486,8 @@ impl Server {
                     ids,
                     reason,
                     free,
+                    records_only,
+                    retire_freed,
                     result,
                 })));
             });
@@ -425,6 +506,8 @@ impl Server {
             ids,
             reason,
             free,
+            records_only,
+            retire_freed,
             result,
         } = done;
         for key in self.discards.running.remove(&id).unwrap_or_default() {
@@ -433,20 +516,31 @@ impl Server {
         self.discards.emptied = false;
         workspace_discard::step("database");
         if let Some(free) = free {
-            return self.free_done(&id, reason, free, result);
+            return self.free_done(&id, reason, free, retire_freed, result);
         }
         // The user's removal is over: the background goes on.
         if let Reason::Asked(_) = reason {
             self.auto_free_resume();
         }
         let answer = match result {
-            Ok(left) => self
+            Ok((left, kept_history)) => self
                 .note_left(&left)
                 .and_then(|()| self.drop_records(&ids))
                 .map(|()| {
                     self.discards.retry.remove(&id);
-                    let notes: Vec<&String> = left.iter().filter_map(|l| l.note.as_ref()).collect();
-                    json!({"id": id, "removed": true, "notes": notes})
+                    let mut notes: Vec<&str> =
+                        left.iter().filter_map(|l| l.note.as_deref()).collect();
+                    if kept_history {
+                        let note =
+                            "Some Codex history was kept because it couldn’t be confirmed safe to delete.";
+                        diag!("removing task {id}: {note}");
+                        notes.push(note);
+                    }
+                    if records_only {
+                        json!({})
+                    } else {
+                        json!({"id": id, "removed": true, "notes": notes})
+                    }
                 })
                 .inspect_err(|error| {
                     self.discards
@@ -471,14 +565,18 @@ impl Server {
         id: &str,
         reason: Reason,
         free: Free,
-        result: std::result::Result<Vec<workspace_discard::Left>, workspace_discard::Failure>,
+        retire_freed: Vec<String>,
+        result: std::result::Result<Removed, workspace_discard::Failure>,
     ) {
         let answer = match result {
-            Ok(left) => {
+            Ok((left, history_kept)) => {
                 let notes: Vec<String> = left.iter().filter_map(|l| l.note.clone()).collect();
                 let note = (!notes.is_empty()).then(|| notes.join(" "));
+                if history_kept {
+                    diag!("removing task {id}: Some Codex history could not be safely removed");
+                }
                 self.note_left(&left)
-                    .and_then(|()| self.freed(id, &free, note.clone()))
+                    .and_then(|()| self.freed(id, &free, note.clone(), &retire_freed))
                     .map(|()| {
                         json!({"version":1,"session_id":id,"kind":"removed","mutation_performed":true,
                             "removed_file_bytes":free.bytes,
@@ -520,7 +618,13 @@ impl Server {
 
     /// Its folder, registration, ISO entry and branch are gone: recorded, listed
     /// when it went by itself, and with a removed task its record goes too.
-    fn freed(&mut self, id: &str, free: &Free, note: Option<String>) -> Result<()> {
+    fn freed(
+        &mut self,
+        id: &str,
+        free: &Free,
+        note: Option<String>,
+        retire_freed: &[String],
+    ) -> Result<()> {
         let session = self.db.session(id)?;
         let tx = self.db.0.unchecked_transaction()?;
         crate::workspace_cleanup_journal::record_freed(&tx, id, note)?;
@@ -537,8 +641,10 @@ impl Server {
             self.auto_freed(&session, free.bytes)?;
         }
         // With a copy still kept the record stays, and the sweep takes both later.
-        if session.archived {
-            if let Err(error) = self.delete_task(id) {
+        if !retire_freed.is_empty() {
+            self.drop_records(retire_freed)?;
+        } else if session.archived {
+            if let Err(error) = self.delete_task(id, None) {
                 diag!("removed task {id}: its record stays for now: {error:#}");
             }
         }
@@ -635,7 +741,12 @@ impl Server {
                     let Some(free) = intent.free else {
                         let ids = self.with_copies(&id)?;
                         self.discardable(&ids)?;
-                        return Ok(Some((Permission::Told(intent.states), ids)));
+                        let permission = if intent.records_only {
+                            Permission::Records
+                        } else {
+                            Permission::Told(intent.states)
+                        };
+                        return Ok(Some((permission, ids)));
                     };
                     let folder = self.db.session(&id)?.workspace;
                     if std::fs::symlink_metadata(folder).is_ok() {

@@ -9,14 +9,11 @@ atlas-syntax = { path = "syntax" }
 anyhow = "1"
 base64 = "0.22"
 libc = "0.2"
-portable-pty = "0.9"
-rusqlite = { version = "0.40", features = ["backup", "bundled", "hooks"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
-uuid = { version = "1", features = ["v4"] }
 iso-code = { git = "https://github.com/snehith01001110/ISO-Framework.git", rev = "8f950bbf883ae35db5e28c206d9d9c8c3528de23", default-features = false }
-tempfile = "3"
 tree-sitter = "=0.26.3"
 tree-sitter-javascript = "=0.25.0"
 tree-sitter-typescript = "=0.23.2"
@@ -24,8 +21,7 @@ tree-sitter-html = "=0.23.2"
 tree-sitter-css = "=0.25.0"
 tree-sitter-swift = "=0.7.3"
 tree-sitter-python = "=0.25.0"
-toml = "=0.8.23"
-notify = "=8.2.0"
+notify = "8.2.0"
 tree-sitter-go = "=0.25.0"
 tree-sitter-rust = "=0.24.2"
 # ED6: colours only (the map doesn't read these).
@@ -33,11 +29,12 @@ tree-sitter-json = "=0.24.8"
 tree-sitter-md = "=0.5.4"
 tree-sitter-yaml = "=0.7.2"
 tree-sitter-bash = "=0.25.1"
-semver = "=1.0.28"
+semver = "1.0.28"
 # FF1: Find in Files (both already built for tree-sitter).
-regex = "=1.13.1"
-memchr = "=2.8.3"
-yaml-rust2 = { version = "=0.13.0", default-features = false }
+regex = "1.13.1"
+memchr = "2.8.3"
+yaml-rust2 = { version = "0.13.0", default-features = false }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 
 # SH0: musl's allocator is slow under threads; a host runtime uses mimalloc.
 [target.'cfg(target_env = "musl")'.dependencies]
@@ -70,3 +67,6 @@ codegen-units = 1
 [profile.remote-dev]
 inherits = "release"
 strip = true
+
+[dev-dependencies]
+tempfile = "3"

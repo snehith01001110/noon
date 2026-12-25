@@ -92,7 +92,7 @@ pub fn run() -> Result<()> {
     {
         bail!("Noon's installation changed during removal; its files were kept");
     }
-    let name = format!(".noon-removing-{}", uuid::Uuid::new_v4());
+    let name = format!(".noon-removing-{}", crate::ids::Uuid::new_v4());
     let parent = File::open(&home)?;
     crate::platform::rename_new(
         &parent,

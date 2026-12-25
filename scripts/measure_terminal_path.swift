@@ -151,9 +151,10 @@ private func waitUntil(_ label: String = "unknown stage", _ condition: () -> Boo
 struct MeasureTerminalPath {
     static func main() async throws {
         let enforce = CommandLine.arguments.contains("--enforce") || ProcessInfo.processInfo.environment["ATLAS_ENFORCE_SPEED_BARS"] == "1"
-        _ = NSApplication.shared
+        NSApplication.shared.setActivationPolicy(.prohibited)
         // Off screen, so checks never show windows to the user; ordered in, it still draws and counts as visible.
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        // Borderless: AppKit puts a titled window on a screen as it is made.
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = TerminalHostView(frame: window.contentView!.bounds)
         window.contentView = host

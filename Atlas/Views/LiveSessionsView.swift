@@ -136,15 +136,16 @@ struct RemoveAtlasDataView: View {
     @State private var confirming = false
     @State private var erasing = false
     @State private var problem: String?
+    @State private var removalNotes: [String] = []
 
     private var holding: [(WorkspaceCleanupModel.Chosen, TaskLoss)] { (found ?? []).filter { !$0.1.nothing } }
     private var bytes: UInt64 { (found ?? []).reduce(0) { $0 + $1.0.bytes } }
 
     var body: some View {
         AtlasSheetLayout("Remove All Noon Data") {
-            Text("Removes all tasks with their workspaces and branches, maps, and Noon’s records and settings. Your projects and their commits aren’t changed. Noon quits when done.")
+            Text("Removes local tasks, their workspaces, maps, and Noon’s records, settings, and login item. Noon quits when done.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Claude Code and Codex keep their own history.")
+            Text("Project checkouts, remote host files, and your Claude Code and Codex accounts stay. Noon removes agent history it can match to the local tasks.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             if !unread.isEmpty {
                 lines("\(Plural.count(unread.count, "task")) can’t be deleted now:", unread.map { ($0.title, AtlasIssue($0.why).message) })
@@ -159,7 +160,11 @@ struct RemoveAtlasDataView: View {
             if let unsaved = store.workspace.workbench.eraseRefusal {
                 Text(unsaved).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
-            if let problem { Text(problem).foregroundStyle(AtlasTheme.danger).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            if let problem {
+                Text(([problem] + removalNotes).joined(separator: "\n\n"))
+                    .foregroundStyle(AtlasTheme.danger).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } buttons: {
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
             Button("Remove All Data and Quit…", role: .destructive) { confirming = true }
@@ -222,9 +227,12 @@ struct RemoveAtlasDataView: View {
         guard let client = (connection.ready ? connection.client : nil), let found else { return }
         // Its quit doesn't ask about unsaved files (ED1): checked before anything is removed.
         if let unsaved = store.workspace.workbench.eraseRefusal { problem = unsaved; return }
+        do { try store.unregisterLoginItemForErase() }
+        catch { problem = "Couldn’t unregister Noon’s login item. " + error.localizedDescription; return }
         erasing = true; problem = nil
         defer { erasing = false }
         let outcome = await model.delete(found) { _ in client }
+        removalNotes.append(contentsOf: outcome.notes)
         guard outcome.failed.isEmpty else {
             refresh()
             problem = FinishedTasksText.outcome(deleted: outcome.deleted.count, bytes: outcome.bytes, failed: outcome.failed)
@@ -237,11 +245,18 @@ struct RemoveAtlasDataView: View {
                 problem = "Noon’s data wasn’t removed: a task still has a workspace."
                 return
             }
+            var keptItems = removalNotes
             if case .array(let kept) = result["repositories_kept"], !kept.isEmpty {
+                keptItems += kept.map { "\($0["path"].string ?? "") — \($0["reason"].string ?? "")" }
+                keptItems.append("Reopen Noon and add any moved project from its current folder to check for leftover workspaces and Git records.")
+            }
+            if result["agent_history_kept"] == .bool(true) {
+                keptItems.append("Noon couldn’t confirm that all matching Claude Code or Codex files could be safely removed.")
+            }
+            if !keptItems.isEmpty {
                 let alert = NSAlert()
-                alert.messageText = "Noon couldn’t clean \(kept.count) project folder\(kept.count == 1 ? "" : "s")"
-                alert.informativeText = kept.map { "\($0["path"].string ?? "") — \($0["reason"].string ?? "")" }.joined(separator: "\n")
-                    + "\n\nIf a project moved, delete .git/atlas-iso and .git/atlas-operation.lock inside it. Everything else was removed."
+                alert.messageText = "Some files will stay"
+                alert.informativeText = keptItems.joined(separator: "\n\n")
                 alert.addButton(withTitle: "Continue")
                 _ = await AlertSheet.ask(alert)
             }

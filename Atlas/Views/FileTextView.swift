@@ -323,23 +323,42 @@ final class FileTextView: NSTextView, KeyCommandTarget {
     /// KB1: what Expand Selection did, for Shrink Selection.
     var expansions: [(narrow: EditorCursors, wide: EditorCursors)] = []
 
+    /// An explicit board for callers that keep editing separate from the system clipboard.
+    var editingPasteboard: NSPasteboard?
+
     // The Edit menu's items work with nothing selected: on the whole line.
     override func copy(_ sender: Any?) {
-        if copiesItself { writeSelections(to: .general) } else { super.copy(sender) }
+        if copiesItself {
+            writeSelections(to: editingPasteboard ?? .general)
+        } else if let editingPasteboard {
+            _ = writeSelection(to: editingPasteboard, types: writablePasteboardTypes)
+        } else {
+            super.copy(sender)
+        }
     }
     override func cut(_ sender: Any?) {
         finishComposing()
-        guard isEditable, copiesItself else { return super.cut(sender) }
-        writeSelections(to: .general)
+        if isEditable, copiesItself {
+            writeSelections(to: editingPasteboard ?? .general)
+        } else if let editingPasteboard {
+            guard isEditable, writeSelection(to: editingPasteboard, types: writablePasteboardTypes) else { return }
+        } else {
+            return super.cut(sender)
+        }
         apply(editorText.cut(selections), named: "Cut")
     }
     override func paste(_ sender: Any?) {
         finishComposing()
-        guard let lines = wholeLines(on: .general) else {
-            if cursors.several != nil, isEditable, let text = NSPasteboard.general.string(forType: .string) { return cursors.paste(text) }
-            return super.paste(sender)
+        let board = editingPasteboard ?? .general
+        if let lines = wholeLines(on: board) {
+            apply(editorText.insertWholeLines(lines, selections), named: "Paste")
+        } else if cursors.several != nil, isEditable, let text = board.string(forType: .string) {
+            cursors.paste(text)
+        } else if let editingPasteboard {
+            if isEditable { _ = readSelection(from: editingPasteboard) }
+        } else {
+            super.paste(sender)
         }
-        apply(editorText.insertWholeLines(lines, selections), named: "Paste")
     }
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {

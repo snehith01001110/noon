@@ -25,37 +25,34 @@ const MINIMUM_AGE: Duration = Duration::from_secs(60);
 static LIVE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// A private `/tmp` folder, removed on drop and on `exit`.
-pub struct Folder(Option<tempfile::TempDir>);
+pub struct Folder(crate::scratch::Directory);
 impl Folder {
     pub fn create(prefix: &str) -> Result<Self> {
         debug_assert!(KINDS.iter().any(|(kind, _)| *kind == prefix));
-        Self::made(tempfile::Builder::new().prefix(prefix).tempdir_in(ROOT)?)
+        Ok(Self::made(crate::scratch::Directory::new_in(
+            Path::new(ROOT),
+            prefix,
+        )?))
     }
     /// One in the user's temporary folder, for files without a socket: a sweep
     /// doesn't know it, only its owner and `exit` remove it.
     pub fn in_temp(prefix: &str) -> Result<Self> {
-        Self::made(tempfile::Builder::new().prefix(prefix).tempdir()?)
+        Ok(Self::made(crate::scratch::Directory::new(prefix)?))
     }
-    fn made(directory: tempfile::TempDir) -> Result<Self> {
+    fn made(directory: crate::scratch::Directory) -> Self {
         if let Ok(mut live) = LIVE.lock() {
             live.push(directory.path().to_owned());
         }
-        Ok(Self(Some(directory)))
+        Self(directory)
     }
     pub fn path(&self) -> &Path {
-        self.0
-            .as_ref()
-            .expect("folder is present until drop")
-            .path()
+        self.0.path()
     }
 }
 impl Drop for Folder {
     fn drop(&mut self) {
-        if let Some(directory) = self.0.take() {
-            if let Ok(mut live) = LIVE.lock() {
-                live.retain(|path| path != directory.path());
-            }
-            let _ = directory.close();
+        if let Ok(mut live) = LIVE.lock() {
+            live.retain(|path| path != self.0.path());
         }
     }
 }

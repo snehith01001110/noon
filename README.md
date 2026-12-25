@@ -146,7 +146,6 @@ what is planned, and [Scope and decisions](docs/DECISIONS.md) what was settled.
 | `Terminal/` | `AtlasTerminal`: terminal views and registry over vendored SwiftTerm 1.21.0. |
 | `Runtime/` | `atlas-runtime` (Rust): SQLite storage, workspaces, PTY supervisors, provider hooks, Git review and merge, map analysis. Depends on `iso-code` at a pinned commit. |
 | `Helpers/AtlasLayout/` | `atlas-layout`, the helper that runs ELK in JavaScriptCore. |
-| `Tools/SwiftCompilerEvidence/` | An optional command-line tool for Swift compiler evidence. |
 | `scripts/` | Build scripts, test suites, oracle and measurement tools. |
 
 ## Documentation

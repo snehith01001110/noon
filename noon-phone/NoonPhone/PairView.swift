@@ -4,6 +4,7 @@ import SwiftUI
 /// The first screen: how to pair, a scanner, and pasting the link instead.
 struct PairView: View {
     @Environment(NoonClient.self) private var client
+    let openDemo: () -> Void
     @State private var scanning = false
     @State private var showingLicenses = false
     @State private var problem: String?
@@ -33,6 +34,7 @@ struct PairView: View {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 Button("Paste Pairing Link") { paste() }
+                Button("Try a Demo", action: openDemo)
                 if let problem { Text(problem).font(.footnote).foregroundStyle(Theme.waiting).multilineTextAlignment(.center) }
                 Text("Your iPhone reaches the Mac from any network while Noon is open there and the Mac is awake. Nothing else to install.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
