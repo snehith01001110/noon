@@ -807,13 +807,14 @@ private final class Run {
         try begin("reopen")
         let teeBefore = transportSample()
         var toNewest: [Double] = [], toPreview: [Double] = [], bytes: [Double] = [], previewBytes: [Double] = [], lost = 0
+        var firstNewest: Double?
         for generation in 1...config.reopens {
             try await Task.sleep(for: .milliseconds(1000))
-            try alive()
+            if dropped != nil { break }
             let moment = ContinuousClock.now
             let presentation = present(config.reopened, generation: generation)
             host.bind(presentation); host.layoutSubtreeIfNeeded()
-            if await waitUntil("newest screen", seconds: 60, {
+            let drew = await waitUntil("newest screen", seconds: 60, {
                 if self.dropped != nil { return true }
                 guard self.recorder.terminals[self.config.reopened]?.live != nil else { return false }
                 let terminal = presentation.terminalView.getTerminal()
@@ -822,15 +823,21 @@ private final class Run {
                     // A fixture frame or a numbered line from it must be visible.
                     return line.hasPrefix("working frame ") || line.split(separator: " ").first?.allSatisfy(\.isNumber) == true
                 }
-            }), dropped == nil, let terminal = recorder.terminals[config.reopened] {
-                toNewest.append(milliseconds(moment.duration(to: .now))); bytes.append(Double(terminal.bytes))
+            })
+            if let terminal = recorder.terminals[config.reopened] {
                 if let preview = terminal.previewBytes { previewBytes.append(Double(preview)) }
                 if let arrived = terminal.previewArrived { toPreview.append(milliseconds(moment.duration(to: arrived))) }
+                if drew && dropped == nil {
+                    let elapsed = milliseconds(moment.duration(to: .now))
+                    if generation == 1 { firstNewest = elapsed }
+                    toNewest.append(elapsed); bytes.append(Double(terminal.bytes))
+                } else { lost += 1 }
             } else { lost += 1 }
+            if dropped != nil { break }
         }
         try? await Task.sleep(for: .milliseconds(150))
         report["reopen"] = [
-            "to_newest_ms": stats(toNewest), "first_newest_ms": toNewest.first as Any? ?? NSNull(),
+            "to_newest_ms": stats(toNewest), "first_newest_ms": firstNewest as Any? ?? NSNull(),
             "to_preview_ms": stats(toPreview), "history_bytes": stats(bytes), "preview_bytes": stats(previewBytes), "lost": lost,
             "bytes_per_second": traffic(from: teeBefore, to: transportSample(), shown: config.reopened),
         ] as [String: Any]
