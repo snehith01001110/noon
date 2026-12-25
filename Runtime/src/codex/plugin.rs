@@ -6,6 +6,7 @@
 //! interactive CLI sees the enablement flag for this task's cache link.
 
 use anyhow::{ensure, Context, Result};
+use atlas_syntax::toml_io;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -58,7 +59,7 @@ fn layer_allows_plugin(root: &Path, name: &[u8]) -> Result<bool> {
     let mut text = String::new();
     file.take(LIMIT + 1).read_to_string(&mut text)?;
     ensure!(text.len() as u64 <= LIMIT);
-    let config: toml::Table = toml::from_str(&text)?;
+    let config: toml_io::Table = toml_io::from_str(&text)?;
     let plugins = config.get("features").and_then(|f| f.get("plugins"));
     let noon = config.get("mcp_servers").and_then(|m| m.get("noon"));
     Ok(plugins.is_none_or(|value| value.as_bool() == Some(true)) && noon.is_none())
@@ -66,7 +67,7 @@ fn layer_allows_plugin(root: &Path, name: &[u8]) -> Result<bool> {
 
 pub(super) enum Server {
     Plugin(Link),
-    Direct(toml::Value),
+    Direct(toml_io::Value),
 }
 
 impl Server {
@@ -79,7 +80,7 @@ impl Server {
                 return Ok(Self::Plugin(link));
             }
         }
-        Ok(Self::Direct(toml::Value::try_from(server)?))
+        Ok(Self::Direct(toml_io::Value::try_from(server)?))
     }
 
     pub(super) fn add_args(&self, args: &mut Vec<String>) {

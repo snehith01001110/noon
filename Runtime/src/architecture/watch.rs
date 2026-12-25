@@ -13,7 +13,8 @@
 //! change, or a change to the index or HEAD (the tracked set), clears what was
 //! learned. In the Git directory only this checkout's
 //! control files count. Anything missed is caught by reconciliation.
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use crate::watch_events;
+use crate::watch_events::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::{BTreeSet, HashMap};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -189,7 +190,7 @@ pub(crate) fn file_name(raw: &[u8]) -> &[u8] {
     raw.rsplit(|b| *b == b'/').next().unwrap_or(raw)
 }
 
-fn observe(shared: &Shared, places: &Places, result: notify::Result<Event>) {
+fn observe(shared: &Shared, places: &Places, result: watch_events::Result<Event>) {
     let mut state = shared.lock();
     let event = match result {
         Ok(event) => event,
@@ -504,18 +505,19 @@ impl Watch {
         let mut watch = Self::detached(root, common);
         let places = Places::new(root, common);
         let shared = watch.shared.clone();
-        let watcher = notify::recommended_watcher(move |result| observe(&shared, &places, result))
-            .ok()
-            .and_then(|mut watcher| {
-                if watcher.watch(root, RecursiveMode::Recursive).is_err()
-                    || (!common.starts_with(root)
-                        && watcher.watch(common, RecursiveMode::Recursive).is_err())
-                {
-                    retire_watcher(watcher);
-                    return None;
-                }
-                Some(watcher)
-            });
+        let watcher =
+            watch_events::recommended_watcher(move |result| observe(&shared, &places, result))
+                .ok()
+                .and_then(|mut watcher| {
+                    if watcher.watch(root, RecursiveMode::Recursive).is_err()
+                        || (!common.starts_with(root)
+                            && watcher.watch(common, RecursiveMode::Recursive).is_err())
+                    {
+                        retire_watcher(watcher);
+                        return None;
+                    }
+                    Some(watcher)
+                });
         if watcher.is_none() {
             watch.shared.lock().lost = true;
         }
@@ -610,7 +612,7 @@ mod tests {
     }
 
     fn hint(watch: &Watch, places: &Places, path: &Path) {
-        let event = Event::new(EventKind::Modify(notify::event::ModifyKind::Any))
+        let event = Event::new(EventKind::Modify(watch_events::event::ModifyKind::Any))
             .add_path(path.to_path_buf());
         observe(&watch.shared, places, Ok(event));
     }

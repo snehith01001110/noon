@@ -19,7 +19,6 @@
       "serde_json": "Read and write the JSON protocol and configuration.",
       "sha2": "Identify file contents and recorded metadata.",
       "tempfile": "Stage temporary files and folders without name races.",
-      "toml": "Read provider and project configuration.",
       "tree-sitter": "Parse source files and highlight tokens.",
       "tree-sitter-bash": "Parse bash with its upstream grammar.",
       "tree-sitter-css": "Parse css with its upstream grammar.",
@@ -130,13 +129,19 @@
   ],
   "restricted_usage": {
     "libmimalloc-sys": [
-      "Runtime/src/platform.rs"
+      "Runtime/src/allocator.rs"
     ],
     "mimalloc": [
-      "Runtime/src/main.rs"
+      "Runtime/src/allocator.rs"
+    ],
+    "notify": [
+      "Runtime/src/watch_events.rs"
     ],
     "ruzstd": [
       "Runtime/src/agent_history/codex.rs"
+    ],
+    "toml": [
+      "Runtime/syntax/src/toml_io.rs"
     ],
     "yaml-rust2": [
       "Runtime/src/architecture/yaml.rs"

@@ -14,8 +14,9 @@ use crate::architecture::watch::{
     below_any, classify, file_name, nested_root, query, under, under_ignored, Classified, Places,
 };
 use crate::git_activity::Metadata;
-use notify::event::ModifyKind;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use crate::watch_events;
+use crate::watch_events::event::ModifyKind;
+use crate::watch_events::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -219,7 +220,7 @@ impl Watcher {
         let mut watcher = Self::detached(&root, common);
         let shared = Arc::clone(&watcher.shared);
         let watched = root.clone();
-        let mut native = notify::recommended_watcher(move |result| {
+        let mut native = watch_events::recommended_watcher(move |result| {
             observe(&shared, &watched, result);
         })?;
         native.watch(&root, RecursiveMode::Recursive)?;
@@ -320,7 +321,7 @@ impl Drop for Watcher {
 }
 
 /// The native watcher's callback: queues changed paths under `root`.
-fn observe(shared: &Shared, root: &Path, result: notify::Result<Event>) {
+fn observe(shared: &Shared, root: &Path, result: watch_events::Result<Event>) {
     // OG3: Git's own writes (a merge, a checkout, a stash in this workspace) aren't
     // the agent's edits; the relist a finished Git command asks for follows them.
     let git = shared
