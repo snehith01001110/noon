@@ -57,24 +57,29 @@ def pre_context_runtime(variable='ATLAS_PRE_CONTEXT_RUNTIME'):
     built once per platform into build/upgrade-runtimes/ (offline when the crates
     are already fetched; its iso-code is vendored). None in a clone without that
     commit, and on Linux, which it predates (SH0): it doesn't compile there."""
+    if platform.system() != 'Darwin' and not os.environ.get(variable):
+        return None
+    return archived_runtime(PRE_CONTEXT_COMMIT, f'pre-sm12-{PRE_CONTEXT_COMMIT[:7]}', variable)
+
+
+def archived_runtime(commit, cache_name, variable):
+    """Return the override or build the exact archived runtime in a per-platform cache."""
     given = os.environ.get(variable)
     if given:
         return Path(given)
-    if platform.system() != 'Darwin':
-        return None
-    cache = ROOT / 'build' / 'upgrade-runtimes' / f'pre-sm12-{PRE_CONTEXT_COMMIT[:7]}-{UPGRADE_PLATFORM}'
+    cache = ROOT / 'build' / 'upgrade-runtimes' / f'{cache_name}-{UPGRADE_PLATFORM}'
     binary = cache / 'atlas-runtime'
     if binary.exists():
         return binary
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    if subprocess.run(['/usr/bin/git', '-C', str(ROOT), 'cat-file', '-e', PRE_CONTEXT_COMMIT + '^{commit}'],
+    if subprocess.run(['/usr/bin/git', '-C', str(ROOT), 'cat-file', '-e', commit + '^{commit}'],
                       env=env, capture_output=True).returncode != 0:
         return None
     cache.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache.parent) as work:
         source = Path(work) / 'src'
         source.mkdir()
-        archive = subprocess.run(['/usr/bin/git', '-C', str(ROOT), 'archive', PRE_CONTEXT_COMMIT, 'Runtime'],
+        archive = subprocess.run(['/usr/bin/git', '-C', str(ROOT), 'archive', commit, 'Runtime'],
                                  env=env, capture_output=True, check=True).stdout
         subprocess.run(['tar', '-x', '-C', str(source)], input=archive, check=True)
         build = ['cargo', 'build', '--locked', '--manifest-path', str(source / 'Runtime' / 'Cargo.toml')]
@@ -85,7 +90,7 @@ def pre_context_runtime(variable='ATLAS_PRE_CONTEXT_RUNTIME'):
             if online.returncode != 0:
                 # Cargo's own words, since its folder goes with the temporary one.
                 raise RuntimeError(
-                    f'building the pre-SM12 runtime ({PRE_CONTEXT_COMMIT[:7]}) failed; set {variable} '
+                    f'building archived runtime {cache_name} failed; set {variable} '
                     f'to a built one to skip the build.\n-- offline:\n{offline.stderr[-2000:]}\n-- online:\n{online.stderr[-2000:]}')
         built = Path(work) / 'target' / 'debug' / 'atlas-runtime'
         staged = Path(work) / 'atlas-runtime'

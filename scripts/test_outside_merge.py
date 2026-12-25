@@ -46,35 +46,8 @@ RELEASED_COMMIT = '801a05e3'  # Noon 0.4.3, RC18
 
 
 def released_runtime():
-    """The 0.4.3 runtime, built once from its commit (as `pre_context_runtime`)."""
-    given = os.environ.get('ATLAS_RELEASED_RUNTIME')
-    if given:
-        return Path(given)
-    cache = runtime.ROOT / 'build' / 'upgrade-runtimes' / f'release-0.4.3-{RELEASED_COMMIT}-{runtime.UPGRADE_PLATFORM}'
-    binary = cache / 'atlas-runtime'
-    if binary.exists():
-        return binary
-    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    if subprocess.run(['/usr/bin/git', '-C', str(runtime.ROOT), 'cat-file', '-e', RELEASED_COMMIT + '^{commit}'],
-                      env=env, capture_output=True).returncode != 0:
-        return None
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=cache.parent) as work:
-        source = Path(work) / 'src'
-        source.mkdir()
-        archive = subprocess.run(['/usr/bin/git', '-C', str(runtime.ROOT), 'archive', RELEASED_COMMIT, 'Runtime'],
-                                 env=env, capture_output=True, check=True).stdout
-        subprocess.run(['tar', '-x', '-C', str(source)], input=archive, check=True)
-        build = ['cargo', 'build', '--locked', '--offline', '--manifest-path', str(source / 'Runtime' / 'Cargo.toml')]
-        built = subprocess.run(build, env=dict(env, CARGO_TARGET_DIR=str(Path(work) / 'target')),
-                               capture_output=True, text=True)
-        if built.returncode != 0:
-            raise RuntimeError(f'building the 0.4.3 runtime failed; set ATLAS_RELEASED_RUNTIME.\n{built.stderr[-2000:]}')
-        staged = Path(work) / 'atlas-runtime'
-        shutil.copy2(Path(work) / 'target' / 'debug' / 'atlas-runtime', staged)
-        cache.mkdir(exist_ok=True)
-        os.replace(staged, binary)
-    return binary
+    """The 0.4.3 runtime, built once from its commit."""
+    return runtime.archived_runtime(RELEASED_COMMIT, f'release-0.4.3-{RELEASED_COMMIT}', 'ATLAS_RELEASED_RUNTIME')
 
 
 class OutsideMergeTests(scenario.ParallelScenarioTests):
