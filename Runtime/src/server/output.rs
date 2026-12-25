@@ -26,6 +26,14 @@ const WAITERS_LIMIT: usize = 64;
 /// isn't reading.
 const OUTBOX_LIMIT: usize = 256;
 
+pub(super) fn output_page_limit(params: &Value) -> usize {
+    let maximum = crate::output_ring::PAGE_BYTES as u64;
+    params["page_bytes"]
+        .as_u64()
+        .unwrap_or(maximum)
+        .clamp(1, maximum) as usize
+}
+
 pub(super) struct Waiter {
     request: Request,
     id: String,
@@ -70,17 +78,28 @@ impl Server {
         }
         let after = params["after"].as_i64().unwrap_or(0).max(0);
         if let Some(before) = params["before"].as_i64() {
-            let maximum = crate::output_ring::PAGE_BYTES as u64;
-            let limit = params["page_bytes"]
-                .as_u64()
-                .unwrap_or(maximum)
-                .clamp(1, maximum) as usize;
+            let limit = output_page_limit(params);
             if let Some(page) = self.rings.page_before(id, after, before, limit) {
                 return Ok(page);
             }
             return self.db.output_before(id, after, Some(before), limit);
         }
         self.output_page(id, after)
+    }
+
+    pub(super) fn pipelined_output_page(
+        &self,
+        id: &str,
+        after: i64,
+        limit: usize,
+    ) -> Result<Value> {
+        if limit == crate::output_ring::PAGE_BYTES {
+            return self.output_page(id, after);
+        }
+        match self.rings.limited_page(id, after, limit) {
+            Some(page) => Ok(page),
+            None => self.db.output_before(id, after, None, limit),
+        }
     }
 
     /// TP1: stores every task's new output in one relaxed transaction, when

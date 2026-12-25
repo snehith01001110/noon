@@ -174,7 +174,7 @@ line when a change makes it untrue.
 - **SSH terminals:** hidden terminals keep their newest 1 MiB on the helper. On
   return, Noon catches up from its last cursor and skips replies to terminal
   queries in the replayed output. A program that waited on one may need input
-  after the terminal is visible again. First open and Resume request a 6 KiB
+  after the terminal is visible again. First open and Resume request a 4 KiB
   preview, which may need earlier output to reproduce the full screen. A
   running terminal restores the modes recorded in its earlier output before
   it accepts input.

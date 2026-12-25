@@ -782,7 +782,10 @@ impl Database {
                 break;
             }
             let bytes: Vec<u8> = row.get(1)?;
-            if before.is_some() && !chunks.is_empty() && size + bytes.len() > limit {
+            if (before.is_some() || limit < OUTPUT_PAGE_BYTES)
+                && !chunks.is_empty()
+                && size + bytes.len() > limit
+            {
                 more = true;
                 break;
             }

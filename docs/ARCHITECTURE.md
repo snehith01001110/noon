@@ -247,9 +247,9 @@ only the latest file touches keeps the rest of that connection's snapshot. A new
 connection, explicit refresh, or activity recovery asks for the full snapshot.
 A fresh task terminal on SSH draws a small preview of its newest retained
 output first (ST11). An oversized chunk can contribute just its suffix to the
-preview. The preview uses the primary channel so it can pass queued terminal
-output on the secondary channel. Earlier history pages start small, adjust to
-the link and give pending resizes a turn before requesting another page. For a running task the app
+preview. Live polls use smaller pages while earlier terminal modes are being
+restored. Earlier history pages start small, adjust to the link and give pending
+resizes a turn before requesting another page. For a running task the app
 restores earlier terminal modes from the primary channel before accepting input.
 For an ended task the older pages are fetched
 on scroll-up. A fresh emulator reconstructs the view and restores the

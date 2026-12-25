@@ -23,10 +23,7 @@ final class RuntimeTerminalLane: @unchecked Sendable {
     var outputNextRelay: RuntimeClient? { lock.withLock { ready && outputNext ? relay : nil } }
 
     func route(_ method: String, params: JSONValue) -> RuntimeClient? {
-        // A fresh preview can arrive while the old terminal still has output
-        // queued. Keep it on the primary, where it can travel independently.
-        let output = (method == "session.output" && params["before"] == .null && params["compact_tail"] != .bool(true))
-            || method == "terminal.output"
+        let output = (method == "session.output" && params["before"] == .null) || method == "terminal.output"
         guard output || (Self.controls.contains(method) && params["instance"] != .null) else { return nil }
         return lock.withLock { ready ? relay : nil }
     }
@@ -100,12 +97,13 @@ extension RuntimeClient {
 
     /// Continue a cursor only on the already negotiated terminal relay. If it
     /// leaves, the caller starts from its last displayed cursor on the primary.
-    public func submitOutputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> RuntimeTypedReply<OutputPage>? {
+    public func submitOutputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int? = nil) -> RuntimeTypedReply<OutputPage>? {
         guard let relay = terminalLane.outputNextRelay else { return nil }
         let params: JSONValue = .object([
             "id": .string(sessionID), "output_stream": .string(stream),
             "after": after.map { .number(Double($0)) } ?? .string("next"),
             "wait_ms": .number(Double(wait.components.seconds * 1000)),
+            "page_bytes": pageBytes.map { .number(Double($0)) } ?? .null,
         ])
         return relay.submit("session.output", params: params, timeout: 15 + Double(wait.components.seconds), as: OutputPage.self)
     }

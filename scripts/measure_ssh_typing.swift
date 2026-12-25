@@ -332,8 +332,8 @@ private final class MeasuringTransport: TerminalTransport {
         recorder.page(sessionID, token: token, page, after: after)
         return page
     }
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
-        guard let poll = inner.outputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? {
+        guard let poll = inner.outputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait, pageBytes: pageBytes) else { return nil }
         return TerminalOutputPoll { @MainActor [recorder, token] in
             recorder.asked(sessionID, token: token)
             let page = try await poll.value()

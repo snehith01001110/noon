@@ -49,7 +49,7 @@ final class FixtureTransport: TerminalTransport {
         for waiter in woken { waiter.continuation.resume() }
     }
     func outputWait() async -> Duration? { wait }
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? {
         makeOutputPoll?(stream, after)
     }
     func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {

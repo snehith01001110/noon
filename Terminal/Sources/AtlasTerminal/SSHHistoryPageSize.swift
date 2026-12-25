@@ -2,7 +2,8 @@
 /// Start near the preview size, then use the observed reply time to grow on fast
 /// links. The preview provides a baseline that already includes the round trip.
 struct SSHHistoryPageSize {
-    static let previewBytes = 6 * 1024
+    static let previewBytes = 4 * 1024
+    static let liveBytesWhileRestoringModes = 12 * 1024
     private static let minimum = 8 * 1024
     private static let maximum = 256 * 1024
 

@@ -8,7 +8,7 @@ protocol TerminalTransport: AnyObject {
     func outputWait() async -> Duration?
     /// A page of output after `after`, its chunks already decoded off the main actor.
     func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll?
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll?
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage?
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage?
     /// Sends one input chunk off the main actor and returns once it is on its way:
@@ -19,7 +19,7 @@ protocol TerminalTransport: AnyObject {
 }
 
 extension TerminalTransport {
-    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? { nil }
+    func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? { nil }
     func newestOutput(sessionID: String) async throws -> TerminalOutputPage? { nil }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? { nil }
 }
@@ -116,8 +116,8 @@ final class RuntimeTerminalTransport: TerminalTransport {
         return try await sessionOutput(["id": .string(sessionID), "tail_bytes": .number(Double(SSHHistoryPageSize.previewBytes)),
                                         "compact_tail": .bool(true)])
     }
-    nonisolated func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration) -> TerminalOutputPoll? {
-        guard kind == .session, let reply = client.submitOutputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait) else { return nil }
+    nonisolated func outputPoll(sessionID: String, stream: String, after: Int64?, wait: Duration, pageBytes: Int?) -> TerminalOutputPoll? {
+        guard kind == .session, let reply = client.submitOutputPoll(sessionID: sessionID, stream: stream, after: after, wait: wait, pageBytes: pageBytes) else { return nil }
         return TerminalOutputPoll(value: { try await TerminalOutputPage(reply.value()) })
     }
     nonisolated func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {

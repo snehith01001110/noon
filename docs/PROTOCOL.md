@@ -294,7 +294,8 @@ restarts at its cursor. Input with uncertain delivery is never replayed.
 channel `session.output {id, output_stream, after, wait_ms}` starts a stream
 from a numeric cursor. Send a second request with the same `output_stream`
 and `after: "next"` while the first is held. It waits its turn and reads from
-the last reply's cursor. Up to two requests per task can be held. Start over
+the last reply's cursor. Either poll can supply a `page_bytes` budget for
+whole chunks. Up to two requests per task can be held. Start over
 with a fresh stream ID and the last displayed cursor after a disconnect or
 interrupted read. Tail and history reads always use explicit cursors.
 
@@ -307,7 +308,7 @@ client's last applied snapshot. Other changes return `{etag, snapshot}`.
 Plain `snapshot {}` has its previous reply shape.
 
 **Newest SSH terminal output (ST11).** With `output_tail_v1`, a fresh
-task terminal asks for `session.output {id, tail_bytes: 6144, compact_tail: true}`.
+task terminal asks for `session.output {id, tail_bytes: 4096, compact_tail: true}`.
 The helper supports requests up to 64 KiB and normally returns whole chunks in
 forward cursor order. With `compact_tail`, an oversized newest chunk keeps its
 cursor and sends only its suffix, with `omitted_prefix_bytes` in the reply. A

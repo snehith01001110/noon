@@ -145,7 +145,9 @@ impl Ring {
         for chunk in self.chunks.range(start..end) {
             if chunks.len() == PAGE_CHUNKS
                 || size >= limit
-                || (before.is_some() && !chunks.is_empty() && size + chunk.data.len() > limit)
+                || ((before.is_some() || limit < PAGE_BYTES)
+                    && !chunks.is_empty()
+                    && size + chunk.data.len() > limit)
             {
                 more = true;
                 break;
@@ -236,6 +238,12 @@ impl Rings {
     /// database).
     pub fn page(&self, id: &str, after: i64) -> Option<Value> {
         self.rings.get(id).map(|ring| ring.page(after))
+    }
+
+    pub fn limited_page(&self, id: &str, after: i64, limit: usize) -> Option<Value> {
+        self.rings
+            .get(id)
+            .map(|ring| ring.bounded_page(after, None, limit))
     }
 
     pub fn page_before(&self, id: &str, after: i64, before: i64, limit: usize) -> Option<Value> {
