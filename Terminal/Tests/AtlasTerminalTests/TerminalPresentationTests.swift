@@ -94,6 +94,65 @@ struct TerminalPresentationTests {
         #expect(registry.presentation(identity: transport, transport: transport, sessionID: "resumed", state: .running, generation: 1) === resumed)
     }
 
+    @Test func aReplyFromBeforeAnSSHDetachDoesNotEndCatchUp() async throws {
+        let transport = FixtureTransport()
+        transport.wait = .milliseconds(100)
+        transport.append("before hiding\r\n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "ssh", state: .running, attachedOnly: true)
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 1 }
+        transport.holdNextOutput = true
+        try await eventually { transport.heldOutput != nil }
+        defer { transport.releaseOutput() }
+        host.detach()
+        transport.append("hidden\r\n\u{1b}[6n")
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 2 }
+        #expect(transport.inputs.isEmpty)
+        #expect(terminal.paste("new input") == nil)
+        try await eventually { transport.inputs == [Data("new input".utf8)] }
+        transport.releaseOutput()
+        transport.append("\u{1b}[6n")
+        try await eventually { transport.inputs.count == 2 }
+    }
+
+    @Test func initialAndResumedSSHViewsAnswerStartupQueries() async throws {
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let before = FixtureTransport()
+        before.append("\u{1b}[6n")
+        let first = registry.presentation(identity: before, transport: before, sessionID: "ssh", state: .running, attachedOnly: true)
+        host.bind(first)
+        try await eventually { before.inputs.count == 1 }
+
+        let after = FixtureTransport()
+        after.append("\u{1b}[6n")
+        let resumed = registry.presentation(identity: before, transport: after, sessionID: "ssh", state: .running, generation: 1, attachedOnly: true)
+        host.bind(resumed)
+        try await eventually { after.inputs.count == 1 }
+    }
+
+    @Test func aTrimmedSSHReplayInvalidatesOldBracketedPasteMode() async throws {
+        let transport = FixtureTransport()
+        transport.append("\u{1b}[?2004h")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "ssh", state: .running, attachedOnly: true)
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 1 }
+        #expect(terminal.terminalView.getTerminal().bracketedPasteMode)
+        host.detach()
+        transport.chunks.removeAll()
+        transport.droppedThrough = 2
+        transport.append("retained after trimming\r\n")
+        host.bind(terminal)
+        try await eventually { terminal.outputCursor == 3 }
+        #expect(terminal.paste("line one\nline two", requireMarks: true) != nil)
+        #expect(transport.inputs.isEmpty)
+    }
+
     @Test func aPreparedMessageIsPastedWithMarksAndNeverSent() async throws {
         // PL11: inside bracketed-paste marks once the agent asked for them, its lines
         // kept, no line ending at its end, an escape inside dropped (it would end the

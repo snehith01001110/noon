@@ -499,11 +499,13 @@ private final class Run {
             (self.recorder.terminals[self.config.typed]?.live != nil && self.recorder.isReady) || self.dropped != nil
         }
         for id in ids where id != config.typed && dropped == nil {
-            _ = present(id)
+            host.bind(present(id))
+            host.layoutSubtreeIfNeeded()
             _ = await waitUntil("history", seconds: 5) { self.recorder.terminals[id]?.live != nil || self.dropped != nil }
         }
-        let allLive = await waitUntil("histories", seconds: config.settle) { ids.allSatisfy { self.recorder.terminals[$0]?.live != nil } || self.dropped != nil }
-            && dropped == nil
+        host.bind(typed)
+        host.layoutSubtreeIfNeeded()
+        let allLive = dropped == nil && ids.allSatisfy { recorder.terminals[$0]?.live != nil }
         var connect = report["connect"] as! [String: Any]
         connect["typed_history_ms"] = typedLive ? milliseconds(snapshotAt.duration(to: recorder.terminals[config.typed]!.live!)) as Any : NSNull()
         connect["all_histories_ms"] = allLive ? ids.compactMap { self.recorder.terminals[$0]?.live }.map { milliseconds(snapshotAt.duration(to: $0)) }.max() as Any : NSNull()
