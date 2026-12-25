@@ -24,7 +24,11 @@ struct HostSectionHeader: View {
             Circle().fill(colour).frame(width: 6, height: 6).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 ComputerName(name: host.alias, host: host.id)
-                if !connected {
+                if case .connected(_, .waiting) = state {
+                    Text(HostText.status(state, alias: host.alias)).font(.system(size: AtlasTheme.TextSize.footnote))
+                        .fixedSize(horizontal: false, vertical: true)
+                    HostHelperUpdateButton(hostID: host.id)
+                } else if !connected {
                     Text(HostText.status(state, alias: host.alias)).font(.system(size: AtlasTheme.TextSize.footnote)).lineLimit(2)
                 }
             }

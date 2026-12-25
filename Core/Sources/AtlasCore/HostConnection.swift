@@ -41,6 +41,8 @@ public actor HostConnection {
     private var sleeping = false
     private var wantsConnection = false
     private var generation: UInt64 = 0
+    private var helperHasTerminals = false
+    private var drainingHelper = false
 
     public init(host: SSHHost, dataDirectory: URL, bundle: RemoteRuntimeBundle,
                 configuration: SSHConnectionConfiguration = SSHConnectionConfiguration(),
@@ -162,6 +164,9 @@ public actor HostConnection {
                 client = connected; connectedBefore = true; attempt = 0
                 let hello = try await connected.request("hello", timeout: 60)
                 try verify(epoch)
+                if case .array(let values) = hello["capabilities"] {
+                    helperHasTerminals = values.contains(.string("terminals_v1"))
+                } else { helperHasTerminals = false }
                 if try await updateHelperIfIdle(connected, hello: hello, epoch: epoch) { continue connectionLoop }
                 while true {
                     try await configuration.sleep(configuration.monitorInterval)
@@ -198,26 +203,104 @@ public actor HostConnection {
             }
         }
     }
+
+    public func previewHelperUpdate() async throws -> HostHelperUpdatePlan {
+        guard let client, case .connected(_, .waiting) = state else { throw helperUpdateChanged }
+        let epoch = generation
+        let plan = try await readHelperWork(client, epoch: epoch)
+        guard self.client === client, case .connected(_, .waiting) = state else { throw helperUpdateChanged }
+        return plan
+    }
+
+    /// Stop only work that was shown for confirmation. The monitor owns helper
+    /// replacement and still asks the runtime to shut down atomically if idle.
+    public func confirmHelperUpdate(_ plan: HostHelperUpdatePlan) async throws {
+        guard !drainingHelper, client === plan.client, case .connected(_, .waiting) = state else { throw helperUpdateChanged }
+        drainingHelper = true
+        defer { drainingHelper = false }
+        let epoch = generation
+        let current = try await readHelperWork(plan.client, epoch: epoch)
+        guard plan.covers(current) else { throw helperUpdateChanged }
+        for task in current.tasks where task.state != .stopping {
+            let work = try await readHelperWork(plan.client, epoch: epoch)
+            guard plan.covers(work) else { throw helperUpdateChanged }
+            guard work.tasks.contains(where: { $0.id == task.id && $0.state != .stopping }) else { continue }
+            do { _ = try await plan.client.request("session.stop", params: .object(["id": .string(task.id)])) }
+            catch {
+                // A task can exit on its own while the stop request is on its way.
+                let after = try await readHelperWork(plan.client, epoch: epoch)
+                guard plan.covers(after) else { throw helperUpdateChanged }
+                if after.tasks.contains(where: { $0.id == task.id && $0.state != .stopping }) { throw error }
+            }
+        }
+        for terminal in current.terminals {
+            try verifyUpdateClient(plan.client, epoch: epoch)
+            try await plan.client.closeTerminal(id: terminal.id)
+        }
+        let deadline = ContinuousClock.now + .seconds(60)
+        repeat {
+            let remaining = ContinuousClock.now.duration(to: deadline).components
+            let timeout = min(10, Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18)
+            guard timeout > 0 else { break }
+            let work = try await readHelperWork(plan.client, epoch: epoch, timeout: timeout)
+            if work.tasks.isEmpty, work.terminals.isEmpty { return }
+            guard plan.covers(work) else { throw helperUpdateChanged }
+            try await Task.sleep(for: .milliseconds(250))
+        } while ContinuousClock.now < deadline
+        throw RuntimeFailure("Work on \(host.alias) is still stopping. The helper updates when the computer is idle.")
+    }
+
+    private var helperUpdateChanged: RuntimeFailure {
+        RuntimeFailure("The connection or work on \(host.alias) changed. Open Update Now again to check what’s running.")
+    }
+
+    private func verifyUpdateClient(_ connected: RuntimeClient, epoch: UInt64) throws {
+        try verify(epoch)
+        guard client === connected else { throw helperUpdateChanged }
+    }
+
+    private func readHelperWork(_ connected: RuntimeClient, epoch: UInt64, timeout: TimeInterval = 10) async throws -> HostHelperUpdatePlan {
+        try verifyUpdateClient(connected, epoch: epoch)
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        let snapshot = try await connected.request("snapshot", timeout: timeout, as: RuntimeSnapshot.self)
+        try verifyUpdateClient(connected, epoch: epoch)
+        var terminals: [UserTerminal] = []
+        if helperHasTerminals {
+            let remaining = ContinuousClock.now.duration(to: deadline).components
+            let left = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
+            guard left > 0 else { throw RuntimeFailure("Couldn’t check the terminals on \(host.alias) in time.") }
+            let list = try await connected.request("terminal.list", timeout: left, as: UserTerminalList.self)
+            try verifyUpdateClient(connected, epoch: epoch)
+            terminals = list.terminals.filter { !$0.ended }
+        }
+        let tasks = TaskCopies.split(snapshot.sessions).tasks.filter { $0.state.isActive }
+        return HostHelperUpdatePlan(client: connected, tasks: tasks, terminals: terminals)
+    }
+
     /// Only the runtime can atomically decide it is idle. A preceding empty
     /// snapshot never authorizes an unconditional shutdown.
     private func updateHelperIfIdle(_ connected: RuntimeClient, hello: JSONValue, epoch: UInt64) async throws -> Bool {
+        guard !drainingHelper else { return false }
         let build = HostHelperUpdate.displayBuild(hello["build"].string)
         let capabilities: [JSONValue]
         if case .array(let values) = hello["capabilities"] { capabilities = values } else { capabilities = [] }
         var notice = HostHelperUpdate.policy(helper: build, app: bundle.build,
             conditionalShutdown: capabilities.contains(.string("shutdown_if_idle_v1")))
-        var active = 0
         if case .waiting = notice {
-            active = try await connected.snapshot().sessions.filter { $0.state.isActive }.count
-            try verify(epoch)
-            notice = .waiting(tasks: active)
+            let work = try await readHelperWork(connected, epoch: epoch)
+            guard !drainingHelper else { return false }
+            notice = .waiting(tasks: work.tasks.count, terminals: work.terminals.count)
         }
-        let status = HostConnectionState.connected(build: build, update: notice)
-        if state != status { publish(status) }
-        guard case .waiting = notice, active == 0 else { return false }
+        guard notice == .waiting(tasks: 0) else {
+            publishHelperStatus(build: build, notice: notice)
+            return false
+        }
         let result = try await connected.request("shutdown", params: .object(["if_idle": .bool(true)]), timeout: 30)
         try verify(epoch)
-        guard result["stopped"] == .bool(true) else { return false }
+        guard result["stopped"] == .bool(true) else {
+            publishHelperStatus(build: build, notice: .idleRefusal(result))
+            return false
+        }
         // The relay must observe the old helper's exit before attaching a new
         // binary. The data-folder lock remains the final cross-process arbiter.
         guard await connected.waitForExit(seconds: 10), await connected.waitForOutputEnd(seconds: 5) else {
@@ -230,6 +313,10 @@ public actor HostConnection {
         connected.disconnect(); client = nil
         publish(.reconnecting(attempt: 0, nextAt: Date()))
         return true
+    }
+    private func publishHelperStatus(build: String, notice: HostHelperUpdate) {
+        let status = HostConnectionState.connected(build: build, update: notice)
+        if state != status { publish(status) }
     }
     private func command(_ args: [String], input: Data? = nil, timeout: TimeInterval? = nil, progress: (@Sendable (Int) -> Void)? = nil) async throws -> SSHCommandResult {
         let result = try await execute(SSHCommand(executable: configuration.executable, arguments: args,

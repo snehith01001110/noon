@@ -16,6 +16,7 @@ def main():
     with ContainerSSHFixture() as fixture:
         (fixture.dir/'known_hosts').write_text(f'[127.0.0.1]:{fixture.port} '+(fixture.dir/'host_ed25519.pub').read_text())
         fixture.exec('su','-','noon','-c','git init -q -b main repo && cd repo && git config user.name fixture && git config user.email fixture@example.invalid && echo fixture > file.txt && git add . && git commit -qm fixture')
+        fixture.install_claude_fixture()
         process=subprocess.Popen([sys.argv[1],str(fixture.config),str(old),str(current),str(newer),str(fixture.dir/'data')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         try:
             for line in process.stdout:

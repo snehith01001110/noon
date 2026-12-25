@@ -2057,9 +2057,12 @@ Build the phone app after `scripts/build-noon-link-xcframework.sh`
   restores projects/history. Remove Host counts active tasks; Stop Helper names
   the host and number in its confirmation.
 
-- [ ] With tasks on an older helper, connect from the new app: its tooltip reports
-  the old build/count, tasks and reconnect continue, and the helper switches only
-  after work ends. A newer helper stays running and asks for Update Noon.
+- [ ] With a task and a Noon terminal running on an older helper on a disposable
+  host, check the host row and both terminals explain the slower typing and name
+  the work counts. Check Update Now names the host, task and shell. Cancel and
+  verify both keep running. Confirm and check that the shell closes, the helper
+  reconnects and the task resumes in its existing workspace. Check a local
+  terminal and another host are unaffected. A newer helper asks for Update Noon.
 - [ ] First connection to a clean Linux host from an installed/extracted app:
   install completes, supported agents run, and update/removal words are clear.
 - [ ] **A subfolder added over SSH (pending):** Add Project over SSH and choose a

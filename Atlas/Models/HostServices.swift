@@ -257,9 +257,7 @@ import Foundation
         case .connected(let build, let update):
             switch update {
             case .current: "Connected"
-            case .waiting(let tasks) where tasks > 0:
-                "Noon’s helper on \(alias) updates when \(tasks == 1 ? "its task ends" : "its \(tasks) tasks end")."
-            case .waiting: "Noon’s helper on \(alias) updates when it’s idle."
+            case .waiting: update.typingNotice ?? "Noon’s helper updates when the computer is idle."
             case .newer: "Noon’s helper on \(alias) is newer (\(build)). Update Noon."
             case .manual: "Noon’s helper on \(alias) is out of date. Finish its tasks, then stop the helper and reconnect."
             }

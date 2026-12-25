@@ -77,6 +77,11 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(store.workspace.state.canvasScope == .allProjects && store.mapScopeTitle == "All projects", "Show on Map didn't add the project")
         print("PASS XP2: each computer's projects apart; All on HOST, add a computer, eye ticks, Show on Map adds; never nothing")
         try require(store.connection(forSession: remoteID)?.endpoint == .host(host.id), "Remote task routing was lost")
+        let helperNotice = HostConnectionState.connected(build: "0.6.0-12+fixture", update: .waiting(tasks: 1, terminals: 2))
+        store.hostStates[host.id] = helperNotice
+        try require(HostText.status(helperNotice, alias: host.alias).contains("its 1 task ends and its 2 terminals close"),
+                    "The host status lost its task or terminal count")
+        try require(store.connection(forSession: localID)?.endpoint == .local, "A remote update notice changed this Mac’s task route")
         await store.agentPublishTask?.value
         // An agent name saved before one name per task: the remote helper here can't
         // rename (no session_rename_v1), so the name is kept for later, never dropped.

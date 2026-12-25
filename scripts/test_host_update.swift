@@ -34,14 +34,25 @@ import Foundation
         let project = try await oldClient.request("project.add", params: .object(["path": .string("/home/noon/repo")]))
         guard let projectID = project["id"].string else { throw RuntimeFailure("Missing fixture project") }
         let id = UUID().uuidString.lowercased()
-        _ = try await oldClient.request("session.start", params: .object(["id": .string(id), "project_id": .string(projectID), "title": .string("Upgrade fixture demo"), "provider": .string("Shell"), "program": .string("/bin/sh"), "args": .array([.string("-c"),.string("echo ready; while IFS= read -r line; do echo fixture:$line; done")])]))
+        _ = try await oldClient.request("session.start", params: .object(["id": .string(id), "project_id": .string(projectID),
+            "title": .string("Upgrade fixture demo"), "provider": .string("Claude Code"), "program": .string("/home/noon/fixture-claude"),
+            "args": .array([]), "integration": .string("claude_hooks")]))
         try await until("Previous task did not run") { (try? await oldClient.snapshot().sessions.contains { $0.id == id && $0.state == .running }) == true }
         guard let baseline = try await oldClient.snapshot().sessions.first(where: { $0.id == id }) else { throw RuntimeFailure("Missing creation baseline") }
+        let oldHello = try await oldClient.request("hello")
+        var shells: [UserTerminal] = []
+        if case .array(let capabilities) = oldHello["capabilities"], capabilities.contains(.string("terminals_v1")) {
+            shells = [try await oldClient.openTerminal(id: "update-fixture-shell", root: .project(projectID), columns: 80, rows: 24)]
+        }
         await old.disconnect()
         let app = try connection(current)
         await app.connect()
-        try await until("Current app did not keep the active previous helper", seconds: 120) { await app.state == .connected(build: previous.build, update: .waiting(tasks: 1)) }
+        try await until("Current app did not keep the active previous helper", seconds: 120) {
+            await app.state == .connected(build: previous.build, update: .waiting(tasks: 1, terminals: shells.count))
+        }
         guard let pending = await app.client else { throw RuntimeFailure("Missing pending helper") }
+        let beforeReconnect = try await app.previewHelperUpdate()
+        try require(beforeReconnect.tasks.map(\.headline) == [baseline.headline] && beforeReconnect.terminals.map(\.title) == shells.map(\.title), "Update preview did not name the active work")
         let pendingHello = try await pending.request("hello")
         try require(pendingHello["build"].string == previous.build, "Upgrade stopped/replaced an active helper")
         await action("verify-old-binary")
@@ -55,14 +66,32 @@ import Foundation
         try require(retained.sessions.contains { $0.id == id && $0.state == .running && $0.workspace == baseline.workspace && $0.baseCommit == baseline.baseCommit && $0.createdAt == baseline.createdAt }, "Half update lost a running task/baseline")
         let restoredHello = try await restored.request("hello")
         try require(restoredHello["build"].string == previous.build, "Reconnect replaced the still-active previous helper")
+        try await expectStaleUpdate(app, plan: beforeReconnect)
         say("PASS active previous musl helper: install current alongside it, retain task/baseline and reconnect without update")
-        _ = try await restored.request("session.stop", params: .object(["id": .string(id)]))
+        if let shell = shells.first {
+            let beforeNewWork = try await app.previewHelperUpdate()
+            let extra = try await restored.openTerminal(id: "update-fixture-extra", root: .project(projectID), columns: 80, rows: 24)
+            try await expectStaleUpdate(app, plan: beforeNewWork)
+            let stillRunning = try await restored.snapshot().sessions.first { $0.id == id }?.state == .running
+            let remainingTerminals = try await restored.listTerminals().terminals
+            try require(stillRunning && Set(remainingTerminals.filter { !$0.ended }.map(\.id)) == [shell.id, extra.id], "Stale confirmation stopped activity")
+            try await restored.closeTerminal(id: extra.id)
+        }
+        let confirm = try await app.previewHelperUpdate()
+        try require(confirm.tasks.map(\.id) == [id] && confirm.terminals.map(\.id) == shells.map(\.id), "Confirmation scope changed")
+        try await app.confirmHelperUpdate(confirm)
         try await until("Idle helper did not update to the current bundle") { await app.state == .connected(build: current.build) }
         guard let updated = await app.client else { throw RuntimeFailure("Missing updated helper") }
         let updatedHello = try await updated.request("hello"), snapshot = try await updated.snapshot()
         try require(updatedHello["build"].string == current.build, "Idle update did not run the exact bundled helper")
-        try require(snapshot.sessions.contains { $0.id == id && !$0.state.isActive && $0.workspace == baseline.workspace && $0.branch == baseline.branch && $0.baseCommit == baseline.baseCommit && $0.createdAt == baseline.createdAt }, "Idle update lost history or workspace")
-        say("PASS idle update: conditional shutdown, old relay exit, exact current build, project/history/workspace retained")
+        try require(snapshot.sessions.contains { $0.id == id && $0.state == .stopped && $0.workspace == baseline.workspace && $0.branch == baseline.branch && $0.baseCommit == baseline.baseCommit && $0.createdAt == baseline.createdAt }, "Confirmed update lost history or workspace")
+        let afterUpdate = try await updated.listTerminals()
+        try require(afterUpdate.running == 0, "Confirmed terminal remained open")
+        _ = try await updated.request("session.resume", params: .object(["id": .string(id)]), timeout: 30)
+        try await until("Task could not resume after update") {
+            (try? await updated.snapshot().sessions.contains { $0.id == id && $0.state == .running && $0.workspace == baseline.workspace }) == true
+        }
+        say("PASS confirmed update: preview leaves work alone, stale previews are refused, \(shells.count) named terminals closed, and stopped task resumes from the same workspace")
         try await app.stopHelper()
         let futureApp = try connection(newer)
         await futureApp.connect()
@@ -78,5 +107,10 @@ import Foundation
         try require(futureHello["build"].string == newer.build, "Newer helper was replaced")
         say("PASS newer helper: older app attaches, reports Update Noon and never downgrades even with zero active tasks")
         try await olderApp.stopHelper()
+    }
+    private static func expectStaleUpdate(_ app: HostConnection, plan: HostHelperUpdatePlan) async throws {
+        do { try await app.confirmHelperUpdate(plan) }
+        catch let failure as RuntimeFailure where failure.message.contains("Open Update Now") { return }
+        throw RuntimeFailure("Stale confirmation was accepted")
     }
 }

@@ -2,7 +2,31 @@ import Foundation
 
 /// The connected helper's update notice. Active work stays with that helper.
 public enum HostHelperUpdate: Equatable, Sendable {
-    case current, waiting(tasks: Int), newer, manual
+    case current, waiting(tasks: Int, terminals: Int = 0, otherWork: Int = 0), newer, manual
+
+    /// Once the snapshot and terminal list are clear, shutdown can still refuse
+    /// work that started since the reads or is outside those lists.
+    static func idleRefusal(_ reply: JSONValue) -> Self {
+        guard case .number(let value) = reply["count"], let count = Int(exactly: value), count > 0 else {
+            return .waiting(tasks: 0)
+        }
+        switch reply["reason"].string {
+        case "terminals_running": return .waiting(tasks: 0, terminals: count)
+        case "tasks_running": return .waiting(tasks: 0, otherWork: count)
+        default: return .waiting(tasks: 0)
+        }
+    }
+
+    public var typingNotice: String? {
+        guard case .waiting(let tasks, let terminals, _) = self else { return nil }
+        let prefix = "This computer’s helper is older than Noon, so typing here is slower. It updates when "
+        switch (tasks, terminals) {
+        case (0, 0): return prefix + "the computer is idle."
+        case (0, _): return prefix + "its \(Plural.count(terminals, "terminal")) \(terminals == 1 ? "closes" : "close")."
+        case (_, 0): return prefix + "its \(Plural.count(tasks, "task")) \(tasks == 1 ? "ends" : "end")."
+        default: return prefix + "its \(Plural.count(tasks, "task")) \(tasks == 1 ? "ends" : "end") and its \(Plural.count(terminals, "terminal")) \(terminals == 1 ? "closes" : "close")."
+        }
+    }
 
     public static func policy(helper: String, app: String, conditionalShutdown: Bool) -> HostHelperUpdate {
         if helper == app { return .current }
@@ -32,5 +56,23 @@ public enum HostHelperUpdate: Equatable, Sendable {
         let counter = release.count == 2 ? Int(release[1]) : 0
         guard let counter, counter >= 0 else { return nil }
         return numbers + [counter]
+    }
+}
+
+/// The work on the specific relay presented for a helper update. A preview from
+/// before a reconnect cannot authorize stops on the replacement relay.
+public struct HostHelperUpdatePlan: Identifiable, Sendable {
+    public let id = UUID()
+    public let tasks: [SessionRecord]
+    public let terminals: [UserTerminal]
+    let client: RuntimeClient
+
+    init(client: RuntimeClient, tasks: [SessionRecord], terminals: [UserTerminal]) {
+        self.client = client; self.tasks = tasks; self.terminals = terminals
+    }
+
+    func covers(_ current: Self) -> Bool {
+        current.tasks.allSatisfy { task in tasks.contains { $0.id == task.id && $0.resumes == task.resumes } }
+            && current.terminals.allSatisfy { terminal in terminals.contains { $0.id == terminal.id && $0.createdAt == terminal.createdAt } }
     }
 }

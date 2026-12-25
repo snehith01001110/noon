@@ -62,6 +62,15 @@ private func sshConfiguration(_ root: URL) -> SSHConnectionConfiguration {
         #expect(HostHelperUpdate.displayBuild("0.3.0-4+abc") == "0.3.0-4+abc")
         for value in ["", "line\nnext", String(repeating: "a", count: 129)] { #expect(HostHelperUpdate.displayBuild(value) == "unknown") }
     }
+    @Test func helperUpdateNoticesExplainWhatKeepsTheHostBusy() {
+        let tasks = HostHelperUpdate.waiting(tasks: 3).typingNotice
+        #expect(tasks?.contains("typing here is slower") == true)
+        #expect(tasks?.hasSuffix("its 3 tasks end.") == true)
+        #expect(HostHelperUpdate.waiting(tasks: 1, terminals: 1).typingNotice?.hasSuffix("its 1 task ends and its 1 terminal closes.") == true)
+        let terminalRefusal = JSONValue.object(["stopped": .bool(false), "reason": .string("terminals_running"), "count": .number(2)])
+        #expect(HostHelperUpdate.idleRefusal(terminalRefusal).typingNotice?.hasSuffix("its 2 terminals close.") == true)
+        #expect(HostHelperUpdate.current.typingNotice == nil)
+    }
     @Test func exitWaitHonorsCancellation() async throws {
         let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
         let client = try RuntimeClient(transport: .process(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"], environment: [:], dataDirectory: root, logName: "fixture.log"))
@@ -84,8 +93,8 @@ private func sshConfiguration(_ root: URL) -> SSHConnectionConfiguration {
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("helper-stopped").path))
         try Data().write(to: root.appendingPathComponent("refuse-idle"))
         try Data("0".utf8).write(to: root.appendingPathComponent("active-tasks"))
-        try await eventually { FileManager.default.fileExists(atPath: root.appendingPathComponent("idle-refused").path) }
-        #expect(await connection.state == .connected(build: old, update: .waiting(tasks: 0)))
+        try await eventually { await connection.state == .connected(build: old, update: .waiting(tasks: 0, otherWork: 1)) }
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("idle-refused").path))
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("helper-stopped").path))
         try FileManager.default.removeItem(at: root.appendingPathComponent("refuse-idle"))
         try await eventually { await connection.state == .connected(build: target) }

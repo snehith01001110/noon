@@ -165,8 +165,9 @@ struct TerminalPanelView: View {
 
     @ViewBuilder private var content: some View {
         if let tab = panel.activeTab {
-            if let client = panel.client(for: tab) {
-                VStack(spacing: AtlasTheme.Space.zero) {
+            VStack(spacing: AtlasTheme.Space.zero) {
+                if !tab.computer.isEmpty { HostHelperUpdateBanner(hostID: tab.computer) }
+                if let client = panel.client(for: tab) {
                     ManagedTerminal(registry: panel.registry, client: client, terminalID: tab.id,
                                     state: tab.ended ? .exited : .running, focusRequest: panel.focusRequest)
                     if tab.ended {
@@ -174,9 +175,9 @@ struct TerminalPanelView: View {
                             .foregroundStyle(AtlasTheme.muted).frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.xs)
                     }
+                } else {
+                    note(TerminalPanelText.disconnected)
                 }
-            } else {
-                note(TerminalPanelText.disconnected)
             }
         } else {
             VStack(spacing: AtlasTheme.Space.m) {

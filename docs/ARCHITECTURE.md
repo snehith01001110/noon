@@ -230,16 +230,20 @@ only an explicit reconnect can take over again. `RuntimeTransport.local`
 keeps the existing child process; `.process` starts a relay, and
 `RuntimeClient.disconnect()` closes it without sending remote shutdown.
 Stop Helper sends explicit shutdown and disables reconnect first. SH8's automatic
-update sends only negotiated `shutdown {if_idle:true}` after an authoritative
-empty active-task snapshot, rechecks cancellation and waits for the old relay's
+update sends only negotiated `shutdown {if_idle:true}` after the task and
+terminal lists are idle, rechecks cancellation and waits for the old relay's
 exit and framed stdout EOF before attaching the new binary. The runtime's data lock arbitrates process
 ownership; a conditional refusal leaves the old helper serving. A `replaced`
 reason at exit ends connection intent rather than taking over. A helper with a
 higher numeric release version/build counter remains running and asks the user
 to update Noon; unknown labels or missing conditional-shutdown capability require
 an explicit Stop. Same-version/counter development rebuilds can switch when idle.
-`HostHelperUpdate` travels in the connected state for the host tooltip; build text
-is bounded to a validated 128-byte label. Installed old helper/supervisor paths
+`HostHelperUpdate` travels in the connected state for the host row and both
+terminal views (ST2). Update Now lists this relay's running tasks and shells.
+Confirmation validates the same relay and current work before sending stops or
+closes. The monitor then uses the same conditional shutdown to replace the helper.
+Stopped tasks keep their workspaces and can be resumed. Build text is bounded
+to a validated 128-byte label. Installed old helper/supervisor paths
 are retained using full executable paths, including a home containing spaces.
 
 SH7 keeps SSH compression off explicitly on the owned master and relay. Its

@@ -460,6 +460,8 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
 
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
+    let sshTerminal = TerminalPanelModel()
+    let sshFixture = "older-helper-fixture"
     return [
         Screen(name: "welcome", summary: "The first screen, with no project", empty: true, prepare: { _ in }, view: window),
         // PL14: the first session's guide, one callout per placement.
@@ -734,6 +736,16 @@ private let retryFileID = Data("src/webhooks/retry.ts".utf8).base64EncodedString
             // The emulator's text isn't drawn off screen here (it is in Play): the render
             // checks the panel's layout, the status bar and the tab.
         }, view: window),
+        Screen(name: "ssh-helper-update", summary: "An SSH terminal with an older helper",
+               size: CGSize(width: 640, height: 270), prepare: { store in
+            guard let client = store.local.client else { throw RenderFailure(description: "Missing render fixture") }
+            store.hostStates[sshFixture] = .connected(build: "0.6.0-12+fixture", update: .waiting(tasks: 3, terminals: 1))
+            sshTerminal.clients = { [(computer: sshFixture, client: client)] }
+            await sshTerminal.refresh()
+            guard sshTerminal.activeTab?.computer == sshFixture else { throw RenderFailure(description: "Missing SSH terminal") }
+        }, view: { _ in
+            AnyView(TerminalPanelView(panel: sshTerminal, scopes: { ([], nil) }))
+        }),
     ]
 }
 

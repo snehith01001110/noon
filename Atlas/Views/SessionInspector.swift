@@ -55,6 +55,9 @@ struct SessionInspector: View {
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 banners(session)
                 if tab == .terminal {
+                    if let hostID = store.connection(forSession: sessionID)?.endpoint.hostID {
+                        HostHelperUpdateBanner(hostID: hostID)
+                    }
                     if let client = store.client(forSession: sessionID) {
                         ManagedTerminal(registry: store.terminalRegistry, client: client, sessionID: sessionID, state: session.state,
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil,
