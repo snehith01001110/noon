@@ -133,10 +133,12 @@ The maintainer enters the final values when running [AS7][as7].
 
 The draft [app privacy answers][apple-privacy] declare **Device ID** for **App Functionality**,
 with **No** for linked to the user's identity and **No** for tracking. This matches the current
-manifest. Confirm what the two production relays, their hosts, and the push server retain
-before publishing the answers. Older Macs may use n0's public relays. Complete the encryption
-declaration in AS6 for the countries chosen in AS1. The maintainer enters EU trader status if
-distributing in the EU.
+manifest. Both production relay services send warnings to persistent, rotating system logs.
+Warnings can include abbreviated endpoint IDs. The spare host also logs blocked connection
+addresses at the firewall. The relay has no per-connection access log or metrics listener.
+Confirm the final App Store Connect declarations before submission. Older Macs may use n0's
+public relays. Complete the encryption declaration in AS6 for the countries chosen in AS1.
+The maintainer enters EU trader status if distributing in the EU.
 
 Proposed answers for [Apple's age-rating questionnaire][apple-age]. The terminal displays
 output from the user's own Mac. Its links open in the system browser. The shipped demo
