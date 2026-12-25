@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import AtlasCore
+import SwiftTerm
 
 /// Hosts a retained emulator. The runtime remains the process owner.
 ///
@@ -154,6 +155,16 @@ public final class TerminalHostView: NSView {
     }
 
     func detach() { presentation?.detach(from: self) }
+
+    func replaceTerminalView(_ previous: TerminalView, with view: TerminalView) {
+        let hadKeyboard = window?.firstResponder === previous
+        (previous as? AccessibleTerminalView)?.onFocusChange = nil
+        previous.removeFromSuperview()
+        addSubview(view, positioned: .below, relativeTo: startingNotice)
+        (view as? AccessibleTerminalView)?.onFocusChange = { [weak self] focused in self?.showFocus(focused) }
+        if hadKeyboard { window?.makeFirstResponder(view) }
+        showFocus(view.hasFocus)
+    }
 
     func install(_ value: TerminalPresentation) {
         presentation = value

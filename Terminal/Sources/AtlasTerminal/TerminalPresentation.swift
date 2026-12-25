@@ -151,7 +151,7 @@ final class RuntimeTerminalTransport: TerminalTransport {
 /// One emulator, output cursor, input queue and resize coordinator per visited session.
 @MainActor
 public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewDelegate {
-    public let terminalView: TerminalView
+    public private(set) var terminalView: TerminalView
     public let sessionID: String
     public private(set) var outputCursor: Int64 = 0
     public private(set) var state: SessionState
@@ -168,11 +168,13 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         let before: Int64
         var recent: [Data] = []
         var bytes = 0
+        var lostPrefix = false
     }
     private var checkedTail = false
     private var earlierHistory: EarlierHistory?
     private var historyTask: Task<Void, Never>?
     private var replayingHistory = false
+    private var modeContextPending = false
     private let onError: @MainActor (String) -> Void
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
@@ -252,7 +254,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     var isAttached: Bool { host != nil }
     private var readsOutput: Bool { !attachedOnly || isAttached }
-    private var acceptsNewInput: Bool { readsOutput && !catchingUp && !replayingHistory }
+    private var acceptsNewInput: Bool { readsOutput && !catchingUp && !replayingHistory && !modeContextPending }
     private static let catchingUpMessage = "Wait for the terminal to catch up, then try again."
     var canEvict: Bool { !state.isActive && host == nil && !submittingInput && inputReplies == 0 && outputTask == nil }
     /// Whether a PTY size is still waiting to be sent.
@@ -267,11 +269,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         super.init()
         applyTheme()
         // About 20 MiB per wide terminal, kept for every running task (10,000 lines was ~41 MiB).
+        configureTerminalView()
+        startOutputIfNeeded()
+    }
+
+    private func configureTerminalView() {
         terminalView.changeScrollback(Self.scrollbackRows)
         terminalView.terminalDelegate = self
         (terminalView as? AccessibleTerminalView)?.performanceSessionID = sessionID
         (terminalView as? AccessibleTerminalView)?.onLookBack = { [weak self] in self?.loadEarlierHistory() }
-        startOutputIfNeeded()
     }
 
     func update(state: SessionState) {
@@ -301,6 +307,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         host = newHost
         newHost.install(self)
         startOutputIfNeeded()
+        if modeContextPending { loadEarlierHistory() }
     }
 
     /// `idle: false`: the caller says `noteIdle` itself, later.
@@ -370,9 +377,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     checkedTail = true
                     if fromTail, let first = page.chunks.first?.seq, let earliest = page.firstAvailable, earliest < first {
                         earlierHistory = EarlierHistory(before: first)
+                        modeContextPending = state.isActive
                     }
                     if page.truncated {
-                        if !fromTail { earlierHistory = nil }
+                        if !fromTail {
+                            if modeContextPending, let first = page.chunks.first?.seq {
+                                historyTask?.cancel()
+                                earlierHistory = EarlierHistory(before: first, lostPrefix: true)
+                            } else if !modeContextPending { earlierHistory = nil }
+                        }
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
                         if dropped > gapReportedThrough {
                             // A lost reset can't leave an old bracketed-paste
@@ -391,6 +404,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         outputCursor = last.seq
                         noteEcho(asked: asked, waited: waited != nil && !fromTail)
                     }
+                    if modeContextPending { loadEarlierHistory() }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
                     if requestedAfterEnd && !state.isActive && !page.hasMore { finishedOutput = true; return }
@@ -418,8 +432,17 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         earlier.bytes += bytes.reduce(0) { $0 + $1.count }
         // Once this presentation has received the whole retained window since
         // opening, the helper no longer has anything older to fetch.
-        guard earlier.bytes < 1_048_576 else { earlierHistory = nil; return }
         earlier.recent.append(contentsOf: bytes)
+        if earlier.bytes >= 1_048_576 {
+            guard modeContextPending else { earlierHistory = nil; return }
+            var drop = 0
+            while earlier.bytes > 1_048_576, drop < earlier.recent.count - 1 {
+                earlier.bytes -= earlier.recent[drop].count
+                drop += 1
+            }
+            earlier.recent.removeFirst(drop)
+            earlier.lostPrefix = true
+        }
         earlierHistory = earlier
     }
 
@@ -443,10 +466,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                 while submittingInput || inputReplies > 0 || !queuedInput.isEmpty || keystroke.map({ $0.start.duration(to: .now) < .milliseconds(200) }) == true {
                     try await Task.sleep(for: .milliseconds(50))
                 }
-                guard !Task.isCancelled, !disposed, isAttached, !terminalView.getTerminal().isCurrentBufferAlternate,
+                guard !Task.isCancelled, !disposed, isAttached, modeContextPending || !terminalView.getTerminal().isCurrentBufferAlternate,
                       let history = earlierHistory, history.before == before else { return }
                 earlierHistory = nil
-                if !earlier.isEmpty { rebuildHistory(earlier + history.recent) }
+                if history.lostPrefix { earlier = [Data("\r\n[Earlier terminal output was trimmed from the retained history.]\r\n".utf8)] }
+                if !earlier.isEmpty || modeContextPending { rebuildHistory(earlier: earlier, suffix: history.recent) }
             } catch is CancellationError { }
             catch { if !Task.isCancelled { host?.say("Couldn’t load earlier terminal output. Scroll up to try again.") } }
         }
@@ -463,26 +487,64 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         return low
     }
 
-    private func rebuildHistory(_ bytes: [Data]) {
-        let terminal = terminalView.getTerminal()
+    private func rebuildHistory(earlier: [Data], suffix: [Data]) {
+        let previous = terminalView
+        let terminal = previous.getTerminal()
         let oldRows = scrollbackRows(terminal)
         let top = terminal.getTopVisibleRow()
-        let selection = terminalView.selection!
+        let selection = previous.selection!
         let start = selection.start, end = selection.end
         let selectedText = selection.active ? selection.getSelectedText() : nil
+        let topAnchor = line(at: top, in: terminal)
+        let startAnchor = line(at: start.row, in: terminal)
+        let endAnchor = line(at: end.row, in: terminal)
         replayingHistory = true
         defer { replayingHistory = false }
-        terminal.resetToInitialState()
-        feed(bytes)
-        let newRows = scrollbackRows(terminal)
+        let rebuilt = AccessibleTerminalView(frame: previous.frame, font: previous.font)
+        rebuilt.lineSpacing = previous.lineSpacing
+        rebuilt.showsContent = hasContent
+        terminalView = rebuilt
+        configureTerminalView()
+        applyTheme()
+        feed(earlier)
+        if modeContextPending {
+            modeContextPending = false
+            replayingHistory = false
+        }
+        feed(suffix)
+        let current = rebuilt.getTerminal()
+        let newRows = scrollbackRows(current)
         let shift = newRows - oldRows
-        terminalView.scrollTo(row: top + shift)
-        if let selectedText, min(start.row, end.row) + shift >= 0, max(start.row, end.row) + shift < newRows + terminal.rows {
-            selection.setSelection(start: Position(col: start.col, row: start.row + shift),
-                                   end: Position(col: end.col, row: end.row + shift))
-            if selection.getSelectedText() != selectedText { selection.selectNone() }
-        } else if selection.active { selection.selectNone() }
+        let anchor = findLine(topAnchor, near: top + shift, in: current)
+        rebuilt.scrollTo(row: anchor?.row ?? top + shift)
+        if let selectedText,
+           let first = findLine(startAnchor, near: start.row + shift, in: current),
+           let last = findLine(endAnchor, near: end.row + shift, in: current) {
+            rebuilt.selection.setSelection(start: Position(col: start.col + first.col, row: first.row),
+                                           end: Position(col: end.col + last.col, row: last.row))
+            if rebuilt.selection.getSelectedText() != selectedText { rebuilt.selection.selectNone() }
+        }
+        previous.terminalDelegate = nil
+        host?.replaceTerminalView(previous, with: rebuilt)
         host?.updateLatestButton()
+    }
+
+    private func line(at row: Int, in terminal: Terminal) -> String? {
+        terminal.getScrollInvariantLine(row: terminal.buffer.totalLinesTrimmed + row)?.translateToString(trimRight: true)
+    }
+
+    private func findLine(_ anchor: String?, near expected: Int, in terminal: Terminal) -> Position? {
+        guard let anchor, !anchor.isEmpty else { return nil }
+        for distance in 0...16 {
+            for row in distance == 0 ? [expected] : [expected - distance, expected + distance] {
+                guard let line = terminal.getScrollInvariantLine(row: terminal.buffer.totalLinesTrimmed + row),
+                      line.translateToString(trimRight: true).contains(anchor) else { continue }
+                for column in 0..<terminal.cols where line.translateToString(trimRight: true, startCol: column) == anchor {
+                    return Position(col: column, row: row)
+                }
+            }
+        }
+        return nil
     }
 
     /// A page's chunks, already decoded: the main actor only parses them (SP1), then

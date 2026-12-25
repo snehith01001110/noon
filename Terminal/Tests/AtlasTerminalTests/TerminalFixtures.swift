@@ -36,6 +36,8 @@ final class FixtureTransport: TerminalTransport {
     var loseNextInputReply = false
     var tailStart: Int64?
     var historyReads = 0
+    var holdEarlierOutput = false
+    var heldEarlierOutput: CheckedContinuation<Void, Never>?
 
     func releaseOutput() { let continuation = heldOutput; heldOutput = nil; continuation?.resume() }
 
@@ -78,7 +80,14 @@ final class FixtureTransport: TerminalTransport {
     }
     func earlierOutput(sessionID: String, after: Int64, before: Int64) async throws -> TerminalOutputPage? {
         historyReads += 1
+        if holdEarlierOutput {
+            holdEarlierOutput = false
+            await withCheckedContinuation { heldEarlierOutput = $0 }
+        }
         return try outputPage(after: after, before: before)
+    }
+    func releaseEarlierOutput() {
+        let held = heldEarlierOutput; heldEarlierOutput = nil; held?.resume()
     }
     private func outputPage(after: Int64, before: Int64?) throws -> TerminalOutputPage {
         let selected = chunks.filter { $0.0 > after && $0.0 < (before ?? .max) }
