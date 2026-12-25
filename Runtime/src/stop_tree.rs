@@ -85,6 +85,7 @@ pub struct Record {
     /// folder.
     at_stop: BTreeSet<i32>,
     session: i32,
+    stopping: bool,
 }
 
 /// Servers shared by every task and the user's own tools, never ended by a task's
@@ -143,6 +144,7 @@ impl Record {
 
     /// At Stop: what the agent's tree holds now (before any signal).
     pub fn stopping(&mut self, agent: i32) {
+        self.stopping = true;
         self.look(agent, true);
         self.at_stop
             .extend(tree(agent).into_iter().map(|(pid, _)| pid));
@@ -385,6 +387,11 @@ impl Looker {
     pub fn stopping(&self, agent: i32) {
         self.pause();
         self.record.lock().unwrap().stopping(agent);
+    }
+
+    /// Whether a Stop, or another ending, began.
+    pub fn is_stopping(&self) -> bool {
+        self.record.lock().unwrap().stopping
     }
 
     /// Ends what Stop ends (`Record::end`).

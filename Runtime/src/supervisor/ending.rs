@@ -25,8 +25,17 @@ pub(super) struct Watched {
 }
 
 impl Watched {
+    fn is_gone(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.exit_code.is_some() || super::is_dead(self.pid).unwrap_or(false)
+    }
     /// Independent of stdout: backpressure must not defeat parent-death cleanup.
     pub(super) fn end(&self) {
+        // Gone by itself, with no Stop begun: what it started stays, as ever.
+        if !self.looker.is_stopping() && self.is_gone() {
+            let _ = reap_undeliverable(self.pid, &self.terminal, &self.state);
+            return;
+        }
         self.looker.stopping(self.pid);
         signal_owned(
             self.pid,
@@ -148,7 +157,9 @@ pub(super) fn signalled(
     }
     wake.wake();
     std::thread::sleep(PATIENCE);
-    let agent = agent.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // Whoever else is ending it may not be done: this waits for that, and then has
+    // nothing left to do.
+    let agent = agent.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(agent) = agent {
         agent.end();
     }

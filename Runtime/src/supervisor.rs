@@ -49,19 +49,7 @@ impl OwnedChild {
         if state.exit_code.is_some() {
             return Ok(true);
         }
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let result = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                self.pid as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            )
-        };
-        if result != 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        Ok(unsafe { info.si_pid() } != 0)
+        is_dead(self.pid)
     }
     fn reap(&mut self) -> Result<u32> {
         let mut state = self.state.lock().unwrap();
@@ -85,6 +73,23 @@ impl Drop for OwnedChild {
             crate::private_tmp::exit(1);
         }
     }
+}
+
+/// Whether an owned child has ended and waits to be reaped (it isn't here).
+fn is_dead(pid: i32) -> Result<bool> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(unsafe { info.si_pid() } != 0)
 }
 
 fn reap_undeliverable(pid: i32, terminal: &File, state: &Mutex<ChildState>) -> Result<()> {
@@ -238,9 +243,9 @@ fn run_owned() -> Result<()> {
             }
             // Under the lock, so the agent's start can't slip between them.
             let agent = {
-                let mut agent = watched.lock().unwrap_or_else(|e| e.into_inner());
+                let agent = watched.lock().unwrap_or_else(|e| e.into_inner());
                 closed.store(true, Ordering::SeqCst);
-                agent.take()
+                agent.clone()
             };
             if let Some(agent) = agent {
                 agent.end();
@@ -627,11 +632,10 @@ fn run_owned() -> Result<()> {
     // it is ended now (the reader saw the end under the same lock).
     {
         let mut slot = watched.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(agent.clone());
         if disconnected.load(Ordering::SeqCst) {
             drop(slot);
             std::thread::spawn(move || agent.end());
-        } else {
-            *slot = Some(agent);
         }
     }
     let (output_tx, output_rx) = mpsc::sync_channel(64);
@@ -810,7 +814,7 @@ fn run_owned() -> Result<()> {
             looker.stopping(pid);
             owned.signal(libc::SIGTERM);
             stopping = Some(Instant::now());
-            interrupted = ending::signal_came();
+            interrupted = exit_code.is_none() && ending::signal_came();
         }
         for _ in 0..16 {
             let Some(control) = early.pop_front().or_else(|| control_rx.try_recv().ok()) else {
@@ -854,7 +858,7 @@ fn run_owned() -> Result<()> {
                     looker.stopping(pid);
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
-                    interrupted = ending::signal_came();
+                    interrupted = exit_code.is_none() && ending::signal_came();
                 }
                 Control::OwnWrite { path, until } => {
                     if let Some(watcher) = &mut workspace_watch {
