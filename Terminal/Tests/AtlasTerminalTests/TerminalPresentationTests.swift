@@ -11,7 +11,7 @@ struct TerminalPresentationTests {
     @Test func detachedSSHOutputResumesAtItsCursorWithoutReplayingQueryReplies() async throws {
         let transport = FixtureTransport()
         transport.wait = .milliseconds(200)
-        transport.append("before opening\r\n")
+        transport.append("before opening\r\n\u{1b}[?2004h")
         let registry = TerminalRegistry(); defer { registry.dispose() }
         let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "ssh", state: .running, attachedOnly: true)
         try await Task.sleep(for: .milliseconds(50))
@@ -20,8 +20,10 @@ struct TerminalPresentationTests {
         let (window, host) = visibleHost(); defer { window.close() }
         host.bind(terminal)
         try await eventually { terminal.outputCursor == 1 }
+        #expect(terminal.terminalView.getTerminal().bracketedPasteMode)
         host.detach()
-        transport.append("while hidden\r\n\u{1b}[6n")
+        transport.append("while hidden\r\n\u{1b}[?2004l\u{1b}[6n")
+        #expect(terminal.paste("line one\nline two", requireMarks: true)?.contains("catch up") == true)
         try await eventually { terminal.outputTask == nil }
         let before = transport.cursors.count
         terminal.update(state: .running)
@@ -30,9 +32,12 @@ struct TerminalPresentationTests {
         #expect(terminal.outputCursor == 1 && transport.inputs.isEmpty)
 
         host.bind(terminal)
+        #expect(terminal.paste("line one\nline two", requireMarks: true)?.contains("catch up") == true)
         try await eventually { terminal.outputCursor == 2 }
         #expect(transport.cursors[before] == 1)
         #expect(screen(terminal).contains("while hidden"))
+        #expect(!terminal.terminalView.getTerminal().bracketedPasteMode)
+        #expect(terminal.paste("line one\nline two", requireMarks: true) != nil)
         #expect(transport.inputs.isEmpty)
         transport.append("\u{1b}[6n")
         try await eventually { transport.inputs.count == 1 }

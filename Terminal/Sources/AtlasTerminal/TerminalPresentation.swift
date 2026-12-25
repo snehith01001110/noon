@@ -220,6 +220,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     var isAttached: Bool { host != nil }
     private var readsOutput: Bool { !attachedOnly || isAttached }
+    private var acceptsNewInput: Bool { readsOutput && !catchingUp }
+    private static let catchingUpMessage = "Wait for the terminal to catch up, then try again."
     var canEvict: Bool { !state.isActive && host == nil && !submittingInput && inputReplies == 0 && outputTask == nil }
     /// Whether a PTY size is still waiting to be sent.
     var isResizing: Bool { resizeTask != nil }
@@ -425,7 +427,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         guard !disposed, state == .running else { return }
         // A local emulator can reply while detached. A remote replay never sends queries' replies.
         guard feedingOutput || host?.isVisibleHost == true else { return }
-        guard !feedingOutput || !catchingUp else { return }
+        guard acceptsNewInput else {
+            if !feedingOutput && !TerminalInput.isReport(data) { onError(Self.catchingUpMessage) }
+            return
+        }
         // PH15: typing here makes this Mac the device in use.
         if !feedingOutput, phoneSize != nil, !TerminalInput.isReport(data) { useThisMac() }
         guard queuedInput.count + data.count <= 65_536 else { onError("Terminal input queue is full. Paste a smaller amount."); return }
@@ -447,6 +452,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// Through the input queue, 4 KiB a request. Nil when queued, else why not.
     public func paste(_ text: String, requireMarks: Bool = false) -> String? {
         guard !disposed, state == .running else { return "The agent isn't running." }
+        guard acceptsNewInput else { return Self.catchingUpMessage }
         let bracketed = terminalView.getTerminal().bracketedPasteMode
         // Without the marks the text would arrive as keystrokes, and a menu or a
         // prompt could take a letter or a digit as an answer.
