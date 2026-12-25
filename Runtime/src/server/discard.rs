@@ -68,7 +68,7 @@ pub(super) struct Discarded {
     reason: Reason,
     free: Option<Free>,
     records_only: bool,
-    retire_freed: bool,
+    retire_freed: Vec<String>,
     result: std::result::Result<Removed, workspace_discard::Failure>,
 }
 
@@ -352,15 +352,32 @@ impl Server {
     ) -> Result<()> {
         let mut targets = Vec::new();
         let mut histories = Vec::new();
-        let mut retire_freed = false;
+        let mut retire_freed = Vec::new();
         for each in &ids {
             let session = self.db.session(each)?;
-            // A removed project's last task historically disappears before the
-            // Free reply. Its provider cleanup can run on this same worker.
-            retire_freed = matches!(permission, Permission::Free(..))
-                && session.archived
-                && self.with_copies(each)?.len() == 1;
-            if retire_freed || !matches!(permission, Permission::Free(..)) {
+            if matches!(permission, Permission::Free(..)) {
+                if session.archived {
+                    let candidates = self.with_copies(each)?;
+                    let other_folders_gone = candidates
+                        .iter()
+                        .filter(|copy| *copy != each)
+                        .try_fold(true, |gone, copy| -> Result<bool> {
+                            Ok(gone
+                                && crate::workspace_cleanup_journal::fully_removed(
+                                    &self.db.0, copy,
+                                )?)
+                        })?;
+                    if other_folders_gone && self.discardable(&candidates).is_ok() {
+                        for candidate in &candidates {
+                            histories.push(workspace_loss::own_path(
+                                &self.db.session(candidate)?,
+                                &self.dir,
+                            )?);
+                        }
+                        retire_freed = candidates;
+                    }
+                }
+            } else {
                 histories.push(workspace_loss::own_path(&session, &self.dir)?);
             }
             if matches!(permission, Permission::Records) {
@@ -409,7 +426,12 @@ impl Server {
         // Merges, cleanups, resumes and Git writes of these tasks wait, as
         // they do for a cleanup.
         let mut keys = Vec::new();
-        for each in &ids {
+        let guarded = if retire_freed.is_empty() {
+            &ids
+        } else {
+            &retire_freed
+        };
+        for each in guarded {
             let key = u64::MAX / 2 - self.next_inspection;
             self.next_inspection += 1;
             self.reconciling.insert(key, each.clone());
@@ -527,7 +549,7 @@ impl Server {
         id: &str,
         reason: Reason,
         free: Free,
-        retire_freed: bool,
+        retire_freed: Vec<String>,
         result: std::result::Result<Removed, workspace_discard::Failure>,
     ) {
         let answer = match result {
@@ -538,7 +560,7 @@ impl Server {
                     diag!("removing task {id}: Some Codex history could not be safely removed");
                 }
                 self.note_left(&left)
-                    .and_then(|()| self.freed(id, &free, note.clone(), retire_freed))
+                    .and_then(|()| self.freed(id, &free, note.clone(), &retire_freed))
                     .map(|()| {
                         json!({"version":1,"session_id":id,"kind":"removed","mutation_performed":true,
                             "removed_file_bytes":free.bytes,
@@ -585,7 +607,7 @@ impl Server {
         id: &str,
         free: &Free,
         note: Option<String>,
-        retire_freed: bool,
+        retire_freed: &[String],
     ) -> Result<()> {
         let session = self.db.session(id)?;
         let tx = self.db.0.unchecked_transaction()?;
@@ -603,8 +625,8 @@ impl Server {
             self.auto_freed(&session, free.bytes)?;
         }
         // With a copy still kept the record stays, and the sweep takes both later.
-        if retire_freed {
-            self.drop_records(&[id.to_owned()])?;
+        if !retire_freed.is_empty() {
+            self.drop_records(retire_freed)?;
         } else if session.archived {
             if let Err(error) = self.delete_task(id, None) {
                 diag!("removed task {id}: its record stays for now: {error:#}");
