@@ -25,9 +25,17 @@ if [ "$(uname -s)" != Linux ] || [ "${1:-}" = --container ]; then
     echo "The Linux tier needs Linux or a container runtime (Docker Desktop, OrbStack, Podman or Apple's container); none is installed. Not run." >&2
     exit 2
   fi
+  test_uid=$(id -u)
+  test_gid=$(id -g)
+  user_namespace=()
+  # With rootless Podman the default namespace maps the checkout owner to
+  # root. Map that owner to the ordinary user the image runs instead.
+  if [ "$engine" = podman ] && [ "$(podman info --format '{{.Host.Security.Rootless}}')" = true ]; then
+    user_namespace=("--userns=keep-id:uid=${test_uid},gid=${test_gid}")
+  fi
   "$engine" build -t noon-linux -f scripts/linux/Dockerfile \
-    --build-arg "NOON_TEST_UID=$(id -u)" --build-arg "NOON_TEST_GID=$(id -g)" scripts/linux
-  exec "$engine" run --rm -v "$root:/work" -w /work \
+    --build-arg "NOON_TEST_UID=${test_uid}" --build-arg "NOON_TEST_GID=${test_gid}" scripts/linux
+  exec "$engine" run --rm ${user_namespace[@]+"${user_namespace[@]}"} -v "$root:/work" -w /work \
     -e CARGO_TARGET_DIR=/work/build/Linux/target -e ATLAS_TEST_TMPDIR=/tmp/noon-linux-fixtures \
     -e "CARGO_PROFILE_DEV_OPT_LEVEL=${CARGO_PROFILE_DEV_OPT_LEVEL:-0}" \
     -e "CARGO_PROFILE_TEST_OPT_LEVEL=${CARGO_PROFILE_TEST_OPT_LEVEL:-0}" noon-linux scripts/linux/run.sh
