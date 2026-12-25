@@ -38,6 +38,7 @@ final class FixtureTransport: TerminalTransport {
     var tailStart: Int64?
     var tailOmittedPrefix: Int?
     var offersCatchUpPreview = false
+    var catchUpReads = 0
     var historyReads = 0
     var holdEarlierOutput = false
     var heldEarlierOutput: CheckedContinuation<Void, Never>?
@@ -86,6 +87,7 @@ final class FixtureTransport: TerminalTransport {
     }
     func catchUpOutput(sessionID: String, after: Int64, pageBytes: Int) async throws -> TerminalOutputPage? {
         guard offersCatchUpPreview, let newest = chunks.last, newest.0 > after else { return nil }
+        catchUpReads += 1
         return try outputPage(after: newest.0 - 1, before: nil, catchUpPreview: true)
     }
     func earlierOutput(sessionID: String, after: Int64, before: Int64, bytes: Int) async throws -> TerminalOutputPage? {

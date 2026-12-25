@@ -14,7 +14,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// A reattached terminal replays retained output without replying to its
     /// old queries. The first immediate page caught up to the live cursor ends replay.
     private var catchingUp = false
-    private var catchUpResize = false
+    private var catchUpResizePreview: (after: ContinuousClock.Instant, retry: Bool)?
     private var suppressCatchUpPreview = false
     private var detachGeneration: UInt64 = 0
     /// At most one held poll per presentation, including a retired poll.
@@ -146,11 +146,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         terminalView.terminalDelegate = self
         (terminalView as? AccessibleTerminalView)?.performanceSessionID = sessionID
         (terminalView as? AccessibleTerminalView)?.onLookBack = { [weak self] in self?.loadEarlierHistory() }
-        (terminalView as? AccessibleTerminalView)?.onLookAtTerminal = { [weak self] in
-            guard let self, self.catchingUp else { return }
-            self.suppressCatchUpPreview = true
-            self.host?.clearCatchUpPreview()
-        }
+        (terminalView as? AccessibleTerminalView)?.onLookAtTerminal = { [weak self] in self?.hideCatchUpPreviewForInteraction() }
     }
 
     func update(state: SessionState) {
@@ -192,7 +188,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         if attachedOnly {
             detachGeneration &+= 1
             catchingUp = !finishedOutput && !outputFailed
-            catchUpResize = false
+            catchUpResizePreview = nil
             suppressCatchUpPreview = false
             outputTask?.cancel()
             outputTask = nil
@@ -251,10 +247,13 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     let fromTail: Bool
                     var pipelined = false
                     do {
-                        let probe = !previousWasPreview && (!requestedPreview || catchUpResize) && canShowCatchUpPreview
+                        let refresh = catchUpResizePreview.flatMap { $0.after <= asked ? $0 : nil }
+                        let probe = !previousWasPreview && (!requestedPreview || refresh != nil) && canShowCatchUpPreview
                         if probe {
                             requestedPreview = true
-                            catchUpResize = false
+                            // A resize ACK queues the PTY operation. The agent may redraw
+                            // after this read, so leave time for one more look if still behind.
+                            if let refresh { catchUpResizePreview = refresh.retry ? (asked + .milliseconds(160), false) : nil }
                         }
                         if !checkedTail, let tail = try await transport.newestOutput(sessionID: sessionID) {
                             page = tail; fromTail = true
@@ -264,8 +263,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         } else {
                             if waited != nil { waitGeneration = generation }
                             defer { if waitGeneration == generation { waitGeneration = nil } }
+                            let needsPreviewSoon = host?.catchUpPreview != nil && (previousWasPreview || catchUpResizePreview != nil)
                             let pageBytes = modeContextPending ? SSHHistoryPageSize.liveBytesWhileRestoringModes
-                                : host?.catchUpPreview != nil ? catchUpPageBytes : nil
+                                : needsPreviewSoon ? catchUpPageBytes : nil
                             if !modeContextPending, pipelineEnabled, checkedTail, let waited,
                                let poll = nextPoll ?? transport.outputPoll(sessionID: sessionID, stream: stream, after: outputCursor, wait: waited) {
                                 pipelined = true
@@ -336,7 +336,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         noteEcho(asked: asked, waited: waited != nil && !fromTail)
                     }
                     let caughtUp = catchingUp && !page.hasMore
-                    if caughtUp { catchingUp = false; host?.clearCatchUpPreview() }
+                    if caughtUp { catchingUp = false; catchUpResizePreview = nil; host?.clearCatchUpPreview() }
                     if modeContextPending || wantsEarlierHistory { loadEarlierHistory() }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
@@ -363,6 +363,13 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private var canShowCatchUpPreview: Bool {
         catchingUp && checkedTail && outputCursor > 0 && isShown && phoneSize == nil && !suppressCatchUpPreview
             && !terminalView.selection.active && (!terminalView.canScroll || terminalView.scrollPosition >= 0.999)
+    }
+
+    private func hideCatchUpPreviewForInteraction() {
+        guard catchingUp else { return }
+        suppressCatchUpPreview = true
+        catchUpResizePreview = nil
+        host?.clearCatchUpPreview()
     }
 
     private func noteRecentHistory(_ bytes: [Data]) {
@@ -870,7 +877,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         let generation = detachGeneration
                         do {
                             try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows)
-                            if generation == detachGeneration && catchingUp { catchUpResize = true }
+                            if generation == detachGeneration && canShowCatchUpPreview { catchUpResizePreview = (.now, true) }
                         }
                         catch where RuntimeClient.isTerminalLaneLost(error) {
                             sentSize = nil
@@ -905,6 +912,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) { }
     public func scrolled(source: TerminalView, position: Double) {
         guard !feedingOutput, !replayingHistory else { return }
+        if source.canScroll && position < 0.999 { hideCatchUpPreviewForInteraction() }
         host?.updateLatestButton()
         if position <= 0, source.canScroll, host?.isVisibleHost == true, !source.getTerminal().isCurrentBufferAlternate {
             loadEarlierHistory()

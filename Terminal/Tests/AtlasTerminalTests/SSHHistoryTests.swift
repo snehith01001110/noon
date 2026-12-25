@@ -59,7 +59,7 @@ struct SSHHistoryTests {
         host.bind(value); host.layoutSubtreeIfNeeded()
         try await eventually { value.outputCursor == 1 && transport.sizes.count == 1 }
         host.detach()
-        for index in 0..<70 { transport.append("hidden line \(index)\r\n") }
+        for index in 0..<100 { transport.append("hidden line \(index)\r\n") }
         transport.append("\u{1b}[6n\u{1b}[?2004hnewest before resize\r\n")
 
         func previewText() -> String {
@@ -70,6 +70,7 @@ struct SSHHistoryTests {
         transport.holdNextOutput = true
         host.bind(value); host.layoutSubtreeIfNeeded()
         try await eventually { transport.heldOutput != nil && previewText().contains("newest before resize") }
+        #expect(host.catchUpPreview?.canBecomeKeyView == false)
         #expect(value.outputCursor == 1)
         #expect(screen(value).contains("before leaving") && !screen(value).contains("newest before resize"))
         #expect(!value.terminalView.getTerminal().bracketedPasteMode)
@@ -77,13 +78,22 @@ struct SSHHistoryTests {
 
         window.setContentSize(NSSize(width: 800, height: 500)); host.layoutSubtreeIfNeeded()
         try await eventually { transport.sizes.count == 2 }
-        transport.append("new grid\r\n")
         transport.holdNextOutput = true
         transport.releaseOutput()
-        try await eventually { value.outputCursor == 33 && transport.heldOutput != nil && previewText().contains("new grid") }
-        #expect(!screen(value).contains("new grid"))
+        try await eventually { value.outputCursor == 33 && transport.heldOutput != nil && transport.catchUpReads == 2 }
+        #expect(previewText().contains("newest before resize"))
+        // The PTY accepted the size before the fixture agent redrew for it.
+        transport.append("new grid\r\n")
+        try await Task.sleep(for: .milliseconds(180))
+        transport.holdNextOutput = true
         transport.releaseOutput()
-        try await eventually { value.outputCursor == 73 && host.catchUpPreview == nil }
+        try await eventually { value.outputCursor == 65 && transport.heldOutput != nil && previewText().contains("new grid") }
+        #expect(!screen(value).contains("new grid"))
+        let accessible = try #require(value.terminalView as? AccessibleTerminalView)
+        #expect(accessible.perform(.terminalTop))
+        #expect(host.catchUpPreview == nil && host.showsLatestButton)
+        transport.releaseOutput()
+        try await eventually { value.outputCursor == 103 && host.catchUpPreview == nil }
         #expect(screen(value).contains("before leaving") && screen(value).contains("hidden line 0"))
         #expect(screen(value).components(separatedBy: "new grid").count == 2)
         #expect(value.terminalView.getTerminal().bracketedPasteMode && transport.inputs.isEmpty)

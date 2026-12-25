@@ -442,6 +442,7 @@ public final class TerminalHostView: NSView {
 /// A visual-only view. The retained terminal keeps focus, selection and accessibility.
 @MainActor
 private final class CatchUpTerminalView: TerminalView {
+    override var canBecomeKeyView: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
     override func accessibilityChildren() -> [Any]? { [] }
