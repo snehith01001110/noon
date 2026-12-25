@@ -107,7 +107,7 @@ class LeftoverAuditTests(unittest.TestCase):
                 self.addCleanup(at.close) if listen else at.close()
             if old: os.utime(path, (time.time() - 120,) * 2)
         folder('atlas-hooks-Live01', listen=True); folder('atlas-hooks-Dead01'); folder('atlas-codex-None01', listen=None); folder('atlas-hooks-New001', old=False)
-        folder('noon-feedback-1'); folder('atlas-attr-1'); folder('noon-ssh-501', listen=True); (self.tmp / 'somebody-else').mkdir()
+        folder('noon-feedback-1'); folder('atlas-attr-1'); folder('atlas-index-1'); folder('noon-ssh-501', listen=True); (self.tmp / 'somebody-else').mkdir()
         # A socket's path is short on macOS: asked from inside the folder.
         real = audit.in_use
         def asked(path, name):
@@ -115,7 +115,7 @@ class LeftoverAuditTests(unittest.TestCase):
             try: return real(Path('.'), name)
             finally: os.chdir(here)
         audit.in_use = asked; self.addCleanup(setattr, audit, 'in_use', real)
-        self.assertEqual([Path(e['where']).name for e in self.look()], ['atlas-attr-1', 'atlas-codex-None01', 'atlas-hooks-Dead01', 'noon-feedback-1'])
+        self.assertEqual([Path(e['where']).name for e in self.look()], ['atlas-attr-1', 'atlas-codex-None01', 'atlas-hooks-Dead01', 'atlas-index-1', 'noon-feedback-1'])
 
     def test_settings_and_files_of_an_unknown_task(self):
         i, project, draft = (str(uuid.uuid4()) for _ in range(3))
